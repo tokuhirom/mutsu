@@ -457,7 +457,7 @@ impl Interpreter {
     /// Runs at most once per `(class, method)` pair -- only on the install side,
     /// never on the gate -- so the `resolve()`/MRO walk here is not on any hot
     /// path.
-    pub(super) fn plain_method_lane_class_eligible(
+    pub(crate) fn plain_method_lane_class_eligible(
         &mut self,
         class_sym: crate::symbol::Symbol,
     ) -> bool {
