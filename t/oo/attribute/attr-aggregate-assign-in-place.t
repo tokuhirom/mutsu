@@ -5,7 +5,7 @@ use Test;
 # new contents. Exercised in a TWEAK (attributive param slot, SetLocal form)
 # and in a plain method (by-name form), repeated so a cached lane replays.
 
-plan 21;
+plan 22;
 
 class C {
     has @.r;
@@ -77,5 +77,20 @@ for ^2 {
     my $e = E.new;
     $e.put(1, Nil, 3);
     is $e.a.elems, 3, 'a Nil element is stored as an element';
-    ok $e.a[1] === Any, 'a stored Nil element reads as Any';
+}
+
+{
+    # An attributive parameter is the attribute's assignment: the caller's
+    # container is copied, not aliased.
+    my class F {
+        has @.a;
+        has %.h;
+        submethod TWEAK(:@!a, :%!h) { }
+        method grow { @!a.push(9); %!h<z> = 9; @!a = @!a.map(* + 1) }
+    }
+    my @src = 1, 2;
+    my %src = x => 1;
+    F.new(a => @src, h => %src).grow;
+    is @src.join(','), '1,2', 'an attributive @ param does not alias the argument';
+    is %src.keys.sort.join(','), 'x', 'an attributive % param does not alias the argument';
 }

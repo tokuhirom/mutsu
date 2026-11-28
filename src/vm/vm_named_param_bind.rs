@@ -84,6 +84,9 @@ impl Interpreter {
                 Self::attributive_array_param_value(v)
             }
             Some(v) if pd.name.starts_with('@') => Self::normalize_positional_param_value(v),
+            Some(v) if pd.name.starts_with("%!") || pd.name.starts_with("%.") => {
+                Self::attributive_hash_param_value(v)
+            }
             Some(v) if pd.name.starts_with('%') => v,
             Some(v) => Self::itemize_plain_scalar_param(pd, v),
             // An unsupplied optional named param binds its type-object
