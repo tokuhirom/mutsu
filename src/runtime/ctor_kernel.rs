@@ -61,8 +61,8 @@ enum ArgStep {
 /// A construction plan for one class shape and one named-argument key
 /// sequence (see the module doc).
 pub(crate) struct CtorKernel {
-    /// The named-argument keys, in call order.
-    keys: Box<[Box<str>]>,
+    /// Per named argument, in call order (the key sequence is the memo key
+    /// it is stored under in [`CtorKernels`]).
     steps: Box<[ArgStep]>,
     /// Every attribute no argument provides, seeded.
     template: AttrMap,
@@ -237,7 +237,7 @@ impl Interpreter {
                 _ => None,
             })
             .collect::<Option<_>>()?;
-        let built = self.build_ctor_kernel(class_name, plan, keys.clone()).map(Arc::new);
+        let built = self.build_ctor_kernel(class_name, plan, &keys).map(Arc::new);
         plan.ctor_kernels
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -252,7 +252,7 @@ impl Interpreter {
         &mut self,
         class_name: Symbol,
         plan: &NativeCtorPlan,
-        keys: Box<[Box<str>]>,
+        keys: &[Box<str>],
     ) -> Option<CtorKernel> {
         let cn = class_name.as_str();
         let n = plan.class_attrs.len();
@@ -341,7 +341,6 @@ impl Interpreter {
             }
         }
         Some(CtorKernel {
-            keys,
             steps: steps.into_boxed_slice(),
             template,
             fresh: fresh.into_boxed_slice(),
