@@ -1495,6 +1495,13 @@ pub(crate) struct NativeCtorPlan {
     /// the MRO for them on every construction cost ~400 instructions of each
     /// `.new` (#9291), almost always to find none.
     pub(crate) alias_attributes: Arc<[String]>,
+    /// The construction kernels of this class shape, one per named-argument
+    /// key sequence seen (`runtime/ctor_kernel.rs`). They live here so that
+    /// whatever drops the plan drops them.
+    pub(crate) ctor_kernels: ctor_kernel::CtorKernels,
+    /// Whether a kernel can express this class's construction at all,
+    /// settled on first use.
+    pub(crate) ctor_kernel_class_ok: std::sync::OnceLock<bool>,
 }
 
 impl NativeCtorPlan {
