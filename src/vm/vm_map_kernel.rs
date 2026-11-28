@@ -48,6 +48,7 @@ impl MapKernel {
         code: &CompiledCode,
         topic_slot: usize,
         elements: usize,
+        predicate: bool,
     ) -> Option<MapKernel> {
         use std::sync::atomic::Ordering::Relaxed;
         if !super::vm_kernel::kernels_enabled()
@@ -69,10 +70,16 @@ impl MapKernel {
                 if (seen as usize) < MIN_ELEMENTS_TO_COMPILE {
                     return None;
                 }
-                let compiled = super::vm_kernel_compile::compile_callback(code, topic_slot);
+                let compiled =
+                    super::vm_kernel_compile::compile_callback(code, topic_slot, predicate);
                 (*slot.info.get_or_init(|| compiled))?
             }
         };
+        // A comparison-valued body answers a predicate only: a `.map` of it
+        // yields `Bool`s, which the kernel's 0/1 is not.
+        if info.returns_bool && !predicate {
+            return None;
+        }
         Some(MapKernel {
             entry: info.entry,
             ctx: super::vm_kernel::fresh_kernel_ctx(),
@@ -84,6 +91,7 @@ impl MapKernel {
         _code: &CompiledCode,
         _topic_slot: usize,
         _elements: usize,
+        _predicate: bool,
     ) -> Option<MapKernel> {
         None
     }
@@ -91,9 +99,23 @@ impl MapKernel {
     /// The callback's value for the element `topic`, when it is a plain
     /// `Int` and the kernel finishes; `None` runs the body for it instead.
     // Cost: O(n), n = the callback body's ops.
-    #[cfg(feature = "jit")]
     #[inline]
     pub(crate) fn call(&mut self, topic: &Value) -> Option<Value> {
+        self.run(topic).map(Value::int)
+    }
+
+    /// A predicate's truthiness for the element `topic` (an `Int` value is
+    /// true when non-zero, a comparison when it holds), when it is a plain
+    /// `Int` and the kernel finishes; `None` runs the body for it instead.
+    // Cost: O(n), n = the callback body's ops.
+    #[inline]
+    pub(crate) fn test(&mut self, topic: &Value) -> Option<bool> {
+        self.run(topic).map(|r| r != 0)
+    }
+
+    #[cfg(feature = "jit")]
+    #[inline]
+    fn run(&mut self, topic: &Value) -> Option<i64> {
         use super::vm_kernel_compile::KernelCtx;
         let x = topic.as_int()?;
         self.ctx.bail = 0;
@@ -108,11 +130,11 @@ impl MapKernel {
                 x,
             )
         };
-        (self.ctx.bail == 0).then(|| Value::int(r))
+        (self.ctx.bail == 0).then_some(r)
     }
 
     #[cfg(not(feature = "jit"))]
-    pub(crate) fn call(&mut self, _topic: &Value) -> Option<Value> {
+    fn run(&mut self, _topic: &Value) -> Option<i64> {
         None
     }
 }
