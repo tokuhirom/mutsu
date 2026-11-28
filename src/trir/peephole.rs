@@ -706,11 +706,15 @@ mod tests {
         let got: Vec<String> = out.iter().map(|op| format!("{op:?}")).collect();
         let want: Vec<String> = [
             TrOp::JumpIfEmptyLocal { slot: 0, target: 5 },
-            TrOp::ShiftIStoreLocal {
+            // The rotated loop is a whole copy loop: its shift runs it
+            // (`peephole_copy_loop.rs`), the ops behind it stay.
+            TrOp::ShiftCopyRun {
                 list: 0,
                 slot: 1,
+                dst: 1,
                 bits: 32,
                 signed: false,
+                push: 2,
             },
             TrOp::PushISlotLocalVoid { list: 1, slot: 1 },
             // The back edge tests the header's condition itself and
