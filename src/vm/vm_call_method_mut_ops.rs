@@ -459,6 +459,13 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
+        // `@a.map(&f)` on a plain Array (`vm_map_rw_lane`).
+        if let Some(result) =
+            self.try_map_rw_lane(code, name.raw, arity, target_name_idx, modifier_idx, quoted)
+        {
+            self.stack.push(result?);
+            return Ok(());
+        }
         // A reading metamethod of a plain `Attribute` (`vm_attribute_meta_lane`).
         if let Some(result) = self.try_attribute_meta_lane(
             code,
