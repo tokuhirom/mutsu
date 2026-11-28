@@ -117,7 +117,9 @@ fn copy_path(ops: &[TrOp], h: usize, list: u16, slot: u16) -> Option<(usize, u16
     let mut tests = 0;
     while let Some(j) = stack.pop() {
         match ops.get(j)? {
-            TrOp::JumpCmpLC { slot: s, target, .. } if *s == slot => {
+            TrOp::JumpCmpLC {
+                slot: s, target, ..
+            } if *s == slot => {
                 tests += 1;
                 let t = *target as usize;
                 if tests > MAX_TESTS || t <= j {

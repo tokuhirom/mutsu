@@ -129,7 +129,10 @@ impl UniCodes {
     // Cost: O(c) amortized, c = codes appended.
     pub fn extend_from_slice(&mut self, codes: &[u32]) {
         if self.buf.capacity() - self.buf.len() < codes.len() {
-            let extra = codes.len().max(self.buf.capacity()).max(PUSH_START_CAPACITY);
+            let extra = codes
+                .len()
+                .max(self.buf.capacity())
+                .max(PUSH_START_CAPACITY);
             self.buf.reserve(extra);
         }
         self.buf.extend_from_slice(codes);

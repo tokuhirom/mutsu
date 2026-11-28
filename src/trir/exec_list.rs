@@ -268,7 +268,9 @@ impl Interpreter {
             }
             Some((n, None, live.len() > n))
         })?;
-        with_uni_codes_mut(&self.trir.ol[dst], |codes| codes.extend_from_slice(&buf[..n]));
+        with_uni_codes_mut(&self.trir.ol[dst], |codes| {
+            codes.extend_from_slice(&buf[..n])
+        });
         let shifted = n + usize::from(exit.is_some());
         with_uni_codes_mut(&self.trir.ol[src], |codes| codes.advance(shifted));
         Some(match exit {
