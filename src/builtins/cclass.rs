@@ -62,7 +62,6 @@ pub(crate) fn nqp_find_cclass(
     count: i64,
 ) -> i64 {
     crate::builtins::str_prim::find_char(src, offset, count, |c| is_cclass(cclass, c) == want)
-        as i64
 }
 
 /// Is `ch` a member of the MoarVM character class `cclass` (a `CCLASS_*` bit)?
