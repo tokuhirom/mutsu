@@ -482,6 +482,8 @@ impl Interpreter {
                     let v = self.trir_substr(&src, from, want)?;
                     self.trir.os.push(v);
                 }
+                TrOp::FindCClassS { want } => self.trir_find_cclass(*want),
+                TrOp::IsCClassS => self.trir_iscclass(),
                 TrOp::EqAtS => {
                     let pos = self.ipop();
                     let needle = self.opop();

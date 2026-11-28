@@ -148,6 +148,29 @@ impl Interpreter {
         }
     }
 
+    /// [`super::TrOp::FindCClassS`]: the op's own body
+    /// (`cclass::nqp_find_cclass`) on its operands.
+    // Cost: O(d), d = graphemes scanned.
+    pub(super) fn trir_find_cclass(&mut self, want: bool) {
+        let count = self.ipop();
+        let offset = self.ipop();
+        let cclass = self.ipop();
+        let src = self.opop();
+        let found = crate::builtins::cclass::nqp_find_cclass(want, cclass, &src, offset, count);
+        self.trir.ns.push(found);
+    }
+
+    /// [`super::TrOp::IsCClassS`]: the op's own body
+    /// (`cclass::nqp_iscclass`) on its operands.
+    // Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
+    pub(super) fn trir_iscclass(&mut self) {
+        let pos = self.ipop();
+        let cclass = self.ipop();
+        let src = self.opop();
+        let yes = crate::builtins::cclass::nqp_iscclass(cclass, &src, pos);
+        self.trir.ns.push(i64::from(yes));
+    }
+
     /// `nqp::atpos_i`'s answer: the op's own body (`nqp_backing::atpos_i`).
     pub(super) fn trir_atpos_i(v: &Value, idx: i64) -> Result<i64, RuntimeError> {
         crate::runtime::nqp_backing::atpos_i(v, idx)

@@ -190,6 +190,15 @@ pub(crate) enum TrOp {
     /// the needle occurs at exactly codepoint offset `$pos`, else 0 —
     /// `nqp::eqat`'s own answer.
     EqAtS,
+    /// `nqp::findcclass` (`want`) / `nqp::findnotcclass` (`!want`): pop the
+    /// count, the offset and the class off the native bank and the string off
+    /// the boxed one; push the index (`cclass::nqp_find_cclass`).
+    FindCClassS {
+        want: bool,
+    },
+    /// `nqp::iscclass`: pop the position and the class off the native bank
+    /// and the string off the boxed one; push 0/1 (`cclass::nqp_iscclass`).
+    IsCClassS,
     /// Pop `n` boxed values and push their concatenation — the lowering of
     /// `"a $b c"`. Runs the interpreter's own `StringConcat`, so a `.Str`
     /// override, a `Proxy` operand and the writeback reconcile behave

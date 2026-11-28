@@ -307,6 +307,8 @@ impl TrirCompiler<'_> {
             | TrOp::CharsS
             | TrOp::SubstrS
             | TrOp::EqAtS
+            | TrOp::FindCClassS { .. }
+            | TrOp::IsCClassS
             | TrOp::ConcatN(_)
             | TrOp::ConcatBin
             | TrOp::DupObj
