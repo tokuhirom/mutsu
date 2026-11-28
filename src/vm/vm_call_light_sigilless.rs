@@ -400,9 +400,14 @@ impl Interpreter {
     /// by-name alias of the same name an outer frame left visible.
     // Cost: O(1) env writes.
     pub(super) fn mark_light_sigilless_param(&mut self, storage_sym: Symbol, writable: bool) {
+        // Only a mark or alias an outer frame left visible needs shadowing: a
+        // key nobody can see needs no write, and a write would be the only one
+        // that makes the frame's fresh overlay allocate (#19455).
         if self.lexicals.sigilless_alias_seen {
-            self.env_mut()
-                .remove_sym(Self::sigilless_alias_key_for_sym(storage_sym));
+            let alias_key = Self::sigilless_alias_key_for_sym(storage_sym);
+            if self.env().get_sym(alias_key).is_some() {
+                self.env_mut().remove_sym(alias_key);
+            }
         }
         if !writable {
             self.lexicals.sigilless_alias_seen = true;
@@ -410,7 +415,13 @@ impl Interpreter {
             self.env_mut().insert_sym_noting(readonly_key, Value::TRUE);
         } else if crate::env::sigilless_readonly_key_possible_for(storage_sym) {
             let readonly_key = Self::sigilless_readonly_key_for_sym(storage_sym);
-            self.env_mut().insert_sym_noting(readonly_key, Value::FALSE);
+            if self
+                .env()
+                .get_sym(readonly_key)
+                .is_some_and(|mark| mark.truthy())
+            {
+                self.env_mut().insert_sym_noting(readonly_key, Value::FALSE);
+            }
         }
     }
 }
