@@ -149,7 +149,7 @@ impl Interpreter {
                     && gc.default.is_none()
                     && gc.shape.is_none() =>
             {
-                Some((key, gc))
+                Some((key, (*gc).clone()))
             }
             _ => None,
         }
