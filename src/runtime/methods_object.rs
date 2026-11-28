@@ -640,7 +640,16 @@ impl Interpreter {
                     continue;
                 }
                 kinds.push(
-                    if a.sigil != '$'
+                    if a.sigil == '@'
+                        && attr_constraints[i].is_none()
+                        && a.where_constraint.is_none()
+                        && !has_smiley
+                        && !attr_is_types.contains_key(&a.name)
+                        && a.declared_shape.is_none()
+                        && !a.default_is_trait
+                    {
+                        crate::value::AttrStoreKind::PlainArray
+                    } else if a.sigil != '$'
                         || a.where_constraint.is_some()
                         || has_smiley
                         || attr_is_types.contains_key(&a.name)

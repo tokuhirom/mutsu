@@ -801,6 +801,11 @@ impl Interpreter {
         if self.exec_set_local_attr_fast(code, idx) {
             return Ok(());
         }
+        // A list stored to an untyped private array attribute (`@!x = ...`),
+        // see `vm_attr_array_store_lane`.
+        if self.exec_set_local_attr_array_fast(code, idx)? {
+            return Ok(());
+        }
         // The same for a plain `my $x = <scalar>` declaration whose slot is its
         // variable's only home (see `exec_set_local_decl_fast`).
         if self.exec_set_local_decl_fast(code, idx) {
@@ -1765,10 +1770,24 @@ impl Interpreter {
         // containers (e.g. `(my % = ...), (my % = ...)` in a list), so exclude
         // anon names and let them take the fresh-container (replace) path.
         let is_anon_container = crate::runtime::utils::has_anon_marker(name);
+        // A private aggregate attribute (`@!x = ...` / `%!x = ...`) assigns
+        // into the container the INSTANCE holds: the attribute cell is the
+        // store of record, and the frame's slot is only a possibly stale
+        // reference to it (ADR-18356 D2). Without this, the store replaced the
+        // attribute's container, so a holder of it (`my $y = @!x`, an
+        // accessor's result, a `:=` alias) kept the old contents -- rakudo's
+        // `Array.STORE` keeps the container (#19399).
+        let attr_cell_container =
+            if code.is_private_aggregate_attr_slot(idx) && !is_bind && !is_rebind && !is_vardecl {
+                self.read_self_attr_cell_slot(code, idx)
+            } else {
+                None
+            };
+        let inplace_source = attr_cell_container.as_ref().unwrap_or(&self.locals[idx]);
         let inplace_old_array: Option<crate::gc::Gc<crate::value::ArrayData>> =
             if name.starts_with('@') && !is_bind && !is_rebind && !is_vardecl && !is_anon_container
             {
-                if let ValueView::Array(gc, _) = self.locals[idx].view() {
+                if let ValueView::Array(gc, _) = inplace_source.view() {
                     Some(gc.clone())
                 } else {
                     None
@@ -1779,7 +1798,7 @@ impl Interpreter {
         let inplace_old_hash: Option<crate::gc::Gc<crate::value::HashData>> =
             if name.starts_with('%') && !is_bind && !is_rebind && !is_vardecl && !is_anon_container
             {
-                if let ValueView::Hash(gc) = self.locals[idx].view() {
+                if let ValueView::Hash(gc) = inplace_source.view() {
                     Some(gc.clone())
                 } else {
                     None
