@@ -151,17 +151,17 @@ pub(crate) fn nqp_op_never_observes(id: u16, args: &[crate::value::Value]) -> bo
                 || v.as_str_body().is_some()
                 || v.as_uni().is_some()
                 || matches!(
-                v.view(),
-                ValueView::Int(_)
-                    | ValueView::BigInt(_)
-                    | ValueView::Num(_)
-                    | ValueView::Str(_)
-                    | ValueView::Bool(_)
-                    | ValueView::Nil
-                    | ValueView::Array(..)
-                    | ValueView::Hash(_)
-                    | ValueView::Uni(_)
-            )
+                    v.view(),
+                    ValueView::Int(_)
+                        | ValueView::BigInt(_)
+                        | ValueView::Num(_)
+                        | ValueView::Str(_)
+                        | ValueView::Bool(_)
+                        | ValueView::Nil
+                        | ValueView::Array(..)
+                        | ValueView::Hash(_)
+                        | ValueView::Uni(_)
+                )
         }),
     }
 }

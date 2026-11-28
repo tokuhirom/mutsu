@@ -117,7 +117,16 @@ fn find_char_on_a_flat_string_scans_bytes() {
             assert_eq!(find_char(&v, from, count, |ch| ch == c), expected);
         };
         for c in [' ', '#', 'y', 'b', '?'] {
-            for (from, count) in [(0, n), (2, 3), (-4, 5), (-4, 2), (n - 1, 9), (n + 3, 2), (1, -1), (0, 0)] {
+            for (from, count) in [
+                (0, n),
+                (2, 3),
+                (-4, 5),
+                (-4, 2),
+                (n - 1, 9),
+                (n + 3, 2),
+                (1, -1),
+                (0, 0),
+            ] {
                 first(from, count, c);
             }
         }
