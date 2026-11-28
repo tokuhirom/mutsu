@@ -5,7 +5,7 @@ use Test;
 # lane when the receiver is a plain Array (#18274). Every shape must answer what
 # the generic push does.
 
-plan 13;
+plan 14;
 
 sub collect(@words) {
     my @out;
@@ -61,3 +61,13 @@ is @held[0], 'held', 'a pushed variable is copied, not aliased';
 my @frozen := (1, 2).List;
 sub push-list-bound() { @frozen.push(3) }
 throws-like { push-list-bound() }, X::Immutable, 'a List bound to an @ variable stays immutable';
+
+class Tok { has $.kind }
+sub tokens() {
+    my @toks;
+    sub emit($k) { @toks.push: Tok.new(kind => $k) }
+    emit($_) for <a b>;
+    @toks.map(*.kind).join
+}
+is tokens(), 'ab', 'a nested sub pushes objects onto its routine\'s array';
+

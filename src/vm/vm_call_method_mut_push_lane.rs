@@ -40,7 +40,10 @@ impl Interpreter {
             return false;
         }
         let len = self.stack.len();
-        if len < 2 || !Self::lean_store_value_is_plain(&self.stack[len - 1]) {
+        if len < 2
+            || !(Self::lean_store_value_is_plain(&self.stack[len - 1])
+                || Self::lean_push_value_is_plain_instance(&self.stack[len - 1]))
+        {
             return false;
         }
         let items = match self.stack[len - 2].view() {
