@@ -23,6 +23,7 @@ use super::*;
 /// The fewest elements the callback's loops must have seen before it is
 /// compiled: one Cranelift compile costs about what a few hundred
 /// interpreted callback runs do.
+#[cfg(feature = "jit")]
 const MIN_ELEMENTS_TO_COMPILE: usize = 256;
 
 /// A compiled map callback with the context its runs share.
