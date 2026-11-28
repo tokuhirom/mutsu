@@ -61,6 +61,9 @@
 //!   `JumpIfNonEmptyLocal { slot, target: h + 1 }; Jump(e)`: each further
 //!   iteration runs one test instead of a jump and a test. This one rule
 //!   grows the chunk, so it runs once, after the others reach their fixpoint.
+//! - **Whole loops.** Last of all, and in place, a codepoint copy loop and a
+//!   character-class scan loop each become one op that runs the loop itself
+//!   ([`super::peephole_copy_loop`]).
 
 use super::{TrCmp, TrOp};
 
@@ -82,6 +85,9 @@ pub(crate) fn optimize(mut ops: Vec<TrOp>) -> Vec<TrOp> {
     // threading it is all that is left to do).
     let mut ops = rewrite(ops, rotate_loop);
     thread_jumps(&mut ops);
+    // Last, and in place: it needs the rotated back edge, and it moves
+    // nothing, so no rule after it could see a different window.
+    super::peephole_copy_loop::fuse_copy_loops(&mut ops);
     ops
 }
 
@@ -700,11 +706,15 @@ mod tests {
         let got: Vec<String> = out.iter().map(|op| format!("{op:?}")).collect();
         let want: Vec<String> = [
             TrOp::JumpIfEmptyLocal { slot: 0, target: 5 },
-            TrOp::ShiftIStoreLocal {
+            // The rotated loop is a whole copy loop: its shift runs it
+            // (`peephole_copy_loop.rs`), the ops behind it stay.
+            TrOp::ShiftCopyRun {
                 list: 0,
                 slot: 1,
+                dst: 1,
                 bits: 32,
                 signed: false,
+                push: 2,
             },
             TrOp::PushISlotLocalVoid { list: 1, slot: 1 },
             // The back edge tests the header's condition itself and

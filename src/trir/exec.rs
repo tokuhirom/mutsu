@@ -533,6 +533,11 @@ impl Interpreter {
                     self.trir.nl[nbase + *slot as usize] =
                         super::exec_str::wrap_sized(v, *bits, *signed);
                 }
+                // Cost: as `trir_loop_op` states (linear in the codepoints).
+                TrOp::ShiftCopyRun { .. } | TrOp::ScanAtPosIRef { .. } => {
+                    ip = self.trir_loop_op(ops, ip, nbase, obase, cbase)?;
+                    continue;
+                }
                 TrOp::PushISlotLocalVoid { list, slot } => {
                     let i = self.trir.nl[nbase + *slot as usize];
                     self.trir_push_int_local(obase + *list as usize, i)?;
