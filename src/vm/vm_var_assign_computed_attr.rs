@@ -1183,6 +1183,11 @@ impl Interpreter {
         if crate::qualified::is_package_hash(sym) || crate::qualified::is_package_array(sym) {
             return self.package_container_elem_prologue(sym);
         }
+        // Every element store asks: answered per symbol, not by re-parsing
+        // the name (`is_subscriptable_attr_twigil` is the same test).
+        if !crate::value::is_attr_twigil_sym(sym) {
+            return None;
+        }
         self.attr_env_snapshot_matching(code, name_idx, Self::is_subscriptable_attr_twigil)
     }
 
@@ -1261,6 +1266,9 @@ impl Interpreter {
         let sym = code.const_sym(name_idx);
         if crate::qualified::is_package_hash(sym) || crate::qualified::is_package_array(sym) {
             self.package_container_elem_epilogue(sym, pre);
+            return;
+        }
+        if !crate::value::is_attr_twigil_sym(sym) {
             return;
         }
         self.mirror_attr_env_to_cell_matching(
