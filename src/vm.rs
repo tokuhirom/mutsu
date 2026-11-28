@@ -344,6 +344,8 @@ mod vm_jit_support;
 #[cfg(feature = "jit")]
 mod vm_jit_tier_b;
 #[cfg(feature = "jit")]
+mod vm_jit_tier_b_bitop;
+#[cfg(feature = "jit")]
 mod vm_jit_tier_b_flow;
 #[cfg(feature = "jit")]
 mod vm_jit_tier_b_metaop;
@@ -408,11 +410,13 @@ pub(crate) mod vm_method_dispatch;
 pub(crate) mod vm_method_fast_gate;
 mod vm_method_finalize;
 pub(crate) mod vm_method_frame_plan;
+pub(crate) mod vm_method_kernel;
 pub(crate) mod vm_method_lean_frame;
 mod vm_method_named_slurpy;
 mod vm_method_return_spec;
 mod vm_method_role_bindings;
 pub(crate) mod vm_method_site_ic;
+pub(crate) mod vm_method_site_ic_kernel;
 pub(crate) mod vm_method_slot_frame;
 mod vm_method_straight;
 pub(crate) mod vm_misc_assign;
@@ -506,6 +510,7 @@ mod vm_react_subscriptions;
 mod vm_react_supply_helpers;
 mod vm_reduction_concat_single;
 mod vm_regex_bool;
+mod vm_regex_literal_facts;
 mod vm_register_ops;
 mod vm_register_proto_ops;
 mod vm_register_sub_ops;
@@ -593,6 +598,7 @@ pub(crate) use vm_scalar_param_bind::ScalarParamBind;
 mod vm_var_ops;
 mod vm_var_trait_ops;
 mod vm_var_type_ops;
+mod vm_var_type_user_site;
 mod vm_whatever_code_call;
 
 fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
