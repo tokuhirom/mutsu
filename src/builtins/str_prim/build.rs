@@ -64,6 +64,13 @@ pub(crate) fn concat(left: Value, right: &Value) -> Value {
             let plan = crate::value::StrAppendPlan::for_suffix(suffix.as_str());
             return left.str_appended_nfc(&plan);
         }
+        // An `Int` suffix (`$name ~ $count`) is written on the stack, not
+        // into a heap `String` that is copied once and freed.
+        if let ValueView::Int(n) = right.view() {
+            let digits = super::decimal::IntDecimal::of(n);
+            let plan = crate::value::StrAppendPlan::for_suffix(digits.as_str());
+            return left.str_appended_nfc(&plan);
+        }
         let suffix = crate::runtime::utils::coerce_to_str(right);
         let plan = crate::value::StrAppendPlan::for_suffix(&suffix);
         return left.str_appended_nfc(&plan);
