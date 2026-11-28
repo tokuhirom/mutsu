@@ -533,51 +533,9 @@ impl Interpreter {
                     self.trir.nl[nbase + *slot as usize] =
                         super::exec_str::wrap_sized(v, *bits, *signed);
                 }
-                // Cost: O(k * t), k = codepoints copied before one leaves
-                // the loop, t = tests between the shift and the push (at
-                // most `peephole_copy_loop::MAX_TESTS`).
-                TrOp::ShiftCopyRun {
-                    list,
-                    slot,
-                    dst,
-                    bits,
-                    signed,
-                    push,
-                } => {
-                    ip = self.trir_shift_copy_run(
-                        ops,
-                        ip,
-                        (obase + *list as usize, obase + *dst as usize),
-                        nbase + *slot as usize,
-                        (*slot, *bits, *signed),
-                        *push as usize,
-                    )?;
-                    continue;
-                }
-                // Cost: O(k), k = codepoints scanned.
-                TrOp::ScanAtPosIRef {
-                    text,
-                    pos_ref,
-                    outer,
-                    on,
-                    c,
-                    exit,
-                } => {
-                    let r = self.trir.nl[nbase + *pos_ref as usize] as usize;
-                    loop {
-                        let t = &mut self.trir;
-                        let cp = Self::trir_ord_at_memo(
-                            &mut t.str_memo,
-                            &t.ol[obase + *text as usize],
-                            t.nl[r],
-                        );
-                        let v = Self::trir_atpos_i(&t.outers[cbase + *outer as usize], cp)?;
-                        if (v != 0) == *on {
-                            break;
-                        }
-                        self.trir.nl[r] = nat::add_i(self.trir.nl[r], *c as i64);
-                    }
-                    ip = *exit as usize;
+                // Cost: as `trir_loop_op` states (linear in the codepoints).
+                TrOp::ShiftCopyRun { .. } | TrOp::ScanAtPosIRef { .. } => {
+                    ip = self.trir_loop_op(ops, ip, nbase, obase, cbase)?;
                     continue;
                 }
                 TrOp::PushISlotLocalVoid { list, slot } => {

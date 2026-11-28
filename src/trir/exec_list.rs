@@ -133,6 +133,52 @@ impl Interpreter {
         }
     }
 
+    /// Run the fused loop op at `ip` ([`TrOp::ShiftCopyRun`] or
+    /// [`TrOp::ScanAtPosIRef`]) in the frame at `nbase`/`obase`/`cbase`,
+    /// answering the op to continue at.
+    // Cost: O(k * t) for a copy run, k = codepoints copied, t = tests per
+    // codepoint; O(k) for a scan, k = codepoints scanned.
+    pub(super) fn trir_loop_op(
+        &mut self,
+        ops: &[TrOp],
+        ip: usize,
+        nbase: usize,
+        obase: usize,
+        cbase: usize,
+    ) -> Result<usize, RuntimeError> {
+        match ops[ip] {
+            TrOp::ShiftCopyRun {
+                list,
+                slot,
+                dst,
+                bits,
+                signed,
+                push,
+            } => self.trir_shift_copy_run(
+                ops,
+                ip,
+                (obase + list as usize, obase + dst as usize),
+                nbase + slot as usize,
+                (slot, bits, signed),
+                push as usize,
+            ),
+            TrOp::ScanAtPosIRef {
+                text,
+                pos_ref,
+                outer,
+                on,
+                c,
+                exit,
+            } => {
+                let r = self.trir.nl[nbase + pos_ref as usize] as usize;
+                let text = obase + text as usize;
+                self.trir_scan_at_pos_i(text, r, cbase + outer as usize, on, c)?;
+                Ok(exit as usize)
+            }
+            _ => Ok(ip + 1),
+        }
+    }
+
     /// Run [`TrOp::ShiftCopyRun`] at `ip`: shift a codepoint off the list in
     /// boxed slot `lists.0` into native slot `slot_abs`, walk the tests after
     /// `ip` with it, and push it onto `lists.1` when they lead to `push`;
@@ -143,7 +189,7 @@ impl Interpreter {
     /// jump forward, so the walk ends).
     // Cost: O(k * t), k = codepoints copied before one leaves the loop,
     // t = tests between the shift and the push.
-    pub(super) fn trir_shift_copy_run(
+    fn trir_shift_copy_run(
         &mut self,
         ops: &[TrOp],
         ip: usize,
