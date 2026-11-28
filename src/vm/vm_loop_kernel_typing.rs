@@ -37,11 +37,17 @@ pub(super) struct Typed {
     /// Every join `(segment start, ip)` with the stack kinds it is entered with
     /// (a jump target, and each segment's end).
     pub(super) joins: BTreeMap<(usize, usize), Vec<K>>,
+    /// The region stores under a `"prefix$i"` key: the entry checks that the
+    /// interpolation is the built-in one (`any_user_find_method`).
+    pub(super) str_keys: bool,
 }
 
 struct Walk<'c> {
     code: &'c CompiledCode,
     topic: bool,
+    /// A `Str` list loop's variable slot (`ListKind::Str`): its reads are the
+    /// item's index (`K::StrItem`).
+    str_var: Option<u32>,
     t: Typed,
     /// Loop variables: readable, never written.
     loop_vars: Vec<u32>,
@@ -73,7 +79,8 @@ impl Walk<'_> {
         let mut open = true;
         let mut incoming: BTreeMap<usize, Vec<K>> = BTreeMap::new();
         let edge = |incoming: &mut BTreeMap<usize, Vec<K>>, t: usize, stack: &[K]| -> Option<()> {
-            if t <= start || t > end || stack.iter().any(|k| matches!(k, K::Arr(_) | K::Row(_))) {
+            if t <= start || t > end || stack.iter().any(super::vm_loop_kernel_types::k_is_pending)
+            {
                 return None;
             }
             match incoming.get(&t) {
@@ -143,6 +150,7 @@ impl Walk<'_> {
                 continue;
             }
             match op {
+                OpCode::GetLocal(s) if self.str_var == Some(*s) => stack.push(K::StrItem),
                 OpCode::GetLocal(s) if self.elem_reads.iter().any(|e| e.0 == *s) => {
                     stack.push(K::Arr(*s));
                 }
@@ -179,10 +187,57 @@ impl Walk<'_> {
                     ..
                 } if self.elem_stores.contains(&(*slot, !*is_positional)) => {
                     let v = stack.pop()?;
-                    if !v.numeric() || stack.pop()? != K::Int {
+                    let key = stack.pop()?;
+                    // A hash takes a `"prefix$i"` key too; an array only an Int.
+                    let key_ok = key == K::Int || (!*is_positional && matches!(key, K::IntKey(_)));
+                    if !v.numeric() || !key_ok {
                         return None;
                     }
+                    if matches!(key, K::IntKey(_)) {
+                        self.t.str_keys = true;
+                    }
                     stack.push(v);
+                }
+                // `%h{$k}++` and kin on a stored hash, keyed by a `Str` list
+                // item or an Int: the old or new value is never read, only
+                // sunk (`K::Sunk`).
+                OpCode::PreIncrementIndex(_, Some(slot), false)
+                | OpCode::PreDecrementIndex(_, Some(slot), false)
+                | OpCode::PostIncrementIndex(_, Some(slot), false)
+                | OpCode::PostDecrementIndex(_, Some(slot), false)
+                    if self.elem_stores.contains(&(*slot, true)) =>
+                {
+                    match stack.pop()? {
+                        K::StrItem | K::Int => stack.push(K::Sunk),
+                        _ => return None,
+                    }
+                }
+                // `@a.push(v)`: the array it leaves is only ever sunk.
+                OpCode::ArrayPush {
+                    target_slot: Some(slot),
+                    value_source_idx: None,
+                    ..
+                } if self.elem_stores.contains(&(*slot, false)) => {
+                    if !stack.pop()?.numeric() {
+                        return None;
+                    }
+                    stack.push(K::Sunk);
+                }
+                OpCode::SinkPop(..) => {
+                    let k = stack.pop()?;
+                    if k != K::Sunk && !k.numeric() {
+                        return None;
+                    }
+                }
+                // `"prefix$i"`: a `Str` constant and an `Int`, only as a hash
+                // key (see `K::IntKey`).
+                OpCode::StringConcat(2) => {
+                    let y = stack.pop()?;
+                    let x = stack.pop()?;
+                    match (x, y) {
+                        (K::StrConst(c), K::Int) => stack.push(K::IntKey(c)),
+                        _ => return None,
+                    }
                 }
                 OpCode::SinkPopAssign => {
                     stack.pop()?.slot_kind()?;
@@ -200,6 +255,9 @@ impl Walk<'_> {
                     stack.push(K::Int);
                 }
                 OpCode::GetGlobal(n) if self.topic && is_topic(self.code, *n) => stack.push(K::Int),
+                OpCode::LoadConst(c) if super::vm_loop_kernel_types::str_const(self.code, *c) => {
+                    stack.push(K::StrConst(*c))
+                }
                 OpCode::LoadConst(c) => stack.push(num_const(self.code, *c)?.0),
                 OpCode::Add | OpCode::Sub | OpCode::Mul => {
                     let y = stack.pop()?;
@@ -338,7 +396,7 @@ impl Walk<'_> {
         if !open
             || stack.len() != leaves
             || pending.is_some()
-            || stack.iter().any(|k| matches!(k, K::Arr(_) | K::Row(_)))
+            || stack.iter().any(super::vm_loop_kernel_types::k_is_pending)
         {
             return None;
         }
@@ -360,6 +418,16 @@ pub(super) fn type_region(
     let mut w = Walk {
         code,
         topic: shape.loop_var() == Some(LoopVar::Topic),
+        str_var: match (*shape, shape.loop_var()) {
+            (
+                LoopShape::Range {
+                    list: super::vm_loop_kernel_types::ListKind::Str,
+                    ..
+                },
+                Some(LoopVar::Slot(s)),
+            ) => Some(s),
+            _ => None,
+        },
         t: Typed {
             slot_kind: carried.iter().copied().collect(),
             decls: Vec::new(),
@@ -367,6 +435,7 @@ pub(super) fn type_region(
             num_sites: Vec::new(),
             calls: Vec::new(),
             joins: BTreeMap::new(),
+            str_keys: false,
         },
         loop_vars: Vec::new(),
         declared: Vec::new(),
@@ -376,7 +445,10 @@ pub(super) fn type_region(
         elem_stores,
     };
     if let Some(LoopVar::Slot(s)) = shape.loop_var() {
-        w.t.slot_kind.insert(s, SlotKind::Int);
+        // A `Str` list's variable holds no machine value (`K::StrItem`).
+        if w.str_var.is_none() {
+            w.t.slot_kind.insert(s, SlotKind::Int);
+        }
         w.loop_vars.push(s);
     }
     for (start, end, leaves) in shape.segments() {

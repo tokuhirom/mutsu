@@ -28,6 +28,8 @@ pub(super) fn clty(k: K) -> types::Type {
         K::Arr(_) => types::I64,
         // The row index a grid's first subscript applied.
         K::Row(_) => types::I64,
+        // A placeholder word, and a `"prefix$i"` key's Int.
+        K::StrConst(_) | K::IntKey(_) | K::StrItem | K::Sunk => types::I64,
     }
 }
 
@@ -37,6 +39,9 @@ pub(super) struct Em<'f, 'c> {
     pub(super) vars: BTreeMap<u32, (Variable, SlotKind)>,
     pub(super) bail: Block,
     pub(super) var: Option<LoopVar>,
+    /// A `Str` list loop's variable slot, whose reads are the counter as the
+    /// item's index (`K::StrItem`).
+    pub(super) str_var: Option<u32>,
     /// The outermost loop's counter (the topic of an implicit-topic `for`).
     pub(super) counter: Variable,
     pub(super) ctxp: ClValue,
@@ -246,6 +251,10 @@ impl Em<'_, '_> {
                 continue;
             }
             match op {
+                // A `Str` list's variable: the item's index (`K::StrItem`).
+                OpCode::GetLocal(s) if self.str_var == Some(*s) => {
+                    stack.push((self.b.use_var(self.counter), K::StrItem));
+                }
                 OpCode::GetLocal(s) if self.elem_reads.iter().any(|e| e.0 == *s) => {
                     let v = self.b.ins().iconst(types::I64, i64::from(*s));
                     stack.push((v, K::Arr(*s)));
@@ -282,16 +291,39 @@ impl Em<'_, '_> {
                     ..
                 } => {
                     let (v, k) = stack.pop()?;
-                    let (index, _) = stack.pop()?;
+                    let (index, key_kind) = stack.pop()?;
                     if *is_positional {
                         self.elem_store(*slot, index, v, k);
+                    } else if let K::IntKey(prefix) = key_kind {
+                        self.hash_store_prefixed(*slot, prefix, index, v, k);
                     } else {
                         self.hash_store(*slot, index, v, k);
                     }
                     stack.push((v, k));
                 }
+                OpCode::ArrayPush {
+                    target_slot: Some(slot),
+                    ..
+                } => {
+                    let (v, k) = stack.pop()?;
+                    self.elem_push(*slot, v, k);
+                    let none = self.b.ins().iconst(types::I64, 0);
+                    stack.push((none, K::Sunk));
+                }
                 OpCode::SinkPopAssign => {
                     stack.pop()?;
+                }
+                OpCode::SinkPop(..) => {
+                    stack.pop()?;
+                }
+                OpCode::PreIncrementIndex(_, Some(slot), false)
+                | OpCode::PreDecrementIndex(_, Some(slot), false)
+                | OpCode::PostIncrementIndex(_, Some(slot), false)
+                | OpCode::PostDecrementIndex(_, Some(slot), false) => {
+                    let (key, key_kind) = stack.pop()?;
+                    self.hash_incdec(op, *slot, key, key_kind);
+                    let none = self.b.ins().iconst(types::I64, 0);
+                    stack.push((none, K::Sunk));
                 }
                 OpCode::PreIncrement(_, Some(s))
                 | OpCode::PreDecrement(_, Some(s))
@@ -309,6 +341,20 @@ impl Em<'_, '_> {
                 OpCode::GetGlobal(_) => {
                     debug_assert_eq!(self.var, Some(LoopVar::Topic));
                     stack.push((self.b.use_var(self.counter), K::Int));
+                }
+                // A `"prefix$i"` key's pieces: the constant has no machine
+                // value (its index travels in the kind), the key carries the Int.
+                OpCode::LoadConst(c) if super::vm_loop_kernel_types::str_const(self.code, *c) => {
+                    let none = self.b.ins().iconst(types::I64, 0);
+                    stack.push((none, K::StrConst(*c)));
+                }
+                OpCode::StringConcat(2) => {
+                    let (y, _) = stack.pop()?;
+                    let (_, x) = stack.pop()?;
+                    let K::StrConst(c) = x else {
+                        return None;
+                    };
+                    stack.push((y, K::IntKey(c)));
                 }
                 OpCode::LoadConst(c) => {
                     let (k, iv, fv) = num_const(self.code, *c)?;

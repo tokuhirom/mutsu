@@ -310,16 +310,20 @@ impl Interpreter {
             }
             // Cost: O(c), c = captured names (one scope-map insert, and a name copy, each);
             // O(1) (one payload allocation) for a literal that captures nothing.
+            // What the pattern text says is settled once per chunk
+            // (`regex_literal_facts`).
             OpCode::LoadRegexClosure {
                 const_idx,
                 topic,
                 captures,
             } => {
+                let facts = Self::regex_literal_facts(code, *const_idx);
                 let v = self.capture_regex_closure(
                     code,
                     &code.constants[*const_idx as usize],
                     *topic,
                     captures,
+                    facts,
                 );
                 self.stack.push(v);
                 *ip += 1;
@@ -1650,7 +1654,7 @@ impl Interpreter {
                         val = if constraint_from_cell {
                             self.typed_scalar_nil_seed_value_with_base(
                                 &constraint,
-                                Some(constraint.clone()),
+                                Some(&constraint),
                             )
                         } else {
                             self.typed_scalar_nil_seed_value(&name, &constraint)
@@ -5266,11 +5270,7 @@ impl Interpreter {
             // under 256 bytes) when the result is built as strands (ADR-0120);
             // O(n), n = total chars, for a result under `STRAND_MIN_BYTES`.
             OpCode::StringConcat(n) => {
-                self.sync_source_line(code, *ip);
-                // #11217: a render truncated by a stack overflow raises.
-                crate::value::render_guard::check_render(
-                    self.exec_string_concat_op(*n, code.interp_part_names_at(*ip)),
-                )?;
+                self.exec_string_concat_at(code, *ip, *n)?;
                 *ip += 1;
             }
 
@@ -6818,12 +6818,22 @@ impl Interpreter {
                 smiley_from_pragma,
             ) => {
                 self.sync_source_line(code, *ip);
+                // The statement-form declaration store follows its check
+                // directly; an expression-form one has a `Dup` in between.
+                let feeds_decl_store = matches!(
+                    code.ops.get(*ip + 1),
+                    Some(OpCode::SetLocalDecl {
+                        typechecked: true,
+                        ..
+                    })
+                );
                 self.exec_type_check_op(
                     code,
                     *tc_idx,
                     *var_name_idx,
                     *has_explicit_initializer,
                     *smiley_from_pragma,
+                    feeds_decl_store,
                 )?;
                 *ip += 1;
             }

@@ -351,11 +351,17 @@ fn build(
 
     // `open` = the current block still needs a terminator.
     let mut open = true;
+    // The op just emitted together with the one before it (a fused
+    // element store and its sink): skip it.
+    let mut fused_next = false;
     for (i, op) in code.ops[start..end]
         .iter()
         .enumerate()
         .map(|(k, op)| (start + k, op))
     {
+        if std::mem::take(&mut fused_next) {
+            continue;
+        }
         if let Some(&blk) = block_at.get(&i) {
             if open {
                 b.ins().jump(blk, &[]);
@@ -434,6 +440,15 @@ fn build(
             OpCode::Mul if tier_b.is_some() => {
                 let tb = tier_b.as_ref().unwrap();
                 tb.emit_int_num_arith(&mut b, IntArith::Mul, helpers::mul as *const () as usize);
+            }
+            OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor if let Some(tb) = &tier_b => {
+                use super::vm_jit_tier_b_bitop::IntBitOp;
+                let (bop, shim) = match op {
+                    OpCode::BitAnd => (IntBitOp::And, helpers::bit_and as *const () as usize),
+                    OpCode::BitOr => (IntBitOp::Or, helpers::bit_or as *const () as usize),
+                    _ => (IntBitOp::Xor, helpers::bit_xor as *const () as usize),
+                };
+                tb.emit_int_bitop(&mut b, bop, shim);
             }
             OpCode::IntDiv if tier_b.is_some() => {
                 let tb = tier_b.as_ref().unwrap();
@@ -870,6 +885,30 @@ fn build(
                         &mut b,
                         sigs.s_call,
                         super::vm_jit_native_int_step::native_int_step as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                } else if super::vm_jit_element_step::sunk_element_store_at(code, i, end)
+                    && !block_at.contains_key(&(i + 1))
+                {
+                    // An element store statement and its sink, as one shim.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_element_step::element_store_sunk as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                    fused_next = true;
+                } else if matches!(op, OpCode::StringConcat(_)) {
+                    // A string interpolation: the op's body without the
+                    // interpreter dispatch.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_concat_step::concat_step as *const () as usize,
                         &[interp, codep, opidx, fnsp],
                     )?;
                     check_status(&mut b, status);

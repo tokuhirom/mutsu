@@ -168,6 +168,7 @@ mod vm_lexsub_free_slot;
 mod vm_light_aggregate_params;
 mod vm_maybe_call_miss_lane;
 mod vm_module_own_type;
+mod vm_nil_absorb_lane;
 mod vm_sequence_role_delegate;
 mod vm_static_view_call;
 use vm_frame_lexical::FrameLexicalCallSite;
@@ -200,6 +201,7 @@ mod vm_bareword_site;
 mod vm_call_method_site_lane;
 mod vm_call_nqp_list;
 mod vm_cursor_match_lane;
+mod vm_grammar_parse_site;
 mod vm_iterator_site_lane;
 mod vm_method_site_lane;
 mod vm_method_site_static;
@@ -208,6 +210,7 @@ mod vm_shapeless_site_lane;
 pub(crate) use vm_attr_type_constraint::AttrTypeConstraintCache;
 mod vm_accessor_lane;
 mod vm_accessor_read_plan;
+mod vm_bless_lane;
 mod vm_block_alias_sync;
 pub(crate) mod vm_block_env;
 mod vm_call_method_compiled_mut;
@@ -240,13 +243,16 @@ mod vm_eqv_instances;
 mod vm_instance_method_front;
 mod vm_lazy_named_args;
 mod vm_multi_light_call;
+pub(crate) mod vm_named_param_bind;
 mod vm_operator_values;
+pub(crate) mod vm_phase_step_lean;
 mod vm_pseudo_method_lane;
 mod vm_role_default_pun;
 mod vm_str_eq_local_const;
 mod vm_string_concat_user;
 mod vm_take_method_lane;
 mod vm_trailing_sub_decl;
+pub(crate) mod vm_user_new_lane;
 pub(crate) use vm_operator_values::StrCmp;
 mod vm_compile_diagnostics;
 mod vm_concat_assign;
@@ -324,6 +330,8 @@ pub(crate) mod vm_jit;
 #[cfg(feature = "jit")]
 mod vm_jit_compile;
 #[cfg(feature = "jit")]
+mod vm_jit_concat_step;
+#[cfg(feature = "jit")]
 mod vm_jit_dump;
 #[cfg(feature = "jit")]
 mod vm_jit_element_step;
@@ -337,6 +345,8 @@ mod vm_jit_native_int_step;
 mod vm_jit_support;
 #[cfg(feature = "jit")]
 mod vm_jit_tier_b;
+#[cfg(feature = "jit")]
+mod vm_jit_tier_b_bitop;
 #[cfg(feature = "jit")]
 mod vm_jit_tier_b_flow;
 #[cfg(feature = "jit")]
@@ -402,10 +412,13 @@ pub(crate) mod vm_method_dispatch;
 pub(crate) mod vm_method_fast_gate;
 mod vm_method_finalize;
 pub(crate) mod vm_method_frame_plan;
+pub(crate) mod vm_method_kernel;
 pub(crate) mod vm_method_lean_frame;
 mod vm_method_named_slurpy;
 mod vm_method_return_spec;
 mod vm_method_role_bindings;
+pub(crate) mod vm_method_site_ic;
+pub(crate) mod vm_method_site_ic_kernel;
 pub(crate) mod vm_method_slot_frame;
 mod vm_method_straight;
 pub(crate) mod vm_misc_assign;
@@ -499,6 +512,7 @@ mod vm_react_subscriptions;
 mod vm_react_supply_helpers;
 mod vm_reduction_concat_single;
 mod vm_regex_bool;
+mod vm_regex_literal_facts;
 mod vm_register_ops;
 mod vm_register_proto_ops;
 mod vm_register_sub_ops;
@@ -586,6 +600,7 @@ pub(crate) use vm_scalar_param_bind::ScalarParamBind;
 mod vm_var_ops;
 mod vm_var_trait_ops;
 mod vm_var_type_ops;
+mod vm_var_type_user_site;
 mod vm_whatever_code_call;
 
 fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
