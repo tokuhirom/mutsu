@@ -73,6 +73,25 @@ pub(super) fn compile(cf: &CompiledFunction) -> Option<KernelInfo> {
     })
 }
 
+/// Compile a `.map` callback's recompiled body (`vm_map_kernel`) as a
+/// one-parameter kernel over the topic in `topic_slot`, with the same
+/// admission and lowering as a sub. A body that calls anything declines: an
+/// admitted `CallFunc` is a self-call, and a callback has no self.
+// Cost: O(n) admission plus one Cranelift compile, n = ops.
+pub(super) fn compile_callback(code: &CompiledCode, topic_slot: usize) -> Option<KernelInfo> {
+    let params = [topic_slot];
+    let shape = scan(code, &params)?;
+    if shape.self_name.is_some() {
+        return None;
+    }
+    let entry = with_engine(|module, n| build(module, n, code, &params, &shape))?;
+    Some(KernelInfo {
+        entry,
+        arity: 1,
+        self_name: None,
+    })
+}
+
 fn build(
     module: &mut cranelift_jit::JITModule,
     n: u64,
