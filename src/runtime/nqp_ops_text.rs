@@ -41,7 +41,8 @@ impl Interpreter {
             // codepoint `nqp::ordat` reports).
             // Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
             "iscclass" => {
-                let src = args.get(1).unwrap_or(&Value::NIL);
+                let nil = Value::NIL;
+                let src = args.get(1).unwrap_or(&nil);
                 let yes = nqp_iscclass(iarg(args, 0), src, iarg(args, 2));
                 Ok(Value::int(yes as i64))
             }
@@ -50,7 +51,8 @@ impl Interpreter {
             // window's END when there is none (`cclass::nqp_find_cclass`).
             // Cost: O(d), d = graphemes scanned.
             "findcclass" | "findnotcclass" => {
-                let src = args.get(1).unwrap_or(&Value::NIL);
+                let nil = Value::NIL;
+                let src = args.get(1).unwrap_or(&nil);
                 let found = nqp_find_cclass(
                     op == "findcclass",
                     iarg(args, 0),
