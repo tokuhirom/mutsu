@@ -57,12 +57,21 @@ impl Interpreter {
         };
         // The variable's root as `named_root_struct_guard` finds it: this
         // frame's slot, else the env (a captured `@a` a `start` block closes
-        // over).
-        let root = self
-            .gate_local_slot_at(code, target_slot, name)
+        // over). `gate_local_slot_at` and `Env::get`, asked through the
+        // constant's pre-interned symbol: by name, the slot probe re-hashed
+        // the text into the interner and the env read interned it again, on
+        // every store.
+        let sym = code.const_sym(name_idx);
+        let slot = match target_slot {
+            Some(s) if (s as usize) < self.locals.len() => Some(s as usize),
+            Some(_) => None,
+            None => code.local_slots_of(sym).first().map(|&s| s as usize),
+        };
+        let root = slot
+            .filter(|&slot| code.is_plain_local(slot))
             .and_then(|slot| self.locals.get(slot))
             .filter(|v| !v.is_nil())
-            .or_else(|| self.env().get(name));
+            .or_else(|| self.env().get_sym(sym));
         let Some(ValueView::ContainerRef(cell)) = root.map(Value::view) else {
             return false;
         };
