@@ -7,6 +7,7 @@ mod lexsub_free_slots;
 #[path = "opcode/nested_decl_names_tests.rs"]
 mod nested_decl_names_tests;
 mod proto_decl;
+mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
@@ -7315,6 +7316,22 @@ pub(crate) struct CompiledCode {
     /// (ADR-12529 §2.1). Populated with `param_locals`; empty for hand-built
     /// chunks.
     pub(crate) readonly_code_params: rustc_hash::FxHashSet<Symbol>,
+    /// The readonly `for` loop parameters (`-> $t`, no `is rw`/`is copy`/
+    /// `is raw`, not `<->`, never `:=`-rebound, never passed as a container)
+    /// whose name no other local of this code shares. Within one iteration
+    /// nothing can rebind or assign such a binding, so a closure created in
+    /// that iteration may freeze its value as `readonly_code_params` does
+    /// (`capture_upvalues`), instead of reading the name back from the env on
+    /// every `GetUpvalue` (#19406). Per iteration only: unlike
+    /// `readonly_code_params`, the binding changes between iterations, so
+    /// nothing that outlives an iteration (`vm_lexsub_aliases`) may rely on it.
+    /// Filled by `compute_needs_env_sync` from
+    /// `readonly_loop_param_candidates`.
+    pub(crate) readonly_loop_params: rustc_hash::FxHashSet<Symbol>,
+    /// Compile-time scratch for `readonly_loop_params`: each readonly loop
+    /// parameter's name and slot, recorded when the loop is compiled and
+    /// filtered once the chunk's locals and ops are final.
+    pub(crate) readonly_loop_param_candidates: Vec<(Symbol, u32)>,
     /// Out-of-band lexical scope chains for `SymbolicDeref` sites (indexed by the
     /// op's `scopes_idx`). `$::($name)::x` can only be recognised as an `OUTER::`
     /// lookup once the name string exists, by which time the compile-time scope
@@ -9022,6 +9039,8 @@ impl CompiledCode {
             param_local_slots: Vec::new(),
             param_locals: rustc_hash::FxHashSet::default(),
             readonly_code_params: rustc_hash::FxHashSet::default(),
+            readonly_loop_params: rustc_hash::FxHashSet::default(),
+            readonly_loop_param_candidates: Vec::new(),
             lex_scopes: Vec::new(),
             closure_compiled_codes: Vec::new(),
             compiled_fns: None,
@@ -10278,6 +10297,7 @@ impl CompiledCode {
         self.compute_locals_sym();
         self.compute_free_vars();
         self.compute_fresh_locals();
+        self.compute_readonly_loop_params();
         // Collect env-only `my` declarations so the method-dispatch return merge
         // can treat them as callee-local and not propagate them into a same-named
         // caller lexical across (self-)recursion. Two sources:
