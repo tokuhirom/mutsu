@@ -14,7 +14,7 @@
 //! declines the routine, so a new opcode can only make kernels rarer.
 
 use super::vm_jit_compile::with_engine;
-use super::vm_kernel_admit::{Shape, admit_signature, int_const, plain_decl, scan};
+use super::vm_kernel_admit::{Shape, admit_signature, int_const, plain_decl, scan, scan_predicate};
 use super::*;
 
 use cranelift_codegen::ir::condcodes::IntCC;
@@ -70,6 +70,7 @@ pub(super) fn compile(cf: &CompiledFunction) -> Option<KernelInfo> {
         entry,
         arity: arity as u8,
         self_name: shape.self_name,
+        returns_bool: false,
     })
 }
 
@@ -78,9 +79,20 @@ pub(super) fn compile(cf: &CompiledFunction) -> Option<KernelInfo> {
 /// admission and lowering as a sub. A body that calls anything declines: an
 /// admitted `CallFunc` is a self-call, and a callback has no self.
 // Cost: O(n) admission plus one Cranelift compile, n = ops.
-pub(super) fn compile_callback(code: &CompiledCode, topic_slot: usize) -> Option<KernelInfo> {
+///
+/// `predicate` (a `.grep` callback) also admits a body whose value is a
+/// comparison result, returned as 0 or 1 ([`KernelInfo::returns_bool`]).
+pub(super) fn compile_callback(
+    code: &CompiledCode,
+    topic_slot: usize,
+    predicate: bool,
+) -> Option<KernelInfo> {
     let params = [topic_slot];
-    let shape = scan(code, &params)?;
+    let shape = if predicate {
+        scan_predicate(code, &params)?
+    } else {
+        scan(code, &params)?
+    };
     if shape.self_name.is_some() {
         return None;
     }
@@ -89,6 +101,7 @@ pub(super) fn compile_callback(code: &CompiledCode, topic_slot: usize) -> Option
         entry,
         arity: 1,
         self_name: None,
+        returns_bool: shape.result_bool,
     })
 }
 
@@ -214,7 +227,7 @@ fn build(
                 guard(&mut b, ok);
                 stack.push(r);
             }
-            OpCode::IntDiv | OpCode::IntMod => {
+            OpCode::IntDiv | OpCode::IntMod | OpCode::Mod => {
                 // Raku's floored `div`/`mod`, as Tier B's `emit_int_divmod`
                 // and `Integer::div_floor`/`mod_floor`: a zero divisor and
                 // `i64::MIN div -1` bail to the generic path.
@@ -243,6 +256,21 @@ fn build(
                     b.ins().iadd(rem, adj)
                 };
                 stack.push(r);
+            }
+            OpCode::DivisibleBy => {
+                // `%%`: a zero divisor raises on the generic path, and
+                // `i64::MIN %% -1` bails with the floored `mod` above.
+                let y = stack.pop()?;
+                let x = stack.pop()?;
+                let nonzero = b.ins().icmp_imm_s(IntCC::NotEqual, y, 0);
+                guard(&mut b, nonzero);
+                let is_min = b.ins().icmp_imm_s(IntCC::Equal, x, i64::MIN);
+                let is_m1 = b.ins().icmp_imm_s(IntCC::Equal, y, -1);
+                let both = b.ins().band(is_min, is_m1);
+                let fine = b.ins().icmp_imm_s(IntCC::Equal, both, 0);
+                guard(&mut b, fine);
+                let rem = b.ins().srem(x, y);
+                stack.push(b.ins().icmp_imm_s(IntCC::Equal, rem, 0));
             }
             OpCode::NumLt
             | OpCode::NumLe
@@ -307,6 +335,12 @@ fn build(
     }
     if open {
         let v = stack.pop()?;
+        // A predicate's comparison result is returned as 0 or 1.
+        let v = if shape.result_bool {
+            b.ins().uextend(types::I64, v)
+        } else {
+            v
+        };
         ret(&mut b, v);
     }
     b.switch_to_block(bail);

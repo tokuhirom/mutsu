@@ -78,6 +78,9 @@ pub(super) enum K {
 pub(super) struct Shape {
     pub(super) targets: std::collections::BTreeSet<usize>,
     pub(super) self_name: Option<Symbol>,
+    /// The value falling off the end is a comparison result (only admitted
+    /// by [`scan_predicate`]).
+    pub(super) result_bool: bool,
 }
 
 /// Whether `op` is a `SetVarDynamic` the kernel may treat as a plain slot
@@ -107,6 +110,17 @@ pub(super) fn int_const(code: &CompiledCode, idx: u32) -> Option<i64> {
 
 // Cost: O(n), n = ops.
 pub(super) fn scan(code: &CompiledCode, params: &[usize]) -> Option<Shape> {
+    scan_ending(code, params, false)
+}
+
+/// [`scan`] for a predicate body (a `.grep` callback): the value falling off
+/// the end may also be a comparison result.
+// Cost: O(n), n = ops.
+pub(super) fn scan_predicate(code: &CompiledCode, params: &[usize]) -> Option<Shape> {
+    scan_ending(code, params, true)
+}
+
+fn scan_ending(code: &CompiledCode, params: &[usize], allow_bool: bool) -> Option<Shape> {
     let ops = &code.ops;
     let len = ops.len();
     let mut targets = std::collections::BTreeSet::new();
@@ -178,7 +192,12 @@ pub(super) fn scan(code: &CompiledCode, params: &[usize]) -> Option<Shape> {
                 int_const(code, *k)?;
                 stack.push(K::Int);
             }
-            OpCode::Add | OpCode::Sub | OpCode::Mul | OpCode::IntDiv | OpCode::IntMod => {
+            OpCode::Add
+            | OpCode::Sub
+            | OpCode::Mul
+            | OpCode::IntDiv
+            | OpCode::IntMod
+            | OpCode::Mod => {
                 if stack.pop()? != K::Int || stack.pop()? != K::Int {
                     return None;
                 }
@@ -189,7 +208,8 @@ pub(super) fn scan(code: &CompiledCode, params: &[usize]) -> Option<Shape> {
             | OpCode::NumGt
             | OpCode::NumGe
             | OpCode::NumEq
-            | OpCode::NumNe => {
+            | OpCode::NumNe
+            | OpCode::DivisibleBy => {
                 if stack.pop()? != K::Int || stack.pop()? != K::Int {
                     return None;
                 }
@@ -271,8 +291,13 @@ pub(super) fn scan(code: &CompiledCode, params: &[usize]) -> Option<Shape> {
         return None;
     }
     // Falling off the end returns the value on top of the stack.
-    if live && (stack.len() != 1 || stack[0] != K::Int) {
+    let result_bool = live && stack.len() == 1 && stack[0] == K::Bool;
+    if live && (stack.len() != 1 || (stack[0] != K::Int && !(allow_bool && result_bool))) {
         return None;
     }
-    Some(Shape { targets, self_name })
+    Some(Shape {
+        targets,
+        self_name,
+        result_bool,
+    })
 }

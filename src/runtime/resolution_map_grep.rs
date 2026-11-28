@@ -980,7 +980,7 @@ impl Interpreter {
                 let mut kernel = topic_slot
                     .filter(|_| topic_env_free && arity == 1 && !has_next_phaser)
                     .and_then(|slot| {
-                        crate::vm::vm_map_kernel::MapKernel::for_callback(code, slot, src.buf.len())
+                        crate::vm::vm_map_kernel::MapKernel::for_callback(code, slot, src.buf.len(), false)
                     });
                 let mut i = 0usize;
                 let mut by_last = false;
