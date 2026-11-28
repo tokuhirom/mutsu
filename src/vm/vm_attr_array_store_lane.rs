@@ -132,7 +132,10 @@ impl Interpreter {
         attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
         layout_id: u32,
         slot: usize,
-    ) -> Option<(crate::symbol::Symbol, crate::gc::Gc<crate::value::ArrayData>)> {
+    ) -> Option<(
+        crate::symbol::Symbol,
+        crate::gc::Gc<crate::value::ArrayData>,
+    )> {
         let map = attributes.as_map();
         let layout = map.layout()?;
         if layout.id() != layout_id
