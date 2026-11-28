@@ -60,15 +60,18 @@ impl Interpreter {
             return None;
         }
         let len = self.stack.len();
-        let (target, func) = (self.stack.get(len.checked_sub(2)?)?, self.stack.last()?);
+        let target = self.stack.get(len.checked_sub(2)?)?;
         if !matches!(target.view(), ValueView::Array(..))
-            || !matches!(func.view(), ValueView::Sub(_))
-            || self.native_lever_a_user_override(target, method)
+            || !matches!(self.stack.last()?.view(), ValueView::Sub(_))
         {
             return None;
         }
+        let target = target.clone();
+        if self.native_lever_a_user_override(&target, method) {
+            return None;
+        }
         let func = self.stack.pop()?;
-        let target = self.stack.pop()?;
+        self.stack.pop();
         self.pending_call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "map-rw-lane");
