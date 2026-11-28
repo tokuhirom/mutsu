@@ -457,6 +457,22 @@ pub(crate) enum TrOp {
         signed: bool,
         push: u32,
     },
+    /// A whole character-class scan as one op (`peephole_copy_loop.rs`):
+    /// `OrdAtLocalRef { text, pos_ref }` at this index, then
+    /// `JumpAtPosIOuter { outer, on, target: exit }`,
+    /// `AddRefICVoid { pos_ref, c }` and `Jump(<this index>)`. The op runs
+    /// the loop in place: while the table in free variable `outer` does not
+    /// send the codepoint at the reference's position to `exit`, the
+    /// position advances by `c`; then it continues at `exit`. `nom-ws`'s
+    /// whitespace skip.
+    ScanAtPosIRef {
+        text: u16,
+        pos_ref: u16,
+        outer: u16,
+        on: bool,
+        c: i32,
+        exit: u32,
+    },
 
     // ---- inlined callees (ADR-8673 D2, `compile/inline_call.rs`) ----
     /// Enter the inlined body of `chunk.inline_regions[region]`: the guards a
@@ -528,6 +544,7 @@ impl TrOp {
             | TrOp::JumpCmpOrdAtRefC { target: t, .. }
             | TrOp::JumpCmpOrdAtSlotC { target: t, .. }
             | TrOp::ShiftCopyRun { push: t, .. }
+            | TrOp::ScanAtPosIRef { exit: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(t),
             _ => None,
@@ -551,6 +568,7 @@ impl TrOp {
             | TrOp::JumpCmpOrdAtRefC { target: t, .. }
             | TrOp::JumpCmpOrdAtSlotC { target: t, .. }
             | TrOp::ShiftCopyRun { push: t, .. }
+            | TrOp::ScanAtPosIRef { exit: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(*t),
             _ => None,

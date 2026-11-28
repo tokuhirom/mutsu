@@ -554,6 +554,32 @@ impl Interpreter {
                     )?;
                     continue;
                 }
+                // Cost: O(k), k = codepoints scanned.
+                TrOp::ScanAtPosIRef {
+                    text,
+                    pos_ref,
+                    outer,
+                    on,
+                    c,
+                    exit,
+                } => {
+                    let r = self.trir.nl[nbase + *pos_ref as usize] as usize;
+                    loop {
+                        let t = &mut self.trir;
+                        let cp = Self::trir_ord_at_memo(
+                            &mut t.str_memo,
+                            &t.ol[obase + *text as usize],
+                            t.nl[r],
+                        );
+                        let v = Self::trir_atpos_i(&t.outers[cbase + *outer as usize], cp)?;
+                        if (v != 0) == *on {
+                            break;
+                        }
+                        self.trir.nl[r] = nat::add_i(self.trir.nl[r], *c as i64);
+                    }
+                    ip = *exit as usize;
+                    continue;
+                }
                 TrOp::PushISlotLocalVoid { list, slot } => {
                     let i = self.trir.nl[nbase + *slot as usize];
                     self.trir_push_int_local(obase + *list as usize, i)?;

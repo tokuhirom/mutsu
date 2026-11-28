@@ -21,6 +21,11 @@
 //! one op, walking the tests itself, until a codepoint leaves for somewhere
 //! other than the push or the list runs out.
 //!
+//! `nom-ws`'s whitespace skip is the same shape on a smaller scale: four ops
+//! per whitespace character (read the codepoint at `$pos`, test it in the
+//! table, advance `$pos`, jump back), which [`TrOp::ScanAtPosIRef`] runs as
+//! one.
+//!
 //! [`fuse_copy_loops`] replaces the shift at `h` by [`TrOp::ShiftCopyRun`]
 //! in place. Nothing moves: the tests, the push and the back edge stay where
 //! they were, since the paths that leave the loop (an escape, an error) and
@@ -33,11 +38,16 @@ use super::TrOp;
 /// codepoint, so it should stay a handful of comparisons.
 const MAX_TESTS: usize = 16;
 
-/// Replace each codepoint copy loop's shift by [`TrOp::ShiftCopyRun`].
+/// Replace each codepoint copy loop's shift by [`TrOp::ShiftCopyRun`], and
+/// each character-class scan loop's read by [`TrOp::ScanAtPosIRef`].
 /// In place; no op moves, so no target changes.
 // Cost: O(n * MAX_TESTS), n = ops in the chunk.
 pub(crate) fn fuse_copy_loops(ops: &mut [TrOp]) {
     for h in 0..ops.len() {
+        if let Some(scan) = scan_loop(ops, h) {
+            ops[h] = scan;
+            continue;
+        }
         let TrOp::ShiftIStoreLocal {
             list,
             slot,
@@ -58,6 +68,40 @@ pub(crate) fn fuse_copy_loops(ops: &mut [TrOp]) {
             signed,
             push: push as u32,
         };
+    }
+}
+
+/// The [`TrOp::ScanAtPosIRef`] for a character-class scan loop headed at
+/// `h`: `OrdAtLocalRef { text, pos_ref }; JumpAtPosIOuter { outer, on,
+/// target: exit }; AddRefICVoid { pos_ref, c }; Jump(h)`, the one reference
+/// read, tested and advanced. The four ops stay behind it, as for a copy
+/// loop.
+// Cost: O(1).
+fn scan_loop(ops: &[TrOp], h: usize) -> Option<TrOp> {
+    let TrOp::OrdAtLocalRef { text, pos_ref } = *ops.get(h)? else {
+        return None;
+    };
+    let TrOp::JumpAtPosIOuter {
+        outer,
+        on,
+        target: exit,
+    } = *ops.get(h + 1)?
+    else {
+        return None;
+    };
+    let TrOp::AddRefICVoid { pos_ref: r, c } = *ops.get(h + 2)? else {
+        return None;
+    };
+    match ops.get(h + 3)? {
+        TrOp::Jump(back) if *back as usize == h && r == pos_ref => Some(TrOp::ScanAtPosIRef {
+            text,
+            pos_ref,
+            outer,
+            on,
+            c,
+            exit,
+        }),
+        _ => None,
     }
 }
 
@@ -183,6 +227,53 @@ mod tests {
         ];
         fuse_copy_loops(&mut backward);
         assert!(matches!(backward[0], TrOp::ShiftIStoreLocal { .. }));
+    }
+
+    #[test]
+    fn nom_ws_shaped_scan_is_one_op() {
+        let mut ops = vec![
+            TrOp::OrdAtLocalRef {
+                text: 0,
+                pos_ref: 1,
+            },
+            TrOp::JumpAtPosIOuter {
+                outer: 0,
+                on: false,
+                target: 4,
+            },
+            TrOp::AddRefICVoid { pos_ref: 1, c: 1 },
+            TrOp::Jump(0),
+            TrOp::ReturnNil,
+        ];
+        fuse_copy_loops(&mut ops);
+        assert!(matches!(
+            ops[0],
+            TrOp::ScanAtPosIRef {
+                text: 0,
+                pos_ref: 1,
+                outer: 0,
+                on: false,
+                c: 1,
+                exit: 4,
+            }
+        ));
+        // Advancing another reference than the one read is not a scan.
+        let mut other = vec![
+            TrOp::OrdAtLocalRef {
+                text: 0,
+                pos_ref: 1,
+            },
+            TrOp::JumpAtPosIOuter {
+                outer: 0,
+                on: false,
+                target: 4,
+            },
+            TrOp::AddRefICVoid { pos_ref: 2, c: 1 },
+            TrOp::Jump(0),
+            TrOp::ReturnNil,
+        ];
+        fuse_copy_loops(&mut other);
+        assert!(matches!(other[0], TrOp::OrdAtLocalRef { .. }));
     }
 
     #[test]
