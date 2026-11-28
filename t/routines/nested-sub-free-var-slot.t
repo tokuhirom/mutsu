@@ -5,7 +5,7 @@ use nqp;
 # own frame (ADR-18244 stage B, #18274): the first read of a call resolves the
 # alias, later reads load it. Every answer here must match a by-name read.
 
-plan 17;
+plan 18;
 
 # Scalar, array and hash reads across many calls, with writes in between.
 {
@@ -208,3 +208,20 @@ plan 17;
     }
     is hashy(), 'a|bc', 'a replaced hash is read by the next call';
 }
+
+# A sub whose parameters were its whole frame before the slot was added, with
+# a CATCH that runs at the throw point of a deeper activation.
+{
+    sub outer-rec() {
+        my @log;
+        sub rec($n) {
+            die "bottom" if $n == 0;
+            rec($n - 1);
+            CATCH { default { @log.push: "h$n"; .rethrow if $n < 2 } }
+        }
+        rec(2);
+        @log.join(",")
+    }
+    is outer-rec(), 'h0,h1,h2', 'a recursive handler reads its own activation\'s parameter';
+}
+

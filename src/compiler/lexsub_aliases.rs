@@ -190,6 +190,10 @@ impl Compiler {
             };
             let mut cf = (**cf).clone();
             std::sync::Arc::make_mut(&mut cf.code).apply_lexsub_free_slot_plan(plan);
+            // The appended locals grow the frame: whether the parameters alone
+            // fill it (`params_fill_frame`, which sizes the light paths' frame)
+            // was decided for the body before them.
+            cf.precompute_param_local_slots();
             self.compiled_functions.insert(*key, cf);
         }
     }
