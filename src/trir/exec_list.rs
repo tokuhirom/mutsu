@@ -133,6 +133,55 @@ impl Interpreter {
         }
     }
 
+    /// Run [`TrOp::ShiftCopyRun`] at `ip`: shift a codepoint off the list in
+    /// boxed slot `lists.0` into native slot `slot_abs`, walk the tests after
+    /// `ip` with it, and push it onto `lists.1` when they lead to `push`;
+    /// repeat while the source list is not empty. Answers the op to continue
+    /// at: `push + 2` once the list is empty, or wherever a codepoint left
+    /// the tests. Exactly the ops the fused one stands for, in the same order
+    /// (`peephole_copy_loop.rs` proved the tests read only the slot and only
+    /// jump forward, so the walk ends).
+    // Cost: O(k * t), k = codepoints copied before one leaves the loop,
+    // t = tests between the shift and the push.
+    pub(super) fn trir_shift_copy_run(
+        &mut self,
+        ops: &[TrOp],
+        ip: usize,
+        (src, dst): (usize, usize),
+        slot_abs: usize,
+        (slot, bits, signed): (u16, u8, bool),
+        push: usize,
+    ) -> Result<usize, RuntimeError> {
+        loop {
+            let raw = self.trir_shift_int_local(src)?;
+            let v = super::exec_str::wrap_sized(raw, bits, signed);
+            self.trir.nl[slot_abs] = v;
+            let mut j = ip + 1;
+            while let Some(TrOp::JumpCmpLC {
+                cmp,
+                on,
+                slot: s,
+                c,
+                target,
+            }) = ops.get(j)
+                && *s == slot
+            {
+                j = if cmp.eval(v, *c as i64) == *on {
+                    *target as usize
+                } else {
+                    j + 1
+                };
+            }
+            if j != push {
+                return Ok(j);
+            }
+            self.trir_push_int_local(dst, v)?;
+            if self.trir_local_elems(src)? == 0 {
+                return Ok(push + 2);
+            }
+        }
+    }
+
     /// Pop the native operand stack.
     ///
     /// The compiler balances every bank, so it is never empty here; a

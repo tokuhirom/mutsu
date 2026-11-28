@@ -437,6 +437,26 @@ pub(crate) enum TrOp {
     /// `UnboxI` of boxed slot `n`, read in place: `LoadObj(n); UnboxI`
     /// without the clone and its drop.
     UnboxILocal(u16),
+    /// A whole codepoint copy loop as one op (`peephole_copy_loop.rs`):
+    /// [`TrOp::ShiftIStoreLocal`] `{ list, slot, bits, signed }` at this
+    /// index, a chain of [`TrOp::JumpCmpLC`] tests of `slot` deciding what
+    /// to do with the codepoint, and on the copy path
+    /// `push: PushISlotLocalVoid { list: dst, slot }` followed by
+    /// `JumpIfNonEmptyLocal { slot: list, target: <this index> }`. The op
+    /// runs the loop in place: each codepoint is shifted into `slot` and
+    /// walked through the tests; one that reaches `push` is pushed onto
+    /// `dst`, and the loop goes on while `list` is not empty, then continues
+    /// at `push + 2`. One that leaves the tests anywhere else continues
+    /// there with `slot` holding it. The ops it stands for stay in place
+    /// behind it, as every other path into them still runs them.
+    ShiftCopyRun {
+        list: u16,
+        slot: u16,
+        dst: u16,
+        bits: u8,
+        signed: bool,
+        push: u32,
+    },
 
     // ---- inlined callees (ADR-8673 D2, `compile/inline_call.rs`) ----
     /// Enter the inlined body of `chunk.inline_regions[region]`: the guards a
@@ -507,6 +527,7 @@ impl TrOp {
             | TrOp::JumpAtPosIOuter { target: t, .. }
             | TrOp::JumpCmpOrdAtRefC { target: t, .. }
             | TrOp::JumpCmpOrdAtSlotC { target: t, .. }
+            | TrOp::ShiftCopyRun { push: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(t),
             _ => None,
@@ -529,6 +550,7 @@ impl TrOp {
             | TrOp::JumpAtPosIOuter { target: t, .. }
             | TrOp::JumpCmpOrdAtRefC { target: t, .. }
             | TrOp::JumpCmpOrdAtSlotC { target: t, .. }
+            | TrOp::ShiftCopyRun { push: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(*t),
             _ => None,

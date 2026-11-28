@@ -533,6 +533,27 @@ impl Interpreter {
                     self.trir.nl[nbase + *slot as usize] =
                         super::exec_str::wrap_sized(v, *bits, *signed);
                 }
+                // Cost: O(k * t), k = codepoints copied before one leaves
+                // the loop, t = tests between the shift and the push (at
+                // most `peephole_copy_loop::MAX_TESTS`).
+                TrOp::ShiftCopyRun {
+                    list,
+                    slot,
+                    dst,
+                    bits,
+                    signed,
+                    push,
+                } => {
+                    ip = self.trir_shift_copy_run(
+                        ops,
+                        ip,
+                        (obase + *list as usize, obase + *dst as usize),
+                        nbase + *slot as usize,
+                        (*slot, *bits, *signed),
+                        *push as usize,
+                    )?;
+                    continue;
+                }
                 TrOp::PushISlotLocalVoid { list, slot } => {
                     let i = self.trir.nl[nbase + *slot as usize];
                     self.trir_push_int_local(obase + *list as usize, i)?;

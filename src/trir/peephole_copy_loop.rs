@@ -1,0 +1,198 @@
+//! Codepoint copy loops as one op (#8673).
+//!
+//! The per-character loop of `JSON::Fast`'s `unjsonify-string` is, after the
+//! rules of [`super::peephole`] reach their fixpoint, six ops:
+//!
+//! ```text
+//!  h    ShiftIStoreLocal { list: L, slot: S }
+//!  h+1  JumpCmpLC { Eq, on: false, slot: S, c: 92, target: t }   -- not `\`
+//!       ...
+//!  t    JumpCmpLC { Eq, on: true,  slot: S, c: 9,  target: die }
+//!  t+1  JumpCmpLC { Eq, on: false, slot: S, c: 10, target: p }
+//!       ...
+//!  p    PushISlotLocalVoid { list: D, slot: S }
+//!  p+1  JumpIfNonEmptyLocal { slot: L, target: h }
+//! ```
+//!
+//! Each op is cheap on its own; what the loop pays for is dispatching six of
+//! them per character, about a third of every op a decode runs. The tests
+//! between the shift and the push read nothing but `S`, so the codepoint's
+//! whole path through them is decided by its value: the loop can run inside
+//! one op, walking the tests itself, until a codepoint leaves for somewhere
+//! other than the push or the list runs out.
+//!
+//! [`fuse_copy_loops`] replaces the shift at `h` by [`TrOp::ShiftCopyRun`]
+//! in place. Nothing moves: the tests, the push and the back edge stay where
+//! they were, since the paths that leave the loop (an escape, an error) and
+//! come back to it still run them one by one.
+
+use super::TrOp;
+
+/// The most tests a codepoint may pass through between the shift and the
+/// push. A longer chain is left to the switch loop: the walk is per
+/// codepoint, so it should stay a handful of comparisons.
+const MAX_TESTS: usize = 16;
+
+/// Replace each codepoint copy loop's shift by [`TrOp::ShiftCopyRun`].
+/// In place; no op moves, so no target changes.
+// Cost: O(n * MAX_TESTS), n = ops in the chunk.
+pub(crate) fn fuse_copy_loops(ops: &mut [TrOp]) {
+    for h in 0..ops.len() {
+        let TrOp::ShiftIStoreLocal {
+            list,
+            slot,
+            bits,
+            signed,
+        } = ops[h]
+        else {
+            continue;
+        };
+        let Some((push, dst)) = copy_path(ops, h, list, slot) else {
+            continue;
+        };
+        ops[h] = TrOp::ShiftCopyRun {
+            list,
+            slot,
+            dst,
+            bits,
+            signed,
+            push: push as u32,
+        };
+    }
+}
+
+/// The push of the copy loop headed by the shift at `h`, and the list it
+/// pushes onto: the one leaf of the test tree below `h` that pushes `slot`
+/// and jumps back to `h` while `list` is not empty. `None` when the tests
+/// read anything but `slot`, jump backwards (the walk must end), number more
+/// than [`MAX_TESTS`], or no leaf is such a push.
+// Cost: O(MAX_TESTS).
+fn copy_path(ops: &[TrOp], h: usize, list: u16, slot: u16) -> Option<(usize, u16)> {
+    let mut found = None;
+    let mut stack = vec![h + 1];
+    let mut tests = 0;
+    while let Some(j) = stack.pop() {
+        match ops.get(j)? {
+            TrOp::JumpCmpLC { slot: s, target, .. } if *s == slot => {
+                tests += 1;
+                let t = *target as usize;
+                if tests > MAX_TESTS || t <= j {
+                    return None;
+                }
+                stack.push(j + 1);
+                stack.push(t);
+            }
+            TrOp::PushISlotLocalVoid { list: dst, slot: s }
+                if *s == slot
+                    && matches!(
+                        ops.get(j + 1),
+                        Some(TrOp::JumpIfNonEmptyLocal { slot: l, target })
+                            if *l == list && *target as usize == h
+                    ) =>
+            {
+                match found {
+                    None => found = Some((j, *dst)),
+                    Some((p, _)) if p == j => {}
+                    Some(_) => return None,
+                }
+            }
+            // Any other leaf leaves the loop.
+            _ => {}
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::trir::TrCmp;
+
+    fn test(c: i32, on: bool, target: u32) -> TrOp {
+        TrOp::JumpCmpLC {
+            cmp: TrCmp::Eq,
+            on,
+            slot: 1,
+            c,
+            target,
+        }
+    }
+
+    fn shift() -> TrOp {
+        TrOp::ShiftIStoreLocal {
+            list: 0,
+            slot: 1,
+            bits: 32,
+            signed: false,
+        }
+    }
+
+    #[test]
+    fn unjsonify_shaped_loop_is_one_op() {
+        let mut ops = vec![
+            shift(),            // 0
+            test(92, false, 3), // 1: not `\`
+            TrOp::Jump(8),      // 2: the escape path
+            test(9, true, 5),   // 3: a tab dies
+            test(10, false, 6), // 4: not a newline: copy it
+            TrOp::ReturnNil,    // 5: the error path
+            TrOp::PushISlotLocalVoid { list: 2, slot: 1 },
+            TrOp::JumpIfNonEmptyLocal { slot: 0, target: 0 },
+            TrOp::ReturnNil, // 8
+        ];
+        fuse_copy_loops(&mut ops);
+        assert!(matches!(
+            ops[0],
+            TrOp::ShiftCopyRun {
+                list: 0,
+                slot: 1,
+                dst: 2,
+                push: 6,
+                ..
+            }
+        ));
+        // The ops it stands for stay where they were.
+        assert!(matches!(ops[1], TrOp::JumpCmpLC { c: 92, .. }));
+        assert!(matches!(ops[6], TrOp::PushISlotLocalVoid { .. }));
+    }
+
+    #[test]
+    fn a_test_of_another_slot_or_a_backward_test_is_not_fused() {
+        let mut other = vec![
+            shift(),
+            TrOp::JumpCmpLC {
+                cmp: TrCmp::Eq,
+                on: false,
+                slot: 7,
+                c: 1,
+                target: 2,
+            },
+            TrOp::PushISlotLocalVoid { list: 2, slot: 1 },
+            TrOp::JumpIfNonEmptyLocal { slot: 0, target: 0 },
+        ];
+        fuse_copy_loops(&mut other);
+        // A test of another slot is a leaf that is not the push, and it is
+        // the only leaf: there is no copy path.
+        assert!(matches!(other[0], TrOp::ShiftIStoreLocal { .. }));
+
+        let mut backward = vec![
+            shift(),
+            test(92, false, 0),
+            TrOp::PushISlotLocalVoid { list: 2, slot: 1 },
+            TrOp::JumpIfNonEmptyLocal { slot: 0, target: 0 },
+        ];
+        fuse_copy_loops(&mut backward);
+        assert!(matches!(backward[0], TrOp::ShiftIStoreLocal { .. }));
+    }
+
+    #[test]
+    fn a_push_that_does_not_loop_back_is_not_fused() {
+        let mut ops = vec![
+            shift(),
+            TrOp::PushISlotLocalVoid { list: 2, slot: 1 },
+            TrOp::JumpIfNonEmptyLocal { slot: 3, target: 0 },
+        ];
+        fuse_copy_loops(&mut ops);
+        assert!(matches!(ops[0], TrOp::ShiftIStoreLocal { .. }));
+    }
+}

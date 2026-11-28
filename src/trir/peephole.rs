@@ -82,6 +82,9 @@ pub(crate) fn optimize(mut ops: Vec<TrOp>) -> Vec<TrOp> {
     // threading it is all that is left to do).
     let mut ops = rewrite(ops, rotate_loop);
     thread_jumps(&mut ops);
+    // Last, and in place: it needs the rotated back edge, and it moves
+    // nothing, so no rule after it could see a different window.
+    super::peephole_copy_loop::fuse_copy_loops(&mut ops);
     ops
 }
 
