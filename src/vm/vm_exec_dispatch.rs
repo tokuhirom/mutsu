@@ -4057,8 +4057,9 @@ impl Interpreter {
                 // the invocant of `.defined`: a `with` temp keeps the Proxy raw
                 // (so `with lv() { $_ = 'a' }` reaches its STORE), and a NULL
                 // `CArray[Str]` slot is a Proxy whose FETCH gives `(Str)`.
-                if self.stack.last().is_some_and(Value::is_proxy_value) {
-                    let proxy = self.stack.pop().unwrap();
+                if self.stack.last().is_some_and(Value::is_proxy_value)
+                    && let Some(proxy) = self.stack.pop()
+                {
                     let fetched = self.fetch_proxy_operand(proxy)?;
                     self.stack.push(fetched);
                 }
