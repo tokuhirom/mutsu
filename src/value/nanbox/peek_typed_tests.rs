@@ -115,5 +115,10 @@ fn typed_peeks_agree_with_view() {
             v.builtin_scalar_type().map(|s| s.as_str()),
             "builtin_scalar_type: {what}"
         );
+        assert_eq!(
+            scalar.is_some(),
+            v.is_builtin_scalar(),
+            "is_builtin_scalar: {what}"
+        );
     }
 }

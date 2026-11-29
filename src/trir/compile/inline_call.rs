@@ -37,8 +37,11 @@ use super::inline_remap::{RegionShape, native_slot};
 use crate::trir::{TrArg, TrCallee, TrInlineRegion, TrInnerCall, TrLink, TrOp};
 use crate::value::Value;
 
-/// The largest callee inlined, in ops (ADR-8673 D2).
-const INLINE_BUDGET: usize = 24;
+/// The largest callee inlined, in ops (ADR-8673 D2). 32 takes JSON::Fast's
+/// `parse-string` (31 ops), called for every key and string value; at 24 it
+/// stayed a `CallTr`, ~900 instructions of frame, binding and routine
+/// boundary per call (#8673).
+const INLINE_BUDGET: usize = 32;
 
 /// Whether `MUTSU_TRIR_INLINE=0` has turned inlining off.
 // Cost: O(1) after the first call.

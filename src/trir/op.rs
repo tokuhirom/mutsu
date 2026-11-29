@@ -173,6 +173,29 @@ pub(crate) enum TrOp {
     AtPosIOuter(u16),
     /// `nqp::chars(<boxed slot n>)`, pushing an int.
     CharsLocal(u16),
+    /// `nqp::eqat(<boxed slot text>, <constant needle>, <int bank>)`: pop
+    /// the position, push 1 when the needle occurs exactly there, else 0
+    /// (`compile/nqp_local_str.rs`).
+    EqAtLocalC {
+        text: u16,
+        needle: u32,
+    },
+    /// `nqp::index(<boxed slot text>, <constant needle>, <int bank>)`: pop
+    /// the start, push the index of the next occurrence, or -1.
+    IndexLocalC {
+        text: u16,
+        needle: u32,
+    },
+    /// `nqp::substr(<boxed slot n>, <int>, <int>)`: pop the length and the
+    /// start, push the substring, clamped as [`TrOp::SubstrS`] clamps it.
+    SubstrLocal(u16),
+    /// `nqp::findcclass` (`want`) / `nqp::findnotcclass` (`!want`) over
+    /// boxed slot `text`: pop the count, the offset and the class, push the
+    /// index, as [`TrOp::FindCClassS`].
+    FindCClassLocal {
+        want: bool,
+        text: u16,
+    },
 
     // ---- generic (stack-operand) forms of the same reads ----
     /// Pop a boxed string and an int index; push the codepoint, or -1.
