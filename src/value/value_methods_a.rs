@@ -84,16 +84,18 @@ impl Value {
     // Cost: O(1).
     #[inline]
     pub fn is_iteration_end(&self) -> bool {
-        match self.view() {
-            ValueView::Instance { id, .. } => id == crate::value::ITERATION_END_ID,
+        if let Some(inst) = self.as_instance() {
+            inst.id == crate::value::ITERATION_END_ID
+        } else if self.is_container_ref() {
             // A `pull-one` that hands back a bound attribute (`my $this :=
             // $!value; ... $this` with `$!value := IterationEnd`) returns the
             // cell holding the sentinel; the consumer reads what it holds.
-            ValueView::ContainerRef(_) => matches!(
-                self.deref_container().view(),
-                ValueView::Instance { id, .. } if id == crate::value::ITERATION_END_ID
-            ),
-            _ => false,
+            matches!(
+                self.deref_container().as_instance(),
+                Some(inst) if inst.id == crate::value::ITERATION_END_ID
+            )
+        } else {
+            false
         }
     }
     /// A regex value over the pattern `s`. A regex is a code object, so even
@@ -1228,59 +1230,57 @@ impl Value {
     /// Read through a `ContainerRef` or explicit `.VAR` container view and apply
     /// `f` to the inner value WITHOUT cloning it.
     pub fn with_deref<R>(&self, f: impl FnOnce(&Value) -> R) -> R {
-        match self.view() {
-            ValueView::ContainerRef(arc) => {
-                // ADR-8069: a published payload-free word is read with one
-                // atomic load and no lock (see `value::cell_publish`).
-                if let Some(inner) = arc.published_value() {
-                    return if self.container_ref_is_itemized() {
-                        f(&inner.itemize_for_element_store())
-                    } else {
-                        f(&inner)
-                    };
-                }
-                // ADR-0068: the cell's own `Mutex` does not exclude the element
-                // store, which derives a raw pointer into this same slot and
-                // then mutates it with the lock released. Without this a
-                // concurrent read clones a half-overwritten `Value` and takes a
-                // refcount on a node the writer already dropped. A no-op (one
-                // relaxed load) until a VM mutator thread is spawned.
-                let _cross_thread =
-                    crate::value::container_lock::ContainerStructGuard::acquire_for_cell(&arc);
-                let inner = arc.lock().unwrap();
-                // Collapse a redundant cell chain. A cell whose content is
-                // ITSELF a cell is what a `:=` REBIND leaves behind: the new
-                // binding's cell is stored *through* the name's old one so the
-                // old cell's holders (a caller frame's local slot, which the
-                // binding routine cannot reach) follow the rebind. It is never
-                // a value anyone means to see, so stopping at the first cell
-                // hands the consumer a container where it expects the
-                // contained Array/Hash -- `@q.elems` answered 1 and `@q.push`
-                // died with "No such method 'push' for invocant of type
-                // 'Array'" ([#8759](https://github.com/tokuhirom/mutsu/issues/8759)).
-                if inner.is_container_ref() {
-                    let nested = inner.clone();
-                    drop(inner);
-                    return Self::with_deref_chain(nested, f);
-                }
-                if self.container_ref_is_itemized() {
-                    let itemized = inner.clone().itemize_for_element_store();
-                    f(&itemized)
+        if let Some(arc) = self.as_container_ref() {
+            // ADR-8069: a published payload-free word is read with one
+            // atomic load and no lock (see `value::cell_publish`).
+            if let Some(inner) = arc.published_value() {
+                return if self.container_ref_is_itemized() {
+                    f(&inner.itemize_for_element_store())
                 } else {
                     f(&inner)
-                }
+                };
             }
-            ValueView::ContainerView(arc) => {
-                // Explicit `.VAR` views expose the cell itself and do not carry
-                // the holder-local itemization flavour.
-                if let Some(inner) = arc.published_value() {
-                    return f(&inner);
-                }
-                let _cross_thread =
-                    crate::value::container_lock::ContainerStructGuard::acquire_for_cell(&arc);
-                f(&arc.lock().unwrap())
+            // ADR-0068: the cell's own `Mutex` does not exclude the element
+            // store, which derives a raw pointer into this same slot and
+            // then mutates it with the lock released. Without this a
+            // concurrent read clones a half-overwritten `Value` and takes a
+            // refcount on a node the writer already dropped. A no-op (one
+            // relaxed load) until a VM mutator thread is spawned.
+            let _cross_thread =
+                crate::value::container_lock::ContainerStructGuard::acquire_for_cell(&arc);
+            let inner = arc.lock().unwrap();
+            // Collapse a redundant cell chain. A cell whose content is
+            // ITSELF a cell is what a `:=` REBIND leaves behind: the new
+            // binding's cell is stored *through* the name's old one so the
+            // old cell's holders (a caller frame's local slot, which the
+            // binding routine cannot reach) follow the rebind. It is never
+            // a value anyone means to see, so stopping at the first cell
+            // hands the consumer a container where it expects the
+            // contained Array/Hash -- `@q.elems` answered 1 and `@q.push`
+            // died with "No such method 'push' for invocant of type
+            // 'Array'" ([#8759](https://github.com/tokuhirom/mutsu/issues/8759)).
+            if inner.is_container_ref() {
+                let nested = inner.clone();
+                drop(inner);
+                return Self::with_deref_chain(nested, f);
             }
-            _ => f(self),
+            if self.container_ref_is_itemized() {
+                let itemized = inner.clone().itemize_for_element_store();
+                f(&itemized)
+            } else {
+                f(&inner)
+            }
+        } else if let Some(arc) = self.as_container_view() {
+            // Explicit `.VAR` views expose the cell itself and do not carry
+            // the holder-local itemization flavour.
+            if let Some(inner) = arc.published_value() {
+                return f(&inner);
+            }
+            let _cross_thread =
+                crate::value::container_lock::ContainerStructGuard::acquire_for_cell(&arc);
+            f(&arc.lock().unwrap())
+        } else {
+            f(self)
         }
     }
 
@@ -1347,7 +1347,7 @@ impl Value {
             return self.clone();
         }
         self.with_deref(|inner| {
-            if matches!(inner.view(), ValueView::HashEntryRef { .. }) {
+            if inner.is_hash_entry_ref_value() {
                 inner.hash_entry_read()
             } else {
                 inner.clone()
@@ -1379,7 +1379,7 @@ impl Value {
     /// captured container.
     // Cost: O(c), c = the cells in the chain; O(1) for a plain value or one cell.
     pub fn deref_clone(&self) -> Value {
-        if let ValueView::ContainerRef(arc) = self.view() {
+        if let Some(arc) = self.as_container_ref() {
             // The flavour that counts is the LAST holder's: an attribute's own
             // Scalar cell around an itemized value-share cell (Slice 2e) reads
             // as that itemized share, exactly as `with_deref` recurses into it.
@@ -1399,7 +1399,7 @@ impl Value {
                 let guard = arc.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 guard.clone()
             };
-            if !matches!(first.view(), ValueView::ContainerRef(_)) {
+            if !first.is_container_ref() {
                 return if itemized {
                     first.itemize_for_element_store()
                 } else {

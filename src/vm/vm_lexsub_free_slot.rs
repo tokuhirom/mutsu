@@ -191,9 +191,9 @@ impl Interpreter {
         match kind {
             LexFreeKind::Scalar | LexFreeKind::Constant => true,
             LexFreeKind::Array => {
-                matches!(val.view(), ValueView::Array(_, k) if !k.is_itemized())
+                matches!(val.as_array(), Some((_, k)) if !k.is_itemized())
             }
-            LexFreeKind::Hash => matches!(val.view(), ValueView::Hash(_)),
+            LexFreeKind::Hash => val.is_hash_view(),
         }
     }
 

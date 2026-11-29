@@ -29,8 +29,9 @@
 //! - **The argument key set** is the memo key, compared exactly per call (in
 //!   any order, as a `|%_` spread passes them in hash order); the
 //!   values are not part of it, so every per-value decision is made per call
-//!   *before anything is written* (`ctor_kernel_accepts_values`): a value
-//!   the general path treats specially (`Nil`, a Proxy, a lazy or non-list
+//!   *before anything is published* (`ctor_kernel_accept_value`, asked while
+//!   filling the instance's private copy of the template, which a refusal
+//!   drops unseen): a value the general path treats specially (`Nil`, a Proxy, a lazy or non-list
 //!   aggregate, a value failing its attribute's type) declines the kernel and
 //!   the general path runs on untouched arguments.
 //! - **What the kernel cannot express** is refused when it is built
@@ -54,10 +55,17 @@ enum ArgStep {
     Store {
         attr_idx: u32,
         sym: Symbol,
+        /// `sym`'s slot in the template's layout.
+        slot: Option<u32>,
         sigil: char,
         typed: bool,
     },
 }
+
+/// An attribute no argument provides that each instance gets its own empty
+/// container for: attribute index, key, sigil, and slot in the template's
+/// layout.
+type FreshAttr = (u32, Symbol, char, Option<u32>);
 
 /// A construction plan for one class shape and one named-argument key
 /// set (see the module doc).
@@ -68,7 +76,7 @@ pub(crate) struct CtorKernel {
     /// Every attribute no argument provides, seeded.
     template: AttrMap,
     /// Attributes each instance gets its own empty container for.
-    fresh: Box<[(u32, Symbol, char)]>,
+    fresh: Box<[FreshAttr]>,
 }
 
 /// A class's kernels: the shapes seen so far, a refused shape included as
@@ -228,46 +236,48 @@ impl Interpreter {
         }
         let mut order: ArgOrder = [0; MAX_ARGS];
         let kernel = self.ctor_kernel_for(class_name, plan, args, &mut order)?;
-        if !self.ctor_kernel_accepts_values(&kernel, plan, args, &order) {
-            return None;
-        }
+        // One pass: each argument is checked and stored into the instance's
+        // own copy of the template, which is dropped unpublished if a later
+        // argument is refused (nothing outside it has been written).
         let mut attrs = kernel.template.clone();
-        for &(attr_idx, sym, sigil) in kernel.fresh.iter() {
-            let mut empty = if sigil == '@' {
-                Value::real_array(Vec::new())
-            } else {
-                Value::hash(crate::value::ValueMap::default())
-            };
-            if let Some(name) = plan.attr_descriptor_names[attr_idx as usize].as_deref()
-            {
-                empty.stamp_descriptor_name(name);
-            }
-            attrs.insert_seed(sym, empty);
-        }
         for pos in 0..args.len() {
             let ArgStep::Store {
                 attr_idx,
                 sym,
+                slot,
                 sigil,
-                ..
+                typed,
             } = kernel.steps[order[pos] as usize]
             else {
                 continue;
             };
-            let Some(value) = args.value(pos) else {
-                continue;
-            };
-            let value = value.deref_container();
+            let value = self.ctor_kernel_accept_value(plan, args, pos, attr_idx, sigil, typed)?;
             let mut stored = if sigil == '$' {
                 Self::itemize_attr_store_value('$', value)
             } else {
                 Self::coerce_provided_attr_value_by_sigil(value, sigil)
             };
-            if let Some(name) = plan.attr_descriptor_names[attr_idx as usize].as_deref()
-            {
+            if let Some(name) = plan.attr_descriptor_names[attr_idx as usize].as_deref() {
                 stored.stamp_descriptor_name(name);
             }
-            attrs.insert(sym, stored);
+            match slot {
+                Some(slot) => attrs.insert_at_slot(slot as usize, stored),
+                None => attrs.insert(sym, stored),
+            };
+        }
+        for &(attr_idx, sym, sigil, slot) in kernel.fresh.iter() {
+            let mut empty = if sigil == '@' {
+                Value::real_array(Vec::new())
+            } else {
+                Value::hash(crate::value::ValueMap::default())
+            };
+            if let Some(name) = plan.attr_descriptor_names[attr_idx as usize].as_deref() {
+                empty.stamp_descriptor_name(name);
+            }
+            match slot {
+                Some(slot) => attrs.insert_seed_at_slot(slot as usize, empty),
+                None => attrs.insert_seed(sym, empty),
+            }
         }
         let inv = Value::make_instance(class_name, attrs);
         if plan.has_tweak
@@ -283,58 +293,48 @@ impl Interpreter {
         Some(Ok(inv))
     }
 
-    /// The per-call half of the kernel's proof: every provided value is one
-    /// the general constructors store exactly as the kernel does.
-    // Cost: O(a), a = arguments; a typed attribute adds its type match.
-    fn ctor_kernel_accepts_values(
+    /// Argument `pos`'s value, decontainerized, when the kernel may store it
+    /// into attribute `attr_idx` (declared with `sigil`; `typed` asks the
+    /// attribute's nominal type): a value the general path treats specially
+    /// (a Proxy, `Nil`, a Seq or lazy list, a Junction, a non-container for
+    /// an `@`/`%` attribute, a type mismatch) is `None`.
+    // Cost: O(1) plus the type check of a typed attribute.
+    fn ctor_kernel_accept_value(
         &mut self,
-        kernel: &CtorKernel,
         plan: &NativeCtorPlan,
         args: KernelArgs<'_>,
-        order: &ArgOrder,
-    ) -> bool {
-        for pos in 0..args.len() {
-            let ArgStep::Store {
-                attr_idx,
-                sigil,
-                typed,
-                ..
-            } = kernel.steps[order[pos] as usize]
-            else {
-                continue;
-            };
-            let Some(value) = args.value(pos) else {
-                return false;
-            };
-            if value.is_proxy_value() {
-                return false;
+        pos: usize,
+        attr_idx: u32,
+        sigil: char,
+        typed: bool,
+    ) -> Option<Value> {
+        let value = args.value(pos)?;
+        if value.is_proxy_value() {
+            return None;
+        }
+        let value = value.deref_container();
+        let plain = match sigil {
+            // `Nil` resets the Scalar to its declared default, a lazy
+            // list may need reifying: both are the general path's.
+            '$' => {
+                !value.is_nil()
+                    && !value.is_seq_value()
+                    && !value.is_lazy_list_value()
+                    && !value.is_junction_value()
             }
-            let value = value.deref_container();
-            let plain = match sigil {
-                // `Nil` resets the Scalar to its declared default, a lazy
-                // list may need reifying: both are the general path's.
-                '$' => {
-                    !value.is_nil()
-                        && !value.is_seq_value()
-                        && !value.is_lazy_list_value()
-                        && !value.is_junction_value()
-                }
-                '@' => matches!(value.view(), ValueView::Array(..)),
-                _ => matches!(value.view(), ValueView::Hash(_)),
-            };
-            if !plain {
-                return false;
-            }
-            if typed {
-                let Some(tc) = plan.attr_constraints[attr_idx as usize].as_deref() else {
-                    return false;
-                };
-                if !self.type_matches_value(tc, &value) {
-                    return false;
-                }
+            '@' => matches!(value.view(), ValueView::Array(..)),
+            _ => matches!(value.view(), ValueView::Hash(_)),
+        };
+        if !plain {
+            return None;
+        }
+        if typed {
+            let tc = plan.attr_constraints[attr_idx as usize].as_deref()?;
+            if !self.type_matches_value(tc, &value) {
+                return None;
             }
         }
-        true
+        Some(value)
     }
 
     /// The kernel for `args`' key set, built on first use, with `order`
@@ -379,6 +379,14 @@ impl Interpreter {
     /// Build the kernel for one key set, or `None` when an attribute or
     /// argument needs something the kernel does not express.
     // Cost: O(a + n) plus a registry probe per typed attribute, once per shape.
+    /// `sym`'s slot in the layout a kernel's template uses.
+    // Cost: O(1).
+    fn kernel_slot(plan: &NativeCtorPlan, sym: Symbol) -> Option<u32> {
+        plan.layout
+            .slot_of(sym)
+            .and_then(|slot| u32::try_from(slot).ok())
+    }
+
     fn build_ctor_kernel(
         &mut self,
         class_name: Symbol,
@@ -425,6 +433,7 @@ impl Interpreter {
             steps.push(ArgStep::Store {
                 attr_idx: i as u32,
                 sym: plan.attr_syms[i],
+                slot: Self::kernel_slot(plan, plan.attr_syms[i]),
                 sigil: attr.sigil,
                 typed,
             });
@@ -443,7 +452,7 @@ impl Interpreter {
                     if plan.attr_constraints[i].is_some() {
                         return None;
                     }
-                    fresh.push((i as u32, sym, attr.sigil));
+                    fresh.push((i as u32, sym, attr.sigil, Self::kernel_slot(plan, sym)));
                 }
                 None => {
                     let seed = match plan.attr_seeds[i] {

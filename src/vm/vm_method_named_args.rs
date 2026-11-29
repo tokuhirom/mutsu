@@ -180,9 +180,11 @@ impl Interpreter {
         let OpCode::CallMethodMut { name_idx, .. } = code.ops[ip] else {
             return None;
         };
-        if spec.entries.len() > MAX_VALUES
-            || !self.lazy_named_ctor_candidate(code, name_idx, None, false, base)
-        {
+        if spec.entries.len() > MAX_VALUES {
+            return None;
+        }
+        let installed = self.ctor_lane_kv_class(class_sym)?;
+        if !self.lazy_named_ctor_candidate(code, name_idx, None, false, base) {
             return None;
         }
         let mut values: [Value; MAX_VALUES] = std::array::from_fn(|_| Value::NIL);
@@ -197,6 +199,11 @@ impl Interpreter {
                 None => on_stack.clone(),
             };
         }
-        self.try_ctor_lane_kv(class_sym, &spec.keys, &values[..spec.entries.len()])
+        self.try_ctor_lane_kv_with(
+            class_sym,
+            &installed,
+            &spec.keys,
+            &values[..spec.entries.len()],
+        )
     }
 }

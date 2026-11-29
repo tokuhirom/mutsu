@@ -124,49 +124,70 @@ impl Joiner {
     }
 
     /// The joined string of `pieces` when every one is a plain `Str` or a
-    /// plain `Int` (`"key-$i"`), else `None`. The pending buffer is sized
-    /// for the whole result up front, so a short interpolation allocates its
-    /// text once instead of growing it piece by piece.
+    /// plain `Int` (`"key-$i"`, a method kernel's `a ~ b ~ c`), else `None`
+    /// with `pieces` untouched. The pending buffer is sized for the whole
+    /// result up front, so a short join allocates its text once instead of
+    /// growing it piece by piece; when the first piece is a flat `Str` held by
+    /// nothing else, the rest are appended to its buffer where it is, as `~`
+    /// appends to a unique left operand (and that piece is moved out).
     ///
     /// Cost: O(n), n = bytes of the result.
-    pub(crate) fn join_plain_pieces(pieces: &[Value]) -> Option<Value> {
+    pub(crate) fn join_plain_pieces<P: PlainPiece>(pieces: &mut [P]) -> Option<Value> {
         // An i64 is at most 20 characters ("-9223372036854775808").
         const MAX_INT_CHARS: usize = 20;
         let mut cap = 0usize;
-        for v in pieces {
-            if let crate::value::ValueView::Str(arc) = v.view() {
-                cap += arc.byte_len();
-            } else if v.as_int().is_some() {
-                cap += MAX_INT_CHARS;
-            } else {
-                return None;
-            }
+        for p in pieces.iter() {
+            cap += match p.piece()? {
+                Piece::Int(_) => MAX_INT_CHARS,
+                Piece::Val(v) => match v.view() {
+                    crate::value::ValueView::Str(arc) => arc.byte_len(),
+                    _ => return None,
+                },
+            };
         }
         // A result under `STRAND_MIN_BYTES` (`cap` bounds it) is built flat
         // whatever its pieces are (`finish` copies shared parts back into one
         // buffer then), so write it straight into one buffer: the same text,
         // NFC-checked the same way, without the joiner's bookkeeping.
         if cap < STRAND_MIN_BYTES {
-            let mut out = String::with_capacity(cap);
-            for v in pieces {
-                if let Some(i) = v.as_int() {
-                    out.push_str(super::IntDecimal::of(i).as_str());
-                } else if let crate::value::ValueView::Str(arc) = v.view() {
-                    out.push_str(arc.as_str());
-                }
-            }
-            return Some(super::build::nfc_value(out));
+            let (out, reuse) = match pieces.split_first_mut() {
+                Some((first, rest)) => match first.take_unique_flat() {
+                    Some(mut arc) => {
+                        let mut buf = Arc::get_mut(&mut arc).map(StrBody::take_flat)?;
+                        buf.reserve(cap.saturating_sub(buf.len()));
+                        push_plain(&mut buf, rest);
+                        (buf, Some(arc))
+                    }
+                    None => {
+                        let mut buf = String::with_capacity(cap);
+                        push_plain(&mut buf, pieces);
+                        (buf, None)
+                    }
+                },
+                None => (String::new(), None),
+            };
+            let out = super::build::nfc_string(out);
+            return Some(match reuse {
+                Some(mut arc) => match Arc::get_mut(&mut arc) {
+                    Some(body) => {
+                        *body = StrBody::Flat(out);
+                        Value::str_arc(arc)
+                    }
+                    None => Value::str(out),
+                },
+                None => Value::str(out),
+            });
         }
         let mut joiner = Joiner {
             parts: Vec::new(),
             pending: String::with_capacity(cap),
             len: 0,
         };
-        for v in pieces {
-            if let Some(i) = v.as_int() {
-                joiner.push_int(i);
-            } else {
-                joiner.push_value(v);
+        for p in pieces.iter() {
+            match p.piece() {
+                Some(Piece::Int(i)) => joiner.push_int(i),
+                Some(Piece::Val(v)) => joiner.push_value(v),
+                None => {}
             }
         }
         Some(joiner.finish())
@@ -250,6 +271,72 @@ impl Joiner {
                     || part.is_ascii()
                     || is_nfc_quick(part.chars()) == IsNormalized::Yes)
         })
+    }
+}
+
+/// One piece of a plain join, as [`PlainPiece::piece`] sees it.
+pub(crate) enum Piece<'a> {
+    /// A plain `Int` that fits a machine word.
+    Int(i64),
+    /// A value: the join takes it only if it is a plain `Str`.
+    Val(&'a Value),
+}
+
+/// What [`Joiner::join_plain_pieces`] joins: a VM stack `Value`, or a method
+/// kernel's own value.
+pub(crate) trait PlainPiece {
+    /// The piece, or `None` when it is neither an `Int` nor a value.
+    fn piece(&self) -> Option<Piece<'_>>;
+    /// The payload of a flat `Str` this piece holds the only reference to,
+    /// moved out (the piece is left holding something else), or `None` with
+    /// the piece unchanged.
+    fn take_unique_flat(&mut self) -> Option<Arc<StrBody>>;
+}
+
+impl PlainPiece for Value {
+    // Cost: O(1).
+    fn piece(&self) -> Option<Piece<'_>> {
+        Some(match self.as_int() {
+            Some(i) => Piece::Int(i),
+            None => Piece::Val(self),
+        })
+    }
+
+    // Cost: O(1).
+    fn take_unique_flat(&mut self) -> Option<Arc<StrBody>> {
+        if !self.is_str_value() {
+            return None;
+        }
+        match std::mem::replace(self, Value::NIL).into_str_arc() {
+            Ok(mut arc) => {
+                if matches!(Arc::get_mut(&mut arc), Some(StrBody::Flat(_))) {
+                    return Some(arc);
+                }
+                *self = Value::str_arc(arc);
+                None
+            }
+            Err(v) => {
+                *self = v;
+                None
+            }
+        }
+    }
+}
+
+/// Each piece's text appended to `out`; every piece is known to be a plain
+/// `Str` or `Int` (`join_plain_pieces` checked).
+// Cost: O(n), n = bytes appended.
+fn push_plain<P: PlainPiece>(out: &mut String, pieces: &[P]) {
+    for p in pieces {
+        match p.piece() {
+            Some(Piece::Int(i)) => out.push_str(super::IntDecimal::of(i).as_str()),
+            Some(Piece::Val(v)) => {
+                if let crate::value::ValueView::Str(arc) = v.view() {
+                    out.push_str(arc.as_str());
+                }
+            }
+            None => {}
+        }
     }
 }
 

@@ -197,8 +197,10 @@ impl BlessForward {
 
 impl Interpreter {
     /// Run a forwarding `new` (`def`, recognized as `fwd`) for the type object
-    /// `target` and the named arguments `args`, as its `bless` call. `None`,
-    /// with nothing done, when the bless lane does not answer.
+    /// `target` and the call's named arguments `args`, as its `bless` call.
+    /// The arguments are moved into that call (the extra named arguments are
+    /// appended to the same list); `Err` hands them back untouched, with
+    /// nothing done, when the bless lane does not answer.
     // Cost: O(a + e), a = arguments, e = extra named arguments (plus the `%_`
     // hash when an extra passes it); the construction itself is `bless`'s.
     pub(super) fn try_user_new_forward(
@@ -206,17 +208,22 @@ impl Interpreter {
         def: &crate::runtime::MethodDef,
         fwd: &BlessForward,
         target: &Value,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
+        mut args: Vec<Value>,
+    ) -> Result<Result<Value, RuntimeError>, Vec<Value>> {
         let ValueView::Package(class_sym) = target.view() else {
-            return None;
+            return Err(args);
         };
         // The bless lane's proof that `Class.bless` reaches the native
         // `bless` (`vm_bless_lane`), and the guards its early form asks.
-        if !self.bless_lane_hit(class_sym) || self.registry().method_name_ever_wrapped("bless") {
-            return None;
+        if !self.bless_lane_hit(class_sym)
+            || self.registry().method_name_ever_wrapped("bless")
+            || !self.native_bless_applies(target)
+        {
+            return Err(args);
         }
-        let cc = def.compiled_code.as_deref()?;
+        let Some(cc) = def.compiled_code.as_deref() else {
+            return Err(args);
+        };
         // `|%_` hands `bless` the pairs of `%_`, which holds exactly the
         // call's named arguments (the implicit slurpy keeps the last of a
         // repeated key, as `bless`'s own `*%attrinit` does): pass the call's
@@ -226,9 +233,9 @@ impl Interpreter {
             .iter()
             .any(|(_, v)| matches!(v, ExtraValue::SlurpyHash));
         let slurpy =
-            needs_slurpy.then(|| Self::implicit_method_named_slurpy(&def.param_defs, args));
-        let mut bless_args = Vec::with_capacity(args.len() + fwd.extras.len());
-        bless_args.extend(args.iter().cloned());
+            needs_slurpy.then(|| Self::implicit_method_named_slurpy(&def.param_defs, &args));
+        let own = args.len();
+        args.reserve(fwd.extras.len());
         for &(key, value) in fwd.extras.iter() {
             self.stack.push(cc.constants[key as usize].clone());
             self.stack.push(match value {
@@ -236,28 +243,29 @@ impl Interpreter {
                 ExtraValue::Const(v) => cc.constants[v as usize].clone(),
             });
             self.exec_make_named_arg_op(cc, false, false);
-            bless_args.push(self.stack.pop().unwrap_or(Value::NIL));
+            args.push(self.stack.pop().unwrap_or(Value::NIL));
         }
-        if !Self::bless_lane_args_ok(&bless_args) {
-            return None;
+        if !Self::bless_lane_args_ok(&args) {
+            args.truncate(own);
+            return Err(args);
         }
         // The bless lane's stretch effect: a deferred `.map`/`.grep` argument
         // is reified for the built-in `bless` (a user `new` binds the Seq
         // itself, so the `new` call left it unread).
-        if bless_args.iter().any(Self::ctor_arg_may_hold_lazy)
+        if args.iter().any(Self::ctor_arg_may_hold_lazy)
             && let Err(e) = self.reify_map_grep_seq_method_args(
                 target,
                 crate::symbol::wk::bless_method(),
-                &bless_args,
+                &args,
             )
         {
-            return Some(Err(e));
+            return Ok(Err(e));
         }
         // The sources the call site published describe the `new` call's own
         // arguments, not this `bless` call's.
         self.set_pending_call_arg_sources_shared(None);
-        let result = loan_env!(self, try_native_bless(target, &bless_args))?;
+        let result = loan_env!(self, dispatch_bless(target, args));
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "bless-lane");
-        Some(result.map(Value::into_deref))
+        Ok(result.map(Value::into_deref))
     }
 }

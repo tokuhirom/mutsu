@@ -541,13 +541,8 @@ impl Interpreter {
 /// look inside it.
 #[inline]
 pub(super) fn deref_cell(v: &Value) -> Value {
-    // A tag test first: most free variables are plain values, and `view()`
-    // decodes every kind through an out-of-line match (#8673).
-    if !v.is_container_ref() {
-        return v.clone();
-    }
-    match v.view() {
-        ValueView::ContainerRef(cell) => cell.load(),
-        _ => v.clone(),
+    match v.as_container_ref() {
+        Some(cell) => cell.load(),
+        None => v.clone(),
     }
 }

@@ -111,11 +111,10 @@ impl Interpreter {
                     };
                     stack[sp - 1] = kv::arith(sym, &stack[sp - 1], &stack[sp])?;
                 }
-                KOp::Concat => {
-                    sp -= 1;
-                    let b = std::mem::replace(&mut stack[sp], KV::I(0));
-                    let a = std::mem::replace(&mut stack[sp - 1], KV::I(0));
-                    stack[sp - 1] = kv::concat(a, b);
+                KOp::ConcatN(n) => {
+                    let base = sp - usize::from(n);
+                    stack[base] = kv::concat_n(&mut stack[base..sp]);
+                    sp = base + 1;
                 }
                 KOp::PowConst(k) => {
                     stack[sp - 1] = kv::pow_const(&stack[sp - 1], k)?;
@@ -204,7 +203,7 @@ impl Interpreter {
         target: &Value,
         name: Symbol,
     ) -> AccessorRead {
-        let ValueView::Instance { attributes, .. } = target.view() else {
+        let Some(crate::value::InstancePeek { attributes, .. }) = target.as_instance() else {
             return AccessorRead::Bail;
         };
         let Some(cell) = kernel.accessor_slots.get(memo as usize) else {

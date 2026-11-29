@@ -580,11 +580,18 @@ impl Interpreter {
 
     /// `OpCode::JumpIfNotNil` condition: PEEKS the tested value (kept on the
     /// stack on both paths -- `//`-style short-circuit); true when defined.
+    /// A `Proxy` is tested through its FETCH, but stays the operand: rakudo's
+    /// `//` returns its left side as is, container included (#19611).
     #[inline]
-    pub(super) fn jump_if_not_nil_taken(&mut self) -> bool {
+    pub(super) fn jump_if_not_nil_taken(&mut self) -> Result<bool, RuntimeError> {
         Self::mark_failure_handled_on_stack(&mut self.stack);
         let val = self.stack.last().unwrap().clone();
-        self.value_is_defined_dispatch(&val)
+        if val.is_proxy_value() {
+            let mut fetched = self.auto_fetch_proxy(&val)?;
+            Self::mark_failure_handled_on_stack(std::slice::from_mut(&mut fetched));
+            return Ok(self.value_is_defined_dispatch(&fetched));
+        }
+        Ok(self.value_is_defined_dispatch(&val))
     }
 
     /// `OpCode::StateVarInitGuard` condition, keyed on the opcode's state key:
