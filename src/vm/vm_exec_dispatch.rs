@@ -1495,6 +1495,20 @@ impl Interpreter {
                     }
                     _ => val,
                 };
+                // ... and that copy lands IN the container the attribute holds
+                // (rakudo's `Array.STORE`/`Hash.STORE`), so a holder of the
+                // attribute's container (`my $y = @!a`, an accessor's result,
+                // a `:=` alias) observes the store; the SetLocal form does the
+                // same through its `inplace_old_array` (#19399).
+                if !raw_mode
+                    && !is_bind_ctx
+                    && !is_rebind
+                    && (name.starts_with("@!") || name.starts_with("%!"))
+                    && let Some(current) = self.read_self_attr_cell(&name)
+                    && let Some(stored) = Self::container_rebuild_in_place(&current, &val)
+                {
+                    val = stored;
+                }
                 if let Some(kind) = decl_readonly_kind {
                     self.mark_readonly_sym_with(name_sym, kind);
                     val = Self::readonly_value_binding(val, kind);

@@ -35,6 +35,12 @@ pub(crate) enum AttrStoreKind {
     CoreNum,
     /// `Bool`.
     CoreBool,
+    /// An untyped `@` attribute with no `where`, smiley, `is Type`, shape or
+    /// `is default`: a whole-container assignment (`@!x = ...`) stores the new
+    /// contents into the container the slot holds
+    /// (`Interpreter::exec_set_local_attr_array_fast`). A scalar store never
+    /// matches it.
+    PlainArray,
 }
 
 impl AttrStoreKind {
@@ -59,7 +65,7 @@ impl AttrStoreKind {
     /// have redirected its name.
     // Cost: O(1).
     pub(crate) fn is_typed(self) -> bool {
-        !matches!(self, Self::Decline | Self::Untyped)
+        !matches!(self, Self::Decline | Self::Untyped | Self::PlainArray)
     }
 
     /// Whether storing `value` (an inert scalar payload) leaves it unchanged
@@ -67,7 +73,7 @@ impl AttrStoreKind {
     // Cost: O(1).
     pub(crate) fn accepts(self, value: &Value) -> bool {
         match self {
-            Self::Decline => false,
+            Self::Decline | Self::PlainArray => false,
             Self::Untyped => true,
             Self::NativeInt => matches!(value.view(), ValueView::Int(_)),
             Self::NativeStr | Self::CoreStr => value.is_str_value(),

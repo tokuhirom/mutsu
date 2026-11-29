@@ -949,6 +949,8 @@ impl Interpreter {
         };
         let value = if name.starts_with("@!") || name.starts_with("@.") {
             Self::attributive_array_param_value(value)
+        } else if name.starts_with("%!") || name.starts_with("%.") {
+            Self::attributive_hash_param_value(value)
         } else if name.starts_with('@') {
             Self::normalize_positional_param_value(value)
         } else {
@@ -1052,12 +1054,30 @@ impl Interpreter {
     /// (`@!attr = |$list`), so a body may assign to them (#12741). `= Empty` /
     /// `= ()` initialises an `@` attribute, which is always an Array: a Slip or
     /// List left in the slot would make a later `self.attr = |@x` store a Slip.
-    // Cost: O(n), n = the argument's element count (a List or Slip is copied).
+    ///
+    /// The binding is the attribute's assignment (`@!attr = @arg`), so an
+    /// Array argument is copied too: the attribute gets its own container,
+    /// and a later `@!attr.push` or `@!attr = ...` leaves the caller's array
+    /// alone, as default construction does (#19399).
+    // Cost: O(n), n = the argument's element count (a List, a Slip or an Array
+    // another holder shares is copied).
     pub(crate) fn attributive_array_param_value(value: Value) -> Value {
         let value = Self::normalize_positional_param_value(value);
         match value.view() {
             ValueView::Slip(items) => Value::real_array(items.to_vec()),
             ValueView::Array(items, ArrayKind::List) => Value::real_array(items.to_vec()),
+            ValueView::Array(_, ArrayKind::Array) => value.copy_for_list_assignment(),
+            _ => value,
+        }
+    }
+
+    /// The value an attributive `%` parameter (`submethod TWEAK(:%!h)`)
+    /// writes to its attribute: like [`Self::attributive_array_param_value`],
+    /// the attribute's own copy of a Hash another holder shares (#19399).
+    // Cost: O(n), n = entries of a shared Hash argument; O(1) otherwise.
+    pub(crate) fn attributive_hash_param_value(value: Value) -> Value {
+        match value.view() {
+            ValueView::Hash(_) => value.detach_shared_container(),
             _ => value,
         }
     }
