@@ -122,24 +122,31 @@ impl Em<'_, '_> {
     /// no call. An index out of range, or an element that is not an inline
     /// `Int` (a `Num` for a `Num` read), bails, as the view helper declines.
     pub(super) fn elem_read(&mut self, slot: u32, index: ClValue, kind: SlotKind) -> ClValue {
-        // The entry fills the views in `elem_reads` order (`try_loop_kernel`),
-        // and the kernel loaded each array read's view once at its own entry.
-        let Some(&Some((own, len, elems))) = self
-            .elem_reads
-            .iter()
-            .position(|e| e.0 == slot)
-            .and_then(|k| self.views.get(k))
-        else {
+        // The entry fills the views in `elem_reads` order, and declines
+        // unless that order is the one this kernel was compiled for
+        // (`LoopKernelInfo::elem_read_slots`), so view `k` is this slot's.
+        let Some(k) = self.elem_reads.iter().position(|e| e.0 == slot) else {
             return self.elem_read_call(slot, index, kind);
         };
+        use super::vm_kernel_elem::ElemView;
         use crate::value::jit_words as w;
+        let base = self.elem.views_offset + (k * std::mem::size_of::<ElemView>()) as i32;
         let mf = MemFlagsData::trusted();
-        // The view must be this slot's: the same check the helper's lookup
-        // makes, so a view filled for another read can never be used.
-        self.guard(own);
+        let len = self.b.ins().load(
+            self.ptr,
+            mf,
+            self.ctxp,
+            base + std::mem::offset_of!(ElemView, len) as i32,
+        );
         // Unsigned: a negative index is out of range too.
         let in_range = self.b.ins().icmp(IntCC::UnsignedLessThan, index, len);
         self.guard(in_range);
+        let elems = self.b.ins().load(
+            self.ptr,
+            mf,
+            self.ctxp,
+            base + std::mem::offset_of!(ElemView, ptr) as i32,
+        );
         // A `Value` is its 8-byte NaN-boxed word, as Tier B reads it.
         const _: () = assert!(std::mem::size_of::<crate::value::Value>() == 8);
         let offset = self.b.ins().ishl_imm_u(index, 3);

@@ -60,11 +60,6 @@ pub(super) struct Em<'f, 'c> {
     pub(super) next_call: usize,
     /// The element kind of each array the region reads.
     pub(super) elem_reads: Vec<super::vm_loop_kernel_types::ElemRead>,
-    /// Each read array's element view `(own, len, ptr)`, loaded once at the
-    /// kernel's entry (`None` for a hash or grid read): the views do not
-    /// change during the run (`kernel_elem_view`). `own` is whether the
-    /// view's slot is the read's own.
-    pub(super) views: Vec<Option<(ClValue, ClValue, ClValue)>>,
     /// Element helper signatures and context offsets.
     pub(super) elem: super::vm_loop_kernel_emit_elem::ElemSigs,
 }

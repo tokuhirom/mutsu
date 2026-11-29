@@ -226,48 +226,6 @@ fn build(
     let poll_left = b.declare_var(types::I32);
     let left = b.ins().load(types::I32, mf, ctxp, CTX_POLL);
     b.def_var(poll_left, left);
-    // What stays fixed for the run, loaded once here rather than per
-    // iteration: the range's end and inclusivity, and each read array's
-    // element view (`kernel_elem_view`; the poll only reaches the cycle
-    // collector, which neither moves nor mutates a reachable node).
-    let range_end = match *shape {
-        LoopShape::Range { .. } => Some((
-            b.ins().load(types::I64, mf, ctxp, CTX_END),
-            b.ins().load(types::I32, mf, ctxp, CTX_INCLUSIVE),
-        )),
-        LoopShape::While { .. } => None,
-    };
-    let views = elem_reads
-        .iter()
-        .enumerate()
-        .map(|(k, &(slot, shape, _))| {
-            use super::vm_kernel_elem::ElemView;
-            use super::vm_loop_kernel_types::ElemShape;
-            (shape == ElemShape::Array).then(|| {
-                let base = elem.views_offset + (k * std::mem::size_of::<ElemView>()) as i32;
-                let view_slot = b.ins().load(
-                    types::I32,
-                    mf,
-                    ctxp,
-                    base + std::mem::offset_of!(ElemView, slot) as i32,
-                );
-                let own = b.ins().icmp_imm_s(IntCC::Equal, view_slot, slot as i64);
-                let len = b.ins().load(
-                    ptr,
-                    mf,
-                    ctxp,
-                    base + std::mem::offset_of!(ElemView, len) as i32,
-                );
-                let elems = b.ins().load(
-                    ptr,
-                    mf,
-                    ctxp,
-                    base + std::mem::offset_of!(ElemView, ptr) as i32,
-                );
-                (own, len, elems)
-            })
-        })
-        .collect();
     // Snapshots of the counter and the carried slots at the iteration start.
     let snap_counter = b.declare_var(types::I64);
     let snaps: Vec<Variable> = carried.iter().map(|(_, k)| b.declare_var(ty(*k))).collect();
@@ -311,7 +269,6 @@ fn build(
         call_sigs,
         next_call: 0,
         elem_reads: elem_reads.to_vec(),
-        views,
         elem,
     };
     em.poll();
@@ -319,7 +276,8 @@ fn build(
     match *shape {
         LoopShape::Range { var, list, .. } => {
             let i = em.b.use_var(counter);
-            let (end, incl) = range_end?;
+            let end = em.b.ins().load(types::I64, mf, ctxp, CTX_END);
+            let incl = em.b.ins().load(types::I32, mf, ctxp, CTX_INCLUSIVE);
             let le = em.b.ins().icmp(IntCC::SignedLessThanOrEqual, i, end);
             let lt = em.b.ins().icmp(IntCC::SignedLessThan, i, end);
             let more = em.b.ins().select(incl, le, lt);
