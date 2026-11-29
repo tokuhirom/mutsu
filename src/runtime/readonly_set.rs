@@ -33,8 +33,8 @@ pub(crate) struct ReadonlySet {
     ///
     /// Kept on the set itself rather than on the `Interpreter` so that every
     /// mutation path maintains it by construction -- including
-    /// [`replay_readonly_undo`], which reaches the set through a raw pointer from
-    /// a `Drop` impl and never sees the `Interpreter` at all. `map` never
+    /// [`replay_readonly_undo`](super::replay_readonly_undo), which reaches the
+    /// set through a raw pointer from a `Drop` impl and never sees the `Interpreter` at all. `map` never
     /// holds `_`; every accessor answers it from here.
     topic: Option<ReadonlyKind>,
     /// Direct-mapped *positive* cache over [`Self::map`], indexed by
