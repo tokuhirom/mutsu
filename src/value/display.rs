@@ -535,7 +535,10 @@ impl Value {
             ValueView::Int(i) => i.to_string(),
             ValueView::BigInt(n) => n.to_string(),
             ValueView::Num(f) => format_num(f),
-            ValueView::Str(s) => s.to_string(),
+            // `as_str().to_owned()`, not `to_string()`: `ToString` on the
+            // `Arc<StrBody>` goes through `Display` and the formatter's
+            // padding machinery, ~4x the copy itself (#8673).
+            ValueView::Str(s) => s.as_str().to_owned(),
             ValueView::Bool(true) => "True".to_string(),
             ValueView::Bool(false) => "False".to_string(),
             ValueView::Range(a, b) => {
