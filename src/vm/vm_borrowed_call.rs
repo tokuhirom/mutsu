@@ -88,11 +88,27 @@ impl Interpreter {
             }
         }
         let call_ip = shape.call_ip;
+        // Decide the lane before anything moves: a site whose answer does not
+        // borrow (no kernel to run, a plan replay, an unplanned call) must
+        // cost the sequence only these probes.
+        let (method, arity, _) = super::vm_method_site_ic::site_shape(code, call_ip)?;
+        let ValueView::Instance { class_name, .. } = self.locals[slots[0] as usize].view() else {
+            return None;
+        };
+        let key = super::vm_method_site_ic::site_key(code, call_ip);
+        let (action, write_generation) =
+            self.method_site_ic_borrowing_entry(key, class_name, method, arity)?;
         let mut operands: [Value; MAX_BORROWED_OPERANDS] = std::array::from_fn(|_| Value::NIL);
         for (operand, &slot) in operands.iter_mut().zip(slots) {
             *operand = std::mem::replace(&mut self.locals[slot as usize], Value::NIL);
         }
-        let answer = self.borrowed_call_answer(code, call_ip, &operands[..slots.len()]);
+        let answer = self.borrowed_call_answer(
+            code,
+            call_ip,
+            (key, class_name, method, arity),
+            (action, write_generation),
+            &operands[..slots.len()],
+        );
         for (operand, &slot) in operands.iter_mut().zip(slots) {
             debug_assert!(
                 self.locals[slot as usize].is_nil(),
@@ -118,24 +134,58 @@ impl Interpreter {
         Some(call_ip + 1)
     }
 
-    /// The site cache's answer for the call at `code.ops[call_ip]` on
-    /// `operands` (the receiver, then the arguments), from a borrowing lane
-    /// only. `None`: no such answer, and nothing the sequence depends on
-    /// changed.
+    /// The entry the site `key` holds for a receiver of class `class_name`,
+    /// when its answer is one that borrows: an accessor read of an arity-0
+    /// call, or a plan whose kernel may run now. Read in place, so a site
+    /// that does not borrow clones nothing. Otherwise as
+    /// `method_site_ic_entry`.
+    // Cost: O(1): one hash probe and the generation and gate reads.
+    fn method_site_ic_borrowing_entry(
+        &self,
+        key: (usize, u32),
+        class_name: Symbol,
+        method: Symbol,
+        arity: usize,
+    ) -> Option<(MethodSiteIcAction, u64)> {
+        let entry = self
+            .caches
+            .method_site_ic
+            .get(&(key.0, key.1, class_name))?;
+        let borrows = match &entry.action {
+            MethodSiteIcAction::Accessor(_) => arity == 0,
+            MethodSiteIcAction::Plan { plan, .. } => {
+                plan.kernel
+                    .as_ref()
+                    .is_some_and(|k| !k.disabled.load(std::sync::atomic::Ordering::Relaxed))
+                    && super::vm_method_kernel_run::kernels_on()
+            }
+            MethodSiteIcAction::Unplanned => false,
+        };
+        if !borrows
+            || entry.class != class_name
+            || entry.method != method
+            || !self.method_site_ic_gates_clear()
+            || self.registry().method_generation != entry.method_generation
+        {
+            return None;
+        }
+        Some((entry.action.clone(), entry.write_generation))
+    }
+
+    /// The borrowing lane's answer for the call at `code.ops[call_ip]` on
+    /// `operands` (the receiver, then the arguments), given the site entry
+    /// `method_site_ic_borrowing_entry` found. `None`: the lane declined, and
+    /// nothing the sequence depends on changed.
     // Cost: O(a) plus the lane, a = arguments.
     fn borrowed_call_answer(
         &mut self,
         code: &CompiledCode,
         call_ip: usize,
+        (key, class_name, method, arity): ((usize, u32), Symbol, Symbol, usize),
+        (action, write_generation): (MethodSiteIcAction, u64),
         operands: &[Value],
     ) -> Option<BorrowedAnswer> {
-        let (method, arity, _) = super::vm_method_site_ic::site_shape(code, call_ip)?;
         let receiver = operands.first()?;
-        let ValueView::Instance { class_name, .. } = receiver.view() else {
-            return None;
-        };
-        let key = super::vm_method_site_ic::site_key(code, call_ip);
-        let (action, write_generation) = self.method_site_ic_entry(key, class_name, method)?;
         match action {
             MethodSiteIcAction::Accessor(slot) => self
                 .method_site_ic_accessor_value(
