@@ -182,7 +182,7 @@ impl Interpreter {
         if link_ctx != self.trir_gen_context() {
             return Ok(GenOutcome::NotLinked);
         }
-        self.run_trir_gen_linked(chunk, site, call, frame, compiled_fns, callee, callee_pkg)
+        self.run_trir_gen_linked(chunk, site, call, frame, compiled_fns, (callee, callee_pkg))
     }
 
     /// Run a `CallGen` site through the forward link its first call made
@@ -198,11 +198,10 @@ impl Interpreter {
         frame: TrFrame,
         compiled_fns: &CompiledFns,
     ) -> Result<GenOutcome, RuntimeError> {
-        let Some((callee, callee_pkg)) = call.forward.linked() else {
+        let Some(linked) = call.forward.linked() else {
             return Ok(GenOutcome::NotLinked);
         };
-        let outcome =
-            self.run_trir_gen_linked(chunk, site, call, frame, compiled_fns, callee, callee_pkg)?;
+        let outcome = self.run_trir_gen_linked(chunk, site, call, frame, compiled_fns, linked)?;
         if matches!(outcome, GenOutcome::Done) {
             super::stats::record_forward_link();
         }
@@ -213,7 +212,6 @@ impl Interpreter {
     /// shape the binder does not serve declines before any operand is
     /// consumed, so the generic path takes the call.
     // Cost: O(a), a = arguments, plus the callee's run.
-    #[allow(clippy::too_many_arguments)]
     fn run_trir_gen_linked(
         &mut self,
         chunk: &TrChunk,
@@ -221,8 +219,7 @@ impl Interpreter {
         call: &TrInnerCall,
         frame: TrFrame,
         compiled_fns: &CompiledFns,
-        callee: Arc<TrChunk>,
-        callee_pkg: Option<Symbol>,
+        (callee, callee_pkg): (Arc<TrChunk>, Option<Symbol>),
     ) -> Result<GenOutcome, RuntimeError> {
         if callee.params.len() != call.args.len()
             || (self.any_routine_wrapped() && self.routine_is_wrapped(&call.name.resolve()))
@@ -247,8 +244,7 @@ impl Interpreter {
                 call,
                 frame,
                 compiled_fns,
-                callee.clone(),
-                callee_pkg
+                (callee.clone(), callee_pkg)
             )
         );
         // A parameter type check can resolve a type name, whose miss path
