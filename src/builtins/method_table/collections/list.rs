@@ -171,6 +171,13 @@ pub(super) static ROWS: &[MethodRow] = &[
 ];
 
 fn len(target: &Value) -> i64 {
+    // An unread Seq whose source knows its count (`%h.keys`, `@a.keys`)
+    // answers without reifying (#19499).
+    if let ValueView::Seq(body) = target.view()
+        && let Some(n) = body.unread_known_count()
+    {
+        return n as i64;
+    }
     target.as_list_items().map_or(0, |items| items.len() as i64)
 }
 

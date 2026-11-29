@@ -40,7 +40,7 @@ and the nightly sweeps. At ~100 merges a day, PR runs queued for 5-15 minutes pe
   tagged commit; every job runs, Miri included, and the npm publish and the GitHub Release need it.
 - **Bench**: the deterministic callgrind series runs on every push to `main` (pending runs
   replaced); the wall-clock series runs hourly and skips a commit it already measured.
-- **Pages deploys every two hours** (`17 */2 * * *`), plus after a tagged Release and after the
+- **Pages deploys every thirty minutes** (`17,47 * * * *`; ADR-11581 amendment 2026-11-29), plus after a tagged Release and after the
   daily Ecosystem sweep, and on `workflow_dispatch`. The site (roast figure, bench trend) lags
   `main` by at most that interval.
 

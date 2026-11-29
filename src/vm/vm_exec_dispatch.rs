@@ -4035,6 +4035,9 @@ impl Interpreter {
             // it recorded (O(1) when none).
             OpCode::CallDefined => {
                 self.sync_source_line(code, *ip);
+                // `.defined` on a Failure marks it handled (`Failure.defined`),
+                // whichever construct asks: `with`, `andthen`, `orelse`.
+                Self::mark_failure_handled_on_stack(&mut self.stack);
                 let val = self.stack.pop().unwrap();
                 // A role-composed mixin (`but role { method defined {...} }`)
                 // keeps its `.defined` override in a role, not a class MRO, so

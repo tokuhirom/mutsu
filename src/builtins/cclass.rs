@@ -39,10 +39,21 @@ pub(crate) const ANY: i64 = 65535;
 /// `nqp::` table and TRIR's typed form alike.
 // Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
 pub(crate) fn nqp_iscclass(cclass: i64, src: &crate::value::Value, pos: i64) -> bool {
+    crate::builtins::grapheme_index::with_str_index(src, |text, idx| {
+        nqp_iscclass_in(cclass, text, idx, pos)
+    })
+}
+
+/// [`nqp_iscclass`] on a string whose grapheme index is in hand.
+// Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
+pub(crate) fn nqp_iscclass_in(
+    cclass: i64,
+    text: &str,
+    idx: &crate::builtins::grapheme_index::GraphemeIndex,
+    pos: i64,
+) -> bool {
     usize::try_from(pos).is_ok_and(|g| {
-        crate::builtins::grapheme_index::with_str_index(src, |text, idx| {
-            crate::builtins::str_prim::char_at(text, idx, g).is_some_and(|c| is_cclass(cclass, c))
-        })
+        crate::builtins::str_prim::char_at(text, idx, g).is_some_and(|c| is_cclass(cclass, c))
     })
 }
 
@@ -62,6 +73,21 @@ pub(crate) fn nqp_find_cclass(
     count: i64,
 ) -> i64 {
     crate::builtins::str_prim::find_char(src, offset, count, |c| is_cclass(cclass, c) == want)
+}
+
+/// [`nqp_find_cclass`] on a string whose grapheme index is in hand.
+// Cost: O(d), d = graphemes scanned.
+pub(crate) fn nqp_find_cclass_in(
+    want: bool,
+    cclass: i64,
+    text: &str,
+    idx: &crate::builtins::grapheme_index::GraphemeIndex,
+    offset: i64,
+    count: i64,
+) -> i64 {
+    crate::builtins::str_prim::find_char_in(text, idx, offset, count, |c| {
+        is_cclass(cclass, c) == want
+    })
 }
 
 /// Is `ch` a member of the MoarVM character class `cclass` (a `CCLASS_*` bit)?

@@ -745,9 +745,11 @@ impl Compiler {
             let name = name.to_string();
             // The `:$var` argument its `CallMethodMut` site marked: the call op
             // decides whether the callee needs the variable's cell (#19384).
+            // The topic `$_` is lazy too where it has no slot: the site reads
+            // it by name (`vm_lazy_named_args`).
             let lazy = mint_named_pair
                 && self.lazy_named_arg_value == right as *const Expr as usize
-                && self.local_map.contains_key(&name);
+                && (self.local_map.contains_key(&name) || name == "_");
             self.compile_expr(left);
             self.compile_expr(right);
             self.emit_wrap_var_ref(&name);

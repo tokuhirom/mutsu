@@ -150,6 +150,18 @@ collects the object before exit, and DESTROY timing is unspecified (maintainer d
 2026-11-17, #17834)."""
 
 [[divergence]]
+dist = "Log::Async"
+file = "t/04-filter.rakutest"
+shape = { verdict = "fail", ok = 8, nok = 2, plan = 10, first_failure = "filtered by msg" }
+issue = 19523
+reason = """`Log::Async.log` emits each message from its own `start` block, and the test expects \
+the `rx/cat/` tap to see `cat alert1` before `cat alert2`, two messages logged back to back. \
+Nothing orders two tasks' first statements; rakudo passes only while one pool worker runs them \
+in FIFO order and fails tests 9/10 in exactly this shape after a 16-task pool warm-up (2/25) or \
+with four copies running in parallel (2/40). mutsu will not serialise `start` bodies to win a \
+test-side race (ADR-15967 §3/§8; maintainer decision 2026-11-29, #19523)."""
+
+[[divergence]]
 dist = "MCP::Server"
 file = "t/21-elicitation-dispatch.rakutest"
 shape = { verdict = "fail", ok = 11, nok = 1, plan = 12, first_failure = "A round that answers only some of the questions" }

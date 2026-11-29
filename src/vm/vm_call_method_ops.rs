@@ -1192,6 +1192,10 @@ impl Interpreter {
         }
         let target = Self::lazy_slip_receiver(target, method);
         let target = Self::shaped_iteration_receiver(target, method);
+        if let Some(n) = Self::unread_seq_elems(&target, method, &args) {
+            self.stack.push(n);
+            return Ok(());
+        }
         if let Some(found) = self.first_over_map_grep_seq(&target, method, &args)? {
             self.stack.push(found);
             return Ok(());
