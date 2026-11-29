@@ -54,6 +54,12 @@ pub(crate) struct TrStacks {
     pub(crate) lazy: super::lazy_frames::LazyFrames,
     /// The inlined callees running now (ADR-8673 D2, `inline_exec.rs`).
     pub(crate) inline: super::inline_exec::InlineRegions,
+    /// Which callee's free variables sit at a region's base in `outers`
+    /// after its pending region returned: `(base, callee chunk id, lexical
+    /// generation, package)`. A later region of that callee at that base
+    /// reuses them (`trir_seed_region_outers`). Cleared whenever `outers` is
+    /// cut below the base.
+    pub(crate) region_outers: Option<(u32, u64, u64, crate::symbol::Symbol)>,
 }
 
 /// See [`TrStacks::str_memo`].
@@ -102,6 +108,12 @@ impl TrStacks {
         // stacks exactly as it found them.
         drop_above(&mut self.ol, frame.obase as usize);
         drop_above(&mut self.outers, frame.outer_base as usize);
+        if self
+            .region_outers
+            .is_some_and(|(base, ..)| base >= frame.outer_base)
+        {
+            self.region_outers = None;
+        }
         self.ns.truncate(frame.ns_mark as usize);
         drop_above(&mut self.os, frame.os_mark as usize);
         if frame.nbase == 0 && frame.obase == 0 {

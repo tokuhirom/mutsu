@@ -633,7 +633,7 @@ impl Interpreter {
                             // the top frame's invocant): push the deferred
                             // entries first (ADR-8673 D1), unless it is a data
                             // op on plain data.
-                            if self.trir.lazy.pending()
+                            if self.trir.lazy.needs_observe()
                                 && !super::lazy_frames::nqp_op_never_observes(
                                     *id,
                                     &self.trir.os[base..],
@@ -655,6 +655,7 @@ impl Interpreter {
                 // A call between TRIR bodies observes nothing: the callee's
                 // routine-stack entry is deferred (ADR-8673 D1).
                 TrOp::CallTr(site) => {
+                    self.trir_settle_region();
                     match self.exec_trir_inner_call(chunk, *site, frame, compiled_fns)? {
                         Some(()) => {}
                         None => return Ok(TrOutcome::Bail),
@@ -672,6 +673,9 @@ impl Interpreter {
                 // A linked site observes nothing; the generic dispatch pushes
                 // the deferred routine-stack entries itself.
                 TrOp::CallGen(site) => {
+                    // The link's context reads the innermost entry, which is
+                    // the region's when the call is made from one.
+                    self.trir_settle_region();
                     if self
                         .exec_trir_generic_call(chunk, *site, frame, compiled_fns)?
                         .is_none()

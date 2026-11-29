@@ -88,3 +88,31 @@ sub scan-word(str $t, int $p is rw) {
 sub scan-slow(str $t, int $p is rw) { $p = nqp::add_i($p, 3); 'slow' }
 sub use-scan(str $t) { my int $p = 1; my $w := scan-word($t, $p); "$w\@$p" }
 say "mid-size=", use-scan('"abc" x'), " ", use-scan('"a-b" x');
+
+# --- a callee's free variable read by several regions in one caller --------
+# (JSON::Fast's `nom-ws` in `parse-obj`): a region that ran only pure ops
+# leaves its free variables for the next region of the same callee, so a
+# rebinding and a cell written between two of them must still be seen.
+my $blanks := nqp::list_i(0, 1, 0);
+my $hits = 0;
+sub skip-blanks(str $t, int $p is rw --> Nil) {
+    nqp::while(nqp::atpos_i($blanks, nqp::ordat($t, $p)), ($p = nqp::add_i($p, 1)));
+}
+sub add-hits(int $p is rw --> Nil) { $p = nqp::add_i($p, $hits) }
+sub use-skip(str $t) {
+    my int $p = 0;
+    skip-blanks($t, $p);
+    my int $a = $p;
+    skip-blanks($t, $p);
+    my int $b = $p;
+    rebind-blanks();
+    skip-blanks($t, $p);
+    my int $c = $p;
+    add-hits($p);
+    count-hit();
+    add-hits($p);
+    "$a,$b,$c,$p"
+}
+sub rebind-blanks() { $blanks := nqp::list_i(1, 1, 1) }
+sub count-hit() { $hits = $hits + 10 }
+say "region-outers=", use-skip(nqp::chr(1) ~ nqp::chr(1) ~ nqp::chr(0) ~ "x");

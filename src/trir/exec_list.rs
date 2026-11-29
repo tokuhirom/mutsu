@@ -328,7 +328,7 @@ impl Interpreter {
         let ty = self.opop();
         // A type whose creation can run program code reads the routine stack:
         // push the deferred entries first (ADR-8673 D1), as `NqpOpGen` does.
-        if self.trir.lazy.pending() && !super::lazy_frames::create_never_observes(&ty) {
+        if self.trir.lazy.needs_observe() && !super::lazy_frames::create_never_observes(&ty) {
             self.trir_observe();
         }
         let v = self.nqp_create(ty)?;

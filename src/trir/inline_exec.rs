@@ -120,7 +120,12 @@ impl Interpreter {
     /// `InlineEnter`: `false` when the callee cannot be served (wrapped,
     /// replaced, or its free variables cannot be bound), which bails the
     /// chunk as the `CallTr` would have.
-    // Cost: O(f), f = the callee's free variables (seeded once per entry).
+    ///
+    /// A region that needs no package switch is left pending
+    /// ([`super::lazy_frames::PendingRegion`]): its record and its routine
+    /// entry are made real only if an op that could see them runs.
+    // Cost: O(1) when the callee's free variables are still the ones its last
+    // region in this frame seeded; else O(f), f = the callee's free variables.
     pub(super) fn trir_inline_enter(
         &mut self,
         chunk: &TrChunk,
@@ -143,35 +148,95 @@ impl Interpreter {
             self.set_current_package_sym(p);
             current
         });
-        let outer_base = self.trir.outers.len() as u32;
-        debug_assert_eq!(
-            outer_base as usize,
-            frame.outer_base as usize + chunk.outers.len(),
-            "an inlined callee's free variables follow its caller's"
-        );
-        let seeding = TrFrame {
-            outer_base,
-            ..frame
-        };
-        if !self.trir_seed_outers(&r.link.chunk, seeding) {
+        // The callee's free variables follow the caller's. A pending region's
+        // return leaves them in place (`trir_inline_return`), so a later
+        // region of the same callee may find them still current.
+        let outer_base = (frame.outer_base as usize + chunk.outers.len()) as u32;
+        if !self.trir_seed_region_outers(&r.link.chunk, outer_base, frame) {
             if let Some(p) = saved_pkg {
                 self.set_current_package_sym(p);
             }
             return false;
         }
-        self.trir.inline.push(ActiveInline {
+        let active = ActiveInline {
             region,
             join,
             ns_mark: self.trir.ns.len() as u32,
             os_mark: self.trir.os.len() as u32,
             outer_base,
             saved_pkg,
-        });
+        };
+        super::stats::record_inline_entry();
+        if saved_pkg.is_none() && super::lazy_frames::lazy_frames_enabled() {
+            debug_assert!(
+                self.trir.lazy.region.is_none(),
+                "regions do not nest, and a region is settled before any call"
+            );
+            self.trir.lazy.region = Some(super::lazy_frames::PendingRegion::new(
+                active,
+                &r.link.chunk,
+                current,
+                self.current_source_line(),
+            ));
+            return true;
+        }
+        self.trir.inline.push(active);
         self.trir_defer_routine(&r.link.chunk);
         if !super::lazy_frames::lazy_frames_enabled() {
             self.trir_observe();
         }
-        super::stats::record_inline_entry();
+        true
+    }
+
+    /// Seed `callee`'s free variables at `outer_base`, unless the ones there
+    /// are still current: the same callee's, seeded under the same lexical
+    /// generation and package, and all plain values rather than cells (a
+    /// cell's value can change without the generation moving; a value read
+    /// out of the declaration stores changes only by a rebinding, which bumps
+    /// it). Answers whether every one resolved.
+    // Cost: O(1) when current; else O(f), f = the callee's free variables.
+    fn trir_seed_region_outers(
+        &mut self,
+        callee: &TrChunk,
+        outer_base: u32,
+        frame: TrFrame,
+    ) -> bool {
+        let n = callee.outers.len();
+        let base = outer_base as usize;
+        if n == 0 {
+            if self.trir.outers.len() > base {
+                self.trir.outers.truncate(base);
+            }
+            return true;
+        }
+        let gen = self.trir_outer_cache_gen();
+        let pkg = self.current_package_sym();
+        let key = (outer_base, callee.id, gen, pkg);
+        if self.trir.region_outers == Some(key) && self.trir.outers.len() == base + n {
+            return true;
+        }
+        self.trir.region_outers = None;
+        self.trir.outers.truncate(base);
+        let seeding = TrFrame {
+            outer_base,
+            ..frame
+        };
+        if !self.trir_seed_outers(callee, seeding) {
+            return false;
+        }
+        // Only an answer the free-variable cache holds for this generation
+        // and package is known to be plain values (`trir_seed_outers_slow`
+        // caches nothing in an activation frame).
+        let current = !self.env().runs_in_activation_frame()
+            && self
+                .trir_outer_cache
+                .get(&callee.id)
+                .is_some_and(|(g, p, bindings)| {
+                    *g == gen && *p == pkg && bindings.iter().all(|v| !v.is_container_ref())
+                });
+        if current {
+            self.trir.region_outers = Some(key);
+        }
         true
     }
 
@@ -183,6 +248,7 @@ impl Interpreter {
     pub(super) fn trir_inline_leave(&mut self) -> Option<ActiveInline> {
         let a = self.trir.inline.pop()?;
         self.trir.outers.truncate(a.outer_base as usize);
+        self.trir.region_outers = None;
         self.trir_finish_deferred_routine();
         Some(a)
     }
@@ -200,6 +266,17 @@ impl Interpreter {
     // Cost: O(f + g), f = the callee's free variables, g = the caller's.
     pub(super) fn trir_inline_return(&mut self, chunk: &TrChunk, frame: TrFrame) -> bool {
         let v = self.trir.os.pop().unwrap_or(Value::NIL);
+        // A region that stayed pending ran no call and nothing that could
+        // see it: there is no record or entry to drop, no package to switch
+        // back, and no free variable of the caller's can have been written.
+        // Its own free variables stay where they are for the next region of
+        // the same callee (`trir_seed_region_outers`).
+        if let Some(p) = self.trir.lazy.region.take() {
+            self.trir.ns.truncate(p.active.ns_mark as usize);
+            self.trir.os.truncate(p.active.os_mark as usize);
+            self.trir.os.push(v);
+            return true;
+        }
         let Some(a) = self.trir_inline_leave() else {
             return false;
         };
@@ -233,6 +310,9 @@ impl Interpreter {
     /// chunk).
     // Cost: O(r), r = regions undone.
     pub(super) fn trir_inline_unwind(&mut self, base: usize) {
+        // A region left pending by an error out of it has nothing to undo:
+        // it switched no package and recorded nothing.
+        self.trir.lazy.region = None;
         while self.trir.inline.len() > base {
             if let Some(a) = self.trir_inline_leave() {
                 self.trir_inline_restore_pkg(&a);

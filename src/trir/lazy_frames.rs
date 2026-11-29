@@ -41,6 +41,9 @@ pub(crate) struct LazyRoutine {
 pub(crate) struct LazyFrames {
     entries: Vec<LazyRoutine>,
     live: usize,
+    /// The inlined callee whose region was entered and has run nothing yet
+    /// that needs its bookkeeping (see [`PendingRegion`]).
+    pub(crate) region: Option<PendingRegion>,
 }
 
 impl LazyFrames {
@@ -49,6 +52,60 @@ impl LazyFrames {
     #[inline(always)]
     pub(crate) fn pending(&self) -> bool {
         self.live != self.entries.len()
+    }
+
+    /// Whether an observing op has anything to push: a recorded entry, or a
+    /// region whose entry is not even recorded yet.
+    // Cost: O(1).
+    #[inline(always)]
+    pub(crate) fn needs_observe(&self) -> bool {
+        self.region.is_some() || self.pending()
+    }
+}
+
+/// An inlined callee's region (ADR-8673 D2) that has been entered but not
+/// materialized.
+///
+/// `InlineEnter` used to push the region onto `InlineRegions` and record the
+/// callee's deferred routine-stack entry on every entry. A region that runs
+/// only ops that neither observe the routine stack nor run code (JSON::Fast's
+/// `nom-ws` skipping blanks: a table scan and a compare) needs neither: no op
+/// in it can see the entry, and only code can raise the `fail` the region's
+/// record exists to convert. So the entry and the record are kept here, and
+/// made real ([`Interpreter::trir_materialize_region`]) by the first op that
+/// could tell the difference: an observer, a call, or a deferral.
+///
+/// Everything the eager entry would have read at `InlineEnter` is either
+/// stored here (the line and the package) or unchanged until the
+/// materialization (the call-site file, which depends only on the recorded
+/// entries, and no op that could change those runs before it).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PendingRegion {
+    pub(crate) active: super::inline_exec::ActiveInline,
+    package: Symbol,
+    name: Symbol,
+    line: Option<u32>,
+    def_file: Option<Symbol>,
+    hidden: bool,
+}
+
+impl PendingRegion {
+    /// The pending form of entering `callee`'s region `active` now.
+    // Cost: O(1).
+    pub(crate) fn new(
+        active: super::inline_exec::ActiveInline,
+        callee: &TrChunk,
+        package: Symbol,
+        line: Option<u32>,
+    ) -> Self {
+        PendingRegion {
+            active,
+            package,
+            name: callee.name,
+            line,
+            def_file: callee.def_file.get().copied(),
+            hidden: callee.is_hidden_from_backtrace,
+        }
     }
 }
 
@@ -192,6 +249,8 @@ impl Interpreter {
     // Cost: O(d), d = the frames `innermost_executing_file` walks when no
     // recorded entry names the call site's file (O(1) inside a TRIR caller).
     pub(super) fn trir_defer_routine(&mut self, chunk: &TrChunk) {
+        // An inner call's entry goes above the region it is made from.
+        self.trir_settle_region();
         let file = self.trir_call_site_file();
         let entry = LazyRoutine {
             package: self.current_package_sym(),
@@ -274,9 +333,42 @@ impl Interpreter {
     // entries (each pushed once per call at most).
     #[inline(always)]
     pub(crate) fn trir_observe(&mut self) {
-        if self.trir.lazy.pending() {
+        if self.trir.lazy.needs_observe() {
+            self.trir_materialize_region();
             self.trir_materialize_frames();
         }
+    }
+
+    /// Materialize the pending region, if there is one: before a call, whose
+    /// own entry and link context sit above the region's.
+    // Cost: O(1).
+    #[inline(always)]
+    pub(crate) fn trir_settle_region(&mut self) {
+        if self.trir.lazy.region.is_some() {
+            self.trir_materialize_region();
+        }
+    }
+
+    /// Make the pending region real: push its record onto `InlineRegions`
+    /// and record its callee's deferred entry, as `InlineEnter` used to.
+    // Cost: O(1).
+    #[inline(never)]
+    pub(super) fn trir_materialize_region(&mut self) {
+        let Some(p) = self.trir.lazy.region.take() else {
+            return;
+        };
+        let file = self.trir_call_site_file();
+        self.trir.inline.push(p.active);
+        self.trir.lazy.entries.push(LazyRoutine {
+            package: p.package,
+            name: p.name,
+            line: p.line,
+            file,
+            def_file: p.def_file,
+            hidden: p.hidden,
+            saved_unit: None,
+        });
+        super::stats::record_lazy_deferred();
     }
 
     // Cost: O(p), p = pending entries.

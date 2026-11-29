@@ -168,9 +168,29 @@ impl TrirCompiler<'_> {
                 map.native.insert(s, q);
             }
         }
+        // A read-only boxed parameter handed one of the caller's own read-only
+        // parameters reads that slot itself: neither side can write it while
+        // the region runs, and a call that passes it on hands over the value
+        // either way (`is_readonly_param_slot`). That saves the copy's clone
+        // and drop per entry, and the frame slot (JSON::Fast's `nom-ws` is
+        // inlined five times into `parse-obj`, each with `$text`).
+        let mut aliased = Vec::new();
+        for (p, arg) in callee.params.iter().zip(plan) {
+            if let TrArg::Obj(s) = *arg
+                && !p.is_rw
+                && p.kind == crate::trir::TrKind::Obj
+                && self.slot_is_plain_readonly_param(s)
+                && !callee_writes_obj_slot(callee, p.slot)
+            {
+                map.obj.insert(p.slot, s);
+                aliased.push(p.slot);
+            }
+        }
         for s in 0..callee.n_obj {
-            let q = self.fresh_obj_slot();
-            map.obj.insert(s, q);
+            if !map.obj.contains_key(&s) {
+                let q = self.fresh_obj_slot();
+                map.obj.insert(s, q);
+            }
         }
         // The evaluated arguments are on the banks in argument order: store
         // them last first. Nothing is committed until the whole body is
@@ -197,6 +217,7 @@ impl TrirCompiler<'_> {
                     setup.push(TrOp::GetRefI(s));
                     setup.push(TrOp::StoreI(map.n(p.slot)?));
                 }
+                TrArg::Obj(_) if aliased.contains(&p.slot) => continue,
                 TrArg::Obj(s) => {
                     setup.push(TrOp::LoadObj(s));
                     setup.push(TrOp::StoreObj(map.o(p.slot)?));
@@ -289,6 +310,15 @@ impl TrirCompiler<'_> {
         Some(())
     }
 
+    /// Whether boxed slot `slot` is one of this routine's read-only,
+    /// non-sigilless parameters that nothing has reassigned.
+    // Cost: O(p), p = parameters.
+    fn slot_is_plain_readonly_param(&self, slot: u16) -> bool {
+        self.params.iter().any(|p| {
+            !p.is_rw && !p.sigilless && p.slot == slot && p.kind == crate::trir::TrKind::Obj
+        }) && !self.obj_slot_written(slot)
+    }
+
     /// A native slot with no name, for an inlined callee.
     // Cost: O(1).
     pub(super) fn fresh_native_slot(&mut self) -> u16 {
@@ -325,4 +355,13 @@ impl TrirCompiler<'_> {
         }
         self.inline_outer_fixups.clear();
     }
+}
+
+/// Whether any op of `callee` writes its boxed slot `slot`.
+// Cost: O(n), n = the callee's ops.
+fn callee_writes_obj_slot(callee: &crate::trir::TrChunk, slot: u16) -> bool {
+    callee.ops.iter().any(|op| {
+        matches!(op, TrOp::StoreObj(s) if *s == slot)
+            || matches!(op, TrOp::CopyObjLocal { to, .. } if *to == slot)
+    })
 }

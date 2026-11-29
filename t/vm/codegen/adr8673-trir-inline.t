@@ -12,7 +12,10 @@
 # - a `.wrap` installed after linking;
 # - an early `return` from a loop;
 # - a mid-size callee (JSON::Fast's `parse-string` shape) with a generic call
-#   of its own.
+#   of its own;
+# - several regions of one callee in one caller, whose free variables are
+#   rebound or written between them (a region that stays pending keeps its
+#   free variables for the next one).
 # The transcript must be the same with inlining on, off
 # (`MUTSU_TRIR_INLINE=0`) and with TRIR off, and is pinned against rakudo's.
 use Test;
@@ -56,6 +59,7 @@ is $on-out, q:to/END/, 'the transcript';
     after-wrap=20,30
     early-return=2,-1,0
     mid-size=abc@5 slow@4
+    region-outers=2,2,3,13
     END
 
 # Not vacuous: regions were entered with inlining on, none with it off.
