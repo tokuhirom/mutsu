@@ -2091,7 +2091,15 @@ impl SubData {
                 .map(Value::view)
             {
                 Some(ValueView::Str(text)) => text.to_string(),
-                _ => "WhateverCode.new".to_string(),
+                // A closure keeps its source on its compiled body.
+                _ => match self
+                    .compiled_code
+                    .as_ref()
+                    .and_then(|cc| cc.whatever_source.as_deref())
+                {
+                    Some(text) => text.to_string(),
+                    None => "WhateverCode.new".to_string(),
+                },
             },
         )
     }
