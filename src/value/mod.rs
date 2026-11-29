@@ -1557,6 +1557,23 @@ pub fn lookup_cell_constraint(
     cell.constraint.lock().unwrap().as_deref().cloned()
 }
 
+/// [`lookup_cell_constraint`] for a store: `None` both when the cell has no
+/// constraint and when its constraint checks nothing -- an `Any` or `Mu`
+/// type with no `where` clause, which accepts every value unchanged (no
+/// type check, no native narrowing). Only a constraint that can reject or
+/// narrow a value is cloned out of the lock.
+// Cost: O(1); O(len) of the constraint's strings when it is cloned.
+pub fn lookup_cell_constraint_unless_trivial(
+    cell: &crate::gc::Gc<crate::value::ContainerCell>,
+) -> Option<CellConstraint> {
+    let guard = cell.constraint.lock().unwrap_or_else(|e| e.into_inner());
+    let c = guard.as_deref()?;
+    if matches!(c.ty.as_str(), "Any" | "Mu") && c.where_check.is_none() {
+        return None;
+    }
+    Some(c.clone())
+}
+
 /// Cells that have been made read-only via `Pair.freeze`. A frozen `ContainerRef`
 /// still reads its value normally but rejects any assignment with
 /// `X::Assignment::RO`, matching `Pair.freeze`'s "removes the value from its

@@ -28,7 +28,11 @@ impl Interpreter {
                 .clone();
             return Err(Self::readonly_binding_error(kind, &bound));
         }
-        let Some(c) = crate::value::lookup_cell_constraint(cell) else {
+        // Most cells carry a constraint that checks nothing (an untyped
+        // `my $x`, promoted with `of Any` and a name for the error wording):
+        // decide that under the lock instead of cloning the constraint, whose
+        // two `String`s cost an allocation pair per store.
+        let Some(c) = crate::value::lookup_cell_constraint_unless_trivial(cell) else {
             return Ok(val);
         };
         // Type-check before narrowing: a user `subset int8 of Int where ...`
