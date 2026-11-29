@@ -8,4 +8,4 @@ ran inside the run and then again from the emitted code, on its own result, so
 `$obj.id` in a large enough loop body died with `No such method 'id' for
 invocant of type 'Int'`. A batched run now stops before that `GetLocal`, which
 keeps the speed tier's emission and its skip past the call. App::Moneymoor's
-budget-rollover, invariants and target-derivation suites pass again (#19671).
+budget-rollover, invariants and target-derivation suites, EEL's window anchors and Timezones::ZoneInfo's round trip pass again (#19671, #19673, #19674).

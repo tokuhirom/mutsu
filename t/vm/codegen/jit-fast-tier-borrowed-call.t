@@ -7,9 +7,10 @@ use Test;
 # there and then again from the emitted code, on the call's own result:
 # `No such method 'id' for invocant of type 'Int'` (App::Moneymoor's
 # t/11-budget-rollover.rakutest, t/15-invariants-property.rakutest and
-# t/22-target-derivation.rakutest).
+# t/22-target-derivation.rakutest; also EEL's t/43-window-anchors.t and
+# Timezones::ZoneInfo's t/02-roundtrip.t, #19673 / #19674).
 
-plan 4;
+plan 5;
 
 my $program = q:to/END/;
     class C { has $.id; has $.name }
@@ -41,3 +42,25 @@ is $f.exitcode, 0, 'a borrowed accessor call runs in the fast tier';
 is $fe, '', 'without an error';
 is $fo, "3000\n", 'the accessor is called once per iteration';
 is $fo, $so, 'the fast tier and the speed tier print the same';
+
+# The same shape with no `for` loop and no `$_`, in the default tier choice:
+# a routine of at least 128 ops compiles in the fast tier without any env var.
+my $tz = q:to/END/;
+    class Time { has int16 $.hour is rw; has int16 $.minute is rw; }
+    sub normalize(Time $t) {
+        {
+            my int16 ($a, $b, $c) = $t.hour, $t.minute, 60;
+            my int16 $d = ($b >= 0) ?? ($b div $c) !! (-1 - (-1 - $b) div $c);
+            $t.minute -= $d * $c;
+            if ($a >= 0 ?? ($d > 32767 - $a) !! ($d < -32768 - $a)) { return 1 } else { $t.hour += $d }
+        }
+        0
+    }
+    my $ok = 0;
+    for ^300 { my $t = Time.new(:hour(25), :minute(70)); normalize($t); $ok++ if $t.hour == 26 && $t.minute == 10 }
+    say $ok;
+    END
+my $z = run($*EXECUTABLE, '-e', $tz, :out, :err);
+my $zo = $z.out.slurp(:close);
+$z.err.slurp(:close);
+is $zo, "300\n", 'a borrowed accessor read in a large routine runs once per call';
