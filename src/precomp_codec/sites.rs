@@ -32,6 +32,25 @@ impl Decode<DecodeCtx> for ClassOperandSite {
 }
 bincode::impl_borrow_decode_with_context!(ClassOperandSite, DecodeCtx);
 
+/// The type's name only; the site's answer cache starts cold.
+impl Encode for crate::runtime::nqp_istype_site::NqpIsTypeSite {
+    // Cost: O(1).
+    fn encode<E: Encoder>(&self, encoder: &mut E) -> Result<(), EncodeError> {
+        self.type_name.encode(encoder)
+    }
+}
+
+impl Decode<DecodeCtx> for crate::runtime::nqp_istype_site::NqpIsTypeSite {
+    // Cost: O(1).
+    fn decode<D: Decoder<Context = DecodeCtx>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        Ok(Self::new(Symbol::decode(decoder)?))
+    }
+}
+bincode::impl_borrow_decode_with_context!(
+    crate::runtime::nqp_istype_site::NqpIsTypeSite,
+    DecodeCtx
+);
+
 impl Encode for crate::static_str::StaticStr {
     // Cost: O(1) amortized (one symbol-table probe).
     fn encode<E: Encoder>(&self, encoder: &mut E) -> Result<(), EncodeError> {
