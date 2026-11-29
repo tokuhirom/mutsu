@@ -31,6 +31,7 @@ impl Interpreter {
     /// the body declares none.
     // Cost: O(1) without a DESTROY anywhere (one atomic load); otherwise O(b),
     // b = the body's opcodes, once per loop entry.
+    #[inline]
     pub(super) fn loop_body_release_slots(
         code: &CompiledCode,
         start: usize,
@@ -39,6 +40,19 @@ impl Interpreter {
         if !crate::value::any_destroy_method_declared() {
             return None;
         }
+        Self::collect_loop_body_release_slots(code, start, end)
+    }
+
+    /// The scan half of [`Self::loop_body_release_slots`], out of line so the
+    /// latch test is all a loop entry inlines.
+    // Cost: O(b), b = the body's opcodes.
+    #[cold]
+    #[inline(never)]
+    fn collect_loop_body_release_slots(
+        code: &CompiledCode,
+        start: usize,
+        end: usize,
+    ) -> Option<Box<[u32]>> {
         let ops = code.ops.get(start..end.min(code.ops.len()))?;
         let slots: Vec<u32> = ops
             .iter()
@@ -58,11 +72,18 @@ impl Interpreter {
     /// An iteration ended: drop each body slot's reference to its value, as
     /// the iteration's block exit would (see the module docs). The next
     /// iteration's declaration re-initializes the slot either way.
-    // Cost: O(s), s = slots released.
+    // Cost: O(s), s = slots released (one branch when there are none).
+    #[inline(always)]
     pub(super) fn release_loop_body_slots(&mut self, slots: Option<&[u32]>) {
-        let Some(slots) = slots else {
-            return;
-        };
+        if let Some(slots) = slots {
+            self.release_loop_body_slots_now(slots);
+        }
+    }
+
+    // Cost: O(s), s = slots released.
+    #[cold]
+    #[inline(never)]
+    fn release_loop_body_slots_now(&mut self, slots: &[u32]) {
         for &slot in slots {
             if let Some(v) = self.locals.get_mut(slot as usize) {
                 *v = Value::package(crate::symbol::wk::any());
