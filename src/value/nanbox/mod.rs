@@ -693,7 +693,18 @@ impl NanBox {
 impl Clone for NanBox {
     fn clone(&self) -> Self {
         let bits = self.0.get();
-        if let Classified::Kind(kind) = classify(bits)
+        if peek_typed::word_is_kind(bits, Kind::Str) {
+            // The most-cloned heap kind, bumped in place rather than through
+            // `payload_op`'s jump table and the out-of-line `arc_op` (~60% of
+            // all payload ops on bench-json-fast-encode were a `Str`).
+            // SAFETY: `self` is live, so the word owns one `Arc<StrBody>`
+            // reference; this adds one for the new word.
+            unsafe {
+                Arc::increment_strong_count(std::ptr::with_exposed_provenance::<
+                    crate::value::StrBody,
+                >(addr_of_payload(bits)));
+            }
+        } else if let Classified::Kind(kind) = classify(bits)
             && kind_owns_payload(kind)
         {
             // SAFETY: `self` is live, so the word owns its payload reference;
@@ -707,7 +718,13 @@ impl Clone for NanBox {
 impl Drop for NanBox {
     fn drop(&mut self) {
         let bits = self.0.get();
-        if let Classified::Kind(kind) = classify(bits)
+        if peek_typed::word_is_kind(bits, Kind::Str) {
+            // See `Clone`: the common heap kind skips `payload_op`. A `Str`
+            // holds no `Value`, so it never needs `release_nested`.
+            // SAFETY: dropping consumes this word's `Arc<StrBody>` reference
+            // exactly once.
+            drop(unsafe { take_arc::<crate::value::StrBody>(bits) });
+        } else if let Classified::Kind(kind) = classify(bits)
             && kind_owns_payload(kind)
         {
             if deep_drop::kind_may_nest(kind) {

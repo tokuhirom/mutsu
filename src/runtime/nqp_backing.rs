@@ -56,8 +56,10 @@ pub(crate) fn with_nqp_backing_array<R>(v: &Value, f: impl FnOnce(&Value) -> R) 
     if v.as_array_data().is_some() {
         return Some(f(v));
     }
+    if v.as_uni().is_some() {
+        return None;
+    }
     match v.view() {
-        ValueView::Uni(_) => None,
         // An attribute a lexical was bound to (`my $its := $!its`) reads back
         // as the shared cell around the buffer; the ops work on the buffer.
         ValueView::ContainerRef(..) => with_nqp_backing_array(&v.deref_container(), f),

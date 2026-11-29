@@ -116,25 +116,23 @@ impl Interpreter {
         let Some(idx) = arg_sources_idx else {
             return kinds;
         };
-        let ValueView::Array(items, ..) = code.constants[idx as usize].view() else {
+        let Some(items) = code.constants[idx as usize].as_array_data() else {
             return kinds;
         };
         for item in items.iter() {
             kinds.named |= Self::arg_source_entry_is_named(item);
-            kinds.slip |= matches!(item.view(), ValueView::Bool(true));
+            kinds.slip |= item.as_bool() == Some(true);
         }
         kinds
     }
 
     #[inline]
     fn arg_source_entry_is_named(item: &Value) -> bool {
-        match item.view() {
-            ValueView::Bool(false) => true,
-            ValueView::Array(items, ..) => items
-                .first()
-                .is_some_and(|marker| matches!(marker.view(), ValueView::Bool(false))),
-            _ => false,
-        }
+        item.as_bool() == Some(false)
+            || item
+                .as_array_data()
+                .and_then(|items| items.first())
+                .is_some_and(|marker| marker.as_bool() == Some(false))
     }
 
     /// Spread a call's raw arguments by call-site syntax (ADR-0054 S1/S2),

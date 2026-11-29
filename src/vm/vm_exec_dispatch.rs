@@ -6,7 +6,9 @@ impl Interpreter {
         // A lazy Match can be tested for truthiness without materializing its
         // capture map. Do not inspect it as an Instance just to determine
         // whether it is a Failure.
-        if stack.last().is_some_and(Value::is_lazy_match_value) {
+        // The class is read by a tag probe first: the operand is almost never
+        // a Failure, and `view()` would decode whatever it is.
+        if stack.last().and_then(Value::plain_instance_class) != Some(crate::sym!("Failure")) {
             return;
         }
         if let Some(ValueView::Instance {
