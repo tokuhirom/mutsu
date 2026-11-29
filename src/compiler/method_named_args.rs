@@ -14,29 +14,49 @@
 use super::Compiler;
 use crate::ast::Expr;
 use crate::token_kind::TokenKind;
-use crate::value::ValueView;
+use crate::value::{Value, ValueView};
+
+/// What the Pair of an out-of-band method named argument holds
+/// ([`Compiler::out_of_band_method_named_arg`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum MethodNamedValue {
+    /// The value itself.
+    Plain,
+    /// The lazily resolved `VarRef` of a plain lexical scalar or the topic.
+    LazyVar,
+    /// A readonly parameter's value in its readonly binding container.
+    Readonly,
+}
 
 impl Compiler {
-    /// The key and value expression of `arg` when it is a named argument
-    /// whose Pair the method call site may build itself: a literal `Str` key
-    /// (`key => v`, `:key(v)`) and a value whose `MakeNamedArg` would be the
-    /// plain `key => value` one -- a literal, an infix expression (other
-    /// than a nested `=>`) or a string interpolation. A variable value keeps
-    /// the in-band op: its Pair captures the variable's container (eagerly,
-    /// or lazily at the site, #19384), and so do the element, declaration and
+    /// The key, value expression and value kind of `arg` when it is a named
+    /// argument whose Pair the method call site may build itself: a literal
+    /// `Str` key (`key => v`, `:key(v)`) and a value whose `MakeNamedArg`
+    /// the site can reproduce --
+    ///
+    /// - a literal, an infix expression (other than a nested `=>`) or a
+    ///   string interpolation: the plain `key => value` Pair;
+    /// - a plain lexical scalar (or the topic) whose argument travels lazily
+    ///   (#19384): the Pair of the `WrapVarRef`-tagged value, which the site
+    ///   resolves as before (`vm_lazy_named_args`);
+    /// - a readonly parameter: the Pair of its readonly binding container.
+    ///
+    /// Any other variable value keeps the in-band op (its Pair captures the
+    /// container eagerly), and so do the element, declaration and
     /// sigilless-term shapes. A lexical `&infix:<=>>` keeps it too.
     // Cost: O(1), plus O(o) for the lexical-operator check, o = lexical infix
     // operators in scope.
     pub(super) fn out_of_band_method_named_arg<'a>(
         &self,
         arg: &'a Expr,
-    ) -> Option<(String, &'a Expr)> {
+    ) -> Option<(String, &'a Expr, MethodNamedValue)> {
+        let peeled = Self::peel_assign_parens(arg);
         let Expr::Binary {
             op: TokenKind::FatArrow,
             left,
             right,
             ..
-        } = Self::peel_assign_parens(arg)
+        } = peeled
         else {
             return None;
         };
@@ -46,18 +66,37 @@ impl Compiler {
         let ValueView::Str(key) = key.view() else {
             return None;
         };
-        let plain_value = match right.as_ref() {
-            Expr::Literal(_) | Expr::StringInterpolation(_) => true,
-            Expr::Binary { op, .. } => !matches!(op, TokenKind::FatArrow),
-            _ => false,
+        let kind = match right.as_ref() {
+            Expr::Literal(_) | Expr::StringInterpolation(_) => MethodNamedValue::Plain,
+            Expr::Binary { op, .. } if !matches!(op, TokenKind::FatArrow) => {
+                MethodNamedValue::Plain
+            }
+            Expr::Var(_) if self.is_readonly_param_operand(right) => MethodNamedValue::Readonly,
+            Expr::Var(name)
+                if Self::lazy_named_arg_value_addr(peeled) != 0
+                    && (self.local_map.contains_key(name) || name == "_") =>
+            {
+                MethodNamedValue::LazyVar
+            }
+            _ => return None,
         };
-        if !plain_value
-            || (!self.lexical_infix_ops.is_empty()
-                && self.lexical_infix_callable(&TokenKind::FatArrow).is_some())
+        if !self.lexical_infix_ops.is_empty()
+            && self.lexical_infix_callable(&TokenKind::FatArrow).is_some()
         {
             return None;
         }
-        Some((key.to_string(), right.as_ref()))
+        Some((key.to_string(), right.as_ref(), kind))
+    }
+
+    /// The spec-entry tag of a lazily travelling variable value `name`: the
+    /// `WrapVarRef` operands `emit_wrap_var_ref` would have emitted, with its
+    /// container-capture registration.
+    // Cost: O(1).
+    pub(super) fn named_value_wrap(&mut self, name: &str) -> (u32, u32) {
+        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
+        self.register_container_ref_capture_if_free(name);
+        (name_idx, slot)
     }
 
     /// Trim the tail of a sub call site's out-of-band named value compiled

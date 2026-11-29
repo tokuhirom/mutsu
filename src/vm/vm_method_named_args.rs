@@ -13,16 +13,24 @@ use super::*;
 impl Interpreter {
     /// Replace each out-of-band named value of `spec` among the top `arity`
     /// stack values with its Pair. The key is the spec's `Str` constant,
-    /// shared with the Pair (`Value::pair_str_key`), not a copy. A
-    /// `VarRef`-tagged value (a `CallFuncNamed` variable argument) is the
-    /// call site's provenance, not the Pair's value: an already-resolved
-    /// container inside it is kept, as the old in-band form kept it.
+    /// shared with the Pair (`Value::pair_str_key`), not a copy.
+    ///
+    /// A value tagged `wrap` takes its `WrapVarRef` now, in the caller's
+    /// frame, as the op would have at the argument. At a sub call site
+    /// (`method_site` false) the `VarRef` is the site's provenance, not the
+    /// Pair's value: an already-resolved container inside it is kept, as the
+    /// old in-band form kept it. At a method call site the Pair holds the
+    /// `VarRef` itself, the lazy Pair `MakeNamedArg { lazy: true }` built,
+    /// which the site resolves next (`vm_lazy_named_args`). A `readonly`
+    /// value takes the readonly binding container `MakeNamedArg { readonly:
+    /// true }` built.
     // Cost: O(n), n = named arguments of the spec; one Pair allocation each.
     pub(super) fn materialize_named_args(
         &mut self,
         code: &CompiledCode,
         spec: &crate::opcode::NamedArgsSpec,
         arity: usize,
+        method_site: bool,
     ) {
         let Some(base) = self.stack.len().checked_sub(arity) else {
             return;
@@ -33,15 +41,19 @@ impl Interpreter {
                 continue;
             };
             let mut val = std::mem::replace(slot, Value::NIL);
-            // A plain variable's `WrapVarRef` was left to the Pair-building
-            // route (`Compiler::take_named_value_tail`): apply it now, in the
-            // caller's frame, as the op would have.
             if let Some((name_idx, var_slot)) = e.wrap {
                 self.stack.push(val);
-                self.exec_wrap_var_ref_op(code, name_idx, var_slot, false, false);
+                self.exec_wrap_var_ref_op(code, name_idx, var_slot, method_site, method_site);
                 val = self.stack.pop().unwrap_or(Value::NIL);
             }
-            let val = if val.is_varref() {
+            let val = if e.readonly {
+                Value::container_ref(crate::gc::Gc::new(
+                    crate::value::ContainerCell::new_readonly_binding(
+                        val.deref_container(),
+                        crate::ast::ReadonlyKind::Alias,
+                    ),
+                ))
+            } else if !method_site && val.is_varref() {
                 crate::runtime::types::unwrap_varref_value(val)
             } else {
                 val
@@ -63,7 +75,7 @@ impl Interpreter {
         } = code.ops[ip]
         {
             let spec = &code.named_arg_specs[spec_idx as usize];
-            self.materialize_named_args(code, spec, arity as usize);
+            self.materialize_named_args(code, spec, arity as usize, true);
         }
     }
 
@@ -114,16 +126,22 @@ impl Interpreter {
         if let Err(e) = self.explode_if_fatal_failure_in_call_args("", arity) {
             return Some(Err(e));
         }
-        // The lane reads the values where they lie: the stack is lent out
-        // for the attempt (the construction kernel neither pushes nor pops;
-        // it runs no user code) and put back before anything else runs.
-        let stack = std::mem::take(&mut self.stack);
-        let answer = self.try_ctor_lane_kv(class_sym, &spec.keys, &stack[target_idx + 1..]);
-        debug_assert!(
-            self.stack.is_empty(),
-            "the construction lane touched the stack"
-        );
-        self.stack = stack;
+        let answer = if spec.entries.iter().all(|e| e.wrap.is_none()) {
+            // The lane reads the values where they lie: the stack is lent
+            // out for the attempt (the construction kernel neither pushes
+            // nor pops; it runs no user code) and put back before anything
+            // else runs.
+            let stack = std::mem::take(&mut self.stack);
+            let answer = self.try_ctor_lane_kv(class_sym, &spec.keys, &stack[target_idx + 1..]);
+            debug_assert!(
+                self.stack.is_empty(),
+                "the construction lane touched the stack"
+            );
+            self.stack = stack;
+            answer
+        } else {
+            self.try_named_ctor_with_variables(code, ip, spec, class_sym, target_idx + 1)
+        };
         let value = match answer? {
             Ok(value) => value,
             Err(e) => {
@@ -141,5 +159,44 @@ impl Interpreter {
         self.apply_pending_rw_writeback(code);
         self.drain_pending_local_updates_after_call(code);
         Some(Ok(()))
+    }
+
+    /// [`Self::try_method_site_named_ctor`] for a site whose named values
+    /// include lazily travelling variables (`base` is the first argument's
+    /// stack index): each takes the value its variable holds now, as the
+    /// lazy route gives the constructor (`take_lazy_named_values`), under
+    /// that route's own gate on the class (`lazy_named_ctor_candidate`). A
+    /// variable that only its cell capture can read declines the whole call.
+    // Cost: O(a + n), a = arguments, n = the class's attributes.
+    fn try_named_ctor_with_variables(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        spec: &crate::opcode::NamedArgsSpec,
+        class_sym: crate::symbol::Symbol,
+        base: usize,
+    ) -> Option<Result<Value, RuntimeError>> {
+        const MAX_VALUES: usize = 8;
+        let OpCode::CallMethodMut { name_idx, .. } = code.ops[ip] else {
+            return None;
+        };
+        if spec.entries.len() > MAX_VALUES
+            || !self.lazy_named_ctor_candidate(code, name_idx, None, false, base)
+        {
+            return None;
+        }
+        let mut values: [Value; MAX_VALUES] = std::array::from_fn(|_| Value::NIL);
+        for (value, e) in values.iter_mut().zip(&spec.entries) {
+            let on_stack = self.stack.get(base + e.pos as usize)?;
+            *value = match e.wrap {
+                Some((var_name_idx, slot)) => self.lazy_named_current_value_of(
+                    code,
+                    Self::const_str(code, var_name_idx),
+                    Some(slot),
+                )?,
+                None => on_stack.clone(),
+            };
+        }
+        self.try_ctor_lane_kv(class_sym, &spec.keys, &values[..spec.entries.len()])
     }
 }

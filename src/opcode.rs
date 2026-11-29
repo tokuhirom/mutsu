@@ -14860,6 +14860,10 @@ pub(crate) struct NamedArgEntry {
     /// built (`materialize_named_args`): a lane that binds the value by key
     /// takes it bare, without the `VarRef` allocation.
     pub(crate) wrap: Option<(u32, u32)>,
+    /// The value is a readonly parameter's (`-> $i { C.new(k => $i) }`):
+    /// the Pair-building route wraps it in the readonly binding container a
+    /// `MakeNamedArg { readonly: true }` would have built.
+    pub(crate) readonly: bool,
 }
 
 /// Precomputed bind plan for the light named-call path: what

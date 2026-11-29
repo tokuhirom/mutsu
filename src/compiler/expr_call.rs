@@ -2369,6 +2369,7 @@ impl Compiler {
                             key: key.to_string(),
                             key_idx,
                             wrap,
+                            readonly: false,
                         });
                     } else {
                         self.pending_immutable_topic_block = immutable_topic_cb && i == 0;
