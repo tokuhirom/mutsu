@@ -642,6 +642,7 @@ pub(crate) mod exception_message;
 pub(crate) mod flat;
 pub(crate) mod frame_fixtures;
 pub(crate) mod gist;
+pub(crate) mod orphan_destroys;
 mod guards;
 /// The hash key type ([`HashKey`]): inline for short keys, `Arc<str>` beyond.
 pub mod hash_key;
@@ -1667,8 +1668,8 @@ pub(crate) fn take_pending_instance_destroys() -> Vec<PendingInstanceDestroy> {
 /// them HERE, while the worker is still registered, closes that window: the drop
 /// happens under the normal counted-mutator discipline (a collector defers for
 /// this thread), and the later TLS destructor frees only empty collections. The
-/// leftover DESTROY items are dropped without running their Raku handlers, which
-/// matches the prior behavior (the TLS destructor never ran handlers either).
+/// leftover DESTROY items are not dropped: they move to
+/// [`orphan_destroys`], and the next interpreter that drains runs them.
 pub(crate) fn drop_thread_local_gc_state() {
     // ADR-0105 D3: a task end or thread exit is a yield — release any
     // user-scheduler dispatcher still lending this thread its turn, while the
@@ -1681,10 +1682,13 @@ pub(crate) fn drop_thread_local_gc_state() {
     // Drop during thread teardown aborts the process. Suppress the re-entrant
     // DESTROY queuing too, so the drain terminates instead of re-filling the queue.
     set_in_destroy_handler(true);
+    // This thread has no interpreter left to run its queued DESTROYs: hand
+    // them to the next interpreter that drains (#19546). Moving them drops
+    // nothing, so no handler re-enters here.
     let pending = PENDING_INSTANCE_DESTROYS
         .try_with(|pending| std::mem::take(&mut *pending.borrow_mut()))
         .unwrap_or_default();
-    drop(pending);
+    orphan_destroys::adopt(pending);
     let failures = FAILURE_PENDING_REGISTRY
         .try_with(|reg| std::mem::take(&mut *reg.borrow_mut()))
         .unwrap_or_default();
