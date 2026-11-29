@@ -45,6 +45,7 @@ pub(crate) mod nqp_backing;
 mod nqp_create;
 mod nqp_descriptor;
 mod nqp_istype;
+pub(crate) mod nqp_istype_site;
 mod nqp_iter;
 pub(crate) mod nqp_native;
 pub(crate) use crate::nqp_op_ids;
