@@ -1575,6 +1575,10 @@ pub(crate) enum ConstructionPhaseStep {
         /// The pinned candidate runs in the lean method frame
         /// (`vm_phase_step_lean`), when this call's arguments allow.
         lean: Option<crate::vm::vm_phase_step_lean::PhaseStepLean>,
+        /// The pinned candidate's attributive-parameter slots on this
+        /// class's layout (`vm_attr_param_slots`), recorded on the first
+        /// construction that runs the step.
+        attr_slots: std::sync::OnceLock<Option<crate::vm::vm_named_param_bind::AttrSlotHint>>,
     },
 }
 

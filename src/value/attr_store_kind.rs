@@ -41,6 +41,12 @@ pub(crate) enum AttrStoreKind {
     /// (`Interpreter::exec_set_local_attr_array_fast`). A scalar store never
     /// matches it.
     PlainArray,
+    /// The `%` twin of [`Self::PlainArray`]: an untyped `%` attribute with no
+    /// `where`, smiley, `is Type` or `is default`. An attributive `%`
+    /// parameter binds into the container the slot holds
+    /// (`Interpreter::bind_named_param_fast`). A scalar store never matches
+    /// it.
+    PlainHash,
 }
 
 impl AttrStoreKind {
@@ -65,7 +71,10 @@ impl AttrStoreKind {
     /// have redirected its name.
     // Cost: O(1).
     pub(crate) fn is_typed(self) -> bool {
-        !matches!(self, Self::Decline | Self::Untyped | Self::PlainArray)
+        !matches!(
+            self,
+            Self::Decline | Self::Untyped | Self::PlainArray | Self::PlainHash
+        )
     }
 
     /// Whether storing `value` (an inert scalar payload) leaves it unchanged
@@ -73,7 +82,7 @@ impl AttrStoreKind {
     // Cost: O(1).
     pub(crate) fn accepts(self, value: &Value) -> bool {
         match self {
-            Self::Decline | Self::PlainArray => false,
+            Self::Decline | Self::PlainArray | Self::PlainHash => false,
             Self::Untyped => true,
             Self::NativeInt => matches!(value.view(), ValueView::Int(_)),
             Self::NativeStr | Self::CoreStr => value.is_str_value(),

@@ -78,10 +78,12 @@ impl Interpreter {
         owner_sym: Symbol,
         def: &MethodDef,
         inv: &Value,
-        cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
-        args: &[Value],
+        target: crate::vm::vm_named_param_bind::AttrTarget<'_>,
+        pargs: &crate::vm::vm_phase_step_lean::PhaseStepArgs<'_>,
         replay_gate: bool,
     ) -> bool {
+        let args = pargs.args;
+        let cell = target.cell;
         let Some(cc) = def.compiled_code.as_ref() else {
             return false;
         };
@@ -92,7 +94,7 @@ impl Interpreter {
             // questions (`vm_phase_step_lean`), and its class is no CStruct
             // (the plan refused those). The cell carries no alias metadata
             // (the caller asked).
-            if !self.phase_step_lean_args_ok(def, args, false) {
+            if !self.phase_step_lean_args_ok(def, pargs) {
                 return false;
             }
             #[cfg(debug_assertions)]
@@ -121,7 +123,7 @@ impl Interpreter {
             // The fast binder's own named arm (`vm_named_param_bind`); the
             // shapes `phase_step_bind_only` admits need nothing of the caller
             // beyond the attribute write it performs.
-            self.bind_named_param_fast(owner_sym, def, idx, pd, args, Some(cell));
+            self.bind_named_param_fast(owner_sym, def, idx, pd, args, Some(target));
         }
         true
     }
