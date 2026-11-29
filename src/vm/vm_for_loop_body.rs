@@ -804,11 +804,14 @@ impl Interpreter {
         let mut pull_error: Option<RuntimeError> = None;
         // One slot-only named parameter with nothing else to do per item
         // binds through `bind_slot_only_param` (#19625).
-        let slot_only_bind = super::vm_for_loop_slot_bind::slot_only_bind_applies(
+        let slot_only_bind = super::vm_for_loop_slot_bind::SlotOnlyBind::for_loop(
             spec,
             param_name.as_deref(),
             element_alias.is_active(),
             rw_writeback_base || topic_writeback_base || writes_back_topic,
+            container_binding.as_deref(),
+            topic_readonly,
+            &quanthash_bind_params,
         );
         'for_loop: loop {
             let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
@@ -819,17 +822,10 @@ impl Interpreter {
                     break;
                 }
             };
-            let item = if let Some((name, slot)) = slot_only_bind {
+            let item = if let Some(bind) = &slot_only_bind {
                 rw_writeback = false;
                 writes_back_loop_var = false;
-                self.bind_slot_only_param(
-                    name,
-                    slot,
-                    item,
-                    container_binding.as_deref(),
-                    topic_readonly,
-                    &quanthash_bind_params,
-                )?
+                self.bind_slot_only_param(bind, item)?
             } else {
             // Only an `@`/`%` copy parameter owns a fresh aggregate; `-> $t is
             // copy` copies the Scalar and keeps the same Array/Hash object
@@ -1411,8 +1407,11 @@ impl Interpreter {
                                 coll[coll_start_len] = container;
                             }
                         }
-                        // Drain anything else this iteration left behind.
-                        self.stack.truncate(stack_base);
+                        // Drain anything else this iteration left behind
+                        // (usually nothing: skip the out-of-line truncate).
+                        if self.stack.len() > stack_base {
+                            self.stack.truncate(stack_base);
+                        }
                         break 'body_redo;
                     }
                     Err(e) if e.is_succeed() => {
