@@ -564,11 +564,11 @@ impl Interpreter {
         let owner = plan.owner;
         let pushed_dispatch = loan_env!(
             self,
-            push_method_dispatch_frame_sym(
+            push_method_dispatch_frame_sym_ref(
                 class_sym,
                 method_sym,
                 &args,
-                target.clone(),
+                &target,
                 Some((owner, def))
             )
         );
@@ -603,9 +603,9 @@ impl Interpreter {
                 slot_body: plan.slot_body.as_deref(),
             };
             if plan.slot_frame && self.slot_frame_entry_ok() {
-                self.call_compiled_method_slot(&call, args, target.clone())
+                self.call_compiled_method_slot(&call, args, target)
             } else {
-                self.call_compiled_method_lean(&call, args, target.clone())
+                self.call_compiled_method_lean(&call, args, target)
             }
         } else {
             self.call_compiled_method_fast(
@@ -615,7 +615,7 @@ impl Interpreter {
                 def,
                 cc,
                 args,
-                target.clone(),
+                target,
                 fns_ref,
                 MethodFastHints {
                     can_skip_merge: plan.can_skip_merge,
