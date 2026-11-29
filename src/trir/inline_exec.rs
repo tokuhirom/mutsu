@@ -209,9 +209,9 @@ impl Interpreter {
             }
             return true;
         }
-        let gen = self.trir_outer_cache_gen();
+        let lex_gen = self.trir_outer_cache_gen();
         let pkg = self.current_package_sym();
-        let key = (outer_base, callee.id, gen, pkg);
+        let key = (outer_base, callee.id, lex_gen, pkg);
         if self.trir.region_outers == Some(key) && self.trir.outers.len() == base + n {
             return true;
         }
@@ -232,7 +232,7 @@ impl Interpreter {
                 .trir_outer_cache
                 .get(&callee.id)
                 .is_some_and(|(g, p, bindings)| {
-                    *g == gen && *p == pkg && bindings.iter().all(|v| !v.is_container_ref())
+                    *g == lex_gen && *p == pkg && bindings.iter().all(|v| !v.is_container_ref())
                 });
         if current {
             self.trir.region_outers = Some(key);
