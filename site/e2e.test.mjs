@@ -245,6 +245,16 @@ try {
          'and the language switch');
   assert(await page.locator('.bench-card svg').count() === 3,
          'the charts still render (one per benchmark)');
+  // The last-updated stamp shows JST and UTC, the language's zone first, and follows
+  // the language switch without a reload.
+  assert((await page.textContent('#updated')) === 'updated 2026-07-24 00:00 UTC (09:00 JST)',
+         'the English last-updated stamp is UTC first, with JST beside it');
+  await page.click('.lang-switch button[data-lang="ja"]');
+  assert((await page.textContent('#updated')) === '更新 2026-07-24 09:00 JST (00:00 UTC)',
+         'the Japanese last-updated stamp is JST first, with UTC beside it');
+  await page.click('.lang-switch button[data-lang="en"]');
+  assert((await page.textContent('#updated')) === 'updated 2026-07-24 00:00 UTC (09:00 JST)',
+         'and switching back restores the English order');
   // A benchmark's `@section` series is its card's headline, not a card of its own.
   const secCard = page.locator('.bench-card[data-name="bench-fib"]');
   assert(await page.locator('.bench-card[data-name="bench-fib@section"]').count() === 0
@@ -556,7 +566,20 @@ try {
          'switching to Japanese re-renders the heading');
   assert(await page.locator('table.eco tbody tr.eco-row').count() === ecoExpected,
          'and the rows survive the re-render');
+  // The measurement time is shown in JST and UTC, the language's zone first;
+  // a ledger without `measured.at` shows its day-only date.
+  const ecoAt = ecoManifest.measured?.at;
+  if (ecoAt) {
+    assert(/計測時点: \d{4}-\d\d-\d\d \d\d:\d\d JST \((\d{4}-\d\d-\d\d )?\d\d:\d\d UTC\)/
+             .test(await page.textContent('#eco-provenance')),
+           'the Japanese measurement time is JST first, with UTC beside it');
+  }
   await page.click('.lang-switch button[data-lang="en"]');
+  const ecoProv = await page.textContent('#eco-provenance');
+  assert(ecoAt
+           ? /measured: \d{4}-\d\d-\d\d \d\d:\d\d UTC \((\d{4}-\d\d-\d\d )?\d\d:\d\d JST\)/.test(ecoProv)
+           : ecoProv.includes(`measured: ${ecoManifest.measured?.date ?? '?'}`),
+         'the English measurement time is UTC first, with JST beside it (or an older ledger\'s bare date)');
 
   /* =============================================================== *
    * Manual — mutsu's own user documentation (no WASM needed)
