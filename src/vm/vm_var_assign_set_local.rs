@@ -734,13 +734,16 @@ impl Interpreter {
         } else {
             Self::itemize_scalar_store_value(v)
         };
-        self.locals[idx] = val.clone();
         // `(B)` per-store env-write, verbatim from the full path: a
         // slot-authoritative plain lexical skips its env mirror. The `is_bind` /
         // `is_constant` / term-symbol terms of that condition are all settled
-        // above, so only the two live tests remain.
+        // above, so only the two live tests remain. Only a mirrored store
+        // needs a second handle on the value.
         if code.needs_env_sync.get(idx).copied().unwrap_or(true) || code.mirrors_all_params() {
+            self.locals[idx] = val.clone();
             self.set_env_plain_lexical(&code.locals[idx], name_sym, val);
+        } else {
+            self.locals[idx] = val;
         }
         true
     }
@@ -750,6 +753,16 @@ impl Interpreter {
         code: &CompiledCode,
         idx: u32,
     ) -> Result<(), RuntimeError> {
+        // The hot `$x = <scalar>` store, decided before anything else so it
+        // pays for none of the cascade below, nor for the two wrapper levels.
+        // Taking it first changes nothing they would do: it declines whenever
+        // a declaration is pending (`store_flags_clear` covers `vardecl`), and
+        // both `mainline_capture_at` and the hoisted-cell branch answer only
+        // for a declaration. A decline commits nothing, so the general path
+        // below runs as if it had not been asked.
+        if self.exec_set_local_scalar_fast(code, idx) {
+            return Ok(());
+        }
         if let Some(captured) = self.mainline_capture_at(code, idx as usize) {
             self.exec_set_local_op_hoisted(code, idx)?;
             self.follow_mainline_redeclaration(code, idx as usize, captured);
@@ -791,12 +804,10 @@ impl Interpreter {
         code: &CompiledCode,
         idx: u32,
     ) -> Result<(), RuntimeError> {
-        // The hot `$x = <scalar>` store, decided up front so it pays for none of
-        // the cascade below or in `exec_set_local_op_inner`. See its doc comment.
-        if self.exec_set_local_scalar_fast(code, idx) {
-            return Ok(());
-        }
-        // The same for an inert scalar stored to a private scalar attribute
+        // The hot `$x = <scalar>` store was already asked by
+        // `exec_set_local_op`, the only way here.
+        //
+        // An inert scalar stored to a private scalar attribute
         // (`$!x = <scalar>`), see `vm_attr_store_lane`.
         if self.exec_set_local_attr_fast(code, idx) {
             return Ok(());
