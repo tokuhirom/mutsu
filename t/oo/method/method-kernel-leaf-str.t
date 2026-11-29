@@ -7,7 +7,7 @@ use Test;
 # ordinary call computes it, and every change that could make the kernel's
 # answer stale must be seen.
 
-plan 24;
+plan 22;
 
 class Animal {
     has $.name;
@@ -94,7 +94,8 @@ is $dog.full-info, 'Rex has 4 legs (Lab)', 'the original class still answers its
     is $b.loud, '[tweet]!!', 'a MOP-added method calls the new leaf';
 }
 
-# A wrap of the inner method.
+# A wrap of the inner method after the outer one went hot is honoured
+# (docs/rakudo-divergences.md C2: rakudo keeps the unwrapped callee).
 {
     class Fox {
         has $.n;
@@ -107,16 +108,17 @@ is $dog.full-info, 'Rex has 4 legs (Lab)', 'the original class still answers its
     is $f.say-it, 'wrapped fox Red?', 'a wrapped inner method runs its wrapper';
 }
 
-# A user infix:<~> declared in scope wins over the kernel's concatenation.
+# A user infix:<~> in the method body's scope wins over the kernel's
+# concatenation.
 {
     class Owl {
         has $.n;
+        sub infix:<~>(Str $a, Str $b) { "$a+$b" }
         method hoot() { $.n ~ "-hoo" }
     }
     my $o = Owl.new(n => "barn");
-    $o.hoot for ^100;
-    sub infix:<~>(Str $a, Str $b) { "$a+$b" }
-    is $o.hoot, 'barn-hoo', 'a lexical infix in the caller does not reach the method body';
+    my @h = (^100).map: { $o.hoot };
+    is @h[*-1], 'barn+-hoo', 'a user infix:<~> in the body is called';
 }
 
 # Concurrent calls of a hot nested leaf.
