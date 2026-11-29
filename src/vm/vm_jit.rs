@@ -62,7 +62,7 @@ pub(super) fn park_panic(payload: Box<dyn std::any::Any + Send>) {
 /// Rust side of the native frame, so the panic propagates to the same
 /// run-loop / worker `catch_unwind` boundaries as interpreted execution.
 #[cfg(feature = "jit")]
-fn resume_parked_panic() -> ! {
+pub(super) fn resume_parked_panic() -> ! {
     let payload = PARKED_PANIC
         .with(|slot| slot.borrow_mut().take())
         .expect("JIT returned panic status without a parked payload");

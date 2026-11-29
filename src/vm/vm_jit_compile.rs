@@ -14,6 +14,7 @@ use super::vm_jit_support::{noarg_shim, step_supported};
 use super::vm_jit_tier_b::{IntArith, IntDivMod, NqpIntOp, NumCmp, TierB};
 use super::*;
 
+use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, SigRef, Type, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
@@ -54,6 +55,44 @@ pub(super) fn compile_range(
     end: usize,
     arms: &SiteArms,
 ) -> Option<JitEntryFn> {
+    let targets = scan_range(code, start, end)?;
+    let addr = build(code, start, end, &targets, arms, None)?;
+    // SAFETY: `addr` is finalized code for the three-parameter signature
+    // `build_in` declares without a driver, which matches `JitEntryFn`; the
+    // module (and thus the code memory) lives for the process lifetime.
+    Some(unsafe { std::mem::transmute::<*const u8, JitEntryFn>(addr) })
+}
+
+/// Compile the body `[start, end)` of an int-range `for` loop together with
+/// its loop: the native code runs iteration after iteration, advancing and
+/// binding the loop variable in `slot` through `vm_jit_loop_driver::advance`
+/// at its back-edge, instead of returning to the driver after each one
+/// (#19537). Same acceptance rules as [`compile_range`].
+// Cost: O(b), b = the body's opcodes.
+pub(super) fn compile_range_driver(
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+    arms: &SiteArms,
+) -> Option<super::vm_jit_loop_driver::JitLoopFn> {
+    let mut targets = scan_range(code, start, end)?;
+    // Every iteration after the first enters the body at its first op.
+    targets.insert(start);
+    let addr = build(code, start, end, &targets, arms, Some(()))?;
+    // SAFETY: `addr` is finalized code for the four-parameter signature
+    // `build_in` declares with a driver, which matches `JitLoopFn`; the
+    // module (and thus the code memory) lives for the process lifetime.
+    Some(unsafe { std::mem::transmute::<*const u8, super::vm_jit_loop_driver::JitLoopFn>(addr) })
+}
+
+/// The support scan of [`compile_range`]: the range's branch targets, or
+/// `None` when an op outside the supported set rejects it.
+// Cost: O(b), b = the range's opcodes.
+fn scan_range(
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+) -> Option<std::collections::HashSet<usize>> {
     // Static support scan + jump-target collection. Any opcode outside the
     // Tier A set rejects the whole range (no partial compilation).
     let mut targets: std::collections::HashSet<usize> = std::collections::HashSet::new();
@@ -154,7 +193,7 @@ pub(super) fn compile_range(
             }
         }
     }
-    build(code, start, end, &targets, arms)
+    Some(targets)
 }
 
 /// The op after the `CallMethodMut` of the borrowable call shape whose
@@ -193,6 +232,8 @@ struct Sigs {
     v1: SigRef,
     /// `(interp) -> i32`
     s1: SigRef,
+    /// `(interp, ptr) -> i32`
+    s1_ptr: SigRef,
     /// `(interp, code, u32) -> ()`
     v_code_u32: SigRef,
     /// `(interp, code, u32) -> i32`
@@ -219,6 +260,7 @@ fn make_sigs(module: &JITModule, b: &mut FunctionBuilder, ptr: Type) -> Sigs {
     Sigs {
         v1: sig(&[ptr], None),
         s1: sig(&[ptr], Some(types::I32)),
+        s1_ptr: sig(&[ptr, ptr], Some(types::I32)),
         v_code_u32: sig(&[ptr, ptr, types::I32], None),
         s_code_u32: sig(&[ptr, ptr, types::I32], Some(types::I32)),
         s_code_u32_u32: sig(&[ptr, ptr, types::I32, types::I32], Some(types::I32)),
@@ -227,19 +269,23 @@ fn make_sigs(module: &JITModule, b: &mut FunctionBuilder, ptr: Type) -> Sigs {
     }
 }
 
+/// `driver`: `Some` compiles the range as a loop driver body
+/// ([`compile_range_driver`]), with the loop state as a fourth parameter.
 fn build(
     code: &CompiledCode,
     start: usize,
     end: usize,
     targets: &std::collections::HashSet<usize>,
     arms: &SiteArms,
-) -> Option<JitEntryFn> {
+    driver: Option<()>,
+) -> Option<*const u8> {
     let tier = tier_for(end - start);
     with_tier(tier, |engine| {
-        build_in(engine, tier, code, start, end, targets, arms)
+        build_in(engine, tier, code, start, end, targets, arms, driver)
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_in(
     engine: &mut Engine,
     tier: Tier,
@@ -248,7 +294,8 @@ fn build_in(
     end: usize,
     targets: &std::collections::HashSet<usize>,
     arms: &SiteArms,
-) -> Option<JitEntryFn> {
+    driver: Option<()>,
+) -> Option<*const u8> {
     // `MUTSU_JIT_DUMP` (#7737): when on, every emitted instruction is tagged
     // with its source opcode index so the dump can report a per-opcode byte
     // range (and a profiler a per-opcode cost). Off by default; the only cost
@@ -262,6 +309,9 @@ fn build_in(
     ctx.func.signature.params.push(AbiParam::new(ptr)); // interp
     ctx.func.signature.params.push(AbiParam::new(ptr)); // code
     ctx.func.signature.params.push(AbiParam::new(ptr)); // compiled_fns
+    if driver.is_some() {
+        ctx.func.signature.params.push(AbiParam::new(ptr)); // loop state
+    }
     ctx.func.signature.returns.push(AbiParam::new(types::I32));
 
     let mut fb_ctx = FunctionBuilderContext::new();
@@ -274,6 +324,7 @@ fn build_in(
     let interp = b.block_params(entry)[0];
     let codep = b.block_params(entry)[1];
     let fnsp = b.block_params(entry)[2];
+    let statep = driver.map(|()| b.block_params(entry)[3]);
     let poll_with_code = crate::vm::vm_poll::profiler_armed();
 
     // Tier B inline emitter (ADR-0004 J4): available when the stack layout
@@ -1043,17 +1094,52 @@ fn build_in(
             }
         }
     }
-    // Fall off the end of the chunk: OK status (result is on the stack).
-    if open {
+    if let Some(statep) = statep {
+        // A loop driver: the end of the body is the loop's back-edge.
+        // `advance` ends the iteration and binds the next item (OK), or
+        // reports the range exhausted (`LOOP_DONE`, returned as OK) or a
+        // parked panic; then the back-edge poll and the next iteration.
+        let latch = b.create_block();
+        if open {
+            b.ins().jump(latch, &[]);
+        }
+        if let Some(&blk) = block_at.get(&end) {
+            b.switch_to_block(blk);
+            b.ins().jump(latch, &[]);
+        }
+        b.switch_to_block(latch);
+        let status = call_helper(
+            &mut b,
+            sigs.s1_ptr,
+            super::vm_jit_loop_driver::advance as *const () as usize,
+            &[interp, statep],
+        )?;
+        let exit = b.create_block();
+        let next = b.create_block();
+        b.ins().brif(status, exit, &[], next, &[]);
+        b.switch_to_block(exit);
+        let done = b
+            .ins()
+            .icmp_imm_u(IntCC::Equal, status, super::vm_jit_loop_driver::LOOP_DONE as i64);
         let zero = b.ins().iconst(types::I32, 0);
-        b.ins().return_(&[zero]);
-    }
-    // A jump target one past the range's last opcode is a normal
-    // fall-through exit (`end == code.ops.len()` for a whole chunk).
-    if let Some(&blk) = block_at.get(&end) {
-        b.switch_to_block(blk);
-        let zero = b.ins().iconst(types::I32, 0);
-        b.ins().return_(&[zero]);
+        let ret = b.ins().select(done, zero, status);
+        b.ins().return_(&[ret]);
+        b.switch_to_block(next);
+        emit_safepoint(&mut b, safepoint_fn, start as u32);
+        b.ins().jump(block_at[&start], &[]);
+    } else {
+        // Fall off the end of the chunk: OK status (result is on the stack).
+        if open {
+            let zero = b.ins().iconst(types::I32, 0);
+            b.ins().return_(&[zero]);
+        }
+        // A jump target one past the range's last opcode is a normal
+        // fall-through exit (`end == code.ops.len()` for a whole chunk).
+        if let Some(&blk) = block_at.get(&end) {
+            b.switch_to_block(blk);
+            let zero = b.ins().iconst(types::I32, 0);
+            b.ins().return_(&[zero]);
+        }
     }
     b.seal_all_blocks();
     b.finalize(frontend_config);
@@ -1074,8 +1160,5 @@ fn build_in(
     module.finalize_definitions().ok()?;
     let addr = module.get_finalized_function(id);
     super::vm_jit_dump::after_finalize(dump, &name, addr, code_len);
-    // SAFETY: `addr` is the finalized code for the signature declared above,
-    // which matches `JitEntryFn` exactly; the module (and thus the code
-    // memory) lives for the process lifetime.
-    Some(unsafe { std::mem::transmute::<*const u8, JitEntryFn>(addr) })
+    Some(addr)
 }

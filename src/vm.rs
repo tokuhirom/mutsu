@@ -363,6 +363,8 @@ mod vm_jit_helpers;
 #[cfg(feature = "jit")]
 mod vm_jit_layout;
 #[cfg(feature = "jit")]
+mod vm_jit_loop_driver;
+#[cfg(feature = "jit")]
 mod vm_jit_native_int_step;
 #[cfg(feature = "jit")]
 mod vm_jit_scalar_row_arm;
