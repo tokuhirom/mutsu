@@ -436,7 +436,7 @@ pub(crate) fn try_enter_range(
             unsafe { std::mem::transmute::<usize, JitEntryFn>(entry as usize) }
         }
     };
-    Some(enter_settled_range(
+    Some(super::vm_jit_loop_driver::enter_settled_range(
         interp,
         code,
         f,
@@ -444,87 +444,6 @@ pub(crate) fn try_enter_range(
         compiled_fns,
         entry_poll,
     ))
-}
-
-/// The settled entry of the range `[start, end)`, read from the lock-free
-/// `range_cache` only: `Some(Ok(f))` once it compiled, `Some(Err(()))` once
-/// it settled as a bailout, `None` while it is still cold (or settled but
-/// not published). A loop driver resolves its body once with this and then
-/// runs each iteration through [`enter_settled_range`], skipping
-/// [`try_enter_range`]'s per-call lookup.
-// Cost: O(1), a scan of the 4-slot cache.
-#[cfg(feature = "jit")]
-pub(crate) fn settled_range_entry(
-    code: &CompiledCode,
-    start: usize,
-    end: usize,
-) -> Option<Result<JitEntryFn, ()>> {
-    use std::sync::atomic::Ordering;
-    if !jit_enabled() {
-        return Some(Err(()));
-    }
-    let cache_key = (((start as u64) << 32) | end as u64).wrapping_add(1);
-    for (k, e) in &code.jit.range_cache {
-        if k.load(Ordering::Acquire) == cache_key {
-            return match e.load(Ordering::Relaxed) {
-                0 => None,
-                JIT_ENTRY_BAILOUT => Some(Err(())),
-                // Same soundness argument as `try_enter`: 0 -> fn-pointer only.
-                entry => Some(Ok(unsafe {
-                    std::mem::transmute::<usize, JitEntryFn>(entry as usize)
-                })),
-            };
-        }
-    }
-    None
-}
-
-/// Run the compiled range entry `f` of `code` (whose range starts at
-/// `start`) once: the entry poll, the call, and the status mapped to
-/// `run_range`'s outcome shape (see [`try_enter_range`]).
-// Cost: O(1) plus the native body.
-#[cfg(feature = "jit")]
-pub(crate) fn enter_settled_range(
-    interp: &mut Interpreter,
-    code: &CompiledCode,
-    f: JitEntryFn,
-    start: usize,
-    compiled_fns: &CompiledFns,
-    entry_poll: bool,
-) -> Result<(), RuntimeError> {
-    crate::vm::vm_stats::record_jit_entry();
-    // A native body polls only its own backedges, so the enclosing compound
-    // loop's per-iteration poll lands here, before each native body run —
-    // the same entry poll `run_range_from` takes for an interpreted body
-    // (`vm_poll::DispatchPolls`; skipped for a loop's condition/step range).
-    let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
-    if polls.due(entry_poll) {
-        crate::vm::vm_poll::poll_code(
-            crate::gc::SafepointKind::Backedge,
-            start as u32,
-            code,
-            interp,
-            entry_poll,
-        );
-    }
-    // The native body (and the frames it enters) leaves `current_code` at its
-    // own chunk, which may be dropped once this returns; hand the caller's
-    // address back so Rust code after the call never reads a dangling frame.
-    let caller_code = interp.current_code;
-    interp.current_code = code as *const CompiledCode as usize;
-    let status = call_native(f, interp, code, compiled_fns, polls);
-    interp.current_code = caller_code;
-    match status {
-        JIT_STATUS_ERR => {
-            let e = interp
-                .jit_error
-                .take()
-                .expect("JIT returned error status without a parked error");
-            Err(e)
-        }
-        JIT_STATUS_PANIC => resume_parked_panic(),
-        _ => Ok(()),
-    }
 }
 
 /// Publish a settled range entry (compiled fn pointer or `JIT_ENTRY_BAILOUT`)

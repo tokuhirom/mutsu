@@ -6,7 +6,7 @@
 //! (`try_enter_range`: the JIT switch, the range bounds, the 4-slot entry
 //! cache) before calling it. [`LoopBodyEntry`] remembers the entry the
 //! first time the cache holds it, and later iterations call it directly
-//! through `enter_settled_range`, with the same entry poll and the same
+//! through `vm_jit_loop_driver::enter_settled_range`, with the same entry poll and the same
 //! goto/warn resumption (`finish_native_range`) as `run_range`. An entry
 //! never changes once settled (0 -> fn pointer, see `try_enter`), so the
 //! remembered one stays valid for the loop's whole run.
@@ -61,7 +61,7 @@ impl Interpreter {
         if run_start == entry.start {
             match entry.state {
                 EntryState::Native(f) => {
-                    let r = crate::vm::vm_jit::enter_settled_range(
+                    let r = crate::vm::vm_jit_loop_driver::enter_settled_range(
                         self,
                         code,
                         f,
@@ -74,7 +74,7 @@ impl Interpreter {
                 EntryState::Unknown(left) => {
                     let r = self.run_range(code, entry.start, entry.end, compiled_fns);
                     entry.state =
-                        match crate::vm::vm_jit::settled_range_entry(code, entry.start, entry.end)
+                        match crate::vm::vm_jit_loop_driver::settled_range_entry(code, entry.start, entry.end)
                         {
                             Some(Ok(f)) => EntryState::Native(f),
                             Some(Err(())) => EntryState::Interpreted,

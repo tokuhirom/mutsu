@@ -188,7 +188,7 @@ impl Interpreter {
         // do per iteration, runs its hot body as a native driver body
         // (`vm_jit_loop_driver`): the loop itself runs natively.
         #[cfg(feature = "jit")]
-        let mut driver = DriverSlot::new(
+        let mut driver = super::vm_jit_loop_driver::DriverSlot::new(
             spec.param_slot_only
                 && !spec.is_rw
                 && param_name.is_some()
@@ -296,18 +296,10 @@ impl Interpreter {
                             stack_base,
                             slot,
                         };
-                        let r = super::vm_jit_loop_driver::run_driver(
-                            self,
-                            code,
-                            f,
-                            &mut st,
-                            body_start,
-                            compiled_fns,
-                        );
-                        // The iteration the outcome belongs to: the last one
-                        // run, or the one that left the body.
+                        let r = self.run_driver_body(code, f, &mut st, (body_start, loop_end), compiled_fns);
+                        // The iteration the outcome belongs to.
                         i = st.next;
-                        self.finish_native_range(code, body_start, loop_end, compiled_fns, r)
+                        r
                     }
                     None => self.run_for_body(code, &mut body_entry, run_start, compiled_fns),
                 };
@@ -506,54 +498,5 @@ impl Interpreter {
             var,
             list: super::vm_loop_kernel_types::ListKind::No,
         })
-    }
-}
-
-/// The native driver body of one int-range loop (see `vm_jit_loop_driver`).
-#[cfg(feature = "jit")]
-struct DriverSlot {
-    /// The parameter's slot; `None` when this loop never uses a driver body
-    /// (not eligible, or it failed to compile).
-    slot: Option<usize>,
-    state: Option<std::sync::Arc<crate::opcode::JitRangeState>>,
-}
-
-#[cfg(feature = "jit")]
-impl DriverSlot {
-    // Cost: O(1).
-    fn new(eligible: bool, param_local: Option<u32>) -> Self {
-        DriverSlot {
-            slot: param_local.filter(|_| eligible).map(|s| s as usize),
-            state: None,
-        }
-    }
-
-    /// The driver body and the parameter's slot for an iteration entering
-    /// the body at `run_start`, when it is hot.
-    // Cost: O(1); once per loop, `driver_state`.
-    fn entry(
-        &mut self,
-        interp: &Interpreter,
-        code: &CompiledCode,
-        run_start: usize,
-        body_start: usize,
-        loop_end: usize,
-    ) -> Option<(super::vm_jit_loop_driver::JitLoopFn, usize)> {
-        use super::vm_jit_loop_driver::{DriverEntry, driver_entry, driver_state};
-        let slot = self.slot?;
-        if run_start != body_start {
-            return None;
-        }
-        let st = self
-            .state
-            .get_or_insert_with(|| driver_state(code, body_start, loop_end));
-        match driver_entry(interp, code, st, body_start, loop_end) {
-            DriverEntry::Ready(f) => Some((f, slot)),
-            DriverEntry::Cold => None,
-            DriverEntry::Never => {
-                self.slot = None;
-                None
-            }
-        }
     }
 }
