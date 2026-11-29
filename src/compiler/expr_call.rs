@@ -2334,10 +2334,12 @@ impl Compiler {
                         && let Expr::Literal(lit) = left.as_ref()
                         && let crate::value::ValueView::Str(key) = lit.view()
                     {
+                        let key_idx = self.code.add_constant(Value::str(key.to_string()));
                         named_entries.push(crate::opcode::NamedArgEntry {
                             pos: i as u32,
                             sym: Symbol::intern(&key),
                             key: key.to_string(),
+                            key_idx,
                         });
                         // The extracted value remains an argument, including
                         // its resolved variable container and declared type.

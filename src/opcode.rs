@@ -2973,6 +2973,13 @@ pub(crate) enum OpCode {
         quoted: bool,
         /// Optional arg sources for `is rw` parameter writeback support.
         arg_sources_idx: Option<u32>,
+        /// The site's literal named arguments that travel out-of-band
+        /// (`CompiledCode::named_arg_specs`): their stack positions hold the
+        /// bare VALUES, and no Pair was built for them. A site-entry step
+        /// builds the Pairs in place unless a lane consumes the values by key
+        /// first (`vm_method_named_args`), so every other reader of the
+        /// arguments sees exactly what a `MakeNamedArg` would have built.
+        named_spec_idx: Option<u32>,
     },
     /// Dynamic method call: method name is evaluated at runtime.
     /// Stack layout: [target, name_value, arg0, arg1, ...]
@@ -14826,6 +14833,9 @@ pub(crate) struct NamedArgEntry {
     pub(crate) sym: Symbol,
     /// The key string, for fallback Pair materialization.
     pub(crate) key: String,
+    /// The constant-pool index of the key as a `Str` value: a Pair built
+    /// from it shares the constant's body instead of copying the string.
+    pub(crate) key_idx: u32,
 }
 
 /// Precomputed bind plan for the light named-call path: what
