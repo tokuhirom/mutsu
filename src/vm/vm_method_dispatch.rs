@@ -1838,8 +1838,9 @@ impl Interpreter {
                     idx,
                     pd,
                     &args,
-                    attrs_cell.as_ref(),
-                    None,
+                    attrs_cell
+                        .as_ref()
+                        .map(|cell| super::vm_named_param_bind::AttrTarget { cell, hint: None }),
                 );
                 match outcome {
                     super::vm_named_param_bind::NamedParamBind::Plain => {}

@@ -51,6 +51,14 @@ pub(crate) struct AttrSlotHint {
     slots: Box<[Option<u32>]>,
 }
 
+/// The attribute cell an attributive parameter writes, with the slot hint
+/// of the phase step binding it (`None` for a method call).
+#[derive(Clone, Copy)]
+pub(crate) struct AttrTarget<'a> {
+    pub(crate) cell: &'a crate::gc::Gc<crate::value::InstanceAttrs>,
+    pub(crate) hint: Option<&'a AttrSlotHint>,
+}
+
 impl AttrSlotHint {
     /// The slot recorded for parameter `idx`, when `map` is an instance of
     /// the hint's layout with no undeclared keys.
@@ -145,8 +153,7 @@ impl Interpreter {
         idx: usize,
         (is_private, sigil): (bool, char),
         bound: Option<&Value>,
-        cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
-        hint: Option<&AttrSlotHint>,
+        AttrTarget { cell, hint }: AttrTarget<'_>,
     ) -> Option<Value> {
         let (key, old) = {
             let map = cell.as_map();

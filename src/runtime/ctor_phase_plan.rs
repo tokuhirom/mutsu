@@ -228,6 +228,9 @@ impl Interpreter {
             .any(|k| k.starts_with("__mutsu_attr_alias::"));
         let mut probe_owned: Option<AttrMap> = None;
         let cn = class_name.resolve();
+        // Every step receives the same arguments: their half of the lean
+        // frame's per-call check is answered once (`vm_phase_step_lean`).
+        let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);
         for step in steps.iter() {
             crate::alloc_scope!("phase-steps:step");
             if live_has_alias {
@@ -272,10 +275,12 @@ impl Interpreter {
                             *mro_sym,
                             def,
                             inv,
-                            &cell,
-                            args,
+                            crate::vm::vm_named_param_bind::AttrTarget {
+                                cell: &cell,
+                                hint: attr_slots,
+                            },
+                            &pargs,
                             lean.is_some(),
-                            attr_slots,
                         )
                     {
                         continue;
@@ -298,8 +303,7 @@ impl Interpreter {
                                 *lean,
                                 def,
                                 inv,
-                                args,
-                                live_has_alias,
+                                &pargs,
                                 attr_slots,
                             );
                             self.pop_method_samewith_context();

@@ -12,7 +12,7 @@
 //! shared cell, as `bind_param_value` does, before the frame's locals are
 //! seeded from the cell.
 
-pub(crate) use super::vm_attr_param_slots::AttrSlotHint;
+pub(crate) use super::vm_attr_param_slots::{AttrSlotHint, AttrTarget};
 use super::*;
 
 /// What a caller of [`Interpreter::bind_named_param_fast`] has to do besides
@@ -44,9 +44,10 @@ impl Interpreter {
         idx: usize,
         pd: &crate::ast::ParamDef,
         args: &[Value],
-        attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
-        hint: Option<&AttrSlotHint>,
+        attrs: Option<AttrTarget<'_>>,
     ) -> (Value, NamedParamBind) {
+        let attrs_cell = attrs.map(|t| t.cell);
+        let hint = attrs.and_then(|t| t.hint);
         let mut outcome = NamedParamBind::Plain;
         let bound = Self::named_param_fast_match_key(pd).and_then(|key| {
             args.iter().rev().find_map(|a| {
@@ -87,8 +88,7 @@ impl Interpreter {
                 idx,
                 (is_private, sigil),
                 bound.as_ref(),
-                cell,
-                hint,
+                AttrTarget { cell, hint },
             )
         {
             return (stored, outcome);

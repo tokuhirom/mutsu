@@ -31,6 +31,28 @@
 use super::*;
 use crate::vm::vm_method_lean_frame::{LeanMethodCall, LeanShapes};
 
+/// One construction's phase-step arguments (the `bless` named arguments
+/// every BUILD/TWEAK step receives), with the argument half of the lean
+/// frame's per-call check answered at most once for all of the steps.
+pub(crate) struct PhaseStepArgs<'a> {
+    pub(crate) args: &'a [Value],
+    /// The object's attribute cell carries sigilless-alias metadata.
+    pub(crate) cell_has_alias: bool,
+    /// [`Interpreter::phase_step_args_light`], asked by the first step that
+    /// needs it.
+    light: std::cell::OnceCell<bool>,
+}
+
+impl<'a> PhaseStepArgs<'a> {
+    pub(crate) fn new(args: &'a [Value], cell_has_alias: bool) -> Self {
+        Self {
+            args,
+            cell_has_alias,
+            light: std::cell::OnceCell::new(),
+        }
+    }
+}
+
 /// What a construction plan records for a phase step the lean frame runs.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PhaseStepLean {
@@ -99,31 +121,40 @@ impl Interpreter {
     }
 
     /// The per-call half of the gate's verdict for a lean phase step (see the
-    /// module doc); `cell_has_alias` is whether the object's attribute cell
-    /// carries sigilless-alias metadata.
-    // Cost: O(a), a = arguments.
+    /// module doc): the def's own question (no `Seq` for an `@` parameter),
+    /// then the arguments' answer, shared by every step of the construction.
+    // Cost: O(a), a = arguments, for the first step that asks; O(1) for
+    // the arguments after that.
     pub(crate) fn phase_step_lean_args_ok(
         &mut self,
         def: &crate::runtime::MethodDef,
-        args: &[Value],
-        cell_has_alias: bool,
+        pargs: &PhaseStepArgs<'_>,
     ) -> bool {
-        if cell_has_alias || Self::method_binds_seq_into_array_param(def, args) {
+        if pargs.cell_has_alias || Self::method_binds_seq_into_array_param(def, pargs.args) {
             return false;
         }
-        for arg in args {
-            if !arg.is_string_pair_value() {
-                return false;
-            }
-            let (internal, value) = match arg.view() {
-                ValueView::Pair(key, value) => (key.starts_with("__mutsu_"), value.clone()),
-                _ => return false,
-            };
-            if internal || value.is_proxy_value() || !self.light_arg_is_any(&value) {
-                return false;
-            }
-        }
-        true
+        *pargs
+            .light
+            .get_or_init(|| self.phase_step_args_light(pargs.args))
+    }
+
+    /// Whether every argument is a string-keyed Pair whose key is no internal
+    /// `__mutsu_*` one and whose value is an `Any` and no `Proxy` -- the
+    /// argument half of [`Self::phase_step_lean_args_ok`], which depends on
+    /// no def.
+    // Cost: O(a), a = arguments.
+    pub(crate) fn phase_step_args_light(&mut self, args: &[Value]) -> bool {
+        args.iter().all(|arg| {
+            arg.is_string_pair_value()
+                && match arg.view() {
+                    ValueView::Pair(key, value) => {
+                        !key.starts_with("__mutsu_")
+                            && !value.is_proxy_value()
+                            && self.light_arg_is_any(value)
+                    }
+                    _ => false,
+                }
+        })
     }
 
     /// Run the pinned phase-step candidate `def` of the plan's class level
@@ -136,15 +167,15 @@ impl Interpreter {
         plan: PhaseStepLean,
         def: &crate::runtime::MethodDef,
         inv: &Value,
-        args: &[Value],
-        cell_has_alias: bool,
+        pargs: &PhaseStepArgs<'_>,
         attr_slots: Option<&super::vm_attr_param_slots::AttrSlotHint>,
     ) -> Option<Result<(Value, Option<AttrMap>), RuntimeError>> {
         let PhaseStepLean {
             owner, method_sym, ..
         } = plan;
         let cc = def.compiled_code.as_ref()?;
-        if !self.phase_step_lean_args_ok(def, args, cell_has_alias) {
+        let args = pargs.args;
+        if !self.phase_step_lean_args_ok(def, pargs) {
             return None;
         }
         #[cfg(debug_assertions)]

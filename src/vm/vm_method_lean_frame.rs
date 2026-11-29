@@ -422,8 +422,12 @@ impl Interpreter {
                     idx,
                     pd,
                     &args,
-                    attrs_cell.as_ref(),
-                    attr_slots,
+                    attrs_cell
+                        .as_ref()
+                        .map(|cell| super::vm_named_param_bind::AttrTarget {
+                            cell,
+                            hint: attr_slots,
+                        }),
                 );
                 param_values.push((param_name.as_str(), param_syms[idx], val));
                 continue;
