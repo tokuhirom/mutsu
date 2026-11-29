@@ -50,6 +50,9 @@ mod park_observer;
 pub(crate) use park_observer::run_with_park_observer;
 
 #[cfg(not(target_arch = "wasm32"))]
+mod teardown;
+
+#[cfg(not(target_arch = "wasm32"))]
 mod native {
     use super::Rejecter;
     use crate::runtime::builtins_system::{SpawnError, StackPolicy};
@@ -270,12 +273,22 @@ mod native {
         }
         super::yield_points::register_worker();
         while let Some(task) = wait_for_task() {
+            // The rejecter is for a task that never runs; drop it (and the
+            // promise handle it holds) now rather than after the task's
+            // waiter has been woken (#19546).
+            let Task { run, reject } = task;
+            drop(reject);
             IN_TASK.with(|c| c.set(true));
             // A panicking task must not take the worker's `live` accounting
             // with it: catch, forget, move on — same process-level outcome as
             // a panicking dedicated thread (the panic is already turned into a
             // broken Promise by `guard_worker_panic` where that matters).
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task.run));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+            // From here the task's waiter may be woken while this worker still
+            // holds the task's last handles: a requested collection waits for
+            // this teardown (#19546). Only a program with a DESTROY can tell.
+            let teardown =
+                crate::value::any_destroy_method_declared().then(super::teardown::begin);
             // Task end is a yield (ADR-0105 D2): deliver the wake-ups this
             // task deferred. Deferred starts need nothing: this worker is
             // about to dequeue them itself.
@@ -286,6 +299,9 @@ mod native {
             // thread stays GC-registered. (This also releases any ADR-0105 D3
             // rendezvous the task still owes.)
             crate::value::drop_thread_local_gc_state();
+            if let Some(id) = teardown {
+                super::teardown::end(id);
+            }
         }
         super::yield_points::unregister_worker();
     }
@@ -375,6 +391,15 @@ mod native {
 
     #[cfg(test)]
     mod tests;
+}
+
+/// Wait until every pool task teardown already begun has ended, so what those
+/// tasks released has died (and queued its `DESTROY`s) before a requested
+/// collection runs (#19546). A no-op on wasm, which runs tasks inline.
+// Cost: O(1) when no teardown is in flight; otherwise the wait.
+pub(crate) fn wait_for_task_teardowns() {
+    #[cfg(not(target_arch = "wasm32"))]
+    teardown::wait_for_begun();
 }
 
 /// `ThreadPoolScheduler.usage`'s general-worker figures: live workers and
