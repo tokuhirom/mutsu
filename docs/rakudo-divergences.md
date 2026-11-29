@@ -485,6 +485,40 @@ say $count;
   [#19513](https://github.com/tokuhirom/mutsu/issues/19513) (a role's `DESTROY`
   never runs, a separate bug).
 
+### C14. A twiddled `clone` copies `@`/`%` attributes instead of sharing their elements
+
+```raku
+class C { has @.r; has $.x }
+my $c = C.new(r => [1, 2]);
+my $t = $c.clone(x => 1);
+$t.r.push: 3; $t.r[0] = 9;
+say $c.r;
+$t.r = (7,);
+say $c.r, " ", $t.r;
+```
+
+- raku: `[9 2 3]`, then `[9 2 3] [7]`. With twiddles, `Mu.clone` runs
+  `nqp::clone` on every attribute, which gives the clone its own `Array`
+  object. That object still shares the original's reified element buffer
+  until a whole assignment (STORE) replaces the buffer. So a `push` or an
+  element write shows through, and a STORE does not.
+- mutsu: `[1 2]`, then `[1 2] [7]`. The clone gets a shallow copy of each
+  `@`/`%` attribute: the same element values and element containers in a
+  new `Array`/`Hash`. A STORE on either side stays on that side, as in rakudo.
+  A `push` or an element write does not show through.
+- Without twiddles both agree: the attribute is the same `Array`/`Hash` in
+  both objects, and a STORE on either side shows in the other.
+- Reason: in mutsu an `Array`/`Hash` value is its storage, with no separate
+  buffer level that two container objects could share. Sharing a buffer
+  between two distinct objects would mean adding that level to every array
+  and hash access. The STORE half is what code depends on.
+  Data::Dump::Tree's `self.clone(|%opts)` plus `@!renderings = ()` must not
+  wipe the lines a sibling clone already returned.
+- **Pending maintainer decision** (#19617). The alternative is the exact
+  buffer-sharing model.
+- Refs: [#19617](https://github.com/tokuhirom/mutsu/issues/19617)
+  (`native_instance_clone_value`, `src/runtime/methods_instance_clone.rs`).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself
