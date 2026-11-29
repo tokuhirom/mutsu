@@ -199,6 +199,7 @@ pub(crate) mod vm_attr_param_slots;
 mod vm_attr_site;
 mod vm_attr_store_lane;
 mod vm_attr_type_constraint;
+mod vm_bareword_memo_hit;
 mod vm_bareword_site;
 mod vm_call_method_site_lane;
 mod vm_call_nqp_list;
@@ -336,6 +337,8 @@ mod vm_infix_fallback;
 mod vm_infix_fallback_core;
 mod vm_infix_shape;
 pub(crate) mod vm_jit;
+#[cfg(feature = "jit")]
+mod vm_jit_bareword_step;
 #[cfg(feature = "jit")]
 mod vm_jit_compile;
 #[cfg(feature = "jit")]

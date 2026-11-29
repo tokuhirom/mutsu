@@ -922,6 +922,17 @@ fn build(
                     )?;
                     check_status(&mut b, status);
                     fused_next = true;
+                } else if matches!(op, OpCode::GetBareWord(_)) {
+                    // A bare word: its site memo's hit without the
+                    // interpreter dispatch, else the generic op.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_bareword_step::bareword_step as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
                 } else if matches!(op, OpCode::StringConcat(_)) {
                     // A string interpolation: the op's body without the
                     // interpreter dispatch.
