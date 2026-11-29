@@ -88,6 +88,7 @@ impl Value {
     /// Whether this value (seen through a container cell) is an array marked
     /// by [`Value::bound_slice_array`] or [`Value::with_bound_slice_flag`].
     // Cost: O(1).
+    #[inline]
     pub fn is_bound_slice(&self) -> bool {
         if let Some(data) = self.as_array_data() {
             data.bound_slice
