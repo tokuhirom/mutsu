@@ -665,7 +665,10 @@ impl Value {
         form: impl Into<std::borrow::Cow<'static, str>>,
         codes: impl IntoIterator<Item = u32>,
     ) -> Self {
-        Value::Uni(Box::new(UniData::new(form, codes.into_iter().collect())))
+        Value(super::nanbox::NanBox::from_uni(UniData::new(
+            form,
+            codes.into_iter().collect(),
+        )))
     }
     /// Create a CustomTypeInstance value (boxed payload).
     pub fn custom_type_instance(

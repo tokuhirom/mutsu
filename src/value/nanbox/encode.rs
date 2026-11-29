@@ -6,6 +6,15 @@ impl NanBox {
     /// Pack a `ValueRepr` into one word, taking ownership of its payloads.
     /// Lossless: `into_repr` returns an equivalent `ValueRepr` (pointer
     /// payloads identical, multi-field payloads moved through one heap box).
+    /// A `Uni` word built straight from its data: one `Arc` allocation,
+    /// where `from_repr(ValueRepr::Uni(Box))` allocated the box first and
+    /// then moved it into the `Arc` (#8673).
+    // Cost: O(1) (one allocation).
+    #[inline]
+    pub(in crate::value) fn from_uni(u: UniData) -> NanBox {
+        NanBox(pack_arc(Kind::Uni, Arc::new(u)))
+    }
+
     pub(in crate::value) fn from_repr(repr: ValueRepr) -> NanBox {
         let word = match repr {
             ValueRepr::Int(v) => {
