@@ -216,7 +216,6 @@ impl Interpreter {
     /// `method_site_ic_borrowing_entry` found. `None`: the lane declined, and
     /// nothing the sequence depends on changed.
     // Cost: O(a) plus the lane, a = arguments.
-    #[inline]
     fn borrowed_call_answer(
         &mut self,
         code: &CompiledCode,

@@ -332,7 +332,7 @@ impl AccessorRead {
 
 /// Whether kernels may run at all (`vm_kernel::kernels_enabled`).
 // Cost: O(1).
-#[inline(always)]
+#[inline]
 pub(super) fn kernels_on() -> bool {
     #[cfg(feature = "jit")]
     {

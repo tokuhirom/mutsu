@@ -51,7 +51,7 @@ pub(crate) fn stats_line() -> String {
 /// Whether kernels may run at all: the JIT is on, `MUTSU_KERNEL` is not
 /// `off`/`0`, and the profiler is not sampling (a kernel frame has no line).
 #[cfg(feature = "jit")]
-#[inline(always)]
+#[inline]
 pub(super) fn kernels_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     super::vm_jit::jit_enabled()
