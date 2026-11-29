@@ -1,9 +1,10 @@
 //! The sink-context pop (`OpCode::SinkPop`, `SinkPopCall`, `SinkPopKeepProxy`)
 //! for a value that may have something to sink.
 //!
-//! The dispatcher's arm answers the common case itself -- a payload-free word
-//! (`$i++;`, a sunk comparison, a call that returned `True`) sinks to nothing --
-//! and calls this only for the rest. It lives out of line so the dispatcher's
+//! The dispatcher's front (`exec_one_front`'s `exec_sink_pop_at`) answers the
+//! common case itself -- a payload-free word (`$i++;`, a sunk comparison) or a
+//! built-in scalar (a sunk call that returned a `Str`) sinks to nothing -- and
+//! calls this only for the rest. It lives out of line so the dispatcher's
 //! frame, which every Raku call holds while its callee runs, does not carry its
 //! locals (#9924), and so the common case does not pay the out-of-line group's
 //! prologue that the whole arm used to sit behind.

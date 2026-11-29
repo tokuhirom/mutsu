@@ -1,23 +1,27 @@
 //! The frameless front of the bytecode dispatcher.
 //!
-//! [`Interpreter::exec_one_dispatch`]'s full `match` inlines most of the
-//! opcode groups, so its frame is large and every executed op paid its
-//! prologue and epilogue: six callee-saved pushes and pops, a frame
-//! adjustment and the argument shuffles -- ~20 instructions, a fifth of the
-//! dispatcher's whole self cost on `bench-json-fast-encode`, where ~300k ops
-//! per workload run interpreted.
+//! The full dispatcher ([`Interpreter::exec_one_dispatch_full`]) inlines most
+//! of the opcode groups, so its frame is large, and when every op entered it
+//! every op paid its prologue and epilogue: six callee-saved pushes and pops,
+//! a frame adjustment and the argument shuffles. On `bench-json-fast-encode`,
+//! where ~300k ops per workload run interpreted, that was a large share of the
+//! dispatcher's self cost.
 //!
-//! Most of those ops are thin: their arm calls one out-of-line handler. This
-//! front answers them before the full dispatcher is entered, each as a tail
+//! Most of those ops are thin: their whole arm is one call to an out-of-line
+//! handler. [`Interpreter::exec_one_front`] answers them first, each as a tail
 //! call to a handler that decodes its own operands from `code.ops[*ip]`, so
 //! the front needs no frame and the handler returns straight to `exec_one`.
-//! Every other op continues into [`Interpreter::exec_one_dispatch_full`].
+//! Every other op continues into the full dispatcher.
+//!
+//! These arms are the opcodes' only implementation: the groups behind the
+//! router have none for them (`scripts/gen-exec-route.py` reads this file and
+//! routes them to `unreachable!`). Keep the front thin -- an arm that needs a
+//! frame of its own would give one to every op that passes through.
 
 use super::*;
 
 impl Interpreter {
-    /// The front: thin ops tail-call their handler, the rest enter
-    /// [`Self::exec_one_dispatch_full`].
+    /// Answer a thin op, or enter [`Self::exec_one_dispatch_full`].
     // Cost: O(1) plus the op's arm.
     #[inline(always)]
     pub(super) fn exec_one_front(
@@ -32,17 +36,33 @@ impl Interpreter {
         // `current_code`.
         self.current_code = code as *const CompiledCode as usize;
         match &code.ops[*ip] {
+            // Cost: O(d) on a hit, d = env tiers walked (overlay -> parent chain -> base);
+            // a miss runs the fallback chain, O(d + p*|name|), p = enclosing packages probed.
+            // A routine-nested sub's free variable this call already resolved is
+            // O(c + l), c = cached bindings (at most 16), l = running `for` parameter names.
             OpCode::GetGlobal(name_idx) | OpCode::GetGlobalDeferred(name_idx) => {
                 self.exec_get_global_op(code, *name_idx, ip)
             }
+            // Cost: O(l) on a filled slot, l = names of the running `for` parameters;
+            // otherwise the by-name read `kind` names (see `vm_lexsub_free_slot.rs`).
             OpCode::GetLexFree { .. } => self.exec_get_lex_free_at(code, ip),
+            // Cost: O(1) on a site hit; otherwise the general `nqp::istype` op's cost
+            // (src/vm/vm_nqp_istype_site.rs).
             OpCode::NqpIsTypeC(_) => self.exec_nqp_istype_c_at(code, ip),
+            // Cost: O(1) (a user `Bool` method costs its call).
             OpCode::JumpIfFalse(_) => self.exec_jump_if_false_at(code, ip),
+            // Cost: O(1).
             OpCode::GetLocal(_) => self.exec_get_local_at(code, ip),
+            // Cost: O(1).
             OpCode::LoadConst(_) => self.exec_load_const_at(code, ip),
+            // Cost: O(1) for a payload-free word or a built-in scalar; otherwise as
+            // [`Interpreter::exec_sink_pop_op`] (O(k) for a drained lazy list or
+            // Seq, k = elements; O(d) for a `user_sink` instance, d = MRO depth,
+            // plus a user `sink` method's call).
             OpCode::SinkPop(..) | OpCode::SinkPopCall(_) | OpCode::SinkPopKeepProxy(..) => {
                 self.exec_sink_pop_at(code, ip)
             }
+            // Cost: O(1).
             OpCode::Jump(target) => {
                 *ip = *target as usize;
                 Ok(())
@@ -63,9 +83,10 @@ impl Interpreter {
         self.route_op(code, ip, compiled_fns)
     }
 
-    // Cost: as `GetLexFree`'s arm.
+    /// `GetLexFree`, its operands read from `code.ops[*ip]`.
+    // Cost: as `GetLexFree`'s arm in `exec_one_front`.
     #[inline(never)]
-    pub(super) fn exec_get_lex_free_at(
+    fn exec_get_lex_free_at(
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,
@@ -81,9 +102,10 @@ impl Interpreter {
         self.exec_get_lex_free_op(code, *slot, *name_idx, *kind, ip)
     }
 
-    // Cost: as `NqpIsTypeC`'s arm.
+    /// `NqpIsTypeC`, its site read from `code.ops[*ip]`.
+    // Cost: as `NqpIsTypeC`'s arm in `exec_one_front`.
     #[inline(never)]
-    pub(super) fn exec_nqp_istype_c_at(
+    fn exec_nqp_istype_c_at(
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,
@@ -96,9 +118,10 @@ impl Interpreter {
         Ok(())
     }
 
-    // Cost: as `JumpIfFalse`'s arm.
+    /// `JumpIfFalse`, its target read from `code.ops[*ip]`.
+    // Cost: as `JumpIfFalse`'s arm in `exec_one_front`.
     #[inline(never)]
-    pub(super) fn exec_jump_if_false_at(
+    fn exec_jump_if_false_at(
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,
@@ -114,9 +137,10 @@ impl Interpreter {
         Ok(())
     }
 
-    // Cost: as `GetLocal`'s arm.
+    /// `GetLocal`, its slot read from `code.ops[*ip]`.
+    // Cost: as `GetLocal`'s arm in `exec_one_front`.
     #[inline(never)]
-    pub(super) fn exec_get_local_at(
+    fn exec_get_local_at(
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,
@@ -129,9 +153,10 @@ impl Interpreter {
         Ok(())
     }
 
-    // Cost: as `LoadConst`'s arm.
+    /// `LoadConst`, its constant index read from `code.ops[*ip]`.
+    // Cost: as `LoadConst`'s arm in `exec_one_front`.
     #[inline(never)]
-    pub(super) fn exec_load_const_at(
+    fn exec_load_const_at(
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,
@@ -144,9 +169,18 @@ impl Interpreter {
         Ok(())
     }
 
-    // Cost: as the `SinkPop` family's arm.
+    /// The `SinkPop` family.
+    ///
+    /// A payload-free word (`$i++;`, a sunk comparison) or a built-in scalar
+    /// (`Int`/`Num`/`Str`/`Bool`/`Rat`/`FatRat`/`Complex`: a sunk
+    /// string-building call) has nothing to sink: it is no Proxy, mixin,
+    /// instance, lazy list, Seq, Failure or Proc, so no case of the full sink
+    /// applies, and `SinkPopCall`'s user-`sink` probe answers false for a
+    /// non-instance. Answered here, it skips [`Self::exec_sink_pop_op`] and its
+    /// probes (most sunk statements are one).
+    // Cost: as the `SinkPop` arm in `exec_one_front`.
     #[inline(never)]
-    pub(super) fn exec_sink_pop_at(
+    fn exec_sink_pop_at(
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,

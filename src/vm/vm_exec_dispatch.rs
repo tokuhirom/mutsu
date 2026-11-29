@@ -309,12 +309,7 @@ impl Interpreter {
                 self.stack.push(result);
                 *ip += 1;
             }
-            // -- Constants --
-            // Cost: O(1).
-            OpCode::LoadConst(idx) => {
-                self.stack.push(code.constants[*idx as usize].clone());
-                *ip += 1;
-            }
+            // -- Constants (`LoadConst` is answered by `exec_one_front`) --
             // Cost: O(c), c = captured names (one scope-map insert, and a name copy, each);
             // O(1) (one payload allocation) for a literal that captures nothing.
             // What the pattern text says is settled once per chunk
@@ -386,20 +381,6 @@ impl Interpreter {
             OpCode::GetUpvalue { index, name_idx } => {
                 self.exec_get_upvalue_op(code, *index, *name_idx, ip)?;
             }
-            // Cost: O(d) on a hit, d = env tiers walked (overlay -> parent chain -> base);
-            // a miss runs the fallback chain, O(d + p*|name|), p = enclosing packages probed.
-            // A routine-nested sub's free variable this call already resolved is
-            // O(c + l), c = cached bindings (at most 16), l = running `for` parameter names.
-            OpCode::GetGlobal(name_idx) | OpCode::GetGlobalDeferred(name_idx) => {
-                self.exec_get_global_op(code, *name_idx, ip)?
-            }
-            // Cost: O(l) on a filled slot, l = names of the running `for` parameters;
-            // otherwise the by-name read `kind` names (see `vm_lexsub_free_slot.rs`).
-            OpCode::GetLexFree {
-                slot,
-                name_idx,
-                kind,
-            } => self.exec_get_lex_free_op(code, *slot, *name_idx, *kind, ip)?,
             _ => unreachable!("opcode routed to the wrong exec_ops group"),
         }
         Ok(())
@@ -4024,43 +4005,6 @@ impl Interpreter {
                     return Err(RuntimeError::goto_signal(target));
                 }
             }
-            // Cost: O(1).
-            OpCode::Jump(target) => {
-                *ip = *target as usize;
-            }
-            // Cost: O(1) for a payload-free word; otherwise as
-            // [`Interpreter::exec_sink_pop_op`] (O(k) for a drained lazy list or
-            // Seq, k = elements; O(d) for a `user_sink` instance, d = MRO depth,
-            // plus a user `sink` method's call).
-            //
-            // A payload-free word (`$i++;`, a sunk comparison) or a built-in
-            // scalar (`Int`/`Num`/`Str`/`Bool`/`Rat`/`FatRat`/`Complex`: a sunk
-            // string-building call) has nothing to sink: it is no Proxy,
-            // mixin, instance, lazy list, Seq, Failure or Proc, so no case of
-            // the full sink applies, and `SinkPopCall`'s user-`sink` probe
-            // answers false for a non-instance. Answered here, it skips the
-            // out-of-line call and its probes (most sunk statements are one).
-            OpCode::SinkPop(..) | OpCode::SinkPopCall(_) | OpCode::SinkPopKeepProxy(..) => {
-                if self
-                    .stack
-                    .last()
-                    .is_some_and(|v| v.is_payload_free_word() || v.is_builtin_scalar())
-                {
-                    self.sync_source_line(code, *ip);
-                    self.stack.pop();
-                    *ip += 1;
-                } else {
-                    self.exec_sink_pop_op(code, ip)?;
-                }
-            }
-            // Cost: O(1) (a user `Bool` method costs its call).
-            OpCode::JumpIfFalse(target) => {
-                *ip = if self.try_jump_if_false_taken()? {
-                    *target as usize
-                } else {
-                    *ip + 1
-                };
-            }
             // Cost: O(1) (a user `Bool` method costs its call).
             OpCode::JumpIfTrue(target) => {
                 *ip = if self.try_jump_if_true_taken()? {
@@ -4685,12 +4629,6 @@ impl Interpreter {
                     }
                     return Err(e);
                 }
-                *ip += 1;
-            }
-            // Cost: O(1) on a site hit; otherwise the general `nqp::istype` op's cost
-            // (src/vm/vm_nqp_istype_site.rs).
-            OpCode::NqpIsTypeC(site) => {
-                self.exec_nqp_istype_site(code, *ip, site)?;
                 *ip += 1;
             }
             // Cost: O(a), a = attributes of the class (a cached slot template is copied; see
@@ -7303,12 +7241,7 @@ impl Interpreter {
                 *ip += 1;
             }
 
-            // -- Local variables --
-            // Cost: O(1).
-            OpCode::GetLocal(idx) => {
-                self.exec_get_local_op(code, *idx)?;
-                *ip += 1;
-            }
+            // -- Local variables (`GetLocal` is answered by `exec_one_front`) --
             // Cost: O(1).
             OpCode::GetLocalMetaAssign { slot, identity } => {
                 self.exec_get_local_op(code, *slot)?;

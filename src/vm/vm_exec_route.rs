@@ -16,11 +16,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         match &code.ops[*ip] {
             OpCode::CallTrir { .. }
-            | OpCode::GetGlobal(..)
-            | OpCode::GetGlobalDeferred(..)
-            | OpCode::GetLexFree { .. }
             | OpCode::GetUpvalue { .. }
-            | OpCode::LoadConst(..)
             | OpCode::LoadFalse
             | OpCode::LoadNil
             | OpCode::LoadRegexClosure { .. }
@@ -178,8 +174,6 @@ impl Interpreter {
             | OpCode::BoolBitXor
             | OpCode::CallDefined
             | OpCode::Goto
-            | OpCode::Jump(..)
-            | OpCode::JumpIfFalse(..)
             | OpCode::JumpIfNotNil(..)
             | OpCode::JumpIfTrue(..)
             | OpCode::JunctionAll
@@ -202,9 +196,6 @@ impl Interpreter {
             | OpCode::SetSuperset
             | OpCode::SetSymDiff(..)
             | OpCode::SetUnion(..)
-            | OpCode::SinkPop(..)
-            | OpCode::SinkPopCall(..)
-            | OpCode::SinkPopKeepProxy(..)
             | OpCode::StrBitAnd
             | OpCode::StrBitOr
             | OpCode::StrBitXor
@@ -250,7 +241,6 @@ impl Interpreter {
             | OpCode::Note(..)
             | OpCode::NqpAttrC(..)
             | OpCode::NqpCreateC(..)
-            | OpCode::NqpIsTypeC(..)
             | OpCode::NqpOp { .. }
             | OpCode::Print(..)
             | OpCode::Put(..)
@@ -424,7 +414,6 @@ impl Interpreter {
             | OpCode::GetCallerVar { .. }
             | OpCode::GetCallersVar { .. }
             | OpCode::GetDynamicVar(..)
-            | OpCode::GetLocal(..)
             | OpCode::GetLocalDeferred(..)
             | OpCode::GetLocalMetaAssign { .. }
             | OpCode::GetLocalRaw(..)
@@ -453,6 +442,17 @@ impl Interpreter {
             | OpCode::MarkSigillessBind { .. }
             | OpCode::MarkVarReadonly(..)
             | OpCode::SetTermMark { .. } => self.exec_ops_group_16(code, ip, compiled_fns),
+            OpCode::GetGlobal(..)
+            | OpCode::GetGlobalDeferred(..)
+            | OpCode::GetLexFree { .. }
+            | OpCode::GetLocal(..)
+            | OpCode::Jump(..)
+            | OpCode::JumpIfFalse(..)
+            | OpCode::LoadConst(..)
+            | OpCode::NqpIsTypeC(..)
+            | OpCode::SinkPop(..)
+            | OpCode::SinkPopCall(..)
+            | OpCode::SinkPopKeepProxy(..) => unreachable!("answered by exec_one_front"),
         }
     }
 }

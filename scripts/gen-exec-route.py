@@ -13,12 +13,18 @@ and sends it to the group that holds its arm.
 
 When adding an opcode: write its arm (with its `// Cost:` line) in any group,
 then run this script.
+
+`exec_one_front` (src/vm/vm_exec_front.rs) answers a few thin opcodes before
+the full dispatcher is entered; those have no group arm, and the router names
+them in one `unreachable!` arm so its match stays exhaustive.
 """
 import re
 import subprocess
 import sys
 
 DISPATCH = "src/vm/vm_exec_dispatch.rs"
+FRONT = "src/vm/vm_exec_front.rs"
+FRONT_FN = "exec_one_front"
 OPCODE = "src/opcode.rs"
 ROUTE = "src/vm/vm_exec_route.rs"
 EDITION = "2024"
@@ -56,13 +62,13 @@ def opcode_shapes():
     return shapes
 
 
-def group_variants():
-    lines = open(DISPATCH).read().split("\n")
+def group_variants(path=DISPATCH, fn_re=r"exec_ops_group_\d+"):
+    lines = open(path).read().split("\n")
     groups: dict[str, list[str]] = {}
     current = None
     arm = re.compile(r"^            (OpCode::|[A-Za-z_])")
     for i, line in enumerate(lines):
-        m = re.match(r"^    pub\(super\) fn (exec_ops_group_\d+)\(", line)
+        m = re.match(r"^    pub\(super\) fn (" + fn_re + r")\(", line)
         if m:
             current = m.group(1)
             groups[current] = []
@@ -88,9 +94,12 @@ def group_variants():
 def main() -> int:
     shapes = opcode_shapes()
     groups = group_variants()
+    front = group_variants(FRONT, FRONT_FN).get(FRONT_FN, [])
     owner: dict[str, str] = {}
     problems = []
-    for g, vs in groups.items():
+    if not front:
+        problems.append(f"{FRONT_FN} not found in {FRONT}")
+    for g, vs in list(groups.items()) + [(FRONT_FN, front)]:
         for v in vs:
             if v in owner and owner[v] != g:
                 problems.append(f"{v} has arms in both {owner[v]} and {g}")
@@ -109,6 +118,8 @@ def main() -> int:
         names = sorted(set(vs))
         pats = " | ".join(f"OpCode::{v}{shapes[v]}" for v in names)
         out += f"            {pats} => self.{g}(code, ip, compiled_fns),\n"
+    pats = " | ".join(f"OpCode::{v}{shapes[v]}" for v in sorted(set(front)))
+    out += f'            {pats} => unreachable!("answered by {FRONT_FN}"),\n'
     out += "        }\n    }\n}\n"
     # Same layout `cargo fmt` gives the file, so the committed copy compares equal.
     out = subprocess.run(
