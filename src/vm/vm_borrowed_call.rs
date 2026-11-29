@@ -54,8 +54,8 @@ impl Interpreter {
     /// when the call ran here and its value is on the stack (execution
     /// continues at `next`, past the `CallMethodMut`); `None` when nothing
     /// changed and the `GetLocal` runs as itself.
-    // Cost: O(1) to refuse a non-instance slot; otherwise O(a) plus the lane,
-    // a = operands.
+    // Cost: O(1) to refuse a non-instance slot or a `GetLocal` that starts no
+    // shape; otherwise O(a) plus the lane, a = operands.
     #[inline(always)]
     pub(super) fn try_borrowed_call(
         &mut self,
@@ -67,6 +67,7 @@ impl Interpreter {
             .locals
             .frame_slot(idx as usize)
             .is_some_and(Value::is_instance_value)
+            || !code.borrow_call_sites().starts_at(ip)
         {
             return None;
         }
@@ -90,11 +91,21 @@ impl Interpreter {
         let call_ip = shape.call_ip as usize;
         // Decide the lane before anything moves: a site whose answer does not
         // borrow (no kernel to run, a plan replay, an unplanned call) must
-        // cost the sequence only these probes.
+        // cost the sequence only these probes, and once it has been seen not
+        // borrowing for this receiver class, only the memo's compare.
         let class_name = self.locals[slots[0] as usize].as_instance()?.class_name;
+        let method_generation = self.registry().method_generation;
+        if shape.declined_for(class_name, method_generation) {
+            return None;
+        }
         let key = super::vm_method_site_ic::site_key(code, call_ip);
-        let (action, write_generation) =
-            self.method_site_ic_borrowing_entry(key, class_name, method, arity)?;
+        let (action, write_generation) = self.method_site_ic_borrowing_entry(
+            shape,
+            key,
+            class_name,
+            (method, arity),
+            method_generation,
+        )?;
         for (k, &slot) in slots.iter().enumerate() {
             if slots[..k].contains(&slot) || !self.get_local_reads_plain_clone(code, slot as usize)
             {
@@ -103,7 +114,7 @@ impl Interpreter {
         }
         let mut operands: [Value; MAX_BORROWED_OPERANDS] = std::array::from_fn(|_| Value::NIL);
         for (operand, &slot) in operands.iter_mut().zip(slots) {
-            *operand = std::mem::replace(&mut self.locals[slot as usize], Value::NIL);
+            std::mem::swap(operand, &mut self.locals[slot as usize]);
         }
         let answer = self.borrowed_call_answer(
             code,
@@ -117,7 +128,8 @@ impl Interpreter {
                 self.locals[slot as usize].is_nil(),
                 "a borrowing lane wrote operand slot {slot} while it was lent out"
             );
-            self.locals[slot as usize] = std::mem::replace(operand, Value::NIL);
+            // A swap, not an assignment: the slot's `Nil` needs no drop.
+            std::mem::swap(&mut self.locals[slot as usize], operand);
         }
         // Every element is `Nil` again (a tag constant that owns nothing), so
         // the array needs no element drops.
@@ -145,34 +157,56 @@ impl Interpreter {
     /// call, or a plan whose kernel may run now. Read in place, so a site
     /// that does not borrow clones nothing. Otherwise as
     /// `method_site_ic_entry`.
+    ///
+    /// An entry that answers for this receiver but cannot borrow for a reason
+    /// that lasts while it does (an unplanned call, a plan with no kernel or
+    /// a disabled one, kernels off for the process) is noted on `shape`, so
+    /// the next call at the site skips this probe.
     // Cost: O(1): one hash probe and the generation and gate reads.
     fn method_site_ic_borrowing_entry(
         &self,
+        shape: &crate::opcode::BorrowCallShape,
         key: (usize, u32),
         class_name: Symbol,
-        method: Symbol,
-        arity: usize,
+        (method, arity): (Symbol, usize),
+        method_generation: u64,
     ) -> Option<(MethodSiteIcAction, u64)> {
         let entry = self
             .caches
             .method_site_ic
             .get(&(key.0, key.1, class_name))?;
+        if entry.class != class_name
+            || entry.method != method
+            || entry.method_generation != method_generation
+        {
+            return None;
+        }
         let borrows = match &entry.action {
             MethodSiteIcAction::Accessor(_) => arity == 0,
+            // `borrowed_call` has already found kernels on for a call with
+            // arguments.
             MethodSiteIcAction::Plan { plan, .. } => {
                 plan.kernel
                     .as_ref()
                     .is_some_and(|k| !k.disabled.load(std::sync::atomic::Ordering::Relaxed))
-                    && super::vm_method_kernel_run::kernels_on()
+                    && (arity > 0 || super::vm_method_kernel_run::kernels_on())
             }
             MethodSiteIcAction::Unplanned => false,
         };
-        if !borrows
-            || entry.class != class_name
-            || entry.method != method
-            || !self.method_site_ic_gates_clear()
-            || self.registry().method_generation != entry.method_generation
-        {
+        if !borrows {
+            // An armed profiler turns kernels off only while it runs, so a
+            // live kernel declined for that reason is not noted.
+            let transient = crate::vm::vm_poll::profiler_armed()
+                && matches!(&entry.action, MethodSiteIcAction::Plan { plan, .. }
+                if plan.kernel.as_ref().is_some_and(|k| {
+                    !k.disabled.load(std::sync::atomic::Ordering::Relaxed)
+                }));
+            if !transient {
+                shape.note_declined(class_name, method_generation);
+            }
+            return None;
+        }
+        if !self.method_site_ic_gates_clear() {
             return None;
         }
         Some((entry.action.clone(), entry.write_generation))
