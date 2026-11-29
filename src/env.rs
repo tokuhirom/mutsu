@@ -2365,6 +2365,9 @@ impl Env {
         let outermost =
             !self.chain_has_fallback || !self.collect_fallbacks_filtered(&mut out, keep, base_map);
         collect(self, &mut out, keep, probe, outermost);
+        // The chain's tiers overwrite its fallbacks here, so a `$/` a caller
+        // or the tail binds would shadow a block's own (`env::routine_owned`).
+        self.settle_captured_match_vars(&mut out);
         // The walk merged the callers' tiers too; the topic is the one the
         // chain answers, which stops at the routine that owns it
         // (`env::routine_owned`).
@@ -2543,6 +2546,9 @@ impl Env {
                 layers.push(Layer::shared(Arc::clone(&memo.sys), hidden.clone(), true));
             }
         }
+        // `$/` and `$!` as the creating frame sees them, not a binding the
+        // tail holds below a block's capture fallback (`env::routine_owned`).
+        self.settle_captured_match_vars(&mut own);
         // A chain's capture fallbacks resolve below the whole chain, the
         // rootmost one winning (see `get_sym`), so they go in rootmost first.
         if self.chain_has_fallback {

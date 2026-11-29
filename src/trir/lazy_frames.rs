@@ -145,18 +145,23 @@ pub(crate) fn nqp_op_never_observes(id: u16, args: &[crate::value::Value]) -> bo
             ValueView::Package(name) if CORE_CREATE_TYPES.contains(&name.as_str())
         )),
         Class::Data => args.iter().all(|v| {
-            matches!(
-                v.view(),
-                ValueView::Int(_)
-                    | ValueView::BigInt(_)
-                    | ValueView::Num(_)
-                    | ValueView::Str(_)
-                    | ValueView::Bool(_)
-                    | ValueView::Nil
-                    | ValueView::Array(..)
-                    | ValueView::Hash(_)
-                    | ValueView::Uni(_)
-            )
+            // The common operands by their tag alone: `view()` decodes every
+            // kind through an out-of-line match.
+            v.as_int().is_some()
+                || v.as_str_body().is_some()
+                || v.as_uni().is_some()
+                || matches!(
+                    v.view(),
+                    ValueView::Int(_)
+                        | ValueView::BigInt(_)
+                        | ValueView::Num(_)
+                        | ValueView::Str(_)
+                        | ValueView::Bool(_)
+                        | ValueView::Nil
+                        | ValueView::Array(..)
+                        | ValueView::Hash(_)
+                        | ValueView::Uni(_)
+                )
         }),
     }
 }

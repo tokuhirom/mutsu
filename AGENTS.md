@@ -378,6 +378,13 @@ decision changes. GC (cycle collector), NaN-boxing and the JIT are **shipped and
 (ADR-0001 §7) — not pending work; a MoarVM-style moving GC stays rejected without a new ADR. See
 `docs/architecture.md` for the current status.
 
+**AGENTS.md rules bind; ADR decisions do not** (user decision, 2026-11-29). An ADR records why a
+call was right on its premises at the time, and those premises change daily. When the evidence now
+points elsewhere, propose overturning the ADR: write a superseding ADR that names what changed. An
+ADR is never a reason by itself to reject a better design. For example, the "no deopt" clause in
+ADR-19315 was an early-development call, not a standing constraint. The rules in this file are
+different: follow them, and ask the user when a task seems to require breaking one.
+
 ### Trust `main`
 
 `main` only accepts PRs that passed CI. **Do not check whether a failure also happens on `main`** —

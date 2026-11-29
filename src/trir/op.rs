@@ -190,6 +190,28 @@ pub(crate) enum TrOp {
     /// the needle occurs at exactly codepoint offset `$pos`, else 0 —
     /// `nqp::eqat`'s own answer.
     EqAtS,
+    /// `nqp::findcclass` (`want`) / `nqp::findnotcclass` (`!want`): pop the
+    /// count, the offset and the class off the native bank and the string off
+    /// the boxed one; push the index (`cclass::nqp_find_cclass`).
+    FindCClassS {
+        want: bool,
+    },
+    /// `nqp::index($haystack, $needle, $from)`: pop the start off the native
+    /// bank and the needle and the haystack off the boxed one; push the
+    /// grapheme index, or -1 (`str_prim::nqp_index_value`).
+    IndexS,
+    /// `nqp::strtocodes($str, $mode, $target)`: pop the target, the mode and
+    /// the string; refill the target and push it (`nqp_ops_text::nqp_strtocodes`).
+    StrToCodesS,
+    /// `nqp::strfromcodes($codes)`: pop the codes, push the string
+    /// (`nqp_ops_text::nqp_strfromcodes`).
+    StrFromCodesS,
+    /// `nqp::p6scalarwithvalue($descriptor, $value)`: pop both, push the
+    /// value as an element holds it (`nqp_ops_list::nqp_p6scalarwithvalue`).
+    P6ScalarWithValueS,
+    /// `nqp::iscclass`: pop the position and the class off the native bank
+    /// and the string off the boxed one; push 0/1 (`cclass::nqp_iscclass`).
+    IsCClassS,
     /// Pop `n` boxed values and push their concatenation — the lowering of
     /// `"a $b c"`. Runs the interpreter's own `StringConcat`, so a `.Str`
     /// override, a `Proxy` operand and the writeback reconcile behave
@@ -437,6 +459,45 @@ pub(crate) enum TrOp {
     /// `UnboxI` of boxed slot `n`, read in place: `LoadObj(n); UnboxI`
     /// without the clone and its drop.
     UnboxILocal(u16),
+    /// A whole codepoint copy loop as one op (`peephole_copy_loop.rs`):
+    /// [`TrOp::ShiftIStoreLocal`] `{ list, slot, bits, signed }` at this
+    /// index, a chain of [`TrOp::JumpCmpLC`] tests of `slot` deciding what
+    /// to do with the codepoint, and on the copy path
+    /// `push: PushISlotLocalVoid { list: dst, slot }` followed by
+    /// `JumpIfNonEmptyLocal { slot: list, target: <this index> }`. The op
+    /// runs the loop in place: each codepoint is shifted into `slot` and
+    /// walked through the tests; one that reaches `push` is pushed onto
+    /// `dst`, and the loop goes on while `list` is not empty, then continues
+    /// at `push + 2`. One that leaves the tests anywhere else continues
+    /// there with `slot` holding it. The ops it stands for stay in place
+    /// behind it, as every other path into them still runs them.
+    ShiftCopyRun {
+        list: u16,
+        slot: u16,
+        dst: u16,
+        /// Index of the loop's ASCII mask in
+        /// [`TrChunk::copy_masks`](super::TrChunk::copy_masks).
+        plan: u16,
+        bits: u8,
+        signed: bool,
+        push: u32,
+    },
+    /// A whole character-class scan as one op (`peephole_copy_loop.rs`):
+    /// `OrdAtLocalRef { text, pos_ref }` at this index, then
+    /// `JumpAtPosIOuter { outer, on, target: exit }`,
+    /// `AddRefICVoid { pos_ref, c }` and `Jump(<this index>)`. The op runs
+    /// the loop in place: while the table in free variable `outer` does not
+    /// send the codepoint at the reference's position to `exit`, the
+    /// position advances by `c`; then it continues at `exit`. `nom-ws`'s
+    /// whitespace skip.
+    ScanAtPosIRef {
+        text: u16,
+        pos_ref: u16,
+        outer: u16,
+        on: bool,
+        c: i32,
+        exit: u32,
+    },
 
     // ---- inlined callees (ADR-8673 D2, `compile/inline_call.rs`) ----
     /// Enter the inlined body of `chunk.inline_regions[region]`: the guards a
@@ -507,6 +568,8 @@ impl TrOp {
             | TrOp::JumpAtPosIOuter { target: t, .. }
             | TrOp::JumpCmpOrdAtRefC { target: t, .. }
             | TrOp::JumpCmpOrdAtSlotC { target: t, .. }
+            | TrOp::ShiftCopyRun { push: t, .. }
+            | TrOp::ScanAtPosIRef { exit: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(t),
             _ => None,
@@ -529,6 +592,8 @@ impl TrOp {
             | TrOp::JumpAtPosIOuter { target: t, .. }
             | TrOp::JumpCmpOrdAtRefC { target: t, .. }
             | TrOp::JumpCmpOrdAtSlotC { target: t, .. }
+            | TrOp::ShiftCopyRun { push: t, .. }
+            | TrOp::ScanAtPosIRef { exit: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(*t),
             _ => None,

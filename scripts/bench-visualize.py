@@ -1231,15 +1231,38 @@ adoptHash();
 const last = commits[N - 1], first = commits[0];
 document.getElementById('meta').textContent =
   `${N} commits · ${first.date.slice(0,10)} → ${last.date.slice(0,10)} · latest ${last.sha}`;
-// Last-updated stamp: the ISO timestamp is shown in UTC so it matches the
-// bench-data rows verbatim; the viewer's local time rides along as a tooltip.
-{
-  const updated = document.getElementById('updated');
-  const at = new Date(DATA.updated);
-  updated.textContent = `updated ${DATA.updated.slice(0,10)} ${DATA.updated.slice(11,16)} UTC`;
-  updated.setAttribute('datetime', DATA.updated);
-  if (!isNaN(at)) updated.title = at.toLocaleString();
+// Last-updated stamp, in both JST and UTC with the current language's zone
+// first (UTC in English, so it matches the bench-data rows verbatim; JST in
+// Japanese). The viewer's local time rides along as a tooltip. A plain
+// (non-module) function so the site chrome's module script (`--site-chrome`)
+// can repaint it on `langchange`; without the chrome the page has no language
+// switch and stays in English. Same format as `formatInstant` in
+// site/assets/i18n.js, inlined because this file must also work standalone.
+function formatInstant(iso, l) {
+  const at = new Date(iso);
+  if (!iso || isNaN(at)) return null;
+  const parts = (timeZone) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(at).map(x => [x.type, x.value]));
+    return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+  };
+  const jst = { ...parts('Asia/Tokyo'), zone: 'JST' };
+  const utc = { ...parts('UTC'), zone: 'UTC' };
+  const [main, alt] = l === 'ja' ? [jst, utc] : [utc, jst];
+  const altText = alt.day === main.day ? `${alt.time} ${alt.zone}`
+                                       : `${alt.day} ${alt.time} ${alt.zone}`;
+  return `${main.day} ${main.time} ${main.zone} (${altText})`;
 }
+function paintUpdated(lang) {
+  const updated = document.getElementById('updated');
+  updated.setAttribute('datetime', DATA.updated);
+  const text = formatInstant(DATA.updated, lang);
+  updated.textContent = `${lang === 'ja' ? '更新' : 'updated'} ${text ?? DATA.updated}`;
+  if (text) updated.title = new Date(DATA.updated).toLocaleString();
+}
+paintUpdated('en');
 document.getElementById('foot').innerHTML =
   `A card's <b>headline</b> is the benchmark's in-process, warm <b>section</b> time ` +
   `(<span class="mono">bench-section-seconds:</span>, rakudo's own in-process time as the ` +
@@ -1314,8 +1337,10 @@ CHROME_HEAD = (
 CHROME_NAV = '<nav class="site-nav"></nav>'
 CHROME_FOOTER = """<footer class="site-footer"></footer>
 <script type="module">
-  import { renderChrome } from './assets/i18n.js';
+  import { renderChrome, currentLang } from './assets/i18n.js';
   renderChrome('bench');
+  paintUpdated(currentLang());
+  window.addEventListener('langchange', (e) => paintUpdated(e.detail));
 </script>"""
 
 

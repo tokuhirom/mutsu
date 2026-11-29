@@ -506,6 +506,11 @@ def rollup(append_history=False, previous_ref=None):
     summary = {
         "schema": SCHEMA,
         "generated": dt.date.today().isoformat(),
+        # The UTC instant of this rollup, which the site shows as the
+        # measurement time. It lives here and not in the records: ADR-0085 D7
+        # keeps each record's timestamp day-granular so a same-day re-run
+        # rewrites no record, whereas this file is regenerated on every rollup.
+        "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "distributions": len(records),
         # Every record's own status, excluded distributions included (the
         # history row's `measured` / `blocked_dep` read this).

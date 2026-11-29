@@ -1,0 +1,1 @@
+An `END` phaser in an `EVAL`-compiled RakuAST unit now shares its caller's lexical containers. Writes made after the unit returns remain visible when the phaser runs at program exit, including writes to aggregates captured before their copy-on-write storage diverges.

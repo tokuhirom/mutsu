@@ -238,8 +238,10 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
-        // Lazy `:$var` arguments are resolved before anything reads the
-        // arguments (`vm_lazy_named_args`, #19384).
+        // Out-of-band named values take their Pairs, and lazy `:$var`
+        // arguments are resolved, before anything reads the arguments
+        // (`vm_method_named_args`; `vm_lazy_named_args`, #19384).
+        self.materialize_method_site_named_args(code, ip);
         if let Some(result) = self.resolve_lazy_named_args(code, ip) {
             return result;
         }
@@ -303,6 +305,7 @@ impl Interpreter {
                 modifier_idx,
                 quoted,
                 arg_sources_idx,
+                ..
             } => {
                 if *arity == 0 && Self::const_str(code, *name_idx) == "VAR" {
                     self.publish_reflected_binding(code, *target_name_idx, *target_slot);

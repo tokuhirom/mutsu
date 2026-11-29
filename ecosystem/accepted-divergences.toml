@@ -150,6 +150,18 @@ collects the object before exit, and DESTROY timing is unspecified (maintainer d
 2026-11-17, #17834)."""
 
 [[divergence]]
+dist = "Log::Async"
+file = "t/04-filter.rakutest"
+shape = { verdict = "fail", ok = 8, nok = 2, plan = 10, first_failure = "filtered by msg" }
+issue = 19523
+reason = """`Log::Async.log` emits each message from its own `start` block, and the test expects \
+the `rx/cat/` tap to see `cat alert1` before `cat alert2`, two messages logged back to back. \
+Nothing orders two tasks' first statements; rakudo passes only while one pool worker runs them \
+in FIFO order and fails tests 9/10 in exactly this shape after a 16-task pool warm-up (2/25) or \
+with four copies running in parallel (2/40). mutsu will not serialise `start` bodies to win a \
+test-side race (ADR-15967 §3/§8; maintainer decision 2026-11-29, #19523)."""
+
+[[divergence]]
 dist = "MCP::Server"
 file = "t/21-elicitation-dispatch.rakutest"
 shape = { verdict = "fail", ok = 11, nok = 1, plan = 12, first_failure = "A round that answers only some of the questions" }
@@ -175,13 +187,21 @@ under mutsu."""
 [[divergence]]
 dist = "Object::Delayed"
 file = "t/02-basic.rakutest"
-shape = { verdict = "fail", ok = 14, nok = 1, plan = 15, first_failure = "did we get something else than Foo yet again" }
+shape = { verdict = "fail", plan = 15, first_failure = [
+  "did we get something else than Foo yet again",
+  "did we get the right bar again",
+] }
 issue = 16898
 reason = """test 7 checks that `$foo3` is still a trampoline while a sibling thread \
 (`catchup { sleep 1; $foo3.Bar }`) is due to resolve it at the same one-second mark. Which thread \
 gets there first is unordered; rakudo also fails the assertion once a 0.3 s delay is inserted \
 before the block. The write-through itself matches rakudo since #16914 (maintainer decision \
-2026-11-12, #16898)."""
+2026-11-12, #16898). The second alternative (11 of 15, first seen in the 2026-11-28 sweep) is the \
+same race one step later: Object::Trampoline's `my constant` proto shares one `$name` closure that \
+`bar3`'s thread reassigns with `nqp::assign(SELF)`. rakudo's ThreadPoolScheduler starts its \
+workers ~10 ms apart, which hides it; mutsu starts all promises at once. Not emulated: the race is \
+the dist's, and staggering worker start only to hide it would be a band-aid (maintainer decision \
+2026-11-29, #19484)."""
 
 [[divergence]]
 dist = "ParaSeq"

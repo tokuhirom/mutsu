@@ -64,8 +64,11 @@ permissions:
 # append step also retries on a push conflict). One group per series: in a
 # shared group a merge's pending push run would replace the pending hourly
 # wall-clock run, and under steady merge traffic the wall series would starve.
+# A manual dispatch gets its own group for the same reason: in the `det` group
+# the next merge's push run replaced it while it was still pending, so a
+# requested measurement never ran under merge traffic.
 concurrency:
-  group: bench-${{ github.event_name == 'schedule' && 'wall' || 'det' }}
+  group: bench-${{ github.event_name == 'schedule' && 'wall' || github.event_name == 'workflow_dispatch' && 'manual' || 'det' }}
   cancel-in-progress: false
 
 jobs:

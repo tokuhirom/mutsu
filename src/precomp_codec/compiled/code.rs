@@ -47,6 +47,9 @@ impl Encode for CompiledCode {
             param_local_slots,
             param_locals,
             readonly_code_params,
+            readonly_loop_params,
+            // A compile-time scratch list, consumed by `compute_needs_env_sync`.
+            readonly_loop_param_candidates: _,
             lex_scopes,
             closure_compiled_codes,
             compiled_fns,
@@ -228,6 +231,7 @@ impl Encode for CompiledCode {
         param_local_slots.encode(encoder)?;
         encode_sym_set(param_locals, encoder)?;
         encode_sym_set(readonly_code_params, encoder)?;
+        encode_sym_set(readonly_loop_params, encoder)?;
         lex_scopes.encode(encoder)?;
         closure_compiled_codes.encode(encoder)?;
         compiled_fns.encode(encoder)?;
@@ -388,6 +392,8 @@ impl Decode<DecodeCtx> for CompiledCode {
             param_local_slots: Decode::decode(decoder)?,
             param_locals: decode_set(decoder)?,
             readonly_code_params: decode_set(decoder)?,
+            readonly_loop_params: decode_set(decoder)?,
+            readonly_loop_param_candidates: Vec::new(),
             lex_scopes: Decode::decode(decoder)?,
             closure_compiled_codes: Decode::decode(decoder)?,
             compiled_fns: Decode::decode(decoder)?,

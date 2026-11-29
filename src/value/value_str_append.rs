@@ -11,6 +11,10 @@ use super::value_str_append_nfc::{StrAppendPlan, append_nfc};
 use super::{Value, ValueRepr};
 use std::sync::Arc;
 
+/// Smallest buffer a shared-left join copies into: glibc's smallest chunk
+/// holds 24 bytes, so a smaller request buys nothing.
+const MIN_COPY_CAPACITY: usize = 32;
+
 impl Value {
     /// The `Str` payload, moved out (no refcount traffic), or `self` back when
     /// this is not a `Str`.
@@ -120,9 +124,14 @@ impl Value {
             }
             // Shared: Raku value semantics require a fresh buffer. Sized with
             // the suffix in mind, which still beats `format!`'s growth-from-
-            // empty.
+            // empty, and rounded up to a power of two (at least
+            // `MIN_COPY_CAPACITY`): the copy is unique, so the joins after it
+            // (`$.name ~ " has " ~ $.legs ~ " legs"`) append in place, and the
+            // headroom spares them a reallocation each.
             None => {
-                let mut copied = String::with_capacity(arc.len() + plan.suffix_len_hint());
+                let need = arc.len() + plan.suffix_len_hint();
+                let mut copied =
+                    String::with_capacity(need.next_power_of_two().max(MIN_COPY_CAPACITY));
                 copied.push_str(&arc);
                 append_nfc(&mut copied, plan);
                 Value::str(copied)

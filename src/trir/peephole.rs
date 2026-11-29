@@ -61,6 +61,10 @@
 //!   `JumpIfNonEmptyLocal { slot, target: h + 1 }; Jump(e)`: each further
 //!   iteration runs one test instead of a jump and a test. This one rule
 //!   grows the chunk, so it runs once, after the others reach their fixpoint.
+//! - **Whole loops.** After this pass, and in place, a codepoint copy loop
+//!   and a character-class scan loop each become one op that runs the loop
+//!   itself ([`super::peephole_copy_loop`], which the chunk's compile calls
+//!   on the finished ops: it needs the rotated back edge).
 
 use super::{TrCmp, TrOp};
 

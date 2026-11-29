@@ -2334,16 +2334,28 @@ impl Compiler {
                         && let Expr::Literal(lit) = left.as_ref()
                         && let crate::value::ValueView::Str(key) = lit.view()
                     {
+                        let key_idx = self.code.add_constant(Value::str(key.to_string()));
                         named_entries.push(crate::opcode::NamedArgEntry {
                             pos: i as u32,
                             sym: Symbol::intern(&key),
                             key: key.to_string(),
+                            key_idx,
                         });
-                        // The extracted value remains an argument, including
-                        // its resolved variable container and declared type.
-                        // A source-name hint alone cannot identify a package
-                        // binding when the caller has a same-named lexical.
+                        // A fat-arrow value naming a scalar carries its
+                        // container, even when a later argument writes to it
+                        // before the call. The out-of-band named lane must
+                        // capture that cell here, as MakePair does for an
+                        // in-band argument; a VarRef's inner value is only a
+                        // snapshot of this point in argument evaluation.
+                        let captured_scalar = Self::scalar_container_alias_name(right)
+                            .filter(|_| !self.is_readonly_param_operand(right));
+                        if let Some(source) = captured_scalar {
+                            self.register_container_ref_capture_if_free(source);
+                        }
                         self.compile_call_arg_with_escape(right, escaping_args);
+                        if captured_scalar.is_some() {
+                            self.code.emit(OpCode::CaptureRwArgCell);
+                        }
                     } else {
                         self.pending_immutable_topic_block = immutable_topic_cb && i == 0;
                         // ADR-0067's argument producer for the parser-rewritten
