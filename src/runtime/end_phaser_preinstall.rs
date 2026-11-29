@@ -53,4 +53,30 @@ impl Interpreter {
         self.control.main_end_slots.insert(end_index, slot);
     }
 
+    /// An unreached END never refreshes its preinstalled slot, but still sees
+    /// the routines and imports its EVAL unit compiled, including outer EVAL
+    /// imports that leave the registry before the END runs at program exit.
+    // Cost: O(r + p * s), r = registered routines, p = this unit's ENDs,
+    // s = visible import sets.
+    pub(crate) fn refresh_unreached_eval_end_phasers(&mut self) {
+        let Some(frame) = self.control.compunit_leave_frames.last() else {
+            return;
+        };
+        let indices = frame.end_indices.clone();
+        if indices.is_empty() {
+            return;
+        }
+        let routines = self.eval_unit_routines();
+        let imports = self.active_lexical_import_chain();
+        for index in indices {
+            let Some(slot) = self.control.main_end_slots.get(&index).copied() else {
+                continue;
+            };
+            let phaser = &mut self.control.end_phasers[slot];
+            if phaser.capture_seq.is_none() {
+                phaser.unit_routines = routines.clone();
+                phaser.import_chain = Some(imports.clone());
+            }
+        }
+    }
 }

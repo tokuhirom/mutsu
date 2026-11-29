@@ -55,6 +55,8 @@ use walker::EndWalker;
 mod preinstall;
 #[path = "end_phaser_capture_cells.rs"]
 mod capture_cells;
+#[path = "end_phaser_drop.rs"]
+mod drop;
 
 impl Interpreter {
     /// Remove the `my $*x` bindings still held by the exit-time env (the
@@ -128,34 +130,6 @@ impl Interpreter {
                 None => self.push_end_phaser_ordered(body, super::end_order::RUNTIME, None),
             },
         }
-    }
-
-    /// Drop the END phasers `preregister_main_end_phasers` installed for the
-    /// main compunit: a CHECK-time rewrite of `$*CU` made the unit run its
-    /// rewritten tree, which installs its own (#17501).
-    // Cost: O(e), e = registered END phasers.
-    pub(crate) fn drop_main_end_phasers(&mut self) {
-        let mut slots = Vec::new();
-        self.control.main_end_slots.retain(|_, slot| {
-            let is_main = self.control.end_phasers[*slot].order < super::end_order::RUNTIME;
-            if is_main {
-                slots.push(*slot);
-            }
-            !is_main
-        });
-        if slots.is_empty() {
-            return;
-        }
-        slots.sort_unstable();
-        for slot in self.control.main_end_slots.values_mut() {
-            *slot -= slots.partition_point(|removed| *removed < *slot);
-        }
-        let mut index = 0;
-        self.control.end_phasers.retain(|_| {
-            let keep = slots.binary_search(&index).is_err();
-            index += 1;
-            keep
-        });
     }
 
     /// The value an unassigned lexical container of this sigil reads as: `Any`
