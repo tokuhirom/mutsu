@@ -7,19 +7,20 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.9%** (1337/1339) |
-| file parity | 100.0% (5163/5165) |
-| assertion parity | 100.0% |
-| accepted divergences (out of the KPI, ADR-0130) | 16 file(s) |
+| **dist parity** (published headline) | **99.4%** (1332/1340) |
+| file parity | 99.8% (5162/5173) |
+| assertion parity | 99.9% |
+| accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 14 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 3 |
-| `green` | 1337 |
-| `no_baseline` | 331 |
-| `partial` | 2 |
+| `green` | 1332 |
+| `no_baseline` | 330 |
+| `partial` | 7 |
+| `red` | 1 |
 | out of scope (`exclude.txt`, any status) | 14 |
 
 ## Regressed since the previous ledger
@@ -28,7 +29,12 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-_None._
+- `Data::Dump::Tree` 2.9.4: green → partial (1 file lost parity: `t/04_flat.rakutest`)
+- `Net::protoent` 0.0.3: green → partial (2 files lost parity: `t/getprotobyname.t`, `t/getprotobynamevar.t`)
+- `Net::servent` 0.0.3: green → partial (2 files lost parity: `t/getservbyname.t`, `t/getservbynamevar.t`)
+- `TOML::Thumb` 0.2: green → partial (1 file lost parity: `t/valid.t`)
+- `User::grent` 0.0.4: green → partial (2 files lost parity: `t/getgrnam.t`, `t/getgrnamvar.t`)
+- `ValueClass` 0.0.10: green → red (1 file lost parity: `t/01-basic.rakutest`)
 
 ## Distributions
 
@@ -358,7 +364,7 @@ _None._
 | `Data::Cryptocurrencies` | 0.1.3 | no_baseline | — |
 | `Data::DPath` | 0.0.1 | green | 1/1 |
 | `Data::Dump` | 0.0.18 | green | 9/9 |
-| `Data::Dump::Tree` | 2.9.4 | green | 16/16 |
+| `Data::Dump::Tree` | 2.9.4 | partial | 15/16 |
 | `Data::ExampleDatasets` | 0.2.4 | green | 2/2 |
 | `Data::Generators` | 0.1.11 | green | 9/9 |
 | `Data::Geographics` | 0.1.5 | no_baseline | — |
@@ -1014,7 +1020,7 @@ _None._
 | `Mathematica::Serializer` | 0.2.1 | green | 3/3 |
 | `MCP` | 0.33.6 | green | 10/10 |
 | `MCP::Client` | 0.6.2 | green | 25/25 |
-| `MCP::Server` | 0.7.2 | green | 23/23 |
+| `MCP::Server` | 0.7.2 | green | 24/24 |
 | `MCP::Server::Tool::Ask` | 0.1.5 | green | 5/5 |
 | `MCP::Server::Tool::FileSystem` | 0.3.6 | no_baseline | — |
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
@@ -1072,7 +1078,7 @@ _None._
 | `MUGS::UI::CLI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::TUI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::WebSimple` | 0.1.4 | no_baseline | — |
-| `Mux` | 0.0.4 | green | 2/2 |
+| `Mux` | 0.0.4 | green | 1/1 |
 | `mv2d` | 0.1.333 | green | 1/1 |
 | `MVC::Keayl` | 0.9.2 | green | 37/37 |
 | `MVC::Keayl::Admin` | 0.9.1 | green | 3/3 |
@@ -1098,8 +1104,8 @@ _None._
 | `Net::NetRC` | 0.0.7 | green | 2/2 |
 | `Net::Postgres` | 0.0.4 | green | 1/1 |
 | `Net::Postgres::Abstract` | 0.0.2 | no_baseline | — |
-| `Net::protoent` | 0.0.3 | green | 3/3 |
-| `Net::servent` | 0.0.3 | green | 3/3 |
+| `Net::protoent` | 0.0.3 | partial | 1/3 |
+| `Net::servent` | 0.0.3 | partial | 1/3 |
 | `Net::SMTP` | 1.2.3 | no_baseline | — |
 | `Net::Snapcast` | 0.0.6 | green | 1/1 |
 | `Net::Whois` | 0.0.3 | green | 4/4 |
@@ -1323,7 +1329,7 @@ _None._
 | `ReadWriteLock` | 0.3.3 | green | 2/2 |
 | `RealDentalCosts::API` | 0.1.0 | no_baseline | — |
 | `Recipe::Parser` | 0.0.1 | green | 19/19 |
-| `Red` | 0.2.17 | green | 137/137 |
+| `Red` | 0.2.17 | green | 136/136 |
 | `Red::Driver::DuckDB` | 0.0.6 | green | 1/1 |
 | `Red::Driver::MySQL` | 0.0.5 | green | 9/9 |
 | `Red::Driver::Pg` | 0.0.3 | green | 4/4 |
@@ -1430,7 +1436,7 @@ _None._
 | `static` | 0.0.1 | green | 14/14 |
 | `Staticish` | 0.0.9 | green | 4/4 |
 | `Statistics` | 0.0.6 | no_baseline | — |
-| `Statistics::Distributions` | 0.1.8 | green | 3/3 |
+| `Statistics::Distributions` | 0.1.8 | green | 4/4 |
 | `Statistics::LinearRegression` | 1.1.2 | green | 1/1 |
 | `Stomp` | 0.1.0 | green | 4/4 |
 | `Storable::Lite` | 0.0.2 | green | 2/2 |
@@ -1476,7 +1482,7 @@ _None._
 | `Template::Mojo` | 0.2.2 | green | 5/5 |
 | `Template::Mustache` | 1.2.7 | green | 13/13 |
 | `Template::Nest::Fast` | 0.3.0 | green | 10/10 |
-| `Template::Nest::XS` | 0.1.10 | no_baseline | — |
+| `Template::Nest::XS` | 0.1.10 | green | 8/8 |
 | `Template::Protone` | 0.1.4 | green | 3/3 |
 | `Term::Choose` | 2.0.7 | green | 5/5 |
 | `Term::Choose::Util` | 1.4.8 | green | 3/3 |
@@ -1586,7 +1592,7 @@ _None._
 | `Today` | 0.0.8 | green | 1/1 |
 | `Tokenizers` | 0.3.0 | no_baseline | — |
 | `TOML` | 3 | green | 5/5 |
-| `TOML::Thumb` | 0.2 | green | 2/2 |
+| `TOML::Thumb` | 0.2 | partial | 1/2 |
 | `Tomtit` | 0.1.38 | green | 1/1 |
 | `Tomtit::Profile::Python` | 0.0.2 | green | 1/1 |
 | `Tomty` | 0.0.22 | green | 1/1 |
@@ -1628,7 +1634,7 @@ _None._
 | `URI::Template` | 0.0.11 | green | 8/8 |
 | `URL::Find` | 0.2.3 | green | 6/6 |
 | `Usage::Utils` | 0.1.9 | green | 1/1 |
-| `User::grent` | 0.0.4 | green | 3/3 |
+| `User::grent` | 0.0.4 | partial | 1/3 |
 | `User::Language` | 0.5.2 | green | 1/1 |
 | `User::pwent` | 0.0.4 | green | 3/3 |
 | `User::Timezone` | 0.3.3 | green | 3/3 |
@@ -1637,7 +1643,7 @@ _None._
 | `Util::Uuencode` | 0.0.3 | green | 2/2 |
 | `UUID::V4` | 1.0.0 | green | 1/1 |
 | `Uxmal` | 1 | green | 3/3 |
-| `ValueClass` | 0.0.10 | green | 1/1 |
+| `ValueClass` | 0.0.10 | red | 0/1 |
 | `ValueList` | 0.0.5 | green | 1/1 |
 | `ValueMap` | 0.0.3 | green | 1/1 |
 | `ValuePair` | 0.0.3 | green | 1/1 |
