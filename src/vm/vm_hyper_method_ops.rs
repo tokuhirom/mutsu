@@ -822,6 +822,11 @@ impl Interpreter {
             // unquoted, as on the scalar `CallMethod` path (#17580).
             let ordinary_pseudo = matches!(method.as_str(), "WHICH" | "WHY");
             let mut skip_native = method == "VAR";
+            // Nil's FALLBACK must not absorb a method augmented onto one of
+            // its ancestors, just as the scalar MethodCall path checks.
+            if item.is_nil() && !skip_native {
+                skip_native = self.user_shadows_builtin(item, method_sym, &args, quoted)?;
+            }
             // Set when the element is an object whose class declares the
             // method: see the leaf dispatch below.
             let mut user_method_on_instance = false;
