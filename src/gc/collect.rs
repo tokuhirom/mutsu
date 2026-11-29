@@ -986,8 +986,11 @@ mod tests {
     }
 
     /// #12306: a finalizer snapshot that keeps an inline-wrapper edge alive
-    /// past the reclaim must give that edge's trial-deleted count back, or
-    /// dropping the snapshot underflows the live leaf's strong count.
+    /// past the reclaim keeps the live leaf alive with the right count, and
+    /// dropping the snapshot releases exactly its own handle. (Before
+    /// ADR-19599 D3 the mutators kept a second, GC-visible count, which this
+    /// rebalance kept from underflowing; the scratch count is now reseeded
+    /// per collect.)
     #[test]
     fn finalizer_snapshot_of_an_inline_wrapper_edge_keeps_counts_balanced() {
         let _g = lock();
@@ -1006,8 +1009,8 @@ mod tests {
         let snapshot: Vec<_> = std::mem::take(&mut *SNAPSHOT.lock().unwrap());
         assert_eq!(snapshot.len(), 1, "the garbage node was finalized");
         // The leaf is held by `leaf` and by the snapshot's wrapper.
-        assert_eq!(leaf.erased().gc_strong(), 2);
-        drop(snapshot); // underflowed (debug assert) before the rebalance
-        assert_eq!(leaf.erased().gc_strong(), 1);
+        assert_eq!(leaf.strong_count(), 2);
+        drop(snapshot);
+        assert_eq!(leaf.strong_count(), 1);
     }
 }

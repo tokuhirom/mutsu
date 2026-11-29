@@ -1440,14 +1440,15 @@ mod tests {
         // as_ptr points at the value inside the node.
         let p = Gc::as_ptr(&gc);
         assert_eq!(unsafe { (*p).0 }, 9);
-        // erased shares the node without bumping the GC-visible count.
-        let before = gc.strong_count();
-        let _erased = gc.erased();
+        // erased shares the node (one count: it is a handle like any other).
+        let erased = gc.erased();
         assert_eq!(
-            gc.strong_count(),
-            before,
-            "erased view is not a user handle"
+            erased_id(&erased),
+            Arc::as_ptr(&*gc.inner) as *const () as usize
         );
+        assert_eq!(gc.strong_count(), 2);
+        drop(erased);
+        assert_eq!(gc.strong_count(), 1);
     }
 
     // ---- Weak references (cycle breaking) ----------------------------------
