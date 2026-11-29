@@ -601,6 +601,7 @@ impl Interpreter {
                 body_package: plan.facts.map(|facts| facts.body_package),
                 can_skip_merge: plan.can_skip_merge,
                 slot_body: plan.slot_body.as_deref(),
+                attr_slots: None,
             };
             if plan.slot_frame && self.slot_frame_entry_ok() {
                 self.call_compiled_method_slot(&call, args, target.clone())

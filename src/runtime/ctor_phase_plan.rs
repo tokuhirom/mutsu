@@ -126,6 +126,7 @@ impl Interpreter {
                     pinned,
                     bind_only,
                     lean,
+                    attr_slots: std::sync::OnceLock::new(),
                 });
             }
         }
@@ -252,7 +253,14 @@ impl Interpreter {
                     pinned,
                     bind_only,
                     lean,
+                    attr_slots,
                 } => {
+                    let attr_slots = match pinned {
+                        Some(def) => attr_slots
+                            .get_or_init(|| Self::attr_slot_hint(*mro_sym, def, &cell.as_map()))
+                            .as_ref(),
+                        None => None,
+                    };
                     // An empty-bodied step binds its attributive parameters
                     // without a frame (`ctor_phase_bind_only`), unless the
                     // fast-path gate refuses this call.
@@ -267,6 +275,7 @@ impl Interpreter {
                             &cell,
                             args,
                             lean.is_some(),
+                            attr_slots,
                         )
                     {
                         continue;
@@ -285,7 +294,14 @@ impl Interpreter {
                                 args,
                                 Some(inv.clone()),
                             );
-                            let r = self.run_phase_step_lean(*lean, def, inv, args, live_has_alias);
+                            let r = self.run_phase_step_lean(
+                                *lean,
+                                def,
+                                inv,
+                                args,
+                                live_has_alias,
+                                attr_slots,
+                            );
                             self.pop_method_samewith_context();
                             r
                         }

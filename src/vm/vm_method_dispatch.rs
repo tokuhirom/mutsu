@@ -1839,6 +1839,7 @@ impl Interpreter {
                     pd,
                     &args,
                     attrs_cell.as_ref(),
+                    None,
                 );
                 match outcome {
                     super::vm_named_param_bind::NamedParamBind::Plain => {}

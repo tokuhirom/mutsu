@@ -81,6 +81,7 @@ impl Interpreter {
         cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
         args: &[Value],
         replay_gate: bool,
+        attr_slots: Option<&crate::vm::vm_named_param_bind::AttrSlotHint>,
     ) -> bool {
         let Some(cc) = def.compiled_code.as_ref() else {
             return false;
@@ -121,7 +122,7 @@ impl Interpreter {
             // The fast binder's own named arm (`vm_named_param_bind`); the
             // shapes `phase_step_bind_only` admits need nothing of the caller
             // beyond the attribute write it performs.
-            self.bind_named_param_fast(owner_sym, def, idx, pd, args, Some(cell));
+            self.bind_named_param_fast(owner_sym, def, idx, pd, args, Some(cell), attr_slots);
         }
         true
     }

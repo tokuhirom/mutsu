@@ -138,6 +138,7 @@ impl Interpreter {
         inv: &Value,
         args: &[Value],
         cell_has_alias: bool,
+        attr_slots: Option<&super::vm_attr_param_slots::AttrSlotHint>,
     ) -> Option<Result<(Value, Option<AttrMap>), RuntimeError>> {
         let PhaseStepLean {
             owner, method_sym, ..
@@ -182,6 +183,7 @@ impl Interpreter {
             body_package: Some(plan.body_package),
             can_skip_merge: plan.can_skip_merge,
             slot_body: None,
+            attr_slots,
         };
         let result = self.call_compiled_method_lean(&call, args.to_vec(), inv.clone());
         let mut merged = saved_pending;
