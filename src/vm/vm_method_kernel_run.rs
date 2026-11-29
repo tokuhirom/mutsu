@@ -46,6 +46,7 @@ impl Interpreter {
         }
     }
 
+    /// Run `kernel` on a stack sized to its [`MethodKernel::stack_need`].
     // Cost: see `try_method_kernel`.
     fn run_method_kernel(
         &mut self,
@@ -58,7 +59,26 @@ impl Interpreter {
         if kernel.concats && !self.kernel_concat_ok() {
             return None;
         }
-        let mut stack: [KV; KERNEL_STACK] = std::array::from_fn(|_| KV::I(0));
+        match kernel.stack_need {
+            0..=4 => self.run_method_kernel_on::<4>(kernel, body, receiver, args, depth),
+            5..=8 => self.run_method_kernel_on::<8>(kernel, body, receiver, args, depth),
+            _ => self.run_method_kernel_on::<KERNEL_STACK>(kernel, body, receiver, args, depth),
+        }
+    }
+
+    /// The evaluation itself, on an `N`-slot stack; `N` is at least the
+    /// kernel's `stack_need`, which `MethodKernel::compile` computed from
+    /// these very ops.
+    // Cost: see `try_method_kernel`.
+    fn run_method_kernel_on<const N: usize>(
+        &mut self,
+        kernel: &MethodKernel,
+        body: &CompiledCode,
+        receiver: &Value,
+        args: &[Value],
+        depth: u8,
+    ) -> Option<KV> {
+        let mut stack: [KV; N] = std::array::from_fn(|_| KV::I(0));
         let mut sp = 0usize;
         for op in kernel.ops.iter() {
             match *op {
