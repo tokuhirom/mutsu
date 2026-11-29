@@ -111,11 +111,14 @@ impl Interpreter {
                     .as_ref()
                     .is_some_and(super::ctor_phase_bind_only::phase_step_bind_only);
                 let mro_sym = Symbol::intern(mro_class);
+                // A bind-only step keeps a lean plan too: its replay of the
+                // gate's verdict is what lets the bind-only run skip the gate
+                // (`ctor_phase_bind_only`).
                 let lean = match &pinned {
-                    Some(def) if !bind_only => {
+                    Some(def) => {
                         self.phase_step_lean_plan(mro_sym, Symbol::intern(method_name), def)
                     }
-                    _ => None,
+                    None => None,
                 };
                 steps.push(ConstructionPhaseStep::Class {
                     mro_class: mro_class.to_string(),
@@ -257,7 +260,14 @@ impl Interpreter {
                         && !live_has_alias
                         && let Some(def) = pinned
                         && !self.has_any_wrap_chains()
-                        && self.run_bind_only_phase_step(mro_class, *mro_sym, def, inv, &cell, args)
+                        && self.run_bind_only_phase_step(
+                            *mro_sym,
+                            def,
+                            inv,
+                            &cell,
+                            args,
+                            lean.is_some(),
+                        )
                     {
                         continue;
                     }
