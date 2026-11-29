@@ -97,7 +97,7 @@ pub(super) fn driver_state(
     start: usize,
     end: usize,
 ) -> std::sync::Arc<crate::opcode::JitRangeState> {
-    let mut ranges = code.jit.ranges.lock().unwrap();
+    let mut ranges = code.jit.ranges.lock().unwrap_or_else(|e| e.into_inner());
     let key = ((start as u32) | (1 << 31), end as u32);
     match ranges.iter().find(|(k, _)| *k == key) {
         Some((_, s)) => s.clone(),
@@ -197,10 +197,7 @@ pub(super) fn run_driver(
     let status = unsafe { f(interp, code, compiled_fns, state) };
     interp.current_code = caller_code;
     match status {
-        JIT_STATUS_ERR => Err(interp
-            .jit_error
-            .take()
-            .expect("JIT returned error status without a parked error")),
+        JIT_STATUS_ERR => Err(take_parked_error(interp)),
         JIT_STATUS_PANIC => super::vm_jit::resume_parked_panic(),
         _ => Ok(()),
     }
@@ -277,13 +274,7 @@ pub(crate) fn enter_settled_range(
     let _ = polls;
     interp.current_code = caller_code;
     match status {
-        JIT_STATUS_ERR => {
-            let e = interp
-                .jit_error
-                .take()
-                .expect("JIT returned error status without a parked error");
-            Err(e)
-        }
+        JIT_STATUS_ERR => Err(take_parked_error(interp)),
         JIT_STATUS_PANIC => super::vm_jit::resume_parked_panic(),
         _ => Ok(()),
     }
@@ -356,4 +347,13 @@ impl Interpreter {
         *next = st.next;
         self.finish_native_range(code, start, end, compiled_fns, r)
     }
+}
+
+/// The error a native body parked before returning `JIT_STATUS_ERR`.
+// Cost: O(1).
+fn take_parked_error(interp: &mut Interpreter) -> RuntimeError {
+    interp
+        .jit_error
+        .take()
+        .expect("JIT returned error status without a parked error")
 }

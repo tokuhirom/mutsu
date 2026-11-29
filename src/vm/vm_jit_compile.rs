@@ -170,17 +170,15 @@ fn build(
 ) -> Option<*const u8> {
     let tier = tier_for(end - start);
     with_tier(tier, |engine| {
-        build_in(engine, tier, code, start, end, targets, arms, driver)
+        build_in(engine, tier, code, (start, end), targets, arms, driver)
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_in(
     engine: &mut Engine,
     tier: Tier,
     code: &CompiledCode,
-    start: usize,
-    end: usize,
+    (start, end): (usize, usize),
     targets: &std::collections::HashSet<usize>,
     arms: &SiteArms,
     driver: Option<()>,
