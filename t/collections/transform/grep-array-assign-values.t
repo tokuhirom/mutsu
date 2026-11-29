@@ -4,7 +4,7 @@ use Test;
 # alias its matches to @a's slots. What a program can see must not change:
 # the copy owns its values, and the callback's own writes still reach @a.
 
-plan 10;
+plan 11;
 
 my @a = 1..10;
 my @e = @a.grep(* %% 2);
@@ -30,7 +30,14 @@ is-deeply @g, [4, 5], 'a grep held elsewhere is copied too';
 $_ = 0 for $s.list;
 is-deeply @d, [1, 2, 3, 0, 0], 'and still aliases the source for its other holder';
 
-my %h = @a.grep(* > 8).map({ $_ => 1 });
+my @w = 1..5;
+my @x = @w.grep(* > 3);
+my $u = @w.grep(* > 3);
+$_ = 0 for $u.list;
+is-deeply @w, [1, 2, 3, 0, 0], 'a later grep over the same source still aliases';
+
+my @k = 1..10;
+my %h = @k.grep(* > 8).map({ $_ => 1 });
 is-deeply %h.keys.sort.List, ('10', '9'), 'a hash assignment';
 
 my @holes;

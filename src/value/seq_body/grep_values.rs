@@ -7,13 +7,18 @@ use super::{MapGrepMode, SeqBody, SeqSource};
 
 impl SeqBody {
     /// Turn a not-yet-pulled [`MapGrepMode::GrepArray`] body into a
-    /// [`MapGrepMode::GrepArrayValues`] one. The caller must hold the only
-    /// reference to the body and copy its elements' values (an `@`/`%`
-    /// assignment), so no promoted cell could ever be observed. Any other
-    /// body is left alone.
+    /// [`MapGrepMode::GrepArrayValues`] one, when `this` is the only handle
+    /// on it: the caller (an `@`/`%` assignment) copies its elements' values,
+    /// so no promoted cell could ever be observed. A body reached by any
+    /// other handle (a second `Value`, or a `.list` / `.cache` view sharing
+    /// its core) and every other source are left alone.
     // Cost: O(1), one lock.
-    pub(crate) fn drop_grep_aliasing(&self) {
-        let mut state = self.lock_state();
+    pub(crate) fn drop_grep_aliasing_if_unshared(this: &std::sync::Arc<Self>) {
+        if std::sync::Arc::strong_count(this) != 1 || std::sync::Arc::strong_count(&this.core) != 1
+        {
+            return;
+        }
+        let mut state = this.lock_state();
         if let SeqSource::MapGrep { pos: 0, mode, .. } = &mut state.source
             && let MapGrepMode::GrepArray(src) = mode
         {
