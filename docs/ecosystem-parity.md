@@ -331,6 +331,9 @@ change later must be recomputable from the store, never a reason to re-sweep.
 **Timestamps are date-granular** (ADR-0085 D7). A re-run that reproduces the same
 verdicts on the same day writes a byte-identical file and produces no diff; a
 sweep on a later day rewrites what it executed with a one-line provenance delta.
+The time of day lives only in `summary.json`'s `generated_at` (the rollup's UTC
+instant), which the site shows as the measurement time (JST in Japanese) when it
+is the rollup of the newest records' day; otherwise the page shows that day alone.
 
 `ecosystem/history.tsv` — one row per full sweep, the shape `HISTORY.tsv` already
 uses for roast:

@@ -566,7 +566,25 @@ try {
          'switching to Japanese re-renders the heading');
   assert(await page.locator('table.eco tbody tr.eco-row').count() === ecoExpected,
          'and the rows survive the re-render');
+  // The measurement time is JST in Japanese and UTC in English; a ledger
+  // written before records carried `measured.at` shows its day-only date.
+  const ecoAt = ecoManifest.measured?.at;
+  const ecoStamp = (zone) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date(ecoAt)).map(x => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+  };
+  if (ecoAt) {
+    assert((await page.textContent('#eco-provenance'))
+             .includes(`計測時点: ${ecoStamp('Asia/Tokyo')} JST`),
+           'the Japanese measurement time is in JST');
+  }
   await page.click('.lang-switch button[data-lang="en"]');
+  assert((await page.textContent('#eco-provenance')).includes(
+           ecoAt ? `measured: ${ecoStamp('UTC')} UTC` : `measured: ${ecoManifest.measured?.date ?? '?'}`),
+         'the English measurement time is in UTC (or the bare date of an older ledger)');
 
   /* =============================================================== *
    * Manual — mutsu's own user documentation (no WASM needed)

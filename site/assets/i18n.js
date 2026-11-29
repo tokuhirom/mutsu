@@ -245,6 +245,24 @@ export function t(key, vars) {
   return s;
 }
 
+/**
+ * A UTC ISO timestamp (`2026-11-29T00:13:38Z`) as `YYYY-MM-DD HH:MM` plus a
+ * zone: JST (Asia/Tokyo) in Japanese, UTC otherwise. Returns null when the
+ * input does not parse, so the caller can fall back to what it has.
+ * (bench-trend.html formats its stamp the same way inline: it must also work
+ * as a self-contained file without this module.)
+ */
+export function formatInstant(iso, l = lang) {
+  const at = new Date(iso);
+  if (!iso || isNaN(at)) return null;
+  const zone = l === 'ja' ? 'Asia/Tokyo' : 'UTC';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(at).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute} ${l === 'ja' ? 'JST' : 'UTC'}`;
+}
+
 /** Keep in-page links on the current language. */
 export function langHref(path) {
   return `${path}?lang=${lang}`;
