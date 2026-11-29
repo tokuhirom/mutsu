@@ -90,8 +90,8 @@ impl Interpreter {
         f: impl FnOnce(&mut Vec<Value>) -> R,
     ) -> Result<R, RuntimeError> {
         let mut f = Some(f);
-        let edited = with_nqp_backing_array(target, |array| match array.view() {
-            ValueView::Array(items, _) => {
+        let edited = with_nqp_backing_array(target, |array| match array.as_array() {
+            Some((items, _)) => {
                 // SAFETY: audited aliased in-place container write (see
                 // value::aliased_mut and docs/gc-contents-mut-inventory.md) —
                 // `f` is a pure element edit (push/pop/shift/index) that never
@@ -153,8 +153,8 @@ impl Interpreter {
     /// (#9121): JSON::Fast's `unjsonify-string` `shift_i`s every codepoint
     /// off a `Uni`, and `Vec::remove(0)` made that loop quadratic.
     fn nqp_shift_elem(op: &str, target: &Value) -> Result<Option<Value>, RuntimeError> {
-        let shifted = with_nqp_backing_array(target, |array| match array.view() {
-            ValueView::Array(items, _) => {
+        let shifted = with_nqp_backing_array(target, |array| match array.as_array() {
+            Some((items, _)) => {
                 // SAFETY: audited aliased in-place container write (see
                 // `nqp_with_elems_mut`) — a pure element removal that never
                 // re-enters the interpreter.
@@ -214,8 +214,8 @@ impl Interpreter {
     /// so answering it via [`Interpreter::nqp_elems_of`]'s whole-vector copy
     /// made every such loop quadratic in its own length.
     pub(crate) fn nqp_elems_len_of(target: &Value) -> Option<usize> {
-        if let Some(len) = with_nqp_backing_array(target, |array| match array.view() {
-            ValueView::Array(items, _) => Some(items.len()),
+        if let Some(len) = with_nqp_backing_array(target, |array| match array.as_array() {
+            Some((items, _)) => Some(items.len()),
             _ => None,
         }) {
             return len;
@@ -255,8 +255,8 @@ impl Interpreter {
         // A slot of an Array's `$!reified` storage that was never assigned is
         // null there (#12786).
         let view = target.is_iteration_buffer_view();
-        if let Some(elem) = with_nqp_backing_array(target, |array| match array.view() {
-            ValueView::Array(items, _) => Self::array_elem_at(&items, idx, view),
+        if let Some(elem) = with_nqp_backing_array(target, |array| match array.as_array() {
+            Some((items, _)) => Self::array_elem_at(&items, idx, view),
             _ => None,
         }) {
             return elem;
@@ -290,8 +290,8 @@ impl Interpreter {
 
     /// The elements of a list-ish nqp value, read-only.
     pub(crate) fn nqp_elems_of(target: &Value) -> Option<Vec<Value>> {
-        if let Some(elems) = with_nqp_backing_array(target, |array| match array.view() {
-            ValueView::Array(items, _) => Some(items.to_vec()),
+        if let Some(elems) = with_nqp_backing_array(target, |array| match array.as_array() {
+            Some((items, _)) => Some(items.to_vec()),
             _ => None,
         }) {
             return elems;

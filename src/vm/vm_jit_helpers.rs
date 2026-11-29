@@ -27,7 +27,8 @@
 //! bodies only touch infallible stack/clone machinery.
 
 use super::vm_jit::{
-    JIT_STATUS_ERR, JIT_STATUS_HALT, JIT_STATUS_OK, JIT_STATUS_PANIC, JIT_STATUS_SKIP, park_panic,
+    JIT_STATUS_ERR, JIT_STATUS_HALT, JIT_STATUS_OK, JIT_STATUS_PANIC, JIT_STATUS_SKIP,
+    JIT_STATUS_TAKEN, park_panic,
 };
 use super::*;
 
@@ -423,11 +424,18 @@ pub(super) unsafe extern "C" fn jump_if_true_cond(interp: *mut Interpreter) -> u
 }
 
 /// `OpCode::JumpIfNotNil` condition (`Interpreter::jump_if_not_nil_taken`):
-/// PEEKS the tested value; returns 1 when the jump must be taken, 0 to fall
-/// through.
+/// PEEKS the tested value; returns [`JIT_STATUS_TAKEN`] when the jump must be
+/// taken, [`JIT_STATUS_OK`] to fall through, or an error status: a `Proxy`
+/// operand is tested through its FETCH, which can throw (#19611).
 pub(super) unsafe extern "C" fn jump_if_not_nil_cond(interp: *mut Interpreter) -> u32 {
+    // SAFETY: the JIT passes the live interpreter it runs on, and nothing else
+    // holds a reference to it for the duration of the call.
     let interp = unsafe { &mut *interp };
-    interp.jump_if_not_nil_taken() as u32
+    panic_boundary(|| match interp.jump_if_not_nil_taken() {
+        Ok(true) => JIT_STATUS_TAKEN,
+        Ok(false) => JIT_STATUS_OK,
+        Err(e) => park_err(interp, e),
+    })
 }
 
 /// `OpCode::StateVarInitGuard` condition
@@ -469,7 +477,7 @@ pub(super) unsafe extern "C" fn ret(
 /// per step. Native code runs no per-op line update, which is why every call
 /// site body starts with `sync_source_line`.
 #[inline]
-fn call_site_status(
+pub(super) fn call_site_status(
     interp: &mut Interpreter,
     code: &CompiledCode,
     r: Result<(), RuntimeError>,

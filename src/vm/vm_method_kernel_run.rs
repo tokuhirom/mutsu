@@ -203,7 +203,7 @@ impl Interpreter {
         target: &Value,
         name: Symbol,
     ) -> AccessorRead {
-        let ValueView::Instance { attributes, .. } = target.view() else {
+        let Some(crate::value::InstancePeek { attributes, .. }) = target.as_instance() else {
             return AccessorRead::Bail;
         };
         let Some(cell) = kernel.accessor_slots.get(memo as usize) else {

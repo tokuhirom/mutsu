@@ -6,13 +6,12 @@ impl NanBox {
     /// Pack a `ValueRepr` into one word, taking ownership of its payloads.
     /// Lossless: `into_repr` returns an equivalent `ValueRepr` (pointer
     /// payloads identical, multi-field payloads moved through one heap box).
-    /// A `Uni` word built straight from its data: one `Arc` allocation,
-    /// where `from_repr(ValueRepr::Uni(Box))` allocated the box first and
-    /// then moved it into the `Arc` (#8673).
+    /// A `Uni` word built straight from its data: one `Gc` node holding the
+    /// form and the codepoint store inline (#8673).
     // Cost: O(1) (one allocation).
     #[inline]
     pub(in crate::value) fn from_uni(u: UniData) -> NanBox {
-        NanBox(pack_arc(Kind::Uni, Arc::new(u)))
+        NanBox(pack_gc(Kind::Uni, crate::gc::Gc::new(u)))
     }
 
     pub(in crate::value) fn from_repr(repr: ValueRepr) -> NanBox {
@@ -206,7 +205,7 @@ impl NanBox {
                     declared,
                 }),
             ),
-            ValueRepr::Uni(u) => pack_arc(Kind::Uni, Arc::new(*u)),
+            ValueRepr::Uni(u) => pack_gc(Kind::Uni, u),
             ValueRepr::RakuAst(n) => pack_arc(Kind::RakuAst, Arc::new(*n)),
             ValueRepr::Proxy {
                 fetcher,
@@ -282,15 +281,17 @@ pub(crate) fn note_container_cell() {
 mod from_uni_tests {
     use super::*;
 
-    /// A Uni built straight into its `Arc` reads back exactly as one built
-    /// through the boxed repr: the same form, the same codepoints, and a
-    /// shared store between clones.
+    /// A Uni built straight into its node reads back exactly as one built
+    /// through the repr: the same form, the same codepoints, and one store
+    /// shared between clones.
     #[test]
     fn from_uni_matches_the_boxed_repr() {
         for form in ["", "NFD", "NFC", "NFKD", "NFKC"] {
             let direct = Value(NanBox::from_uni(UniData::new(form, vec![104, 233])));
-            let boxed =
-                Value::from_repr(ValueRepr::Uni(Box::new(UniData::new(form, vec![104, 233]))));
+            let boxed = Value::from_repr(ValueRepr::Uni(crate::gc::Gc::new(UniData::new(
+                form,
+                vec![104, 233],
+            ))));
             let (ValueView::Uni(a), ValueView::Uni(b)) = (direct.view(), boxed.view()) else {
                 panic!("both are Uni values");
             };
@@ -300,7 +301,7 @@ mod from_uni_tests {
             let ValueView::Uni(c) = copy.view() else {
                 panic!("a clone is a Uni");
             };
-            assert!(crate::gc::Gc::ptr_eq(&a.codes, &c.codes));
+            assert!(std::ptr::eq(a, c));
         }
     }
 }

@@ -80,16 +80,25 @@ pub(super) fn with_engine<R>(f: impl FnOnce(&mut JITModule, u64) -> Option<R>) -
 /// Compile `code` to a native Tier A body. `None` = bailout (unsupported
 /// opcode, or an internal Cranelift failure): the caller marks the chunk so
 /// it is never scanned again.
-pub(super) fn compile_chunk(code: &CompiledCode) -> Option<JitEntryFn> {
-    compile_range(code, 0, code.ops.len())
+pub(super) fn compile_chunk(code: &CompiledCode, arms: &SiteArms) -> Option<JitEntryFn> {
+    compile_range(code, 0, code.ops.len(), arms)
 }
+
+/// The method-site arms of a compilation, by op index
+/// (`Interpreter::jit_site_arms`).
+pub(super) type SiteArms = rustc_hash::FxHashMap<usize, usize>;
 
 /// Compile the opcode sub-range `[start, end)` of `code` to a native body
 /// (ADR-0004 J4b hot-loop entry: a compound loop's body/cond executed by
 /// `run_range`). Same acceptance rules as a whole chunk, plus: every jump
 /// must stay inside the range (a target of exactly `end` is the normal
 /// fall-through exit). `None` = bailout, cached per range by the caller.
-pub(super) fn compile_range(code: &CompiledCode, start: usize, end: usize) -> Option<JitEntryFn> {
+pub(super) fn compile_range(
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+    arms: &SiteArms,
+) -> Option<JitEntryFn> {
     // Static support scan + jump-target collection. Any opcode outside the
     // Tier A set rejects the whole range (no partial compilation).
     let mut targets: std::collections::HashSet<usize> = std::collections::HashSet::new();
@@ -184,7 +193,7 @@ pub(super) fn compile_range(code: &CompiledCode, start: usize, end: usize) -> Op
             }
         }
     }
-    build(code, start, end, &targets)
+    build(code, start, end, &targets, arms)
 }
 
 /// Static half of the Tier B `GetLocal` fast-path eligibility (ADR-0004
@@ -250,6 +259,7 @@ fn build(
     start: usize,
     end: usize,
     targets: &std::collections::HashSet<usize>,
+    arms: &SiteArms,
 ) -> Option<JitEntryFn> {
     // `MUTSU_JIT_DUMP` (#7737): when on, every emitted instruction is tagged
     // with its source opcode index so the dump can report a per-opcode byte
@@ -740,6 +750,17 @@ fn build(
                 b.switch_to_block(next);
                 check_status(&mut b, status);
             }
+            OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } if arms.contains_key(&i) => {
+                let opidx = b.ins().iconst(types::I32, i as i64);
+                let arm = b.ins().iconst(ptr, arms[&i] as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_call,
+                    super::vm_jit_site_arm::call_method_arm as *const () as usize,
+                    &[interp, codep, opidx, arm],
+                )?;
+                check_status(&mut b, status);
+            }
             OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } => {
                 let f = if matches!(op, OpCode::CallMethod { .. }) {
                     helpers::call_method as *const () as usize
@@ -800,14 +821,43 @@ fn build(
                     helpers::jump_if_true_cond as *const () as usize,
                 );
             }
-            OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::JumpIfNotNil(t) => {
+            OpCode::JumpIfNotNil(t) => {
+                // `//`'s condition shim answers with a status, because a
+                // `Proxy` operand's FETCH can throw (#19611): `JIT_STATUS_TAKEN`
+                // branches, `JIT_STATUS_OK` falls through, anything else is an
+                // error status the function returns.
+                let t = *t as usize;
+                let status = call_helper(
+                    &mut b,
+                    sigs.s1,
+                    helpers::jump_if_not_nil_cond as *const () as usize,
+                    &[interp],
+                )?;
+                let taken = b.ins().icmp_imm_u(
+                    cranelift_codegen::ir::condcodes::IntCC::Equal,
+                    status,
+                    super::vm_jit::JIT_STATUS_TAKEN as i64,
+                );
+                let fall = b.create_block();
+                if t <= i {
+                    let poll = b.create_block();
+                    b.ins().brif(taken, poll, &[], fall, &[]);
+                    b.switch_to_block(poll);
+                    let _ = emit_safepoint(&mut b, safepoint_fn, i as u32);
+                    b.ins().jump(block_at[&t], &[]);
+                } else {
+                    b.ins().brif(taken, block_at[&t], &[], fall, &[]);
+                }
+                b.switch_to_block(fall);
+                check_status(&mut b, status);
+            }
+            OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
                 // Conditional branch: the cond helper returns 1 when the jump
-                // must be taken (JumpIfFalse pops the tested value; the other
-                // two peek, mirroring their interpreter arms).
+                // must be taken (JumpIfFalse pops the tested value; JumpIfTrue
+                // peeks, mirroring their interpreter arms).
                 let cond_fn = match op {
                     OpCode::JumpIfFalse(_) => helpers::jump_if_false_cond as *const () as usize,
-                    OpCode::JumpIfTrue(_) => helpers::jump_if_true_cond as *const () as usize,
-                    _ => helpers::jump_if_not_nil_cond as *const () as usize,
+                    _ => helpers::jump_if_true_cond as *const () as usize,
                 };
                 let t = *t as usize;
                 let cond = call_helper(&mut b, sigs.s1, cond_fn, &[interp])?;
@@ -901,6 +951,29 @@ fn build(
                     )?;
                     check_status(&mut b, status);
                     fused_next = true;
+                } else if matches!(op, OpCode::GetBareWord(_)) {
+                    // A bare word: its site memo's hit without the
+                    // interpreter dispatch, else the generic op.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_bareword_step::bareword_step as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                } else if matches!(op, OpCode::SetVarDynamic { .. }) {
+                    // A `my` declaration's binding step: its body without the
+                    // interpreter dispatch.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_set_var_dynamic_step::set_var_dynamic_step as *const ()
+                            as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
                 } else if matches!(op, OpCode::StringConcat(_)) {
                     // A string interpolation: the op's body without the
                     // interpreter dispatch.

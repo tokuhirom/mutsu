@@ -373,10 +373,9 @@ fn shared_multifield_box_decodes_by_clone_unique_by_move() {
     }
 }
 
-/// One sample per remaining variant, Debug-compared through the round-trip.
-#[test]
-fn every_variant_roundtrips_losslessly() {
-    let samples: Vec<ValueRepr> = vec![
+/// One sample per variant (several for the variants with flavours).
+pub(super) fn every_variant_samples() -> Vec<ValueRepr> {
+    vec![
         ValueRepr::Int(42),
         ValueRepr::Int(i64::MIN),
         ValueRepr::BigInt(Arc::new(NumBigInt::from(10).pow(30))),
@@ -552,7 +551,10 @@ fn every_variant_roundtrips_losslessly() {
             positional: Box::new(vec![Value::int(1)]),
             named: Box::new(ValueMap::from_iter([("n".to_string(), Value::int(2))])),
         },
-        ValueRepr::Uni(Box::new(UniData::new("NFC".to_string(), vec![97, 98, 99]))),
+        ValueRepr::Uni(crate::gc::Gc::new(UniData::new(
+            "NFC".to_string(),
+            vec![97, 98, 99],
+        ))),
         ValueRepr::RakuAst(Box::new(crate::rakuast::RakuAstNode {
             origin: Default::default(),
             class: crate::rakuast::RakuAstClass::IntLiteral,
@@ -606,8 +608,13 @@ fn every_variant_roundtrips_losslessly() {
             ],
             eager: false,
         },
-    ];
-    for repr in samples {
+    ]
+}
+
+/// One sample per remaining variant, Debug-compared through the round-trip.
+#[test]
+fn every_variant_roundtrips_losslessly() {
+    for repr in every_variant_samples() {
         assert_roundtrip(repr);
     }
 }

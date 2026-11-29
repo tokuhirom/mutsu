@@ -460,6 +460,15 @@ impl AttrMap {
         }
     }
 
+    /// [`Self::insert_seed`] into declared slot `slot` of this map's layout.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn insert_seed_at_slot(&mut self, slot: usize, value: Value) {
+        self.slots[slot] = Some(value);
+        let len = self.slots.len();
+        self.pristine.set(slot, len);
+    }
+
     /// Store `value` as `key`'s construction seed: the value an attribute
     /// with no initializer and no argument starts with. Until something
     /// stores into it or reads it, the slot reports as not initialized
@@ -629,6 +638,15 @@ impl AttrMap {
     #[inline]
     pub(crate) fn contains_key<K: AttrKey>(&self, key: K) -> bool {
         self.get(key).is_some()
+    }
+
+    /// [`Self::insert`] into declared slot `slot` of this map's layout (the
+    /// caller resolved the key against the same layout).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn insert_at_slot(&mut self, slot: usize, value: Value) -> Option<Value> {
+        self.pristine.clear(slot);
+        self.slots[slot].replace(value)
     }
 
     #[inline]
