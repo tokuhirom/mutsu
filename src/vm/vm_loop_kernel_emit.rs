@@ -47,9 +47,7 @@ pub(super) struct Em<'f, 'c> {
     pub(super) ctxp: ClValue,
     pub(super) poll_sig: SigRef,
     pub(super) poll_fn: usize,
-    /// The safepoint countdown, kept in a register for the run: only the
-    /// kernel reads it, and the poll call resets it.
-    pub(super) poll_left: Variable,
+    pub(super) poll_offset: i32,
     pub(super) ptr: types::Type,
     /// The callee table and sub-kernel context offsets in the loop context.
     pub(super) callees_offset: i32,
@@ -94,20 +92,19 @@ impl Em<'_, '_> {
 
     /// The back-edge safepoint countdown.
     pub(super) fn poll(&mut self) {
-        let left = self.b.use_var(self.poll_left);
+        let mf = MemFlagsData::trusted();
+        let left = self
+            .b
+            .ins()
+            .load(types::I32, mf, self.ctxp, self.poll_offset);
         let left = self.b.ins().iadd_imm_s(left, -1);
-        self.b.def_var(self.poll_left, left);
+        self.b.ins().store(mf, left, self.ctxp, self.poll_offset);
         let poll_blk = self.b.create_block();
         let go = self.b.create_block();
         self.b.ins().brif(left, go, &[], poll_blk, &[]);
         self.b.switch_to_block(poll_blk);
         let f = self.b.ins().iconst(self.ptr, self.poll_fn as i64);
         self.b.ins().call_indirect(self.poll_sig, f, &[self.ctxp]);
-        let every = self.b.ins().iconst(
-            types::I32,
-            super::vm_loop_kernel_compile::LOOP_POLL_EVERY as i64,
-        );
-        self.b.def_var(self.poll_left, every);
         self.b.ins().jump(go, &[]);
         self.b.switch_to_block(go);
     }

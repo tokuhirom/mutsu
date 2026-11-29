@@ -222,10 +222,6 @@ fn build(
         let w = b.ins().load(ty(*k), mf, buf, off);
         b.def_var(vars.get(slot)?.0, w);
     }
-    // The safepoint countdown, in a register (`Em::poll`).
-    let poll_left = b.declare_var(types::I32);
-    let left = b.ins().load(types::I32, mf, ctxp, CTX_POLL);
-    b.def_var(poll_left, left);
     // Snapshots of the counter and the carried slots at the iteration start.
     let snap_counter = b.declare_var(types::I64);
     let snaps: Vec<Variable> = carried.iter().map(|(_, k)| b.declare_var(ty(*k))).collect();
@@ -262,7 +258,7 @@ fn build(
         ctxp,
         poll_sig,
         poll_fn: loop_poll as *const () as usize,
-        poll_left,
+        poll_offset: CTX_POLL,
         ptr,
         callees_offset: std::mem::offset_of!(LoopCtx, callees) as i32,
         kctx_offset: std::mem::offset_of!(LoopCtx, kctx) as i32,
