@@ -26,6 +26,6 @@ to an out-of-line handler. The dispatcher now:
   `src/vm/vm_sink_pop_op.rs`.
 
 Callgrind, per workload ((NW=2 - NW=0) / 2, warm, profiling build):
-`bench-json-fast-encode` 335.9M → 317.6M instructions (-5.4%), with
-`exec_one_dispatch`'s self cost 27.1M → ~11.7M. `bench-class`, which already
+`bench-json-fast-encode` 335.9M → 317.0M instructions (-5.6%), with
+`exec_one_dispatch`'s self cost (front plus full dispatcher) 27.1M → 14.8M. `bench-class`, which already
 runs almost entirely in JIT code, is unchanged (145.6M → 145.4M).
