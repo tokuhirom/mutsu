@@ -837,9 +837,10 @@ impl Interpreter {
     /// default is carried via `attr_var_defaults` and the unassigned-scalar read).
     pub(crate) fn apply_container_attribute_defaults(
         &mut self,
-        class_name: &str,
+        class_sym: crate::symbol::Symbol,
         attributes: &mut crate::value::AttrMap,
     ) {
+        let class_name = class_sym.as_str();
         // Fast gate: a class with no `is default(...)` element default makes every
         // per-attribute registry probe below return `None`, so the whole scan (the
         // keys `Vec` plus a `(String, String)` registry-key allocation per container
@@ -851,7 +852,7 @@ impl Interpreter {
         let skip = self
             .caches
             .native_ctor_plan_cache
-            .get(&crate::symbol::Symbol::intern(class_name))
+            .get(&class_sym)
             .is_some_and(|p| !p.has_container_defaults);
         if skip {
             return;
@@ -1082,7 +1083,7 @@ impl Interpreter {
         // A native array's element descriptor (`IntPosRef` & co.) is the same
         // kind of thing as a `Scalar`: a per-element container whose content
         // the descriptor stands in for.
-        let is_scalar_container = class_name == "Scalar" || class_name.as_str().ends_with("PosRef");
+        let is_scalar_container = class_name == crate::sym!("Scalar") || class_name.as_str().ends_with("PosRef");
         let value = self.var_meta_contained_value(target)?;
         // A `Scalar` container is NOT `Positional`, so subscripting it follows
         // the one-item rule every non-positional value obeys (`42[0]` is `42`,

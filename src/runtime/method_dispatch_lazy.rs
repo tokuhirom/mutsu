@@ -102,7 +102,7 @@ impl Interpreter {
             Symbol::intern(method_name),
             std::borrow::Cow::Owned(method_name.to_string()),
             args,
-            invocant,
+            &invocant,
             chosen,
         )
     }
@@ -123,6 +123,23 @@ impl Interpreter {
         invocant: Value,
         chosen: Option<(Symbol, &MethodDef)>,
     ) -> Result<bool, RuntimeError> {
+        self.push_method_dispatch_frame_sym_ref(receiver_sym, method_sym, args, &invocant, chosen)
+    }
+
+    /// [`Self::push_method_dispatch_frame_sym`] for a caller that keeps its
+    /// invocant: it is cloned only into the records that are actually built
+    /// (a samewith context that can be read, a dispatch frame or a pending
+    /// deferral entry), so a program that names no deferral builtin and no
+    /// `samewith` clones it not at all.
+    // Cost: as `push_method_dispatch_frame_sym`.
+    pub(crate) fn push_method_dispatch_frame_sym_ref(
+        &mut self,
+        receiver_sym: Symbol,
+        method_sym: Symbol,
+        args: &[Value],
+        invocant: &Value,
+        chosen: Option<(Symbol, &MethodDef)>,
+    ) -> Result<bool, RuntimeError> {
         let method_name = method_sym.as_str();
         self.push_method_dispatch_frame_named(
             receiver_sym,
@@ -140,18 +157,14 @@ impl Interpreter {
         method_sym: Symbol,
         name: std::borrow::Cow<'static, str>,
         args: &[Value],
-        invocant: Value,
+        invocant: &Value,
         chosen: Option<(Symbol, &MethodDef)>,
     ) -> Result<bool, RuntimeError> {
-        let receiver_class = receiver_sym.as_str();
-        let method_name = method_sym.as_str();
-        // Always push samewith context so samewith() can find the method name/invocant
-        let shared_args = self.push_method_samewith_context_named(
-            receiver_sym,
-            name,
-            args,
-            Some(invocant.clone()),
-        );
+        // Always push samewith context so samewith() can find the method
+        // name/invocant; the invocant only when something can read it.
+        let ctx_invocant = crate::opcode::samewith_context_possible().then(|| invocant.clone());
+        let shared_args =
+            self.push_method_samewith_context_named(receiver_sym, name, args, ctx_invocant);
         // Only the deferral builtins (`callsame` & co., `nextcallee`,
         // `lastcall`) read a dispatch frame, so a program that names none of
         // them anywhere never needs one. See `dispatcher_possible`.
@@ -166,6 +179,10 @@ impl Interpreter {
             fingerprint: self.method_def_fingerprint(def),
             rw_params: def.rw_scalar_positionals(),
         });
+        // Resolved only past the `dispatcher_possible` exit: a program with no
+        // deferral builtin never reads them.
+        let receiver_class = receiver_sym.as_str();
+        let method_name = method_sym.as_str();
         if !self.deferral_build_is_context_free_sym(
             receiver_sym,
             method_sym,
@@ -176,7 +193,7 @@ impl Interpreter {
                 receiver_class,
                 method_name,
                 args.to_vec(),
-                invocant,
+                invocant.clone(),
                 dispatch_token,
                 winner,
             ) {
@@ -199,7 +216,7 @@ impl Interpreter {
                 call: PendingMethodCall {
                     receiver_class: receiver_sym,
                     method_name: method_sym,
-                    invocant,
+                    invocant: invocant.clone(),
                     // The samewith context's copy, when it made one.
                     args: shared_args.unwrap_or_else(|| std::sync::Arc::from(args)),
                     winner,

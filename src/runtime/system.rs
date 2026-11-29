@@ -330,7 +330,7 @@ impl Interpreter {
         // Make module search paths visible to the parser so that `use Foo`
         // inside the EVAL'd code can resolve and register Foo's exported sub
         // names (needed for parenless calls like `use Foo; bar`).
-        crate::parser::set_parser_lib_paths(self.parser_scan_lib_paths());
+        crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         // An EVAL'd `use` loads as the EVAL's parse reaches it (ADR-17558).
         let parse_result = self.parse_with_loader(|| {
@@ -345,15 +345,15 @@ impl Interpreter {
         });
         crate::parser::clear_parser_lib_paths();
         match parse_result {
-            Ok((mut stmts, _)) => {
+            Ok((mut stmts, finish)) => {
+                if let Some(content) = finish {
+                    self.env.insert("=finish".to_string(), Value::str(content));
+                }
                 if let Some(hidden) = &session_hidden {
                     super::repl_session_scope::declare_session_types_apart(&mut stmts, hidden);
                 }
-                // EVAL is its own compilation unit, so its `$=pod` must be
-                // collected from the evaluated source before the mainline
-                // runs.  This also adds declarator blocks from `#|` comments;
-                // without it a module such as Pod::EOD sees only its ordinary
-                // Pod blocks and loses the declaration it is meant to move.
+                // Build the EVAL unit's Pod, including #| declaration docs,
+                // before mainline execution (Pod::EOD needs those declarations).
                 let docs = crate::parser::decl_doc::take_unit_docs();
                 self.establish_pod_variables_from_stmts(src, &stmts, docs)?;
                 // A placeholder parameter used directly in the mainline is
@@ -615,12 +615,22 @@ impl Interpreter {
             stmts.insert(prologue_len, Stmt::BeginPrologueEnd);
         }
         Self::insert_run_check_code(&mut stmts, prologue_len);
-        // An `our` in a branch that never runs still has its package symbol.
+        let end_start = self.control.end_phasers.len();
+        self.preregister_eval_end_phasers(&stmts);
+        let end_indices: Vec<u32> = self
+            .control
+            .main_end_slots
+            .iter()
+            .filter_map(|(index, slot)| (*slot >= end_start).then_some(*index))
+            .collect();
+        if let Some(frame) = self.control.compunit_leave_frames.last_mut() {
+            frame.end_indices.extend(end_indices);
+        }
         self.preinstall_unit_our_symbols(&stmts);
         // An `our` routine is installed in its package when the unit is
         // compiled, wherever it is declared -- inside an uncalled routine
         // of the snippet too (#13137), as for the mainline (#13091).
-        self.preregister_inline_package_subs(&stmts, true)?;
+        self.preregister_inline_package_subs(&stmts)?;
         // A `my` declared inside EVAL is lexically scoped to that EVAL and
         // must NOT leak into the caller's pad (raku: `EVAL 'my $y'; $y` is
         // X::Undeclared). Snapshot the set of *plain user lexical* keys
@@ -728,6 +738,7 @@ impl Interpreter {
         self.begin_unit_capture();
         let unit_depth = self.block_scope_depth;
         let mut outcome = self.eval_unit_value(&stmts, &mut free_var_writes);
+        self.refresh_unreached_eval_end_phasers();
         // The closures the unit created see its final values through `UNIT::`.
         self.settle_eval_unit_holders(unit_depth);
         self.end_unit_capture();
@@ -793,7 +804,7 @@ impl Interpreter {
         // which for assignments is the assigned value.
         if let Ok(value) = &mut outcome
             && (value.is_nil()
-                || matches!(value.view(), ValueView::Package(name) if name == "Any"))
+                || matches!(value.view(), ValueView::Package(name) if name == crate::sym!("Any")))
             && let Some(Stmt::Assign { name, .. }) = stmts.last()
             && let Some(assigned) = self.env.get(name).cloned()
         {

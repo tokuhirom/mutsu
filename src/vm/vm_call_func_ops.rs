@@ -1,5 +1,7 @@
 use super::vm_call_helpers::CallArgKinds;
 use super::*;
+use crate::opcode::StaticArgTypes;
+use crate::runtime::StaticCallSite;
 use crate::runtime::dispatch_key;
 use crate::runtime::native_increment_dispatch::IncrementOp;
 use crate::symbol::Symbol;
@@ -417,7 +419,7 @@ impl Interpreter {
             || matches!(
                 v.view(),
                 ValueView::Instance { class_name, .. }
-                    if matches!(class_name.as_str(), "Method" | "Submethod" | "Regex")
+                    if crate::sym_in!(class_name, "Method" | "Submethod" | "Regex")
             )
     }
 
@@ -482,11 +484,14 @@ impl Interpreter {
         spec_idx: u32,
         arg_sources_idx: Option<u32>,
         literal_native_args: u32,
-        static_arg_types: bool,
+        static_arg_types: StaticArgTypes,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let saved = std::mem::replace(&mut self.literal_native_args, literal_native_args);
-        let saved_static = std::mem::replace(&mut self.static_call_args, static_arg_types);
+        let saved_static = std::mem::replace(
+            &mut self.static_call_args,
+            StaticCallSite::of(code, static_arg_types),
+        );
         let r = self.exec_call_func_named_op_inner(
             code,
             name_idx,
@@ -587,20 +592,9 @@ impl Interpreter {
         // ordinary CallFunc dispatch (which re-records the dispatch stat;
         // subtract nothing — the double count is a stats-only artifact of
         // the fallback and keeps this wrapper branch-free).
-        if self.stack.len() >= arity_usize {
-            let base = self.stack.len() - arity_usize;
-            for e in &spec.entries {
-                let slot = &mut self.stack[base + e.pos as usize];
-                let val = std::mem::replace(slot, Value::NIL);
-                // The VarRef is call-site provenance, not the Pair's value.
-                // Keep an already-resolved container inside it (rw binding),
-                // while native named-value readers receive the actual value.
-                *slot = Value::pair(
-                    e.key.clone(),
-                    crate::runtime::types::unwrap_varref_value(val),
-                );
-            }
-        }
+        // The VarRef is call-site provenance, not the Pair's value; an
+        // already-resolved container inside it is kept (rw binding).
+        self.materialize_named_args(code, spec, arity_usize, false);
         // `_inner`, not the wrapper: this frame's mask is already published by
         // `exec_call_func_named_op`, and re-entering the wrapper would
         // overwrite it with a zero it was never given.
@@ -633,11 +627,14 @@ impl Interpreter {
         arity: u32,
         arg_sources_idx: Option<u32>,
         literal_native_args: u32,
-        static_arg_types: bool,
+        static_arg_types: StaticArgTypes,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let saved = std::mem::replace(&mut self.literal_native_args, literal_native_args);
-        let saved_static = std::mem::replace(&mut self.static_call_args, static_arg_types);
+        let saved_static = std::mem::replace(
+            &mut self.static_call_args,
+            StaticCallSite::of(code, static_arg_types),
+        );
         let arg_kinds = Self::stack_arg_kinds(code, arg_sources_idx);
         let r = self.exec_call_func_op_inner(
             code,
@@ -650,6 +647,88 @@ impl Interpreter {
         self.literal_native_args = saved;
         self.static_call_args = saved_static;
         r
+    }
+
+    /// The routine the call at `code` by constant `name_idx` with
+    /// `arg_sources_idx` would reach through the name-keyed light-call cache
+    /// hit (the door kernels and TRIR take) if it ran now, with the name and
+    /// package it resolves under. `None` when any probe ahead of that hit could
+    /// claim the call (a frame-lexical routine, a frame-activation binding, the
+    /// static-outer latch, a dispatcher builtin, an `nqp::` op or atomic helper,
+    /// a qualified name, an increment operator, an empty-signature proto, the
+    /// cache bypass list), when it has a named or slipped argument, or when
+    /// the cache does not hold an ahead-of-time body for it (ADR-19288: a loop
+    /// kernel calls a sub kernel only where the generic call would reach it).
+    // Cost: O(1), the probes of the cache hit.
+    #[cfg(feature = "jit")]
+    pub(super) fn light_cache_callee<'f>(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        arg_sources_idx: Option<u32>,
+        compiled_fns: &'f CompiledFns,
+    ) -> Option<(&'f Arc<CompiledFunction>, Symbol, Symbol)> {
+        let name_sym = code.const_sym(name_idx);
+        let name_str = Self::const_str(code, name_idx);
+        let kinds = Self::stack_arg_kinds(code, arg_sources_idx);
+        if kinds.named
+            || kinds.slip
+            || code.lexical_routine(name_sym).is_some()
+            || name_sym.flags()
+                & (crate::symbol::flags::NQP_OP | crate::symbol::flags::NATIVE_ATOMIC_HELPER)
+                != 0
+            || name_sym == crate::symbol::wk::callsame()
+            || name_sym == crate::symbol::wk::nextsame()
+            || crate::qualified::is_qualified(name_sym)
+            || IncrementOp::from_routine_name(name_str).is_some()
+            || self.dispatch.empty_sig_proto_names.contains(&name_sym)
+            || crate::parser::static_outer_latch::static_outer_observed()
+            || self.env().frame_activation_binds_routine(name_str)
+            || self.name_caches_skipped(name_sym)
+        {
+            return None;
+        }
+        if self.caches.pos_light_call_cache_gen != self.caches.fn_resolve_gen {
+            self.bump_pos_light_ic_epoch();
+            self.caches.pos_light_call_cache_gen = self.caches.fn_resolve_gen;
+        }
+        let cur_pkg_sym = self.current_package_sym();
+        let cf = match self.call_ic_hit(name_sym, cur_pkg_sym, compiled_fns.id()) {
+            // SAFETY: as at the cache hit in `exec_call_func_op_inner`: the
+            // slot's `fns_id` equals this table's, so the address is into this
+            // unmutated table and lives as long as its borrow.
+            Some(p) => unsafe { Self::ic_target(compiled_fns, p) },
+            None => match self
+                .caches
+                .pos_light_call_cache
+                .get(self.caches.fn_resolve_gen, &(name_sym, cur_pkg_sym))
+            {
+                Some(crate::runtime::PosLightTarget::Compiled { key, fingerprint }) => {
+                    let fingerprint = *fingerprint;
+                    compiled_fns
+                        .get(key)
+                        .filter(|cf| cf.fingerprint == fingerprint)?
+                }
+                _ => return None,
+            },
+        };
+        Some((cf, name_sym, cur_pkg_sym))
+    }
+
+    /// Whether a call by `name_sym` must bypass the name-keyed light-call
+    /// caches (see the comment at its use in `exec_call_func_op_inner`).
+    // Cost: O(1), up to three set probes.
+    #[inline]
+    pub(super) fn name_caches_skipped(&self, name_sym: Symbol) -> bool {
+        if self.lexicals.amp_param_shadowed_names.is_empty()
+            && self.module.export_amp_override_names.is_empty()
+        {
+            self.is_unit_scoped_routine_sym(name_sym)
+        } else {
+            self.lexicals.amp_param_shadowed_names.contains(&name_sym)
+                || self.module.export_amp_override_names.contains(&name_sym)
+                || self.is_unit_scoped_routine_sym(name_sym)
+        }
     }
 
     fn exec_call_func_op_inner(
@@ -695,15 +774,7 @@ impl Interpreter {
         // sub of the same name forever, never re-checking the installed
         // override.
         let name_sym = code.const_sym(name_idx);
-        let skip_name_caches = if self.lexicals.amp_param_shadowed_names.is_empty()
-            && self.module.export_amp_override_names.is_empty()
-        {
-            self.is_unit_scoped_routine_sym(name_sym)
-        } else {
-            self.lexicals.amp_param_shadowed_names.contains(&name_sym)
-                || self.module.export_amp_override_names.contains(&name_sym)
-                || self.is_unit_scoped_routine_sym(name_sym)
-        };
+        let skip_name_caches = self.name_caches_skipped(name_sym);
         // ADR-0054 Slice 4: whether this call site wrote a `|EXPR` argument,
         // decided once from the compile-time descriptor rather than by
         // probing the stack for Slip-shaped values on every cache check
@@ -795,6 +866,20 @@ impl Interpreter {
                             if cl.is_none() {
                                 cl = Self::callsite_line_of_view(&view);
                             }
+                        }
+                        // ADR-19288: a closed-int-arithmetic routine runs as
+                        // a native kernel. Its guards demand plain `Int`
+                        // arguments, so a junction or a callsite-line marker
+                        // never enters; a decline (or a bail) leaves the stack
+                        // as it was for the chain below.
+                        if !call_has_slip
+                            && !call_has_named
+                            && let Some(result) =
+                                self.try_call_kernel(cf, name_sym, cur_pkg_sym, arity_usize)
+                        {
+                            self.stack.push(result);
+                            self.drain_and_reconcile_after_cached_call(code);
+                            return Ok(());
                         }
                         // Slice 2d: array/hash into a plain `$` param must share the
                         // caller's container -> fall through to the slow path.
@@ -1595,11 +1680,27 @@ impl Interpreter {
         }
         // An unshadowed one-argument `make` goes straight to the builtin
         // (`try_make_builtin_call`), after the same argument normalization.
-        if name_sym == crate::symbol::wk::make()
-            && let Some(result) = self.try_make_builtin_call(code, name_sym, &args)
-        {
-            self.stack.push(result?);
-            return Ok(());
+        if name_sym == crate::symbol::wk::make() {
+            let generation = self.registry_write_generation();
+            if let Some(result) = self.try_make_builtin_call(code, name_sym, &args) {
+                let value = result?;
+                // The site remembers the lane (`ROUTE_MAKE`), so its next
+                // call skips the funnel ahead of it (`try_native_call_site`).
+                if !skip_name_caches
+                    && !call_has_slip
+                    && !call_has_named
+                    && self.registry_write_generation() == generation
+                {
+                    code.native_call_sites.remember(
+                        code.constants.len(),
+                        name_idx as usize,
+                        generation,
+                        super::vm_native_call_site::ROUTE_MAKE,
+                    );
+                }
+                self.stack.push(value);
+                return Ok(());
+            }
         }
         // A lexically-bound `&callsame`/`&callwith`/`&nextsame`/`&nextwith`/
         // `&samewith` (`my &callwith := -> ... { ... }`) shadows the built-in
@@ -2000,7 +2101,7 @@ impl Interpreter {
                 arity,
                 arg_sources_idx,
                 0,
-                false,
+                StaticArgTypes::NONE,
                 compiled_fns,
             );
         }

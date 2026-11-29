@@ -150,9 +150,13 @@ mod vm_call_light_sigilless;
 mod vm_call_site_ops;
 mod vm_call_zero_param;
 mod vm_core_routine_autothread;
+mod vm_decimal_key;
 mod vm_eval_unit_capture;
 mod vm_frame_lexical;
 mod vm_frame_type_aliases;
+mod vm_get_aggregate_var;
+mod vm_get_global;
+mod vm_get_global_chain;
 mod vm_lex_import_builtin_op;
 mod vm_lex_import_call;
 mod vm_lex_import_light_call;
@@ -160,9 +164,11 @@ mod vm_lexical_role;
 mod vm_lexsub_aliases;
 mod vm_lexsub_capture;
 mod vm_lexsub_free_cache;
+mod vm_lexsub_free_slot;
 mod vm_light_aggregate_params;
 mod vm_maybe_call_miss_lane;
 mod vm_module_own_type;
+mod vm_nil_absorb_lane;
 mod vm_sequence_role_delegate;
 mod vm_static_view_call;
 use vm_frame_lexical::FrameLexicalCallSite;
@@ -188,13 +194,17 @@ pub(crate) use vm_call_method_compiled_io::note_io_handle_user_method_declared;
 mod vm_attr_aggregate_slot;
 mod vm_attr_global_site;
 use vm_attr_global_site::GlobalAttrSite;
+mod vm_attr_array_store_lane;
+pub(crate) mod vm_attr_param_slots;
 mod vm_attr_site;
 mod vm_attr_store_lane;
 mod vm_attr_type_constraint;
+mod vm_bareword_memo_hit;
 mod vm_bareword_site;
 mod vm_call_method_site_lane;
 mod vm_call_nqp_list;
 mod vm_cursor_match_lane;
+mod vm_grammar_parse_site;
 mod vm_iterator_site_lane;
 mod vm_method_site_lane;
 mod vm_method_site_static;
@@ -202,12 +212,15 @@ mod vm_native_call_site;
 mod vm_shapeless_site_lane;
 pub(crate) use vm_attr_type_constraint::AttrTypeConstraintCache;
 mod vm_accessor_lane;
+mod vm_accessor_read_plan;
+mod vm_bless_lane;
 mod vm_block_alias_sync;
 pub(crate) mod vm_block_env;
 mod vm_call_method_compiled_mut;
 mod vm_call_method_compiled_mut_tail;
 mod vm_call_method_mut_ops;
 mod vm_call_method_mut_prenative;
+mod vm_call_method_mut_push_lane;
 mod vm_call_method_ops;
 mod vm_call_method_plain_lane;
 mod vm_call_named;
@@ -227,17 +240,30 @@ mod vm_coerce_concat_ops;
 mod vm_comparison_container_ops;
 mod vm_comparison_ops;
 mod vm_comparison_order_ops;
+mod vm_ctor_arg_scan;
 mod vm_ctor_early_lane;
 mod vm_ctor_lane;
+mod vm_ctor_site_front;
 mod vm_eqv_instances;
+mod vm_instance_method_front;
+mod vm_lazy_named_args;
+mod vm_method_named_args;
 mod vm_multi_light_call;
+pub(crate) mod vm_named_param_bind;
+mod vm_nqp_istype_site;
 mod vm_operator_values;
+pub(crate) mod vm_phase_step_lean;
 mod vm_pseudo_method_lane;
 mod vm_role_default_pun;
+mod vm_scalar_row_front;
+mod vm_seq_count_only;
+mod vm_str_coercion_lane;
 mod vm_str_eq_local_const;
 mod vm_string_concat_user;
 mod vm_take_method_lane;
 mod vm_trailing_sub_decl;
+pub(crate) mod vm_user_new_forward;
+pub(crate) mod vm_user_new_lane;
 pub(crate) use vm_operator_values::StrCmp;
 mod vm_compile_diagnostics;
 mod vm_concat_assign;
@@ -249,9 +275,11 @@ mod vm_array_share_mark;
 mod vm_attr_share;
 mod vm_backtrace;
 pub(crate) use vm_backtrace::setting_frame;
+mod vm_attr_detach;
 mod vm_backtrace_lazy;
 pub(crate) mod vm_bareword_store;
 mod vm_check_read_only;
+mod vm_check_read_only_binding;
 mod vm_check_read_only_modify;
 pub(crate) mod vm_class_body_static_types;
 mod vm_client_code;
@@ -260,6 +288,7 @@ pub(crate) mod vm_compunit_lexicals;
 mod vm_container_store;
 mod vm_core_infix;
 mod vm_data_ops;
+mod vm_data_push_lean;
 mod vm_data_push_ops;
 mod vm_dispatch_helpers;
 pub(crate) mod vm_do_block;
@@ -277,8 +306,13 @@ mod vm_for_loop_dispatch;
 mod vm_for_loop_intrange;
 mod vm_for_loop_items;
 mod vm_for_loop_lazy;
+#[cfg(feature = "jit")]
+mod vm_for_loop_list_kernel;
 mod vm_for_loop_map_grep;
+mod vm_for_loop_param_restore;
+mod vm_for_loop_topic_source;
 mod vm_gather_seq;
+mod vm_given_topic_alias;
 mod vm_given_when_ops;
 pub(crate) mod vm_handler_snapshot;
 mod vm_hash_key_bind_assign;
@@ -303,15 +337,22 @@ pub(crate) mod vm_hyper_quanthash;
 mod vm_hyper_race_parallel;
 mod vm_hyper_result;
 mod vm_index_concat_append;
+mod vm_index_lazy_match;
 mod vm_index_upvalue;
 mod vm_infix_fallback;
 mod vm_infix_fallback_core;
 mod vm_infix_shape;
 pub(crate) mod vm_jit;
 #[cfg(feature = "jit")]
+mod vm_jit_bareword_step;
+#[cfg(feature = "jit")]
 mod vm_jit_compile;
 #[cfg(feature = "jit")]
+mod vm_jit_concat_step;
+#[cfg(feature = "jit")]
 mod vm_jit_dump;
+#[cfg(feature = "jit")]
+mod vm_jit_element_step;
 #[cfg(feature = "jit")]
 mod vm_jit_helpers;
 #[cfg(feature = "jit")]
@@ -319,23 +360,57 @@ mod vm_jit_layout;
 #[cfg(feature = "jit")]
 mod vm_jit_native_int_step;
 #[cfg(feature = "jit")]
+mod vm_jit_set_var_dynamic_step;
+#[cfg(feature = "jit")]
+mod vm_jit_site_arm;
+#[cfg(feature = "jit")]
 mod vm_jit_support;
 #[cfg(feature = "jit")]
 mod vm_jit_tier_b;
+#[cfg(feature = "jit")]
+mod vm_jit_tier_b_bitop;
 #[cfg(feature = "jit")]
 mod vm_jit_tier_b_flow;
 #[cfg(feature = "jit")]
 mod vm_jit_tier_b_metaop;
 #[cfg(feature = "jit")]
 mod vm_jit_tier_b_stack;
+#[cfg(feature = "jit")]
+mod vm_jit_verify;
+pub(crate) mod vm_kernel;
+#[cfg(feature = "jit")]
+mod vm_kernel_admit;
+#[cfg(feature = "jit")]
+mod vm_kernel_compile;
+#[cfg(feature = "jit")]
+mod vm_kernel_elem;
+#[cfg(feature = "jit")]
+mod vm_kernel_elem_node;
+#[cfg(feature = "jit")]
+mod vm_kernel_hash;
+#[cfg(feature = "jit")]
+mod vm_kernel_upvalue;
 mod vm_lazy_front_mutate;
 mod vm_lazy_index_prefix;
 mod vm_lazy_slip;
 mod vm_lazy_strict_force;
 mod vm_let_save_elem;
 mod vm_local_cell_adoption;
+mod vm_loop_body_release;
 mod vm_loop_cstyle_repeat;
 mod vm_loop_exit_guard;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_compile;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_emit;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_emit_elem;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_types;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_typing;
 mod vm_loop_writeback;
 mod vm_loop_writeback_quant;
 mod vm_loop_writeback_shaped;
@@ -344,8 +419,14 @@ mod vm_lvalue_unit_redirect;
 mod vm_make_ops;
 mod vm_map_grep_chain;
 mod vm_map_grep_pull;
+pub(crate) mod vm_map_kernel;
+mod vm_map_rw_lane;
 mod vm_native_seq;
+mod vm_optional_miss;
+mod vm_pair_accessor_lane;
 mod vm_topic_read_gate;
+mod vm_var_delete_lean;
+mod vm_var_incdec_lean;
 pub(crate) use vm_map_grep_pull::callback_positionals;
 pub(crate) mod vm_begin_replay;
 pub(crate) mod vm_indirect_symbol_bind;
@@ -361,10 +442,15 @@ pub(crate) mod vm_method_dispatch;
 pub(crate) mod vm_method_fast_gate;
 mod vm_method_finalize;
 pub(crate) mod vm_method_frame_plan;
+pub(crate) mod vm_method_kernel;
+mod vm_method_kernel_run;
+mod vm_method_kernel_value;
 pub(crate) mod vm_method_lean_frame;
 mod vm_method_named_slurpy;
 mod vm_method_return_spec;
 mod vm_method_role_bindings;
+pub(crate) mod vm_method_site_ic;
+pub(crate) mod vm_method_site_ic_kernel;
 pub(crate) mod vm_method_slot_frame;
 mod vm_method_straight;
 pub(crate) mod vm_misc_assign;
@@ -436,6 +522,7 @@ mod vm_bind_decl_lane;
 mod vm_chained_slice_bind;
 mod vm_code_var_infix_lane;
 mod vm_decl_lane;
+mod vm_exec_front;
 mod vm_hash_element_cell;
 mod vm_hash_key_user_str;
 mod vm_incdec_index_cells;
@@ -446,6 +533,7 @@ mod vm_mixin_type_new;
 mod vm_multidim_level_read;
 mod vm_named_root_guard;
 mod vm_object_hash_keys;
+pub(crate) mod vm_op_diag;
 mod vm_proto_winner_light;
 mod vm_proxy_subclass_method;
 mod vm_range_int_bounds;
@@ -458,6 +546,7 @@ mod vm_react_subscriptions;
 mod vm_react_supply_helpers;
 mod vm_reduction_concat_single;
 mod vm_regex_bool;
+mod vm_regex_literal_facts;
 mod vm_register_ops;
 mod vm_register_proto_ops;
 mod vm_register_sub_ops;
@@ -477,6 +566,7 @@ mod vm_set_ops;
 mod vm_sigilless_aggregate_store;
 mod vm_sink_call;
 mod vm_sink_lazy_pipe;
+mod vm_sink_pop_op;
 pub(crate) mod vm_smart_match;
 mod vm_smartmatch_numeric_literal;
 mod vm_smartmatch_ops;
@@ -514,6 +604,7 @@ mod vm_var_assign_elem_constraint;
 mod vm_var_assign_element;
 mod vm_var_assign_element_fast;
 mod vm_var_assign_element_fast_shared;
+mod vm_var_assign_element_lean;
 mod vm_var_assign_element_slot_fast;
 mod vm_var_assign_hash_cell;
 mod vm_var_assign_hash_fast;
@@ -544,6 +635,7 @@ pub(crate) use vm_scalar_param_bind::ScalarParamBind;
 mod vm_var_ops;
 mod vm_var_trait_ops;
 mod vm_var_type_ops;
+mod vm_var_type_user_site;
 mod vm_whatever_code_call;
 
 fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
@@ -584,6 +676,13 @@ pub(crate) struct ControlHandlerEntry {
     /// inline run at a deeper raise site pushes it, so the handler body reads
     /// its own frame's invocant, not the raise site's (ADR-14843).
     pub installing_fixtures: Option<crate::value::frame_fixtures::FrameFixtures>,
+    /// The compunit the installing activation ran in (`current_unit` at
+    /// install): an inline run at a raise site in another unit resolves the
+    /// handler's routine names in its own module, not the raiser's (#19176).
+    pub installing_unit: crate::symbol::Symbol,
+    /// The package the installing activation ran in (its `$?PACKAGE`), for
+    /// the same reason: an `our sub` of the module resolves by package.
+    pub installing_package: crate::symbol::Symbol,
 }
 
 /// Self-contained bytecode for running a CONTROL handler inline. The `code` is

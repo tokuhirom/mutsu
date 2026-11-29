@@ -38,7 +38,7 @@ pub(crate) fn str_needs_dispatch(value: &Value) -> bool {
             // A plain `ObjAt` / `ValueObjAt` (a `.WHICH` result) stringifies
             // to its identity text; no user method can change that (a subclass
             // or a role mixin has another class name).
-            return !matches!(class_name.as_str(), "ObjAt" | "ValueObjAt");
+            return !crate::sym_in!(class_name, "ObjAt" | "ValueObjAt");
         }
         if matches!(v.view(), ValueView::Mixin(..)) {
             return true;
@@ -425,11 +425,7 @@ fn gist_value_node(value: &Value) -> String {
                 .into_iter()
                 .map(|c| format!("{c:04X}"))
                 .collect();
-            let form = if u.form.is_empty() {
-                "Uni"
-            } else {
-                u.form.as_str()
-            };
+            let form = if u.form.is_empty() { "Uni" } else { &*u.form };
             format!("{}:0x<{}>", form, cps.join(" "))
         }
         // A `:=`-bound element holds a `ContainerRef` cell; render the held
@@ -609,7 +605,7 @@ fn gist_value_node(value: &Value) -> String {
             class_name,
             attributes,
             ..
-        } if class_name == crate::value::label::LABEL_CLASS => {
+        } if class_name == crate::sym!(crate::value::label::LABEL_CLASS) => {
             crate::value::label::label_gist(&attributes.as_map())
         }
         ValueView::Instance { attributes, .. } if value.is_match_instance() => {

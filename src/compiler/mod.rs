@@ -23,7 +23,7 @@ use crate::value::ValueMap;
 /// 2026-07-10 container-identity/cell work drove the §1.3 class-1 (name-keyed
 /// env dual-store) breakage to zero. `MUTSU_NO_SHADOW_SLOTS` is a temporary
 /// opt-out escape hatch (reverts to the old shared-slot + env-restore behavior).
-/// See docs/lexical-scope-slot-campaign.md and ANALYSIS.md §1.4.
+/// See docs/archive/lexical-scope-slot-campaign.md and docs/archive/analysis-2026-09.md §1.4.
 pub(crate) fn shadow_slots_active() -> bool {
     use std::sync::OnceLock;
     static ACTIVE: OnceLock<bool> = OnceLock::new();
@@ -48,7 +48,7 @@ mod declaration_plan_tests {
         let plan = code
             .sub_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "f" && !plan.compiled_routine_keys.is_empty())
+            .find(|plan| plan.name == crate::sym!("f") && !plan.compiled_routine_keys.is_empty())
             .expect("source-order f declaration plan");
         assert_eq!(plan.compiled_routine_keys.len(), 1);
         assert!(compiled_fns.contains_key(&plan.compiled_routine_keys[0]));
@@ -80,7 +80,9 @@ mod declaration_plan_tests {
         let inner_keys: Vec<_> = compiled_fns
             .values()
             .flat_map(|function| function.code.sub_decl_plans.iter())
-            .filter(|plan| plan.name.as_str() == "inner" && !plan.compiled_routine_keys.is_empty())
+            .filter(|plan| {
+                plan.name == crate::sym!("inner") && !plan.compiled_routine_keys.is_empty()
+            })
             .map(|plan| plan.compiled_routine_keys[0])
             .collect();
         // Each `inner` is registered from two plans — the hoist pass's and the
@@ -155,7 +157,7 @@ mod declaration_plan_tests {
         assert!(
             code.token_decl_plans
                 .iter()
-                .any(|plan| plan.name.as_str() == "top_level")
+                .any(|plan| plan.name == crate::sym!("top_level"))
         );
         assert!(code.ops.iter().any(|op| matches!(
             op,
@@ -170,12 +172,12 @@ mod declaration_plan_tests {
         let plan_a = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "A")
+            .find(|plan| plan.name == crate::sym!("A"))
             .expect("class A declaration plan");
         assert!(plan_a.body_plan.iter().any(|op| matches!(
             op,
             crate::opcode::ClassBodyOp::TokenRule { plan }
-                if plan.name.as_str() == "in_class"
+                if plan.name == crate::sym!("in_class")
         )));
     }
 
@@ -272,7 +274,7 @@ mod declaration_plan_tests {
         let plan = code
             .proto_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "f")
+            .find(|plan| plan.name == crate::sym!("f"))
             .expect("proto f declaration plan");
         let key = plan
             .compiled_routine_key
@@ -306,7 +308,7 @@ mod declaration_plan_tests {
         let plan = code
             .proto_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "g")
+            .find(|plan| plan.name == crate::sym!("g"))
             .expect("proto g declaration plan");
         assert!(plan.compiled_routine_key.is_none());
     }
@@ -330,7 +332,7 @@ mod declaration_plan_tests {
         let class_plan = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "C")
+            .find(|plan| plan.name == crate::sym!("C"))
             .expect("class C declaration plan");
         let chunk = class_plan
             .body_plan
@@ -344,7 +346,7 @@ mod declaration_plan_tests {
             .code
             .proto_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "f" && plan.is_method)
+            .find(|plan| plan.name == crate::sym!("f") && plan.is_method)
             .expect("proto method f declaration plan");
         assert!(
             plan.compiled_routine_key.is_none(),
@@ -366,7 +368,7 @@ mod declaration_plan_tests {
         let plan_a = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "A")
+            .find(|plan| plan.name == crate::sym!("A"))
             .expect("class A declaration plan");
         assert!(!plan_a.is_stub);
         assert_eq!(
@@ -377,7 +379,7 @@ mod declaration_plan_tests {
         let plan_stub = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "Stub")
+            .find(|plan| plan.name == crate::sym!("Stub"))
             .expect("class Stub declaration plan");
         assert!(plan_stub.is_stub);
         assert!(plan_stub.trusts.is_empty());
@@ -399,7 +401,7 @@ mod declaration_plan_tests {
         let plan_a = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "A")
+            .find(|plan| plan.name == crate::sym!("A"))
             .expect("class A declaration plan");
         let mut names: Vec<_> = plan_a
             .declared_static_names
@@ -426,7 +428,7 @@ mod declaration_plan_tests {
         let plan_a = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "A")
+            .find(|plan| plan.name == crate::sym!("A"))
             .expect("class A declaration plan");
         let mut keys: Vec<_> = plan_a
             .parent_arg_chunks
@@ -472,7 +474,7 @@ mod declaration_plan_tests {
         let plan_a = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "A")
+            .find(|plan| plan.name == crate::sym!("A"))
             .expect("class A declaration plan");
         let mut names: Vec<_> = plan_a
             .own_attribute_names
@@ -516,7 +518,7 @@ mod declaration_plan_tests {
         let plan_a = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "A")
+            .find(|plan| plan.name == crate::sym!("A"))
             .expect("class A declaration plan");
 
         // Every `Other` op (the `SetLine` markers and the `my`-lexical
@@ -539,17 +541,17 @@ mod declaration_plan_tests {
         assert_eq!(typed.len(), 11, "typed ops: {typed:?}");
         assert!(matches!(
             typed[0],
-            ClassBodyOp::Attr { name, .. } if name.as_str() == "x"
+            ClassBodyOp::Attr { name, .. } if *name == crate::sym!("x")
         ));
         assert!(matches!(typed[1], ClassBodyOp::Method));
         assert!(matches!(
             typed[2],
-            ClassBodyOp::Does { name, .. } if name.as_str() == "Baz"
+            ClassBodyOp::Does { name, .. } if *name == crate::sym!("Baz")
         ));
         // `ClassSub` shares `Other`'s chunk mechanism (D6-3b).
         assert!(matches!(
             typed[3],
-            ClassBodyOp::ClassSub { name, chunk: Some(_), .. } if name.as_str() == "helper"
+            ClassBodyOp::ClassSub { name, chunk: Some(_), .. } if *name == crate::sym!("helper")
         ));
         // `CodeAlias`/`ProtoMethod`/`LeavePhaser` compile the same way (D6-3c).
         assert!(matches!(
@@ -571,18 +573,18 @@ mod declaration_plan_tests {
         // whose nested `has $.w` is the last op, appended at the tail.
         assert!(matches!(
             typed[7],
-            ClassBodyOp::ClassSub { name, chunk: Some(_), .. } if name.as_str() == "f"
+            ClassBodyOp::ClassSub { name, chunk: Some(_), .. } if *name == crate::sym!("f")
         ));
         assert!(matches!(typed[8], ClassBodyOp::Method));
         // The nested `has` are found in a `sub` and in a method's control-flow
         // block alike (#8441), in source order.
         assert!(matches!(
             typed[9],
-            ClassBodyOp::Attr { name, .. } if name.as_str() == "w"
+            ClassBodyOp::Attr { name, .. } if *name == crate::sym!("w")
         ));
         assert!(matches!(
             typed[10],
-            ClassBodyOp::Attr { name, .. } if name.as_str() == "v"
+            ClassBodyOp::Attr { name, .. } if *name == crate::sym!("v")
         ));
         // `my ($p, $q) := ...` nests its bind group inside the outer
         // destructuring `SyntheticBlock`: the outer one is looked through, the
@@ -619,7 +621,7 @@ mod declaration_plan_tests {
         let plan_a = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "A")
+            .find(|plan| plan.name == crate::sym!("A"))
             .expect("class A declaration plan");
 
         use crate::opcode::ClassBodyOp;
@@ -667,7 +669,7 @@ mod declaration_plan_tests {
         let plan_a = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "A")
+            .find(|plan| plan.name == crate::sym!("A"))
             .expect("class A declaration plan");
 
         use crate::opcode::ClassBodyOp;
@@ -717,7 +719,7 @@ mod declaration_plan_tests {
         let plan_foo = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "Foo")
+            .find(|plan| plan.name == crate::sym!("Foo"))
             .expect("class Foo declaration plan");
 
         // A `SetLine` marker statement (interstitial, parser-inserted) is
@@ -765,7 +767,7 @@ mod declaration_plan_tests {
         let plan_r = code
             .role_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "R")
+            .find(|plan| plan.name == crate::sym!("R"))
             .expect("role R declaration plan");
         assert_eq!(
             plan_r
@@ -792,7 +794,7 @@ mod declaration_plan_tests {
         let plan_stub = code
             .role_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "Stub")
+            .find(|plan| plan.name == crate::sym!("Stub"))
             .expect("role Stub declaration plan");
         assert!(plan_stub.is_stub);
         assert_eq!(plan_stub.our_scope_violation.as_deref(), None);
@@ -800,7 +802,7 @@ mod declaration_plan_tests {
         let plan_plain = code
             .role_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "Plain")
+            .find(|plan| plan.name == crate::sym!("Plain"))
             .expect("role Plain declaration plan");
         assert!(!plan_plain.is_stub);
         assert_eq!(plan_plain.our_scope_violation.as_deref(), None);
@@ -811,7 +813,7 @@ mod declaration_plan_tests {
         let plan_r = code
             .role_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "R")
+            .find(|plan| plan.name == crate::sym!("R"))
             .expect("role R declaration plan");
         assert_eq!(plan_r.our_scope_violation.as_deref(), Some("variable"));
 
@@ -821,7 +823,7 @@ mod declaration_plan_tests {
         let plan_r = code
             .role_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "R")
+            .find(|plan| plan.name == crate::sym!("R"))
             .expect("role R declaration plan");
         assert_eq!(plan_r.our_scope_violation.as_deref(), Some("class"));
 
@@ -832,7 +834,7 @@ mod declaration_plan_tests {
         let plan_r = code
             .role_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "R")
+            .find(|plan| plan.name == crate::sym!("R"))
             .expect("role R declaration plan");
         assert_eq!(plan_r.our_scope_violation.as_deref(), None);
     }
@@ -859,7 +861,7 @@ mod declaration_plan_tests {
         let plan_r = code
             .role_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "R")
+            .find(|plan| plan.name == crate::sym!("R"))
             .expect("role R declaration plan");
 
         // Filtering out `Deferred` ops (the `SetLine` markers and the `say`
@@ -877,7 +879,7 @@ mod declaration_plan_tests {
         assert!(matches!(typed[0], RoleBodyOp::Parent));
         assert!(matches!(
             typed[1],
-            RoleBodyOp::Attr { name, .. } if name.as_str() == "x"
+            RoleBodyOp::Attr { name, .. } if *name == crate::sym!("x")
         ));
         assert!(matches!(typed[2], RoleBodyOp::Method));
         assert!(matches!(typed[3], RoleBodyOp::Parent));
@@ -915,7 +917,7 @@ mod declaration_plan_tests {
         let plan_r = code
             .role_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "R")
+            .find(|plan| plan.name == crate::sym!("R"))
             .expect("role R declaration plan");
 
         use crate::opcode::RoleBodyOp;
@@ -1014,7 +1016,7 @@ mod declaration_plan_tests {
         let sub_plan = code
             .sub_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "f")
+            .find(|plan| plan.name == crate::sym!("f"))
             .expect("sub f declaration plan");
         assert!(
             !has_legacy_body_field(&format!("{sub_plan:?}")),
@@ -1024,7 +1026,7 @@ mod declaration_plan_tests {
         let class_plan = code
             .class_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "C")
+            .find(|plan| plan.name == crate::sym!("C"))
             .expect("class C declaration plan");
         assert!(
             !has_legacy_body_field(&format!("{class_plan:?}")),
@@ -1034,7 +1036,7 @@ mod declaration_plan_tests {
         let role_plan = code
             .role_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "R")
+            .find(|plan| plan.name == crate::sym!("R"))
             .expect("role R declaration plan");
         assert!(
             !has_legacy_body_field(&format!("{role_plan:?}")),
@@ -1044,7 +1046,7 @@ mod declaration_plan_tests {
         let proto_plan = code
             .proto_decl_plans
             .iter()
-            .find(|plan| plan.name.as_str() == "p")
+            .find(|plan| plan.name == crate::sym!("p"))
             .expect("proto sub p declaration plan");
         assert!(
             has_legacy_body_field(&format!("{proto_plan:?}")),
@@ -1077,6 +1079,9 @@ mod declaration_plan_tests {
 mod adverb_interp;
 mod amp_scope;
 mod attr_aggregate_slot;
+mod deferred_slip;
+mod lazy_named_arg;
+mod method_named_args;
 mod mu_bind_decl;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
@@ -1127,7 +1132,8 @@ mod expr_ops;
 mod expr_postfix;
 mod expr_routine_literal;
 mod expr_unary;
-mod for_topic_alias;
+pub(crate) mod for_topic_alias;
+mod for_topic_mirror;
 mod frame_lexical_ast_scan;
 pub(crate) mod frame_lexical_inherit;
 pub(crate) mod frame_lexical_routines;
@@ -1140,6 +1146,7 @@ mod helpers_do_expr;
 mod helpers_dynamic;
 mod helpers_method_body;
 mod literal_index_assign;
+mod pending_dynamics;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
@@ -1167,6 +1174,7 @@ mod nqp_atomic_forms;
 mod nqp_cond_forms;
 mod nqp_container_test;
 pub(crate) mod nqp_forms;
+mod nqp_istype_site;
 mod nqp_lexical_forms;
 mod nqp_loop_control;
 mod nqp_object_forms;
@@ -1289,7 +1297,7 @@ pub(crate) struct Compiler {
     /// Giving a shadow its own fresh slot — the actual collision fix — is deferred
     /// because it breaks the VM's by-name runtime slot resolution and env↔slot
     /// coherence, and must be done as one campaign with §1.5 (remove name-based
-    /// slot resolution) and §1.3 (collapse the dual store). See ANALYSIS.md §1.4.
+    /// slot resolution) and §1.3 (collapse the dual store). See docs/archive/analysis-2026-09.md §1.4.
     /// Frame 0 is the compilation-unit / routine top level and is never popped.
     local_scopes: Vec<lex_scope::ScopeFrame>,
     /// The `local_scopes` depths (frame index + 1) of the frames that hold a
@@ -1509,6 +1517,13 @@ pub(crate) struct Compiler {
     /// must still target the class package's static store, while an
     /// undeclared routine assignment remains readonly.
     pub(crate) class_body_static_code_vars: HashSet<String>,
+    /// Code-variable names a class body declares `our` (`our &t`). A later
+    /// body statement's `&t = ...` assigns the package variable `&S::t`, so
+    /// it is not a routine-name assignment either; unlike
+    /// [`Self::class_body_static_code_vars`] the name stays package-qualified
+    /// (#19152). A method or sub body inherits the set too: a bodiless `our &t` shares its cell with
+    /// `&S::t` as `our &t = ...` does (#19159).
+    pub(crate) class_body_our_code_vars: HashSet<String>,
     /// While a class declaration's methods compile (`add_class_decl_plan`):
     /// the outer names they write, and those they rebind, which the class
     /// body's own declaration of the name gives a shared cell
@@ -1605,6 +1620,13 @@ pub(crate) struct Compiler {
     /// read of `$*x` appears directly in that SAME block, not when the read was
     /// in an enclosing or sibling scope (see `LexicalScopeSnapshot`).
     accessed_dynamic_vars: std::collections::HashSet<String>,
+    /// The dynamics of the CURRENT lexical block that its entry declared
+    /// ahead of their own declarations (`hoist_pending_dynamic_decls`) and
+    /// whose declarations have not been compiled yet. A read of one still
+    /// counts for the X::Dynamic::Postdeclaration check, as it did before the
+    /// early declaration put the name in `local_map`. Same lifecycle as
+    /// `accessed_dynamic_vars`.
+    hoisted_dynamic_decls: std::collections::HashSet<String>,
     /// Number of enclosing `for`-loop blocks between the code currently being
     /// compiled and the enclosing routine. A `for` block is a distinct call
     /// frame in Raku (`callframe(0)` inside a `for` body is the block, the
@@ -2158,6 +2180,11 @@ pub(crate) struct Compiler {
     /// A syntactic named argument or a positional data Pair retains its RHS
     /// container; the callee decides between value binding and aliasing.
     suppress_pair_capture: bool,
+    /// The address of the `$var` value expression of the `:$var` argument a
+    /// `CallMethodMut` site is compiling right now, or 0. That one fat-arrow
+    /// emits a lazy `MakeNamedArg` (#19384, `vm_lazy_named_args`); an address
+    /// rather than a flag, so a Pair nested inside the argument never takes it.
+    lazy_named_arg_value: usize,
     /// Set while compiling the value of a `key => my $ = expr` Pair: the
     /// anonymous scalar's container becomes the Pair's value as a writable
     /// cell (`WrapTypedContainer` of `Mu`) instead of a `WrapScalar` item, so
@@ -2323,6 +2350,7 @@ impl Compiler {
             current_package: "GLOBAL".to_string(),
             in_unit_package: false,
             class_body_static_code_vars: HashSet::new(),
+            class_body_our_code_vars: HashSet::new(),
             type_body_method_writes: None,
             package_body_lexicals: HashSet::new(),
             package_runtime_our_names: None,
@@ -2345,6 +2373,7 @@ impl Compiler {
             dynamic_scope_names: None,
             user_listop_shadows: std::collections::HashSet::new(),
             accessed_dynamic_vars: std::collections::HashSet::new(),
+            hoisted_dynamic_decls: std::collections::HashSet::new(),
             callframe_block_depth: 0,
             is_routine: false,
             unit_tail_discards: false,
@@ -2430,6 +2459,7 @@ impl Compiler {
             is_mainline: false,
             lexical_scope_known: false,
             suppress_pair_capture: false,
+            lazy_named_arg_value: 0,
             anon_scalar_as_cell: false,
             suppress_list_var_alias: false,
             sunk_list_assign_result: false,
@@ -2630,6 +2660,9 @@ impl Compiler {
             || name.starts_with(crate::runtime::term_names::TERM_PREFIX)
             || self.for_param_names.iter().any(|p| p == name)
             || self.package_body_lexicals.contains(name)
+            // A class body's `my &t` is a lexical too: `&t = ...` in a later
+            // body statement assigns it, not `&S::t` (#19143).
+            || self.class_body_static_code_vars.contains(name)
             || self
                 .package_runtime_our_names
                 .as_ref()
@@ -3169,6 +3202,19 @@ impl Compiler {
     /// DoBlock, whose stray-placeholder check would otherwise die on `$^p`
     /// even though the closure's own signature bound it. Stored caret-form
     /// (`^p`), sigil stripped, matching `collect_unattached_placeholders`.
+    /// Give the chunk a local slot for the topic `$_`, so the body reads it
+    /// with `GetLocal` instead of by name. Only for an inline map/grep body
+    /// that cannot observe its topic's container (#19323): the loop then
+    /// seeds the slot with each element instead of binding `_` in the env.
+    // Cost: O(1).
+    pub(crate) fn seed_topic_local(&mut self) {
+        // The slot has its own hidden name, so no by-name slot resolver or
+        // env/slot coherence check pairs it with the env's `_`; `$_` reads
+        // resolve to it through `local_map`.
+        let slot = self.alloc_fresh_local(crate::symbol::wk::loop_topic().as_str());
+        self.local_map.insert("_".to_string(), slot);
+    }
+
     pub(crate) fn seed_prebound_placeholders(&mut self, params: &[String]) {
         for p in params {
             let bare = p.trim_start_matches(['$', '@', '%', '&']);
@@ -3279,6 +3325,8 @@ impl Compiler {
         }
         sub.class_body_static_code_vars
             .extend(self.class_body_static_code_vars.iter().cloned());
+        sub.class_body_our_code_vars
+            .extend(self.class_body_our_code_vars.iter().cloned());
         // A `:=`-bound container-less scalar stays container-less inside the
         // closures and routines that capture it (`for $l` iterates there too).
         // Ours are inherited as they stand; an ancestor's only while this scope
@@ -3454,7 +3502,7 @@ impl Compiler {
     /// soundly requires removing name-based runtime slot resolution (§1.5) together
     /// with the env↔slot dual store (§1.3). This scaffolding — the per-block
     /// push/pop plumbing and the single declaration entry point — is the substrate
-    /// that campaign builds on. See ANALYSIS.md §1.4.
+    /// that campaign builds on. See docs/archive/analysis-2026-09.md §1.4.
     fn declare_local(&mut self, name: &str) -> u32 {
         if !shadow_slots_active() {
             // DEFAULT build: behavior-preserving. Resolve like `alloc_local`
@@ -4922,15 +4970,15 @@ impl Compiler {
             Expr::MethodCall {
                 target, name, args, ..
             } if args.is_empty()
-                && (*name == "keys"
-                    || *name == "List"
-                    || *name == "pairs"
-                    || *name == "antipairs"
-                    || *name == "kv") =>
+                && (*name == crate::sym!("keys")
+                    || *name == crate::sym!("List")
+                    || *name == crate::sym!("pairs")
+                    || *name == crate::sym!("antipairs")
+                    || *name == crate::sym!("kv")) =>
             {
                 matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
-                    || (*name != "keys"
-                        && *name != "List"
+                    || (*name != crate::sym!("keys")
+                        && *name != crate::sym!("List")
                         && Self::is_literal_list_receiver(target)
                         && Self::for_iterable_yields_bare_items(target))
             }
@@ -4943,7 +4991,9 @@ impl Compiler {
             // its target's verdict.
             Expr::MethodCall {
                 target, name, args, ..
-            } if args.is_empty() && *name == "Seq" => Self::for_iterable_yields_bare_items(target),
+            } if args.is_empty() && *name == crate::sym!("Seq") => {
+                Self::for_iterable_yields_bare_items(target)
+            }
             // A view of a LITERAL receiver (`(1,2).values`, `(1,2).kv`,
             // `(1,2).reverse`, `(1,2).sort`): the literal has no element
             // containers to hand out, so the view inherits its bareness. A
@@ -4953,10 +5003,10 @@ impl Compiler {
             Expr::MethodCall {
                 target, name, args, ..
             } if args.is_empty()
-                && (*name == "values"
-                    || *name == "list"
-                    || *name == "reverse"
-                    || *name == "sort")
+                && (*name == crate::sym!("values")
+                    || *name == crate::sym!("list")
+                    || *name == crate::sym!("reverse")
+                    || *name == crate::sym!("sort"))
                 && Self::is_literal_list_receiver(target) =>
             {
                 Self::for_iterable_yields_bare_items(target)
@@ -5111,14 +5161,19 @@ impl Compiler {
             Expr::MethodCall {
                 target, name, args, ..
             } if args.is_empty()
-                && (*name == "values" || *name == "kv" || *name == "value" || *name == "pairs") =>
+                && (*name == crate::sym!("values")
+                    || *name == crate::sym!("kv")
+                    || *name == crate::sym!("value")
+                    || *name == crate::sym!("pairs")) =>
             {
                 Self::for_iterable_source_name(target)
             }
             // Handle @a.reverse → source is @a (reversed)
             Expr::MethodCall {
                 target, name, args, ..
-            } if args.is_empty() && (*name == "reverse" || *name == "sort") => {
+            } if args.is_empty()
+                && (*name == crate::sym!("reverse") || *name == crate::sym!("sort")) =>
+            {
                 Self::for_iterable_source_name(target)
             }
             // `@$h` desugars to `($h).list`: the loop iterates the scalar's
@@ -5130,7 +5185,7 @@ impl Compiler {
             // `@a.list` re-tags the array itself, same as bare `for @a`.
             Expr::MethodCall {
                 target, name, args, ..
-            } if args.is_empty() && *name == "list" => {
+            } if args.is_empty() && *name == crate::sym!("list") => {
                 let inner = match target.as_ref() {
                     Expr::Grouped(g) => g.as_ref(),
                     other => other,
@@ -5158,7 +5213,7 @@ impl Compiler {
             Expr::MethodCall {
                 target, name, args, ..
             } if args.is_empty()
-                && *name == "list"
+                && *name == crate::sym!("list")
                 && matches!(target.as_ref(), Expr::Var(_))
         )
     }
@@ -5168,7 +5223,7 @@ impl Compiler {
         matches!(
             iterable,
             Expr::MethodCall { name, args, .. }
-                if args.is_empty() && *name == "reverse"
+                if args.is_empty() && *name == crate::sym!("reverse")
         )
     }
 
@@ -5252,7 +5307,7 @@ impl Compiler {
         matches!(
             iterable,
             Expr::MethodCall { name, args, .. }
-                if args.is_empty() && *name == "kv"
+                if args.is_empty() && *name == crate::sym!("kv")
         )
     }
 
@@ -5267,7 +5322,7 @@ impl Compiler {
         matches!(
             iterable,
             Expr::MethodCall { name, args, .. }
-                if args.is_empty() && (*name == "pairs" || *name == "antipairs")
+                if args.is_empty() && (*name == crate::sym!("pairs") || *name == crate::sym!("antipairs"))
         )
     }
 
@@ -5285,7 +5340,7 @@ impl Compiler {
             target, name, args, ..
         } = iterable
             && args.is_empty()
-            && *name == "values"
+            && *name == crate::sym!("values")
         {
             return Self::for_iterable_source_name(target).is_some();
         }

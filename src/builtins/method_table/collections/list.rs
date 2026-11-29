@@ -171,6 +171,13 @@ pub(super) static ROWS: &[MethodRow] = &[
 ];
 
 fn len(target: &Value) -> i64 {
+    // An unread Seq whose source knows its count (`%h.keys`, `@a.keys`)
+    // answers without reifying (#19499).
+    if let ValueView::Seq(body) = target.view()
+        && let Some(n) = body.unread_known_count()
+    {
+        return n as i64;
+    }
     target.as_list_items().map_or(0, |items| items.len() as i64)
 }
 
@@ -591,7 +598,7 @@ pub(crate) fn join_items(items: &[Value], sep: &str) -> Option<Value> {
             // its identity text, which no user method can change: a subclass
             // or a role mixin has another class name.
             if let ValueView::Instance { class_name, .. } = inner.view()
-                && matches!(class_name.as_str(), "ObjAt" | "ValueObjAt")
+                && crate::sym_in!(class_name, "ObjAt" | "ValueObjAt")
             {
                 return false;
             }

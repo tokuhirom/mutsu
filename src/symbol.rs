@@ -8,9 +8,13 @@ use std::sync::{OnceLock, RwLock};
 /// An interned symbol — a lightweight handle that supports O(1) equality
 /// comparison instead of byte-by-byte string comparison.
 ///
-/// Symbol-to-Symbol comparison is O(1) integer comparison.
-/// Symbol-to-`&str` comparison falls back to a table lookup (for migration
-/// convenience — prefer Symbol-to-Symbol where possible).
+/// There is deliberately no `PartialEq<str>` / `PartialEq<&str>`: comparing a
+/// symbol with text resolved the symbol back to its string and compared bytes
+/// on every execution (#19232). Compare with a constant name through
+/// [`sym!`](crate::sym) (one `OnceLock` load and an integer compare) or
+/// [`sym_in!`](crate::sym_in) for several names. Use `sym.as_str()` only where
+/// the text itself is the point: a prefix or substring test, a split, a
+/// message, or a compare against text that exists only at run time.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Symbol(u32);
 
@@ -41,16 +45,36 @@ impl<'de> Deserialize<'de> for Symbol {
     }
 }
 
-impl PartialEq<&str> for Symbol {
-    fn eq(&self, other: &&str) -> bool {
-        self.as_str() == *other
-    }
+/// The [`Symbol`] of a constant name, interned once per call site.
+///
+/// `sym!("Failure")` or `sym!(SOME_CONST)`: the argument must be a `&'static
+/// str` constant expression (it initializes a `const`), so a run-time string
+/// can never be cached here by mistake. After the first evaluation it costs
+/// one `OnceLock` load, so `class_name == sym!("Failure")` is an integer
+/// compare. Interned ids are global and append-only, so the cache is valid
+/// for the process and across threads.
+// Cost: O(1) after the first evaluation; O(n) once to intern n bytes.
+#[macro_export]
+macro_rules! sym {
+    ($name:expr) => {{
+        const SYM_TEXT: &str = $name;
+        static SYM_CELL: ::std::sync::OnceLock<$crate::symbol::Symbol> =
+            ::std::sync::OnceLock::new();
+        *SYM_CELL.get_or_init(|| $crate::symbol::Symbol::intern(SYM_TEXT))
+    }};
 }
 
-impl PartialEq<str> for Symbol {
-    fn eq(&self, other: &str) -> bool {
-        self.as_str() == other
-    }
+/// Whether a [`Symbol`] is one of several constant names:
+/// `sym_in!(class_name, "Instant" | "Duration")`. It expands to one
+/// [`sym!`](crate::sym) compare per name, so it never resolves the symbol's
+/// text.
+// Cost: O(k), k = names listed.
+#[macro_export]
+macro_rules! sym_in {
+    ($sym:expr, $($name:literal)|+ $(,)?) => {{
+        let sym_in_subject: $crate::symbol::Symbol = $sym;
+        false $(|| sym_in_subject == $crate::sym!($name))+
+    }};
 }
 
 /// Interned strings are leaked (`Box::leak`) so a `Symbol` can hand out a
@@ -135,6 +159,18 @@ pub(crate) fn for_each_capture_shaped_symbol(mut f: impl FnMut(Symbol)) {
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     for &sym in guard.0.iter().chain(guard.1.iter()) {
+        f(sym);
+    }
+}
+
+/// [`for_each_capture_shaped_symbol`] restricted to the numeric (`0`, `1`,
+/// ...) symbols. The same rule holds: `f` must not intern a symbol.
+// Cost: O(n), n = numeric capture symbols interned so far.
+pub(crate) fn for_each_numeric_capture_symbol(mut f: impl FnMut(Symbol)) {
+    let guard = capture_shaped()
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for &sym in guard.0.iter() {
         f(sym);
     }
 }
@@ -336,6 +372,12 @@ pub(crate) mod flags {
     /// record of a plain lexical, ... A function of the string alone, asked on
     /// every by-name lookup that misses a linked frame.
     pub(crate) const LEXICALLY_SCOPED: u32 = 1 << 17;
+    /// A constant of the env's base tiers that is built on first lookup: a
+    /// core enum's type name or one of its variants, bare or qualified
+    /// ([`crate::builtin_enum_consts`]). A function of the string alone. Such
+    /// a symbol is also born with [`EVER_ENV_KEY`] set: a base tier answers it
+    /// without anything having put it there.
+    pub(crate) const BUILTIN_ENUM_CONST: u32 = 1 << 18;
 }
 
 /// The `__mutsu_type::` prefix `flags::SHADOW_META` marks. Kept next to the flag
@@ -505,6 +547,9 @@ fn compute_flags(s: &str) -> u32 {
     }
     if crate::env::lexically_scoped_name(s) {
         f |= flags::LEXICALLY_SCOPED;
+    }
+    if crate::builtin_enum_consts::is_name(s) {
+        f |= flags::BUILTIN_ENUM_CONST | flags::EVER_ENV_KEY;
     }
     f
 }
@@ -997,6 +1042,14 @@ pub(crate) mod wk {
         /// instance (`runtime/which_identity.rs`).
         which_method => "WHICH";
         order_more => "More";
+        /// The OS handle type (`nqp_ops_proc::OS_HANDLE_CLASS`), asked with
+        /// the BOOT scalar types of every instance receiver of a method call
+        /// (`boot_collection::is_boot_collection_invocant`).
+        boot_io => "BOOTIO";
+        /// The built-in `Iterator` class, whose instances' dispatch shape is
+        /// decoded from their attributes; asked of every instance receiver
+        /// (`DispatchShape` of an `Instance`).
+        iterator_class => "Iterator";
         /// The builtin a subscript's value adverbs (`:k`/`:v`/`:kv`/`:p`) lower to
         /// (`ast::SUBSCRIPT_ADVERB_FN`).
         subscript_adverb => "__mutsu_subscript_adverb";
@@ -1014,9 +1067,17 @@ pub(crate) mod wk {
         /// source elements to its parameter binds through, so `$_` stays the
         /// enclosing topic (`for @a -> $x, $y { $_ }`).
         for_chunk => "__mutsu_for_chunk";
+        /// The hidden local an inline map/grep body reads its topic `$_`
+        /// through when the loop seeds it per element (#19323,
+        /// `Compiler::seed_topic_local`). Not `_`: the env's `_` keeps the
+        /// caller's topic, and the slot does not mirror it.
+        loop_topic => "__mutsu_loop_topic";
         /// The method name `new`, which the constructor lane gates every
         /// `CallMethodMut` on (see `vm_ctor_lane`).
         new_method => "new";
+        /// The method name `bless`, which the bless lane gates on (see
+        /// `vm_bless_lane`).
+        bless_method => "bless";
         /// The attribute keys of a materialized `Match`
         /// (`MatchNode::materialize_map`). A grammar parse with actions
         /// materializes every node the action walk visits, and each key was
@@ -1186,6 +1247,27 @@ pub(crate) mod wk {
         /// The smartmatch protocol's method, probed on every type-object
         /// matcher (`smart_match_inner`).
         accepts_method => "ACCEPTS";
+        /// The built-in classes a user subclass needs a native payload for,
+        /// looked for in the class's MRO on every `bless`
+        /// (`seed_native_subclass_payloads`, `seed_concurrency_payload`,
+        /// `seed_repository_state`, `seed_iteration_buffer_storage`): a symbol
+        /// compare per MRO entry, not an `as_str` plus a `memcmp`.
+        attribute_class => "Attribute";
+        depspec_class => "CompUnit::DependencySpecification";
+        capture_class => "Capture";
+        match_class => "Match";
+        grammar_class => "Grammar";
+        promise_class => "Promise";
+        channel_class => "Channel";
+        supplier_class => "Supplier";
+        supplier_preserving_class => "Supplier::Preserving";
+        repo_installation_class => "CompUnit::Repository::Installation";
+        repo_filesystem_class => "CompUnit::Repository::FileSystem";
+        iteration_buffer_class => "IterationBuffer";
+        /// The construction-phase submethods, called by name once per class
+        /// level on every construction (`run_construction_phase_steps`).
+        tweak_method => "TWEAK";
+        build_method => "BUILD";
     }
 
     /// How many positional-capture index names ([`capture_index`]) are served
@@ -1790,6 +1872,36 @@ mod tests {
     fn resolve_roundtrip() {
         let sym = Symbol::intern("roundtrip_test");
         assert_eq!(sym.resolve(), "roundtrip_test");
+    }
+
+    #[test]
+    fn sym_macro_names_the_interned_symbol() {
+        const NAME: &str = "sym_macro_test_const";
+        assert_eq!(
+            crate::sym!("sym_macro_test_lit"),
+            Symbol::intern("sym_macro_test_lit")
+        );
+        assert_eq!(crate::sym!(NAME), Symbol::intern(NAME));
+        // One call site keeps answering the same symbol.
+        assert!(
+            (0..3)
+                .all(|_| crate::sym!("sym_macro_test_lit") == Symbol::intern("sym_macro_test_lit"))
+        );
+        // Across threads too: interned ids are global.
+        let other = std::thread::spawn(|| crate::sym!("sym_macro_test_lit"))
+            .join()
+            .unwrap();
+        assert_eq!(other, Symbol::intern("sym_macro_test_lit"));
+    }
+
+    #[test]
+    fn sym_in_macro_tests_membership() {
+        let s = Symbol::intern("Duration");
+        assert!(crate::sym_in!(s, "Instant" | "Duration"));
+        assert!(!crate::sym_in!(s, "Instant" | "Date"));
+        assert!(crate::sym_in!(s, "Duration"));
+        let r = &s;
+        assert!(crate::sym_in!(*r, "Duration" | "Instant",));
     }
 
     #[test]

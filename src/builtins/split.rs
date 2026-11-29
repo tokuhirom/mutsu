@@ -1,5 +1,6 @@
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{RuntimeError, StrBody, Value, ValueView};
+use std::sync::Arc;
 
 /// Named parameters for split
 #[derive(Default)]
@@ -40,6 +41,13 @@ impl SplitOpts {
             }
         }
         (positional, opts)
+    }
+
+    /// Whether the result reports each separator itself (`:v`/`:kv`/`:p`), so a
+    /// regex splitter has to build its separator `Match` objects. `:k` reports
+    /// only the splitter index.
+    pub(crate) fn reports_matches(&self) -> bool {
+        self.v || self.kv || self.p
     }
 
     /// Check for conflicting adverbs. Returns Err with X::Adverb if conflicts found.
@@ -116,7 +124,11 @@ pub(crate) fn parse_split_limit(value: &Value) -> Result<Option<usize>, RuntimeE
 pub(crate) struct SplitMatch {
     pub from: usize,
     pub to: usize,
-    pub matched: String,
+    /// The `Str` a string splitter reports for `:v`/`:kv`/`:p`. It is built
+    /// once per split call and shared by every match (a refcount bump, not a
+    /// copy of the separator per match, #19201). Unread when `match_obj` is
+    /// set, so a regex splitter leaves it `Nil`.
+    pub matched: Value,
     pub splitter_index: usize,
     /// Whether this match came from a regex splitter (affects :v/:kv/:p output).
     pub is_regex: bool,
@@ -127,6 +139,34 @@ pub(crate) struct SplitMatch {
     pub match_obj: Option<Value>,
 }
 
+/// One piece of a split, before it becomes a `Str`.
+pub(crate) enum Piece {
+    /// A byte range of the split invocant (on `char` boundaries). It becomes a
+    /// [`StrBody::Slice`] sharing the invocant's buffer, not a copy (#19201).
+    Range(usize, usize),
+    /// A piece built some other way (the codepoint-walking paths).
+    Owned(String),
+}
+
+impl Piece {
+    fn is_empty(&self) -> bool {
+        match self {
+            Piece::Range(start, end) => start == end,
+            Piece::Owned(s) => s.is_empty(),
+        }
+    }
+
+    /// The piece as a `Str`. `base` is the invocant the ranges index.
+    // Cost: O(1) for a shared range; O(m) when [`StrBody::slice_of`] copies,
+    // m = bytes of the piece.
+    fn into_value(self, base: &Arc<StrBody>) -> Value {
+        match self {
+            Piece::Range(start, end) => Value::str_from_body(StrBody::slice_of(base, start, end)),
+            Piece::Owned(s) => Value::str(s),
+        }
+    }
+}
+
 /// Split a string by a string splitter. Returns list of `(segment, Option<match>)`.
 // Cost: O(n*m) worst, O(n + k) typical, n = bytes of the invocant, m = bytes
 // of the separator, k = pieces produced (grapheme-boundary-aware search).
@@ -134,22 +174,24 @@ pub(crate) fn split_by_string(
     text: &str,
     sep: &str,
     limit: Option<usize>,
-) -> Vec<(String, Option<SplitMatch>)> {
+) -> Vec<(Piece, Option<SplitMatch>)> {
     if limit == Some(0) {
         return Vec::new();
     }
     let mut result = Vec::new();
-    let chars: Vec<char> = text.chars().collect();
 
     if text.is_empty() {
         if sep.is_empty() {
             return result;
         }
-        result.push((String::new(), None));
+        result.push((Piece::Range(0, 0), None));
         return result;
     }
 
     if sep.is_empty() {
+        // Only the empty separator walks codepoints; a non-empty one searches
+        // the UTF-8 directly, so it must not pay for a char vector (#19201).
+        let chars: Vec<char> = text.chars().collect();
         let max_splits = limit.map(|l| if l > 0 { l - 1 } else { 0 });
         let mut seg_start = 0;
 
@@ -157,17 +199,18 @@ pub(crate) fn split_by_string(
             if let Some(max) = max_splits
                 && splits_done >= max
             {
-                let remaining: String = chars[seg_start..].iter().collect();
+                let remaining = Piece::Owned(chars[seg_start..].iter().collect());
                 result.push((remaining, None));
                 return result;
             }
-            let segment: String = chars[seg_start..match_pos].iter().collect();
+            let segment = Piece::Owned(chars[seg_start..match_pos].iter().collect());
             result.push((
                 segment,
                 Some(SplitMatch {
                     from: match_pos,
                     to: match_pos,
-                    matched: String::new(),
+                    // A non-regex zero-width match reports no separator.
+                    matched: Value::NIL,
                     splitter_index: 0,
                     is_regex: false,
                     match_obj: None,
@@ -175,20 +218,25 @@ pub(crate) fn split_by_string(
             ));
             seg_start = match_pos;
         }
-        result.push((String::new(), None));
+        result.push((Piece::Range(0, 0), None));
         return result;
     }
 
+    if let Some(parts) = split_ascii_by_string(text, sep, limit) {
+        return parts;
+    }
     let index = crate::builtins::grapheme_index::GraphemeIndex::build(text);
     let max_splits = limit.map(|l| if l > 0 { l - 1 } else { 0 });
     let mut splits_done = 0;
     let mut pos = 0;
+    // The separator as reported by `:v`, built once and shared by every match.
+    let sep_value = Value::str_from(sep);
 
     loop {
         if let Some(max) = max_splits
             && splits_done >= max
         {
-            let remaining = text[pos..].to_string();
+            let remaining = Piece::Range(pos, text.len());
             result.push((remaining, None));
             return result;
         }
@@ -202,13 +250,13 @@ pub(crate) fn split_by_string(
                 let to = index
                     .grapheme_at_boundary(text, match_end)
                     .expect("grapheme search returns a boundary");
-                let segment = text[pos..match_pos].to_string();
+                let segment = Piece::Range(pos, match_pos);
                 result.push((
                     segment,
                     Some(SplitMatch {
                         from,
                         to,
-                        matched: sep.to_string(),
+                        matched: sep_value.clone(),
                         splitter_index: 0,
                         is_regex: false,
                         match_obj: None,
@@ -218,11 +266,78 @@ pub(crate) fn split_by_string(
                 splits_done += 1;
             }
             None => {
-                let remaining = text[pos..].to_string();
+                let remaining = Piece::Range(pos, text.len());
                 result.push((remaining, None));
                 return result;
             }
         }
+    }
+}
+
+/// [`split_by_string`] for an ASCII invocant with no `\r` and a non-empty
+/// separator, else `None`. Every char of such a text is a grapheme of its own
+/// (`"\r\n"` is the only multi-char ASCII cluster), so a byte-level hit
+/// always starts and ends on grapheme boundaries and a byte offset is the
+/// grapheme index `:k`/`:v`/`:p` report: the grapheme index the general path
+/// builds per call is not needed.
+// Cost: O(n + k), n = bytes of the invocant, k = pieces produced.
+fn split_ascii_by_string(
+    text: &str,
+    sep: &str,
+    limit: Option<usize>,
+) -> Option<Vec<(Piece, Option<SplitMatch>)>> {
+    if !text.is_ascii() || text.as_bytes().contains(&b'\r') {
+        return None;
+    }
+    let max_splits = limit.map(|l| l.saturating_sub(1));
+    // A one-byte separator (`' '`, `','`) is searched as a char, which the
+    // standard library answers with `memchr`.
+    let sep_char = match sep.as_bytes() {
+        [b] => Some(*b as char),
+        _ => None,
+    };
+    let sep_value = Value::str_from(sep);
+    // Sized for every piece up front (a one-byte separator's hits are counted
+    // in one vectorized pass), so a 20-word line does not regrow the vector
+    // five times.
+    let hits = match sep_char {
+        Some(c) => text.bytes().filter(|&b| b == c as u8).count(),
+        None => 0,
+    };
+    let mut result = Vec::with_capacity(match max_splits {
+        Some(max) => hits.min(max) + 1,
+        None => hits + 1,
+    });
+    let mut pos = 0;
+    let mut splits_done = 0;
+    loop {
+        if max_splits.is_some_and(|max| splits_done >= max) {
+            result.push((Piece::Range(pos, text.len()), None));
+            return Some(result);
+        }
+        let hit = match sep_char {
+            Some(c) => text[pos..].find(c),
+            None => text[pos..].find(sep),
+        };
+        let Some(off) = hit else {
+            result.push((Piece::Range(pos, text.len()), None));
+            return Some(result);
+        };
+        let from = pos + off;
+        let to = from + sep.len();
+        result.push((
+            Piece::Range(pos, from),
+            Some(SplitMatch {
+                from,
+                to,
+                matched: sep_value.clone(),
+                splitter_index: 0,
+                is_regex: false,
+                match_obj: None,
+            }),
+        ));
+        pos = to;
+        splits_done += 1;
     }
 }
 
@@ -239,18 +354,21 @@ pub(crate) fn split_by_strings(
     text: &str,
     splitters: &[String],
     limit: Option<usize>,
-) -> Vec<(String, Option<SplitMatch>)> {
+) -> Vec<(Piece, Option<SplitMatch>)> {
     if limit == Some(0) {
         return Vec::new();
     }
     let mut result = Vec::new();
     if text.is_empty() {
-        result.push((String::new(), None));
+        result.push((Piece::Range(0, 0), None));
         return result;
     }
 
     let index = crate::builtins::grapheme_index::GraphemeIndex::build(text);
     let splitter_lengths: Vec<usize> = splitters.iter().map(|s| s.chars().count()).collect();
+    // Each separator as reported by `:v`, built once per call and shared by its
+    // matches rather than copied per match (#19201).
+    let splitter_values: Vec<Value> = splitters.iter().map(|s| Value::str_from(s)).collect();
     // Per splitter: `Some(Some(p))` = next occurrence starts at `p`,
     // `Some(None)` = no occurrence at or after the last search start (so none
     // ever again), `None` = not searched yet. A cached `p` stays valid while
@@ -264,7 +382,7 @@ pub(crate) fn split_by_strings(
         if let Some(max) = max_splits
             && splits_done >= max
         {
-            let remaining = text[pos..].to_string();
+            let remaining = Piece::Range(pos, text.len());
             result.push((remaining, None));
             return result;
         }
@@ -305,13 +423,13 @@ pub(crate) fn split_by_strings(
                 let to = index
                     .grapheme_at_boundary(text, match_end)
                     .expect("grapheme search returns a boundary");
-                let segment = text[pos..match_pos].to_string();
+                let segment = Piece::Range(pos, match_pos);
                 result.push((
                     segment,
                     Some(SplitMatch {
                         from,
                         to,
-                        matched: separator.clone(),
+                        matched: splitter_values[splitter_idx].clone(),
                         splitter_index: splitter_idx,
                         is_regex: false,
                         match_obj: None,
@@ -321,7 +439,7 @@ pub(crate) fn split_by_strings(
                 splits_done += 1;
             }
             None => {
-                let remaining = text[pos..].to_string();
+                let remaining = Piece::Range(pos, text.len());
                 result.push((remaining, None));
                 return result;
             }
@@ -334,7 +452,7 @@ pub(crate) fn split_by_strings(
 fn separator_value(m: &SplitMatch) -> Value {
     match &m.match_obj {
         Some(obj) => obj.clone(),
-        None => Value::str(m.matched.clone()),
+        None => m.matched.clone(),
     }
 }
 
@@ -360,25 +478,32 @@ fn push_separator_info(result: &mut Vec<Value>, m: &SplitMatch, opts: &SplitOpts
 }
 
 /// Apply split options to raw split results.
-// Cost: O(n + k), n = total chars of the pieces (each is copied once more),
-// k = pieces.
+// Cost: O(k), k = pieces: each piece shares the invocant's buffer (no copy).
 pub(crate) fn apply_split_opts(
-    parts: Vec<(String, Option<SplitMatch>)>,
+    parts: Vec<(Piece, Option<SplitMatch>)>,
     opts: &SplitOpts,
+    base: &Arc<StrBody>,
 ) -> Vec<Value> {
-    let mut result = Vec::new();
+    // Without :v/:k/:kv/:p there is one value per piece; with them, at most
+    // two more per separator, so the first case is sized exactly.
+    let separators_reported = opts.v || opts.k || opts.kv || opts.p;
+    let mut result = Vec::with_capacity(if separators_reported {
+        parts.len() * 3
+    } else {
+        parts.len()
+    });
 
-    for (segment, match_info) in &parts {
+    for (segment, match_info) in parts {
         if opts.skip_empty && segment.is_empty() {
-            if let Some(m) = match_info {
+            if let Some(m) = &match_info {
                 push_separator_info(&mut result, m, opts);
             }
             continue;
         }
 
-        result.push(Value::str(segment.clone()));
+        result.push(segment.into_value(base));
 
-        if let Some(m) = match_info {
+        if let Some(m) = &match_info {
             push_separator_info(&mut result, m, opts);
         }
     }
@@ -427,14 +552,15 @@ pub(crate) fn native_split_function(args: &[Value]) -> Option<Result<Value, Runt
     }
 
     let splitters = get_string_splitters(splitter)?;
-    let text = target.to_string_value();
+    let base = crate::value::str_iter::shared_text(target);
+    let text: &str = &base;
 
     let parts = if splitters.len() == 1 {
-        split_by_string(&text, &splitters[0], opts.limit)
+        split_by_string(text, &splitters[0], opts.limit)
     } else {
-        split_by_strings(&text, &splitters, opts.limit)
+        split_by_strings(text, &splitters, opts.limit)
     };
 
-    let result = apply_split_opts(parts, &opts);
+    let result = apply_split_opts(parts, &opts, &base);
     Some(Ok(Value::seq(result)))
 }

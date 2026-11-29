@@ -261,8 +261,12 @@ impl Interpreter {
         // allocation, which the caller's local already shares, so it needs no
         // writeback — while a rebinding to an equal-looking value (which the
         // string comparison missed) now is reported.
-        let snapshot: HashMap<Symbol, Value> =
-            self.env.iter().map(|(k, v)| (*k, v.clone())).collect();
+        // Keyed with Fx over the symbol id: the default SipHash of every
+        // binding, once to build and once to probe, was a third of a block
+        // run's fixed cost (#12917).
+        let mut snapshot: rustc_hash::FxHashMap<Symbol, Value> =
+            rustc_hash::FxHashMap::with_capacity_and_hasher(self.env.len(), Default::default());
+        snapshot.extend(self.env.iter().map(|(k, v)| (*k, v.clone())));
         let saved_in_block = self.regex_state.in_regex_code_block;
         self.regex_state.in_regex_code_block = true;
         let eval_result = self.eval_block_value_cached(stmts, cache_id);
@@ -322,6 +326,17 @@ impl Interpreter {
         target: Option<&MatchTarget>,
         rule_name: Option<&str>,
     ) {
+        // No grammar declares a `:my $*x`: the dynvar install, the child walk
+        // and the restore below would all return at once (each tests the same
+        // table), and only the `.made` republish is left. A `~~` hit takes this
+        // path on every match, and the walk's setup (cloning the node's
+        // `regex_vars` for the install) was ~150 instructions of it.
+        if self.regex_state.grammar_rule_dynvar_decls.is_empty() {
+            if let Some(v) = caps.ast.clone() {
+                self.env.insert("made".to_string(), v);
+            }
+            return;
+        }
         // The binding for THIS match, installed before the subtree reduces so a
         // child's *action* accumulates into this match's binding (the
         // `:my %*PLAYED = (); <card>+` shape) rather than a sibling match's.

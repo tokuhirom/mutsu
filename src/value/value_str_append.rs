@@ -11,6 +11,10 @@ use super::value_str_append_nfc::{StrAppendPlan, append_nfc};
 use super::{Value, ValueRepr};
 use std::sync::Arc;
 
+/// Smallest buffer a shared-left join copies into: glibc's smallest chunk
+/// holds 24 bytes, so a smaller request buys nothing.
+const MIN_COPY_CAPACITY: usize = 32;
+
 impl Value {
     /// The `Str` payload, moved out (no refcount traffic), or `self` back when
     /// this is not a `Str`.
@@ -24,6 +28,26 @@ impl Value {
             }
         } else {
             Err(self)
+        }
+    }
+
+    /// Append `plan`'s suffix in place when this value is a `Str` whose flat
+    /// buffer it holds alone; `self` back unchanged otherwise. The fast arm
+    /// of `str_prim::concat`, tried before the strand join, which declines a
+    /// unique flat left anyway (ADR-0120).
+    ///
+    /// Cost: O(n2) amortized, n2 = bytes appended; O(1) to decline.
+    pub(crate) fn str_append_if_unique_flat(
+        self,
+        plan: &StrAppendPlan<'_>,
+    ) -> Result<Value, Value> {
+        let mut arc = self.into_str_arc()?;
+        match Arc::get_mut(&mut arc) {
+            Some(super::StrBody::Flat(buf)) => {
+                append_nfc(buf, plan);
+                Ok(Value::Str(arc))
+            }
+            _ => Err(Value::Str(arc)),
         }
     }
 
@@ -65,7 +89,8 @@ impl Value {
             super::StrBody::Flat(buf) => append_nfc(buf, plan),
             // As in `str_appended_nfc`: a unique strand list is flattened
             // first (ADR-0120 §2.6), and the appends after it are in place.
-            super::StrBody::Lazy(_) => {
+            // A slice is copied out the same way: its base is shared.
+            super::StrBody::Lazy(_) | super::StrBody::Slice(_) => {
                 let mut buf = body.take_flat();
                 append_nfc(&mut buf, plan);
                 *body = super::StrBody::Flat(buf);
@@ -105,6 +130,11 @@ impl Value {
             return Value::str(seeded);
         };
         match Arc::get_mut(&mut arc) {
+            // Unique and flat: append to the buffer where it is.
+            Some(super::StrBody::Flat(buf)) => {
+                append_nfc(buf, plan);
+                Value::Str(arc)
+            }
             // Unique: grow the existing allocation in place. `String::push_str`
             // reallocates geometrically, so a whole accumulation is linear —
             // that amortization IS the fix, not the saved copy alone.
@@ -119,9 +149,14 @@ impl Value {
             }
             // Shared: Raku value semantics require a fresh buffer. Sized with
             // the suffix in mind, which still beats `format!`'s growth-from-
-            // empty.
+            // empty, and rounded up to a power of two (at least
+            // `MIN_COPY_CAPACITY`): the copy is unique, so the joins after it
+            // (`$.name ~ " has " ~ $.legs ~ " legs"`) append in place, and the
+            // headroom spares them a reallocation each.
             None => {
-                let mut copied = String::with_capacity(arc.len() + plan.suffix_len_hint());
+                let need = arc.len() + plan.suffix_len_hint();
+                let mut copied =
+                    String::with_capacity(need.next_power_of_two().max(MIN_COPY_CAPACITY));
                 copied.push_str(&arc);
                 append_nfc(&mut copied, plan);
                 Value::str(copied)

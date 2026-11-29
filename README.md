@@ -26,7 +26,7 @@ PATH:
 ```bash
 mise use -g github:tokuhirom/mutsu       # latest release
 # or pin a version:
-mise use -g github:tokuhirom/mutsu@0.26.1
+mise use -g github:tokuhirom/mutsu@1.0.0
 
 mutsu -e 'say "Hello, World!"'
 mzef --version                            # the bundled Zef package manager
@@ -68,7 +68,7 @@ docker run --rm -v mutsu-home:/root ghcr.io/tokuhirom/mutsu \
     mutsu -e 'use JSON::OptIn; say "loaded"'
 ```
 
-Pin a version with a tag (`ghcr.io/tokuhirom/mutsu:0.26.1`); `:latest` tracks the
+Pin a version with a tag (`ghcr.io/tokuhirom/mutsu:1.0.0`); `:latest` tracks the
 newest release. Images are built from release tags only, so there is no
 development-branch tag.
 
@@ -132,10 +132,14 @@ subtests (`HISTORY.tsv`).
 Roast measures the language against its spec. The other question — *does the
 module I actually use work?* — is measured by running each zef distribution's own
 test suite under both rakudo and mutsu and comparing the two. As of the ledger
-summary of 2026-11-22, the ecosystem index has **1,686** distributions. **1,339**
-of them can be graded against a rakudo baseline, and **99.3%** of those (1,329)
-pass every test file that rakudo passes (**99.3%** of test files, **99.9%** of
-assertions). Look up a particular distribution on the [ecosystem
+summary of 2026-11-25, the ecosystem index has **1,688** distributions. **1,339**
+of them can be graded against a rakudo baseline, and **all 1,339 (100%)** pass
+every test file that rakudo passes (**100%** of test files and of assertions).
+Thirteen test files whose failure was traced to the distribution itself (a race or
+bug that rakudo also shows under the same conditions) are recorded as accepted
+divergences in
+[`ecosystem/accepted-divergences.toml`](ecosystem/accepted-divergences.toml)
+and left out of the count. Look up a particular distribution on the [ecosystem
 page](https://tokuhirom.github.io/mutsu/ecosystem.html). The per-distribution
 records are on the [`ecosystem-data`](https://github.com/tokuhirom/mutsu/tree/ecosystem-data/ecosystem)
 branch, the metric over time is in
@@ -329,7 +333,7 @@ Usage:
 - **Not yet production-ready.** mutsu is under active development; expect gaps
   and behaviour changes between releases.
 - **Roast is not complete.** The remaining files and why each one fails are
-  tracked in [TODO_roast/BLOCKERS.md](TODO_roast/BLOCKERS.md).
+  listed in [docs/roast-compatibility.md](docs/roast-compatibility.md#non-whitelisted-roast-files-and-why).
 - **Some differences from rakudo are intentional.** Where mutsu deliberately
   behaves differently (for example, it reports itself as `mutsu`, not as MoarVM),
   [docs/rakudo-divergences.md](docs/rakudo-divergences.md) lists the known

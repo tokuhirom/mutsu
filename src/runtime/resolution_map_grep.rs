@@ -145,6 +145,67 @@ pub(crate) fn bind_loop_topic(
     }
 }
 
+/// Whether `data`'s inline-loop body is compiled with a local slot for `$_`
+/// (`Compiler::seed_topic_local`): an implicit-topic block (no parameters)
+/// whose body cannot observe its topic's container. Whether the loop then
+/// seeds the slot instead of binding `_` in the env is decided from the
+/// compiled code ([`super::map_grep_plan::InlineLoopPlan::topic_slot`]).
+// Cost: O(n), n = AST nodes of the body.
+pub(crate) fn topic_slot_candidate(data: &SubData) -> bool {
+    implicit_topic_block(data)
+        && crate::compiler::for_topic_alias::topic_alias_unobservable(&data.body)
+}
+
+/// Whether `data`'s only parameter is the topic itself: no parameters at all
+/// (`{ $_ * 2 }`), or a single plain `$_` -- what a WhateverCode (`* * 2`)
+/// is built with -- untyped, with no default, `where`, trait or
+/// sub-signature, and nothing supplied by `.assuming`. Binding the element as
+/// the topic is then the whole bind.
+// Cost: O(1).
+pub(crate) fn implicit_topic_block(data: &SubData) -> bool {
+    match data.params.as_slice() {
+        [] => true,
+        [only] => {
+            only == "_"
+                && data.assumed_positional.is_empty()
+                && data.assumed_named.is_empty()
+                && data.param_defs.first().is_none_or(|pd| {
+                    pd.type_constraint.is_none()
+                        && pd.default.is_none()
+                        && pd.where_constraint.is_none()
+                        && pd.traits.is_empty()
+                        && pd.sub_signature.is_none()
+                        && pd.outer_sub_signature.is_none()
+                        && !pd.slurpy
+                        && !pd.named
+                })
+        }
+        _ => false,
+    }
+}
+
+/// The topic a loop with an unobservable topic
+/// ([`super::map_grep_plan::InlineLoopPlan::topic_unobservable`]) binds for
+/// `item`: the plain value of a `:=`/element cell, or the item itself when it
+/// is no cell or its cell holds something a read still has to resolve (a
+/// `Proxy`, a nested cell, a lazy thunk, `Nil`, a deferred hash entry), which the ordinary read path owns.
+// Cost: O(1) (one cell lock and a value clone).
+pub(crate) fn unobservable_topic(item: &Value) -> Value {
+    if !item.is_container_ref() {
+        return item.clone();
+    }
+    let value = item.deref_container();
+    if value.is_proxy_value()
+        || value.is_container_ref()
+        || value.is_lazy_thunk_value()
+        || matches!(value.view(), ValueView::Nil | ValueView::HashEntryRef { .. })
+    {
+        item.clone()
+    } else {
+        value
+    }
+}
+
 /// Set the topic's read-only marking for one iteration of a map/grep loop.
 ///
 /// raku binds a callback's implicit `$_` to the source ELEMENT, so `$_ = ...`
@@ -329,8 +390,20 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         declares_routines: bool,
     ) -> Result<(), RuntimeError> {
+        self.run_loop_body_seeded(code, compiled_fns, declares_routines, None)
+    }
+
+    /// [`Self::run_loop_body`] with the body's topic slot seeded (see
+    /// `InlineLoopPlan::topic_slot`).
+    pub(super) fn run_loop_body_seeded(
+        &mut self,
+        code: &CompiledCode,
+        compiled_fns: &CompiledFns,
+        declares_routines: bool,
+        seed: Option<(usize, Value)>,
+    ) -> Result<(), RuntimeError> {
         let snapshot = declares_routines.then(|| self.snapshot_routine_registry());
-        let result = self.run_reuse(code, compiled_fns);
+        let result = self.run_reuse_seeded(code, compiled_fns, seed);
         if let Some(snapshot) = snapshot {
             self.restore_routine_registry(snapshot);
         }
@@ -387,6 +460,13 @@ impl Interpreter {
         compiler.seed_prebound_placeholders(&data.params);
         compiler.seed_prebound_amp_params(&data.params);
         compiler.compile_as_block_body();
+        // Inline map/grep/first loops consume the callback result from the
+        // stack. Keep the unit tail there, including an output statement's
+        // True result, instead of replacing the loop's bound topic.
+        compiler.unit_tail_on_stack = true;
+        if topic_slot_candidate(data) {
+            compiler.seed_topic_local();
+        }
         if let Some(origin) = data.compiled_code.as_deref() {
             compiler.seed_amp_shadowed_calls_from(origin);
             // The `&`-lexicals the block was written under: a closure nested
@@ -854,6 +934,12 @@ impl Interpreter {
             // `CompiledCode::immutable_topic` and `set_loop_topic_readonly`.
             let immutable_topic = plan.immutable_topic;
             let topic_per_element = plan.topic_per_element;
+            let topic_unobservable = plan.topic_unobservable && arity == 1;
+            let lean_readonly = topic_unobservable && implicit_topic_block(&data);
+            let topic_slot = plan.topic_slot.filter(|_| topic_unobservable);
+            let topic_env_free = topic_slot.is_some()
+                && plan.topic_env_free
+                && crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0;
 
             // CP-3 collapse: run the map loop with fresh execution registers
             // (replaces the `mem::take(self)` + `VM::new` sub-VM, reusing one
@@ -889,6 +975,13 @@ impl Interpreter {
                 let has_next_phaser = data.body.iter().any(|s| {
                     matches!(s, crate::ast::Stmt::Phaser { kind: crate::ast::PhaserKind::Next, .. })
                 });
+                // A closed integer body runs natively for a plain `Int`
+                // element (`vm_map_kernel`); anything else runs the body.
+                let mut kernel = topic_slot
+                    .filter(|_| topic_env_free && arity == 1 && !has_next_phaser)
+                    .and_then(|slot| {
+                        crate::vm::vm_map_kernel::MapKernel::for_callback(code, slot, src.buf.len(), false)
+                    });
                 let mut i = 0usize;
                 let mut by_last = false;
                 while !src.satisfied(produced, produced_base) && src.has(i + 1) {
@@ -902,8 +995,16 @@ impl Interpreter {
                     // included: if the callback dies, the Seq resumes after it
                     // (#12048).
                     *consumed = consumed_base + (i + arity).min(src.buf.len());
+                    if let Some(k) = kernel.as_mut()
+                        && let Some(val) = k.call(&unobservable_topic(&src.buf[i]))
+                    {
+                        push_map_value(produced, val);
+                        i += arity;
+                        continue;
+                    }
                     vm.frame_authoritative = block_authoritative.clone();
                     vm.frame_owned = block_owned.clone();
+                    let mut seed_topic: Option<Value> = None;
                     {
                         let assumed_count = data.assumed_positional.len();
                         // Bind assumed positional args first
@@ -926,10 +1027,28 @@ impl Interpreter {
                                     }
                                     None => item.clone(),
                                 };
-                                vm.env_mut()
-                                    .insert_sym_noting(plan.param_syms[assumed_count], bound);
+                                // An env-free body reads its topic -- which
+                                // this `$_` parameter is -- from its slot.
+                                if !topic_env_free {
+                                    vm.env_mut()
+                                        .insert_sym_noting(plan.param_syms[assumed_count], bound);
+                                }
                             }
-                            bind_loop_topic(vm.env_mut(), &item, is_whatever_code, &outer_topic);
+                            if topic_unobservable {
+                                let topic = unobservable_topic(&item);
+                                if !topic_env_free {
+                                    bind_loop_topic(vm.env_mut(), &topic, false, &outer_topic);
+                                }
+                                // The body reads its topic slot, if it has one.
+                                seed_topic = topic_slot.map(|_| topic);
+                            } else {
+                                bind_loop_topic(
+                                    vm.env_mut(),
+                                    &item,
+                                    is_whatever_code,
+                                    &outer_topic,
+                                );
+                            }
                         } else {
                             // The topic is the first element; a `$_` parameter among the
                             // block's own is bound after it and wins.
@@ -971,15 +1090,22 @@ impl Interpreter {
                     // into every later, unrelated same-named lexical in the
                     // program (see the sibling fix + comment in
                     // `resolution_map_grep_rw.rs`).
-                    let _readonly_guard =
-                        crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                    vm.mark_placeholder_params_readonly(&data.params);
-                    set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
-                    match vm.run_loop_body(code, compiled_fns, declares_routines) {
+                    //
+                    // A body that cannot write its topic and binds no
+                    // parameter marks nothing, so it opens no scope (#19323).
+                    let _readonly_guard = (!lean_readonly).then(|| {
+                        let guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
+                        vm.mark_placeholder_params_readonly(&data.params);
+                        set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
+                        guard
+                    });
+                    let seed = topic_slot.zip(seed_topic.clone());
+                    match vm.run_loop_body_seeded(code, compiled_fns, declares_routines, seed) {
                         Ok(()) => {
                             let val = vm
                                 .last_stack_value()
                                 .cloned()
+                                .or_else(|| seed_topic.clone())
                                 .or_else(|| vm.env().get_sym(crate::symbol::wk::topic()).cloned())
                                 .unwrap_or(Value::NIL);
                             // A callback that returns a finite lazy `.map`/`.grep`

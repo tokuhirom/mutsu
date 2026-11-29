@@ -121,6 +121,17 @@ pub(crate) fn attr_twigil_base(name: &str) -> Option<(&str, bool)> {
     }
 }
 
+/// Whether the variable name `sym` spells an attribute twigil form, i.e.
+/// [`attr_twigil_base`] answers `Some` for its text. A store or mutating call
+/// asks this per execution, so the answer is memoized per symbol instead of
+/// re-parsing the name each time.
+// Cost: O(1): one atomic load once the symbol has been classified; the first
+// ask per symbol parses its text, O(len).
+pub(crate) fn is_attr_twigil_sym(sym: Symbol) -> bool {
+    static TABLE: crate::symbol::SymbolMemo = crate::symbol::SymbolMemo::new();
+    TABLE.get(sym, |text| u16::from(attr_twigil_base(text).is_some())) != 0
+}
+
 /// Return the variable sigil carried by an attribute twigil. A missing
 /// container sigil denotes the scalar form (`$!x`/`$.x`); `@` and `%` retain
 /// their container kind. This is separate from [`attr_twigil_base`] because
@@ -298,12 +309,15 @@ impl ClassLayout {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct AttrMap {
     layout: Option<Arc<ClassLayout>>,
-    slots: Vec<Option<Value>>,
+    slots: super::attr_slots::SlotBuf,
     extra: FxHashMap<Symbol, Value>,
     /// The declared slots that hold only what construction seeded them with
     /// and that nothing has stored into or read since (`nqp::attrinited`,
     /// ADR-0121 D4). See [`PristineSlots`].
     pristine: PristineSlots,
+    /// The `@`/`%` slots a twiddled `clone` left sharing a container with
+    /// another object; see `src/value/attr_detach.rs`.
+    detach: super::attr_detach::DetachBits,
 }
 
 /// One bit per declared slot: set while the slot holds only the value
@@ -442,11 +456,21 @@ impl AttrMap {
     /// An empty map over `layout`: every declared slot present but absent.
     pub(crate) fn with_layout(layout: Arc<ClassLayout>) -> Self {
         Self {
-            slots: vec![None; layout.len()],
+            slots: super::attr_slots::SlotBuf::absent(layout.len()),
             layout: Some(layout),
             extra: FxHashMap::default(),
             pristine: PristineSlots::default(),
+            detach: Default::default(),
         }
+    }
+
+    /// [`Self::insert_seed`] into declared slot `slot` of this map's layout.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn insert_seed_at_slot(&mut self, slot: usize, value: Value) {
+        self.slots[slot] = Some(value);
+        let len = self.slots.len();
+        self.pristine.set(slot, len);
     }
 
     /// Store `value` as `key`'s construction seed: the value an attribute
@@ -620,6 +644,15 @@ impl AttrMap {
         self.get(key).is_some()
     }
 
+    /// [`Self::insert`] into declared slot `slot` of this map's layout (the
+    /// caller resolved the key against the same layout).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn insert_at_slot(&mut self, slot: usize, value: Value) -> Option<Value> {
+        self.pristine.clear(slot);
+        self.slots[slot].replace(value)
+    }
+
     #[inline]
     pub(crate) fn insert<K: AttrKey>(&mut self, key: K, value: Value) -> Option<Value> {
         let sym = key.into_symbol();
@@ -671,6 +704,26 @@ impl AttrMap {
         self.slots.iter_mut().for_each(|v| *v = None);
         self.extra.clear();
         self.pristine.clear_all();
+        self.detach.clear_all();
+    }
+
+    /// Mark the declared slot `key` as sharing its container with another
+    /// object after a twiddled `clone` (#19617). A no-op for an undeclared key.
+    // Cost: O(1).
+    pub(crate) fn mark_detach_on_store<K: AttrKey>(&self, key: K) {
+        if let Some(slot) = key.lookup_symbol().and_then(|s| self.slot_index(s)) {
+            self.detach.set(slot);
+        }
+    }
+
+    /// Clear `key`'s detach mark and say whether it was set: when it was, a
+    /// whole assignment stores a fresh container instead of refilling the
+    /// shared one.
+    // Cost: O(1).
+    pub(crate) fn take_detach_on_store<K: AttrKey>(&self, key: K) -> bool {
+        key.lookup_symbol()
+            .and_then(|s| self.slot_index(s))
+            .is_some_and(|slot| self.detach.take(slot))
     }
 
     /// The present attributes: declared slots in layout order, then the
@@ -806,7 +859,7 @@ impl IntoIterator for AttrMap {
             .map_or_else(Vec::new, |l| l.keys.to_vec());
         let present: PresentSlot = |(k, v)| v.map(|v| (k, v));
         keys.into_iter()
-            .zip(self.slots)
+            .zip(self.slots.into_vec())
             .filter_map(present)
             .chain(self.extra)
     }

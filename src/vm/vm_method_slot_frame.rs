@@ -59,6 +59,17 @@ pub(super) fn slot_frame_body_ok(
     {
         return false;
     }
+    let plan = def.frame_plan(owner, cc);
+    // A parameter or the invocant: both are readonly bindings nothing may
+    // rebind, so a call on one never needs the by-name rebinding machinery.
+    // (The `CallMethod` the slot body turns `self.m()` into replays its plan
+    // from the site cache, `vm_method_site_ic`.)
+    let is_param_slot = |slot: u32| {
+        matches!(
+            plan.locals.get(slot as usize),
+            Some(LocalInit::Param(_) | LocalInit::Invocant)
+        )
+    };
     let ops_ok = cc.ops.iter().all(|op| match op {
         OpCode::LoadConst(_)
         | OpCode::LoadNil
@@ -66,16 +77,140 @@ pub(super) fn slot_frame_body_ok(
         | OpCode::LoadFalse
         | OpCode::Add
         | OpCode::Sub
-        | OpCode::Mul => true,
-        OpCode::GetLocal(idx) => cc.local_read_plain(*idx as usize),
+        | OpCode::Mul
+        // A quotient (`$b * $h / 2`), a power (`$d ** 2`), a modulus and the
+        // numeric and string comparisons: like the other arithmetic ops they
+        // read and write no name; a user candidate of the operator builds its
+        // own frame over the unchanged caller env.
+        | OpCode::Div
+        | OpCode::Pow
+        | OpCode::Mod
+        | OpCode::IntDiv
+        | OpCode::Negate
+        | OpCode::NumEq
+        | OpCode::NumNe
+        | OpCode::NumLt
+        | OpCode::NumLe
+        | OpCode::NumGt
+        | OpCode::NumGe
+        | OpCode::StrEq
+        | OpCode::StrNe
+        // `~`: a `.Str`/`.Stringy` coercion of an object operand is a call
+        // that builds its own frame, as for the arithmetic ops.
+        | OpCode::Concat
+        // Item-wraps the value on the stack.
+        | OpCode::Itemize
+        // `return EXPR`: the return signal the shared body loop
+        // (`run_compiled_method_body`) catches for this frame's callable id.
+        // Its one by-name read, a lexically rebound `&return`, is refused per
+        // call (`slot_frame_entry_ok`).
+        | OpCode::Return
+        // Unwraps the value on the stack; reads and writes no name.
+        | OpCode::DerefContainer => true,
+        // A method call on a stack value with no arguments (`($r * 4).Int`):
+        // like an arithmetic op on an object, it may run user code, which
+        // builds its own frame over the unchanged caller env. With no
+        // arguments, no slot of this frame is passed to the callee, so no
+        // readonly parameter can be bound `is rw` (ADR-18393 D2
+        // `READONLY_OBS`).
+        OpCode::CallMethod {
+            arity: 0,
+            modifier_idx: None,
+            arg_sources_idx: None,
+            ..
+        } => true,
+        // The same call on one of this method's parameters (`$s.chars`) or
+        // on the invocant (`self.describe()`).
+        // `CallMethodMut` treats its receiver as a variable it may rebind,
+        // which it does by name; a lean parameter is a readonly binding that
+        // nothing may rebind, so the slot frame's copy of the body
+        // (`slot_frame_body_code`) holds it as the `CallMethod` on the
+        // parameter's value it is, which never reaches the by-name machinery.
+        // `.VAR` asks about the variable itself and keeps the lean frame
+        // (#19266).
+        OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            target_slot: Some(slot),
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+            ..
+        } => is_param_slot(*slot) && cc.const_sym(*name_idx) != crate::sym!("VAR"),
+        OpCode::GetLocal(idx) => {
+            cc.local_read_plain(*idx as usize) || slot_attr_read(cc, *idx as usize)
+        }
         _ => false,
     });
+    // Each parameter seeds one slot: the slot frame moves its argument in.
+    let mut seeded: u64 = 0;
+    let params_unique = plan.locals.iter().all(|init| match init {
+        LocalInit::Param(idx) if *idx < 64 => {
+            let bit = 1u64 << idx;
+            let fresh = seeded & bit == 0;
+            seeded |= bit;
+            fresh
+        }
+        LocalInit::Param(_) => false,
+        _ => true,
+    });
     ops_ok
-        && def
-            .frame_plan(owner, cc)
+        && params_unique
+        && plan
             .locals
             .iter()
             .all(|init| !matches!(init, LocalInit::Outer))
+}
+
+/// Whether local slot `idx` of `cc` is a scalar attribute (`$!x`, `$.x`),
+/// which a slot frame reads from the receiver's attribute cell
+/// ([`Interpreter::slot_frame_attr_read`]) rather than by name.
+// Cost: O(1) (the memoized `local_attr_key` table).
+pub(super) fn slot_attr_read(cc: &CompiledCode, idx: usize) -> bool {
+    matches!(cc.local_attr_key(idx), Some((_, _, '$')))
+}
+
+/// Whether the slot body `cc` reads any scalar attribute.
+// Cost: O(n), n = ops.
+pub(super) fn slot_body_reads_attrs(cc: &CompiledCode) -> bool {
+    cc.ops.iter().any(|op| {
+        matches!(op, OpCode::GetLocal(idx)
+            if !cc.local_read_plain(*idx as usize) && slot_attr_read(cc, *idx as usize))
+    })
+}
+
+/// The body a slot frame runs for `cc`, which [`slot_frame_body_ok`] admitted:
+/// a copy whose admitted `CallMethodMut` on a parameter is the `CallMethod` on
+/// the value it is (same name, no arguments, receiver on the stack, as the
+/// `GetLocal` before it left it), marked [`CompiledCode::slot_frame_body`].
+/// Built once per call plan. The copy starts with cold per-chunk caches
+/// (`MethodSiteCaches` clone cold), and nothing keys on its address except
+/// those caches and the JIT, which compiles it as its own chunk.
+// Cost: O(n), n = ops, once per plan.
+pub(super) fn slot_frame_body_code(cc: &CompiledCode) -> CompiledCode {
+    let mut body = cc.clone();
+    for op in &mut body.ops {
+        if let OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            target_slot: Some(_),
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+            ..
+        } = *op
+        {
+            *op = OpCode::CallMethod {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+            };
+        }
+    }
+    body.slot_frame_body = true;
+    body
 }
 
 impl Interpreter {
@@ -83,7 +218,52 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(super) fn slot_frame_entry_ok(&self) -> bool {
-        crate::vm::vm_jit::local_read_unspoiled() && self.lexicals.var_bindings.is_empty()
+        crate::vm::vm_jit::local_read_unspoiled()
+            && self.lexicals.var_bindings.is_empty()
+            // A `return` would look a rebound `&return` up by name.
+            && !crate::env::return_rebound_possible()
+            // The attribute read below answers from the instance cell; the
+            // general `GetLocal` arm consults an atomic registration, a
+            // cross-thread dirty copy or a container request first, so any
+            // of those keeps the lean frame.
+            && !self.rw_return_context
+            && !self.atomic_var_seen()
+            && !self.shared_vars_dirty_any()
+    }
+
+    /// `GetLocal` of a scalar attribute in a slot frame (`slot_attr_read`):
+    /// the receiver is slot 0, and its attribute cell is the only storage the
+    /// read can mean (a slot-frame owner is never a role, never a CStruct,
+    /// and [`Self::slot_frame_entry_ok`] ruled out every name-keyed answer).
+    /// When the cell holds no such attribute the answer is Nil, which is what
+    /// the lean frame's seed from that same cell would have held.
+    // Cost: O(1) — one attribute-site read (a cache miss costs the general
+    // attribute resolution, O(m), m = mixin layers).
+    pub(super) fn slot_frame_attr_read(&mut self, code: &CompiledCode, idx: usize) {
+        // The site's cached layout slot, read off the receiver in slot 0
+        // without cloning it: a slot-frame owner is never a role (whose
+        // attribute reads the site cache refuses), and the receiver of a
+        // planned call is an ordinary instance.
+        if let Some((layout_id, slot)) = code.attr_sites.cached(code.attr_site_words(), idx)
+            && let Some(receiver) = self.locals.first()
+            && let ValueView::Instance { attributes, .. } = receiver.view()
+        {
+            let map = attributes.as_map();
+            if map.layout().is_some_and(|layout| layout.id() == layout_id)
+                && !map.has_undeclared()
+                && let Some(val) = map.slot_vivify(slot)
+            {
+                let val = val.deref_container();
+                drop(map);
+                self.stack.push(val);
+                return;
+            }
+        }
+        if let Some(val) = self.read_self_attr_cell_slot(code, idx) {
+            self.stack.push(val);
+            return;
+        }
+        self.stack.push(Value::NIL);
     }
 
     /// Run a planned lean call in a slot frame. The caller checked
@@ -121,15 +301,6 @@ impl Interpreter {
             ..
         } = call;
         self.pending_skip_constraint_recheck = false;
-        let owner_class: &str = owner_sym.as_str();
-        let (role_attrs_cell, inner_attrs_cell) =
-            Self::method_attr_cells_for(&base, owner_class, false);
-        let attrs_cell = role_attrs_cell.or_else(|| inner_attrs_cell.clone());
-        let fallback_attrs_cell = inner_attrs_cell.filter(|cell| {
-            attrs_cell.as_ref().is_some_and(|primary| {
-                crate::gc::Gc::as_ptr(primary) != crate::gc::Gc::as_ptr(cell)
-            })
-        });
         let _mark_context_guard = crate::vm::vm_call_state_guard::MarkContextGuard::new(self);
 
         // The slim record (ADR-18393 D1). No env overlay: the body reads and
@@ -148,33 +319,26 @@ impl Interpreter {
             // Lean parameters are the plain invocant, positional `$`
             // scalars in order, and the implicit `*%_` (`lean_param_ok`).
             let inv_pd = method_def.param_defs.iter().find(|pd| pd.is_invocant);
-            let invocant = inv_pd
-                .and_then(|pd| {
-                    self.take_implicit_self_invocant_arrival(method_sym.as_str(), Some(pd))
-                })
-                .unwrap_or_else(|| base.clone());
+            // An arrival from the raw-invocant channel, else the receiver
+            // itself, borrowed: each slot it seeds takes its own copy.
+            let arrival = inv_pd
+                .and_then(|pd| self.take_implicit_self_invocant_arrival_sym(method_sym, Some(pd)));
+            let invocant: &Value = arrival.as_ref().unwrap_or(&base);
             let inv_offset = usize::from(inv_pd.is_some());
-            let param_value = |idx: usize| -> Value {
+            // Each parameter seeds exactly one slot (`slot_frame_body_ok`), so
+            // its argument is moved into it rather than cloned and dropped.
+            let mut args = args;
+            let mut param_value = |idx: usize| -> Value {
                 match method_def.param_defs.get(idx) {
                     Some(pd) if pd.is_invocant => invocant.clone(),
                     Some(pd) if pd.slurpy => Value::NIL,
                     pd => args
-                        .get(idx - inv_offset)
-                        .map(|v| Self::itemize_fast_method_arg(pd, v.clone()))
+                        .get_mut(idx - inv_offset)
+                        .map(|v| {
+                            Self::itemize_fast_method_arg(pd, std::mem::replace(v, Value::NIL))
+                        })
                         .unwrap_or(Value::NIL),
                 }
-            };
-            let attrs_guard = attrs_cell.as_ref().map(|c| c.as_map());
-            let fallback_attrs_guard = fallback_attrs_cell.as_ref().map(|c| c.as_map());
-            let attr_get = |key: Symbol| -> Option<Value> {
-                attrs_guard
-                    .as_ref()
-                    .and_then(|g| g.get(key).cloned())
-                    .or_else(|| {
-                        fallback_attrs_guard
-                            .as_ref()
-                            .and_then(|g| g.get(key).cloned())
-                    })
             };
             let plan = method_def.frame_plan(owner_sym, cc);
             for (i, init) in plan.locals.iter().enumerate() {
@@ -184,13 +348,14 @@ impl Interpreter {
                     LocalInit::Class => class_val.clone(),
                     LocalInit::Role | LocalInit::Nil => Value::NIL,
                     LocalInit::Topic => Value::package(crate::symbol::wk::any()),
-                    LocalInit::AttrPrivate { qualified, bare } => attr_get(qualified)
-                        .or_else(|| attr_get(bare))
-                        .unwrap_or(Value::NIL),
-                    LocalInit::AttrPublic { bare } => attr_get(bare).unwrap_or(Value::NIL),
-                    LocalInit::AttrAggregate { sigil_key, bare } => attr_get(sigil_key)
-                        .or_else(|| attr_get(bare))
-                        .unwrap_or(Value::NIL),
+                    // An attribute slot is never read from the slot in a slot
+                    // frame: a scalar one is read from the receiver's cell
+                    // (`slot_frame_attr_read`, which answers Nil itself when the
+                    // cell has no such attribute, as this seed would), and the
+                    // body admits no other access to one (`slot_frame_body_ok`).
+                    LocalInit::AttrPrivate { .. }
+                    | LocalInit::AttrPublic { .. }
+                    | LocalInit::AttrAggregate { .. } => Value::NIL,
                     // Refused by `slot_frame_body_ok`.
                     LocalInit::Outer => Value::NIL,
                 };
@@ -213,6 +378,7 @@ impl Interpreter {
                 class: Some(class_val),
                 role: None,
             },
+            true,
         );
         let saved_lexical_fatal_mode =
             std::mem::replace(&mut self.module.lexical_fatal_mode, cc.method_fatal_pragma);
@@ -222,7 +388,8 @@ impl Interpreter {
             explicit_return,
             fail_bypass,
         } = self.run_compiled_method_body(
-            cc,
+            // The slot frame's own copy of the body (`slot_frame_body_code`).
+            call.slot_body.unwrap_or(cc),
             compiled_fns,
             super::vm_method_body_run::MethodBodyFrame {
                 owner_sym,
@@ -244,9 +411,15 @@ impl Interpreter {
         self.dispatch.method_dispatch_pure = true;
         // The env handle was never replaced, so there is nothing to restore.
         let _frame = self.pop_call_frame();
+        // Only a body without calls can promise this: a callee's writes, and
+        // those of a caller's CATCH run inline at a throw in the body
+        // (ADR-0072, `write_throw_env`), land in the env the frame shares with
+        // its caller. That is where the lean frame's exit merge hands them,
+        // so the handle may move. The body's own ops still write no name:
+        // `slot_frame_body_ok` admits none that does.
         #[cfg(debug_assertions)]
         debug_assert!(
-            self.env().ptr_eq(&entry_env),
+            cc.has_calls || self.env().ptr_eq(&entry_env),
             "slot frame: the env handle changed under a slot frame (missing ADR-18393 D2 refusal)"
         );
 

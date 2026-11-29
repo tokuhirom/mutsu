@@ -206,11 +206,11 @@ impl Interpreter {
         let entry = routine_stack
             .iter()
             .rev()
-            .find(|frame| frame.name != "<pointy-block>");
+            .find(|frame| frame.name != crate::sym!("<pointy-block>"));
         if let Some(frame) = entry {
             // Anonymous subs are pushed with "<anon>" as the sentinel name.
             // Return the block_stack Sub directly so callers can invoke it.
-            if frame.name.is_empty() || frame.name == "<anon>" {
+            if frame.name.is_empty() || frame.name == crate::sym!("<anon>") {
                 if let Some(val) = self.block_stack_top()
                     && matches!(val.view(), ValueView::Sub(_))
                 {
@@ -318,7 +318,7 @@ impl Interpreter {
         // precompilation cache would break that, since it outlives the process
         // whose counter produced the index — which is why `end_index` is
         // `#[serde(skip)]` and a cache hit carries none.)
-        if loan_env!(self, capture_end_phaser_env(end_index)) {
+        if loan_env!(self, capture_end_phaser_env(end_index, code)) {
             return;
         }
         // No pre-installed slot: a module's END, an `EVAL`'s, an rvalue one, or
@@ -350,12 +350,13 @@ impl Interpreter {
         var_name_idx: Option<u32>,
         has_explicit_initializer: bool,
         smiley_from_pragma: bool,
+        feeds_decl_store: bool,
     ) -> Result<(), RuntimeError> {
         self.exec_type_check_op_inner(
             code,
             tc_idx,
             var_name_idx,
-            TypeCheckMode::Assignment,
+            TypeCheckMode::Assignment { feeds_decl_store },
             has_explicit_initializer,
             smiley_from_pragma,
         )

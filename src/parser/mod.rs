@@ -441,8 +441,9 @@ pub(crate) fn replay_cached_type_names(
     }
 }
 pub use stmt::simple::{
-    clear_parser_lib_paths, set_parser_lib_paths, set_parser_module_unit,
-    set_parser_preload_modules, set_parser_program_path, set_parser_source_file,
+    clear_parser_lib_paths, set_parser_lib_paths, set_parser_lib_paths_with_bundle,
+    set_parser_module_unit, set_parser_preload_modules, set_parser_program_path,
+    set_parser_source_file,
 };
 
 pub(crate) use expr::precedence::{assign_to_target_expr, single_target_list_lvalue_expr};
@@ -1508,7 +1509,7 @@ pub(crate) fn parse_program_unfinalized(
 // `.AST` parse only).
 fn settle_unit(
     source: &str,
-    passes: unit_passes::UnitPasses,
+    mut passes: unit_passes::UnitPasses,
     stmts: &mut [Stmt],
 ) -> Result<(), RuntimeError> {
     if let Some(line) = passes.whenever_out_of_scope() {
@@ -1521,6 +1522,7 @@ fn settle_unit(
         // already in scope, or supersedes one that does not exist.
         return Err(build_exporthow_error(error));
     }
+    passes.finish_scopes();
     if let Some(diag) = passes.scope_diagnostic() {
         // Redeclaring a lexical after referencing its outer binding in the
         // same scope (X::Redeclaration::Outer), or `my $x = $x`
@@ -1859,7 +1861,7 @@ mod tests {
         assert_eq!(stmts.len(), 2);
         match &stmts[1] {
             Stmt::Expr(Expr::Call { name, args, .. }) => {
-                assert_eq!(name, "f");
+                assert_eq!(*name, crate::sym!("f"));
                 assert_eq!(args.len(), 3);
                 assert!(
                     matches!(&args[0], Expr::Literal(v) if matches!(v.view(), ValueView::Str(s) if s.as_str() == "say 42"))

@@ -14,7 +14,7 @@ impl Interpreter {
         // `Mu` is no `Any`: of the methods below, the `Mu` type object has
         // only `iterator` and `take` (`Mu.unique`, `Mu.minmax` and `Mu.List`
         // are `X::Method::NotFound` in Rakudo).
-        if matches!(target.view(), ValueView::Package(name) if name == "Mu")
+        if matches!(target.view(), ValueView::Package(name) if name == crate::sym!("Mu"))
             && !matches!(method, "iterator" | "take")
         {
             return None;
@@ -78,7 +78,7 @@ impl Interpreter {
         &mut self,
         target: Value,
     ) -> Result<Value, RuntimeError> {
-        if matches!(target.view(), ValueView::Instance { class_name, .. } if class_name == "Iterator")
+        if matches!(target.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Iterator"))
         {
             return Ok(target);
         }
@@ -252,6 +252,14 @@ impl Interpreter {
         {
             return Some(Ok(count));
         }
+        // An unread Seq whose source knows its count (`%h.keys`, `@a.keys`)
+        // answers without reifying (#19499).
+        if args.is_empty()
+            && let ValueView::Seq(body) = target.view()
+            && let Some(n) = body.unread_known_count()
+        {
+            return Some(Ok(Value::int(n as i64)));
+        }
         // .elems on a Seq caches it (makes it available for multiple calls)
         if let ValueView::Seq(items) = target.view() {
             items.mark_cache_requested();
@@ -325,9 +333,6 @@ impl Interpreter {
         func: Option<&Value>,
         target: &Value,
     ) -> Result<(), RuntimeError> {
-        let using = func.map_or_else(|| "''".to_string(), |func| {
-            format!("'{}'", crate::value::raku_repr::raku_value(func))
-        });
         if let Some(func) = func {
         // Look through a role-mixed callable (`&foo but R1`) the same way
         // `call_sub_value` does when actually invoking it.
@@ -345,6 +350,11 @@ impl Interpreter {
             return Ok(());
         }
         }
+        // Rendered only for the error: `raku_value` of a valid callback is
+        // a full `.raku` of a closure, built and dropped on every `.map`.
+        let using = func.map_or_else(|| "''".to_string(), |func| {
+            format!("'{}'", crate::value::raku_repr::raku_value(func))
+        });
         let mut attrs = HashMap::new();
         let what = super::value_type_name(target);
         attrs.insert("what".to_string(), Value::str(what.to_string()));
@@ -604,7 +614,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         if let ValueView::Package(name) = target.view()
-            && name == "Supply"
+            && name == crate::sym!("Supply")
         {
             return Ok(Value::seq(vec![target]));
         }

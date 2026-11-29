@@ -227,7 +227,7 @@ impl Interpreter {
             attributes,
             ..
         } = v.view()
-            && class_name == "Failure"
+            && class_name == crate::sym!("Failure")
         {
             // The one "is this Failure handled?" answer (`.handled`, method-call
             // explosion and sinking all ask it): `.so`/`.Bool`/`.handled = True`
@@ -311,22 +311,19 @@ impl Interpreter {
         &self,
         value: &Value,
     ) -> Option<RuntimeError> {
-        // A lazy Match is never a Failure — tag probe, so the per-capture
-        // `~$match` path cannot materialize it here.
-        if value.is_lazy_match_value() {
+        // The class is read off a plain `Instance` by a tag probe: almost
+        // every sunk value is something else, which `view()` would decode,
+        // and a lazy Match (never a Failure) is not materialized by the
+        // per-capture `~$match` path.
+        if !value
+            .plain_instance_class()
+            .is_some_and(|c| c == crate::sym!("Failure"))
+        {
             return None;
         }
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = value.view()
-        else {
+        let ValueView::Instance { attributes, .. } = value.view() else {
             return None;
         };
-        if class_name != "Failure" {
-            return None;
-        }
         if value.is_failure_handled() {
             return None;
         }
@@ -553,7 +550,7 @@ impl Interpreter {
             attributes,
             ..
         } = value.view()
-            && class_name == "Failure"
+            && class_name == crate::sym!("Failure")
             && let Some(ex) = attributes.as_map().get("exception")
         {
             return Self::failure_value_to_error(

@@ -85,6 +85,18 @@ pub(crate) struct MethodCallPlan {
     /// re-asks `can_fast_dispatch_private_method_vm` on every call, as the
     /// private dispatch arm does.
     pub(crate) private: bool,
+    /// The method has a `*%h` the fast binder fills
+    /// (`method_has_light_named_slurpy`): a replay checks and promotes the
+    /// call's leftover named arguments. A function of the `MethodDef` alone,
+    /// so it is answered once here rather than by a parameter scan per call.
+    pub(crate) named_slurpy: bool,
+    /// The body a slot frame runs, when `slot_frame` is set
+    /// (`vm_method_slot_frame::slot_frame_body_code`): built once with the
+    /// plan, so the per-call path makes no decision about it.
+    pub(crate) slot_body: Option<std::sync::Arc<CompiledCode>>,
+    /// The method kernel of a slot-frame body that is closed arithmetic
+    /// (`vm_method_kernel`), tried before the slot frame.
+    pub(crate) kernel: Option<super::vm_method_kernel::MethodKernel>,
     /// What the fast binder's prologue asks of the owner and the method on
     /// every call, answered once for this plan (#18267 D1a); `None` when the
     /// answer can change without a registry write (a published mixin owner).
@@ -351,7 +363,7 @@ impl Interpreter {
     /// The plan for this resolved call, or `None` when its shape is outside
     /// what a replay may skip (see the module docs).
     // Cost: O(p * a), p = parameters, a = arguments.
-    fn method_call_plan_for(
+    pub(super) fn method_call_plan_for(
         &mut self,
         method_sym: Symbol,
         owner: Symbol,
@@ -431,10 +443,19 @@ impl Interpreter {
             receiver,
             gate.can_skip_merge || gate.merge_is_name_carry_only,
         );
-        // A slot frame has no overlay to carry anything out of.
+        // A slot frame has no overlay to carry anything out of. A merge the
+        // gate keeps only for the runtime-name carry (`merge_is_name_carry_only`:
+        // the body calls something) is no reason to refuse one: a callee's
+        // writes land in the env handle the slot frame shares with its caller,
+        // which is where the lean frame's carry would have put them. The body
+        // itself writes no name (`slot_frame_body_ok`).
         let slot_frame = lean
-            && gate.can_skip_merge
-            && super::vm_method_slot_frame::slot_frame_body_ok(def, cc, owner);
+            && (gate.can_skip_merge || gate.merge_is_name_carry_only)
+            && super::vm_method_slot_frame::slot_frame_body_ok(def, cc, owner)
+            // A CStruct keeps its fields in native memory, which the slot
+            // frame's attribute-cell read does not reach.
+            && (!super::vm_method_slot_frame::slot_body_reads_attrs(cc)
+                || self.cstruct_class_name(owner.as_str()).is_none());
         // A mixin owner another thread may publish is asked anew per call
         // (`method_body_package` reads `published_mixins`, which no registry
         // write of this interpreter moves).
@@ -451,6 +472,8 @@ impl Interpreter {
                 role_context: MethodFrameFacts::role_context_of(owner_is_role, owner, def),
             }
         });
+        let slot_body = slot_frame
+            .then(|| std::sync::Arc::new(super::vm_method_slot_frame::slot_frame_body_code(cc)));
         Some(std::sync::Arc::new(MethodCallPlan {
             owner,
             def: std::sync::Arc::clone(def),
@@ -459,6 +482,11 @@ impl Interpreter {
             slot_frame,
             container_params: def.has_container_params(),
             private,
+            named_slurpy: Self::method_has_light_named_slurpy(def),
+            kernel: slot_body.as_deref().and_then(|body| {
+                super::vm_method_kernel::MethodKernel::compile(def, cc, body, owner)
+            }),
+            slot_body,
             facts,
         }))
     }
@@ -491,14 +519,7 @@ impl Interpreter {
         if CallAttrs::Cell(&attrs_cell).has_alias_meta()
             || (plan.private && !self.can_fast_dispatch_private_method_vm(plan.owner.as_str()))
         {
-            return self.run_plain_method_lane(
-                code,
-                target_name,
-                target,
-                method_sym.as_str(),
-                method_sym,
-                args,
-            );
+            return self.run_plain_method_lane(code, target_name, target, method_sym, args);
         }
         // The per-call half of the gate for a container parameter: an
         // argument this replay cannot bind on the fast binder (a source the
@@ -512,14 +533,7 @@ impl Interpreter {
         let mut args = args;
         if plan.container_params {
             if !self.method_container_args_light(def, cc, &args) {
-                return self.run_plain_method_lane(
-                    code,
-                    target_name,
-                    target,
-                    method_sym.as_str(),
-                    method_sym,
-                    args,
-                );
+                return self.run_plain_method_lane(code, target_name, target, method_sym, args);
             }
             // While the caller's frame is still current, as the tail does.
             self.promote_method_container_args(def, &mut args);
@@ -527,29 +541,34 @@ impl Interpreter {
         // An explicit `*%h`'s leftover arguments, checked per call like the
         // container parameters above; promoted below, once the deferral
         // frame has recorded the arguments as they arrived.
-        if !self.method_named_slurpy_args_light(def, &args) {
-            return self.run_plain_method_lane(
-                code,
-                target_name,
-                target,
-                method_sym.as_str(),
-                method_sym,
-                args,
-            );
+        if plan.named_slurpy && !self.method_named_slurpy_args_light(def, &args) {
+            return self.run_plain_method_lane(code, target_name, target, method_sym, args);
+        }
+        // A method kernel answers a closed-arithmetic slot body without a
+        // frame; a bail leaves everything as it was for the frame below.
+        if let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref())
+            && plan.lean
+            && self.slot_frame_entry_ok()
+            && self.lean_args_ok(def, &args)
+            && let Some(value) = self.try_method_kernel(kernel, body, &target, &args)
+        {
+            self.discard_pending_call_arg_sources();
+            self.pending_skip_constraint_recheck = false;
+            self.pending_rw_writeback_sources.clear();
+            self.stack.push(value);
+            return Ok(());
         }
         self.dispatch.method_dispatch_pure = false;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "user");
-        let method = method_sym.as_str();
-        let armed =
-            self.arm_raw_invocant_arrival(code, target_name, &target, method, method_sym, &args);
+        let armed = self.arm_raw_invocant_arrival(code, target_name, &target, method_sym, &args);
         let owner = plan.owner;
         let pushed_dispatch = loan_env!(
             self,
-            push_method_dispatch_frame_sym(
+            push_method_dispatch_frame_sym_ref(
                 class_sym,
                 method_sym,
                 &args,
-                target.clone(),
+                &target,
                 Some((owner, def))
             )
         );
@@ -561,7 +580,9 @@ impl Interpreter {
             }
         };
         // While the caller's frame is still current (`vm_method_named_slurpy`).
-        self.promote_method_named_slurpy_args(def, &mut args);
+        if plan.named_slurpy {
+            self.promote_method_named_slurpy_args(def, &mut args);
+        }
         // `arm_multi_method_winner_trust` for a non-multi winner, and
         // `call_compiled_method_in_unit`'s entry, which clears the rw
         // writeback list this call's site drains.
@@ -571,7 +592,7 @@ impl Interpreter {
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
         let method_result = if plan.lean && self.lean_args_ok(def, &args) {
             let call = super::vm_method_lean_frame::LeanMethodCall {
-                receiver_class_name: class_sym.as_str(),
+                receiver_class: class_sym,
                 owner_sym: owner,
                 method_sym,
                 method_def: def,
@@ -579,11 +600,13 @@ impl Interpreter {
                 compiled_fns: fns_ref,
                 body_package: plan.facts.map(|facts| facts.body_package),
                 can_skip_merge: plan.can_skip_merge,
+                slot_body: plan.slot_body.as_deref(),
+                attr_slots: None,
             };
             if plan.slot_frame && self.slot_frame_entry_ok() {
-                self.call_compiled_method_slot(&call, args, target.clone())
+                self.call_compiled_method_slot(&call, args, target)
             } else {
-                self.call_compiled_method_lean(&call, args, target.clone())
+                self.call_compiled_method_lean(&call, args, target)
             }
         } else {
             self.call_compiled_method_fast(
@@ -593,7 +616,7 @@ impl Interpreter {
                 def,
                 cc,
                 args,
-                target.clone(),
+                target,
                 fns_ref,
                 MethodFastHints {
                     can_skip_merge: plan.can_skip_merge,
@@ -607,7 +630,7 @@ impl Interpreter {
         self.pop_method_samewith_context();
         self.disarm_raw_invocant_arrival(armed);
         let result = self.finish_compiled_method_mut_call(
-            class_sym.as_str(),
+            class_sym,
             Some(target_id),
             Some(&attrs_cell),
             def,

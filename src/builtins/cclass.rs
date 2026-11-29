@@ -33,6 +33,63 @@ pub(crate) const NEWLINE: i64 = 4096;
 pub(crate) const WORD: i64 = 8192;
 pub(crate) const ANY: i64 = 65535;
 
+/// `nqp::iscclass($cclass, $str, $pos)`: whether the grapheme at `pos` is a
+/// member of `cclass`, judged by its first codepoint (`str_prim::char_at`,
+/// the codepoint `nqp::ordat` reports). The one body of the op, for the
+/// `nqp::` table and TRIR's typed form alike.
+// Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
+pub(crate) fn nqp_iscclass(cclass: i64, src: &crate::value::Value, pos: i64) -> bool {
+    crate::builtins::grapheme_index::with_str_index(src, |text, idx| {
+        nqp_iscclass_in(cclass, text, idx, pos)
+    })
+}
+
+/// [`nqp_iscclass`] on a string whose grapheme index is in hand.
+// Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
+pub(crate) fn nqp_iscclass_in(
+    cclass: i64,
+    text: &str,
+    idx: &crate::builtins::grapheme_index::GraphemeIndex,
+    pos: i64,
+) -> bool {
+    usize::try_from(pos).is_ok_and(|g| {
+        crate::builtins::str_prim::char_at(text, idx, g).is_some_and(|c| is_cclass(cclass, c))
+    })
+}
+
+/// `nqp::findcclass` (`want`) / `nqp::findnotcclass` (`!want`) of
+/// `($cclass, $str, $offset, $count)`: the index of the first (non-)member in
+/// the window, or the window's END when there is none. Returning the end
+/// rather than -1 is what lets `findnotcclass(...) == chars($s)` mean "the
+/// whole string is of this class", which is how String::Utils's `is-CCLASS`
+/// is written. The one body of the ops, for the `nqp::` table and TRIR's
+/// typed form alike.
+// Cost: O(d), d = graphemes scanned.
+pub(crate) fn nqp_find_cclass(
+    want: bool,
+    cclass: i64,
+    src: &crate::value::Value,
+    offset: i64,
+    count: i64,
+) -> i64 {
+    crate::builtins::str_prim::find_char(src, offset, count, |c| is_cclass(cclass, c) == want)
+}
+
+/// [`nqp_find_cclass`] on a string whose grapheme index is in hand.
+// Cost: O(d), d = graphemes scanned.
+pub(crate) fn nqp_find_cclass_in(
+    want: bool,
+    cclass: i64,
+    text: &str,
+    idx: &crate::builtins::grapheme_index::GraphemeIndex,
+    offset: i64,
+    count: i64,
+) -> i64 {
+    crate::builtins::str_prim::find_char_in(text, idx, offset, count, |c| {
+        is_cclass(cclass, c) == want
+    })
+}
+
 /// Is `ch` a member of the MoarVM character class `cclass` (a `CCLASS_*` bit)?
 ///
 /// Every rule is derived from the General Category, which is what MoarVM's own

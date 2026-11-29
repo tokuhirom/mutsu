@@ -1,9 +1,17 @@
 mod attribute_decl;
 mod class_body_free_vars;
+mod env_free_decl_slots;
+pub(crate) use env_free_decl_slots::{
+    ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+};
+#[cfg(feature = "jit")]
+pub(crate) mod kernel_slot;
+mod lexsub_free_slots;
 #[cfg(test)]
 #[path = "opcode/nested_decl_names_tests.rs"]
 mod nested_decl_names_tests;
 mod proto_decl;
+mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
@@ -325,7 +333,7 @@ pub(crate) enum SmartMatchLhs {
     /// `slot` is the compile-time-resolved local slot when the name is a
     /// current-scope local (§1.5: bakes the scope-correct slot so the
     /// writeback does not re-resolve the name at run time — see
-    /// docs/lexical-scope-slot-campaign.md); `None` keeps the env-by-name path.
+    /// docs/archive/lexical-scope-slot-campaign.md); `None` keeps the env-by-name path.
     /// `implicit_topic` marks the LHS the compiler SYNTHESIZED for a bare
     /// regex (`/a/`, `if /a/`, `so /a/`) rather than one the source wrote.
     /// Rakudo coerces that subject quietly, while an explicit `$_ ~~ /a/`
@@ -380,6 +388,19 @@ pub(crate) struct ForLoopSpec {
     /// exit, exactly as `exec_given_op` does for `given`/`with`. Only set for an
     /// implicit-topic loop (a named parameter does not rebind `$_`).
     pub(crate) topic_local: Option<u32>,
+    /// `topic_local` is the loop's OWN topic slot (a fresh hidden local the
+    /// compiler gave a body that cannot observe its topic's container,
+    /// `for_topic_alias::topic_alias_unobservable`), and the body reads `$_`
+    /// only through it. The VM may then skip binding the env's `_` per item:
+    /// nothing in the body reads the topic by name, and the env keeps the
+    /// enclosing topic, which is what a `$_` after the loop reads anyway.
+    pub(crate) topic_slot_only: bool,
+    /// The single named parameter (`-> $w`) is read only through its fresh
+    /// slot `param_local`: the body cannot observe how it is bound
+    /// (`for_topic_alias::param_alias_unobservable`), so the VM may skip its
+    /// per-item env binding and readonly mark. The loop still saves and
+    /// restores the name's prior binding (`RestoreForParam`).
+    pub(crate) param_slot_only: bool,
     /// Local slot of the hidden per-iteration batch (`__mutsu_for_chunk`) a
     /// multi-parameter loop (`-> $k, $v`) hands to its parameter binds. The
     /// binds are compiled into the body prefix and read the slot; without it
@@ -564,7 +585,7 @@ impl ForLoopSpec {
 /// A typed mirror of `Stmt::MethodDecl` (ADR-0019 D3-2), built once by
 /// [`CompiledMethodDecl::from_stmt`] instead of being re-destructured with a
 /// 19-field pattern at each of the class-body, role-body, and augment
-/// `method`/`submethod`-registration sites (`ANALYSIS §1.1`'s drift between
+/// `method`/`submethod`-registration sites (`analysis-2026-09 §1.1`'s drift between
 /// those three walkers is exactly what independently-drifted destructuring
 /// produces — see the D3 scoping note above). `params: Vec<String>` is
 /// dropped: every existing site already ignores it (the parameter names are
@@ -881,6 +902,22 @@ pub(crate) enum GatherMode {
     LazyList,
 }
 
+/// Which by-name read an [`OpCode::GetLexFree`] stands for: the opcode it
+/// replaced, and therefore the resolution its slow path runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub(crate) enum LexFreeKind {
+    /// `GetGlobal`: a scalar (or sigilless / `&`) name.
+    Scalar,
+    /// `GetArrayVar`: an `@` name.
+    Array,
+    /// `GetHashVar`: a `%` name.
+    Hash,
+    /// `GetGlobal` of the term key of a sigil-less constant an enclosing
+    /// scope declares (`my constant DAYS = ...` read from a module's subs):
+    /// immutable, so the slot keeps whatever the first by-name read answered.
+    Constant,
+}
+
 /// Bytecode operations for the VM.
 /// [`OpCode::PackageScope`]'s `lexicals_idx` for a body with no lexicals to
 /// re-bind.
@@ -912,6 +949,35 @@ pub(crate) enum VarTraitCtl {
     SeedStash,
     /// Pops the pushed value and restores it when it is defined.
     SeedRestore,
+}
+
+/// What a call site knows statically about its arguments (`CallFunc`'s
+/// `static_arg_types`): `NONE` for a call with a run-time-typed argument,
+/// `STATIC` when every argument's type is known at compile time, and
+/// `with_var_types(i)` when some argument is a typed variable: constant `i` is
+/// an `Array` holding each positional argument's declared type (`Str`) or `Nil`
+/// (#19071). Packed in a `u32` to keep the opcode small.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub(crate) struct StaticArgTypes(u32);
+
+impl StaticArgTypes {
+    pub(crate) const NONE: Self = Self(0);
+    pub(crate) const STATIC: Self = Self(1);
+
+    // Cost: O(1).
+    pub(crate) fn with_var_types(constant_idx: u32) -> Self {
+        Self(constant_idx + 2)
+    }
+
+    // Cost: O(1).
+    pub(crate) fn is_static(self) -> bool {
+        self.0 != 0
+    }
+
+    // Cost: O(1).
+    pub(crate) fn var_types_idx(self) -> Option<u32> {
+        self.0.checked_sub(2)
+    }
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -1180,6 +1246,21 @@ pub(crate) enum OpCode {
     /// array), execution falls back to a `GetGlobal(name_idx)` env lookup. Env is
     /// retained as the capture source, so the fallback is always correct.
     GetUpvalue { index: u32, name_idx: u32 },
+    /// A named sub's read of a free variable its declaring scope aliases per
+    /// activation (ADR-0114), through a hidden local `slot` of the sub's own
+    /// frame (ADR-18244 stage B, #18274).
+    ///
+    /// The slot starts each call empty. The first read resolves the name
+    /// exactly as the by-name opcode `kind` names does, then stores the alias
+    /// cell the resolution provably answered from into the slot; later reads
+    /// of the call load the cell. A slot whose name did not resolve to such a
+    /// binding is marked so the call stops trying. `name_idx` is the name
+    /// constant, as for the by-name opcodes. See `vm_lexsub_free_slot.rs`.
+    GetLexFree {
+        slot: u32,
+        name_idx: u32,
+        kind: LexFreeKind,
+    },
     /// Load `self` from the captured environment for a `$.attr` accessor.
     /// Raises X::Syntax::NoSelf (the operand is the constant index of the
     /// accessor's display name, e.g. `$.a`) when `self` is unavailable.
@@ -1591,6 +1672,10 @@ pub(crate) enum OpCode {
     /// array, range or hash is turned into a `Slip` of its elements. Emitted
     /// for prefix `|EXPR` and for the `name |capture` listop form.
     MakeSlip,
+    /// `MakeSlip` on the value `depth` entries below the stack top, in place:
+    /// a `|EXPR` argument flattened once the arguments after it are on the
+    /// stack, as rakudo builds the capture (#19135).
+    MakeSlipAt(u32),
     /// Demote a top-level `Slip` VALUE to a `Seq`, so a `**@`-slurpy
     /// consumer (`say`, `put`, `print`, `note`) does not flatten it. Stack:
     /// `[v] → [v']`; anything that is not a `Slip` passes through.
@@ -2326,7 +2411,14 @@ pub(crate) enum OpCode {
     /// shape as `MakePair` (pop value, pop key, push a Pair) — only the
     /// resulting flavour differs. `readonly` records a plain readonly scalar
     /// parameter operand, whose binding remains readonly through transport.
-    MakeNamedArg { readonly: bool },
+    ///
+    /// `lazy` (#19384) is set only for a `:$var` argument of a `CallMethodMut`
+    /// site: the Pair keeps the `WrapVarRef`-tagged value as it is instead of
+    /// promoting the variable to a shared cell. The call op resolves it before
+    /// anything else reads the arguments (`vm_lazy_named_args`): the default
+    /// constructor takes the variable's value, every other callee gets the
+    /// shared cell exactly as an eager `MakeNamedArg` would have built it.
+    MakeNamedArg { readonly: bool, lazy: bool },
     /// Convert Pair(k,v) → ValuePair(Str(k),v) so it's treated as positional arg
     ContainerizePair,
 
@@ -2757,7 +2849,7 @@ pub(crate) enum OpCode {
         /// work with declared signature ..."); any other call keeps the
         /// run-time `X::TypeCheck::Binding::Parameter` (#10640). See
         /// `Compiler::static_arg_types`.
-        static_arg_types: bool,
+        static_arg_types: StaticArgTypes,
     },
     /// An `nqp::` VALUE op (`nqp::add_i`, `nqp::ordat`, `nqp::atpos_i`, ...)
     /// with a fixed, all-positional argument list: pop `arity` operands, run
@@ -2800,6 +2892,12 @@ pub(crate) enum OpCode {
     /// generation. Nothing is on the stack. Otherwise the same work as
     /// [`OpCode::NqpOp`], which every other `create` site keeps.
     NqpCreateC(Box<crate::trir::class_operand::ClassOperandSite>),
+    /// `nqp::istype(EXPR, Type)` whose type operand compiled to a lone
+    /// `LoadConst` of a type object: the tested value is on the stack, the
+    /// type is the site's, and the site keeps a copy of the type-check memo's
+    /// answer per built-in receiver kind (`crate::nqp_istype_site`).
+    /// Otherwise the same work as [`OpCode::NqpOp`] for `nqp::istype`.
+    NqpIsTypeC(Box<crate::nqp_istype_site::NqpIsTypeSite>),
     /// Expression-level function call whose literal named args travel
     /// out-of-band: `arity` values on the stack, of which the positions
     /// listed in `CompiledCode::named_arg_specs[spec_idx]` are named-arg
@@ -2828,7 +2926,7 @@ pub(crate) enum OpCode {
         /// and a boxed candidate.
         literal_native_args: u32,
         /// See `CallFunc::static_arg_types`.
-        static_arg_types: bool,
+        static_arg_types: StaticArgTypes,
     },
     /// Method call: pop `arity` args + target, call method, push result.
     CallMethod {
@@ -2885,6 +2983,13 @@ pub(crate) enum OpCode {
         quoted: bool,
         /// Optional arg sources for `is rw` parameter writeback support.
         arg_sources_idx: Option<u32>,
+        /// The site's literal named arguments that travel out-of-band
+        /// (`CompiledCode::named_arg_specs`): their stack positions hold the
+        /// bare VALUES, and no Pair was built for them. A site-entry step
+        /// builds the Pairs in place unless a lane consumes the values by key
+        /// first (`vm_method_named_args`), so every other reader of the
+        /// arguments sees exactly what a `MakeNamedArg` would have built.
+        named_spec_idx: Option<u32>,
     },
     /// Dynamic method call: method name is evaluated at runtime.
     /// Stack layout: [target, name_value, arg0, arg1, ...]
@@ -3536,7 +3641,7 @@ pub(crate) enum OpCode {
     ///
     /// The first operand is the constant-pool index of the variable name;
     /// the second is its compile-time-resolved local slot (§1.5,
-    /// `docs/lexical-scope-slot-campaign.md`), or `None` for a non-local
+    /// `docs/archive/lexical-scope-slot-campaign.md`), or `None` for a non-local
     /// target (global, `our`, dynamic, a temp value), which is stepped in
     /// `env` by name.
     ///
@@ -7065,6 +7170,16 @@ pub(crate) struct OuterCapture {
     pub(crate) rebinds: bool,
 }
 
+/// [`CompiledCode::local_read_plain`]'s memo values (#19286).
+const LOCAL_READ_NOT_PLAIN: u8 = 0;
+const LOCAL_READ_PLAIN_SCALAR: u8 = 1;
+const LOCAL_READ_PLAIN_AGGREGATE: u8 = 2;
+/// A plain aggregate that is also a plain user `@` lexical this chunk declares,
+/// not `our` or `state`: the static half of the lean element store (#19285).
+const LOCAL_READ_PLAIN_USER_ARRAY: u8 = 3;
+/// The `%` twin of [`LOCAL_READ_PLAIN_USER_ARRAY`].
+const LOCAL_READ_PLAIN_USER_HASH: u8 = 4;
+
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledCode {
     pub(crate) ops: Vec<OpCode>,
@@ -7218,6 +7333,22 @@ pub(crate) struct CompiledCode {
     /// (ADR-12529 §2.1). Populated with `param_locals`; empty for hand-built
     /// chunks.
     pub(crate) readonly_code_params: rustc_hash::FxHashSet<Symbol>,
+    /// The readonly `for` loop parameters (`-> $t`, no `is rw`/`is copy`/
+    /// `is raw`, not `<->`, never `:=`-rebound, never passed as a container)
+    /// whose name no other local of this code shares. Within one iteration
+    /// nothing can rebind or assign such a binding, so a closure created in
+    /// that iteration may freeze its value as `readonly_code_params` does
+    /// (`capture_upvalues`), instead of reading the name back from the env on
+    /// every `GetUpvalue` (#19406). Per iteration only: unlike
+    /// `readonly_code_params`, the binding changes between iterations, so
+    /// nothing that outlives an iteration (`vm_lexsub_aliases`) may rely on it.
+    /// Filled by `compute_needs_env_sync` from
+    /// `readonly_loop_param_candidates`.
+    pub(crate) readonly_loop_params: rustc_hash::FxHashSet<Symbol>,
+    /// Compile-time scratch for `readonly_loop_params`: each readonly loop
+    /// parameter's name and slot, recorded when the loop is compiled and
+    /// filtered once the chunk's locals and ops are final.
+    pub(crate) readonly_loop_param_candidates: Vec<(Symbol, u32)>,
     /// Out-of-band lexical scope chains for `SymbolicDeref` sites (indexed by the
     /// op's `scopes_idx`). `$::($name)::x` can only be recognised as an `OUTER::`
     /// lookup once the name string exists, by which time the compile-time scope
@@ -8120,6 +8251,12 @@ pub(crate) struct CompiledCode {
     /// fast/light call paths, which skip the routine clone-id setup the `once`
     /// store keys on (see `once_scope_key`).
     pub(crate) has_once: bool,
+    /// This is a slot frame's copy of a method body (ADR-18393,
+    /// `vm_method_slot_frame::slot_frame_body_code`), built at run time per
+    /// call plan and run only in a slot frame. Such a frame has no env overlay
+    /// of its own, so nothing in this code may look up a name in the top
+    /// overlay as its own (`local_cell_adoption_target`). Never precompiled.
+    pub(crate) slot_frame_body: bool,
     /// True if this code observes its caller frame: a `callframe`/`callframes`
     /// call, a `CALLER::` pseudo-package read/write op, or a read of `&?BLOCK` /
     /// `&?ROUTINE`. Set during `emit()`.
@@ -8298,11 +8435,14 @@ pub(crate) struct CompiledCode {
     /// local slot (see [`CompiledCode::local_read_plain`]). The static half of
     /// both the interpreter's `GetLocal` fast path (#8332) and the JIT's Tier B
     /// inline read (ADR-0004 J4d).
-    pub(crate) local_read_plain: std::sync::OnceLock<Box<[bool]>>,
+    pub(crate) local_read_plain: std::sync::OnceLock<Box<[u8]>>,
     /// Lazily-built "a `++`/`--` may step this slot as a bare native `int`"
     /// bit per local slot (see [`CompiledCode::native_int_step_slot`],
     /// ADR-18357).
     pub(crate) native_int_step_slots: std::sync::OnceLock<Box<[bool]>>,
+    /// Lazily-built static half of the env-free declaration predicate per
+    /// local slot (see [`CompiledCode::env_free_decl_static`]).
+    pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
     /// Raw slots that a *statement- or expression-level* `:=` REBINDS after
     /// their declaration (`$a := 2`, `if $a := f() {}`), recorded by
     /// [`Self::note_rebound_slot`]. It holds no declaration binds and no
@@ -8373,6 +8513,18 @@ pub(crate) struct CompiledCode {
     /// Lazily-built enum-bare env keys (`enum_bare_key`) of
     /// [`free_var_syms`](Self::free_var_syms) -- see [`Self::free_enum_bare_keys`].
     pub(crate) free_enum_bare_keys: std::sync::OnceLock<Box<[Symbol]>>,
+    /// Lazily-built, per `SmartMatchExpr` op (keyed by its RHS start): the
+    /// names its RHS's regex literals and substitutions can read by name
+    /// (`vm_smartmatch_sync`). A pure function of the chunk's ops and
+    /// constants, which every execution of the op used to recompute by
+    /// re-scanning the RHS and re-parsing each pattern.
+    pub(crate) smartmatch_rhs_names:
+        std::sync::OnceLock<rustc_hash::FxHashMap<usize, Arc<SmartMatchRhsNames>>>,
+    /// Lazily-built, per regex-literal constant (keyed by its constant index):
+    /// what `capture_regex_closure` asks of the literal's pattern text on
+    /// every execution of its `LoadRegexClosure` (see [`RegexLiteralFacts`]).
+    pub(crate) regex_literal_facts:
+        std::sync::OnceLock<rustc_hash::FxHashMap<u32, RegexLiteralFacts>>,
     /// Lazily-built name indexes over [`locals`](Self::locals) (see
     /// [`LocalSlotIndex`]), so a block exit can find the slots of the handful
     /// of names it has to reset without scanning every local of the frame
@@ -8418,6 +8570,9 @@ pub(crate) struct LocalSlotIndex {
     our_slots: rustc_hash::FxHashMap<String, Vec<usize>>,
     /// Slots by their `:=` alias env key ([`CompiledCode::alias_sym`]).
     by_alias: rustc_hash::FxHashMap<Symbol, Vec<u32>>,
+    /// Whether any slot is a [`CompiledCode::readonly_term_slot`]: `false`
+    /// answers [`CompiledCode::names_readonly_term`] without a name probe.
+    any_readonly_term: bool,
 }
 
 /// A plain user variable name (as opposed to an internal `__mutsu_*` key, a
@@ -8553,6 +8708,10 @@ pub(crate) struct JitCodeState {
     /// `ranges` mutex; ranges beyond the fixed capacity simply stay on the
     /// mutex path (correct, just slower).
     pub(crate) range_cache: [(std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64); 4],
+    /// The routine's native int kernel, when it has one (ADR-19288).
+    pub(crate) kernel: kernel_slot::KernelSlot,
+    /// The chunk's loop kernels, per loop op (ADR-19288 D5).
+    pub(crate) loop_kernels: kernel_slot::LoopKernelTable,
 }
 
 /// The per-chunk range table: `(start, end)` keys to shared range states.
@@ -8754,6 +8913,7 @@ impl CompiledCode {
         for op in &self.ops[start.min(end)..end] {
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
+                | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetGlobalDeferred(idx)
                 | OpCode::SetGlobal(idx)
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
@@ -8902,6 +9062,8 @@ impl CompiledCode {
             param_local_slots: Vec::new(),
             param_locals: rustc_hash::FxHashSet::default(),
             readonly_code_params: rustc_hash::FxHashSet::default(),
+            readonly_loop_params: rustc_hash::FxHashSet::default(),
+            readonly_loop_param_candidates: Vec::new(),
             lex_scopes: Vec::new(),
             closure_compiled_codes: Vec::new(),
             compiled_fns: None,
@@ -8922,6 +9084,7 @@ impl CompiledCode {
             sets_routine_state: false,
             mentions_native_scalar_type_name: false,
             has_once: false,
+            slot_frame_body: false,
             uses_callframe: false,
             uses_capture: false,
             uses_samewith: false,
@@ -9029,6 +9192,7 @@ impl CompiledCode {
             type_decl_sites: Default::default(),
             local_read_plain: std::sync::OnceLock::new(),
             native_int_step_slots: std::sync::OnceLock::new(),
+            env_free_decl_slots: std::sync::OnceLock::new(),
             rebound_slots: Vec::new(),
             rebound_free_names: Vec::new(),
             outer_captures: Vec::new(),
@@ -9043,6 +9207,8 @@ impl CompiledCode {
             capture_probe_keys: std::sync::OnceLock::new(),
             body_name_tokens: std::sync::OnceLock::new(),
             free_enum_bare_keys: std::sync::OnceLock::new(),
+            smartmatch_rhs_names: std::sync::OnceLock::new(),
+            regex_literal_facts: std::sync::OnceLock::new(),
             local_slot_index: std::sync::OnceLock::new(),
             op_scan_index: std::sync::OnceLock::new(),
             stmt_pool_bodies: std::sync::OnceLock::new(),
@@ -9115,18 +9281,71 @@ impl CompiledCode {
     /// runs on the single most frequent opcode in the VM, and the byte tests
     /// plus the attribute-key probe are a pure function of the chunk.
     pub(crate) fn local_read_plain(&self, idx: usize) -> bool {
+        self.local_read_class(idx) == LOCAL_READ_PLAIN_SCALAR
+    }
+
+    /// Whether local slot `idx` is an `@` / `%` container whose read the NAME
+    /// decides the same way [`Self::local_read_plain`] decides a scalar's,
+    /// except for the two sigil-keyed probes: the atomic-lane and the
+    /// thread-clone shared-snapshot reads. Those are runtime facts (an atomic
+    /// lane entry exists in the process; this interpreter is a thread clone),
+    /// so the caller checks them per read; everything else -- no attribute
+    /// key, no `!`/`.` twigil -- is settled here (#19286).
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub(crate) fn local_read_plain_aggregate(&self, idx: usize) -> bool {
+        matches!(
+            self.local_read_class(idx),
+            LOCAL_READ_PLAIN_AGGREGATE | LOCAL_READ_PLAIN_USER_ARRAY | LOCAL_READ_PLAIN_USER_HASH
+        )
+    }
+
+    /// Whether slot `idx` is a [`Self::local_read_plain_aggregate`] slot that is
+    /// also a plain user `@` lexical (`env::is_plain_user_lexical`) this chunk
+    /// declares, and not an `our` or `state` variable: the chunk-settled half
+    /// of the lean element store's conditions (#19285).
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub(crate) fn lean_element_store_slot(&self, idx: usize) -> bool {
+        self.local_read_class(idx) == LOCAL_READ_PLAIN_USER_ARRAY
+    }
+
+    /// The `%` twin of [`Self::lean_element_store_slot`].
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub(crate) fn lean_hash_store_slot(&self, idx: usize) -> bool {
+        self.local_read_class(idx) == LOCAL_READ_PLAIN_USER_HASH
+    }
+
+    /// The memoized read class of slot `idx`: not plain, a plain scalar, or a
+    /// plain aggregate (see the two predicates above).
+    // Cost: O(1) after the first call per chunk; O(L * (o + s)) once, L =
+    // locals, o / s = the chunk's `our` / `state` locals (a handful).
+    fn local_read_class(&self, idx: usize) -> u8 {
         let slots = self.local_read_plain.get_or_init(|| {
             (0..self.locals.len())
                 .map(|i| {
-                    self.local_attr_key(i).is_none()
-                        && !matches!(
-                            self.locals[i].as_bytes().first(),
-                            Some(b'!') | Some(b'@') | Some(b'%') | Some(b'.')
-                        )
+                    if self.local_attr_key(i).is_some() {
+                        return LOCAL_READ_NOT_PLAIN;
+                    }
+                    match self.locals[i].as_bytes().first() {
+                        Some(b'!') | Some(b'.') => LOCAL_READ_NOT_PLAIN,
+                        Some(sigil @ (b'@' | b'%'))
+                            if self.declares_slot(i)
+                                && crate::env::is_plain_user_lexical(&self.locals[i])
+                                && !self.our_locals.iter().any(|(s, _)| *s == i)
+                                && !self.state_locals.iter().any(|(s, _)| *s == i) =>
+                        {
+                            if *sigil == b'@' {
+                                LOCAL_READ_PLAIN_USER_ARRAY
+                            } else {
+                                LOCAL_READ_PLAIN_USER_HASH
+                            }
+                        }
+                        Some(b'@') | Some(b'%') => LOCAL_READ_PLAIN_AGGREGATE,
+                        _ => LOCAL_READ_PLAIN_SCALAR,
+                    }
                 })
                 .collect()
         });
-        slots.get(idx).copied().unwrap_or(false)
+        slots.get(idx).copied().unwrap_or(LOCAL_READ_NOT_PLAIN)
     }
 
     /// Record `slot` (when present) as rebound after its declaration — see
@@ -9332,6 +9551,15 @@ impl CompiledCode {
     // Cost: O(1) after the first call, which is O(f + c), f = free
     // variables, c = constants.
     pub(crate) fn mentions_name_memo(&self, key: Symbol) -> Option<bool> {
+        self.mentioned_names().map(|set| set.contains(&key))
+    }
+
+    /// Every name a lookup in this chunk's body can reach -- the set
+    /// [`Self::mentions_name_memo`] answers from -- or `None` when that cannot
+    /// be bounded. Memoized per chunk.
+    // Cost: O(1) after the first call, which is O(f + c), f = free
+    // variables, c = constants.
+    pub(crate) fn mentioned_names(&self) -> Option<&rustc_hash::FxHashSet<Symbol>> {
         self.mentioned_name_set
             .get_or_init(|| {
                 if self.needs_reflective_capture
@@ -9356,7 +9584,6 @@ impl CompiledCode {
                 Some(set)
             })
             .as_ref()
-            .map(|set| set.contains(&key))
     }
 
     /// Whether `name` is mentioned by this chunk: one of its free variables, or
@@ -9538,6 +9765,7 @@ impl CompiledCode {
         for op in &self.ops {
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
+                | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetGlobalDeferred(idx)
                 | OpCode::SetGlobal(idx)
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
@@ -9635,8 +9863,33 @@ impl CompiledCode {
                     .or_default()
                     .push(*slot);
             }
+            index.any_readonly_term =
+                (0..self.locals.len()).any(|idx| self.readonly_term_slot(idx));
             index
         })
+    }
+
+    /// Whether `sym` names exactly one local slot and that slot is a
+    /// [`Self::readonly_term_slot`] (ADR-17376). A chunk with no readonly term
+    /// at all answers without probing the name, which every whole-variable
+    /// assignment's readonly check asks.
+    // Cost: O(1) amortized (no probe for a chunk without readonly terms, else
+    // one hash probe).
+    #[inline]
+    pub(crate) fn names_readonly_term(&self, sym: Symbol) -> bool {
+        let index = self.local_slot_index();
+        let named = index.any_readonly_term
+            && matches!(
+                index.by_sym.get(&sym).map(Vec::as_slice),
+                Some([slot]) if self.readonly_term_slot(*slot as usize)
+            );
+        debug_assert_eq!(
+            named,
+            matches!(self.local_slots_of(sym), [slot] if self.readonly_term_slot(*slot as usize)),
+            "LocalSlotIndex::any_readonly_term is stale: a readonly term slot was flagged \
+             after the index was built"
+        );
+        named
     }
 
     /// Every local slot named `sym`, in slot order (a name can own several
@@ -10093,6 +10346,7 @@ impl CompiledCode {
         self.compute_locals_sym();
         self.compute_free_vars();
         self.compute_fresh_locals();
+        self.compute_readonly_loop_params();
         // Collect env-only `my` declarations so the method-dispatch return merge
         // can treat them as callee-local and not propagate them into a same-named
         // caller lexical across (self-)recursion. Two sources:
@@ -10344,6 +10598,7 @@ impl CompiledCode {
         for op in &self.ops {
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
+                | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetGlobalDeferred(idx)
                 | OpCode::SetGlobal(idx)
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
@@ -10713,6 +10968,7 @@ impl CompiledCode {
                     .get(*slot as usize)
                     .is_some_and(|name| !matches!(name.as_str(), "?CLASS" | "?ROLE")),
                 OpCode::NqpOp { id, .. } => !nqp_op_names_lexical(*id, false),
+                OpCode::NqpIsTypeC(_) => true,
                 // A non-rw routine decontainerizes a tail call's result
                 // (`compile_tail_expr`); that reads the stack top only.
                 OpCode::DerefContainer => true,
@@ -11133,6 +11389,7 @@ impl CompiledCode {
         match op {
             OpCode::GetUpvalue { name_idx: idx, .. }
             | OpCode::GetGlobal(idx)
+            | OpCode::GetLexFree { name_idx: idx, .. }
             | OpCode::GetGlobalDeferred(idx)
             | OpCode::GetScalarContainer { name_idx: idx, .. }
             | OpCode::SetGlobal(idx)
@@ -13137,7 +13394,7 @@ impl CompiledCode {
                             name.trim_end_matches("::"),
                         ))
                         .first()
-                        .is_some_and(|part| part.as_str() == "CALLER")
+                        .is_some_and(|part| *part == crate::sym!("CALLER"))
                     {
                         self.uses_callframe = true;
                     }
@@ -14607,6 +14864,17 @@ pub(crate) const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 pub(crate) struct NamedArgsSpec {
     /// In argument (stack) order.
     pub(crate) entries: Vec<NamedArgEntry>,
+    /// The entries' keys, in the same order, for a lane that binds the
+    /// values by key straight off the stack (`try_ctor_lane_kv`).
+    pub(crate) keys: Vec<Symbol>,
+}
+
+impl NamedArgsSpec {
+    /// The spec of `entries` (in stack order).
+    pub(crate) fn new(entries: Vec<NamedArgEntry>) -> Self {
+        let keys = entries.iter().map(|e| e.sym).collect();
+        NamedArgsSpec { entries, keys }
+    }
 }
 
 /// One named argument of a [`NamedArgsSpec`].
@@ -14619,6 +14887,18 @@ pub(crate) struct NamedArgEntry {
     pub(crate) sym: Symbol,
     /// The key string, for fallback Pair materialization.
     pub(crate) key: String,
+    /// The constant-pool index of the key as a `Str` value: a Pair built
+    /// from it shares the constant's body instead of copying the string.
+    pub(crate) key_idx: u32,
+    /// `Some((name_idx, slot))` when the value is a plain variable read whose
+    /// `WrapVarRef { name_idx, slot }` the site applies only where a Pair is
+    /// built (`materialize_named_args`): a lane that binds the value by key
+    /// takes it bare, without the `VarRef` allocation.
+    pub(crate) wrap: Option<(u32, u32)>,
+    /// The value is a readonly parameter's (`-> $i { C.new(k => $i) }`):
+    /// the Pair-building route wraps it in the readonly binding container a
+    /// `MakeNamedArg { readonly: true }` would have built.
+    pub(crate) readonly: bool,
 }
 
 /// Precomputed bind plan for the light named-call path: what
@@ -15957,4 +16237,28 @@ fn nqp_op_names_lexical(id: u16, binds_only: bool) -> bool {
                 | "curlexpad"
                 | "ctx"
         ))
+}
+
+/// What a `SmartMatchExpr` op's RHS can read by name, settled once per chunk
+/// (see [`CompiledCode::smartmatch_rhs_names`]).
+#[derive(Debug, Default)]
+pub(crate) struct SmartMatchRhsNames {
+    /// The variables its regex literals, substitution patterns and
+    /// replacements name.
+    pub(crate) sync: Vec<String>,
+    /// The variables its adverbed regex literals (`m:i/$re/`) name.
+    pub(crate) adverb: Vec<String>,
+}
+
+/// What a regex literal's pattern text says about evaluating it, settled once
+/// per chunk (see [`CompiledCode::regex_literal_facts`]): both are pure
+/// functions of the constant pattern, which `capture_regex_closure` used to
+/// scan on every execution.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct RegexLiteralFacts {
+    /// The pattern interpolates a string as regex source (`<{ ... }>`).
+    pub(crate) has_eval_block: bool,
+    /// The pattern embeds code (`$( )`, `<{ }>`, or a `{ }` block that is not
+    /// a quantifier range).
+    pub(crate) has_code: bool,
 }

@@ -9,6 +9,10 @@ use super::*;
 pub(super) enum LoopItemSink {
     /// The topic `$_` (and the frame's topic slot): a one-parameter loop.
     Topic,
+    /// Only the loop's own topic slot (`ForLoopSpec::topic_slot_only`): the
+    /// body reads `$_` through it alone, so the env's `_` keeps the
+    /// enclosing topic.
+    TopicSlot(usize),
     /// A multi-parameter loop's batch, by name in `env`.
     ChunkEnv,
     /// A multi-parameter loop's batch, in this local slot.
@@ -19,7 +23,10 @@ impl LoopItemSink {
     // Cost: O(1).
     pub(super) fn of(spec: &ForLoopSpec) -> Self {
         if spec.multi_param_names.is_empty() {
-            LoopItemSink::Topic
+            match spec.topic_local {
+                Some(slot) if spec.topic_slot_only => LoopItemSink::TopicSlot(slot as usize),
+                _ => LoopItemSink::Topic,
+            }
         } else if let Some(slot) = spec.chunk_local {
             LoopItemSink::ChunkLocal(slot as usize)
         } else {
@@ -111,7 +118,7 @@ impl Interpreter {
     ) {
         match chunk_mode {
             LoopItemSink::Topic => {}
-            LoopItemSink::ChunkLocal(slot) => {
+            LoopItemSink::TopicSlot(slot) | LoopItemSink::ChunkLocal(slot) => {
                 self.locals[slot] = val;
                 return;
             }
@@ -217,6 +224,42 @@ impl Interpreter {
             Some(end) => &items[..end],
             None => items,
         };
+        // A plain loop over plain `Int`s with its own topic slot runs as a
+        // loop kernel before anything is bound; a bail resumes here at the
+        // iteration it could not finish (`vm_for_loop_list_kernel`).
+        // A DESTROY exists: the body's scalars die at each iteration end
+        // (`vm_loop_body_release`), which a native kernel would skip.
+        let release = Self::loop_body_release_slots(code, body_start, loop_end);
+        #[cfg(feature = "jit")]
+        let resume_index =
+            if resume_index == 0 && live.is_none() && stream.is_none() && release.is_none() {
+                match self.try_list_loop_kernel(
+                    code,
+                    spec,
+                    items,
+                    body_start,
+                    loop_end,
+                    compiled_fns,
+                )? {
+                    Some(done) if done >= items.len() && iteration_end_at.is_none() => {
+                        // A named parameter's prior binding is restored by the
+                        // `RestoreForParam` after the loop, from the entry the
+                        // driver pushes on completion: push it here too. The
+                        // kernel wrote neither the slot nor the env.
+                        if let Some(idx) = spec.param_idx
+                            && let ValueView::Str(name) = code.constants[idx as usize].view()
+                        {
+                            let saved = self.save_for_param(name.as_str(), spec.param_local);
+                            self.topic_state.for_param_restore_stack.push(saved);
+                        }
+                        return Ok(true);
+                    }
+                    Some(done) => done,
+                    None => 0,
+                }
+            } else {
+                resume_index
+            };
         // `true`  = the loop ran every item to completion;
         // `false` = it exited early via `last` or `return` (the live-array
         // continuation in `exec_for_loop_op` must NOT pick up newly-pushed tail
@@ -243,6 +286,20 @@ impl Interpreter {
                 _ => unreachable!("ForLoop param must be a string constant"),
             });
 
+        // The loop parameter's env key and readonly-set name: the chunk's
+        // pre-interned constant, so no iteration interns the name (the
+        // thread-local intern table cost ~150 Ir per lookup).
+        let param_sym: Option<Symbol> = spec.param_idx.map(|idx| code.const_sym(idx));
+        // The `%`-sigil parameters whose bind keeps a QuantHash value, settled
+        // by the signature alone: each iteration republishes this list rather
+        // than collecting a fresh `Vec<String>` from the spec.
+        let quanthash_bind_params: Vec<String> = spec
+            .multi_param_names
+            .iter()
+            .chain(param_name.iter())
+            .filter(|n| n.starts_with('%'))
+            .cloned()
+            .collect();
         let arity = spec.arity.max(1) as usize;
         // The implicit-topic loop (`for @a { $_ = ... }`). A multi-param
         // signature binds named parameters out of the chunk instead, so `$_`
@@ -253,7 +310,13 @@ impl Interpreter {
             && spec.param_local.is_none()
             && spec.arity <= 1
             && spec.multi_param_names.is_empty();
-        let mut rw_writeback = spec.do_writeback;
+        // `.pairs`/`.antipairs` hand each rw parameter (`\p`, `<-> $p`,
+        // `$p is rw`) a `Pair` that WRAPS the element, exactly as for the topic
+        // below: writing the parameter back would replace every source element
+        // with its own Pair (`for @a.pairs -> \p { }` left `@a` as
+        // `[0 => 1, 1 => 2]`, #19485). A write through `p.value` already reaches
+        // the element through the Pair's rw value alias.
+        let mut rw_writeback = spec.do_writeback && !spec.loop_var_wraps_element;
         // ADR-0045 slice 3: a plain (non-rw, non-copy) named loop variable used
         // to get a writeback of its own, on the theory that `for @m -> @row
         // { @row.push(9) }` and `for @m -> $row { $row.push(9) }` need one to
@@ -279,7 +342,14 @@ impl Interpreter {
         // element with the Pair (S32-array/pairs.t 14). The Pair's rw `.value`
         // alias handles propagation (and immutability for Mix), so suppress the
         // plain writeback here while keeping the source tag.
-        let writes_back_loop_var = writes_back_topic && !spec.loop_var_wraps_element;
+        //
+        // A body that cannot write, bind or capture `$_` (`topic_alias_unobservable`,
+        // #14495) never changes the topic, so its writeback would compare
+        // every element with itself; skip it, and the up-front copy of a
+        // `%h.values` source's key order it needs.
+        let writes_back_loop_var = writes_back_topic
+            && !spec.loop_var_wraps_element
+            && !(spec.topic_alias_unobservable && !spec.do_writeback);
         // ADR-0052 Slice 1: a construct that runs a body owns a stack base and
         // truncates to it at the end of EVERY iteration, not only when it is
         // collecting. A sink-position loop used to establish no base at all, so
@@ -1006,9 +1076,17 @@ impl Interpreter {
             // weight would clobber the MixHash/BagHash. The per-element
             // `write_back_quanthash_value_item` handles that source, so suppress
             // the whole-topic writeback here.
+            //
+            // A bare (scalar) source names the topic's container only while it
+            // holds this item: `for $m<list> { ... }` stages the subscript in
+            // a `__for_scalar_elem_src_*` scalar that holds the whole flattening
+            // list, and a `$_` captured as an argument there (`f($p, $_) = v`)
+            // must stay the element, not box the list (TOML::Thumb, #19609).
             self.topic_state.topic_source_var =
                 if writes_back_topic && !(spec.values_mode && source_mutable_quant) {
-                    container_binding.clone()
+                    container_binding
+                        .clone()
+                        .filter(|src| self.scalar_loop_source_holds_item(code, src, &item))
                 } else {
                     None
                 };
@@ -1058,8 +1136,13 @@ impl Interpreter {
                 }
                 _ => item,
             };
-            if let Some(ref name) = param_name {
-                self.env_mut().insert(name.clone(), item.clone());
+            if let Some(ref name) = param_name
+                && !spec.param_slot_only
+            {
+                // Interned once per loop, not a `String` key per iteration:
+                // `Env::insert` only interns its key (#19201).
+                let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
+                self.env_mut().insert_sym_noting(sym, item.clone());
                 // Create non-twigil alias for placeholder params: $^a → $a
                 if let Some(bare) = name.strip_prefix("&^") {
                     self.env_mut().insert(format!("&{}", bare), item.clone());
@@ -1110,26 +1193,26 @@ impl Interpreter {
             // variable.
             let bare_sigilless_source = spec.source_items_are_bare && spec.param_sigilless;
             if (!spec.is_rw || ((bare_buffer_item || bare_sigilless_source) && !param_is_copy))
+                && !spec.param_slot_only
                 && let Some(ref name) = param_name
                 && !name.starts_with('@')
                 && !name.starts_with('%')
             {
+                let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
                 if (bare_buffer_item || bare_sigilless_source) && spec.param_sigilless {
-                    self.mark_readonly_with(name, crate::ast::ReadonlyKind::ImmutableValue);
+                    self.mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::ImmutableValue);
                 } else {
-                    self.mark_readonly(name);
+                    self.mark_readonly_sym(sym);
                 }
             }
             // `%`-sigil for-loop bindings preserve a QuantHash value (and keep
             // its type across a `%a = ...pairs` reset) instead of coercing it to
             // a plain Hash — Raku binds params, it does not assign-coerce them.
-            self.topic_state.quanthash_bind_params = spec
-                .multi_param_names
-                .iter()
-                .chain(param_name.iter())
-                .filter(|n| n.starts_with('%'))
-                .cloned()
-                .collect();
+            if self.topic_state.quanthash_bind_params != quanthash_bind_params {
+                self.topic_state
+                    .quanthash_bind_params
+                    .clone_from(&quanthash_bind_params);
+            }
             // Re-sever before THIS iteration binds (see the loop-entry call).
             // A closure created in the body captures the parameter's local by
             // boxing that slot into a shared cell, so iteration 1's closure
@@ -1589,6 +1672,7 @@ impl Interpreter {
                     }
                 }
             }
+            self.release_loop_body_slots(release.as_deref());
             if self.is_halted() {
                 break;
             }
@@ -1767,7 +1851,9 @@ impl Interpreter {
     /// snapshot holds it for the post-loop restore, and any closure that
     /// captured it keeps reading it. Only this name's *binding* to it is cut.
     /// `@`/`%`/`&` parameters are excluded by the caller: they bind the
-    /// container itself, and that aliasing is the point.
+    /// container itself, and that aliasing is the point. Inline so a loop with
+    /// nothing to sever pays the empty-slice test, not a call, per iteration.
+    #[inline]
     fn sever_multi_param_cells(
         &mut self,
         spec: &crate::opcode::ForLoopSpec,
@@ -1784,71 +1870,6 @@ impl Interpreter {
                 let slot = slot as usize;
                 if self.locals[slot].is_container_ref() {
                     self.locals[slot] = Value::NIL;
-                }
-            }
-        }
-    }
-}
-
-impl Interpreter {
-    /// Put back the binding a single named loop parameter shadowed, when the
-    /// loop exits without reaching its `RestoreForParam` op (`return`, an
-    /// exception, an outer loop's `last`/`next`). Leaving the final
-    /// iteration value bound leaks it out of the routine via
-    /// `merge_method_env` when the CALLER has a same-named binding.
-    // Cost: O(1).
-    /// The prior binding of the loop parameter `name` (and of a placeholder
-    /// parameter's bare alias), to restore when the loop is done.
-    // Cost: O(d), d = env tiers searched for the names.
-    pub(super) fn save_for_param(
-        &self,
-        name: &str,
-        colliding_slot: Option<u32>,
-    ) -> crate::runtime::topic_state::ForParamRestore {
-        let alias = crate::runtime::topic_state::placeholder_alias(name).map(|alias| {
-            let saved = self.env().get(&alias).cloned();
-            let in_overlay = self.env().overlay_get_sym(Symbol::intern(&alias)).is_some();
-            (alias, saved, in_overlay)
-        });
-        crate::runtime::topic_state::ForParamRestore {
-            name: name.to_string(),
-            saved: self.env().get(name).cloned(),
-            saved_in_overlay: self.env().overlay_get_sym(Symbol::intern(name)).is_some(),
-            colliding_slot,
-            alias,
-        }
-    }
-
-    /// Put back the bindings [`Self::save_for_param`] saved.
-    // Cost: O(1) env writes.
-    pub(crate) fn restore_saved_for_param(
-        &mut self,
-        entry: crate::runtime::topic_state::ForParamRestore,
-    ) {
-        let crate::runtime::topic_state::ForParamRestore {
-            name,
-            saved,
-            saved_in_overlay,
-            colliding_slot,
-            alias,
-        } = entry;
-        if let Some(slot) = colliding_slot
-            && (slot as usize) < self.locals.len()
-        {
-            self.locals[slot as usize] = saved.clone().unwrap_or(Value::NIL);
-        }
-        for (name, saved, in_overlay) in
-            std::iter::once((name, saved, saved_in_overlay)).chain(alias)
-        {
-            match saved {
-                Some(v) if in_overlay => {
-                    self.env_mut().insert(name, v);
-                }
-                // The binding the loop shadowed belongs to an enclosing frame:
-                // let it show through again rather than copying it into this one.
-                Some(_) => self.env_mut().unshadow_sym(Symbol::intern(&name)),
-                None => {
-                    self.env_mut().remove(&name);
                 }
             }
         }

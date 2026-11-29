@@ -1,6 +1,8 @@
 pub(crate) mod methods;
 mod methods_adhoc_slurpy;
 mod methods_aggregate_ctor;
+mod methods_jagged_array;
+pub(crate) mod methods_shaped_hash;
 mod methods_call_dispatch;
 mod methods_call_helpers;
 mod methods_classhow;
@@ -53,6 +55,7 @@ mod methods_distribution_cur_compunit;
 mod methods_distribution_cur_files;
 mod methods_distribution_cur_fs;
 mod methods_distribution_cur_inst;
+mod methods_distribution_cur_uninstall;
 mod methods_distribution_cur_resolve;
 mod methods_distribution_helpers;
 mod methods_enum_dispatch;

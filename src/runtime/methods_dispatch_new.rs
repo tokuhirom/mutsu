@@ -455,6 +455,13 @@ impl Interpreter {
         // (shape-only data, invalidated with the dispatch caches) instead of
         // being re-collected on every bless.
         let plan = self.native_ctor_plan(class_name);
+        // A plain class's construction from these argument keys, planned once
+        // (`runtime/ctor_kernel.rs`).
+        if matches!(target.view(), ValueView::Package(_))
+            && let Some(result) = self.try_ctor_kernel(class_name, &plan, &args)
+        {
+            return result;
+        }
         crate::alloc_scope_named!(_sc_defaults, "bless:attr-defaults");
         let cn_resolved = class_name.as_str();
         let mut attributes = AttrMap::with_layout(plan.layout.clone());
@@ -507,8 +514,12 @@ impl Interpreter {
             .zip(plan.attr_syms.iter())
             .enumerate()
         {
-            if let Some(provided) = provided_attrs[i].clone() {
-                attributes.insert(attr_sym, provided);
+            if let Some(provided) = &provided_attrs[i] {
+                let mut value = provided.value.clone();
+                if let Some(name) = plan.attr_descriptor_names[i].as_deref() {
+                    value.stamp_descriptor_name(name);
+                }
+                attributes.insert(attr_sym, value);
                 continue;
             }
             let attr_name = &attr.name;
@@ -691,7 +702,10 @@ impl Interpreter {
             // What no initializer wrote is the slot's seed: an attribute with
             // no initializer, the parser's synthesized type-object default,
             // and one whose initializer waits for BUILD (`nqp::attrinited`).
-            let val = Self::itemize_attr_store_value(*sigil, val);
+            let mut val = Self::itemize_attr_store_value(*sigil, val);
+            if let Some(name) = plan.attr_descriptor_names[i].as_deref() {
+                val.stamp_descriptor_name(name);
+            }
             // A `set_build` closure is an initializer the program supplied.
             let seeds = (default.is_none() || attr.default_is_seed) && !built_by_override;
             if seeds || is_deferred {
@@ -707,29 +721,61 @@ impl Interpreter {
         // Override with named args from bless call. A key that names a declared
         // attribute reuses its pre-interned Symbol (the common case — `|%_`
         // passthrough in a user `new`); anything else interns as before.
-        for (arg, attr_idx) in args.iter().zip(arg_attr_idx.iter()) {
+        // `bless(*%attrinit)` binds its named arguments into a hash, so of
+        // several arguments naming one attribute only the last is ever
+        // assigned (`self.bless(|%_, :v(3))` overrides a caller's `:v<bad>`
+        // without type-checking it).
+        let mut last_arg_for_attr: Vec<Option<usize>> = vec![None; plan.class_attrs.len()];
+        for (arg_idx, attr_idx) in arg_attr_idx.iter().enumerate() {
+            if let Some(i) = attr_idx {
+                last_arg_for_attr[*i as usize] = Some(arg_idx);
+            }
+        }
+        for (arg_idx, (arg, attr_idx)) in args.iter().zip(arg_attr_idx.iter()).enumerate() {
             if let ValueView::Pair(key, value) = arg.view() {
                 if build_owned_attrs.contains(key.as_str()) {
                     continue;
                 }
                 match attr_idx.map(|i| i as usize) {
+                    Some(i) if last_arg_for_attr[i] != Some(arg_idx) => None,
                     Some(i) => {
                         if plan.attr_binds[i] {
-                            self.check_attr_store_type(cn_resolved, key, '$', value.deref_container())?;
+                            let needs_check = match plan.store_check_needed.get(i) {
+                                Some(memo) => *memo.get_or_init(|| {
+                                    self.attr_store_has_constraint(cn_resolved, key)
+                                }),
+                                None => true,
+                            };
+                            if needs_check {
+                                self.check_attr_store_type(
+                                    cn_resolved,
+                                    key,
+                                    '$',
+                                    value.deref_container(),
+                                )?;
+                            }
                             Self::bind_constructor_attribute(
                                 &mut attributes, plan.attr_syms[i], key, value.clone(),
                             );
                             deferred_defaults.retain(|d| d.name.as_str() != &**key);
                             continue;
                         }
+                        let sigil = plan.class_attrs[i].sigil;
+                        // The argument that seeded the attribute above was
+                        // coerced there already: reuse that value instead of
+                        // coercing (a `%` attribute: building a Hash) again.
+                        let seeded = provided_attrs[i]
+                            .as_ref()
+                            .filter(|p| p.arg_idx == arg_idx);
                         let value = value.deref_container();
                         // Sigil-coerce like `dispatch_new` does: a `%`-attribute
                         // provided as a (list of) Pair(s) becomes a Hash, a
                         // `@`-attribute provided as a List becomes an Array
                         // (META6's `multi method new(*%items) { self.bless(|%items) }`
                         // passes `provides => ("Test::META" => "lib/...",)`).
-                        let sigil = plan.class_attrs[i].sigil;
-                        let coerced = if let Some(type_name) = plan.attr_is_types.get(key.as_str())
+                        let coerced = if let Some(seeded) = seeded {
+                            seeded.value.clone()
+                        } else if let Some(type_name) = plan.attr_is_types.get(key.as_str())
                         {
                             // An `is Type` container is owned by its declared
                             // container type, not by the generic sigil
@@ -742,7 +788,8 @@ impl Interpreter {
                         };
                         let coerced = match plan.attr_constraints[i].as_ref() {
                             Some(tc)
-                                if sigil == '$'
+                                if seeded.is_none()
+                                    && sigil == '$'
                                     && !coerced.is_nil()
                                     && crate::runtime::types::is_coercion_constraint(tc) =>
                             {
@@ -753,7 +800,9 @@ impl Interpreter {
                         // Raku: assigning `Nil` to a scalar container resets it
                         // to the container's declared type default (see the
                         // matching seed in `provided_attrs` above).
-                        let coerced = if sigil == '$' && coerced.is_nil() {
+                        let coerced = if let Some(seeded) = seeded.filter(|p| p.from_nil) {
+                            seeded.value.clone()
+                        } else if seeded.is_none() && sigil == '$' && coerced.is_nil() {
                             self.attr_store_nil_default(
                                 cn_resolved,
                                 &plan.class_attrs[i].name,
@@ -764,12 +813,29 @@ impl Interpreter {
                             // The attribute's type (a `subset` included) and
                             // `where` clause hold for a blessed value as they
                             // do for an assigned one, as in `.new`.
-                            let checked = self.check_attr_store_type(
-                                cn_resolved,
-                                &plan.class_attrs[i].name,
-                                sigil,
-                                coerced,
-                            )?;
+                            // Skipped when the attribute has neither a type nor
+                            // a `where` (memoized on the plan): the check would
+                            // return the value unchanged.
+                            let needs_check = sigil == '$'
+                                && match plan.store_check_needed.get(i) {
+                                    Some(memo) => *memo.get_or_init(|| {
+                                        self.attr_store_has_constraint(
+                                            cn_resolved,
+                                            &plan.class_attrs[i].name,
+                                        )
+                                    }),
+                                    None => true,
+                                };
+                            let checked = if needs_check {
+                                self.check_attr_store_type(
+                                    cn_resolved,
+                                    &plan.class_attrs[i].name,
+                                    sigil,
+                                    coerced,
+                                )?
+                            } else {
+                                coerced
+                            };
                             Self::itemize_attr_store_value(sigil, checked)
                         };
                         attributes.insert(plan.attr_syms[i], coerced)
@@ -794,10 +860,12 @@ impl Interpreter {
         // storage (which `Array` methods on the instance delegate to). Only
         // touch the storage when there are positional args, so a plain
         // named-args `bless` keeps the empty storage seeded by `dispatch_new`.
-        if self
-            .class_mro(cn_resolved)
+        // The MRO is read once for the container-subclass checks and the
+        // native payload seeding below.
+        let class_mro = self.class_mro(cn_resolved);
+        if class_mro
             .iter()
-            .any(|n| *n == "Array" || *n == "List")
+            .any(|n| *n == crate::sym!("Array") || *n == crate::sym!("List"))
         {
             // ADR-0054 S4: a `Slip` value always flattens into a slurpy
             // positional list context, regardless of call-site `|` syntax.
@@ -834,10 +902,9 @@ impl Interpreter {
         // `dict` and `seen-lock` keys (#13087). `Hash.new(a => 1)` on a
         // subclass stores its pairs through `dispatch_new` instead.
         // Bare positional args are folded as alternating key/value entries.
-        if self
-            .class_mro(cn_resolved)
+        if class_mro
             .iter()
-            .any(|n| *n == "Hash" || *n == "Map")
+            .any(|n| *n == crate::sym!("Hash") || *n == crate::sym!("Map"))
         {
             let hash_args: Vec<Value> = args
                 .iter()
@@ -849,7 +916,6 @@ impl Interpreter {
                 attributes.insert("__mutsu_hash_storage", storage);
             }
         }
-        let class_mro = self.class_mro(cn_resolved);
         let positional_args: Vec<Value> = args
             .iter()
             .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
@@ -887,9 +953,9 @@ impl Interpreter {
         }
         // See `quanthash_subclass`: a `Set`/`Bag`/`Mix` (or `*Hash`) subclass
         // keeps its entries in `__baggy_data__`.
-        self.seed_quanthash_storage(cn_resolved, &mut attributes, &positional_args)?;
+        self.seed_quanthash_storage(class_name, &mut attributes, &positional_args)?;
         // Embed `is default(...)` element defaults into `@`/`%` containers.
-        self.apply_container_attribute_defaults(cn_resolved, &mut attributes);
+        self.apply_container_attribute_defaults(class_name, &mut attributes);
         crate::alloc_scope_end!(_sc_container);
         // Build the instance BEFORE the BUILD/TWEAK phases and thread its shared
         // attribute cell through them (raku semantics: `self` inside BUILD/TWEAK
@@ -944,7 +1010,7 @@ impl Interpreter {
         }
         // `bless` also runs a user BUILDALL/POPULATE (Rakudo: bless calls
         // BUILDALL) — see `run_user_buildall_hook` for the semantics.
-        self.run_user_buildall_hook(cn_resolved, &inv, &args)?;
+        self.run_user_buildall_hook(class_name, &inv, &args)?;
         // And so is `is required`: Rakudo enforces it in `BUILDALL`, which
         // `bless` runs, so a class whose own `method new { self.bless: |%h }`
         // replaces the default constructor — the commonest custom-constructor
@@ -953,7 +1019,7 @@ impl Interpreter {
         // attribute. mutsu only checked it on the default-`new` path, so any
         // such class silently constructed with the attribute unset. Checked
         // last, because BUILD/TWEAK/BUILDALL are all entitled to supply it.
-        self.enforce_required_attributes_after_build(cn_resolved, &inv, &args)?;
+        self.enforce_required_attributes_after_build(class_name, &inv, &args)?;
         Ok(inv)
     }
 
@@ -964,14 +1030,16 @@ impl Interpreter {
     /// pre-BUILD seed leaves on an untyped attribute.
     pub(crate) fn enforce_required_attributes_after_build(
         &mut self,
-        class_key: &str,
+        class_sym: crate::symbol::Symbol,
         inv: &Value,
         args: &[Value],
     ) -> Result<(), RuntimeError> {
         // The attribute list is class shape: the cached per-class plan holds
         // it (dropped with the dispatch caches at every class-shape mutation),
-        // so a construction does not re-collect it from the MRO.
-        let plan = self.native_ctor_plan(crate::symbol::Symbol::intern(class_key));
+        // so a construction does not re-collect it from the MRO. The class
+        // arrives interned: a by-name key would re-intern it on every
+        // construction.
+        let plan = self.native_ctor_plan(class_sym);
         let class_attrs_info = &*plan.class_attrs;
         if !class_attrs_info.iter().any(|a| a.is_required.is_some()) {
             return Ok(());
@@ -1022,7 +1090,7 @@ impl Interpreter {
     /// `native_mu_base`.
     pub(crate) fn run_user_buildall_hook(
         &mut self,
-        class_key: &str,
+        class_sym: crate::symbol::Symbol,
         instance: &Value,
         args: &[Value],
     ) -> Result<(), RuntimeError> {
@@ -1033,9 +1101,7 @@ impl Interpreter {
         // now a cached-plan field read instead of an MRO walk of registry
         // lookups that interned both the class and the method name at every
         // level.
-        let Some(method) = self
-            .native_ctor_plan(crate::symbol::Symbol::intern(class_key))
-            .user_buildall
+        let Some(method) = self.native_ctor_plan(class_sym).user_buildall
         else {
             return Ok(());
         };
@@ -1053,20 +1119,25 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        self.native_bless_applies(target)
+            .then(|| self.dispatch_bless(target, args.to_vec()))
+    }
+
+    /// Whether [`Self::try_native_bless`] answers for `target`: a registered
+    /// class (or its instance) with no user or role-composed `bless`. A caller
+    /// that owns its argument list asks this, then hands the list to
+    /// [`Self::dispatch_bless`] without the copy.
+    // Cost: O(1): a registry probe and the class's cached plan flag.
+    pub(crate) fn native_bless_applies(&mut self, target: &Value) -> bool {
         let class_name = match target.view() {
             ValueView::Package(name) => name,
             ValueView::Instance { class_name, .. } => class_name,
-            _ => return None,
+            _ => return false,
         };
-        if !self.registry().classes.contains_key(class_name.as_str()) {
-            return None;
-        }
         // The user-`bless`-override probe is cached in the per-class plan (an
         // MRO + registry scan otherwise paid on every construction).
-        if self.native_ctor_plan(class_name).has_custom_bless {
-            return None;
-        }
-        Some(self.dispatch_bless(target, args.to_vec()))
+        self.registry().classes.contains_key(class_name.as_str())
+            && !self.native_ctor_plan(class_name).has_custom_bless
     }
 
     /// The BUILD phase of `bless`: invoke every BUILD submethod (own and
@@ -1159,7 +1230,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = args;
         let enum_name = match target.view() {
-            ValueView::Package(name) if name == "Bool" => Some("Bool".to_string()),
+            ValueView::Package(name) if name == crate::sym!("Bool") => Some("Bool".to_string()),
             ValueView::Bool(_) => Some("Bool".to_string()),
             ValueView::Package(name)
                 if self.registry().enum_types.contains_key(&name.resolve()) =>
@@ -1286,7 +1357,7 @@ impl Interpreter {
         if !self
             .class_mro(&class_name.resolve())
             .iter()
-            .any(|name| name == "DateTime")
+            .any(|name| *name == crate::sym!("DateTime"))
         {
             return None;
         }

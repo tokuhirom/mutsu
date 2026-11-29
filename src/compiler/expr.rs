@@ -568,8 +568,7 @@ impl Compiler {
                     // with the calling context (App::Moneymoor's `valid-date`,
                     // ~0.5 ms per read inside `compute`).
                     let key = crate::runtime::term_names::term_key(name);
-                    let name_idx = self.code.add_constant(Value::str(key));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_outer_term_constant_read(key);
                 } else if let Some(&slot) = self.local_map.get(name.as_str()) {
                     if self.constant_vars_in_scope.contains(name.as_str())
                         || name == "self"
@@ -660,8 +659,12 @@ impl Compiler {
                 let rw_arg_callee = self.pending_rw_arg_list_callee.take();
                 let is_root_list = self.expr_depth <= 1;
                 // Elements are stored into the list -> a closure element escapes.
+                let deferred_slips = Self::deferred_slips(elems);
                 self.with_escape(true, |c| {
                     for (elem_idx, elem) in elems.iter().enumerate() {
+                        if c.compile_deferred_slip(&deferred_slips, elem_idx, elem) {
+                            continue;
+                        }
                         // ... and it holds an array/hash ELEMENT's container for
                         // the same reason: rakudo's
                         // `my @a = 1, 2; my (\p, \q) := (@a[0], @a[1]); p = 9`
@@ -757,6 +760,7 @@ impl Compiler {
                         }
                     }
                 });
+                self.emit_deferred_slips(&deferred_slips);
                 self.code.emit(OpCode::MakeArray(elems.len() as u32));
             }
             Expr::BracketArray(elems, trailing_comma) => {
@@ -779,6 +783,7 @@ impl Compiler {
                             c.emit_wrap_var_ref(name);
                             c.code.emit(OpCode::MakeNamedArg {
                                 readonly: c.is_readonly_param_operand(right),
+                                lazy: false,
                             });
                             continue;
                         }
@@ -963,7 +968,7 @@ impl Compiler {
                 modifier: None,
                 ..
             } if args.is_empty()
-                && name == "WHO"
+                && *name == crate::sym!("WHO")
                 && matches!(target.as_ref(), Expr::BareWord(p) if matches!(p.as_str(), "MY" | "LEXICAL" | "OUTER")) =>
             {
                 let Expr::BareWord(package) = target.as_ref() else {
@@ -983,7 +988,7 @@ impl Compiler {
                 modifier: None,
                 quoted: false,
                 sugar: false,
-            } if args.is_empty() && name == "list" => {
+            } if args.is_empty() && *name == crate::sym!("list") => {
                 self.compile_expr(&Expr::MethodCall {
                     target: target.clone(),
                     name: *name,
@@ -1009,18 +1014,15 @@ impl Compiler {
                 quoted: false,
                 sugar: false,
             } if args.is_empty()
-                && name == "defined"
+                && *name == crate::sym!("defined")
                 && super::with_defined::is_defined_probe_target(target) =>
             {
+                // `CallDefined` is the `.defined` call `andthen`/`orelse`
+                // make: a user `.defined` (class, role mixin, type object) is
+                // dispatched, anything else answers structurally with no
+                // method dispatch (#18274: ~3k instructions per `with`).
                 self.compile_expr(target);
-                let name_idx = self.code.add_constant(Value::str_from("defined"));
-                self.code.emit(OpCode::CallMethod {
-                    name_idx,
-                    arity: 0,
-                    modifier_idx: None,
-                    quoted: false,
-                    arg_sources_idx: None,
-                });
+                self.code.emit(OpCode::CallDefined);
             }
             // `(EXPR).method` is exactly `EXPR.method`. Parentheses in Raku are
             // pure grouping: they never introduce a container and never strip
@@ -1059,7 +1061,7 @@ impl Compiler {
                 modifier,
                 quoted,
                 ..
-            } if name == "VAR"
+            } if *name == crate::sym!("VAR")
                 && args.is_empty()
                 && modifier.is_none()
                 && !quoted
@@ -1090,7 +1092,11 @@ impl Compiler {
                 modifier,
                 quoted,
                 ..
-            } if name == "return-rw" && args.is_empty() && modifier.is_none() && !quoted => {
+            } if *name == crate::sym!("return-rw")
+                && args.is_empty()
+                && modifier.is_none()
+                && !quoted =>
+            {
                 let call = Expr::Call {
                     name: *name,
                     args: vec![(**target).clone()],
@@ -1105,7 +1111,7 @@ impl Compiler {
                 modifier,
                 quoted,
                 ..
-            } if name == "VAR"
+            } if *name == crate::sym!("VAR")
                 && args.is_empty()
                 && modifier.is_none()
                 && !quoted

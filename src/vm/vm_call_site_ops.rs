@@ -137,6 +137,11 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
+        // A site whose last call the accessor lane answered replays it in
+        // front of every layer below (`vm_method_site_ic`).
+        if let Some(result) = self.try_method_site_ic(code, ip) {
+            return result;
+        }
         // A built-in method with a row in the method table, on an inline
         // receiver of a shape the table covers (`vm_call_method_site_lane`).
         if let Some(answer) = self.try_call_method_site_lane(code, ip) {
@@ -233,6 +238,31 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
+        // A pure built-in method on an inert scalar with no arguments,
+        // answered from the site's memo before anything else
+        // (`vm_scalar_row_front`).
+        if let Some(result) = self.try_scalar_row_front(code, ip) {
+            return result;
+        }
+        // Out-of-band named values take their Pairs, and lazy `:$var`
+        // arguments are resolved, before anything reads the arguments
+        // (`vm_method_named_args`; `vm_lazy_named_args`, #19384).
+        if let Some(result) = self.try_method_site_named_ctor(code, ip) {
+            return result;
+        }
+        self.materialize_method_site_named_args(code, ip);
+        if let Some(result) = self.resolve_lazy_named_args(code, ip) {
+            return result;
+        }
+        // A site whose last call a plan or the accessor lane answered
+        // replays it in front of every layer below (`vm_method_site_ic`).
+        if let Some(result) = self.try_method_site_ic(code, ip) {
+            return result;
+        }
+        // `Type.new(...)` on a class the ctor lane holds (`vm_ctor_site_front`).
+        if let Some(result) = self.try_ctor_site_front(code, ip) {
+            return result;
+        }
         // `.VAR` of a readonly sigilless term bound to a value is that value
         // (`my \s = 5; s.VAR.^name` is `Int`); the term keeps no env marker
         // for the by-name `.VAR` path to find (ADR-17376).
@@ -288,6 +318,7 @@ impl Interpreter {
                 modifier_idx,
                 quoted,
                 arg_sources_idx,
+                ..
             } => {
                 if *arity == 0 && Self::const_str(code, *name_idx) == "VAR" {
                     self.publish_reflected_binding(code, *target_name_idx, *target_slot);
@@ -549,11 +580,18 @@ impl Interpreter {
 
     /// `OpCode::JumpIfNotNil` condition: PEEKS the tested value (kept on the
     /// stack on both paths -- `//`-style short-circuit); true when defined.
+    /// A `Proxy` is tested through its FETCH, but stays the operand: rakudo's
+    /// `//` returns its left side as is, container included (#19611).
     #[inline]
-    pub(super) fn jump_if_not_nil_taken(&mut self) -> bool {
+    pub(super) fn jump_if_not_nil_taken(&mut self) -> Result<bool, RuntimeError> {
         Self::mark_failure_handled_on_stack(&mut self.stack);
         let val = self.stack.last().unwrap().clone();
-        self.value_is_defined_dispatch(&val)
+        if val.is_proxy_value() {
+            let mut fetched = self.auto_fetch_proxy(&val)?;
+            Self::mark_failure_handled_on_stack(std::slice::from_mut(&mut fetched));
+            return Ok(self.value_is_defined_dispatch(&fetched));
+        }
+        Ok(self.value_is_defined_dispatch(&val))
     }
 
     /// `OpCode::StateVarInitGuard` condition, keyed on the opcode's state key:

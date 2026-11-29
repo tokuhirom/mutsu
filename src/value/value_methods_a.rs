@@ -50,6 +50,10 @@ impl Value {
     pub fn str(s: String) -> Self {
         Value::Str(Arc::new(crate::value::StrBody::Flat(s)))
     }
+    /// A `Str` holding an already-built body (e.g. a [`crate::value::StrBody::Slice`]).
+    pub(crate) fn str_from_body(body: crate::value::StrBody) -> Self {
+        Value::Str(Arc::new(body))
+    }
     pub fn str_from(s: &str) -> Self {
         Value::Str(Arc::new(crate::value::StrBody::Flat(s.to_string())))
     }
@@ -80,16 +84,18 @@ impl Value {
     // Cost: O(1).
     #[inline]
     pub fn is_iteration_end(&self) -> bool {
-        match self.view() {
-            ValueView::Instance { id, .. } => id == crate::value::ITERATION_END_ID,
+        if let Some(inst) = self.as_instance() {
+            inst.id == crate::value::ITERATION_END_ID
+        } else if self.is_container_ref() {
             // A `pull-one` that hands back a bound attribute (`my $this :=
             // $!value; ... $this` with `$!value := IterationEnd`) returns the
             // cell holding the sentinel; the consumer reads what it holds.
-            ValueView::ContainerRef(_) => matches!(
-                self.deref_container().view(),
-                ValueView::Instance { id, .. } if id == crate::value::ITERATION_END_ID
-            ),
-            _ => false,
+            matches!(
+                self.deref_container().as_instance(),
+                Some(inst) if inst.id == crate::value::ITERATION_END_ID
+            )
+        } else {
+            false
         }
     }
     /// A regex value over the pattern `s`. A regex is a code object, so even
@@ -657,8 +663,14 @@ impl Value {
         Value::uni_from_codepoints(form, text.chars().map(|c| c as u32))
     }
     /// Create a Uni value directly from its codepoints — the stored form.
-    pub fn uni_from_codepoints(form: String, codes: impl IntoIterator<Item = u32>) -> Self {
-        Value::Uni(Box::new(UniData::new(form, codes.into_iter().collect())))
+    pub fn uni_from_codepoints(
+        form: impl Into<std::borrow::Cow<'static, str>>,
+        codes: impl IntoIterator<Item = u32>,
+    ) -> Self {
+        Value(super::nanbox::NanBox::from_uni(UniData::new(
+            form,
+            codes.into_iter().collect(),
+        )))
     }
     /// Create a CustomTypeInstance value (boxed payload).
     pub fn custom_type_instance(
@@ -1218,59 +1230,57 @@ impl Value {
     /// Read through a `ContainerRef` or explicit `.VAR` container view and apply
     /// `f` to the inner value WITHOUT cloning it.
     pub fn with_deref<R>(&self, f: impl FnOnce(&Value) -> R) -> R {
-        match self.view() {
-            ValueView::ContainerRef(arc) => {
-                // ADR-8069: a published payload-free word is read with one
-                // atomic load and no lock (see `value::cell_publish`).
-                if let Some(inner) = arc.published_value() {
-                    return if self.container_ref_is_itemized() {
-                        f(&inner.itemize_for_element_store())
-                    } else {
-                        f(&inner)
-                    };
-                }
-                // ADR-0068: the cell's own `Mutex` does not exclude the element
-                // store, which derives a raw pointer into this same slot and
-                // then mutates it with the lock released. Without this a
-                // concurrent read clones a half-overwritten `Value` and takes a
-                // refcount on a node the writer already dropped. A no-op (one
-                // relaxed load) until a VM mutator thread is spawned.
-                let _cross_thread =
-                    crate::value::container_lock::ContainerStructGuard::acquire_for_cell(&arc);
-                let inner = arc.lock().unwrap();
-                // Collapse a redundant cell chain. A cell whose content is
-                // ITSELF a cell is what a `:=` REBIND leaves behind: the new
-                // binding's cell is stored *through* the name's old one so the
-                // old cell's holders (a caller frame's local slot, which the
-                // binding routine cannot reach) follow the rebind. It is never
-                // a value anyone means to see, so stopping at the first cell
-                // hands the consumer a container where it expects the
-                // contained Array/Hash -- `@q.elems` answered 1 and `@q.push`
-                // died with "No such method 'push' for invocant of type
-                // 'Array'" ([#8759](https://github.com/tokuhirom/mutsu/issues/8759)).
-                if inner.is_container_ref() {
-                    let nested = inner.clone();
-                    drop(inner);
-                    return Self::with_deref_chain(nested, f);
-                }
-                if self.container_ref_is_itemized() {
-                    let itemized = inner.clone().itemize_for_element_store();
-                    f(&itemized)
+        if let Some(arc) = self.as_container_ref() {
+            // ADR-8069: a published payload-free word is read with one
+            // atomic load and no lock (see `value::cell_publish`).
+            if let Some(inner) = arc.published_value() {
+                return if self.container_ref_is_itemized() {
+                    f(&inner.itemize_for_element_store())
                 } else {
                     f(&inner)
-                }
+                };
             }
-            ValueView::ContainerView(arc) => {
-                // Explicit `.VAR` views expose the cell itself and do not carry
-                // the holder-local itemization flavour.
-                if let Some(inner) = arc.published_value() {
-                    return f(&inner);
-                }
-                let _cross_thread =
-                    crate::value::container_lock::ContainerStructGuard::acquire_for_cell(&arc);
-                f(&arc.lock().unwrap())
+            // ADR-0068: the cell's own `Mutex` does not exclude the element
+            // store, which derives a raw pointer into this same slot and
+            // then mutates it with the lock released. Without this a
+            // concurrent read clones a half-overwritten `Value` and takes a
+            // refcount on a node the writer already dropped. A no-op (one
+            // relaxed load) until a VM mutator thread is spawned.
+            let _cross_thread =
+                crate::value::container_lock::ContainerStructGuard::acquire_for_cell(&arc);
+            let inner = arc.lock().unwrap();
+            // Collapse a redundant cell chain. A cell whose content is
+            // ITSELF a cell is what a `:=` REBIND leaves behind: the new
+            // binding's cell is stored *through* the name's old one so the
+            // old cell's holders (a caller frame's local slot, which the
+            // binding routine cannot reach) follow the rebind. It is never
+            // a value anyone means to see, so stopping at the first cell
+            // hands the consumer a container where it expects the
+            // contained Array/Hash -- `@q.elems` answered 1 and `@q.push`
+            // died with "No such method 'push' for invocant of type
+            // 'Array'" ([#8759](https://github.com/tokuhirom/mutsu/issues/8759)).
+            if inner.is_container_ref() {
+                let nested = inner.clone();
+                drop(inner);
+                return Self::with_deref_chain(nested, f);
             }
-            _ => f(self),
+            if self.container_ref_is_itemized() {
+                let itemized = inner.clone().itemize_for_element_store();
+                f(&itemized)
+            } else {
+                f(&inner)
+            }
+        } else if let Some(arc) = self.as_container_view() {
+            // Explicit `.VAR` views expose the cell itself and do not carry
+            // the holder-local itemization flavour.
+            if let Some(inner) = arc.published_value() {
+                return f(&inner);
+            }
+            let _cross_thread =
+                crate::value::container_lock::ContainerStructGuard::acquire_for_cell(&arc);
+            f(&arc.lock().unwrap())
+        } else {
+            f(self)
         }
     }
 
@@ -1337,7 +1347,7 @@ impl Value {
             return self.clone();
         }
         self.with_deref(|inner| {
-            if matches!(inner.view(), ValueView::HashEntryRef { .. }) {
+            if inner.is_hash_entry_ref_value() {
                 inner.hash_entry_read()
             } else {
                 inner.clone()
@@ -1369,7 +1379,7 @@ impl Value {
     /// captured container.
     // Cost: O(c), c = the cells in the chain; O(1) for a plain value or one cell.
     pub fn deref_clone(&self) -> Value {
-        if let ValueView::ContainerRef(arc) = self.view() {
+        if let Some(arc) = self.as_container_ref() {
             // The flavour that counts is the LAST holder's: an attribute's own
             // Scalar cell around an itemized value-share cell (Slice 2e) reads
             // as that itemized share, exactly as `with_deref` recurses into it.
@@ -1389,7 +1399,7 @@ impl Value {
                 let guard = arc.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 guard.clone()
             };
-            if !matches!(first.view(), ValueView::ContainerRef(_)) {
+            if !first.is_container_ref() {
                 return if itemized {
                     first.itemize_for_element_store()
                 } else {
@@ -1440,7 +1450,10 @@ impl Value {
         val: &Value,
     ) {
         let mut inner = arc.lock().unwrap();
-        if matches!(inner.view(), ValueView::HashEntryRef { .. })
+        // Tag probes only, never `view()`: a lazy Match on either side (the
+        // `$/` cell a substitution publishes each occurrence through) would
+        // otherwise be materialized just to see it is neither shape.
+        if inner.is_hash_entry_ref_value()
             && let Some(terminal) = inner.hash_entry_terminal()
         {
             terminal.insert(Value::ContainerRef(arc.clone()));
@@ -1464,7 +1477,8 @@ impl Value {
         // (Slice 2a/2e, `vm/vm_attr_share.rs`) which the source variable holds
         // too, and a Scalar assignment rebinds the Scalar rather than
         // overwriting the shared source.
-        if !matches!(val.view(), ValueView::ContainerRef(_))
+        if !val.is_container_ref()
+            && inner.is_container_ref()
             && !inner.container_ref_is_itemized()
             && let ValueView::ContainerRef(nested) = inner.view()
             && !crate::gc::Gc::ptr_eq(&nested, arc)
@@ -1525,15 +1539,37 @@ impl Value {
     /// but a later write is a real Hash element store and must create the
     /// per-value container. Routing all writes through this chokepoint also
     /// keeps promoted aliases from being replaced by nested containers.
+    // Cost: O(1) expected (one probe; an insert moves `key` in).
     pub fn hash_insert_through(map: &mut ValueMap, key: String, val: Value) {
         match map.get_mut(&key) {
-            Some(slot) if slot.is_container_ref() => Value::assign_element_slot(slot, val),
-            Some(slot) => {
-                *slot = val.itemize_for_hash_element();
-            }
+            Some(slot) => Value::hash_store_into_entry(slot, val),
             None => {
                 map.insert(key, val.itemize_for_hash_element());
             }
+        }
+    }
+
+    /// [`Self::hash_insert_through`] for a borrowed key: an overwrite of a
+    /// present entry builds no `String`; only an insert copies the key (#19289).
+    // Cost: O(1) expected, plus O(k) to copy a new key, k = key bytes.
+    pub fn hash_insert_through_str(map: &mut ValueMap, key: &str, val: Value) {
+        match map.get_mut(key) {
+            Some(slot) => Value::hash_store_into_entry(slot, val),
+            None => {
+                map.insert(key.to_owned(), val.itemize_for_hash_element());
+            }
+        }
+    }
+
+    /// The write into a present hash entry, shared by the two insert forms:
+    /// through a `ContainerRef` cell (keeping a `:=` binding), else a
+    /// replacement of the entry as a Hash element container.
+    // Cost: O(1).
+    fn hash_store_into_entry(slot: &mut Value, val: Value) {
+        if slot.is_container_ref() {
+            Value::assign_element_slot(slot, val);
+        } else {
+            *slot = val.itemize_for_hash_element();
         }
     }
 

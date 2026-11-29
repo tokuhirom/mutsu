@@ -11,9 +11,9 @@ authoritative by construction:
   site/content/opcodes.json (site/opcodes.html)
     - src/opcode.rs, `enum OpCode`: each variant, its operands, the `///` doc
       comment above it, and the `// -- Section --` comment it sits under;
-    - src/vm/vm_exec_dispatch.rs, `exec_one_dispatch`: the `// Cost:` line
-      AGENTS.md requires above every `OpCode::` arm
-      (docs/complexity-annotations.md).
+    - src/vm/vm_exec_dispatch.rs, `exec_one_dispatch`'s groups, and
+      src/vm/vm_exec_front.rs, its front: the `// Cost:` line AGENTS.md
+      requires above every `OpCode::` arm (docs/complexity-annotations.md).
 
   site/content/types.json (site/types.html)
     - src/value/nanbox/mod.rs, `enum Kind` and `payload_op`: every tag a
@@ -47,6 +47,9 @@ import sys
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OPCODE_RS = "src/opcode.rs"
 DISPATCH_RS = "src/vm/vm_exec_dispatch.rs"
+# The dispatcher's frameless front answers a few thin opcodes; their only arm
+# is there (`exec_one_front`).
+DISPATCH_FRONT_RS = "src/vm/vm_exec_front.rs"
 NANBOX_RS = "src/value/nanbox/mod.rs"
 CATALOG_RS = "src/builtin_types/catalog.rs"
 CATALOG_ROW_FILES = (
@@ -219,8 +222,14 @@ def parse_opcodes() -> list[dict]:
 
 
 def parse_dispatch() -> dict[str, dict]:
-    lines = read_lines(DISPATCH_RS)
     arms: dict[str, dict] = {}
+    for rel in (DISPATCH_FRONT_RS, DISPATCH_RS):
+        parse_dispatch_file(rel, arms)
+    return arms
+
+
+def parse_dispatch_file(rel: str, arms: dict[str, dict]) -> None:
+    lines = read_lines(rel)
     for i, line in enumerate(lines):
         if not ARM_RE.match(line):
             continue
@@ -238,8 +247,9 @@ def parse_dispatch() -> dict[str, dict]:
                 cost = " ".join([text[len("Cost:"):].strip()] + [t.strip() for t in block[k + 1:]])
                 break
         for name in names:
-            arms.setdefault(name, {"cost": cost, "dispatch_line": i + 1})
-    return arms
+            arms.setdefault(
+                name, {"cost": cost, "dispatch_line": i + 1, "dispatch_file": rel}
+            )
 
 
 def parse_kinds() -> list[dict]:
@@ -339,6 +349,7 @@ def build_opcodes(problems: list[str]) -> dict:
         arm = arms.get(op["name"])
         op["cost"] = arm["cost"] if arm else None
         op["dispatch_line"] = arm["dispatch_line"] if arm else None
+        op["dispatch_file"] = arm["dispatch_file"] if arm else None
 
     categories: list[dict] = []
     for op in ops:

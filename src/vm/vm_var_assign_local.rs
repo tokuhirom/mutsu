@@ -135,7 +135,7 @@ impl Interpreter {
         self.check_readonly_for_modify(name)?;
         // Bound array SLICE write-through (`@slice := @array[1,2]; @slice =
         // ...`): the local's OWN elements are shared `ContainerRef` cells
-        // (from the bind-time slice promotion, §4 BLOCKERS.md test 15). A
+        // (from the bind-time slice promotion, roast/S09-subscript/slice.t). A
         // whole-array assignment writes through each cell instead of
         // replacing the slot, bounded by the slice's own (fixed) arity —
         // extra RHS values are discarded, matching raku's bound-slice
@@ -874,6 +874,19 @@ impl Interpreter {
         if !(name.starts_with('%')
             || name.starts_with('@')
             || self.take_pending_sigilless_slot(code, idx, name))
+        {
+            return Ok(None);
+        }
+        // An `@`/`%` attribute (`@!r = ...` in a `TWEAK`) whose slot and
+        // attribute cell (the store of record) both hold a plain Array/Hash is
+        // neither tied nor mixed: the probes below (two by-name env walks)
+        // could find nothing. Same fast-out as `maybe_tied_store_reassign_named`.
+        if !checked_sigilless
+            && Self::is_array_hash_attr_twigil(name)
+            && Self::is_plain_aggregate(&self.locals[idx])
+            && self
+                .read_self_attr_cell(name)
+                .is_some_and(|v| Self::is_plain_aggregate(&v))
         {
             return Ok(None);
         }

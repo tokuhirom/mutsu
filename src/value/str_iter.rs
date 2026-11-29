@@ -172,11 +172,15 @@ impl StrIterSpec {
         Some(range)
     }
 
-    /// Rakudo's `pull-one`: the next element, or `None` at the end.
-    // Cost: O(k), k = bytes the cursor moves over, plus the copy of the element.
+    /// Rakudo's `pull-one`: the next element, or `None` at the end. The
+    /// element shares the invocant's buffer ([`StrBody::slice_of`]).
+    // Cost: O(k), k = bytes the cursor moves over (plus a copy of the element
+    // only when `slice_of` declines to share).
     pub(crate) fn pull_one(&mut self) -> Option<Value> {
         let (start, end) = self.advance()?;
-        Some(Value::str(self.text[start..end].to_string()))
+        Some(Value::str_from_body(StrBody::slice_of(
+            &self.text, start, end,
+        )))
     }
 
     /// Append up to `n` more elements to `out` (Rakudo's `push-exactly`;
@@ -208,7 +212,7 @@ impl StrIterSpec {
 /// The invocant's payload as a shared `Arc<StrBody>`: a `Str` hands out its
 /// own `Arc` (no copy), anything else is stringified once.
 // Cost: O(1) for a `Str`; O(n) to stringify anything else.
-fn shared_text(target: &Value) -> Arc<StrBody> {
+pub(crate) fn shared_text(target: &Value) -> Arc<StrBody> {
     match target.view() {
         crate::value::ValueView::Str(s) => Arc::clone(&s),
         _ => Arc::new(target.to_string_value().into()),

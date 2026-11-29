@@ -88,7 +88,7 @@ pub(crate) fn seq_consumed_error() -> RuntimeError {
 pub(crate) fn is_seq_consumed_error(err: &RuntimeError) -> bool {
     matches!(
         err.exception.as_deref().map(Value::view),
-        Some(ValueView::Instance { class_name, .. }) if class_name == "X::Seq::Consumed"
+        Some(ValueView::Instance { class_name, .. }) if class_name == crate::sym!("X::Seq::Consumed")
     )
 }
 
@@ -601,8 +601,10 @@ mod array_holes;
 mod array_plain_read;
 pub(crate) mod array_shared_store;
 /// The instance-attribute map (`Symbol -> Value`); see [`AttrMap`].
+mod attr_detach;
 mod attr_map;
 mod attr_site;
+mod attr_slots;
 mod attr_store_kind;
 mod bareword_site;
 pub(crate) mod buf_class_names;
@@ -616,6 +618,7 @@ pub(crate) mod container_read;
 mod dispatch_shape;
 pub(crate) mod mixin_identity;
 pub(crate) use dispatch_shape::iterator_kind::native_iterator_is_lazy;
+mod pair_value_swap;
 pub(crate) mod render_guard;
 pub(crate) mod seq_gen;
 mod varref_declared;
@@ -653,6 +656,7 @@ pub(crate) mod label;
 pub(crate) mod lazy_attrs;
 mod lex_import_site;
 mod method_site;
+pub(crate) mod orphan_destroys;
 mod rakuast_attr;
 mod regex_source;
 mod type_decl_site;
@@ -672,9 +676,11 @@ use mixin_type_name::NameSuffixMemo;
 /// NaN-boxed 8-byte representation core (3b-1 step B): the packed word that
 /// IS the `Value` storage. The only module that knows the bit layout.
 mod nanbox;
+mod typed_peek;
 pub use mix_weight::MixWeight;
 pub(crate) use mix_weight::mix_weight_render;
 pub use mix_weight::mix_weight_to_value;
+pub(crate) use typed_peek::InstancePeek;
 pub(crate) mod numeric_coerce;
 pub(crate) mod numeric_payload;
 mod param_copy;
@@ -689,6 +695,7 @@ mod rakuast_colonpair;
 mod rakuast_edit;
 mod rakuast_replace_body;
 pub(crate) mod shaped_array;
+pub(crate) mod shaped_hash;
 pub(crate) use nanbox::CONTAINER_CELLS;
 #[cfg(feature = "jit")]
 pub(crate) use nanbox::jit_words;
@@ -716,7 +723,7 @@ pub(crate) mod split_lines;
 pub(crate) mod state_scope_reaper;
 mod str_body;
 pub(crate) mod str_increment;
-mod str_iter;
+pub(crate) mod str_iter;
 pub(crate) mod str_numeric;
 pub(crate) mod supply_class;
 mod sync_cell;
@@ -750,6 +757,7 @@ pub(crate) use str_iter::{
 };
 pub(crate) use vm_collection::BOOT_SCALAR_VALUE_ATTR;
 pub(crate) mod list_gen;
+pub(crate) mod list_gen_mappy;
 pub(crate) mod list_gen_rotor;
 mod map_grep_items;
 pub(crate) use map_grep_items::{MapGrepChain, MapGrepItems};
@@ -781,7 +789,7 @@ pub(crate) use crate::gc::gc_contents_mut;
 pub(crate) use aliased_mut::gc_data_mut;
 pub(crate) use attr_map::{
     AttrBits, AttrKey, AttrMap, ClassLayout, OBJAT_STR_PAYLOAD, OBJAT_SUBCLASS_MARKER,
-    attr_twigil_base, attr_twigil_sigil,
+    attr_twigil_base, attr_twigil_sigil, is_attr_twigil_sym,
 };
 pub(crate) use attr_site::AttrSiteCaches;
 pub(crate) use attr_store_kind::AttrStoreKind;
@@ -875,9 +883,10 @@ thread_local! {
 /// looking for a `DESTROY` that cannot exist -- two `Symbol::intern`s per MRO
 /// level, per dead instance. On `bench-ctor` (a 21-attribute class) that was
 /// ~8 interns plus a 21-entry map clone per construction, all discarded.
-/// Read at DROP time, not at construction, so a `DESTROY` added later (an
-/// `.^add_method`, an `EVAL`ed class) still fires for everything that dies
-/// after it is registered.
+/// Read at CONSTRUCTION (`InstanceAttrs::new`), as rakudo decides: a `DESTROY`
+/// added later (an `.^add_method`, an `EVAL`ed class) fires for the instances
+/// built after it is registered, not for those already alive. The death-side
+/// reads below stay as a cheap guard.
 static ANY_DESTROY_DECLARED: AtomicBool = AtomicBool::new(false);
 
 /// Record that a user `DESTROY` submethod now exists (see
@@ -900,20 +909,42 @@ fn is_in_destroy_handler() -> bool {
     IN_DESTROY_HANDLER.with(|flag| *flag.borrow())
 }
 
-/// DESTROY-dedup refcounts (instance id -> live `queue_destroy` holders),
-/// SHARDED by id so the per-instance bookkeeping never funnels every thread
-/// through one global mutex: `InstanceAttrs::new` locks it on every user
-/// instance construction and `finalize_destroy` on every instance death, and
-/// under GC=on the dead sweep drops candidates in 16k-node batches while
-/// worker threads keep constructing — one global lock measured 3.5-4.2s of
-/// ping-pong per collect on S17-lowlevel/thread.t (vs ~40ms uncontended).
+/// DESTROY-dedup table (ADR-19510 D4): for an id that more than one node may
+/// carry, how many *registered* nodes of it are alive, and whether the fresh
+/// node of it (the one built when the id was minted) may still be alive.
+///
+/// Two nodes carry one id only when a legacy rebuild calls
+/// `make_instance_with_id` with the id of an existing object. Such a node
+/// registers ([`register_shared_id`]); a node built with an id minted for it
+/// (`InstanceAttrs::new_fresh`) does not, and an alias node
+/// (`InstanceAttrs::with_class`) never queues a DESTROY at all. The DESTROY of
+/// an id fires once, at the death of its last node.
+///
+/// SHARDED by id so the bookkeeping never funnels every thread through one
+/// global mutex (under GC=on the dead sweep drops candidates in 16k-node
+/// batches while worker threads keep constructing — one global lock measured
+/// 3.5-4.2s of ping-pong per collect on S17-lowlevel/thread.t).
 const LIVE_REFCOUNT_SHARDS: usize = 64;
 
+#[derive(Debug)]
+struct SharedIdEntry {
+    /// Registered nodes of this id still alive.
+    registered: usize,
+    /// Whether the id's fresh node may still be alive. The first registration
+    /// of a rebuild assumes it is (a rebuild copies a live object, and with no
+    /// entry yet that object is the fresh node); its death clears this.
+    fresh_alive: bool,
+}
+
+/// Number of entries across every shard of the table, so the death of a fresh
+/// node in a program with no shared ids costs one load instead of a lock.
+static SHARED_ID_ENTRIES: AtomicUsize = AtomicUsize::new(0);
+
 // Keyed by an instance id, which is not attacker-chosen, so the default
-// SipHash buys nothing: it was ~280 instructions of every instance's
-// construction plus drop (#9291).
-fn live_instance_refcounts(id: u64) -> &'static Mutex<rustc_hash::FxHashMap<u64, usize>> {
-    static SHARDS: OnceLock<Vec<Mutex<rustc_hash::FxHashMap<u64, usize>>>> = OnceLock::new();
+// SipHash buys nothing (#9291).
+fn live_instance_refcounts(id: u64) -> &'static Mutex<rustc_hash::FxHashMap<u64, SharedIdEntry>> {
+    static SHARDS: OnceLock<Vec<Mutex<rustc_hash::FxHashMap<u64, SharedIdEntry>>>> =
+        OnceLock::new();
     let shards = SHARDS.get_or_init(|| {
         (0..LIVE_REFCOUNT_SHARDS)
             .map(|_| Mutex::new(rustc_hash::FxHashMap::default()))
@@ -922,8 +953,59 @@ fn live_instance_refcounts(id: u64) -> &'static Mutex<rustc_hash::FxHashMap<u64,
     &shards[(id as usize) & (LIVE_REFCOUNT_SHARDS - 1)]
 }
 
-/// The shared mutable attribute cell of an instance (Phase 3, Stage 1).
-pub(crate) type AttrCell = Arc<RwLock<AttrMap>>;
+/// Count a node built with a caller-supplied `id` (see
+/// [`live_instance_refcounts`]). `rebuild`: the node copies a live object of
+/// that id, so when the id has no entry yet, the live object is its fresh
+/// node. Otherwise (a stable synthetic id, a deserialized one) no fresh node
+/// is assumed. Id 0 is a sentinel no fresh node carries.
+// Cost: O(1), one shard lock.
+fn register_shared_id(id: u64, rebuild: bool) {
+    let mut counts = live_instance_refcounts(id)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let entry = counts.entry(id).or_insert_with(|| {
+        SHARED_ID_ENTRIES.fetch_add(1, Ordering::Relaxed);
+        SharedIdEntry {
+            registered: 0,
+            fresh_alive: rebuild && id != 0,
+        }
+    });
+    entry.registered += 1;
+}
+
+/// The bookkeeping of a dying `queue_destroy` node of `id`: whether its
+/// death is the death of the object's last node, so its DESTROY is due.
+// Cost: O(1): a load for a fresh node while no id is shared, else one shard
+// lock.
+fn node_death_queues_destroy(id: u64, registered: bool) -> bool {
+    if !registered && SHARED_ID_ENTRIES.load(Ordering::Relaxed) == 0 {
+        return true;
+    }
+    let Ok(mut counts) = live_instance_refcounts(id).lock() else {
+        return true;
+    };
+    let Some(entry) = counts.get_mut(&id) else {
+        return true;
+    };
+    if !registered {
+        // The fresh node dies while a rebuilt node of it lives: the last of
+        // those fires the DESTROY.
+        entry.fresh_alive = false;
+        return false;
+    }
+    entry.registered -= 1;
+    if entry.registered > 0 {
+        return false;
+    }
+    let fire = !entry.fresh_alive;
+    counts.remove(&id);
+    SHARED_ID_ENTRIES.fetch_sub(1, Ordering::Relaxed);
+    fire
+}
+
+/// The mutable attribute cell of an object (Phase 3, Stage 1), held inline in
+/// its node (ADR-19510).
+pub(crate) type AttrCell = RwLock<AttrMap>;
 
 thread_local! {
     /// Addresses of attribute cells this thread is currently holding a read
@@ -944,9 +1026,12 @@ thread_local! {
     static PENDING_CELL_WRITES: RefCell<Vec<PendingCellWrite>> = const { RefCell::new(Vec::new()) };
 }
 
-/// A deferred cell write: `(cell address, cell, what to write)`. See
-/// [`PENDING_CELL_WRITES`].
-type PendingCellWrite = (usize, AttrCell, PendingWrite);
+/// A deferred cell write: `(cell address, what to write)`. See
+/// [`PENDING_CELL_WRITES`]. The address is enough: a write is only deferred
+/// while this thread holds a read guard on the cell, so the object outlives
+/// the queue entry, and the last such guard applies it through its own
+/// reference to the cell.
+type PendingCellWrite = (usize, PendingWrite);
 
 /// What a deferred cell write does once it can take the write lock.
 #[derive(Debug)]
@@ -1022,7 +1107,9 @@ pub(crate) struct AttrReadGuard<'a> {
     // writes — otherwise the flush's blocking write lock would deadlock against
     // this guard's own still-held read lock (struct fields drop after `drop`).
     guard: Option<std::sync::RwLockReadGuard<'a, AttrMap>>,
-    addr: usize,
+    /// The cell this guard reads: its address keys [`HELD_READ_CELLS`], and
+    /// the drop applies deferred writes through it.
+    cell: &'a AttrCell,
 }
 
 #[derive(Debug)]
@@ -1033,45 +1120,67 @@ pub(crate) struct InstanceAttrs {
     /// instance — not just the variable `does` was written on — sees the mixin
     /// (Raku's `does` mutates the object; `but` is the copying one).
     class_name: std::sync::atomic::AtomicU32,
-    /// Shared mutable attribute cell.
+    /// Where the attributes live (ADR-19510): inline in this node, or in the
+    /// node this one is an alias of.
     ///
     /// Cross-frame *sharing* (the Raku object-identity semantics that makes an
     /// in-place mutation visible to every alias) comes from cloning the
-    /// `crate::gc::Gc<InstanceAttrs>` held by `Value::Instance` — that aliases this same
-    /// struct and cell. An explicit `InstanceAttrs::clone` (see the manual
-    /// `Clone` impl below) instead makes an *independent* deep copy with a fresh
-    /// cell, preserving the long-standing semantics of the legacy writeback
-    /// sites that do `(*attributes).clone()` to build a detached "updated" map.
-    attributes: AttrCell,
-    /// Cached identity string produced by a user-defined `WHICH` method.
-    ///
-    /// Raku's object identity (`===`, `eqv`, Set/Bag/Mix element keys, object
-    /// hash keys) is `.WHICH`-based, and a class may override `WHICH` to give
-    /// its instances *value* semantics. Computing that answer means running
-    /// user Raku code, which the pure value layer (`value_which_key`,
-    /// `values_identical`) cannot do — those are plain functions with no
-    /// interpreter. So the interpreter deposits the answer here and the pure
-    /// layer reads it; `None` means "this class does not override `WHICH`",
-    /// and identity falls back to the per-object `id`.
-    ///
-    /// Shared through the same `Arc` as the attribute cell (see
-    /// `InstanceAttrs::with_class`), so a reblessed alias of the same object
-    /// sees the same identity.
-    ///
-    /// The same shared side state holds the object's not-yet-materialized
-    /// attributes, if it was built with a [`lazy_attrs::LazyAttrSource`].
-    side: Arc<RwLock<lazy_attrs::InstanceSide>>,
+    /// `crate::gc::Gc<InstanceAttrs>` held by `Value::Instance`. A node that
+    /// shows the same object under another class tag
+    /// ([`InstanceAttrs::with_class`]) is an [`InstanceHome::Alias`] and
+    /// forwards every access to its owner. An explicit `InstanceAttrs::clone`
+    /// (see the manual `Clone` impl) instead makes an *independent* deep copy
+    /// with a fresh cell.
+    home: InstanceHome,
     id: u64,
     queue_destroy: bool,
-    /// Whether `side` may still hold a lazy attribute source: the cheap test
-    /// every attribute access makes before touching the cell (see
-    /// `InstanceAttrs::cell`). Cleared once the source is materialized.
+    /// Whether this node is counted in `live_instance_refcounts` (ADR-19510
+    /// D4): built with a caller-supplied id that another live node may carry.
+    /// A node built with an id minted for it is the only node of that id and
+    /// stays out of the table.
+    registered: bool,
+    /// Whether the side state may still hold a lazy attribute source: the cheap
+    /// test every attribute access makes before touching the cell (see
+    /// `InstanceAttrs::cell`). Cleared once the source is materialized. Only
+    /// meaningful on an owner node.
     lazy_pending: std::sync::atomic::AtomicBool,
     /// Once-guard for DESTROY queueing: `Trace::finalize` (GC-on refcount
     /// death / cycle reclaim) and Rust `Drop` (GC-off, and the eventual memory
     /// drop of a GC node) funnel into the same `finalize_destroy`; whichever
     /// runs first wins and the other becomes a no-op.
     finalized: std::sync::atomic::AtomicBool,
+}
+
+/// Where an [`InstanceAttrs`] node keeps its attributes (ADR-19510).
+#[derive(Debug)]
+pub(crate) enum InstanceHome {
+    /// The object itself: its lock, its slots and its side state live in
+    /// this node, so a plain object is one allocation.
+    Own(ObjectCore),
+    /// A view of another node's object under a different class tag. Always
+    /// points at an [`InstanceHome::Own`] node, which it keeps alive.
+    Alias(crate::gc::Gc<InstanceAttrs>),
+}
+
+/// The storage of one object: its attribute cell and its side state.
+#[derive(Debug)]
+pub(crate) struct ObjectCore {
+    /// The attribute cell: one lock per object, held inline.
+    attributes: RwLock<AttrMap>,
+    /// Per-object side state, allocated the first time something stores into
+    /// it: a user-`WHICH` memo, a RakuAST base, a lazy attribute source, or
+    /// `Attribute.get_value`'s lazy-init bookkeeping. Nearly every object
+    /// never does.
+    ///
+    /// The `which` memo caches the identity string produced by a
+    /// user-defined `WHICH` method. Raku's object identity (`===`, `eqv`,
+    /// Set/Bag/Mix element keys, object hash keys) is `.WHICH`-based, and a
+    /// class may override `WHICH` to give its instances *value* semantics.
+    /// Computing that answer means running user Raku code, which the pure
+    /// value layer cannot do, so the interpreter deposits the answer here and
+    /// the pure layer reads it; `None` means "this class does not override
+    /// `WHICH`", and identity falls back to the per-object `id`.
+    side: std::sync::OnceLock<Box<RwLock<lazy_attrs::InstanceSide>>>,
 }
 
 /// The shared scalar cell used by `:=`, closure capture, and other lvalue paths.
@@ -1091,7 +1200,7 @@ pub struct ContainerCell {
     /// When to publish a snapshot of the array this cell holds (ADR-18637 S3,
     /// `cell_snapshot`).
     snapshot_counters: cell_snapshot::SnapshotCounters,
-    constraint: Mutex<Option<Box<CellConstraint>>>,
+    constraint: Mutex<Option<Arc<CellConstraint>>>,
     /// A mutable QuantHash weight is lvalue-like but not an ordinary stored
     /// element: zero removes its key.  Views such as `.values` use this marker
     /// so generic consumers can retain the lvalue without flattening that
@@ -1137,6 +1246,12 @@ pub struct ContainerCell {
     /// `constraint` lock, so the dispatcher's per-argument probe is one relaxed
     /// atomic load for every cell that is not native.
     native_typed: std::sync::atomic::AtomicBool,
+    /// Set (never cleared) before `quanthash_weight` or `default` is first
+    /// given a value. While it is unset both are `None`, so the cycle
+    /// collector's per-drop acyclicity check
+    /// (`<ContainerCell as Trace>::currently_acyclic`) skips their two locks:
+    /// almost no cell ever has either (#19323).
+    side_edges: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Debug, Clone)]
@@ -1198,7 +1313,23 @@ impl ContainerCell {
             name: std::sync::OnceLock::new(),
             declared_untyped: std::sync::atomic::AtomicBool::new(false),
             native_typed: std::sync::atomic::AtomicBool::new(false),
+            side_edges: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// Whether `quanthash_weight` or `default` may hold a value (see
+    /// `side_edges`).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn may_have_side_edges(&self) -> bool {
+        self.side_edges.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    // Cost: O(1).
+    #[inline]
+    fn note_side_edge(&self) {
+        self.side_edges
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 
     /// Record that this cell was made from a variable declared without a type
@@ -1324,6 +1455,7 @@ impl ContainerCell {
     // Cost: O(1).
     pub fn set_default(&self, value: Value) {
         CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.note_side_edge();
         *self.default.lock().unwrap() = Some(value);
     }
 
@@ -1409,6 +1541,7 @@ pub fn register_quanthash_weight_ref(
     source: String,
     key: Value,
 ) {
+    cell.note_side_edge();
     *cell.quanthash_weight.lock().unwrap() = Some(QuantHashWeightRef { source, key });
 }
 
@@ -1426,7 +1559,7 @@ pub fn register_container_constraint(
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Box::new(CellConstraint {
+    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
         ty: type_name.to_string(),
         element_of: None,
         assign_to: None,
@@ -1444,7 +1577,7 @@ pub fn register_container_where(
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Box::new(CellConstraint {
+    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
         ty: type_name.to_string(),
         element_of: None,
         assign_to: None,
@@ -1461,7 +1594,7 @@ pub fn register_container_constraint_named(
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Box::new(CellConstraint {
+    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
         ty: type_name.to_string(),
         element_of: None,
         assign_to: Some(name.to_string()),
@@ -1479,7 +1612,7 @@ pub fn register_element_constraint(
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Box::new(CellConstraint {
+    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
         ty: type_name.to_string(),
         element_of: Some(owner.to_string()),
         assign_to: None,
@@ -1493,7 +1626,7 @@ pub fn retag_element_owner(cell: &crate::gc::Gc<crate::value::ContainerCell>, ow
     if let Some(c) = cell.constraint.lock().unwrap().as_mut()
         && c.element_of.is_some()
     {
-        c.element_of = Some(owner.to_string());
+        Arc::make_mut(c).element_of = Some(owner.to_string());
     }
 }
 
@@ -1526,6 +1659,23 @@ pub fn lookup_cell_constraint(
     cell: &crate::gc::Gc<crate::value::ContainerCell>,
 ) -> Option<CellConstraint> {
     cell.constraint.lock().unwrap().as_deref().cloned()
+}
+
+/// [`lookup_cell_constraint`] for a store, shared rather than copied: the
+/// constraint's two `String`s were cloned out of the lock (an allocation
+/// pair) on every store through the cell. `None` both when the cell has no
+/// constraint and when its constraint checks nothing -- an `Any` or `Mu` type
+/// with no `where` clause, which accepts every value unchanged.
+// Cost: O(1): one lock and a reference-count bump.
+pub fn lookup_cell_constraint_unless_trivial(
+    cell: &crate::gc::Gc<crate::value::ContainerCell>,
+) -> Option<Arc<CellConstraint>> {
+    let guard = cell.constraint.lock().unwrap_or_else(|e| e.into_inner());
+    let c = guard.as_ref()?;
+    if matches!(c.ty.as_str(), "Any" | "Mu") && c.where_check.is_none() {
+        return None;
+    }
+    Some(Arc::clone(c))
 }
 
 /// Cells that have been made read-only via `Pair.freeze`. A frozen `ContainerRef`
@@ -1578,7 +1728,7 @@ pub fn make_frozen_container(value: Value, constraint: Option<&str>) -> Value {
 fn write_cell_respecting_reads(cell: &AttrCell, write: PendingWrite) {
     let addr = cell_addr(cell);
     if HELD_READ_CELLS.with(|c| c.borrow().contains(&addr)) {
-        PENDING_CELL_WRITES.with(|p| p.borrow_mut().push((addr, cell.clone(), write)));
+        PENDING_CELL_WRITES.with(|p| p.borrow_mut().push((addr, write)));
         note_pending_cell_write_pushed();
         return;
     }
@@ -1591,7 +1741,7 @@ fn write_cell_respecting_reads(cell: &AttrCell, write: PendingWrite) {
 /// `lock().unwrap()` sites would just turn a poison into a second panic.
 fn read_attrs(cell: &RwLock<AttrMap>) -> AttrReadGuard<'_> {
     let guard = cell.read().unwrap_or_else(|e| e.into_inner());
-    AttrReadGuard::new(guard, cell_addr(cell))
+    AttrReadGuard::new(guard, cell)
 }
 
 fn write_attrs(cell: &RwLock<AttrMap>) -> std::sync::RwLockWriteGuard<'_, AttrMap> {
@@ -1639,8 +1789,8 @@ pub(crate) fn take_pending_instance_destroys() -> Vec<PendingInstanceDestroy> {
 /// them HERE, while the worker is still registered, closes that window: the drop
 /// happens under the normal counted-mutator discipline (a collector defers for
 /// this thread), and the later TLS destructor frees only empty collections. The
-/// leftover DESTROY items are dropped without running their Raku handlers, which
-/// matches the prior behavior (the TLS destructor never ran handlers either).
+/// leftover DESTROY items are not dropped: they move to
+/// [`orphan_destroys`], and the next interpreter that drains runs them.
 pub(crate) fn drop_thread_local_gc_state() {
     // ADR-0105 D3: a task end or thread exit is a yield — release any
     // user-scheduler dispatcher still lending this thread its turn, while the
@@ -1653,10 +1803,13 @@ pub(crate) fn drop_thread_local_gc_state() {
     // Drop during thread teardown aborts the process. Suppress the re-entrant
     // DESTROY queuing too, so the drain terminates instead of re-filling the queue.
     set_in_destroy_handler(true);
+    // This thread has no interpreter left to run its queued DESTROYs: hand
+    // them to the next interpreter that drains (#19546). Moving them drops
+    // nothing, so no handler re-enters here.
     let pending = PENDING_INSTANCE_DESTROYS
         .try_with(|pending| std::mem::take(&mut *pending.borrow_mut()))
         .unwrap_or_default();
-    drop(pending);
+    orphan_destroys::adopt(pending);
     let failures = FAILURE_PENDING_REGISTRY
         .try_with(|reg| std::mem::take(&mut *reg.borrow_mut()))
         .unwrap_or_default();
@@ -2065,7 +2218,15 @@ impl SubData {
                 .map(Value::view)
             {
                 Some(ValueView::Str(text)) => text.to_string(),
-                _ => "WhateverCode.new".to_string(),
+                // A closure keeps its source on its compiled body.
+                _ => match self
+                    .compiled_code
+                    .as_ref()
+                    .and_then(|cc| cc.whatever_source.as_deref())
+                {
+                    Some(text) => text.to_string(),
+                    None => "WhateverCode.new".to_string(),
+                },
             },
         )
     }
@@ -2678,6 +2839,11 @@ pub struct ArrayData {
     /// promotion can leave cells in an unrelated array that must keep plain
     /// replace semantics.
     pub bound_slice: bool,
+    /// This array is a row of a multi-dimensional shaped array (#19282):
+    /// rakudo hands it out as an `Array::ShapedView` of the parent, which is
+    /// what `.WHAT` and `.^name` report. Reads and writes go through the
+    /// shared row node either way. A copy is a new array, never a view.
+    pub row_view: bool,
     /// The mutation version a published lock-free snapshot of this node is
     /// validated against (ADR-18637 S1). Unset until a cell first publishes
     /// a snapshot of this node; from then on every mutable access to the node
@@ -2772,6 +2938,11 @@ impl Value {
 pub(crate) enum PairKey {
     String(String),
     Value(Value),
+    /// A string key sharing the flat body (`StrBody::Flat`, nothing else) of
+    /// the `Str` it was built from: a named argument's key is a constant of
+    /// its call site, so the Pair holds a reference instead of a copy
+    /// (`Value::pair_str_key`, #19384).
+    Shared(Arc<StrBody>),
 }
 
 #[derive(Debug)]
@@ -3004,9 +3175,9 @@ pub(in crate::value) enum ValueRepr {
         declared: VarRefDeclared,
     },
     /// Unicode normalization form types (NFC, NFD, NFKC, NFKD).
-    /// `form` is one of "NFC", "NFD", "NFKC", "NFKD".
-    /// `text` is the normalized string. Boxed to keep `Value` small.
-    Uni(Box<UniData>),
+    /// `form` is one of "NFC", "NFD", "NFKC", "NFKD". A shared `Gc` node:
+    /// a Uni is a mutable codepoint array, so clones share it.
+    Uni(crate::gc::Gc<UniData>),
     /// A RakuAST node — a user-facing AST node (ADR-0011). Immutable tree of
     /// child `Value`s. Boxed to keep `Value` small.
     RakuAst(Box<crate::rakuast::RakuAstNode>),
@@ -3308,7 +3479,7 @@ impl Value {
         Value::from_repr(ValueRepr::Mixin(inner, overrides))
     }
     #[inline]
-    pub(in crate::value) fn Uni(data: Box<UniData>) -> Value {
+    pub(in crate::value) fn Uni(data: crate::gc::Gc<UniData>) -> Value {
         Value::from_repr(ValueRepr::Uni(data))
     }
     #[inline]
@@ -3380,22 +3551,28 @@ pub struct CustomTypeData {
 /// the normalized `String` instead left a Uni with no element store at all, so
 /// `nqp::elems` answered 0 and the escaper silently emitted unescaped JSON.
 ///
-/// `codes` is a packed `uint32` store ([`UniCodes`]) in its own shared `Gc`
-/// node — two clones of one Uni therefore share one codepoint store, the way
-/// two references to a VMArray do.
-#[derive(Debug, Clone)]
+/// `codes` is a packed `uint32` store ([`UniCodes`]) held inline: the whole
+/// `UniData` is the payload of one shared `Gc` node (`Kind::Uni`), so two
+/// clones of one Uni value share one codepoint store, the way two references
+/// to a VMArray do, and building a Uni is one allocation for the node (plus
+/// the buffer once it holds codepoints) rather than an `Arc` around a second
+/// `Gc` (#8673).
+#[derive(Debug)]
 pub struct UniData {
-    pub form: String,
-    pub(crate) codes: Gc<UniCodes>,
+    /// The normalization form (`NFD`, `NFC`, ...), or empty for a plain
+    /// `Uni`. Borrowed for the form names, which are interned and so live
+    /// for the process: building a Uni of a named form allocates no `String`.
+    pub form: std::borrow::Cow<'static, str>,
+    pub(crate) codes: UniCodes,
 }
 
 impl UniData {
     /// A Uni in normalization form `form` holding `codes`.
     // Cost: O(1) (the vector is moved in).
-    pub fn new(form: String, codes: Vec<u32>) -> Self {
+    pub fn new(form: impl Into<std::borrow::Cow<'static, str>>, codes: Vec<u32>) -> Self {
         UniData {
-            form,
-            codes: Gc::new(UniCodes::from_vec(codes)),
+            form: form.into(),
+            codes: UniCodes::from_vec(codes),
         }
     }
 
@@ -3425,6 +3602,16 @@ impl UniData {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+impl crate::gc::Trace for UniData {
+    // A form name and a packed codepoint buffer hold no `Value`, so a Uni
+    // node has no `Gc` child.
+    fn trace(&self, _visit: &mut dyn FnMut(&crate::gc::ErasedGc)) {}
+
+    fn currently_acyclic(&self) -> bool {
+        true
     }
 }
 

@@ -420,7 +420,7 @@ impl Interpreter {
                     // answers.
                     ValueView::Hash(h) => h.declared_type.as_deref() != Some("PseudoStash"),
                     ValueView::Array(..) => true,
-                    ValueView::Instance { class_name, .. } => class_name.as_str() == "Stash",
+                    ValueView::Instance { class_name, .. } => class_name == crate::sym!("Stash"),
                     _ => false,
                 }
             });
@@ -864,7 +864,7 @@ impl Interpreter {
     /// `Some`, so a `None` leaves the operand stack untouched.
     // Cost: O(1) (an `Int` read of a plain array).
     #[inline]
-    fn index_fast_path_element(&self, is_positional: bool) -> Option<Value> {
+    pub(super) fn index_fast_path_element(&self, is_positional: bool) -> Option<Value> {
         // The core-subscript re-entry guard means this dispatch is not an
         // ordinary one, so leave it to the general path (which also has to
         // CLEAR the flag — this helper never touches it).
@@ -878,7 +878,9 @@ impl Interpreter {
         // `%h{...}` obeys different rules (no index numification, key
         // encoding), so it has its own twin below.
         let elem = if is_positional {
-            Self::plain_positional_element(&self.stack[n - 2], &self.stack[n - 1])
+            Self::plain_positional_element(&self.stack[n - 2], &self.stack[n - 1]).or_else(|| {
+                self.lazy_match_positional_element(&self.stack[n - 2], &self.stack[n - 1])
+            })
         } else {
             Self::hash_fast_path_element(&self.stack[n - 2], &self.stack[n - 1])
         }?;
@@ -917,8 +919,10 @@ impl Interpreter {
     }
 
     /// The associative twin of [`Interpreter::index_fast_path_element`]:
-    /// `%h{$k}` for a plain `Str` key that is PRESENT in a hash with no
-    /// object-hash key type.
+    /// `%h{$k}` for a plain `Str` or `Int` key that is PRESENT in a hash with
+    /// no object-hash key type. A plain hash keys an `Int` by its decimal
+    /// `Str`, so an `Int` key is looked up by that text, formatted on the
+    /// stack instead of into a fresh `String` (#19289).
     ///
     /// A present entry answers itself whatever metadata the hash carries, so
     /// the element type, the `is default(...)` and `hash_autovivify` are all
@@ -928,9 +932,21 @@ impl Interpreter {
     /// a `:=`-bound entry cell or deferred bind token (which resolve to
     /// something other than themselves); each of those bails.
     #[inline]
+    // Cost: O(1) expected (one hash probe; an `Int` key is formatted in O(d),
+    // d <= 20 digits).
     fn hash_fast_path_element(target: &Value, index: &Value) -> Option<Value> {
-        let ValueView::Str(key) = index.view() else {
-            return None;
+        let int_key;
+        let str_key;
+        let key: &str = match index.view() {
+            ValueView::Str(key) => {
+                str_key = key;
+                str_key.as_str()
+            }
+            ValueView::Int(n) => {
+                int_key = super::vm_decimal_key::DecimalKey::of(n);
+                int_key.as_str()
+            }
+            _ => return None,
         };
         let ValueView::Hash(items) = target.view() else {
             return None;
@@ -948,7 +964,7 @@ impl Interpreter {
         if items.key_type.is_some() || items.has_typed_keys() {
             return None;
         }
-        let entry = items.get(key.as_str())?;
+        let entry = items.get(key)?;
         match entry.view() {
             ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Nil => None,
             _ => Some(entry.clone()),
@@ -1413,7 +1429,7 @@ impl Interpreter {
             index = coerced?;
         }
         // If target is a Failure, propagate it (// will catch it as undefined)
-        if matches!(target.view(), ValueView::Instance { class_name, .. } if class_name == "Failure")
+        if matches!(target.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Failure"))
         {
             self.stack.push(target);
             return Ok(());
@@ -1723,6 +1739,20 @@ impl Interpreter {
         }
         if let ValueView::Hash(items) = target.view() {
             let hash_val = Value::hash_with_data(items.clone());
+            // A shaped hash (#19283) takes `%h<a>` / `%h{$keys}` as a key list,
+            // possibly a prefix of one.
+            if crate::value::shaped_hash::shaped_hash_dims(&hash_val).is_some()
+                && !matches!(
+                    index.view(),
+                    ValueView::Whatever | ValueView::Nil | ValueView::Sub(..)
+                )
+            {
+                let parts = Self::shaped_hash_parts(&index);
+                if let Some(value) = self.shaped_hash_read(&hash_val, &parts)? {
+                    self.stack.push(value);
+                    return Ok(());
+                }
+            }
             if let Some(key_type) = self.hash_key_type(&hash_val)
                 && !matches!(
                     index.view(),
@@ -2347,6 +2377,28 @@ impl Interpreter {
                     v
                 }
             }
+            // A positional list slice (`$m[0, 1]`) reads the positional
+            // captures, `Nil` past the end (#19154); `$m{<a b>}` below reads
+            // the named ones.
+            (ValueView::Instance { .. }, ValueView::Array(keys, ..))
+                if is_positional && target.is_match_instance() =>
+            {
+                let list_v = target.match_list();
+                let items = match list_v.as_ref().map(Value::view) {
+                    Some(ValueView::Array(items, ..)) => Some(items),
+                    _ => None,
+                };
+                Value::array(
+                    keys.iter()
+                        .map(|k| {
+                            Self::index_to_usize(k)
+                                .and_then(|i| items.as_ref().and_then(|items| items.get(i)))
+                                .cloned()
+                                .unwrap_or(Value::NIL)
+                        })
+                        .collect(),
+                )
+            }
             (ValueView::Instance { .. }, ValueView::Array(keys, ..))
                 if target.is_match_instance() =>
             {
@@ -2392,7 +2444,7 @@ impl Interpreter {
                     ..
                 },
                 _,
-            ) if is_positional && class_name == "Backtrace" => {
+            ) if is_positional && class_name == crate::sym!("Backtrace") => {
                 let frames = attributes
                     .as_map()
                     .get("frames")

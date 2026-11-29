@@ -1063,6 +1063,8 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
         slot: u32,
+        named_arg: bool,
+        captures_topic: bool,
     ) -> Result<(), RuntimeError> {
         if code.const_sym(name_idx).as_str().starts_with('.')
             && self.stack.last().is_some_and(Value::is_proxy_value)
@@ -1072,11 +1074,21 @@ impl Interpreter {
             self.stack.push(fetched);
             return Ok(());
         }
-        self.exec_wrap_var_ref_op(code, name_idx, slot);
+        self.exec_wrap_var_ref_op(code, name_idx, slot, named_arg, captures_topic);
         Ok(())
     }
 
-    pub(super) fn exec_wrap_var_ref_op(&mut self, code: &CompiledCode, name_idx: u32, slot: u32) {
+    /// `named_arg`: the VarRef is the value of a named argument, which the
+    /// next op (`MakeNamedArg`) captures as the variable's cell, so the
+    /// declared type no binder will read is left unresolved.
+    pub(super) fn exec_wrap_var_ref_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: u32,
+        named_arg: bool,
+        captures_topic: bool,
+    ) {
         // A readonly sigilless term has no container to hand on: its value is
         // what a callee or a bind receives, and it is readonly there by
         // construction (ADR-17376). A term bound to a call result that handed
@@ -1112,6 +1124,30 @@ impl Interpreter {
         // A free variable that a package / compunit / escaped-`our` store
         // owns: its container is that store's cell, not this call's env copy
         // (see `outer_store_lexical_cell`, #10372).
+        if sym == crate::sym!("_")
+            && captures_topic
+            && let Some(source) = self.topic_state.topic_source_var.clone()
+            && source != "_"
+            && !crate::with_desugar::is_tmp_name(&source)
+            && !source.starts_with(['@', '%', '&', '!', '.', '*', '?'])
+            && !crate::qualified::is_qualified_str(&source)
+        {
+            // A writable `given $scalar` topic shares its source's Scalar only
+            // when an argument or Pair captures it. Ordinary `when` and
+            // substitution reads continue to see the topic's plain value.
+            let cell = if let Some(source_slot) = self.find_local_slot(code, &source) {
+                self.capture_rw_arg_cell(code, &source, value.clone(), Some(source_slot as u32))
+            } else {
+                self.capture_outer_scalar_cell(&source)
+                    .unwrap_or_else(|| value.clone().into_container_ref())
+            };
+            self.env_mut()
+                .insert_sym(crate::symbol::wk::topic(), cell.clone());
+            if code.locals.get(slot as usize).map(String::as_str) == Some("_") {
+                self.locals[slot as usize] = cell.clone();
+            }
+            value = cell;
+        }
         if slot == u32::MAX
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
@@ -1121,7 +1157,12 @@ impl Interpreter {
             // (ADR-0045); `$x := $_` must bind that cell, not its value (#14758).
             // Only a scalar bind takes it: any other WrapVarRef (`take $_`,
             // a call argument) passes the value.
-            || (sym.as_str() == "_" && self.scalar_bind_context().get()))
+            || (sym == crate::sym!("_")
+                && (self.scalar_bind_context().get()
+                    // A Pair or out-of-band named argument from a writable
+                    // `given $scalar` topic captures the source's cell. Plain
+                    // value consumers still get the topic's value.
+                    || (captures_topic && self.topic_state.topic_source_var.is_some()))))
             && let Some(captured) = self.env().get_sym(sym)
             && captured.is_container_ref()
         {
@@ -1147,7 +1188,11 @@ impl Interpreter {
         // CSV::Table loop-param case, t/list-alias-shadowed-name.t). Only a
         // VarRef built without compiler slot info (`slot: None`, the legacy
         // constructors) keeps the by-name fallback.
-        let declared = self.wrap_var_ref_declared(code, slot, sym);
+        let declared = if named_arg {
+            crate::value::VarRefDeclared::Unresolved
+        } else {
+            self.wrap_var_ref_declared(code, slot, sym)
+        };
         self.stack
             .push(Value::varref_resolved(sym, value, Some(slot), declared));
     }
@@ -1173,7 +1218,7 @@ impl Interpreter {
                 self.stack.pop();
                 self.stack.push(cell);
             }
-            None => self.exec_wrap_var_ref_op(code, name_idx, u32::MAX),
+            None => self.exec_wrap_var_ref_op(code, name_idx, u32::MAX, false, false),
         }
     }
 

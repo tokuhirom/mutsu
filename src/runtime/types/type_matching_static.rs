@@ -20,7 +20,7 @@ impl Interpreter {
         // that reaches `Mu` without `Any` is outside `Any` (the rule
         // `Registry::compute_class_mro` applies too).
         let mro = self.class_mro(type_name);
-        mro.iter().any(|c| c == "Mu") && !mro.iter().any(|c| c == "Any")
+        mro.iter().any(|c| *c == crate::sym!("Mu")) && !mro.iter().any(|c| *c == crate::sym!("Any"))
     }
 
     /// A sized Blob/Buf constraint checks the buffer's type, never its contents.
@@ -302,11 +302,13 @@ impl Interpreter {
         if constraint == "Variable" && matches!(value_type, "Scalar" | "Array" | "Hash" | "Sub") {
             return true;
         }
-        // Exception hierarchy: all X::* types are subtypes of Exception
+        // Exception hierarchy: the X::* types are subtypes of Exception, but
+        // for the few whose catalogue row descends from `Any` directly.
         if constraint == "Exception"
             && (value_type.starts_with("X::")
                 || value_type.starts_with("CX::")
                 || value_type == "Exception")
+            && !crate::runtime::builtin_class_catalogue::is_non_exception_x_class(value_type)
         {
             return true;
         }

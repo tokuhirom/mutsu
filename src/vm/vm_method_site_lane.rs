@@ -172,17 +172,20 @@ impl Interpreter {
                 pure: true,
             });
         };
-        if !method_table::shape_has_row(receiver, code.const_sym(name_idx)) {
-            return None;
-        }
         let sites = code.constants.len();
         let idx = name_idx as usize;
         let generation = self.registry_write_generation();
         let row = match code.method_sites.cached(sites, idx, generation) {
             // The memo is keyed by the method name, which sites calling it
             // with another arity share, so the arity is part of the payload.
+            // A hit for this receiver shape implies the shape has the row (or
+            // a remembered miss), so the table probe below runs on a miss
+            // only.
             Some(payload) if payload_matches(payload, receiver, arity) => payload_row(payload)?,
             _ => {
+                if !method_table::shape_has_row(receiver, code.const_sym(name_idx)) {
+                    return None;
+                }
                 let resolved =
                     self.resolve_method_site_lane(code, name_idx, target_name_idx, receiver, arity);
                 let row = match resolved {
@@ -237,7 +240,8 @@ impl Interpreter {
         }
         let result = if pure {
             let (target, args) = self.stack[base..].split_first()?;
-            method_table::invoke(row, target, args)?
+            method_table::invoke_on_inert_scalar(row, target, args)
+                .or_else(|| method_table::invoke(row, target, args))?
         } else {
             // An interpreter row may observe the line (a deprecation notice
             // names the call site): adopt it here, as the full path does.

@@ -107,9 +107,26 @@ impl Interpreter {
                 });
             if has_non_submethod {
                 let pinned = self.try_pin_phase_candidate(mro_class, method_name);
+                let bind_only = pinned
+                    .as_ref()
+                    .is_some_and(super::ctor_phase_bind_only::phase_step_bind_only);
+                let mro_sym = Symbol::intern(mro_class);
+                // A bind-only step keeps a lean plan too: its replay of the
+                // gate's verdict is what lets the bind-only run skip the gate
+                // (`ctor_phase_bind_only`).
+                let lean = match &pinned {
+                    Some(def) => {
+                        self.phase_step_lean_plan(mro_sym, Symbol::intern(method_name), def)
+                    }
+                    None => None,
+                };
                 steps.push(ConstructionPhaseStep::Class {
                     mro_class: mro_class.to_string(),
+                    mro_sym,
                     pinned,
+                    bind_only,
+                    lean,
+                    attr_slots: std::sync::OnceLock::new(),
                 });
             }
         }
@@ -181,7 +198,7 @@ impl Interpreter {
         class_name: Symbol,
         inv: &Value,
         args: &[Value],
-        method_name: &str,
+        method_name: &'static str,
         role_fail: PhaseFail,
         class_fail: PhaseFail,
     ) -> Result<Result<(), Value>, RuntimeError> {
@@ -190,6 +207,11 @@ impl Interpreter {
             return Ok(Ok(()));
         };
         let plan = self.native_ctor_plan(class_name);
+        let method_sym = match method_name {
+            "TWEAK" => crate::symbol::wk::tweak_method(),
+            "BUILD" => crate::symbol::wk::build_method(),
+            other => Symbol::intern(other),
+        };
         crate::alloc_scope_named!(_sc_steps, "phase-steps:clone-steps");
         let steps = if method_name == "BUILD" {
             plan.build_steps.clone()
@@ -206,6 +228,9 @@ impl Interpreter {
             .any(|k| k.starts_with("__mutsu_attr_alias::"));
         let mut probe_owned: Option<AttrMap> = None;
         let cn = class_name.resolve();
+        // Every step receives the same arguments: their half of the lean
+        // frame's per-call check is answered once (`vm_phase_step_lean`).
+        let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);
         for step in steps.iter() {
             crate::alloc_scope!("phase-steps:step");
             if live_has_alias {
@@ -216,8 +241,8 @@ impl Interpreter {
                 ConstructionPhaseStep::Role { role_name, def } => (
                     self.run_resolved_method_celled(
                         &cn,
-                        role_name,
-                        method_name,
+                        Symbol::intern(role_name),
+                        method_sym,
                         def,
                         probe,
                         args.to_vec(),
@@ -225,24 +250,84 @@ impl Interpreter {
                     ),
                     &role_fail,
                 ),
-                ConstructionPhaseStep::Class { mro_class, pinned } => {
+                ConstructionPhaseStep::Class {
+                    mro_class,
+                    mro_sym,
+                    pinned,
+                    bind_only,
+                    lean,
+                    attr_slots,
+                } => {
+                    let attr_slots = match pinned {
+                        Some(def) => attr_slots
+                            .get_or_init(|| Self::attr_slot_hint(*mro_sym, def, &cell.as_map()))
+                            .as_ref(),
+                        None => None,
+                    };
+                    // An empty-bodied step binds its attributive parameters
+                    // without a frame (`ctor_phase_bind_only`), unless the
+                    // fast-path gate refuses this call.
+                    if *bind_only
+                        && !live_has_alias
+                        && let Some(def) = pinned
+                        && !self.has_any_wrap_chains()
+                        && self.run_bind_only_phase_step(
+                            *mro_sym,
+                            def,
+                            inv,
+                            crate::vm::vm_named_param_bind::AttrTarget {
+                                cell: &cell,
+                                hint: attr_slots,
+                            },
+                            &pargs,
+                            lean.is_some(),
+                        )
+                    {
+                        continue;
+                    }
                     // The pinned direct run must stay equivalent to full
                     // dispatch: a wrap chain registered after plan build
                     // re-routes through the full path (a runtime-global
                     // prefilter there too).
-                    let r = if let Some(def) = pinned
+                    // The lean frame (`vm_phase_step_lean`), for the
+                    // calls whose arguments it admits.
+                    let lean_result = match (lean, pinned) {
+                        (Some(lean), Some(def)) if !self.has_any_wrap_chains() => {
+                            self.push_method_samewith_context_named(
+                                *mro_sym,
+                                std::borrow::Cow::Borrowed(method_name),
+                                args,
+                                Some(inv.clone()),
+                            );
+                            let r = self.run_phase_step_lean(
+                                *lean,
+                                def,
+                                inv,
+                                &pargs,
+                                attr_slots,
+                            );
+                            self.pop_method_samewith_context();
+                            r
+                        }
+                        _ => None,
+                    };
+                    let r = if let Some(r) = lean_result {
+                        r
+                    } else if let Some(def) = pinned
                         && !self.has_any_wrap_chains()
                     {
-                        self.push_method_samewith_context(
-                            mro_class,
-                            method_name,
+                        // The class and method arrive interned and the name is
+                        // `'static`: no per-call intern or `String` for them.
+                        self.push_method_samewith_context_named(
+                            *mro_sym,
+                            std::borrow::Cow::Borrowed(method_name),
                             args,
                             Some(inv.clone()),
                         );
                         let r = self.run_resolved_method_celled(
                             mro_class,
-                            mro_class,
-                            method_name,
+                            *mro_sym,
+                            method_sym,
                             def,
                             probe,
                             args.to_vec(),

@@ -8,6 +8,7 @@ use crate::symbol::Symbol;
 use crate::value::Value;
 use crate::value::ValueMap;
 
+pub(crate) use crate::env_dyn_base::DynBase;
 /// The lexical environment's backing map. Keyed by interned `Symbol` (an 8-byte
 /// `(u32, u32)`-free `u32` handle), looked up on every variable read/write — the
 /// single hottest map in the interpreter. `FxHashMap` (a non-cryptographic hash
@@ -48,7 +49,7 @@ pub(crate) mod stats;
 /// it, an O(env_size) cost. With ~70 of the ~119 entries hoisted into this
 /// shared, never-copied base, the per-call deep copy shrinks to the handful of
 /// real lexicals. See docs/vm-dual-store.md (Slice 4b).
-static GLOBAL_BASE: OnceLock<SymMap> = OnceLock::new();
+static GLOBAL_BASE: OnceLock<DynBase> = OnceLock::new();
 
 /// Install the immutable base tier. Idempotent: the first caller wins and
 /// later calls are ignored (the base is identical for every interpreter in a
@@ -66,7 +67,7 @@ pub(crate) fn set_global_base(map: HashMap<Symbol, Value>) {
     for key in map.keys() {
         crate::symbol::mark_env_key(*key);
     }
-    let _ = GLOBAL_BASE.set(map.into_iter().collect());
+    let _ = GLOBAL_BASE.set(DynBase::from(map.into_iter().collect::<SymMap>()));
 }
 
 /// Smallest tier whose system names a closure capture shares through a layer
@@ -76,7 +77,7 @@ pub(crate) fn set_global_base(map: HashMap<Symbol, Value>) {
 const CAPTURE_LAYER_MIN_KEYS: usize = 32;
 
 #[inline(always)]
-fn global_base() -> Option<&'static SymMap> {
+fn global_base() -> Option<&'static DynBase> {
     GLOBAL_BASE.get()
 }
 
@@ -194,7 +195,24 @@ pub(crate) fn is_plain_user_lexical(name: &str) -> bool {
     } else {
         Some(first)
     };
-    matches!(decider, Some(c) if c.is_ascii_lowercase())
+    match decider {
+        Some(c) if c.is_ascii_lowercase() => true,
+        // An uppercase initial marks a type name only where a type name can
+        // stand: a sigil-less key (scalars are stored sigil-less, so `X` may be
+        // either). Behind an `@`/`%` sigil it is an ordinary user array or hash
+        // (`our @A000793`, `my %Cache`): no type, special or dynamic is
+        // spelled that way (dynamics carry their `*` twigil). Classed as
+        // system names, the arrays a module exported were kept in every
+        // closure capture and walked by every `.map` plan, so a program that
+        // imported a few hundred of them ran its closures several times slower
+        // (#19324). A qualified `@Pkg::X` stays a system name: it is a package
+        // variable, which a closure and a `start` worker must carry whether or
+        // not they name it (`@GLOBAL::x` assigned in a sub, read in a worker).
+        Some(c) if c.is_ascii_uppercase() && matches!(first, b'@' | b'%') => {
+            !crate::qualified::has_separator(&name[1..])
+        }
+        _ => false,
+    }
 }
 
 /// [`is_plain_user_lexical`], also accepting an uppercase-initial term key
@@ -481,12 +499,7 @@ pub(crate) fn note_env_key(key: &str) {
             CLOSURE_META_KEY_SEEN.store(true, Ordering::Relaxed);
             SIGILLESS_META_KEY_SEEN.store(true, Ordering::Relaxed);
             if let Some(name) = key.strip_prefix("__mutsu_sigilless_readonly::") {
-                // The name's bit first, then the general latch: a reader that
-                // sees the latch never sees an empty name set.
-                let bit = Symbol::intern(name).raw_id() as usize
-                    & (SIGILLESS_READONLY_NAME_WORDS * 64 - 1);
-                SIGILLESS_READONLY_NAME_BITS[bit >> 6].fetch_or(1 << (bit & 63), Ordering::Relaxed);
-                SIGILLESS_READONLY_KEY_SEEN.store(true, Ordering::Relaxed);
+                note_sigilless_readonly_name(Symbol::intern(name));
             }
         } else if key.starts_with("__mutsu_state_key::")
             || key.starts_with("__mutsu_predictive_seq_iter::")
@@ -494,6 +507,21 @@ pub(crate) fn note_env_key(key: &str) {
             CLOSURE_META_KEY_SEEN.store(true, Ordering::Relaxed);
         }
     }
+}
+
+/// Raise the latches a `__mutsu_sigilless_readonly::<name>` key arms, for a
+/// caller that holds the NAME's symbol: [`note_env_key`] on that key would
+/// strip the prefix and intern the name again. The name's bit is set first,
+/// then the general latch, so a reader that sees the latch never sees an
+/// empty name set.
+// Cost: O(1).
+#[inline]
+pub(crate) fn note_sigilless_readonly_name(name: Symbol) {
+    CLOSURE_META_KEY_SEEN.store(true, Ordering::Relaxed);
+    SIGILLESS_META_KEY_SEEN.store(true, Ordering::Relaxed);
+    let bit = name.raw_id() as usize & (SIGILLESS_READONLY_NAME_WORDS * 64 - 1);
+    SIGILLESS_READONLY_NAME_BITS[bit >> 6].fetch_or(1 << (bit & 63), Ordering::Relaxed);
+    SIGILLESS_READONLY_KEY_SEEN.store(true, Ordering::Relaxed);
 }
 
 /// Copy-on-write environment wrapper.
@@ -729,7 +757,7 @@ pub struct Env {
     /// derived from one: [`Self::scoped_child`] deliberately does not copy it,
     /// so the `Arc` refcount is not touched on the per-call frame path, and a
     /// chain walk reaches the tail's copy anyway.
-    dyn_base: Option<Arc<SymMap>>,
+    dyn_base: Option<Arc<DynBase>>,
 }
 
 /// Per-frame identity an [`Env`] carries beside its name map (ADR-12529
@@ -823,7 +851,7 @@ fn empty_overlay_ref() -> &'static Arc<Tier> {
 fn residual_base_tombstones(
     env: &Env,
     merged: &SymMap,
-    base: Option<&SymMap>,
+    base: Option<&DynBase>,
 ) -> Option<rustc_hash::FxHashSet<Symbol>> {
     let base = base?;
     let mut out: Option<rustc_hash::FxHashSet<Symbol>> = None;
@@ -925,7 +953,7 @@ impl Env {
     /// right after the built-in dynamics have been lifted out of the env's own
     /// map — once for an ordinary interpreter, and once more for each thread
     /// clone, which rebuilds some of them and so needs a tier of its own.
-    pub(crate) fn set_dyn_base(&mut self, mut base: SymMap) {
+    pub(crate) fn set_dyn_base(&mut self, mut base: DynBase) {
         debug_assert!(
             !base.contains_key(&file_key()),
             "the hoist moves `*`-twigil dynamics only, never `?FILE` (whose value is cached on the env)"
@@ -940,23 +968,33 @@ impl Env {
         // `Interpreter::new` before any `run()`, so this copy is complete, and
         // `or_insert` keeps a hoisted dynamic ahead of it in the impossible
         // case that both hold a key.
+        // The enum constants both tiers answer are not copied: every tier
+        // answers them, and their symbols are born latched as env keys.
         if let Some(global) = global_base() {
-            for (k, v) in global.iter() {
-                base.entry(*k).or_insert_with(|| v.clone());
-            }
+            base.absorb(global);
         }
         // Same reason as `set_global_base`: this tier answers `get_sym`, so
-        // every key in it has to be latched.
-        for key in base.keys() {
+        // every key it holds has to be latched.
+        for key in base.stored_keys() {
             crate::symbol::mark_env_key(*key);
         }
         self.dyn_base = Some(Arc::new(base));
     }
 
+    /// Whether a lookup of `key` would reach a base-tier lazy entry that has
+    /// not been built yet: no env tier anywhere in the process ever held `key`
+    /// ([`crate::symbol::ever_tier_key`]), and the chain's base has it unbuilt.
+    /// Such a value has never been read, so it has not been written either.
+    // Cost: O(t + l), t = tiers of the chain (pointer steps only), l = lazy
+    // entries.
+    pub(crate) fn is_unbuilt_base_entry(&self, key: Symbol) -> bool {
+        !crate::symbol::ever_tier_key(key) && self.dyn_base().is_some_and(|b| b.is_unbuilt(&key))
+    }
+
     /// This env's per-interpreter base tier, or the one its chain bottoms out
     /// at. `None` for an env that was never given one (`Env::new()` and
     /// friends — those hold no built-in dynamics today either).
-    pub(crate) fn dyn_base(&self) -> Option<&Arc<SymMap>> {
+    pub(crate) fn dyn_base(&self) -> Option<&Arc<DynBase>> {
         let mut cur = self;
         while let Some(parent) = &cur.parent {
             cur = parent;
@@ -1884,7 +1922,7 @@ impl Env {
     /// chains over it, and the outer capture is the enclosing lexical scope of
     /// the inner one. Writing them leaf-first here lets a later `insert`
     /// overwrite an earlier one and reproduces that.
-    fn collect_fallbacks(&self, out: &mut SymMap, base: Option<&SymMap>) {
+    fn collect_fallbacks(&self, out: &mut SymMap, base: Option<&DynBase>) {
         let mut cur = self;
         loop {
             if let Some(fb) = &cur.fallback {
@@ -1918,7 +1956,7 @@ impl Env {
         &self,
         out: &mut SymMap,
         keep: &F,
-        base: Option<&SymMap>,
+        base: Option<&DynBase>,
     ) -> bool {
         let mut wrote = false;
         let mut cur = self;
@@ -1959,7 +1997,7 @@ impl Env {
             cur = parent;
         }
         let dyn_base = cur.dyn_base.clone();
-        let base_map: Option<&SymMap> = match dyn_base.as_deref() {
+        let base_map: Option<&DynBase> = match dyn_base.as_deref() {
             Some(base) => Some(base),
             None => global_base(),
         };
@@ -2160,7 +2198,7 @@ impl Env {
         // first and every overlay in the chain layers over them. When one
         // contributes, the chain's own root tier is no longer the first thing
         // written and must start suppressing its rejects (`outermost=false`).
-        let base_map: Option<&SymMap> = match dyn_base.as_deref() {
+        let base_map: Option<&DynBase> = match dyn_base.as_deref() {
             Some(base) => Some(base),
             None => global_base(),
         };
@@ -2330,13 +2368,16 @@ impl Env {
         // walk has to start there or the inner closure loses every name the
         // outer one captured (ADR-0092 §4). Gated on the latch: this runs per
         // closure creation, and a chain walk that finds nothing is pure loss.
-        let base_map: Option<&SymMap> = match dyn_base.as_deref() {
+        let base_map: Option<&DynBase> = match dyn_base.as_deref() {
             Some(base) => Some(base),
             None => global_base(),
         };
         let outermost =
             !self.chain_has_fallback || !self.collect_fallbacks_filtered(&mut out, keep, base_map);
         collect(self, &mut out, keep, probe, outermost);
+        // The chain's tiers overwrite its fallbacks here, so a `$/` a caller
+        // or the tail binds would shadow a block's own (`env::routine_owned`).
+        self.settle_captured_match_vars(&mut out);
         // The walk merged the callers' tiers too; the topic is the one the
         // chain answers, which stops at the routine that owns it
         // (`env::routine_owned`).
@@ -2515,6 +2556,9 @@ impl Env {
                 layers.push(Layer::shared(Arc::clone(&memo.sys), hidden.clone(), true));
             }
         }
+        // `$/` and `$!` as the creating frame sees them, not a binding the
+        // tail holds below a block's capture fallback (`env::routine_owned`).
+        self.settle_captured_match_vars(&mut own);
         // A chain's capture fallbacks resolve below the whole chain, the
         // rootmost one winning (see `get_sym`), so they go in rootmost first.
         if self.chain_has_fallback {
@@ -3026,6 +3070,72 @@ impl Env {
         }
     }
 
+    /// Visit the visible entries of a closure's captured env without folding
+    /// its layers into one map: every entry of its own tier and of the
+    /// capture's own (non-shared) layers, and from each shared system-name
+    /// layer only the keys `pick` returns for it. Each name is visited once,
+    /// with the value [`Self::iter`] would show for it -- the highest layer
+    /// that answers wins, a tombstone or a layer's hidden set passes the name
+    /// on, and a layer resolving below the base tiers does not answer for a
+    /// name the base holds. `false` (nothing visited) when this env is not a
+    /// capture -- a chain, or no fallback; the caller walks [`Self::iter`].
+    ///
+    /// An inline map/grep plan walks a capture this way, so that a wide shared
+    /// layer -- every system name of a module's scope -- costs it the keys it
+    /// can keep, not a visit to each, and no merged copy (#19352).
+    // Cost: O(o + Σ p), o = entries of the own tier and own layers, p = keys
+    // `pick` returns per shared layer.
+    pub(crate) fn for_each_capture_entry_sparse(
+        &self,
+        pick: &dyn Fn(&Tier) -> Vec<Symbol>,
+        out: &mut dyn FnMut(Symbol, &Value),
+    ) -> bool {
+        let Some(fb) = &self.fallback else {
+            return false;
+        };
+        if self.parent.is_some() {
+            return false;
+        }
+        let base = match self.dyn_base.as_deref() {
+            Some(base) => Some(base),
+            None => global_base(),
+        };
+        let mut seen: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
+        for (k, v) in self.inner.iter() {
+            seen.insert(*k);
+            out(*k, v);
+        }
+        if let Some(tomb) = &self.tombstones {
+            seen.extend(tomb.iter().copied());
+        }
+        for layer in fb.layers() {
+            let mut visit = |k: Symbol| {
+                if layer.hidden.as_ref().is_some_and(|h| h.contains(&k)) {
+                    return;
+                }
+                if !layer.above_base && base.is_some_and(|b| b.contains_key(&k)) {
+                    return;
+                }
+                let Some(v) = layer.tier.get(&k) else {
+                    return;
+                };
+                if seen.insert(k) {
+                    out(k, v);
+                }
+            };
+            if layer.shared {
+                for k in pick(&layer.tier) {
+                    visit(k);
+                }
+            } else {
+                for k in layer.tier.keys() {
+                    visit(*k);
+                }
+            }
+        }
+        true
+    }
+
     /// This env's own overlay map, never folded over a capture fallback —
     /// for the GC, whose edges are exactly the values this env owns (a shared
     /// capture layer is an external holder; see `SubData`'s `Trace`).
@@ -3439,7 +3549,7 @@ impl Env {
         // `$*REPO`. `GLOBAL_BASE` is deliberately not visited: it is a
         // process-lifetime `OnceLock` that is never reclaimed.
         if let Some(base) = &self.dyn_base {
-            for v in base.values() {
+            for v in base.built_values() {
                 visitor.visit_value(v);
             }
         }
@@ -3753,6 +3863,33 @@ mod tests {
             assert!(
                 is_plain_user_lexical(k),
                 "{k} should be a plain user lexical"
+            );
+        }
+        // An uppercase initial behind an `@`/`%` sigil is a user variable, not
+        // a type name (#19324).
+        for k in ["@A000793", "%Cache", "@X1"] {
+            assert!(
+                is_plain_user_lexical(k),
+                "{k} should be a plain user lexical"
+            );
+        }
+        // ...but not a package variable, a pseudo-stash spelling, a sigil-less
+        // key (where a type name can stand) or a routine (`&MAIN`) runtime
+        // machinery looks up by name.
+        for k in [
+            "@Math::Sequences::Integer::A000001",
+            "%Pkg::Registry",
+            "@GLOBAL::Items",
+            "@MY::X",
+            "@CALLER::X",
+            "%OUTER::X",
+            "@__mutsu_outer::0:X",
+            "&MAIN",
+            "X",
+        ] {
+            assert!(
+                !is_plain_user_lexical(k),
+                "{k} should be kept (not a plain user lexical)"
             );
         }
         // System names the capture must keep: self, topic/match/error, compile-time
@@ -4291,7 +4428,7 @@ mod tests {
         caller.insert("?FILE".into(), Value::str("outer.raku".to_string()));
         let mut flat = scoped_with(caller, &[("mine", 2), ("escapes", 3)]).flattened_for_frame();
 
-        let ran = flat.retain_frame_writes(|k| k != "mine");
+        let ran = flat.retain_frame_writes(|k| k != crate::sym!("mine"));
         assert!(ran, "a flattened frame env reports its log");
         // The frame's own local is gone; its captured-outer write stays, and so
         // does everything the flatten merely swept in from the caller.

@@ -268,7 +268,7 @@ impl Interpreter {
             // `DESTROY` need no gate either — `chomp`'s own cascade arm
             // already self-guards and the other three have no cascade arm
             // at all (step 7).
-            || (matches!(target.view(), ValueView::Instance { class_name, .. } if class_name == "Proc::Async")
+            || (matches!(target.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Proc::Async"))
                 && method == "Supply")
             // `Stash.keys`/`.values` need the interpreter's own package-stash
             // enumeration; the generic `.keys`/`.values` cascade arms
@@ -623,11 +623,10 @@ impl Interpreter {
                 }
             })
             .collect();
-        let key_suffix = if let Some(ref kt) = info.key_type {
-            format!("{{{}}}", crate::value::type_arg_display_name(kt))
-        } else {
-            String::new()
-        };
+        let key_suffix = crate::value::shaped_hash::raku_key_suffix(
+            info.key_type.as_deref(),
+            map.declared_type.as_deref(),
+        );
         // An object hash with no element-type constraint is a `:{...}`
         // literal — rakudo's Hash[Mu,Mu], shown as `my Mu`.
         let value_type = if !info.value_type.is_empty() {

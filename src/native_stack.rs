@@ -111,6 +111,30 @@ pub(crate) fn headroom_exhausted() -> bool {
     floor != 0 && approx_stack_pointer() < floor
 }
 
+/// How far above the floor a thread that may grow already moves to a fresh
+/// segment ([`new_segment_if_low`]).
+///
+/// A guard site asks [`new_segment_if_low`] and then, when no segment was
+/// taken, makes its own exhaustion check (`check_now`, the parser's and the
+/// RakuAST walkers' nesting checks) from a deeper frame. Two measurements at
+/// two depths disagree when the stack pointer falls between them: the grow
+/// check saw headroom, the deeper check saw none, and the thread raised "Too
+/// deep recursion" without ever growing (#19214; whether a build hit it
+/// depended on its frame layout). Growing this much early makes every later
+/// check that finds the floor crossed one the grow check has already seen.
+/// It is far larger than the frames between the two checks and far smaller
+/// than the reserve; [`segments_for`] counts it, so the logical depth stays.
+const GROW_SLACK_BYTES: usize = MIN_RESERVE_BYTES / 4;
+
+/// Whether this thread is within [`GROW_SLACK_BYTES`] of its floor (or past
+/// it). Always false on an unguarded thread.
+// Cost: O(1).
+#[inline]
+fn headroom_low() -> bool {
+    let floor = STACK_FLOOR.with(|c| c.get());
+    floor != 0 && approx_stack_pointer() < floor.saturating_add(GROW_SLACK_BYTES)
+}
+
 /// The stack left above this thread's floor, or `None` on an unguarded
 /// thread (whose depth nothing measures). On a growing thread this is the
 /// headroom of the current segment.
@@ -151,9 +175,13 @@ thread_local! {
 // Cost: O(1).
 #[cfg(not(target_arch = "wasm32"))]
 fn segments_for(initial: usize) -> u32 {
+    if initial >= LOGICAL_STACK_BYTES {
+        return 0;
+    }
     let target = LOGICAL_STACK_BYTES - reserve_for(LOGICAL_STACK_BYTES);
-    let have = initial.saturating_sub(reserve_for(initial));
-    let per = SEGMENT_BYTES - reserve_for(SEGMENT_BYTES);
+    // Each stack is left `GROW_SLACK_BYTES` before its floor.
+    let have = initial.saturating_sub(reserve_for(initial) + GROW_SLACK_BYTES);
+    let per = SEGMENT_BYTES - reserve_for(SEGMENT_BYTES) - GROW_SLACK_BYTES;
     u32::try_from(target.saturating_sub(have).div_ceil(per)).unwrap_or(u32::MAX)
 }
 
@@ -175,13 +203,14 @@ pub(crate) struct Segment {
     reservation: crate::runtime::stack_budget::StackReservation,
 }
 
-/// A fresh segment, when this thread is below the floor of its current one
-/// and may still grow: it has segments left, and the address-space budget
-/// (ADR-0123) has room for one. `None` means "carry on here", which past the
-/// floor means the caller raises its "Too deep recursion" as before.
+/// A fresh segment, when this thread is near the floor of its current one
+/// (within [`GROW_SLACK_BYTES`]) and may still grow: it has segments left,
+/// and the address-space budget (ADR-0123) has room for one. `None` means
+/// "carry on here", which past the floor means the caller raises its "Too
+/// deep recursion" as before.
 #[inline]
 pub(crate) fn new_segment_if_low() -> Option<Segment> {
-    if !headroom_exhausted() {
+    if !headroom_low() {
         return None;
     }
     take_segment()
@@ -389,6 +418,29 @@ mod tests {
                 let logical = LOGICAL_STACK_BYTES / 4096;
                 assert!(depth > logical / 2, "only {depth} levels");
                 assert!(depth < 2 * logical, "{depth} levels");
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[test]
+    fn a_thread_just_above_its_floor_already_grows() {
+        // #19214: a guard's grow check and its later exhaustion check measure
+        // from different frames. A thread a few hundred bytes above its floor
+        // must already be offered a segment, or a deeper check raises without
+        // the thread ever growing.
+        std::thread::Builder::new()
+            .stack_size(MIN_GUARDABLE_STACK_BYTES)
+            .spawn(|| {
+                init_growable_thread_stack(MIN_GUARDABLE_STACK_BYTES);
+                let floor = STACK_FLOOR.with(|c| c.get());
+                STACK_FLOOR.with(|c| c.set(approx_stack_pointer() - 512));
+                assert!(!headroom_exhausted());
+                assert!(new_segment_if_low().is_some());
+                STACK_FLOOR.with(|c| c.set(floor));
+                assert!(new_segment_if_low().is_none());
             })
             .unwrap()
             .join()

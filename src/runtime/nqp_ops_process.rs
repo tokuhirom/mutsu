@@ -119,12 +119,22 @@ impl Interpreter {
             // splitting the empty string yields the empty list, and every
             // separator occurrence produces a field (so trailing empties are
             // kept).
-            // Cost: O(t), t = total chars of $sep and every element (all copied via to_string_value).
+            // Cost: O(t), t = total chars of $sep and every element (copied
+            // once via to_string_value, unless every element is a Str).
             "join" => {
                 let sep = args
                     .first()
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
+                // A list of `Str`s (JSON::Fast's `nqp::join("", @out)` over
+                // its `push_s` buffer) is joined in place.
+                if let Some(list) = args.get(1)
+                    && let ValueView::Array(items, _) = list.view()
+                    && let Some(joined) =
+                        crate::builtins::str_prim::join_str_values(items.as_slice(), &sep)
+                {
+                    return Some(Ok(Value::str(joined)));
+                }
                 let parts = args.get(1).map(Self::nqp_list_strings).unwrap_or_default();
                 Ok(Value::str(crate::builtins::str_prim::join(&parts, &sep)))
             }

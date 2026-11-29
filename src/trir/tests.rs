@@ -100,8 +100,8 @@ fn nom_ws_compiles_to_the_typed_scanner_loop() {
             // it goes through that reference.
             // The position read through it feeds `ordat` directly.
             "OrdAtLocalRef(0, 0)",
-            "AtPosIOuter(0)",
-            "JumpIfFalseI(5)",
+            // The table test is one op (`peephole.rs`).
+            "JumpAtPosIOuter { outer: 0, on: false, target: 4 }",
             "IncRefIVoid(0)",
             "Jump(0)",
             // The loop's `Nil` value, pushed and dropped, is gone
@@ -134,7 +134,9 @@ fn native_arithmetic_uses_typed_ops() {
 
 /// `nqp::substr`/`nqp::eqat` in the 3-argument shape `JSON::Fast`'s
 /// `parse-string` uses (issue #8900) compile to the typed, operand-direct
-/// forms rather than the generic boxed-dispatch `NqpOpGen`.
+/// forms rather than the generic boxed-dispatch `NqpOpGen`: a `str` slot
+/// operand is read in place (`SubstrLocal`, #8673), a needle that is not a
+/// literal goes through the stack form.
 #[test]
 fn substr_and_eqat_use_typed_ops() {
     let chunk = chunk_of("my sub f(str $s, int $from, int $len) { nqp::substr($s, $from, $len) }")
@@ -142,7 +144,7 @@ fn substr_and_eqat_use_typed_ops() {
     let ops: Vec<String> = chunk.ops.iter().map(sketch).collect();
     assert_eq!(
         ops,
-        vec!["LoadObj(0)", "LoadI(0)", "LoadI(1)", "SubstrS", "ReturnObj"]
+        vec!["LoadI(0)", "LoadI(1)", "SubstrLocal(0)", "ReturnObj"]
     );
 
     let chunk =

@@ -196,6 +196,7 @@ impl Compiler {
         // branch too (the statement-position twin is in
         // `compile_body_with_implicit_try_inner`).
         self.hoist_sub_decls(stmts, true);
+        self.hoist_pending_dynamic_decls(stmts);
         for (i, stmt) in stmts.iter().enumerate() {
             let is_last = i == stmts.len() - 1;
             if is_last {
@@ -473,25 +474,6 @@ impl Compiler {
         // Taken here so the condition never sees it; handed back to each
         // branch's own value list below (#9060).
         let rw_branch = std::mem::take(&mut self.rw_tail_branch);
-        // Check for heredoc scope violations before compiling
-        if let Some(err) = self.check_heredoc_scope_errors(then_branch) {
-            let idx = self.code.add_constant(err);
-            self.code.emit(OpCode::LoadConst(idx));
-            self.code.emit(OpCode::Die {
-                user_throw: false,
-                list_arg: false,
-            });
-            return;
-        }
-        if let Some(err) = self.check_heredoc_scope_errors(else_branch) {
-            let idx = self.code.add_constant(err);
-            self.code.emit(OpCode::LoadConst(idx));
-            self.code.emit(OpCode::Die {
-                user_throw: false,
-                list_arg: false,
-            });
-            return;
-        }
         // A statement modifier has no block, so its `@_` is the routine's own.
         let needs_at_underscore =
             !is_statement_modifier && Self::body_uses_legacy_args(then_branch);
@@ -1378,6 +1360,7 @@ impl Compiler {
                 self.hoist_require_stubs(&main_stmts);
                 idx
             });
+            self.hoist_pending_dynamic_decls(&main_stmts);
             for (i, stmt) in main_stmts.iter().enumerate() {
                 let is_last = i == main_stmts.len() - 1 && !discards_tail_value;
                 // Keep the final expression's value on the stack so the try

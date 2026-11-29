@@ -24,7 +24,21 @@ use crate::value::Value;
 impl Interpreter {
     /// Push this invocation's free variables onto the frame, answering
     /// whether all of them resolved.
+    ///
+    /// Most chunks have no free variable, and this runs on every TRIR call:
+    /// the empty test is inlined into the caller, so such a call does not pay
+    /// the out-of-line body's prologue and epilogue (#8673).
+    // Cost: O(1) for a chunk with no free variable; else the slow body's.
+    #[inline(always)]
     pub(crate) fn trir_seed_outers(&mut self, chunk: &TrChunk, frame: TrFrame) -> bool {
+        chunk.outers.is_empty() || self.trir_seed_outers_slow(chunk, frame)
+    }
+
+    /// [`Self::trir_seed_outers`] for a chunk with free variables.
+    // Cost: O(f) on a cache hit, f = free variables; a miss resolves each by
+    // name.
+    #[inline(never)]
+    fn trir_seed_outers_slow(&mut self, chunk: &TrChunk, frame: TrFrame) -> bool {
         debug_assert_eq!(
             self.trir.outers.len(),
             frame.outer_base as usize,
@@ -92,7 +106,20 @@ impl Interpreter {
     /// written a free variable, and re-reading the bindings is the sound
     /// alternative to proving it did not. One cell read per CALL, where the
     /// untyped path pays a full by-name lookup per ACCESS.
+    ///
+    /// The empty test is inlined, as for [`Self::trir_seed_outers`]: this
+    /// runs after every call, and most calling chunks have no free variable.
+    // Cost: O(1) for a chunk with no free variable; else the slow body's.
+    #[inline(always)]
     pub(crate) fn trir_reseed_outers(&mut self, chunk: &TrChunk, frame: TrFrame) -> bool {
+        chunk.outers.is_empty() || self.trir_reseed_outers_slow(chunk, frame)
+    }
+
+    /// [`Self::trir_reseed_outers`] for a chunk with free variables.
+    // Cost: O(f) on a cache hit, f = free variables; a miss resolves each by
+    // name.
+    #[inline(never)]
+    fn trir_reseed_outers_slow(&mut self, chunk: &TrChunk, frame: TrFrame) -> bool {
         if chunk.outers.is_empty() {
             return true;
         }
@@ -165,17 +192,14 @@ impl Interpreter {
             let stable = v.is_container_ref();
             (v, stable)
         };
-        // mutsu#9111: a routine-nested sub's per-activation binding.
-        // The owner is what `run_trir_routine` pushes as the chunk's frame.
-        let owner = (self.current_package_sym(), chunk.def_file.get().copied());
-        if let Some(v) = self.lexsub_alias_binding_for(callee, owner, name) {
-            return Some(celled(v));
-        }
-        if let Some(owner) = self
+        // The program-scope routine this chunk is, if a mainline bucket runs
+        // it: its captured cells are its own.
+        let mainline_owner = self
             .lexicals
             .mainline_lexical_subs
             .get(callee.as_str())
-            .and_then(|owners| owners.iter().find(|o| o.runs_trir_chunk(chunk.id)))
+            .and_then(|owners| owners.iter().find(|o| o.runs_trir_chunk(chunk.id)));
+        if let Some(owner) = mainline_owner
             && let Some(v) = self
                 .lexicals
                 .unit_lexicals
@@ -185,6 +209,18 @@ impl Interpreter {
                 .cloned()
         {
             return Some(celled(v.clone()));
+        }
+        // mutsu#9111: a routine-nested sub's per-activation binding.
+        // The owner is what `run_trir_routine` pushes as the chunk's frame.
+        // A program-scope routine of the same name, package and file (a
+        // `sub sv { $s }` beside a routine's nested `sub sv { $s }`) is not
+        // that sub: the nested sub's latest activation is not its outer, as
+        // the bytecode path's `lexsub_latest_cell` also knows (#13900, #19136).
+        let owner = (self.current_package_sym(), chunk.def_file.get().copied());
+        if mainline_owner.is_none()
+            && let Some(v) = self.lexsub_alias_binding_for(callee, owner, name)
+        {
+            return Some(celled(v));
         }
         // A package's `our` scalar resolves to its one canonical cell before
         // the containing file's same-named lexical. A TRIR entry has no own

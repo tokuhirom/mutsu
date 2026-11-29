@@ -377,27 +377,49 @@ impl Interpreter {
         }
     }
 
+    /// [`Self::collect_smiley_rules`] for the registered class `class_name`,
+    /// memoized on its `plan`.
+    // Cost: O(1) once memoized.
+    pub(crate) fn plan_smiley_rules(
+        &mut self,
+        class_name: &str,
+        plan: &crate::runtime::NativeCtorPlan,
+    ) -> std::sync::Arc<crate::runtime::SmileyRules> {
+        match plan.smiley_rules.get() {
+            Some(rules) => rules.clone(),
+            None => {
+                let rules = std::sync::Arc::new(self.collect_smiley_rules(class_name));
+                let _ = plan.smiley_rules.set(rules.clone());
+                rules
+            }
+        }
+    }
+
     /// The smileys and `is required` names of `class_name`'s MRO: the most
     /// derived declaration of a name wins. Pure class shape, memoized on the
     /// class's `NativeCtorPlan`.
     // Cost: O(m * a), m = MRO length, a = attributes per class.
     fn collect_smiley_rules(&mut self, class_name: &str) -> crate::runtime::SmileyRules {
         let mut rules = crate::runtime::SmileyRules::default();
+        let mut required = std::collections::HashSet::new();
         let mro = self.class_mro(class_name);
         let registry = self.registry();
         for mro_class in mro.iter().map(|s| s.as_str()) {
             if let Some(class_def) = registry.classes.get(mro_class) {
                 for (attr_name, smiley) in &class_def.attribute_smileys {
-                    if !rules.smileys.iter().any(|(name, _)| name == attr_name) {
-                        rules.smileys.push((attr_name.clone(), smiley.clone()));
+                    if !rules.smileys.iter().any(|(name, _, _)| name == attr_name) {
+                        rules.smileys.push((attr_name.clone(), smiley.clone(), false));
                     }
                 }
                 for attr in &class_def.attributes {
                     if attr.is_required.is_some() {
-                        rules.required.insert(attr.name.clone());
+                        required.insert(attr.name.clone());
                     }
                 }
             }
+        }
+        for (name, _, is_required) in &mut rules.smileys {
+            *is_required = required.contains(name);
         }
         rules
     }
@@ -406,21 +428,14 @@ impl Interpreter {
         &mut self,
         class_name: &str,
         attrs: &AttrMap,
-        provided: Option<&std::collections::HashSet<String>>,
+        provided: Option<crate::runtime::ProvidedNamed<'_>>,
     ) -> Result<(), RuntimeError> {
         // A registered class answers from its memoized plan; an unregistered
         // one (whose plan is not memoized) is collected on the spot.
         let (rules, class_attrs, attr_type_constraints) =
             if self.registry().classes.contains_key(class_name) {
                 let plan = self.native_ctor_plan(crate::symbol::Symbol::intern(class_name));
-                let rules = match plan.smiley_rules.get() {
-                    Some(rules) => rules.clone(),
-                    None => {
-                        let rules = std::sync::Arc::new(self.collect_smiley_rules(class_name));
-                        let _ = plan.smiley_rules.set(rules.clone());
-                        rules
-                    }
-                };
+                let rules = self.plan_smiley_rules(class_name, &plan);
                 (rules, plan.class_attrs.clone(), plan.type_constraints.clone())
             } else {
                 let rules = std::sync::Arc::new(self.collect_smiley_rules(class_name));
@@ -437,11 +452,10 @@ impl Interpreter {
             return Ok(());
         }
         let smileys = &rules.smileys;
-        let required_attrs = &rules.required;
         let class_attrs = &class_attrs;
         let attr_type_constraints = &attr_type_constraints;
 
-        for (attr_name, smiley) in smileys {
+        for (attr_name, smiley, is_required) in smileys {
             // For an @/% attribute the declared type and its definedness smiley
             // constrain each element/value, not the collection itself. An empty
             // collection is therefore valid for either :D or :U, while a
@@ -505,7 +519,7 @@ impl Interpreter {
             // `:D` attribute that WAS supplied with an undefined value fails
             // the assignment typecheck, like rakudo (JSON::Unmarshal 040:
             // `unmarshal('{"attr": null}', IntDClass)`).
-            if required_attrs.contains(attr_name) {
+            if *is_required {
                 if smiley == "D"
                     && provided.is_some_and(|p| p.contains(attr_name))
                     && let Some(value) = attrs.get(attr_name)

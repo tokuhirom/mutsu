@@ -39,6 +39,21 @@ impl Interpreter {
                 "Must use a native array with a type parameter (e.g. array[int].new)",
             ));
         }
+        if let Some(shape) = self.jagged_dims_from_new_args(args)? {
+            let data = args.iter().find_map(|arg| match arg.view() {
+                ValueView::Pair(name, value) if name == "data" => Some(value.clone()),
+                _ => None,
+            });
+            let data = data.or_else(|| {
+                let positional: Vec<Value> = args
+                    .iter()
+                    .filter(|arg| !arg.is_string_pair_value())
+                    .cloned()
+                    .collect();
+                (!positional.is_empty()).then(|| Value::array(positional))
+            });
+            return self.construct_jagged_array(&shape, data, type_args);
+        }
         if let Some(dims) = self.shaped_dims_from_new_args(args)? {
             // Check for :data argument to populate the shaped array
             let data = args.iter().find_map(|arg| match arg.view() {
@@ -196,6 +211,32 @@ impl Interpreter {
                         } else {
                             val
                         };
+                        // A row of a multi-dimensional array is itself shaped
+                        // (`@a[1].shape` is the row shape, `@a[1]` its view,
+                        // #19282): build it as the declaration builds rows.
+                        let mut val = if dims.len() > 1 && matches!(val.view(), ValueView::Array(..)) {
+                            let rest: Vec<Value> =
+                                dims[1..].iter().map(|&d| Value::int(d as i64)).collect();
+                            let shape = if rest.len() == 1 {
+                                rest[0].clone()
+                            } else {
+                                Value::array(rest)
+                            };
+                            self.try_native_array_construct(
+                                class_name,
+                                base_class_name,
+                                type_args,
+                                &[
+                                    Value::pair("shape".to_string(), shape),
+                                    Value::pair("data".to_string(), val),
+                                ],
+                            )?
+                        } else {
+                            val
+                        };
+                        if dims.len() > 1 {
+                            crate::value::shaped_array::mark_row_view(&mut val);
+                        }
                         if i < new_items.len() {
                             new_items[i] = val;
                         }
@@ -595,7 +636,7 @@ impl Interpreter {
         let resolved = name.resolve();
         let (base, type_args) = Self::parse_parametric_type_name(&resolved)?;
         if !self.registry().classes.contains_key(&base)
-            || !self.class_mro(&base).iter().any(|n| *n == "Array")
+            || !self.class_mro(&base).iter().any(|n| *n == crate::sym!("Array"))
         {
             return None;
         }

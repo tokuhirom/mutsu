@@ -89,6 +89,8 @@ impl Interpreter {
             | ValueView::RangeExclStart(_, _)
             | ValueView::RangeExclBoth(_, _)
             | ValueView::GenericRange { .. } => "Range",
+            // A row of a multi-dimensional shaped array (#19282).
+            ValueView::Array(items, _) if items.row_view => "Array::ShapedView",
             ValueView::Array(_, kind) if kind.is_real_array() => "Array",
             ValueView::Array(_, _) => "List",
             // `value_type_name` is the single oracle for what Raku type a
@@ -188,7 +190,7 @@ impl Interpreter {
                 if u.form.is_empty() {
                     "Uni"
                 } else {
-                    u.form.as_str()
+                    &u.form
                 }
             }
             ValueView::Mixin(inner, mixins) => {
@@ -899,7 +901,7 @@ impl Interpreter {
                 // `.wrap` already reads, so `Class.^find_method(name).WHY`
                 // keeps finding the `#|` comment on the method declaration
                 // (roast integration/advent2011-day10.t).
-                if matches!(class_name.as_str(), "Method" | "Submethod" | "Regex") {
+                if crate::sym_in!(class_name, "Method" | "Submethod" | "Regex") {
                     let am = attributes.as_map();
                     let method_name = am.get("__mutsu_lookup_method").map(|v| v.to_string_value());
                     let owner = am
@@ -995,7 +997,7 @@ impl Interpreter {
                         k.push(attr_name.to_string());
                     }
                     k
-                } else if class_name == "Parameter" {
+                } else if class_name == crate::sym!("Parameter") {
                     // Parameter objects: look up by "owner_sub::param_name"
                     let mut k = Vec::new();
                     let param_name = attributes

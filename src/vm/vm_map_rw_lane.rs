@@ -1,0 +1,80 @@
+//! `.map` on a named plain Array goes straight to its deferred map
+//! (#19399, bench-ctor's `@!resources = @!resources.map(*.flat)`).
+//!
+//! `@a.map(&f)` compiles to `CallMethodMut` (the receiver is a variable), so
+//! it walked the whole mutable dispatch chain: ~30 receiver probes, the
+//! native-method skip for `map`/`grep`/`first` on an `@` target (a callback
+//! may write `$_` back into the array), and the interpreter's
+//! `call_method_mut_with_values`, whose map-rw arm finally builds the
+//! deferred `MapGrep` Seq. About 8k instructions of chain for an answer that
+//! depends only on the receiver and the callback.
+//!
+//! This lane builds that Seq with the same routine
+//! ([`Interpreter::map_rw_writeback_seq`]) in front of the chain.
+//!
+//! # Why the lane answers what the chain would
+//!
+//! It takes only a call the chain hands to the map-rw arm unchanged:
+//!
+//! * `.map` with one positional argument, no modifier, unquoted, on a
+//!   variable spelled with `@`;
+//! * a receiver that is a plain `Array` value: not an instance (a user class
+//!   with its own `map`, a `CArray`), not a mixin, not a Proxy, not a live
+//!   lazy list, which are exactly the shapes the arm or the probes before it
+//!   treat specially;
+//! * a callback that is a code object (`Sub`), so no named-argument filter,
+//!   Pair handling or coercion applies to it;
+//! * nothing that can replace the builtin: no user override of `map` on
+//!   `Array` (`native_lever_a_user_override`), no wrap chain, no user
+//!   `^find_method`, no pending accessor-ref request.
+//!
+//! The Seq is deferred, so the callback runs at consumption exactly as it
+//! does from the arm.
+
+use super::*;
+
+impl Interpreter {
+    /// Answer `@a.map(&f)` at a `CallMethodMut` site from its deferred map,
+    /// popping the receiver and the callback. `None`: the call keeps the
+    /// dispatch chain, and nothing was changed.
+    // Cost: O(1) to decline; O(1) on a non-shaped Array otherwise
+    // (`map_rw_writeback_seq`).
+    pub(super) fn try_map_rw_lane(
+        &mut self,
+        code: &CompiledCode,
+        method: &str,
+        arity: u32,
+        target_name_idx: u32,
+        modifier_idx: Option<u32>,
+        quoted: bool,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if method != "map"
+            || arity != 1
+            || modifier_idx.is_some()
+            || quoted
+            || !Self::const_str(code, target_name_idx).starts_with('@')
+            || self.accessor_ref_pending
+            || self.has_any_wrap_chains()
+            || crate::runtime::find_method_intercept::any_user_find_method()
+        {
+            return None;
+        }
+        let len = self.stack.len();
+        let target = self.stack.get(len.checked_sub(2)?)?;
+        if !matches!(target.view(), ValueView::Array(..))
+            || !matches!(self.stack.last()?.view(), ValueView::Sub(_))
+        {
+            return None;
+        }
+        let target = target.clone();
+        if self.native_lever_a_user_override(&target, method) {
+            return None;
+        }
+        let func = self.stack.pop()?;
+        self.stack.pop();
+        self.pending_call_arg_source_slots.clear();
+        self.set_pending_call_arg_sources(None);
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "map-rw-lane");
+        Some(self.map_rw_writeback_seq(&target, std::slice::from_ref(&func)))
+    }
+}

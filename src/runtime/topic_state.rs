@@ -111,7 +111,7 @@ pub(crate) struct TopicState {
     /// which run BEFORE the enclosing op's writeback can read it, and a
     /// scalar pointy param's live value has NO other home by then (a plain
     /// scalar lexical skips its env mirror under the `(B)` per-store
-    /// env-write gate, see `docs/lexical-scope-slot-campaign.md`). So
+    /// env-write gate, see `docs/archive/lexical-scope-slot-campaign.md`). So
     /// `exec_block_local_scope_op` captures each protected slot's live value
     /// into `given_pointy_captured` unconditionally, right after body
     /// execution finishes and before either of those two exit paths can
@@ -181,9 +181,16 @@ impl TopicState {
         Self::default()
     }
 
-    /// Whether a `for` loop of the running call binds `name` as its parameter
+    /// Whether any `for` loop of the running call binds a parameter by name
     /// right now. A callee does not see its caller's loops (`ScopeStack`
     /// hides them).
+    // Cost: O(l), l = loops of the running call that are executing.
+    pub(crate) fn any_loop_param_active(&self) -> bool {
+        self.active_loop_param_names.iter().any(|names| !names.is_empty())
+    }
+
+    /// Whether a running `for` loop of this call binds `name` as a parameter
+    /// by name.
     // Cost: O(l), l = loops of the running call that are executing.
     pub(crate) fn name_bound_by_loop_param(&self, name: &str) -> bool {
         self.active_loop_param_names

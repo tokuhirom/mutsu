@@ -174,6 +174,17 @@ impl Interpreter {
         let idx = slot as usize;
         let raw = self.stack.pop().unwrap_or(Value::NIL);
         let local_name = code.locals[idx].clone();
+        // A bodiless `our &name;` redeclaring a routine the package already has
+        // (`our sub name {...}` elsewhere) names that routine: leave the slot to
+        // it rather than shadowing it with an empty cell.
+        if raw.is_nil()
+            && let Some(bare) = local_name.strip_prefix('&')
+            && !bare.is_empty()
+            && self.resolve_function(bare).is_some()
+        {
+            self.locals[idx] = Value::NIL;
+            return;
+        }
         let raw = if raw.is_nil() && constraint_idx.is_some() {
             self.our_scalar_nil_default(&local_name)
         } else if raw.is_nil() {
@@ -771,7 +782,14 @@ impl Interpreter {
             }
         }
 
-        let mut queue_res = if !ran_undo {
+        let compunit_superseded = self
+            .control
+            .compunit_leave_frames
+            .last()
+            .is_some_and(|frame| frame.superseded);
+        let mut queue_res = if compunit_superseded {
+            Ok(())
+        } else if !ran_undo {
             self.run_leave_queue_guarded(code, keep_start, undo_start, compiled_fns)
         } else {
             self.run_leave_queue_guarded(code, undo_start, post_start, compiled_fns)
@@ -779,11 +797,12 @@ impl Interpreter {
         // LEAVE phasers a `use` attached to the scope this block is the body of
         // (`runtime::attach_target`) run here, still inside the block: the
         // dynamic variables the module exported are the block's own.
-        if self
-            .module
-            .import_scope_stack
-            .last()
-            .is_some_and(|scope| scope.block_end == Some(bounds[6]))
+        if !compunit_superseded
+            && self
+                .module
+                .import_scope_stack
+                .last()
+                .is_some_and(|scope| scope.block_end == Some(bounds[6]))
         {
             let attached = self.take_import_scope_leave_phasers();
             if !attached.is_empty() {
@@ -947,7 +966,9 @@ impl Interpreter {
                 // still reaching `$x` through the topic's container, which is
                 // what made the symptom so confusing). The same rule applies to
                 // the `:=` alias metadata.
-                if (k == "_" || k == "__mutsu_sigilless_alias::_") && binds_own_topic {
+                if (k == crate::sym!("_") || k == crate::sym!("__mutsu_sigilless_alias::_"))
+                    && binds_own_topic
+                {
                     continue;
                 }
                 // Variables declared with `my` inside this block should not

@@ -53,7 +53,7 @@ impl Interpreter {
     /// Distribute a whole-value assignment through a bound slice's element
     /// cells (`@s := @a[1, 2]; @s = 8, 9, 10`), bounded by the slice's own
     /// (fixed) arity: extra RHS values are discarded and a missing one stores
-    /// `Any`, matching raku's bound-slice semantics (§4 BLOCKERS.md test 15).
+    /// `Any`, matching raku's bound-slice semantics (roast/S09-subscript/slice.t).
     /// A deferred hash-entry token is promoted to a cell on its first write,
     /// in place in `holder`. Returns the stored values as a `List`. The one
     /// implementation behind every assign path that meets a bound slice: the
@@ -734,13 +734,16 @@ impl Interpreter {
         } else {
             Self::itemize_scalar_store_value(v)
         };
-        self.locals[idx] = val.clone();
         // `(B)` per-store env-write, verbatim from the full path: a
         // slot-authoritative plain lexical skips its env mirror. The `is_bind` /
         // `is_constant` / term-symbol terms of that condition are all settled
-        // above, so only the two live tests remain.
+        // above, so only the two live tests remain. Only a mirrored store
+        // needs a second handle on the value.
         if code.needs_env_sync.get(idx).copied().unwrap_or(true) || code.mirrors_all_params() {
+            self.locals[idx] = val.clone();
             self.set_env_plain_lexical(&code.locals[idx], name_sym, val);
+        } else {
+            self.locals[idx] = val;
         }
         true
     }
@@ -750,6 +753,16 @@ impl Interpreter {
         code: &CompiledCode,
         idx: u32,
     ) -> Result<(), RuntimeError> {
+        // The hot `$x = <scalar>` store, decided before anything else so it
+        // pays for none of the cascade below, nor for the two wrapper levels.
+        // Taking it first changes nothing they would do: it declines whenever
+        // a declaration is pending (`store_flags_clear` covers `vardecl`), and
+        // both `mainline_capture_at` and the hoisted-cell branch answer only
+        // for a declaration. A decline commits nothing, so the general path
+        // below runs as if it had not been asked.
+        if self.exec_set_local_scalar_fast(code, idx) {
+            return Ok(());
+        }
         if let Some(captured) = self.mainline_capture_at(code, idx as usize) {
             self.exec_set_local_op_hoisted(code, idx)?;
             self.follow_mainline_redeclaration(code, idx as usize, captured);
@@ -791,14 +804,17 @@ impl Interpreter {
         code: &CompiledCode,
         idx: u32,
     ) -> Result<(), RuntimeError> {
-        // The hot `$x = <scalar>` store, decided up front so it pays for none of
-        // the cascade below or in `exec_set_local_op_inner`. See its doc comment.
-        if self.exec_set_local_scalar_fast(code, idx) {
-            return Ok(());
-        }
-        // The same for an inert scalar stored to a private scalar attribute
+        // The hot `$x = <scalar>` store was already asked by
+        // `exec_set_local_op`, the only way here.
+        //
+        // An inert scalar stored to a private scalar attribute
         // (`$!x = <scalar>`), see `vm_attr_store_lane`.
         if self.exec_set_local_attr_fast(code, idx) {
+            return Ok(());
+        }
+        // A list stored to an untyped private array attribute (`@!x = ...`),
+        // see `vm_attr_array_store_lane`.
+        if self.exec_set_local_attr_array_fast(code, idx)? {
             return Ok(());
         }
         // The same for a plain `my $x = <scalar>` declaration whose slot is its
@@ -1214,6 +1230,10 @@ impl Interpreter {
         {
             let name = &code.locals[idx];
             if name.starts_with('@') || name.starts_with('%') {
+                // This assignment holds the only reference to the Seq and
+                // copies its values out, so a not-yet-run array `.grep` need
+                // not alias its matches to the source's slots.
+                crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
                 // A Seq over a lazy user iterator stays a lazy array.
                 let lazy_array = if name.starts_with('@') && body.needs_touch() {
                     self.lazy_array_from_seq(&body)?
@@ -1712,8 +1732,8 @@ impl Interpreter {
         let name_sym = code.locals_sym.get(idx).copied();
         // Bound array SLICE write-through (`@slice := @array[1,2]; @slice =
         // ...;` as a statement): the local's OWN elements are shared
-        // `ContainerRef` cells (from the bind-time slice promotion, §4
-        // BLOCKERS.md test 15). A whole-array assignment writes through each
+        // `ContainerRef` cells (from the bind-time slice promotion,
+        // roast/S09-subscript/slice.t). A whole-array assignment writes through each
         // cell instead of replacing the slot, bounded by the slice's own
         // (fixed) arity — extra RHS values are discarded, matching raku's
         // bound-slice semantics. See the mirror-image handling in
@@ -1747,7 +1767,7 @@ impl Interpreter {
         } else {
             None
         };
-        // Container identity (§3, BLOCKERS.md splice.t): a plain whole-array/hash
+        // Container identity (roast/S32-array/splice.t): a plain whole-array/hash
         // *assignment* (`@a = ...`, not `my @a = ...` and not `:=`) mutates the
         // EXISTING container in place, so any other holder of the same backing
         // `Gc` (e.g. `@a` captured by value into a list `(0, @a)` / a `\param`
@@ -1765,28 +1785,65 @@ impl Interpreter {
         // containers (e.g. `(my % = ...), (my % = ...)` in a list), so exclude
         // anon names and let them take the fresh-container (replace) path.
         let is_anon_container = crate::runtime::utils::has_anon_marker(name);
-        let inplace_old_array: Option<crate::gc::Gc<crate::value::ArrayData>> =
-            if name.starts_with('@') && !is_bind && !is_rebind && !is_vardecl && !is_anon_container
-            {
-                if let ValueView::Array(gc, _) = self.locals[idx].view() {
-                    Some(gc.clone())
-                } else {
-                    None
-                }
+        // A private aggregate attribute (`@!x = ...` / `%!x = ...`) assigns
+        // into the container the INSTANCE holds: the attribute cell is the
+        // store of record, and the frame's slot is only a possibly stale
+        // reference to it (ADR-18356 D2). Without this, the store replaced the
+        // attribute's container, so a holder of it (`my $y = @!x`, an
+        // accessor's result, a `:=` alias) kept the old contents -- rakudo's
+        // `Array.STORE` keeps the container (#19399).
+        //
+        // After a twiddled `clone` the attribute shares its container with
+        // the other object, and this store gives it one of its own instead
+        // (`src/vm/vm_attr_detach.rs`, #19617): no in-place refill at all.
+        let attr_store_detaches = code.is_private_aggregate_attr_slot(idx)
+            && !is_bind
+            && !is_rebind
+            && !is_vardecl
+            && self.self_attr_slot_store_detaches(code, idx);
+        let attr_cell_container = if code.is_private_aggregate_attr_slot(idx)
+            && !is_bind
+            && !is_rebind
+            && !is_vardecl
+            && !attr_store_detaches
+        {
+            self.read_self_attr_cell_slot(code, idx)
+        } else {
+            None
+        };
+        let inplace_source = attr_cell_container.as_ref().unwrap_or(&self.locals[idx]);
+        let inplace_old_array: Option<crate::gc::Gc<crate::value::ArrayData>> = if name
+            .starts_with('@')
+            && !is_bind
+            && !is_rebind
+            && !is_vardecl
+            && !is_anon_container
+            && !attr_store_detaches
+        {
+            if let ValueView::Array(gc, _) = inplace_source.view() {
+                Some(gc.clone())
             } else {
                 None
-            };
-        let inplace_old_hash: Option<crate::gc::Gc<crate::value::HashData>> =
-            if name.starts_with('%') && !is_bind && !is_rebind && !is_vardecl && !is_anon_container
-            {
-                if let ValueView::Hash(gc) = self.locals[idx].view() {
-                    Some(gc.clone())
-                } else {
-                    None
-                }
+            }
+        } else {
+            None
+        };
+        let inplace_old_hash: Option<crate::gc::Gc<crate::value::HashData>> = if name
+            .starts_with('%')
+            && !is_bind
+            && !is_rebind
+            && !is_vardecl
+            && !is_anon_container
+            && !attr_store_detaches
+        {
+            if let ValueView::Hash(gc) = inplace_source.view() {
+                Some(gc.clone())
             } else {
                 None
-            };
+            }
+        } else {
+            None
+        };
         let mut val = if name.starts_with('%') {
             if has_explicit_initializer
                 && !is_constant
@@ -2145,7 +2202,7 @@ impl Interpreter {
                 assigned = self.array_assign_nil_container_default(name, &old, assigned);
             }
             // Mark a genuine bound array SLICE (`@slice := @array[1,2]`,
-            // `@s := %h<a b>`, §4 BLOCKERS.md test 15): its OWN elements are
+            // `@s := %h<a b>`, roast/S09-subscript/slice.t): its OWN elements are
             // shared `ContainerRef` cells or entry tokens. The mark lives on
             // the bound value (`ArrayData::bound_slice`, ADR-0097) and is
             // the ONLY trigger for the write-through behavior in
@@ -2170,7 +2227,8 @@ impl Interpreter {
                 || matches!(
                     assigned.view(),
                     ValueView::Array(_, crate::value::ArrayKind::Shaped)
-                );
+                )
+                || crate::value::shaped_array::jagged_array_shape(&assigned).is_some();
             // Read the LHS's current value THROUGH a shared `ContainerRef` cell:
             // a `$scalar = @arr` share (`MarkArrayShareSource`) or an rw/`\(...)`
             // argument capture (`WrapVarRef`) replaces this slot with the cell,
@@ -2178,7 +2236,22 @@ impl Interpreter {
             // silently turned the next whole assignment into an unshaped,
             // truncated array (`my @a[4]; peek(@a); @a = "x","y"` gave 2 elems).
             let lhs_shape = self.locals[idx].with_deref(crate::runtime::utils::shaped_array_shape);
-            if let Some(shape) = &lhs_shape
+            // A jagged array (`my @a[2;*]`, #19282) keeps its shape too: the
+            // assigned rows are taken as its declaration takes them.
+            let lhs_jagged = if lhs_shape.is_none() && !is_bind && !is_shaped_decl {
+                self.locals[idx].with_deref(crate::value::shaped_array::jagged_array_shape)
+            } else {
+                None
+            };
+            if let Some(shape) = lhs_jagged
+                && !crate::value::shaped_array::jagged_array_shape(&assigned).is_some()
+            {
+                assigned = self.refill_jagged_array(
+                    &self.locals[idx].deref_container(),
+                    &shape,
+                    assigned,
+                )?;
+            } else if let Some(shape) = &lhs_shape
                 && shape.len() == 1
                 && !assigned_has_own_shape
             {
@@ -2512,7 +2585,11 @@ impl Interpreter {
                 && constraint != "Nil"
                 && self.var_default(name).is_none()
             {
-                val = self.typed_scalar_nil_seed_value(name, constraint);
+                // `constraint` is the variable's own declared constraint (or
+                // its attribute's), which the by-name read inside
+                // `typed_scalar_nil_seed_value` would only fetch -- and copy --
+                // again.
+                val = self.typed_scalar_nil_seed_value_with_base(constraint, None);
             } else {
                 // A `:=` bind stores a `ContainerRef` cell (e.g. `my Offset $o := @a[$i]`
                 // aliases the array element). The type constraint applies to the
@@ -3317,6 +3394,13 @@ impl Interpreter {
                     }
                 }
                 self.flush_local_to_env(code, idx);
+                if name == "_" {
+                    // A nested closure can box an inline map/grep topic while
+                    // its loop is running. The cell store still has to update
+                    // the loop's source element before this early return.
+                    self.note_rw_map_topic(&val);
+                    self.write_topic_to_source_var(code, &val);
+                }
                 return Ok(());
             }
         }
@@ -3703,7 +3787,7 @@ impl Interpreter {
         }
         // `(B)` per-store env-write: a slot-authoritative plain lexical skips its
         // env mirror — the slot is the single source of truth, so env-COW drops
-        // the write (docs/lexical-scope-slot-campaign.md). Excludes binds/constants
+        // the write (docs/archive/lexical-scope-slot-campaign.md). Excludes binds/constants
         // (env-shape carriers), captured/reflective frames (read the caller's env
         // by name), and names still in `needs_env_sync` (a mechanism consumer). The
         // term-symbol block and `:=` alias chain below stay unconditional.

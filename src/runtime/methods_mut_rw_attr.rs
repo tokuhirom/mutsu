@@ -6,7 +6,7 @@ impl Interpreter {
     pub(crate) fn stmt_contains_return_rw_call(stmt: &Stmt) -> bool {
         match stmt {
             Stmt::Expr(expr) | Stmt::Return(expr) => {
-                matches!(expr, Expr::Call { name, .. } if name == "return-rw")
+                matches!(expr, Expr::Call { name, .. } if *name == crate::sym!("return-rw"))
             }
             _ => false,
         }
@@ -38,7 +38,7 @@ impl Interpreter {
                 Expr::HashVar(name) if name.starts_with('!') && name.len() > 1 => {
                     Some((name[1..].to_string(), '%'))
                 }
-                Expr::Call { name, args, .. } if name == "return-rw" && args.len() == 1 => {
+                Expr::Call { name, args, .. } if *name == crate::sym!("return-rw") && args.len() == 1 => {
                     match &args[0] {
                         Expr::Var(attr) if attr.starts_with('!') && attr.len() > 1 => {
                             Some((attr[1..].to_string(), '$'))
@@ -146,6 +146,16 @@ impl Interpreter {
     /// `expected <anon> but got Int (-3)`, the same check a `$!x = v` inside a
     /// method gets (`check_scalar_attr_where_on_assign`).
     // Cost: O(M + P), M = MRO length, P = cost of the predicate.
+    /// Whether [`Self::check_attr_store_type`] has anything to check for a
+    /// `$` attribute: a declared type constraint or a `where` clause. When it
+    /// has neither, that check returns its value unchanged whatever the value
+    /// is, so a caller may skip it. Both facts are class shape.
+    // Cost: O(d), d = classes in the MRO (the walks the check itself makes).
+    pub(crate) fn attr_store_has_constraint(&mut self, class_name: &str, attr: &str) -> bool {
+        self.get_attr_type_constraint(class_name, attr).is_some()
+            || self.class_attr_where_constraint(class_name, attr, '$').is_some()
+    }
+
     fn check_attr_store_where(
         &mut self,
         class_name: &str,
@@ -194,7 +204,8 @@ impl Interpreter {
 
     /// Read-side counterpart of [`Self::itemize_attr_store_value`]: the value
     /// a GENERATED public accessor call (`self.x`, `$obj.x`) hands back for a
-    /// `$`-sigil attribute.
+    /// `$`-sigil attribute. This also unwraps a stored itemized Seq or List
+    /// without consuming its iterator.
     ///
     /// Raku's generated accessor decontainerizes its result — `self.a` is
     /// NOT itemized, only `$.a` (defined as `self.a.item`) is
@@ -214,6 +225,12 @@ impl Interpreter {
                 Value::array_with_kind(items.clone(), kind.decontainerize())
             }
             ValueView::Hash(_) if value.hash_is_itemized() => value.with_hash_itemized(false),
+            ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemSeq => {
+                Value::seq_body(body.as_bare_seq_view())
+            }
+            ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemList => {
+                Value::seq_body(body.as_list_view())
+            }
             _ => value,
         }
     }
@@ -373,7 +390,7 @@ impl Interpreter {
         };
         // Unwrap `return-rw EXPR`.
         let expr = match expr {
-            Expr::Call { name, args, .. } if name == "return-rw" && args.len() == 1 => &args[0],
+            Expr::Call { name, args, .. } if *name == crate::sym!("return-rw") && args.len() == 1 => &args[0],
             other => other,
         };
         if let Expr::Index {
@@ -408,7 +425,7 @@ impl Interpreter {
             _ => return None,
         };
         let expr = match expr {
-            Expr::Call { name, args, .. } if name == "return-rw" && args.len() == 1 => &args[0],
+            Expr::Call { name, args, .. } if *name == crate::sym!("return-rw") && args.len() == 1 => &args[0],
             other => other,
         };
         if let Expr::Index {

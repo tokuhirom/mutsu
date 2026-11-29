@@ -45,7 +45,7 @@ pub(crate) fn is_iteration_buffer(v: &Value) -> bool {
             attributes,
             ..
         } => {
-            class_name == "IterationBuffer"
+            class_name == crate::sym!("IterationBuffer")
                 || attributes
                     .as_map()
                     .get(iteration_buffer_items_key())
@@ -71,7 +71,7 @@ fn repoint_backing_array(storage: &Value, array: &Value) -> bool {
         attributes,
         ..
     } = storage.view()
-        && class_name == "IterationBuffer"
+        && class_name == crate::sym!("IterationBuffer")
         && matches!(array.view(), ValueView::Array(..))
     {
         attributes.insert(iteration_buffer_items_key(), array.clone());
@@ -90,8 +90,8 @@ impl Interpreter {
         f: impl FnOnce(&mut Vec<Value>) -> R,
     ) -> Result<R, RuntimeError> {
         let mut f = Some(f);
-        let edited = with_nqp_backing_array(target, |array| match array.view() {
-            ValueView::Array(items, _) => {
+        let edited = with_nqp_backing_array(target, |array| match array.as_array() {
+            Some((items, _)) => {
                 // SAFETY: audited aliased in-place container write (see
                 // value::aliased_mut and docs/gc-contents-mut-inventory.md) —
                 // `f` is a pure element edit (push/pop/shift/index) that never
@@ -153,8 +153,8 @@ impl Interpreter {
     /// (#9121): JSON::Fast's `unjsonify-string` `shift_i`s every codepoint
     /// off a `Uni`, and `Vec::remove(0)` made that loop quadratic.
     fn nqp_shift_elem(op: &str, target: &Value) -> Result<Option<Value>, RuntimeError> {
-        let shifted = with_nqp_backing_array(target, |array| match array.view() {
-            ValueView::Array(items, _) => {
+        let shifted = with_nqp_backing_array(target, |array| match array.as_array() {
+            Some((items, _)) => {
                 // SAFETY: audited aliased in-place container write (see
                 // `nqp_with_elems_mut`) — a pure element removal that never
                 // re-enters the interpreter.
@@ -214,8 +214,8 @@ impl Interpreter {
     /// so answering it via [`Interpreter::nqp_elems_of`]'s whole-vector copy
     /// made every such loop quadratic in its own length.
     pub(crate) fn nqp_elems_len_of(target: &Value) -> Option<usize> {
-        if let Some(len) = with_nqp_backing_array(target, |array| match array.view() {
-            ValueView::Array(items, _) => Some(items.len()),
+        if let Some(len) = with_nqp_backing_array(target, |array| match array.as_array() {
+            Some((items, _)) => Some(items.len()),
             _ => None,
         }) {
             return len;
@@ -255,8 +255,8 @@ impl Interpreter {
         // A slot of an Array's `$!reified` storage that was never assigned is
         // null there (#12786).
         let view = target.is_iteration_buffer_view();
-        if let Some(elem) = with_nqp_backing_array(target, |array| match array.view() {
-            ValueView::Array(items, _) => Self::array_elem_at(&items, idx, view),
+        if let Some(elem) = with_nqp_backing_array(target, |array| match array.as_array() {
+            Some((items, _)) => Self::array_elem_at(&items, idx, view),
             _ => None,
         }) {
             return elem;
@@ -290,8 +290,8 @@ impl Interpreter {
 
     /// The elements of a list-ish nqp value, read-only.
     pub(crate) fn nqp_elems_of(target: &Value) -> Option<Vec<Value>> {
-        if let Some(elems) = with_nqp_backing_array(target, |array| match array.view() {
-            ValueView::Array(items, _) => Some(items.to_vec()),
+        if let Some(elems) = with_nqp_backing_array(target, |array| match array.as_array() {
+            Some((items, _)) => Some(items.to_vec()),
             _ => None,
         }) {
             return elems;
@@ -347,7 +347,7 @@ impl Interpreter {
                     attributes,
                     ..
                 } = storage.view()
-                    && class_name == "IterationBuffer"
+                    && class_name == crate::sym!("IterationBuffer")
                     && !attributes
                         .as_map()
                         .contains_key(iteration_buffer_items_key())
@@ -619,20 +619,9 @@ impl Interpreter {
             // `Value::itemize_for_element_store`, which also itemizes every
             // `Range` variant — right for its own call sites, wrong here.
             // Cost: O(1).
-            "p6scalarwithvalue" => {
-                let value = crate::runtime::types::unwrap_varref_value(
-                    args.get(1).cloned().unwrap_or(Value::NIL),
-                );
-                Ok(match value.view() {
-                    ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_) => value.item(),
-                    // A Bool is not itemized but it is still container-held: a
-                    // raw one in a Hash renders as the shorthand Pair
-                    // (`:a`/`:!a`), a contained one as `:a(Bool::False)`, and
-                    // rakudo's JSON::Fast object holds Scalars.
-                    ValueView::Bool(_) => Value::scalar(value),
-                    _ => value,
-                })
-            }
+            "p6scalarwithvalue" => Ok(nqp_p6scalarwithvalue(
+                args.get(1).cloned().unwrap_or(Value::NIL),
+            )),
             // nqp::p6bindattrinvres($obj, Type, '$!attr', $value): bind the
             // attribute and return the INVOCANT rather than the value, so a
             // mutating method stays chainable. The standard way nqp code
@@ -675,5 +664,21 @@ fn coerce_like(op: &str, elem: Option<Value>) -> Value {
         Some("i") => Value::int(elem.as_ref().map(crate::runtime::to_int).unwrap_or(0)),
         Some("n") => Value::num(elem.as_ref().map(|v| v.to_f64()).unwrap_or(0.0)),
         _ => elem.unwrap_or(Value::NIL),
+    }
+}
+
+/// `nqp::p6scalarwithvalue($descriptor, $value)`: `value` as an element
+/// container holds it. An aggregate is itemized; a Bool is not itemized but
+/// it is still container-held: a raw one in a Hash renders as the shorthand
+/// Pair (`:a`/`:!a`), a contained one as `:a(Bool::False)`, and rakudo's
+/// JSON::Fast object holds Scalars. The descriptor is not consulted. The one
+/// body of the op, for the `nqp::` table and TRIR's typed form alike.
+// Cost: O(1).
+pub(crate) fn nqp_p6scalarwithvalue(value: Value) -> Value {
+    let value = crate::runtime::types::unwrap_varref_value(value);
+    match value.view() {
+        ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_) => value.item(),
+        ValueView::Bool(_) => Value::scalar(value),
+        _ => value,
     }
 }

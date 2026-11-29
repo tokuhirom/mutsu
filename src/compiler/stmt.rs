@@ -386,7 +386,7 @@ impl Compiler {
                 arity: 1,
                 arg_sources_idx: None,
                 literal_native_args: 0,
-                static_arg_types: false,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             self.code.emit(OpCode::SinkPop(false, true));
         }
@@ -530,7 +530,7 @@ impl Compiler {
     /// index that is not one of these shapes may still hold a `Range` or a
     /// list at runtime (`my $r := 0..2; @a[$r]`), which
     /// [`Self::desugar_for_scalar_element_source`] handles with a runtime guard.
-    fn for_index_is_slice(index: &Expr) -> bool {
+    pub(super) fn for_index_is_slice(index: &Expr) -> bool {
         // `@a[1..*-1]`: a range with a WhateverCode endpoint curries into a
         // WhateverCode that yields the range.
         let index = match index {
@@ -2200,7 +2200,7 @@ impl Compiler {
                         // only for a plain `our &name = ...`; an operator-named
                         // or bodiless declaration keeps the two-store sequence.
                         && (!name.starts_with('&')
-                            || (has_explicit_initializer && !name.contains(':')))
+                            || ((has_explicit_initializer || is_our_bare_decl) && !name.contains(':')))
                         && !binds_term
                         && !has_default_trait
                         && !scalar_bind_decont
@@ -2667,6 +2667,7 @@ impl Compiler {
                     && !self.local_map.contains_key(name.as_str())
                     && !self.enclosing_local_names.contains(name.as_str())
                     && !self.class_body_static_code_vars.contains(name)
+                    && !self.class_body_our_code_vars.contains(name)
                     && !name.starts_with("&!")
                 {
                     self.code.emit(OpCode::AssignReadOnly);
@@ -2945,25 +2946,6 @@ impl Compiler {
                 is_statement_modifier,
                 ..
             } => {
-                // Check for heredoc scope violations in then/else branches
-                if let Some(err) = self.check_heredoc_scope_errors(then_branch) {
-                    let idx = self.code.add_constant(err);
-                    self.code.emit(OpCode::LoadConst(idx));
-                    self.code.emit(OpCode::Die {
-                        user_throw: false,
-                        list_arg: false,
-                    });
-                    return;
-                }
-                if let Some(err) = self.check_heredoc_scope_errors(else_branch) {
-                    let idx = self.code.add_constant(err);
-                    self.code.emit(OpCode::LoadConst(idx));
-                    self.code.emit(OpCode::Die {
-                        user_throw: false,
-                        list_arg: false,
-                    });
-                    return;
-                }
                 // Check if the then_branch uses @_ (bare if blocks receive
                 // the condition value as @_ in Raku).
                 let needs_at_underscore = binding_var.is_none()
@@ -4650,6 +4632,15 @@ impl Compiler {
                 } else {
                     Vec::new()
                 };
+                // ADR-18244 stage B (#18274): each body reads its aliased free
+                // variables through a slot of its own frame, filled from the
+                // alias on the first read of a call.
+                self.assign_lexsub_free_slots(&compiled_routine_keys, &lexsub_free_aliases);
+                // The same for a mainline or bare-block sub, whose free
+                // variables are its ADR-0024 captures.
+                if name_expr.is_none() && lexsub_free_aliases.is_empty() {
+                    self.assign_mainline_free_slots(&compiled_routine_keys, &free_var_decl_slots);
+                }
                 // The hoist pass registered this same declaration from a plan of
                 // its own, which never sees the compiled bodies. Hand them over,
                 // so a `multi` candidate installed by the hoisted registration
@@ -4920,7 +4911,7 @@ impl Compiler {
                         arity: 1,
                         arg_sources_idx: None,
                         literal_native_args: 0,
-                        static_arg_types: false,
+                        static_arg_types: crate::opcode::StaticArgTypes::NONE,
                     });
                     self.code.emit(OpCode::SinkPop(false, true));
                 }

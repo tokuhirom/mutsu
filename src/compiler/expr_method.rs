@@ -16,7 +16,9 @@ impl Compiler {
             // value and answers from the container's metadata. Compiling the
             // whole subscript here also keeps the indexed expression's side
             // effects to exactly one evaluation.
-            if let Expr::Index {
+            // The subscript goes along too: a missing element's container is
+            // named after it (`@b[5]`, #19080).
+            let index_slot = if let Expr::Index {
                 target: index_target,
                 index,
                 is_positional,
@@ -24,24 +26,29 @@ impl Compiler {
             } = target
             {
                 self.compile_expr(index_target);
-                self.compile_subscript_index(index);
+                let slot = self.compile_var_meta_index(index);
                 self.code.emit(OpCode::IndexVarRef {
                     is_positional: *is_positional,
                 });
+                Some(slot)
             } else {
                 self.compile_expr(target);
-            }
+                None
+            };
             let name_idx = self.code.add_constant(Value::str(source_name));
             self.code.emit(OpCode::LoadConst(name_idx));
+            if let Some(slot) = index_slot {
+                self.code.emit(OpCode::GetLocal(slot));
+            }
             let builtin_idx = self
                 .code
                 .add_constant(Value::str("__mutsu_index_var_meta".to_string()));
             self.code.emit(OpCode::CallFunc {
                 name_idx: builtin_idx,
-                arity: 2,
+                arity: if index_slot.is_some() { 3 } else { 2 },
                 arg_sources_idx: None,
                 literal_native_args: 0,
-                static_arg_types: false,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             return;
         }
@@ -63,19 +70,20 @@ impl Compiler {
         {
             self.compile_expr(index_target);
             self.code.emit(OpCode::Dup);
-            self.compile_subscript_index(index);
+            let index_slot = self.compile_var_meta_index(index);
             self.code.emit(OpCode::IndexVarRef {
                 is_positional: *is_positional,
             });
+            self.code.emit(OpCode::GetLocal(index_slot));
             let builtin_idx = self
                 .code
                 .add_constant(Value::str("__mutsu_anon_index_var_meta".to_string()));
             self.code.emit(OpCode::CallFunc {
                 name_idx: builtin_idx,
-                arity: 2,
+                arity: 3,
                 arg_sources_idx: None,
                 literal_native_args: 0,
-                static_arg_types: false,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
         }
     }
@@ -85,7 +93,7 @@ impl Compiler {
     pub(super) fn is_any_type_literal(target: &Expr) -> bool {
         matches!(
             target,
-            Expr::Literal(v) if matches!(v.view(), ValueView::Package(name) if name == "Any")
+            Expr::Literal(v) if matches!(v.view(), ValueView::Package(name) if name == crate::sym!("Any"))
         )
     }
 
@@ -278,7 +286,51 @@ impl Compiler {
             && matches!(&args[1], Expr::Var(n) if !n.contains("::"));
         let immutable_topic_cb = self.method_binds_immutable_topic(target, &mname);
         let positional_indices = Self::arg_positional_indices(args);
+        let deferred_slips = Self::deferred_slips(args);
+        // The call compiles to `CallMethodMut` (see the emit below), whose site
+        // resolves a lazy `:$var` argument before reading its arguments.
+        let lazy_named_ok = !(target_name == "!" || (target_name == "/" && mname != "VAR"));
+        // The `CallMethodMut` site builds its literal named arguments' Pairs
+        // itself (`method_named_args`); a deferred slip reorders the stack,
+        // so its positions would not be the arguments' indices.
+        let out_of_band_ok = lazy_named_ok && deferred_slips.is_empty();
+        let mut named_entries: Vec<crate::opcode::NamedArgEntry> = Vec::new();
         for (i, arg) in args.iter().enumerate() {
+            if self.compile_deferred_slip(&deferred_slips, i, arg) {
+                continue;
+            }
+            if out_of_band_ok
+                && let Some((key, value, kind)) = self.out_of_band_method_named_arg(arg)
+            {
+                let arg_esc = esc
+                    && (Self::is_closure_literal_arg(value)
+                        || matches!(mname.as_str(), "then" | "tap" | "act" | "start"));
+                self.with_escape(arg_esc, |s| {
+                    s.with_suppress_pair_capture(false, |s| s.compile_expr(value))
+                });
+                let wrap = match (kind, value) {
+                    (super::method_named_args::MethodNamedValue::LazyVar, Expr::Var(name)) => {
+                        Some(self.named_value_wrap(name))
+                    }
+                    _ => None,
+                };
+                let readonly = kind == super::method_named_args::MethodNamedValue::Readonly;
+                let key_idx = self.code.add_constant(Value::str(key.clone()));
+                named_entries.push(crate::opcode::NamedArgEntry {
+                    pos: i as u32,
+                    sym: crate::symbol::Symbol::intern(&key),
+                    key,
+                    key_idx,
+                    wrap,
+                    readonly,
+                });
+                continue;
+            }
+            self.lazy_named_arg_value = if lazy_named_ok {
+                Self::lazy_named_arg_value_addr(arg)
+            } else {
+                0
+            };
             // Only the closure literal itself is escaping (see
             // `is_closure_literal_arg`); the legacy `then`/`tap`/`act`/`start`
             // names keep marking every argument, as they always did.
@@ -290,6 +342,7 @@ impl Compiler {
                 && Self::is_bare_block_arg(arg)
                 && (immutable_topic_cb || !Self::receiver_topic_decided_at_run_time(target));
             self.compile_method_arg_with_escape(arg, arg_esc);
+            self.lazy_named_arg_value = 0;
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
             // ADR-0067's argument producer, method-callee half: the invocant
@@ -330,6 +383,7 @@ impl Compiler {
                 self.emit_wrap_var_ref(n);
             }
         }
+        self.emit_deferred_slips(&deferred_slips);
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         let modifier_idx = modifier.map(|m| self.code.add_constant(Value::str(m.to_string())));
         // Use CallMethod (non-mut) for read-only special variables like $!
@@ -352,6 +406,10 @@ impl Compiler {
                 .copied()
                 .or_else(|| self.private_aggregate_attr_slot(&target_name));
             let target_name_idx = self.code.add_constant(Value::str(target_name));
+            let named_spec_idx = (!named_entries.is_empty()).then(|| {
+                self.code
+                    .add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries))
+            });
             self.code.emit(OpCode::CallMethodMut {
                 name_idx,
                 arity,
@@ -360,6 +418,7 @@ impl Compiler {
                 modifier_idx,
                 quoted,
                 arg_sources_idx,
+                named_spec_idx,
             });
         }
     }
@@ -670,7 +729,7 @@ impl Compiler {
         quoted: bool,
     ) {
         // Lower index :delete adverb to dedicated delete opcodes.
-        if name == "DELETE-KEY"
+        if *name == crate::sym!("DELETE-KEY")
             && args.is_empty()
             && modifier.is_none()
             && let Expr::Index {
@@ -746,7 +805,7 @@ impl Compiler {
             }
             return;
         }
-        if name == "DELETE-KEY"
+        if *name == crate::sym!("DELETE-KEY")
             && args.is_empty()
             && modifier.is_none()
             && let Expr::Call {
@@ -775,7 +834,7 @@ impl Compiler {
         // pair (`"kv" => True`, `:!kv` => `"kv" => False`). Route it to the same
         // `__mutsu_subscript_adverb` slice path with the `delete` flag set, so the
         // key/value slice is computed *and* the addressed slots are removed.
-        if name == "DELETE-KEY"
+        if *name == crate::sym!("DELETE-KEY")
             && modifier.is_none()
             && let Expr::Index {
                 target: idx_target,
@@ -917,7 +976,11 @@ impl Compiler {
         let esc = Self::method_escapes_closure_args(&mname);
         let immutable_topic_cb = self.method_binds_immutable_topic(target, &mname);
         let positional_indices = Self::arg_positional_indices(args);
+        let deferred_slips = Self::deferred_slips(args);
         for (i, arg) in args.iter().enumerate() {
+            if self.compile_deferred_slip(&deferred_slips, i, arg) {
+                continue;
+            }
             // See the sibling loop in `compile_expr_method_call`.
             let arg_esc = esc
                 && (Self::is_closure_literal_arg(Self::unwrap_named_arg_value(arg))
@@ -961,6 +1024,7 @@ impl Compiler {
                 );
             }
         }
+        self.emit_deferred_slips(&deferred_slips);
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         let modifier_idx = modifier.map(|m| self.code.add_constant(Value::str(m.to_string())));
         self.code.emit(OpCode::CallMethod {

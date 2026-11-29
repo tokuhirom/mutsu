@@ -42,6 +42,8 @@ mod registration_subset;
 mod registry;
 pub(crate) mod routine_context;
 pub(crate) mod routine_tables;
+pub(crate) mod registry_class_table;
+pub(crate) mod registry_composed_role_table;
 pub(crate) mod registry_cow_table;
 /// Registry tables split into copy-on-write shards (ADR-17216 §4).
 pub(crate) mod registry_sharded_map;
@@ -69,7 +71,6 @@ mod resolution_private_method;
 mod resolution_qualified_enclosing;
 mod resolution_sequence;
 mod resolution_lazy_where;
-pub(crate) mod signal_table;
 mod signature_type_canon;
 pub(crate) mod stream_decoder_object;
 pub(crate) mod sys_resources;

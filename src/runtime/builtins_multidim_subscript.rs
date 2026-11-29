@@ -349,6 +349,16 @@ impl Interpreter {
         if let Some(result) = self.user_postcircumfix_for_adverb(args)? {
             return Ok(result);
         }
+        // A shaped hash (#19283) takes `%h<a>:kv` as a whole or partial key list.
+        {
+            let mode = args[2].to_string_value();
+            if matches!(mode.as_str(), "k" | "v" | "kv" | "p") {
+                let parts = Self::shaped_hash_parts(&index);
+                if let Some(answer) = self.shaped_hash_adverb_read(&args[0], &parts, &mode)? {
+                    return Ok(answer);
+                }
+            }
+        }
         // Which bracket the subscript was written with, as recorded by the
         // parser. `None` for a call shape that predates the marker.
         let subscript_is_positional = args.iter().skip(4).find_map(|a| match a.view() {
@@ -448,7 +458,7 @@ impl Interpreter {
                         )
                         .map(|value| value.truthy())
                         .unwrap_or(
-                            !matches!(value.view(), ValueView::Package(name) if name == "Any"),
+                            !matches!(value.view(), ValueView::Package(name) if name == crate::sym!("Any")),
                         );
                     if exists {
                         initialized.insert(i as usize);
@@ -898,11 +908,17 @@ impl Interpreter {
                     // the entry's live container instead of a cloned value, so
                     // `.value = X` / the kv list's `[1] = X` write through.
                     if exists
+                        && !delete_after
                         && target_is_real_hash
                         && (matches!(kind, "p" | "kv") || (kind == "v" && is_multi))
                         && let Some(cell) = target.hash_slot_ref(&key_str, true)
                     {
                         value = cell;
+                    }
+                    // A delete reports the value that was removed. Its
+                    // result must not retain a write path to a bound entry.
+                    if delete_after {
+                        value = value.into_deref();
                     }
                     rows.push((key, value, exists));
                 }

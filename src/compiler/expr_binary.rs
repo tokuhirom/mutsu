@@ -9,8 +9,14 @@ impl Compiler {
     /// which keeps the named marker, else `MakePair`, which an imported
     /// `infix:<=>>` candidate may replace (ADR-8751 stage 2).
     fn emit_make_pair(&mut self, mint_named_pair: bool, readonly: bool) {
+        self.emit_make_pair_lazy(mint_named_pair, readonly, false);
+    }
+
+    /// [`Self::emit_make_pair`], with `lazy` for the `:$var` argument of a
+    /// `CallMethodMut` site (`OpCode::MakeNamedArg`'s `lazy`).
+    fn emit_make_pair_lazy(&mut self, mint_named_pair: bool, readonly: bool, lazy: bool) {
         if mint_named_pair {
-            self.code.emit(OpCode::MakeNamedArg { readonly });
+            self.code.emit(OpCode::MakeNamedArg { readonly, lazy });
         } else {
             self.emit_lex_import_builtin_op(&OpCode::MakePair);
             self.code.emit(OpCode::MakePair);
@@ -313,7 +319,7 @@ impl Compiler {
             && let Expr::Literal(n_lit) = right
             && let ValueView::Int(n) = n_lit.view()
             && let Expr::Call { name, .. } = left
-            && name == "start"
+            && *name == crate::sym!("start")
         {
             let count = n.max(0) as usize;
             for _ in 0..count {
@@ -445,7 +451,7 @@ impl Compiler {
                 arity: 1,
                 arg_sources_idx,
                 literal_native_args: 0,
-                static_arg_types: false,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             return;
         }
@@ -607,7 +613,7 @@ impl Compiler {
                 // runtime topic writeback (`$x ~~ s///`) writes the exact slot
                 // instead of re-resolving the name against `code.locals` (which is
                 // ambiguous once shadow slots exist). See
-                // docs/lexical-scope-slot-campaign.md.
+                // docs/archive/lexical-scope-slot-campaign.md.
                 // `(my $y = $x) ~~ s///`: the declaration-assignment yields its
                 // container, which the substitution rewrites. Run the declaration
                 // first, then substitute on the variable itself.
@@ -737,10 +743,17 @@ impl Compiler {
             && !self.is_readonly_param_operand(right)
         {
             let name = name.to_string();
+            // The `:$var` argument its `CallMethodMut` site marked: the call op
+            // decides whether the callee needs the variable's cell (#19384).
+            // The topic `$_` is lazy too where it has no slot: the site reads
+            // it by name (`vm_lazy_named_args`).
+            let lazy = mint_named_pair
+                && self.lazy_named_arg_value == right as *const Expr as usize
+                && (self.local_map.contains_key(&name) || name == "_");
             self.compile_expr(left);
             self.compile_expr(right);
             self.emit_wrap_var_ref(&name);
-            self.emit_make_pair(mint_named_pair, false);
+            self.emit_make_pair_lazy(mint_named_pair, false, lazy);
             return;
         }
 

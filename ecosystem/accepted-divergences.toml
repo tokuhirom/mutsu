@@ -135,6 +135,7 @@ shape = { verdict = "die", ok = 2, nok = 0, first_failure = [
   "free(): invalid pointer",
   "double free or corruption (out)",
   "free(): double free detected in tcache 2",
+  "munmap_chunk(): invalid pointer",
   "mutsu crash report",
   "re:Internal error: index out of bounds: the len is \\d+ but the index is \\d+",
   "re:thread 'mutsu-main' \\(\\d+\\) panicked at .*",
@@ -147,6 +148,18 @@ different first line on each run, hence the alternatives. rakudo dies identicall
 GC (`$*VM.request-garbage-collection`) runs that DESTROY; it passes only because MoarVM never \
 collects the object before exit, and DESTROY timing is unspecified (maintainer decision \
 2026-11-17, #17834)."""
+
+[[divergence]]
+dist = "Log::Async"
+file = "t/04-filter.rakutest"
+shape = { verdict = "fail", ok = 8, nok = 2, plan = 10, first_failure = "filtered by msg" }
+issue = 19523
+reason = """`Log::Async.log` emits each message from its own `start` block, and the test expects \
+the `rx/cat/` tap to see `cat alert1` before `cat alert2`, two messages logged back to back. \
+Nothing orders two tasks' first statements; rakudo passes only while one pool worker runs them \
+in FIFO order and fails tests 9/10 in exactly this shape after a 16-task pool warm-up (2/25) or \
+with four copies running in parallel (2/40). mutsu will not serialise `start` bodies to win a \
+test-side race (ADR-15967 §3/§8; maintainer decision 2026-11-29, #19523)."""
 
 [[divergence]]
 dist = "MCP::Server"
@@ -174,13 +187,21 @@ under mutsu."""
 [[divergence]]
 dist = "Object::Delayed"
 file = "t/02-basic.rakutest"
-shape = { verdict = "fail", ok = 14, nok = 1, plan = 15, first_failure = "did we get something else than Foo yet again" }
+shape = { verdict = "fail", plan = 15, first_failure = [
+  "did we get something else than Foo yet again",
+  "did we get the right bar again",
+] }
 issue = 16898
 reason = """test 7 checks that `$foo3` is still a trampoline while a sibling thread \
 (`catchup { sleep 1; $foo3.Bar }`) is due to resolve it at the same one-second mark. Which thread \
 gets there first is unordered; rakudo also fails the assertion once a 0.3 s delay is inserted \
 before the block. The write-through itself matches rakudo since #16914 (maintainer decision \
-2026-11-12, #16898)."""
+2026-11-12, #16898). The second alternative (11 of 15, first seen in the 2026-11-28 sweep) is the \
+same race one step later: Object::Trampoline's `my constant` proto shares one `$name` closure that \
+`bar3`'s thread reassigns with `nqp::assign(SELF)`. rakudo's ThreadPoolScheduler starts its \
+workers ~10 ms apart, which hides it; mutsu starts all promises at once. Not emulated: the race is \
+the dist's, and staggering worker start only to hide it would be a band-aid (maintainer decision \
+2026-11-29, #19484)."""
 
 [[divergence]]
 dist = "ParaSeq"
@@ -199,6 +220,29 @@ shape = { verdict = "timeout", ok = 0, nok = 0, first_failure = "SWEEP-TIMEOUT" 
 issue = 17723
 reason = """same race as t/08-grep.rakutest: ParaSeq 0.2.7's `close-queues` window, \
 reproduced on raku 2026.11 with an injected delay (maintainer decision 2026-11-17, #17723)."""
+
+[[divergence]]
+dist = "ParaSeq"
+file = "t/09-map.rakutest"
+shape = { verdict = "timeout", ok = 0, nok = 0, first_failure = "SWEEP-TIMEOUT" }
+issue = 17723
+reason = """same race as t/08-grep.rakutest: `.map` schedules through ParaSeq 0.2.7's `sub fast()`. \
+On raku 2026.11, a `sleep 0.05` before `$result.close-queues` hangs 5 runs of 5 right after test 20 \
+(3 of 3 pass unmodified). A mutsu release build passes 5 of 5 alone and hangs 1 of 18 with three \
+copies running at once, in the degree-3 `.map` (maintainer decision 2026-11-24, #17723)."""
+
+[[divergence]]
+dist = "ParaSeq"
+file = "t/27-batch.t"
+shape = { verdict = "timeout", ok = 0, nok = 0, first_failure = "SWEEP-TIMEOUT" }
+issue = 19144
+reason = """a bug in ParaSeq 0.2.7 itself: `!batch`'s processor does not clamp its first \
+`nqp::slice($input, 0, $size - 1)`, so a final buffer shorter than the batch size (200000 % 6 = 2 \
+for `.batch(6)` / `.batch(:elems(6))`) dies with "MVMArray: Slice index out of bounds". `:catch` \
+(the default) swallows it, the batch never reaches its semaphore and the consumer waits forever. \
+raku 2026.11 hangs the same way, every run, with `(^200000).List.&hyperize(16, 3, :!auto).batch(6)` \
+(`:!catch` shows the exception); under `:auto` mutsu's smaller batches (~400 vs ~10000 elements) \
+make the short final buffer likely, a few percent of runs (maintainer decision 2026-11-24, #19144)."""
 
 [[divergence]]
 dist = "SOAP::Client"
@@ -232,3 +276,16 @@ reason = """the test runs a child with `MVM_SPESH_LOG=<file>` and expects MoarVM
 write that log. `MVM_SPESH_LOG` is a MoarVM implementation artefact the language does not specify \
 and mutsu has no spesh; the issue recommended accepting the divergence and the maintainer closed it \
 as completed (2026-11-08, #16953)."""
+
+[[divergence]]
+dist = "Rakuish"
+file = "t/82-errors-recall.t"
+shape = { verdict = "fail", ok = 87, nok = 1, plan = 88, first_failure = "full 模式给出完整回放（11 行）" }
+issue = 19244
+reason = """test 52 counts the lines Rakuish's `errors full` prints from `$ex.backtrace.list`, and \
+that count pins rakudo's internal backtrace shape: `throw`/`die` frames living in \
+`SETTING::src/core.c/{Exception,control}.rakumod`, a frame for an inlined `do { }` block, and module \
+frame files spelled `"/path/Mod.rakumod (Mod)"` (a precompilation artefact also visible through \
+`$?FILE`). mutsu prints 16 lines to rakudo's 11; the other 87 assertions match after #19242. \
+Matching that shape needs a hot-path frame push and a `$?FILE` spelling decision, tracked as \
+#19244 for after the release (maintainer decision 2026-11-27, option A)."""

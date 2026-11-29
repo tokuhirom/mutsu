@@ -102,6 +102,15 @@ pub(crate) enum ListGen {
         /// size `k` is exhausted (the next pull moves to `k + 1`).
         next: Option<Vec<usize>>,
     },
+    /// A hash's `.keys` / `.values` (`list_gen_mappy.rs`): nothing is copied
+    /// until the first pull, which snapshots the hash as it then stands.
+    Mappy {
+        hash: Value,
+        /// `.values` rather than `.keys`.
+        values: bool,
+        /// The snapshot the first pull took, still to hand out.
+        buf: Option<std::vec::IntoIter<Value>>,
+    },
     /// `.permutations`, lexicographically by index (Rakudo's order).
     Permutations {
         items: Arc<Vec<Value>>,
@@ -125,6 +134,37 @@ impl ListGen {
             pos: 0,
             end,
             pending: None,
+        }
+    }
+
+    /// `.keys` (or `.values`, when `values`) of the hash `hash`.
+    // Cost: O(1).
+    pub(crate) fn mappy(hash: Value, values: bool) -> Self {
+        ListGen::Mappy {
+            hash,
+            values,
+            buf: None,
+        }
+    }
+
+    /// How many elements an unread cursor will yield, when that is known
+    /// without pulling: an Array's `.keys` (its count at the call) or a
+    /// hash's `.keys` / `.values` (the count of the node it holds, which is
+    /// what the first read will snapshot; Rakudo's `count-only`).
+    // Cost: O(1).
+    pub(crate) fn known_count(&self) -> Option<usize> {
+        match self {
+            ListGen::Positional {
+                mode: PositionalMode::Keys,
+                end: Some(end),
+                pos,
+                pending: None,
+                ..
+            } => Some(end.saturating_sub(*pos)),
+            ListGen::Mappy {
+                hash, buf: None, ..
+            } => Some(crate::value::list_gen_mappy::mappy_len(hash)),
+            _ => None,
         }
     }
 
@@ -217,7 +257,8 @@ impl ListGen {
     // elements; O(t) for the element `.flat` / `.tree` walks, t = nodes under
     // it; O(k) for a combination of size k;
     // O(e) for a permutation, e = elements (amortized O(1) index steps, plus
-    // building the e-element result).
+    // building the e-element result); O(h) for a hash view's first pull, h =
+    // entries (the snapshot), O(1) after.
     pub(crate) fn pull_one(&mut self) -> Option<Value> {
         // A view over a live Array reads a node another thread may be
         // restructuring, so each pull holds the node's stripe (ADR-0068 §20).
@@ -226,9 +267,12 @@ impl ListGen {
             ListGen::Positional { array, .. }
             | ListGen::Batch { array, .. }
             | ListGen::Flat { array, .. }
-            | ListGen::Tree { array, .. } => {
-                crate::value::container_lock::ContainerStructGuard::acquire_for(None, array)
-            }
+            | ListGen::Tree { array, .. }
+            | ListGen::Mappy {
+                hash: array,
+                buf: None,
+                ..
+            } => crate::value::container_lock::ContainerStructGuard::acquire_for(None, array),
             _ => None,
         };
         match self {
@@ -353,6 +397,13 @@ impl ListGen {
                 }
                 return Some(combo);
             },
+            ListGen::Mappy {
+                hash, values, buf, ..
+            } => buf
+                .get_or_insert_with(|| {
+                    crate::value::list_gen_mappy::mappy_snapshot(hash, *values).into_iter()
+                })
+                .next(),
             ListGen::Permutations { items, next } => {
                 let idx = next.as_mut()?;
                 let perm = Value::array(idx.iter().map(|&i| items[i].clone()).collect());
@@ -396,6 +447,12 @@ impl ListGen {
             }
             ListGen::Combinations { items, .. } | ListGen::Permutations { items, .. } => {
                 for v in items.iter() {
+                    v.gc_trace(visit);
+                }
+            }
+            ListGen::Mappy { hash, buf, .. } => {
+                hash.gc_trace(visit);
+                for v in buf.iter().flat_map(|b| b.as_slice()) {
                     v.gc_trace(visit);
                 }
             }

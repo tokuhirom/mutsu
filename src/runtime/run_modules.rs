@@ -66,7 +66,7 @@ impl Interpreter {
         // candidates last so an explicit `use lib`/`-I`/`MUTSULIB` module or
         // an `mzef`-installed (site-repo) version always shadows the bundled copy
         // (BATTERIES.md §3/§6).
-        for base in self.module.bundled_lib_paths.iter() {
+        for base in self.bundled_lib_paths().iter() {
             let base_path = Path::new(base.as_str());
             for ext in &extensions {
                 let filename = format!("{}{}", base_name, ext);
@@ -262,6 +262,14 @@ impl Interpreter {
         best.map(|(p, j, _)| (p, j))
     }
 
+    /// The runtime's own module search paths, which the parser follows with the
+    /// bundled batteries (`set_parser_lib_paths_with_bundle`) only when a parse
+    /// resolves a module.
+    // Cost: O(p), p = the runtime's lib paths.
+    pub(crate) fn parser_runtime_lib_paths(&self) -> Vec<String> {
+        (*self.module.lib_paths).clone()
+    }
+
     /// Default install directory for a well-known repository name
     /// ("site"/"home"/"vendor"/"perl"), mirroring the XDG pattern used by
     /// `precomp.rs::cache_dir()`. Returns `None` (no default available) rather
@@ -281,107 +289,18 @@ impl Interpreter {
     /// keyword during the scan of `use OO::Monitors`.
     pub(crate) fn parser_scan_lib_paths(&self) -> Vec<String> {
         let mut paths = (*self.module.lib_paths).clone();
-        paths.extend(self.module.bundled_lib_paths.iter().cloned());
+        paths.extend(self.bundled_lib_paths().iter().cloned());
         paths
     }
 
-    /// The process-wide memo behind [`Interpreter::bundled_lib_paths_shared`],
-    /// keyed by the `MUTSU_BUNDLE_DIR` value the last scan was made under so a
-    /// process that changes it still re-scans.
-    #[allow(clippy::type_complexity)]
-    fn bundled_lib_paths_memo()
-    -> &'static std::sync::RwLock<Option<(Option<String>, Arc<Vec<String>>)>> {
-        static MEMO: std::sync::RwLock<Option<(Option<String>, Arc<Vec<String>>)>> =
-            std::sync::RwLock::new(None);
-        &MEMO
-    }
-
-    /// [`Self::resolve_bundled_lib_paths`], scanned at most once per process
-    /// (per `MUTSU_BUNDLE_DIR` value) and handed out as a shared `Arc`.
-    ///
-    /// The scan is a `read_dir` of the bundle base plus a `join` + `is_dir`
-    /// stat for every distribution in it — ~40 entries, ~130 KB of
-    /// instructions. `Interpreter::new` ran it unconditionally, and a
-    /// grammar-with-actions parse builds one scratch interpreter per
-    /// subrule-with-arguments call and per embedded code block: 3,109 of them
-    /// on a 60-row `benchmarks/bench-yaml-parse.raku` document, i.e. 3,109 full
-    /// directory scans (124,360 `DirEntry::path`s, 133,687 `is_dir` stats) of a
-    /// directory whose contents cannot change under us, for 6.7% of the whole
-    /// program's instructions (#7576 round 12).
-    ///
-    /// The answer depends only on `MUTSU_BUNDLE_DIR` and the running
-    /// executable's location, so it is memoized on the former (the latter
-    /// cannot change within a process). A bundle directory whose *contents*
-    /// change mid-process is not picked up — adding a module search path at
-    /// runtime is what `-I` / `MUTSULIB` / `use lib` are for.
-    pub(crate) fn bundled_lib_paths_shared() -> Arc<Vec<String>> {
-        let bundle_dir = std::env::var("MUTSU_BUNDLE_DIR").ok();
-        if let Ok(memo) = Self::bundled_lib_paths_memo().read()
-            && let Some((key, paths)) = memo.as_ref()
-            && *key == bundle_dir
-        {
-            return Arc::clone(paths);
-        }
-        let paths = Arc::new(Self::resolve_bundled_lib_paths());
-        if let Ok(mut memo) = Self::bundled_lib_paths_memo().write() {
-            *memo = Some((bundle_dir, Arc::clone(&paths)));
-        }
-        paths
-    }
-
-    pub(crate) fn resolve_bundled_lib_paths() -> Vec<String> {
-        use std::path::PathBuf;
-        let base: Option<PathBuf> = if let Ok(dir) = std::env::var("MUTSU_BUNDLE_DIR") {
-            Some(PathBuf::from(dir))
-        } else {
-            std::env::current_exe().ok().and_then(|exe| {
-                let dir = exe.parent()?.to_path_buf();
-                let mut candidates = vec![
-                    dir.join("..").join("share").join("mutsu").join("modules"),
-                    dir.join("..").join("..").join("modules"),
-                    dir.join("modules"),
-                ];
-                // A cargo test binary lives one level deeper, in
-                // `target/<profile>/deps/`, so the dev-build candidate above
-                // lands on `target/modules` and finds nothing — every `use`
-                // of a bundled battery inside a `#[test]` then failed with
-                // "Could not find <Module> in: (module repositories)". Only
-                // taken when the binary really sits in a `deps` directory, so
-                // an installed layout can't reach a stray `modules/` three
-                // levels up.
-                if dir.file_name().is_some_and(|n| n == "deps") {
-                    candidates.push(dir.join("..").join("..").join("..").join("modules"));
-                }
-                // Cargo 1.100's build-dir layout puts a test binary in
-                // `target/<profile>/build/<pkg>/<hash>/out/`, which is neither
-                // `deps` nor near `modules/`. Taken only when the path really
-                // is `<root>/target/<profile>/build/..`, so an installed
-                // layout can't reach a stray `modules/` through it.
-                if let Some(build) = dir.ancestors().find(|a| a.file_name().is_some_and(|n| n == "build"))
-                    && let Some(target) = build.parent().and_then(|p| p.parent())
-                    && target.file_name().is_some_and(|n| n == "target")
-                    && let Some(root) = target.parent()
-                {
-                    candidates.push(root.join("modules"));
-                }
-                candidates.into_iter().find(|c| c.is_dir())
-            })
-        };
-        let Some(base) = base.filter(|b| b.is_dir()) else {
-            return Vec::new();
-        };
-        let Ok(entries) = std::fs::read_dir(&base) else {
-            return Vec::new();
-        };
-        let mut paths: Vec<String> = Vec::new();
-        for entry in entries.flatten() {
-            let lib = entry.path().join("lib");
-            if lib.is_dir() {
-                paths.push(lib.display().to_string());
-            }
-        }
-        paths.sort();
-        paths
+    /// This interpreter's bundled-battery search paths: the process-wide scan
+    /// ([`crate::bundle_paths::shared`]), taken on first use.
+    // Cost: O(1) after the first call, which is the scan's O(d),
+    // d = bundled distributions.
+    pub(crate) fn bundled_lib_paths(&self) -> &Arc<Vec<String>> {
+        self.module
+            .bundled_lib_paths
+            .get_or_init(crate::bundle_paths::shared)
     }
 
     /// Reads `XDG_DATA_HOME` / `HOME` through `%*ENV`, which a program may
@@ -426,8 +345,9 @@ impl Interpreter {
 
             // Rakudo's chain also holds the `core` Installation, whose
             // distribution is the one carrying the core modules; mutsu's is the
-            // bundled Rakudo-Core battery (`bundled_core_distribution`).
-            if self.bundled_core_distribution().is_some()
+            // bundled Rakudo-Core battery (`bundled_core_distribution`, which
+            // is built only when something asks for it).
+            if Self::has_bundled_core_distribution()
                 && let Some(core_dir) = self.default_repo_dir("core")
             {
                 let mut core_attrs = HashMap::new();
@@ -597,7 +517,7 @@ impl Interpreter {
         }
 
         let preprocessed = Self::maybe_preprocess_roast_directives(&code);
-        crate::parser::set_parser_lib_paths(self.parser_scan_lib_paths());
+        crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         // `$?FILE` inside a module is the module's own file, not the script's.
         // Module parses nest (this module's `use` triggers another load), so
@@ -1408,13 +1328,14 @@ impl Interpreter {
                 .filter(|key| !crate::qualified::is_qualified_str(key.as_str()))
                 .filter_map(|key| self.env.get_sym(*key).map(|value| (*key, value.clone())))
                 .collect();
-            // The importer's `$=pod` may live in an outer env tier, which
-            // `keys()` does not list; an EVAL'd unit reads it from `env`, so
-            // the load must hand it back (not the module's document).
-            if let Some(pod) = self.env.get("=pod") {
-                saved_plain_env
-                    .entry(crate::symbol::Symbol::intern("=pod"))
-                    .or_insert_with(|| pod.clone());
+            // The importer's document and finish section may live in an outer
+            // env tier that `keys()` omits; restore both after loading.
+            for name in ["=pod", "=finish"] {
+                if let Some(value) = self.env.get(name) {
+                    saved_plain_env
+                        .entry(crate::symbol::Symbol::intern(name))
+                        .or_insert_with(|| value.clone());
+                }
             }
             for (key, value) in std::mem::take(&mut parse_loaded_env) {
                 self.env.insert_sym(key, value);
@@ -1455,10 +1376,9 @@ impl Interpreter {
             // see `hide_export_routines` for why this pair cannot share
             // `hidden_toplevel`'s restore point.
             let hidden_export = self.hide_export_routines();
-            // `saved_plain_env` above snapshots the importer's `=pod` value.
+            // `saved_plain_env` snapshots the importer's document and finish data.
             // Populate the module's own document only after that snapshot, so
-            // the ordinary restoration below returns the caller's document
-            // after the module body (and nested module loads) finish.
+            // restoration below returns the caller's values after module load.
             // The document-comment tables are interpreter state too, but unlike
             // `=pod` they are not part of the module env. Save them so loading
             // a dependency cannot replace the importing program's `.WHY`

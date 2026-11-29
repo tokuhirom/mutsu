@@ -49,7 +49,9 @@ pub(crate) type CompiledProto = (
     Arc<crate::opcode::CompiledCode>,
     Option<Arc<crate::opcode::CompiledFns>>,
 );
-pub(crate) type ClassTable = Sharded<String, CowTable<ClassDef>>;
+/// The class table: a copy-on-write overlay over the static built-in class
+/// catalogue (ADR-19206).
+pub(crate) use super::registry_class_table::ClassTable;
 /// The role table: sharded like [`ClassTable`], each definition behind its
 /// own `Arc`, so copying a shard never copies a role body.
 pub(crate) type RoleTable = CowTable<ShardedMap<String, CowTable<RoleDef>>>;
@@ -238,11 +240,11 @@ type StampedClassShortNames = (u64, ClassShortNameIndex);
 #[derive(Clone, Default)]
 pub(crate) struct Registry {
     /// `user_facing_type_name -> class key` for the `base+{roles}` mixin classes, valid
-    /// for the class-table size it was built at (see
+    /// for the class-table key generation it was built at (see
     /// `Interpreter::mixin_class_of_type_object`). Shared across forks; a hit is
     /// re-verified against `classes`.
     pub(crate) mixin_display_index:
-        std::sync::Arc<std::sync::Mutex<(usize, HashMap<String, String>)>>,
+        std::sync::Arc<std::sync::Mutex<(u64, HashMap<String, String>)>>,
     /// The stash `nqp::setwho` gave a type object, by `who_override_key`:
     /// its `.WHO` answers that very object.
     pub(crate) who_overrides: Sharded<String, crate::value::Value>,
@@ -619,7 +621,7 @@ pub(crate) struct Registry {
     /// Roles composed into each class: class -> [role names]. This is the
     /// FLATTENED set (includes roles reached transitively through a composed
     /// role's own `does`), used for `~~`/role-membership checks.
-    pub(crate) class_composed_roles: Sharded<String, Vec<String>>,
+    pub(crate) class_composed_roles: super::registry_composed_role_table::ComposedRoleTable,
     /// Roles DIRECTLY declared on each class's `does` list (NOT the transitive
     /// closure): class -> [role names]. Qualified `self.Role::method` resolution
     /// of a parametric role uses this so a concretization reached only
@@ -627,11 +629,11 @@ pub(crate) struct Registry {
     /// `R2[::T] does R1[::T]`) does not make a directly-declared `R1[Int]`
     /// ambiguous (Raku resolves a qualified role call against the immediate
     /// roles of the consumer).
-    pub(crate) class_direct_composed_roles: Sharded<String, Vec<String>>,
+    pub(crate) class_direct_composed_roles: super::registry_composed_role_table::ComposedRoleTable,
     /// Roles composed PURELY via `does` (not `is Role` puns): class -> [role names].
     /// A `does`-composed role provides methods but is NOT an MRO entry in Rakudo's
     /// `.^mro_unhidden`, so this set is filtered out of that introspection.
-    pub(crate) class_does_only_roles: Sharded<String, Vec<String>>,
+    pub(crate) class_does_only_roles: super::registry_composed_role_table::ComposedRoleTable,
     /// Roles implicitly composed by enums: enum -> [role names].
     pub(crate) class_enum_roles: Sharded<String, Vec<String>>,
     /// Subs declared inside a class body: class -> (sub name -> value).
@@ -1120,25 +1122,30 @@ impl Registry {
     /// [`Self::user_method_local_role_presence_sym`] for why the MRO walks
     /// need this form.
     ///
-    /// A built-in exception class declares its attributes on first access
-    /// (`class_attributes`), and `Interpreter::new` does not sync their
-    /// accessor rows, so a miss on such a class is answered from its
-    /// declaration, which is what the synced row would say (#18956).
-    // Cost: O(1) expected; O(a) on a miss for an `X::`/`CX::` owner, a = its
+    /// A built-in class's accessor rows are never synced into the method
+    /// table: the class is a row of the static catalogue, built on first
+    /// lookup (ADR-19206), and a built-in exception class declares its
+    /// attributes on first access too (`class_attributes`, #18956). So a miss
+    /// on a built-in class is answered from its declaration, which is what the
+    /// synced row would say. A class the program redeclared or augmented has
+    /// its rows synced as any user class does, and answers from them.
+    // Cost: O(1) expected; O(a) on a miss for a built-in owner, a = its
     // declared attributes.
     pub(crate) fn accessor_is_public_sym(&self, owner: Symbol, name: Symbol) -> Option<bool> {
         self.method_entries
             .get(&MethodEntryKey { owner, name })
             .and_then(|entry| entry.accessor)
-            .or_else(|| self.builtin_exception_accessor(owner, name))
+            .or_else(|| self.builtin_class_accessor(owner, name))
     }
 
-    // Cost: O(a), a = `owner`'s declared attributes; O(1) for an owner that
-    // is not an `X::`/`CX::` class.
+    // Cost: O(a), a = `owner`'s declared attributes; O(|owner| log R) for an
+    // owner that is not a built-in class, R = catalogue rows.
     #[cold]
-    fn builtin_exception_accessor(&self, owner: Symbol, name: Symbol) -> Option<bool> {
+    fn builtin_class_accessor(&self, owner: Symbol, name: Symbol) -> Option<bool> {
         let owner = owner.as_str();
-        if !super::builtin_exception_attrs::may_declare(owner) {
+        if !super::builtin_exception_attrs::may_declare(owner)
+            && super::builtin_class_catalogue::index_of(owner).is_none()
+        {
             return None;
         }
         let name = name.as_str();

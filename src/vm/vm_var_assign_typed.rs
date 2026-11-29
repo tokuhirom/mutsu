@@ -281,6 +281,17 @@ impl Interpreter {
             {
                 return Err(native_array_lazy_init_error(&constraint));
             }
+            // A jagged array's rows are structure, not elements (#19282).
+            if let Some(shape) = crate::value::shaped_array::jagged_array_shape(&value) {
+                return self.coerce_typed_jagged_rows(
+                    var_name,
+                    &constraint,
+                    &value,
+                    &shape,
+                    &coercion_target,
+                    explicit_initializer,
+                );
+            }
             let coerced_items = self.coerce_typed_array_elements(
                 var_name,
                 &constraint,
@@ -309,6 +320,17 @@ impl Interpreter {
                 runtime::utils::hash_original_keys_snapshot(&Value::hash_with_data(map.clone()));
             let value_constraint = self.decl_type_constraint(decl, var_name);
             let key_constraint = self.decl_hash_key_constraint(decl, var_name);
+            // A shaped hash (`my %h{Str;Int} = ...`, #19283): each key is a
+            // list of one key per dimension.
+            if let Some(spec) = key_constraint.as_deref().filter(|k| k.contains(';')) {
+                let dims: Vec<String> = spec.split(';').map(|d| d.trim().to_string()).collect();
+                return self.coerce_shaped_hash_entries(
+                    &map,
+                    saved_original_keys.as_ref(),
+                    &dims,
+                    value_constraint.as_deref(),
+                );
+            }
             let mut coerced_map = crate::value::user_key_map::with_capacity(map.len());
             // For an object hash (`my Int %h{Int}`) whose key type is not the
             // default `Str`, record the reconstructed typed key alongside the
@@ -394,6 +416,59 @@ impl Interpreter {
         }
 
         Ok(value)
+    }
+
+    /// Coerce/check the elements of a typed jagged array (`my Int @a[2;*]`,
+    /// #19282): each row is checked as an array of the element type and keeps
+    /// that type for later writes; the rows themselves are not elements.
+    // Cost: O(E), E = elements of the rows.
+    fn coerce_typed_jagged_rows(
+        &mut self,
+        var_name: &str,
+        constraint: &str,
+        value: &Value,
+        shape: &[Option<usize>],
+        coercion_target: &dyn Fn(&str) -> Option<String>,
+        explicit_initializer: bool,
+    ) -> Result<Value, RuntimeError> {
+        let ValueView::Array(rows, kind) = value.view() else {
+            return Ok(value.clone());
+        };
+        let mut coerced_rows = Vec::with_capacity(rows.len());
+        for row in rows.iter() {
+            let row = row.deref_container();
+            let coerced =
+                if let Some(row_shape) = crate::value::shaped_array::jagged_array_shape(&row) {
+                    self.coerce_typed_jagged_rows(
+                        var_name,
+                        constraint,
+                        &row,
+                        &row_shape,
+                        coercion_target,
+                        explicit_initializer,
+                    )?
+                } else if let ValueView::Array(items, row_kind) = row.view() {
+                    let items = self.coerce_typed_array_elements(
+                        var_name,
+                        constraint,
+                        &items,
+                        row_kind,
+                        coercion_target,
+                        explicit_initializer,
+                    )?;
+                    let mut data =
+                        (*Value::array_data_coerced_whole(&items_data(&row), items, true)).clone();
+                    data.value_type = Some(constraint.to_string());
+                    Value::array_with_kind(crate::gc::Gc::new(data), row_kind)
+                } else {
+                    row
+                };
+            coerced_rows.push(coerced);
+        }
+        let mut data = crate::value::ArrayData::new(coerced_rows);
+        data.shape = Some(crate::value::shaped_array::encode_jagged_shape(shape).into());
+        data.value_type = Some(constraint.to_string());
+        Ok(Value::array_with_kind(crate::gc::Gc::new(data), kind))
     }
 
     /// Coerce/check elements of a typed array, recursing into shaped sub-arrays.
@@ -703,6 +778,21 @@ impl Interpreter {
             ));
         }
         let start = self.stack.len() - n;
+        // Every piece a plain `Str` or `Int` (`"key-$i"`): join them where they
+        // sit on the stack. The general loop below takes the same fast path
+        // per piece; this only skips draining them into a vector first.
+        // Whether any type declares a `^find_method` is the one hook a plain
+        // piece could still reach.
+        let plain_pieces_take_fast_path =
+            !crate::runtime::find_method_intercept::any_user_find_method();
+        if plain_pieces_take_fast_path
+            && let Some(joined) =
+                crate::builtins::str_prim::Joiner::join_plain_pieces(&mut self.stack[start..])
+        {
+            self.stack.truncate(start);
+            self.stack.push(joined);
+            return Ok(());
+        }
         let values: Vec<Value> = self.stack.drain(start..).collect();
         // Slice F: a user `.Str`/`.Stringy` method run during interpolation can
         // mutate a captured-outer caller lexical (`my $c; method Str {$c++; ...}`);
@@ -729,10 +819,6 @@ impl Interpreter {
             }};
         }
 
-        // Whether any type declares a `^find_method`, the one hook below a
-        // plain `Str`/`Int` piece could still reach. Read once per op.
-        let plain_pieces_take_fast_path =
-            !crate::runtime::find_method_intercept::any_user_find_method();
         for (part_index, v) in values.into_iter().enumerate() {
             // A plain `Str` or `Int` piece (`"key-$_"`): none of the checks
             // below applies to one -- it is not a Proxy, container, Seq,
@@ -1339,4 +1425,13 @@ fn native_array_lazy_init_error(constraint: &str) -> RuntimeError {
         .into_iter()
         .collect(),
     )
+}
+
+/// The `ArrayData` of an array value (an empty one for anything else).
+// Cost: O(n), n = elements (the clone).
+fn items_data(value: &Value) -> crate::value::ArrayData {
+    match value.view() {
+        ValueView::Array(items, _) => (**items).clone(),
+        _ => crate::value::ArrayData::new(Vec::new()),
+    }
 }

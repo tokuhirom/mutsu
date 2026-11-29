@@ -34,6 +34,11 @@ pub(crate) const JIT_STATUS_PANIC: u32 = 3;
 /// continues at `ip + 2`. The emitted code for that op consumes it.
 #[cfg(feature = "jit")]
 pub(crate) const JIT_STATUS_SKIP: u32 = 4;
+/// Returned only by the `JumpIfNotNil` condition shim: the branch is taken. Its
+/// other results are `JIT_STATUS_OK` (fall through) and the error statuses,
+/// because a `Proxy` operand's FETCH can throw. The emitted branch consumes it.
+#[cfg(feature = "jit")]
+pub(crate) const JIT_STATUS_TAKEN: u32 = 5;
 
 #[cfg(feature = "jit")]
 thread_local! {
@@ -242,7 +247,7 @@ fn jit_enabled_from_env() -> bool {
 
 /// Call-count threshold before a chunk is considered hot and compiled.
 #[cfg(feature = "jit")]
-fn jit_threshold() -> u32 {
+pub(super) fn jit_threshold() -> u32 {
     static THRESHOLD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *THRESHOLD.get_or_init(|| {
         std::env::var("MUTSU_JIT_THRESHOLD")
@@ -295,7 +300,10 @@ pub(crate) fn try_enter(
         if calls < jit_threshold() {
             return None;
         }
-        match super::vm_jit_compile::compile_chunk(code) {
+        match super::vm_jit_compile::compile_chunk(
+            code,
+            &interp.jit_site_arms(code, 0, code.ops.len()),
+        ) {
             Some(f) => {
                 code.jit.entry.store(f as usize as u64, Ordering::Release);
                 crate::vm::vm_stats::record_jit_compile();
@@ -398,7 +406,12 @@ pub(crate) fn try_enter_range(
             if calls < jit_threshold() {
                 return None;
             }
-            match super::vm_jit_compile::compile_range(code, start, end) {
+            match super::vm_jit_compile::compile_range(
+                code,
+                start,
+                end,
+                &interp.jit_site_arms(code, start, end),
+            ) {
                 Some(f) => {
                     st.entry.store(f as usize as u64, Ordering::Release);
                     crate::vm::vm_stats::record_jit_compile();

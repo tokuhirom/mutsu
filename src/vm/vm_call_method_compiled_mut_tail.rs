@@ -114,6 +114,11 @@ impl Interpreter {
                     &target,
                     &args,
                 );
+                // Its type-object twin for a class's own `new`
+                // (`vm_user_new_lane`).
+                if method_sym == crate::symbol::wk::new_method() {
+                    self.install_user_new_lane(class_sym, owner_class, &method_def, &target, &args);
+                }
                 let cc = method_def.compiled_code.clone().expect("compiled_code set");
                 let target_id = match target.view() {
                     ValueView::Instance { id, .. } => Some(id),
@@ -158,7 +163,7 @@ impl Interpreter {
                 }
                 self.pop_method_samewith_context();
                 return self.finish_compiled_method_mut_call(
-                    cn,
+                    class_sym,
                     target_id,
                     attrs_cell.as_ref(),
                     &method_def,
@@ -268,7 +273,7 @@ impl Interpreter {
     // rebound one with `:=`, plus a Proxy's FETCH.
     pub(super) fn finish_compiled_method_mut_call(
         &mut self,
-        cn: &str,
+        class_sym: crate::symbol::Symbol,
         target_id: Option<u64>,
         attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
         method_def: &crate::runtime::MethodDef,
@@ -293,7 +298,10 @@ impl Interpreter {
                     (None, Some(cell)) => cell.to_map(),
                     (None, None) => AttrMap::new(),
                 };
-                return loan_env!(self, proxy_fetch(&result, None, cn, &proxy_attrs, id));
+                return loan_env!(
+                    self,
+                    proxy_fetch(&result, None, class_sym.as_str(), &proxy_attrs, id)
+                );
             }
         }
         Ok(result)

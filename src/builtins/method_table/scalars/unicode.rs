@@ -345,31 +345,49 @@ pub(crate) fn uniparse(target: &Value, _args: &[Value]) -> Option<Result<Value, 
     ))
 }
 
-/// The text a normalization form reads: the codepoints of an `Array` of
-/// `Int`s (a `Uni`-like list), else the string form.
+/// Run `f` on the text a normalization form reads: the codepoints of an
+/// `Array` of `Int`s (a `Uni`-like list), else the string form. A plain Str
+/// is read where it lies, with no copy of its text.
 // Cost: O(n), n = codepoints of the receiver.
-fn normalization_text(target: &Value) -> String {
-    match target.view() {
+fn with_normalization_text<R>(target: &Value, f: impl FnOnce(&str) -> R) -> R {
+    let view = target.view();
+    match &view {
         ValueView::Array(items, ..)
             if items.iter().all(|v| matches!(v.view(), ValueView::Int(_))) =>
         {
-            items
+            let text: String = items
                 .iter()
                 .filter_map(|v| match v.view() {
                     ValueView::Int(cp) => char::from_u32(cp as u32),
                     _ => None,
                 })
-                .collect()
+                .collect();
+            f(&text)
         }
         // A doubled marker is one literal U+10FFFD (ADR-17800).
-        _ => crate::grapheme_break::unescape_literal_marker(&target.to_string_value()).into_owned(),
+        ValueView::Str(s) => f(&crate::grapheme_break::unescape_literal_marker(s.as_str())),
+        _ => f(&crate::grapheme_break::unescape_literal_marker(
+            &target.to_string_value(),
+        )),
     }
 }
 
-/// The `Uni` of `text` normalized to `form`.
+/// The `Uni` of `text` normalized to `form`, built straight from the
+/// normalized text's codepoints. The form name is borrowed, and the codepoint
+/// buffer is sized once: ASCII text (every normalization form leaves it as it
+/// is) is one codepoint per byte, and other text has at most one codepoint
+/// per byte. JSON::Fast's `str-escape` builds one per key and string value it
+/// encodes (#8673).
 // Cost: O(n), n = codepoints of the text.
-fn normalized(name: &str, form: Normal, text: &str) -> Value {
-    Value::uni(name.to_string(), normalize(text, form).into_owned())
+fn normalized(name: &'static str, form: Normal, text: &str) -> Value {
+    let text = normalize(text, form);
+    let mut codes = Vec::with_capacity(text.len());
+    if text.is_ascii() {
+        codes.extend(text.bytes().map(u32::from));
+    } else {
+        codes.extend(text.chars().map(|c| c as u32));
+    }
+    Value::uni_from_codepoints(name, codes)
 }
 
 macro_rules! normalization {
@@ -377,7 +395,7 @@ macro_rules! normalization {
         $(
             // Cost: O(n), n = codepoints of the receiver.
             pub(crate) fn $handler(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-                Some(Ok(normalized($name, $form, &normalization_text(target))))
+                Some(Ok(with_normalization_text(target, |text| normalized($name, $form, text))))
             }
 
             // Cost: O(n), n = codepoints of the `Uni`.
@@ -389,6 +407,22 @@ macro_rules! normalization {
             }
         )*
     };
+}
+
+/// The `Str` row's handler for a normalization method (`NFC`, `NFD`, `NFKC`,
+/// `NFKD`), for a caller that has already ruled out an override of it (TRIR's
+/// method calls, `trir::exec_call`). `None` for any other name.
+// Cost: O(1).
+pub(crate) fn normalization_handler(
+    name: &str,
+) -> Option<crate::builtins::method_table::row::NarrowFn> {
+    Some(match name {
+        "NFC" => nfc,
+        "NFD" => nfd,
+        "NFKC" => nfkc,
+        "NFKD" => nfkd,
+        _ => return None,
+    })
 }
 
 normalization! {

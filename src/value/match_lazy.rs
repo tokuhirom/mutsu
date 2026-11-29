@@ -52,6 +52,13 @@ pub(crate) struct MatchNode {
     pub(in crate::value) id: u64,
     /// Memoized materialization, built on first `view()` decode.
     attrs: OnceLock<crate::gc::Gc<InstanceAttrs>>,
+    /// The memoized positional-capture list (`.list`, `$/[i]`), built on
+    /// first read without forcing [`Self::attrs`], which then holds this
+    /// same list: a repeated read hands out the same child values either way.
+    list: OnceLock<Value>,
+    /// The memoized named-capture hash (`named`), on the same terms as
+    /// [`Self::list`].
+    named: OnceLock<Value>,
 }
 
 impl std::fmt::Debug for MatchNode {
@@ -72,6 +79,8 @@ impl MatchNode {
             cap,
             id: next_instance_id(),
             attrs: OnceLock::new(),
+            list: OnceLock::new(),
+            named: OnceLock::new(),
         }
     }
 
@@ -96,7 +105,7 @@ impl MatchNode {
     pub(in crate::value) fn force_attrs(&self) -> &crate::gc::Gc<InstanceAttrs> {
         self.attrs.get_or_init(|| {
             crate::value::regex_caps::stats::record_regex_match_materialization();
-            crate::gc::Gc::new(InstanceAttrs::new(
+            crate::gc::Gc::new(InstanceAttrs::new_with_stable_id(
                 cursor_class_symbol(&self.target),
                 self.materialize_map(),
                 self.id,
@@ -129,9 +138,67 @@ impl MatchNode {
         }
     }
 
-    /// Sever the memoized `Gc` edge (cycle-collector reclaim).
+    /// Sever the memoized `Gc` edges (cycle-collector reclaim).
     pub(in crate::value) fn take_attrs_for_gc(&mut self) {
         let _ = self.attrs.take();
+        let _ = self.list.take();
+        let _ = self.named.take();
+    }
+
+    /// The memoized positional-capture list, if already built.
+    pub(in crate::value) fn memoized_list(&self) -> Option<&Value> {
+        self.list.get()
+    }
+
+    /// The memoized named-capture hash, if already built.
+    pub(in crate::value) fn memoized_named(&self) -> Option<&Value> {
+        self.named.get()
+    }
+
+    /// The memoized named-capture hash, built from the capture node on first
+    /// use. Silent-action captures (a hidden `<.foo>`, under a marker-prefixed
+    /// key) are not in it.
+    // Cost: O(1) once built; the first read is O(n), n = named captures.
+    fn memo_named(&self) -> &Value {
+        self.named.get_or_init(|| {
+            let mut sub_named: ValueMap = ValueMap::default();
+            for (key, slot) in &self.cap.kids().named {
+                if key.starts_with(SILENT_ACTION_MARKER_PREFIX) {
+                    continue;
+                }
+                sub_named.insert(key.resolve(), Value::named_slot_value(slot, &self.target));
+            }
+            Value::hash_bare_values(sub_named)
+        })
+    }
+
+    /// The positional-capture list (`list`), without forcing the
+    /// materialization: the forced map's own list when it is forced, else the
+    /// memoized one, built on first read.
+    // Cost: O(1) once built; the first read is O(p), p = positional captures.
+    pub(in crate::value) fn positional_list(&self) -> Value {
+        if let Some(attrs) = self.attrs.get() {
+            return attrs
+                .as_map()
+                .get(wk::match_list())
+                .cloned()
+                .unwrap_or_else(|| Value::array(Vec::new()));
+        }
+        self.memo_list().clone()
+    }
+
+    /// The memoized list, built from the capture node on first use.
+    fn memo_list(&self) -> &Value {
+        self.list.get_or_init(|| {
+            Value::array(
+                self.cap
+                    .kids()
+                    .positional
+                    .iter()
+                    .map(|slot| Value::pos_slot_value(slot, &self.target))
+                    .collect(),
+            )
+        })
     }
 
     /// This node's matched text, derived from the recorded span.
@@ -139,15 +206,21 @@ impl MatchNode {
         self.target.span_str(self.cap.from, self.cap.to)
     }
 
+    /// [`Self::span_text`] as a `Str` value, sharing an ASCII subject's buffer.
+    fn span_value(&self) -> Value {
+        self.target.span_value(self.cap.from, self.cap.to)
+    }
+
     /// Read one attribute, without forcing when it is derivable from the
-    /// capture node. Structural attributes (`list`, `named`, `silent_caps`,
-    /// `reduce_time_vars`, `capture_alias_map`) force the materialization.
+    /// capture node. `list` and `named` are memoized on their own (and shared
+    /// with a later materialization); the other structural attributes
+    /// (`silent_caps`, `reduce_time_vars`, `capture_alias_map`) force it.
     pub(in crate::value) fn attr(&self, name: &str) -> Option<Value> {
         if let Some(attrs) = self.attrs.get() {
             return attrs.as_map().get(name).cloned();
         }
         match name {
-            "str" => Some(Value::str(self.span_text())),
+            "str" => Some(self.span_value()),
             "from" => Some(Value::Int(self.cap.from as i64)),
             "to" => Some(Value::Int(self.cap.to as i64)),
             "orig" => Some(Value::str_arc(Arc::clone(self.target.text()))),
@@ -163,6 +236,8 @@ impl MatchNode {
             "actions" => self.cap.kids().actions.clone(),
             "__failed_match__" => None,
             crate::value::match_view::CURSOR_REGEXSUB_ATTR => None,
+            "list" => Some(self.memo_list().clone()),
+            "named" => Some(self.memo_named().clone()),
             _ => self.force_attrs().as_map().get(name).cloned(),
         }
     }
@@ -181,25 +256,16 @@ impl MatchNode {
         }
         let kids = cap.kids();
 
-        let pos_vals: Vec<Value> = kids
-            .positional
-            .iter()
-            .map(|slot| Value::pos_slot_value(slot, &self.target))
-            .collect();
-
         // Silent-action captures: hidden `<.foo>` subrule matches (stored
         // under a marker-prefixed key). Absent from `.hash`, but the grammar
         // action walk fires their action methods via `silent_caps`.
-        let mut sub_named: ValueMap = ValueMap::default();
         let mut silent_caps_vals: Vec<Value> = Vec::new();
         for (key, slot) in &kids.named {
             if key.starts_with(SILENT_ACTION_MARKER_PREFIX) {
                 for sc in &slot.nodes {
                     silent_caps_vals.push(self.lazy_child(sc));
                 }
-                continue;
             }
-            sub_named.insert(key.resolve(), Value::named_slot_value(slot, &self.target));
         }
 
         // The fixed keys below plus the optional ones: sized up front so the
@@ -217,14 +283,14 @@ impl MatchNode {
                 Value::Bool(true),
             );
         }
-        attrs.insert(wk::match_str(), Value::str(self.span_text()));
+        attrs.insert(wk::match_str(), self.span_value());
         attrs.insert(wk::match_from(), Value::Int(cap.from as i64));
         attrs.insert(wk::match_to(), Value::Int(cap.to as i64));
         if let Some(pos) = kids.pos {
             attrs.insert(wk::match_pos(), Value::Int(pos as i64));
         }
-        attrs.insert(wk::match_list(), Value::array(pos_vals));
-        attrs.insert(wk::match_named(), Value::hash_bare_values(sub_named));
+        attrs.insert(wk::match_list(), self.memo_list().clone());
+        attrs.insert(wk::match_named(), self.memo_named().clone());
         if !silent_caps_vals.is_empty() {
             attrs.insert(wk::match_silent_caps(), Value::real_array(silent_caps_vals));
         }
@@ -271,7 +337,7 @@ impl MatchNode {
             && let ValueView::Instance { attributes, .. } = cursor.view()
         {
             for (key, value) in attributes.as_map().iter() {
-                if !matches!(key.as_str(), "orig" | "from" | "pos" | "to") {
+                if !crate::sym_in!(*key, "orig" | "from" | "pos" | "to") {
                     attrs.insert(*key, value.clone());
                 }
             }
@@ -449,29 +515,30 @@ pub(super) fn group_may_dispatch(sc: &CapNode) -> bool {
     (sc.children.is_some() || sc.action_name.is_some() || sc.sym.is_some()) && !sc.reduced.get()
 }
 
-/// Leaf Match for a quantified-capture entry with a recorded span.
+/// Leaf Match for a capture slot or quantified-capture entry that carries
+/// only its span (no inner capture node).
 ///
-/// Under a *grammar* parse this has to be a lazy `ValueRepr::Match` rather than
-/// the eager `Instance` the plain-regex path uses: the leaf reports the
-/// grammar's cursor class (raku: `G.parse(...)[0].^name` is `G`), and the repr
-/// — not the class name — is what tells every consumer "this is a Match".
+/// It is the same lazy `ValueRepr::Match` over a span-only node that a slot
+/// holding a leaf node renders as. Under a grammar parse it has to be lazy
+/// anyway: the leaf reports the grammar's cursor class (raku:
+/// `G.parse(...)[0].^name` is `G`), and the repr, not the class name, is what
+/// tells every consumer "this is a Match". A plain regex used to get an eager
+/// `Instance` here instead, which was dearer to build and to read than the
+/// node.
+///
+/// Rendering a span-only slot this way is what lets the compiled engine leave
+/// a capture group whose body captures nothing as a span-only slot
+/// (`rx_capture_op`'s `CloseCapture`). The node is built when the slot is
+/// read, once, rather than on every close of the group while the match
+/// backtracks.
+// Cost: O(1).
 fn span_leaf_match(from: usize, to: usize, target: &MatchTarget) -> Value {
-    if target.cursor_class().is_some() {
-        let caps = crate::value::regex_caps::RegexCaptures {
-            from,
-            to,
-            ..Default::default()
-        };
-        return Value::lazy_match(Arc::new(caps.into_cap_node()), target.clone());
-    }
-    let mut attrs = AttrMap::new();
-    attrs.insert("str", Value::str(target.span_str(from, to)));
-    attrs.insert("from", Value::Int(from as i64));
-    attrs.insert("to", Value::Int(to as i64));
-    attrs.insert("list", Value::array(Vec::new()));
-    attrs.insert("named", Value::hash_bare_values(ValueMap::default()));
-    attrs.insert("orig", Value::str_arc(Arc::clone(target.text())));
-    Value::make_instance(match_class_symbol(), attrs)
+    let caps = crate::value::regex_caps::RegexCaptures {
+        from,
+        to,
+        ..Default::default()
+    };
+    Value::lazy_match(Arc::new(caps.into_cap_node()), target.clone())
 }
 
 impl Value {

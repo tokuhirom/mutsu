@@ -44,6 +44,11 @@ pub(crate) enum CreateKind {
     /// Everything else: the REPR-level `CREATE` (never a user `CREATE`
     /// method -- rakudo runs none).
     Create,
+    /// A `BOOT*` type object: an empty raw collection or a zero scalar box
+    /// (`Interpreter::create_boot_collection`). Only the per-type memo
+    /// answers it (`create_kind_memo`), so a type object's whole decision is
+    /// one memo probe.
+    Boot,
 }
 
 impl CreateKind {
@@ -120,10 +125,17 @@ impl Interpreter {
     // Cost: O(a), a = attributes of the class (the cached slot template is copied); a
     // `New` type costs its `.new`.
     pub(crate) fn nqp_create(&mut self, ty: Value) -> Result<Value, RuntimeError> {
-        if let ValueView::Package(sym) = ty.view()
-            && let Some(err) = self.uninstantiable_error(sym.as_str())
-        {
-            return Err(err);
+        // A type object, the common operand (`nqp::create(NFD)`): its kind,
+        // the BOOT test included, is one memo probe. The checks below exist
+        // for the other operand shapes (a raw collection, a mixin, an
+        // instance) and would answer the same for a type object, in the same
+        // order: uninstantiable first, then BOOT, then the kind.
+        if let ValueView::Package(sym) = ty.view() {
+            if let Some(err) = self.uninstantiable_error_sym(sym) {
+                return Err(err);
+            }
+            let kind = self.create_kind_memo(sym);
+            return self.create_of_kind(sym.as_str(), kind, ty);
         }
         // A `BOOT*` collection type (or a raw collection): an empty raw one.
         if let Some(raw) = Self::create_boot_collection(&ty) {
@@ -153,13 +165,24 @@ impl Interpreter {
                 )
             }
         };
+        self.create_of_kind(name, kind, ty)
+    }
+
+    /// Allocate an instance of the type named `name`, of kind `kind`; `ty` is
+    /// the type operand.
+    // Cost: as `nqp_create`.
+    fn create_of_kind(
+        &mut self,
+        name: &'static str,
+        kind: CreateKind,
+        ty: Value,
+    ) -> Result<Value, RuntimeError> {
         match kind {
+            CreateKind::Boot => Self::create_boot_collection(&ty)
+                .ok_or_else(|| RuntimeError::new(format!("nqp::create: {name} is not a BOOT type"))),
             CreateKind::Uni => {
-                let form = if name == "Uni" {
-                    String::new()
-                } else {
-                    name.to_string()
-                };
+                // `name` is interned, so a named form is borrowed: no `String`.
+                let form: &'static str = if name == "Uni" { "" } else { name };
                 Ok(Value::uni_from_codepoints(form, std::iter::empty()))
             }
             CreateKind::VmHash => Ok(Value::vm_hash(ValueMap::default())),
@@ -190,6 +213,18 @@ impl Interpreter {
     /// declared `is repr('Uninstantiable')` (upstream NativeCall's `void`).
     // Cost: O(n), n = chars of the name (one hash probe, skipped while no
     // such class exists).
+    /// [`Self::uninstantiable_error`] for an interned name, which reads the
+    /// name's text only when some class is uninstantiable at all: every
+    /// `nqp::create` asks this.
+    // Cost: O(1) when no class is uninstantiable; otherwise one set probe,
+    // O(n), n = chars of the name.
+    pub(crate) fn uninstantiable_error_sym(&self, class_name: Symbol) -> Option<RuntimeError> {
+        if self.registry().uninstantiable_classes.is_empty() {
+            return None;
+        }
+        self.uninstantiable_error(class_name.as_str())
+    }
+
     pub(crate) fn uninstantiable_error(&self, class_name: &str) -> Option<RuntimeError> {
         let reg = self.registry();
         (!reg.uninstantiable_classes.is_empty() && reg.uninstantiable_classes.contains(class_name))
@@ -209,7 +244,7 @@ impl Interpreter {
         class_mro: &[Symbol],
     ) {
         let items = super::nqp_ops_list::iteration_buffer_items_key();
-        if class_mro.iter().any(|name| name == "IterationBuffer")
+        if class_mro.iter().any(|name| *name == crate::symbol::wk::iteration_buffer_class())
             && !attrs.contains_key(items)
             && !self.is_opaque_iteration_buffer_class(class)
         {
@@ -230,7 +265,7 @@ impl Interpreter {
             && self
                 .mro_syms_readonly(class)
                 .iter()
-                .any(|name| name.as_str() == "IterationBuffer")
+                .any(|name| *name == crate::symbol::wk::iteration_buffer_class())
     }
 
     /// [`CreateKind`] for the type named `name` (short name `short`).
@@ -272,8 +307,12 @@ impl Interpreter {
         if let Some(kind) = self.caches.create_memo.kinds.get(&sym) {
             return *kind;
         }
-        let short = crate::qualified::unqualified_part(sym);
-        let kind = self.create_kind(sym.as_str(), short.as_str());
+        let kind = if crate::runtime::boot_collection::is_boot_type_name(sym.as_str()) {
+            CreateKind::Boot
+        } else {
+            let short = crate::qualified::unqualified_part(sym);
+            self.create_kind(sym.as_str(), short.as_str())
+        };
         // Reading the registry writes nothing, but keep the rule every memo
         // here follows: an answer computed across a write is not recorded.
         if self.registry_write_generation() == generation {
@@ -309,11 +348,11 @@ impl Interpreter {
                     .any(|name| Self::is_positional_base(name.as_str()));
                 // Only a `VMArray` class has element storage: a plain
                 // `is IterationBuffer` subclass is `P6opaque` (#17627).
-                let iteration_buffer = class == "IterationBuffer"
+                let iteration_buffer = class == crate::sym!("IterationBuffer")
                     || (self
                         .class_mro(class.as_str())
                         .iter()
-                        .any(|name| name.as_str() == "IterationBuffer")
+                        .any(|name| *name == crate::symbol::wk::iteration_buffer_class())
                         && !self.is_opaque_iteration_buffer_class(class.as_str()));
                 let shape = CreateShape {
                     template,

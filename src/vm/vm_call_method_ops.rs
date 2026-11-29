@@ -239,6 +239,66 @@ pub(crate) fn nil_predispatch_verdict(
     }
 }
 
+/// Whether the scalar `MethodCall` dispatch absorbs a call of `method` on a
+/// `Nil` invocant (answers `Nil`) once `Nil`'s own rows, its refused calls
+/// and the Cool-coercion verdicts (`nil_predispatch_verdict`) have declined:
+/// `false` for the names `Nil` answers through normal dispatch. Shared by that
+/// dispatch and its early lane (`try_nil_absorb_lane`), so the two cannot
+/// drift.
+// Cost: O(1).
+pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
+    match method {
+        // Any:U autovivification: `Any`'s growing rows build the
+        // fresh Array of a runtime-undefined value (an
+        // out-of-range element `@a[5]`), which the indexed-method
+        // writeback path then stores back (ADR-11276 §9.164). A
+        // *literal* `Nil.push` is rejected at compile time (see
+        // compile_expr in the compiler).
+        "push" | "append" | "unshift" | "prepend" => false,
+        "defined" | "Bool" | "so" | "not" | "gist" | "raku" | "WHAT" | "WHICH" | "WHERE"
+        | "HOW" | "WHY" | "VAR" | "DEFINITE" | "isa" | "does" | "can" | "^name" | "^mro"
+        | "^pun" | "new" | "bless" | "clone" | "item" | "self" | "sink" | "pending" | "Capture" => {
+            false
+        }
+        // List/iteration methods inherited from Any: Nil behaves
+        // like a single undefined item (e.g. `Nil.grep(*.defined)`
+        // is an empty Seq, `Nil.map(*.so)` is `(False)`), NOT a
+        // Nil-absorbing no-op. Falling through routes these to the
+        // normal dispatch, which treats Nil as a 1-element list.
+        // This matters now that `for Nil { }` runs one iteration:
+        // a Nil-returning `.grep` would otherwise iterate once over
+        // Nil instead of zero times over an empty Seq.
+        "grep" | "map" | "first" | "sort" | "reverse" | "list" | "List" | "Slip" | "flat"
+        | "Seq" | "cache" | "head" | "tail" | "elems" => false,
+        // `.hash` is `Any`'s Associative coercion: `Nil.hash` is
+        // the empty Hash `{}` (raku: `Nil.hash.WHAT` is `(Hash)`),
+        // not an absorbed Nil. Mirrors `nil_absorbs_method` above.
+        "hash" => false,
+        // Any's key/value views (`keys`, `values`, `kv`, `pairs`,
+        // `antipairs`, `invert`) on an undefined invocant are the
+        // empty List — raku: `Nil.keys` is `()` — not an absorbed
+        // Nil. Mirrors `nil_absorbs_method` above.
+        "keys" | "values" | "kv" | "pairs" | "antipairs" | "invert" if args.is_empty() => false,
+        // I/O routines print rather than absorb: `Nil.say` /
+        // `Nil.note` emit the gist "Nil" (and return True), while
+        // `Nil.put` / `Nil.print` coerce via `.Str`, warning "Use of
+        // Nil in string context" and printing the empty string.
+        // Route them to the normal dispatch (dispatch_say/note/
+        // put/print), the same as the `say Nil` sub form. (A
+        // positional arg — `Nil.say("x")` — is a separate
+        // X::Multi::NoMatch case handled by the catch-all below.)
+        "say" | "note" | "put" | "print" if args.is_empty() => false,
+        // `Nil` is `Cool`, so `.IO` is a real method: `Nil.IO`
+        // is the `IO::Path` type object (#9495). Mirrors
+        // `nil_absorbs_method` above.
+        "IO" if args.is_empty() => false,
+        // `Any:U`'s `EXISTS-POS`/`EXISTS-KEY` answer `False`
+        // (#13294). Mirrors `nil_absorbs_method` above.
+        "EXISTS-POS" | "EXISTS-KEY" => false,
+        _ => true,
+    }
+}
+
 impl Interpreter {
     /// The answer of `Nil`'s own method `method` (its rows, `nil_own.rs`), or
     /// `None` when `Nil` declares no candidate for these arguments.
@@ -273,15 +333,14 @@ impl Interpreter {
         let cool_coercion = positionals > 0
             && NIL_COOL_COERCIONS.contains(&method)
             && !(method == "round" && positionals == 1);
-        let declared = cool_coercion
-            || (0..=7).any(|arity| {
-                crate::builtins::method_table::owner_row(
-                    crate::symbol::Symbol::intern("Nil"),
-                    crate::symbol::Symbol::intern(method),
-                    arity,
-                )
-                .is_some()
-            });
+        let declared = cool_coercion || {
+            // Interned once, not once per probed arity.
+            let nil = crate::symbol::Symbol::intern("Nil");
+            let method_sym = crate::symbol::Symbol::intern(method);
+            (0..=7).any(|arity| {
+                crate::builtins::method_table::owner_row(nil, method_sym, arity).is_some()
+            })
+        };
         if !declared {
             return None;
         }
@@ -316,7 +375,7 @@ impl Interpreter {
         // would otherwise answer before the dispatcher's gate sees it.
         // Tag-probed: `view()` of a lazy Match would materialize it.
         if target.is_package_value()
-            && matches!(target.view(), ValueView::Package(name) if name == "NQPMu")
+            && matches!(target.view(), ValueView::Package(name) if name == crate::sym!("NQPMu"))
             && matches!(
                 method,
                 "raku" | "gist" | "perl" | "Str" | "say" | "put" | "print"
@@ -362,7 +421,7 @@ impl Interpreter {
                 .iter()
                 .any(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
             && let ValueView::Instance { class_name, .. } = target.view()
-            && class_name.as_str() == "Failure"
+            && class_name == crate::sym!("Failure")
             && !target.is_failure_handled()
         {
             return Some(Self::print_routine_no_match_error(method, target, args));
@@ -470,104 +529,72 @@ impl Interpreter {
             return None;
         };
         let cn = class_name.as_str();
-        // A wrapped accessor must use the full dispatch path so its wrapper's
-        // `callsame` can reach the accessor terminal. The pure read below has
-        // no dispatch frame and would otherwise bypass the wrapper entirely.
-        if let Some(owner) = self.attribute_accessor_owner(cn, method)
-            && self
-                .registry()
-                .method_wrap_chain(owner.as_str(), method, 0)
-                .is_some()
-        {
-            return None;
-        }
-        // CStruct fields live in native memory rather than the instance's
-        // attribute map. Resolve their generated accessors before the builtin
-        // method-name exclusions below, so fields such as `first` and `gist`
-        // shadow inherited methods just like ordinary public attributes do.
-        // An explicit method with the same name still wins the resolver race.
-        //
-        // The accessor is looked up under the class's *registered* name, not the
-        // handle's: `nativecast` tags a handle with the short base name, so a
-        // CStruct declared inside a module (`MoarVM::Guts::REPRs::MVMArrayB`) is
-        // reached as `MVMArrayB` and the attribute lookup would miss. Only field
-        // names that also name a builtin ever noticed — `MVMArrayB.elems`
-        // answered `1` and `.any` built a Junction, which is how
-        // `NativeHelpers::Blob` came away with a junction instead of a body.
-        if let Some(registered) = self.cstruct_class_name(cn)
-            && matches!(
-                self.resolve_user_method_or_accessor_sym(&registered, method_sym),
-                Some(crate::runtime::UserMethodOrAccessor::Accessor)
-            )
-        {
-            // An `is rw` field asked for as a location (`$!content.top` as an
-            // `is rw` routine's tail, a `:=` bind) is a native attribute
-            // reference into the struct, not a copy of its value.
-            if want_ref
+        // Every gate below is a registry probe; when all of them pass for this
+        // `(class, method)` the memoized answer skips straight to the read.
+        if !self.accessor_read_is_plain(class_name, method_sym) {
+            // A wrapped accessor must use the full dispatch path so its wrapper's
+            // `callsame` can reach the accessor terminal. The pure read below has
+            // no dispatch frame and would otherwise bypass the wrapper entirely.
+            if let Some(owner) = self.attribute_accessor_owner(cn, method)
                 && self
-                    .collect_class_attributes(&registered)
-                    .iter()
-                    .any(|attr| attr.is_public && attr.name == method && attr.is_rw)
-                && let Some(reference) = self.cstruct_field_ref(target, method)
+                    .registry()
+                    .method_wrap_chain(owner.as_str(), method, 0)
+                    .is_some()
             {
-                return Some(Ok(reference));
+                return None;
             }
-            return self.cstruct_field_value(target, method).map(Ok);
-        }
-        if matches!(
-            method,
-            "new"
-                | "BUILD"
-                | "TWEAK"
-                | "BUILDALL"
-                | "DESTROY"
-                | "Bool"
-                | "so"
-                | "not"
-                | "defined"
-                | "DEFINITE"
-                | "WHAT"
-                | "WHO"
-                | "HOW"
-                | "WHY"
-                | "WHICH"
-                | "WHERE"
-                | "VAR"
-                | "Str"
-                | "gist"
-                | "raku"
-                | "ACCEPTS"
-                | "isa"
-                | "does"
-                | "can"
-                | "^name"
-                | "^mro"
-                | "^methods"
-                | "^attributes"
-                | "sink"
-                | "self"
-                | "clone"
-                | "return"
-                | "handled"
-                | "bytes"
-        ) {
-            return None;
-        }
-        // The fast accessor read proceeds only when the public attribute
-        // accessor wins the per-MRO-level race against user methods of the
-        // same name: an explicit method at the same or a more-derived level
-        // overrides the accessor (bail to full dispatch), while a child's
-        // accessor shadows a parent's method and a class accessor beats a
-        // role-composed method at its own level (6.c S14-roles/attributes.t
-        // "Class prioritization"). This gate also keeps private attributes
-        // private: `has $!secret` is stored under the `secret!` key and never
-        // reports as a public accessor, so reading it by the bare name falls
-        // through to the interpreter (which denies the access).
-        if !matches!(
-            self.resolve_user_method_or_accessor_sym(cn, method_sym),
-            Some(crate::runtime::UserMethodOrAccessor::Accessor)
-        ) {
-            return None;
+            // CStruct fields live in native memory rather than the instance's
+            // attribute map. Resolve their generated accessors before the builtin
+            // method-name exclusions below, so fields such as `first` and `gist`
+            // shadow inherited methods just like ordinary public attributes do.
+            // An explicit method with the same name still wins the resolver race.
+            //
+            // The accessor is looked up under the class's *registered* name, not the
+            // handle's: `nativecast` tags a handle with the short base name, so a
+            // CStruct declared inside a module (`MoarVM::Guts::REPRs::MVMArrayB`) is
+            // reached as `MVMArrayB` and the attribute lookup would miss. Only field
+            // names that also name a builtin ever noticed — `MVMArrayB.elems`
+            // answered `1` and `.any` built a Junction, which is how
+            // `NativeHelpers::Blob` came away with a junction instead of a body.
+            if let Some(registered) = self.cstruct_class_name(cn)
+                && matches!(
+                    self.resolve_user_method_or_accessor_sym(&registered, method_sym),
+                    Some(crate::runtime::UserMethodOrAccessor::Accessor)
+                )
+            {
+                // An `is rw` field asked for as a location (`$!content.top` as an
+                // `is rw` routine's tail, a `:=` bind) is a native attribute
+                // reference into the struct, not a copy of its value.
+                if want_ref
+                    && self
+                        .collect_class_attributes(&registered)
+                        .iter()
+                        .any(|attr| attr.is_public && attr.name == method && attr.is_rw)
+                    && let Some(reference) = self.cstruct_field_ref(target, method)
+                {
+                    return Some(Ok(reference));
+                }
+                return self.cstruct_field_value(target, method).map(Ok);
+            }
+            if super::vm_accessor_read_plan::accessor_fast_read_excluded(method) {
+                return None;
+            }
+            // The fast accessor read proceeds only when the public attribute
+            // accessor wins the per-MRO-level race against user methods of the
+            // same name: an explicit method at the same or a more-derived level
+            // overrides the accessor (bail to full dispatch), while a child's
+            // accessor shadows a parent's method and a class accessor beats a
+            // role-composed method at its own level (6.c S14-roles/attributes.t
+            // "Class prioritization"). This gate also keeps private attributes
+            // private: `has $!secret` is stored under the `secret!` key and never
+            // reports as a public accessor, so reading it by the bare name falls
+            // through to the interpreter (which denies the access).
+            if !matches!(
+                self.resolve_user_method_or_accessor_sym(cn, method_sym),
+                Some(crate::runtime::UserMethodOrAccessor::Accessor)
+            ) {
+                return None;
+            }
         }
         // `:=` bind RHS / `.VAR` chain / `is rw` routine tail: return the
         // attribute slot's container identity (promoting the slot to a shared
@@ -615,11 +642,14 @@ impl Interpreter {
                 } else {
                     out
                 };
-                // Only an Array/Hash value is affected by either use of the
-                // declaration below (decontainerizing, type tagging), so a
-                // plain scalar read skips the MRO attribute collection, which
-                // clones every attribute definition (#10229).
-                let attr = if matches!(out.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+                // Array/Hash reads need the declared type metadata, and a Seq
+                // read needs to distinguish a plain accessor (decontainerize)
+                // from `is rw` (keep its Scalar itemization). Other scalar
+                // reads skip the MRO attribute collection (#10229).
+                let attr = if matches!(
+                    out.view(),
+                    ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
+                ) {
                     self.find_public_class_attribute(cn, method)
                 } else {
                     None
@@ -1009,11 +1039,56 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         crate::vm::vm_stats::record_method_dispatch();
+        let receiver_class = match self.stack.last().map(Value::view) {
+            Some(ValueView::Instance { class_name, .. }) => Some(class_name),
+            _ => None,
+        };
+        if let Some(result) =
+            self.try_early_accessor_lane(name.sym, arity, modifier_idx, quoted, arg_sources_idx)
+        {
+            let value = result?;
+            // A plain read the accessor lane can replay for this site
+            // (`vm_method_site_ic`): the lane is filled from this answer.
+            if let Some(class_name) = receiver_class
+                && self.caches.method_site_ic_site.is_some()
+            {
+                self.install_method_site_ic(
+                    class_name,
+                    name.sym,
+                    0,
+                    super::vm_method_site_ic::MethodSiteIcAction::Accessor(None),
+                );
+            }
+            self.stack.push(value);
+            return Ok(());
+        }
+        // `.parse` / `.subparse` on a grammar (`vm_grammar_parse_site`).
+        if let Some(result) = self.try_grammar_parse_site(
+            code,
+            name.raw,
+            arity,
+            modifier_idx,
+            quoted,
+            arg_sources_idx,
+        ) {
+            return result;
+        }
         // A recorded argument-less `.?name` miss (#17987). Only while no
         // accessor-ref marker is pending: this dispatch would consume it.
         if !self.accessor_ref_pending
             && self.try_maybe_call_miss_lane(code, name.sym, arity, modifier_idx)
         {
+            return Ok(());
+        }
+        // A call `Nil` absorbs (`vm_nil_absorb_lane`).
+        if self.try_nil_absorb_lane(name, arity, modifier_idx, quoted, arg_sources_idx)? {
+            return Ok(());
+        }
+        // `.Str` on a plain Str / Int (`vm_str_coercion_lane`).
+        if let Some(result) =
+            self.try_str_coercion_lane(name.sym, arity, modifier_idx, quoted, None)
+        {
+            self.stack.push(result?);
             return Ok(());
         }
         // ADR-15829: an unquoted `.WHAT` / `.HOW` on a plain value or type
@@ -1127,6 +1202,10 @@ impl Interpreter {
         }
         let target = Self::lazy_slip_receiver(target, method);
         let target = Self::shaped_iteration_receiver(target, method);
+        if let Some(n) = Self::unread_seq_elems(&target, method, &args) {
+            self.stack.push(n);
+            return Ok(());
+        }
         if let Some(found) = self.first_over_map_grep_seq(&target, method, &args)? {
             self.stack.push(found);
             return Ok(());
@@ -1646,7 +1725,7 @@ impl Interpreter {
 
         // Deprecation.report — return the accumulated deprecation report
         if method == "report"
-            && matches!(target.view(), ValueView::Package(name) if name.as_str() == "Deprecation")
+            && matches!(target.view(), ValueView::Package(name) if name == crate::sym!("Deprecation"))
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "callmethod",
@@ -1668,12 +1747,10 @@ impl Interpreter {
         // .../multi-no-match.t).
         if method == "protect" {
             let is_lock_type_object = matches!(target.view(), ValueView::Package(name)
-                if matches!(name.as_str(),
-                    "Lock" | "Lock::Async" | "Lock::Soft"));
+                if crate::sym_in!(name, "Lock" | "Lock::Async" | "Lock::Soft"));
             let is_lock_instance_bad_arg = matches!(target.view(),
                 ValueView::Instance { class_name, .. }
-                if matches!(class_name.as_str(),
-                    "Lock" | "Lock::Async" | "Lock::Soft"))
+                if crate::sym_in!(class_name, "Lock" | "Lock::Async" | "Lock::Soft"))
                 && (args.len() != 1
                     || !matches!(args[0].view(), ValueView::Sub(..) | ValueView::WeakSub(..)));
             if is_lock_type_object || is_lock_instance_bad_arg {
@@ -1696,7 +1773,7 @@ impl Interpreter {
                 attributes,
                 ..
             } = target.view()
-            && (class_name.as_str() == "Lock::Async" || class_name.as_str() == "Lock")
+            && (class_name == crate::sym!("Lock::Async") || class_name == crate::sym!("Lock"))
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "lock-protect");
             let lock_id = match attributes.as_map().get("lock-id").map(Value::view) {
@@ -1738,7 +1815,7 @@ impl Interpreter {
                 attributes,
                 ..
             } = target.view()
-            && class_name.as_str() == "Lock::Async"
+            && class_name == crate::sym!("Lock::Async")
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "callmethod",
@@ -2069,12 +2146,15 @@ impl Interpreter {
                     .flatten();
                 // Array-subclass instance delegation: when the Instance's class
                 // inherits from Array, delegate non-mutating Array methods to the
-                // backing __mutsu_array_storage attribute.
-                if let ValueView::Instance {
-                    class_name,
-                    attributes,
-                    ..
-                } = target.view()
+                // backing __mutsu_array_storage attribute. A lazy Match has no
+                // such storage, and viewing it would force its materialization
+                // (`MatchNode::force_attrs`) on every method call on `$/`.
+                if !target.is_lazy_match_value()
+                    && let ValueView::Instance {
+                        class_name,
+                        attributes,
+                        ..
+                    } = target.view()
                 {
                     let cn = class_name.as_str();
                     if !self.has_user_method(cn, method)
@@ -2203,86 +2283,21 @@ impl Interpreter {
                         }
                         None => {}
                     }
-                    match method {
-                        // Any:U autovivification: `Any`'s growing rows build the
-                        // fresh Array of a runtime-undefined value (an
-                        // out-of-range element `@a[5]`), which the indexed-method
-                        // writeback path then stores back (ADR-11276 §9.164). A
-                        // *literal* `Nil.push` is rejected at compile time (see
-                        // compile_expr in the compiler).
-                        "push" | "append" | "unshift" | "prepend" => {
-                            // Fall through to the mutating rows below
-                        }
-                        "defined" | "Bool" | "so" | "not" | "gist" | "raku" | "WHAT" | "WHICH"
-                        | "WHERE" | "HOW" | "WHY" | "VAR" | "DEFINITE" | "isa" | "does" | "can"
-                        | "^name" | "^mro" | "^pun" | "new" | "bless" | "clone" | "item"
-                        | "self" | "sink" | "pending" | "Capture" => {
-                            // Fall through to normal dispatch
-                        }
-                        // List/iteration methods inherited from Any: Nil behaves
-                        // like a single undefined item (e.g. `Nil.grep(*.defined)`
-                        // is an empty Seq, `Nil.map(*.so)` is `(False)`), NOT a
-                        // Nil-absorbing no-op. Falling through routes these to the
-                        // normal dispatch, which treats Nil as a 1-element list.
-                        // This matters now that `for Nil { }` runs one iteration:
-                        // a Nil-returning `.grep` would otherwise iterate once over
-                        // Nil instead of zero times over an empty Seq.
-                        "grep" | "map" | "first" | "sort" | "reverse" | "list" | "List"
-                        | "Slip" | "flat" | "Seq" | "cache" | "head" | "tail" | "elems" => {
-                            // Fall through to normal dispatch
-                        }
-                        // `.hash` is `Any`'s Associative coercion: `Nil.hash` is
-                        // the empty Hash `{}` (raku: `Nil.hash.WHAT` is `(Hash)`),
-                        // not an absorbed Nil. Mirrors `nil_absorbs_method` above.
-                        "hash" => {
-                            // Fall through to normal dispatch
-                        }
-                        // Any's key/value views (`keys`, `values`, `kv`, `pairs`,
-                        // `antipairs`, `invert`) on an undefined invocant are the
-                        // empty List — raku: `Nil.keys` is `()` — not an absorbed
-                        // Nil. Mirrors `nil_absorbs_method` above.
-                        "keys" | "values" | "kv" | "pairs" | "antipairs" | "invert"
-                            if args.is_empty() =>
-                        {
-                            // Fall through to normal dispatch
-                        }
-                        // I/O routines print rather than absorb: `Nil.say` /
-                        // `Nil.note` emit the gist "Nil" (and return True), while
-                        // `Nil.put` / `Nil.print` coerce via `.Str`, warning "Use of
-                        // Nil in string context" and printing the empty string.
-                        // Route them to the normal dispatch (dispatch_say/note/
-                        // put/print), the same as the `say Nil` sub form. (A
-                        // positional arg — `Nil.say("x")` — is a separate
-                        // X::Multi::NoMatch case handled by the catch-all below.)
-                        "say" | "note" | "put" | "print" if args.is_empty() => {
-                            // Fall through to normal dispatch
-                        }
-                        // `Nil` is `Cool`, so `.IO` is a real method: `Nil.IO`
-                        // is the `IO::Path` type object (#9495). Mirrors
-                        // `nil_absorbs_method` above.
-                        "IO" if args.is_empty() => {
-                            // Fall through to normal dispatch
-                        }
-                        // `Any:U`'s `EXISTS-POS`/`EXISTS-KEY` answer `False`
-                        // (#13294). Mirrors `nil_absorbs_method` above.
-                        "EXISTS-POS" | "EXISTS-KEY" => {
-                            // Fall through to normal dispatch
-                        }
-                        _ => {
-                            // Nil-absorbing method returns Nil and touches no env.
-                            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                                "callmethod",
-                                "nil-absorb",
-                            );
-                            self.stack.push(Value::NIL);
-                            return Ok(());
-                        }
+                    if nil_dispatch_absorbs(method, &args) {
+                        // Nil-absorbing method returns Nil and touches no env.
+                        crate::vm::vm_stats::record_dispatch_entry_intercept(
+                            "callmethod",
+                            "nil-absorb",
+                        );
+                        self.stack.push(Value::NIL);
+                        return Ok(());
                     }
                 }
                 // If we have a pending Proxy subclass attribute reference and this
                 // is a mutating array method, delegate to the shared storage mutator
                 // so the mutation is visible through the Proxy subclass.
-                if matches!(target.view(), ValueView::Array(..))
+                if !target.is_lazy_match_value()
+                    && matches!(target.view(), ValueView::Array(..))
                     && self
                         .types
                         .pending_proxy_subclass_attr
@@ -2372,7 +2387,7 @@ impl Interpreter {
                             let converted: Vec<Value> = items
                                 .iter()
                                 .map(|v| {
-                                    if matches!(v.view(), ValueView::Package(name) if name == "Any")
+                                    if matches!(v.view(), ValueView::Package(name) if name == crate::sym!("Any"))
                                     {
                                         def.clone()
                                     } else {
@@ -2406,6 +2421,7 @@ impl Interpreter {
                         }
                     } else if matches!(method, "values" | "kv" | "pairs")
                         && args.is_empty()
+                        && !target.is_lazy_match_value()
                         && matches!(target.view(), ValueView::Array(..))
                         && !self.native_lever_a_user_override_sym(&target, method_sym)
                         && let Some(produced) =
@@ -2447,7 +2463,7 @@ impl Interpreter {
                         }
                         Err(e)
                             if optional_receiver.as_ref().is_some_and(|receiver| {
-                                e.is_method_not_found_for_receiver(method, receiver)
+                                self.optional_call_missed_receiver(&e, method, receiver)
                             }) =>
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(

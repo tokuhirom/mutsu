@@ -173,6 +173,28 @@ impl Interpreter {
         self.stack.push(val.into_deref());
     }
 
+    /// [`Self::push_container_ref_read`] for the cell slot `idx` holds, read
+    /// through the slot's own handle: a value read (`keep_deferred_entry`
+    /// false) clones only the cell's value, not the `ContainerRef` word, so
+    /// it pays no handle refcount round trip and no cycle-collector check on
+    /// the handle's drop (#19291). Container mode keeps the owned path.
+    // Cost: O(1) (one cell read; O(c) for a chain of c cells).
+    fn push_slot_cell_read(&mut self, idx: usize, keep_deferred_entry: bool) {
+        if keep_deferred_entry {
+            let val = self.locals[idx].clone();
+            self.push_container_ref_read(val, true);
+            return;
+        }
+        // The same value `push_container_ref_read` derives with
+        // `val.into_deref()` from an owned clone of the word.
+        let inner = self.locals[idx].deref_clone();
+        if matches!(inner.view(), ValueView::HashEntryRef { .. }) {
+            self.stack.push(inner.hash_entry_read());
+        } else {
+            self.stack.push(inner);
+        }
+    }
+
     pub(super) fn exec_get_local_op(
         &mut self,
         code: &CompiledCode,
@@ -220,6 +242,12 @@ impl Interpreter {
         keep_deferred_entry: bool,
     ) -> Result<(), RuntimeError> {
         let idx = idx as usize;
+        // A slot frame reads a scalar attribute from the receiver's cell; no
+        // name-keyed step of the arm below may run in it (ADR-18393 D1).
+        if code.slot_frame_body && super::vm_method_slot_frame::slot_attr_read(code, idx) {
+            self.slot_frame_attr_read(code, idx);
+            return Ok(());
+        }
         if self.rw_return_context
             && code
                 .locals
@@ -326,15 +354,52 @@ impl Interpreter {
                  slot {idx} ({:?}) does not (ADR-0097 §15 env/slot invariant)",
                 code.locals.get(idx)
             );
-            let val = val.clone();
             // A bound or captured scalar's cell: every probe between here and
             // the tail is decided against by the same three conditions (none
             // looks at a plain-named local's cell), so read it the way the
-            // tail does.
+            // tail does -- through the slot's own cell handle (#19291).
             if val.is_container_ref() {
-                self.push_container_ref_read(val, keep_deferred_entry);
+                self.push_slot_cell_read(idx, keep_deferred_entry);
                 return Ok(());
             }
+            let val = val.clone();
+            self.stack.push(val);
+            return Ok(());
+        }
+        // #19286: the same fast path for a plain `@`/`%` local. Its name
+        // decides every guard of the chain below as it does a scalar's, except
+        // two sigil-keyed probes that are runtime facts and are asked here
+        // instead: an atomic-lane entry somewhere in the process, and this
+        // interpreter being a thread clone (whose `@`/`%` reads prefer the
+        // shared snapshot). With both false, the lane block is skipped, the
+        // attribute and CStruct reads need an attribute key the slot does not
+        // have, and `adopt_overlay_container` declines a slot holding an
+        // `Array`/`Hash` node or a cell -- so the chain reduces to the tail's
+        // clone-and-push, which is what this does.
+        if (unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
+            && code.local_read_plain_aggregate(idx)
+            && !crate::runtime::shared_store::atomic_lane_entries_exist()
+            && !self.is_thread_clone()
+            && let Some(val) = self.locals.get(idx)
+            && (val.is_container_ref()
+                || matches!(val.view(), ValueView::Array(..) | ValueView::Hash(_)))
+            && (unspoiled
+                || code
+                    .locals
+                    .get(idx)
+                    .is_none_or(|name| !Self::atomic_name_possible(name)))
+        {
+            debug_assert!(
+                self.local_cell_adoption_target(code, idx).is_none(),
+                "aggregate GetLocal fast path taken while the env overlay holds a \
+                 container slot {idx} ({:?}) does not",
+                code.locals.get(idx)
+            );
+            if val.is_container_ref() {
+                self.push_slot_cell_read(idx, keep_deferred_entry);
+                return Ok(());
+            }
+            let val = val.clone();
             self.stack.push(val);
             return Ok(());
         }

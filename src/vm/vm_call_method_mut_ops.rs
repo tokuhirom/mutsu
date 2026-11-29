@@ -223,8 +223,41 @@ impl Interpreter {
         modifier_idx: Option<u32>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        // `@outer.push($v)` on a plain Array receiver: an in-place append
+        // (`vm_call_method_mut_push_lane.rs`). Scoped like this function's own
+        // exit: nothing below ran, so nothing pending was set.
+        if target_slot.is_none()
+            && modifier_idx.is_none()
+            && arity == 1
+            && !name.quoted
+            && name.raw == "push"
+            && self.try_stack_receiver_array_push(code.const_sym(target_name_idx))
+        {
+            return Ok(());
+        }
         let name = self.perl_as_raku_name(name, modifier_idx, arity);
         let quoted = name.quoted;
+        // An ordinary instance receiver whose call the accessor or plain-method
+        // lane answers skips the probes below (`vm_instance_method_front`).
+        let front = self.try_instance_method_front(
+            code,
+            &name,
+            arity,
+            target_name_idx,
+            modifier_idx,
+            arg_sources_idx,
+        );
+        let instance_front_missed = match front {
+            super::vm_instance_method_front::InstanceFront::Done(result) => {
+                // The bookkeeping this function's own exit does.
+                self.set_pending_call_arg_sources(None);
+                self.pending_call_arg_source_slots.clear();
+                self.caches.ctor_lane_candidate = None;
+                return result;
+            }
+            super::vm_instance_method_front::InstanceFront::Missed => true,
+            super::vm_instance_method_front::InstanceFront::NotTried => false,
+        };
         // A parameterized role receiver whose call was re-dispatched to its
         // pun before goes to the pun directly (`parametric_role_pun_memo`).
         if modifier_idx.is_none()
@@ -297,6 +330,7 @@ impl Interpreter {
             modifier_idx,
             quoted,
             arg_sources_idx,
+            instance_front_missed,
         );
         if let Some(pending) = front_mutation
             && result.is_ok()
@@ -403,6 +437,7 @@ impl Interpreter {
         modifier_idx: Option<u32>,
         quoted: bool,
         arg_sources_idx: Option<u32>,
+        instance_front_missed: bool,
     ) -> Result<(), RuntimeError> {
         crate::vm::vm_stats::record_method_dispatch();
         // A recorded argument-less `.?name` miss (#17987).
@@ -433,6 +468,36 @@ impl Interpreter {
         if let Some(result) =
             self.try_pseudo_method_lane(name.raw, arity, modifier_idx, quoted, arg_sources_idx)
         {
+            self.stack.push(result?);
+            return Ok(());
+        }
+        // `@a.map(&f)` on a plain Array (`vm_map_rw_lane`).
+        if let Some(result) =
+            self.try_map_rw_lane(code, name.raw, arity, target_name_idx, modifier_idx, quoted)
+        {
+            self.stack.push(result?);
+            return Ok(());
+        }
+        // `$p.key` / `$p.value` on a plain Pair (`vm_pair_accessor_lane`).
+        if let Some(result) = self.try_pair_accessor_lane(
+            code,
+            name.sym,
+            arity,
+            target_name_idx,
+            modifier_idx,
+            quoted,
+        ) {
+            self.stack.push(result?);
+            return Ok(());
+        }
+        // `.Str` on a plain Str / Int (`vm_str_coercion_lane`).
+        if let Some(result) = self.try_str_coercion_lane(
+            name.sym,
+            arity,
+            modifier_idx,
+            quoted,
+            Some(Self::const_str(code, target_name_idx)),
+        ) {
             self.stack.push(result?);
             return Ok(());
         }
@@ -483,6 +548,7 @@ impl Interpreter {
         // receiver's layout reads it before the probe chain runs (see
         // `vm_accessor_lane`).
         if arity == 0
+            && !instance_front_missed
             && modifier_idx.is_none()
             && !Self::quoting_matters(quoted, name.raw)
             && !self.accessor_ref_pending
@@ -578,9 +644,32 @@ impl Interpreter {
         ) {
             return result;
         }
+        // A class's own `method new(*%_)` (`vm_user_new_lane`).
+        if let Some(result) = self.try_user_new_early_lane(
+            code,
+            Self::const_str(code, target_name_idx),
+            name.sym,
+            arity as usize,
+            modifier_idx.is_none() && !quoted,
+            arg_sources_idx,
+        ) {
+            return result;
+        }
+        // Its `bless` twin (`vm_bless_lane`).
+        if let Some(result) = self.try_bless_early_lane(
+            code,
+            name.sym,
+            arity as usize,
+            modifier_idx,
+            quoted,
+            arg_sources_idx,
+        ) {
+            return result;
+        }
         // #8880: the plain-method lane's early form for a call on an
         // ordinary object (`try_plain_method_early_lane`).
         if modifier_idx.is_none()
+            && !instance_front_missed
             && !Self::quoting_matters(quoted, name.raw)
             && let Some(result) = self.try_plain_method_early_lane(
                 code,
@@ -802,7 +891,7 @@ impl Interpreter {
         // identical to an untagged compile.
         let mut args = if has_varref {
             let native_pair_new = method == "new"
-                && matches!(target.view(), ValueView::Package(cn) if cn == "Pair")
+                && matches!(target.view(), ValueView::Package(cn) if cn == crate::sym!("Pair"))
                 && !self.has_user_method("Pair", "new");
             args.into_iter()
                 .map(|a| match a.view() {
@@ -867,6 +956,10 @@ impl Interpreter {
         let target = if matches!(target.view(), ValueView::Instance { .. }) {
             target
         } else {
+            if let Some(n) = Self::unread_seq_elems(&target, method, &args) {
+                self.stack.push(n);
+                return Ok(());
+            }
             let target = Self::lazy_slip_receiver(target, method);
             let target = Self::shaped_iteration_receiver(target, method);
             // A named Seq receiver takes this mutable opcode even for the
@@ -1075,9 +1168,17 @@ impl Interpreter {
         // `Class.new(named...)` on a class whose `.new` has been observed to
         // walk the whole chain into the native default constructor goes
         // straight there. See `vm_ctor_lane`.
+        // `self.bless(named...)` is nominated the same way for the bless lane
+        // (`vm_bless_lane`), which installs where the chain reaches the
+        // native `bless`.
         self.caches.ctor_lane_candidate =
-            Self::ctor_lane_key(&target, &args, modifier, quoted, want_ref, method_sym);
-        if let Some(class_sym) = self.caches.ctor_lane_candidate
+            Self::ctor_lane_key(&target, &args, modifier, quoted, want_ref, method_sym)
+                .or_else(|| {
+                    Self::bless_lane_key(&target, &args, modifier, quoted, want_ref, method_sym)
+                })
+                .map(|class_sym| (class_sym, method_sym));
+        if let Some((class_sym, lane_method)) = self.caches.ctor_lane_candidate
+            && lane_method == crate::symbol::wk::new_method()
             && let Some(result) = self.try_ctor_lane(class_sym, &args)
         {
             self.caches.ctor_lane_candidate = None;
@@ -1108,14 +1209,7 @@ impl Interpreter {
                         args,
                     );
                 }
-                return self.run_plain_method_lane(
-                    code,
-                    target_name,
-                    target,
-                    method,
-                    method_sym,
-                    args,
-                );
+                return self.run_plain_method_lane(code, target_name, target, method_sym, args);
             }
             other => self.caches.plain_method_lane_candidate = other,
         }
@@ -1126,7 +1220,7 @@ impl Interpreter {
         // that binds its invocant raw (`multi method m(::?ROLE:U $self is rw:
         // ...)`) must reach the caller's variable, as it does without a proto.
         let proto_armed = self.proto_method_declared_for(&target, method)
-            && self.arm_raw_invocant_arrival(code, target_name, &target, method, method_sym, &args);
+            && self.arm_raw_invocant_arrival(code, target_name, &target, method_sym, &args);
         let proto_result = self.try_proto_method_body(&target, method, &args);
         self.disarm_raw_invocant_arrival(proto_armed);
         if let Some(result) = proto_result {
@@ -1459,12 +1553,10 @@ impl Interpreter {
         // X::Multi::NoMatch (roast .../multi-no-match.t).
         if method == "protect" {
             let is_lock_type_object = matches!(target.view(), ValueView::Package(name)
-                if matches!(name.as_str(),
-                    "Lock" | "Lock::Async" | "Lock::Soft"));
+                if crate::sym_in!(name, "Lock" | "Lock::Async" | "Lock::Soft"));
             let is_lock_instance_bad_arg = matches!(target.view(),
                 ValueView::Instance { class_name, .. }
-                if matches!(class_name.as_str(),
-                    "Lock" | "Lock::Async" | "Lock::Soft"))
+                if crate::sym_in!(class_name, "Lock" | "Lock::Async" | "Lock::Soft"))
                 && (args.len() != 1
                     || !matches!(args[0].view(), ValueView::Sub(..) | ValueView::WeakSub(..)));
             if is_lock_type_object || is_lock_instance_bad_arg {
@@ -1487,7 +1579,7 @@ impl Interpreter {
                 attributes,
                 ..
             } = target.view()
-            && (class_name.as_str() == "Lock::Async" || class_name.as_str() == "Lock")
+            && (class_name == crate::sym!("Lock::Async") || class_name == crate::sym!("Lock"))
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "lock-protect");
             let lock_id = match attributes.as_map().get("lock-id").map(Value::view) {
@@ -1529,7 +1621,7 @@ impl Interpreter {
                 attributes,
                 ..
             } = target.view()
-            && class_name.as_str() == "Lock::Async"
+            && class_name == crate::sym!("Lock::Async")
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "callmethodmut",
@@ -2175,7 +2267,6 @@ impl Interpreter {
                             code,
                             target_name,
                             target,
-                            method,
                             method_sym,
                             args,
                         )
@@ -2186,7 +2277,6 @@ impl Interpreter {
                         code,
                         target_name,
                         target,
-                        method,
                         method_sym,
                         args,
                     )
@@ -2198,7 +2288,7 @@ impl Interpreter {
                         }
                         Err(e)
                             if optional_receiver.as_ref().is_some_and(|receiver| {
-                                e.is_method_not_found_for_receiver(method, receiver)
+                                self.optional_call_missed_receiver(&e, method, receiver)
                             }) =>
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(

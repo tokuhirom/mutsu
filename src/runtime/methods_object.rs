@@ -539,6 +539,12 @@ impl Interpreter {
                 .map(|a| super::attribute_storage_key(class_attrs.as_ref(), &a.name, a.sigil))
                 .collect::<Vec<_>>(),
         );
+        let attr_descriptor_names = std::sync::Arc::new(
+            class_attrs
+                .iter()
+                .map(|a| matches!(a.sigil, '@' | '%').then(|| format!("{}!{}", a.sigil, a.name)))
+                .collect::<Vec<_>>(),
+        );
         // MRO-resolved `is Type` container traits for every declared attribute
         // (usually empty — the registry map is keyed by declaring class).
         let attr_is_types = std::sync::Arc::new(
@@ -640,7 +646,24 @@ impl Interpreter {
                     continue;
                 }
                 kinds.push(
-                    if a.sigil != '$'
+                    if a.sigil == '@'
+                        && attr_constraints[i].is_none()
+                        && a.where_constraint.is_none()
+                        && !has_smiley
+                        && !attr_is_types.contains_key(&a.name)
+                        && a.declared_shape.is_none()
+                        && !a.default_is_trait
+                    {
+                        crate::value::AttrStoreKind::PlainArray
+                    } else if a.sigil == '%'
+                        && attr_constraints[i].is_none()
+                        && a.where_constraint.is_none()
+                        && !has_smiley
+                        && !attr_is_types.contains_key(&a.name)
+                        && !a.default_is_trait
+                    {
+                        crate::value::AttrStoreKind::PlainHash
+                    } else if a.sigil != '$'
                         || a.where_constraint.is_some()
                         || has_smiley
                         || attr_is_types.contains_key(&a.name)
@@ -679,12 +702,12 @@ impl Interpreter {
             .any(|tc| self.constraint_is_user_subset(tc));
         let new_skips_phases = (has_build || has_tweak)
             && self.class_mro(cn_resolved).iter().any(|c| {
-                matches!(
-                    c.as_str(),
-                    "Hash" | "Map" | "Array" | "List" | "Set" | "Bag" | "Mix" | "SetHash" | "BagHash" | "MixHash"
-                )
+                crate::sym_in!(*c, "Hash" | "Map" | "Array" | "List" | "Set" | "Bag" | "Mix" | "SetHash" | "BagHash" | "MixHash")
             });
         let deferred_seeds = (0..class_attrs.len())
+            .map(|_| std::sync::OnceLock::new())
+            .collect();
+        let store_check_needed = (0..class_attrs.len())
             .map(|_| std::sync::OnceLock::new())
             .collect();
         let has_build_overrides = registered
@@ -696,6 +719,7 @@ impl Interpreter {
         let plan = std::sync::Arc::new(super::NativeCtorPlan {
             seed_defaults,
             deferred_seeds,
+            store_check_needed,
             alias_attributes,
             eligible,
             eligible_when_user_new_declines,
@@ -707,6 +731,7 @@ impl Interpreter {
             quanthash_base: std::sync::OnceLock::new(),
             class_attrs,
             attr_syms,
+            attr_descriptor_names,
             type_constraints,
             has_build,
             has_tweak,
@@ -729,6 +754,8 @@ impl Interpreter {
             user_buildall,
             create_slots,
             layout,
+            ctor_kernels: Default::default(),
+            ctor_kernel_class_ok: std::sync::OnceLock::new(),
         });
         // Don't freeze a plan for a class that is not (yet) registered: e.g. a
         // role punned to a class on first use would otherwise keep a stale
@@ -826,6 +853,11 @@ impl Interpreter {
                 })
         {
             return None;
+        }
+        // A plain class's construction from these argument keys, planned once
+        // (`runtime/ctor_kernel.rs`).
+        if let Some(result) = self.try_ctor_kernel(class_name, &plan, args) {
+            return Some(result);
         }
         // The class's own `new` declined these arguments, so the VM left a
         // named `.map`/`.grep`/gather Seq unread for it (a user method binds

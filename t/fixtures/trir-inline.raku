@@ -72,3 +72,19 @@ sub first-space(str $s --> int) {
 }
 sub use-first-space(str $s) { first-space($s) }
 say "early-return=", use-first-space("ab cd"), ",", use-first-space("abcd"), ",", use-first-space(" x");
+
+# --- a mid-size callee (JSON::Fast's `parse-string` shape, 25-32 ops) ------
+# with a generic call of its own to a routine declared after it
+sub scan-word(str $t, int $p is rw) {
+    nqp::eqat($t, '"', nqp::sub_i($p, 1))
+      && nqp::eqat($t, '"', (my int $end = nqp::findnotcclass(
+           nqp::const::CCLASS_WORD, $t, $p, nqp::sub_i(nqp::chars($t), $p))))
+      ?? nqp::stmts(
+           (my $s := nqp::substr($t, $p, nqp::sub_i($end, $p))),
+           ($p = nqp::add_i($end, 1)),
+           $s)
+      !! scan-slow($t, $p)
+}
+sub scan-slow(str $t, int $p is rw) { $p = nqp::add_i($p, 3); 'slow' }
+sub use-scan(str $t) { my int $p = 1; my $w := scan-word($t, $p); "$w\@$p" }
+say "mid-size=", use-scan('"abc" x'), " ", use-scan('"a-b" x');

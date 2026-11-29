@@ -173,6 +173,29 @@ pub(crate) enum TrOp {
     AtPosIOuter(u16),
     /// `nqp::chars(<boxed slot n>)`, pushing an int.
     CharsLocal(u16),
+    /// `nqp::eqat(<boxed slot text>, <constant needle>, <int bank>)`: pop
+    /// the position, push 1 when the needle occurs exactly there, else 0
+    /// (`compile/nqp_local_str.rs`).
+    EqAtLocalC {
+        text: u16,
+        needle: u32,
+    },
+    /// `nqp::index(<boxed slot text>, <constant needle>, <int bank>)`: pop
+    /// the start, push the index of the next occurrence, or -1.
+    IndexLocalC {
+        text: u16,
+        needle: u32,
+    },
+    /// `nqp::substr(<boxed slot n>, <int>, <int>)`: pop the length and the
+    /// start, push the substring, clamped as [`TrOp::SubstrS`] clamps it.
+    SubstrLocal(u16),
+    /// `nqp::findcclass` (`want`) / `nqp::findnotcclass` (`!want`) over
+    /// boxed slot `text`: pop the count, the offset and the class, push the
+    /// index, as [`TrOp::FindCClassS`].
+    FindCClassLocal {
+        want: bool,
+        text: u16,
+    },
 
     // ---- generic (stack-operand) forms of the same reads ----
     /// Pop a boxed string and an int index; push the codepoint, or -1.
@@ -190,6 +213,33 @@ pub(crate) enum TrOp {
     /// the needle occurs at exactly codepoint offset `$pos`, else 0 —
     /// `nqp::eqat`'s own answer.
     EqAtS,
+    /// `nqp::findcclass` (`want`) / `nqp::findnotcclass` (`!want`): pop the
+    /// count, the offset and the class off the native bank and the string off
+    /// the boxed one; push the index (`cclass::nqp_find_cclass`).
+    FindCClassS {
+        want: bool,
+    },
+    /// `nqp::index($haystack, $needle, $from)`: pop the start off the native
+    /// bank and the needle and the haystack off the boxed one; push the
+    /// grapheme index, or -1 (`str_prim::nqp_index_value`).
+    IndexS,
+    /// `nqp::strtocodes($str, $mode, $target)`: pop the target, the mode and
+    /// the string; refill the target and push it (`nqp_ops_text::nqp_strtocodes`).
+    StrToCodesS,
+    /// `nqp::strfromcodes($codes)`: pop the codes, push the string
+    /// (`nqp_ops_text::nqp_strfromcodes`).
+    StrFromCodesS,
+    /// `nqp::p6scalarwithvalue($descriptor, $value)`: pop both, push the
+    /// value as an element holds it (`nqp_ops_list::nqp_p6scalarwithvalue`).
+    P6ScalarWithValueS,
+    /// `nqp::create($type)`: pop the type, push a fresh instance
+    /// (`Interpreter::nqp_create`). A core collection or codepoint type is
+    /// allocated directly, which observes nothing; any other type first
+    /// pushes the deferred routine entries, as the generic op does.
+    CreateO,
+    /// `nqp::iscclass`: pop the position and the class off the native bank
+    /// and the string off the boxed one; push 0/1 (`cclass::nqp_iscclass`).
+    IsCClassS,
     /// Pop `n` boxed values and push their concatenation — the lowering of
     /// `"a $b c"`. Runs the interpreter's own `StringConcat`, so a `.Str`
     /// override, a `Proxy` operand and the writeback reconcile behave
@@ -373,6 +423,124 @@ pub(crate) enum TrOp {
         text: u16,
         pos_ref: u16,
     },
+    /// Push `nqp::add_i(<native slot slot>, c)`: `LoadI(slot); ConstI(c);
+    /// AddI`, or `SubI` with `c` negated. Touches no bank but the push.
+    AddLocalIC {
+        slot: u16,
+        c: i32,
+    },
+    /// `slot = nqp::add_i(slot, c)`: `AddLocalIC { slot, c }; StoreI(slot)`,
+    /// the `$i = $i + 1` of a counting loop; touches no bank.
+    AddLocalICVoid {
+        slot: u16,
+        c: i32,
+    },
+    /// [`TrOp::AddLocalIC`] through the `is rw` reference in native slot
+    /// `pos_ref`: `GetRefI(pos_ref); ConstI(c); AddI`.
+    AddRefIC {
+        pos_ref: u16,
+        c: i32,
+    },
+    /// [`TrOp::AddLocalICVoid`] through the reference: `AddRefIC { pos_ref,
+    /// c }; SetRefI(pos_ref)`, a scanner advancing a caller's `int $pos is
+    /// rw` (`$pos = nqp::add_i($pos, 1)`).
+    AddRefICVoid {
+        pos_ref: u16,
+        c: i32,
+    },
+    /// Pop an index; jump to `target` when the truth of element `index` of
+    /// the native int list in free variable `outer` equals `on`:
+    /// `AtPosIOuter(outer); JumpIf{True,False}I(target)`, a character-class
+    /// table test (`nqp::atpos_i($ws, $ord)`).
+    JumpAtPosIOuter {
+        outer: u16,
+        on: bool,
+        target: u32,
+    },
+    /// Jump to `target` when `cmp(<the codepoint at the reference
+    /// pos_ref in boxed slot text>, c)` equals `on`; touches no bank.
+    /// `OrdAtLocalRef { text, pos_ref }; JumpCmpC { .. }`.
+    JumpCmpOrdAtRefC {
+        text: u16,
+        pos_ref: u16,
+        cmp: TrCmp,
+        on: bool,
+        c: i32,
+        target: u32,
+    },
+    /// [`TrOp::JumpCmpOrdAtRefC`] at the position in native slot `pos`.
+    /// `OrdAtLocalSlot { text, pos }; JumpCmpC { .. }`.
+    JumpCmpOrdAtSlotC {
+        text: u16,
+        pos: u16,
+        cmp: TrCmp,
+        on: bool,
+        c: i32,
+        target: u32,
+    },
+    /// Copy boxed slot `from` into boxed slot `to`; touches no bank.
+    /// `LoadObj(from); StoreObj(to)`.
+    CopyObjLocal {
+        from: u16,
+        to: u16,
+    },
+    /// `UnboxI` of boxed slot `n`, read in place: `LoadObj(n); UnboxI`
+    /// without the clone and its drop.
+    UnboxILocal(u16),
+    /// A whole codepoint copy loop as one op (`peephole_copy_loop.rs`):
+    /// [`TrOp::ShiftIStoreLocal`] `{ list, slot, bits, signed }` at this
+    /// index, a chain of [`TrOp::JumpCmpLC`] tests of `slot` deciding what
+    /// to do with the codepoint, and on the copy path
+    /// `push: PushISlotLocalVoid { list: dst, slot }` followed by
+    /// `JumpIfNonEmptyLocal { slot: list, target: <this index> }`. The op
+    /// runs the loop in place: each codepoint is shifted into `slot` and
+    /// walked through the tests; one that reaches `push` is pushed onto
+    /// `dst`, and the loop goes on while `list` is not empty, then continues
+    /// at `push + 2`. One that leaves the tests anywhere else continues
+    /// there with `slot` holding it. The ops it stands for stay in place
+    /// behind it, as every other path into them still runs them.
+    ShiftCopyRun {
+        list: u16,
+        slot: u16,
+        dst: u16,
+        /// Index of the loop's ASCII mask in
+        /// [`TrChunk::copy_masks`](super::TrChunk::copy_masks).
+        plan: u16,
+        bits: u8,
+        signed: bool,
+        push: u32,
+    },
+    /// A whole character-class scan as one op (`peephole_copy_loop.rs`):
+    /// `OrdAtLocalRef { text, pos_ref }` at this index, then
+    /// `JumpAtPosIOuter { outer, on, target: exit }`,
+    /// `AddRefICVoid { pos_ref, c }` and `Jump(<this index>)`. The op runs
+    /// the loop in place: while the table in free variable `outer` does not
+    /// send the codepoint at the reference's position to `exit`, the
+    /// position advances by `c`; then it continues at `exit`. `nom-ws`'s
+    /// whitespace skip.
+    ScanAtPosIRef {
+        text: u16,
+        pos_ref: u16,
+        outer: u16,
+        on: bool,
+        c: i32,
+        exit: u32,
+    },
+    /// An index-driven codepoint scan as one op (`index_scan.rs`):
+    /// `IncI(idx); ElemsLocal(list); JumpCmp { Lt, on: false, target: exit };
+    /// LoadI(idx); AtPosILocal(list); StoreI(code)` at this index, then tests
+    /// of `code` that lead back here. The op runs the loop in place: while
+    /// the advanced index is inside the list and the codepoint read there
+    /// walks the tests back to this index (the ASCII answer precomputed in
+    /// `TrChunk::copy_masks[plan]`), it goes round again; otherwise it
+    /// continues at `exit` or at the first test. JSON::Fast's `str-escape`.
+    IndexScanRun {
+        idx: u16,
+        list: u16,
+        code: u16,
+        plan: u16,
+        exit: u32,
+    },
 
     // ---- inlined callees (ADR-8673 D2, `compile/inline_call.rs`) ----
     /// Enter the inlined body of `chunk.inline_regions[region]`: the guards a
@@ -440,6 +608,12 @@ impl TrOp {
             | TrOp::JumpCmpLC { target: t, .. }
             | TrOp::JumpIfEmptyLocal { target: t, .. }
             | TrOp::JumpIfNonEmptyLocal { target: t, .. }
+            | TrOp::JumpAtPosIOuter { target: t, .. }
+            | TrOp::JumpCmpOrdAtRefC { target: t, .. }
+            | TrOp::JumpCmpOrdAtSlotC { target: t, .. }
+            | TrOp::ShiftCopyRun { push: t, .. }
+            | TrOp::ScanAtPosIRef { exit: t, .. }
+            | TrOp::IndexScanRun { exit: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(t),
             _ => None,
@@ -459,6 +633,12 @@ impl TrOp {
             | TrOp::JumpCmpLC { target: t, .. }
             | TrOp::JumpIfEmptyLocal { target: t, .. }
             | TrOp::JumpIfNonEmptyLocal { target: t, .. }
+            | TrOp::JumpAtPosIOuter { target: t, .. }
+            | TrOp::JumpCmpOrdAtRefC { target: t, .. }
+            | TrOp::JumpCmpOrdAtSlotC { target: t, .. }
+            | TrOp::ShiftCopyRun { push: t, .. }
+            | TrOp::ScanAtPosIRef { exit: t, .. }
+            | TrOp::IndexScanRun { exit: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(*t),
             _ => None,

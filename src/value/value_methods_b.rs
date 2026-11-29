@@ -89,10 +89,12 @@ impl Value {
     /// by [`Value::bound_slice_array`] or [`Value::with_bound_slice_flag`].
     // Cost: O(1).
     pub fn is_bound_slice(&self) -> bool {
-        match self.view() {
-            ValueView::Array(arc, _) => arc.bound_slice,
-            ValueView::ContainerRef(_) => self.deref_container().is_bound_slice(),
-            _ => false,
+        if let Some(data) = self.as_array_data() {
+            data.bound_slice
+        } else if self.is_container_ref() {
+            self.deref_container().is_bound_slice()
+        } else {
+            false
         }
     }
 
@@ -377,6 +379,12 @@ impl Value {
             if let Some(def) = default {
                 cell.set_default(def);
             }
+            // The element's container is named after its owner (`my $y := @a[1];
+            // $y.VAR.name` is `@a`), before a bind names the cell after the
+            // alias; an anonymous owner leaves it to the bind (#19157).
+            if owner.len() > 1 {
+                cell.name_once(crate::symbol::Symbol::intern(&owner));
+            }
             *elem = Value::ContainerRef(cell.clone());
             Some(Value::ContainerRef(cell))
         } else {
@@ -420,6 +428,11 @@ impl Value {
     /// RECURSIVE: nested `$($(...))` are fully stripped. Non-Scalar values are
     /// returned as-is. See the decont family note above; this is the Scalar axis only.
     pub fn descalarize(&self) -> &Value {
+        // A lazy Match is no Scalar, and viewing it would force its
+        // materialization (`MatchNode::force_attrs`).
+        if self.is_lazy_match_value() {
+            return self;
+        }
         match self.view() {
             ValueView::Scalar(inner) => inner.descalarize(),
             _ => self,
@@ -823,7 +836,15 @@ impl Value {
     /// here, once, at construction.
     pub(crate) fn make_instance(class_name: Symbol, attributes: impl Into<AttrMap>) -> Self {
         let id = next_instance_id();
-        Self::make_instance_with_id(class_name, attributes, id)
+        Value::from_repr(ValueRepr::Instance {
+            class_name,
+            attributes: crate::gc::Gc::new(InstanceAttrs::new_fresh(
+                class_name,
+                attributes.into(),
+                id,
+            )),
+            id,
+        })
     }
 
     /// [`Self::make_instance`] for an object whose `source` attributes are
@@ -917,7 +938,7 @@ impl Value {
     ) -> Self {
         Value::from_repr(ValueRepr::Instance {
             class_name,
-            attributes: crate::gc::Gc::new(InstanceAttrs::new(
+            attributes: crate::gc::Gc::new(InstanceAttrs::new_with_stable_id(
                 class_name,
                 attributes.into(),
                 id,
@@ -959,7 +980,7 @@ impl Value {
         let attributes = if attrs.class_name() == class_name {
             crate::gc::Gc::clone(attrs)
         } else {
-            crate::gc::Gc::new(attrs.with_class(class_name))
+            crate::gc::Gc::new(InstanceAttrs::with_class(attrs, class_name))
         };
         Value::from_repr(ValueRepr::Instance {
             class_name,
@@ -1009,14 +1030,14 @@ impl Value {
         queue_destroy: bool,
     ) -> Self {
         let id = next_instance_id();
+        let attrs = if queue_destroy {
+            InstanceAttrs::new_fresh(class_name, attributes.into(), id)
+        } else {
+            InstanceAttrs::new(class_name, attributes.into(), id, false)
+        };
         Value::from_repr(ValueRepr::Instance {
             class_name,
-            attributes: crate::gc::Gc::new(InstanceAttrs::new(
-                class_name,
-                attributes.into(),
-                id,
-                queue_destroy,
-            )),
+            attributes: crate::gc::Gc::new(attrs),
             id,
         })
     }

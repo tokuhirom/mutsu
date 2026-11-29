@@ -7,7 +7,7 @@ impl Compiler {
     /// compile-time-baked `AssignExprLocal(slot)` when the name resolves to a local
     /// — mirroring the general assignment path in `compile_expr_assign` — so a
     /// shadowing inner-block `my $x` writes to its own slot instead of the by-name
-    /// `AssignExpr` resolving to the outer (first) `code.locals` slot (ANALYSIS.md
+    /// `AssignExpr` resolving to the outer (first) `code.locals` slot (docs/archive/analysis-2026-09.md
     /// §1.4). Used by the `undefine($scalar)` rewrite (`roast/S32-scalar/defined.t`
     /// #31) and the list-assignment / lvalue target stores (`($a, $b) = …`,
     /// `roast/S03-operators/assign.t`). `name` is the full sigil'd local key (`$x`
@@ -47,7 +47,7 @@ impl Compiler {
                 args,
                 modifier: None,
                 ..
-            } if name == "item" && args.is_empty() => match target.as_ref() {
+            } if *name == crate::sym!("item") && args.is_empty() => match target.as_ref() {
                 Expr::Var(n) if !n.contains("::") => Some(n),
                 _ => None,
             },
@@ -325,7 +325,7 @@ impl Compiler {
 
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
         self.fold_lexical_sub_free_vars(name);
-        if *name == crate::ast::subscript_adverb::SUBSCRIPT_ADVERB_FN
+        if *name == crate::sym!(crate::ast::subscript_adverb::SUBSCRIPT_ADVERB_FN)
             && let Some(with_chain) = self.subscript_adverb_args_with_chain(args)
         {
             self.compile_expr_call_inner(name, &with_chain, false);
@@ -471,7 +471,7 @@ impl Compiler {
         // routine the free-var analysis never sees -- so keep `$s` env-synced
         // like any other rw-arg sink, or the STORE of a later `$r = v` on a
         // bound `$r` reads a stale (undefined) `$s` (#9200).
-        if matches!(name.as_str(), "substr-rw" | "subbuf-rw")
+        if crate::sym_in!(*name, "substr-rw" | "subbuf-rw")
             && let Some(Expr::Var(var_name)) = args.first()
         {
             self.note_atomic_env_sync_target(var_name, false);
@@ -489,22 +489,23 @@ impl Compiler {
         // $a, $b` hands back a List of the two containers (raku: `(h())[0] = 9`
         // writes `$a`), which is only possible if each operand produced its own
         // container. `builtin_return_rw` assembles them into the List.
-        if name == "return-rw" && !args.is_empty() {
+        if *name == crate::sym!("return-rw") && !args.is_empty() {
             for arg in args {
                 self.compile_return_rw_arg(arg);
             }
             let arg_sources_idx = self.add_arg_sources_constant(args);
             let name_idx = self.code.add_constant(Value::str(name.resolve()));
+            let static_arg_types = self.static_arg_types(args);
             self.code.emit(OpCode::CallFunc {
                 name_idx,
                 arity: args.len() as u32,
                 arg_sources_idx,
                 literal_native_args: self.literal_native_args_mask(name, args),
-                static_arg_types: self.static_arg_types(args),
+                static_arg_types,
             });
             return;
         }
-        if name == "dd" && self.try_compile_dd_call(name, args) {
+        if *name == crate::sym!("dd") && self.try_compile_dd_call(name, args) {
             return;
         }
         // A `my &f` binding visible right here SHADOWS any package/registry
@@ -578,7 +579,7 @@ impl Compiler {
         // `Compiler::callframe_block_depth`). Guarded against re-injection so the
         // recursive re-dispatch terminates.
         if self.callframe_block_depth > 0
-            && name == "callframe"
+            && *name == crate::sym!("callframe")
             && !args
                 .iter()
                 .any(|a| Self::is_named_arg_key(a, "__callframe_blocks"))
@@ -606,7 +607,7 @@ impl Compiler {
                 && let Some(Expr::Literal(lit)) = args.first()
                 && let crate::value::ValueView::Str(vn) = lit.view()
             {
-                return Some(String::clone(&vn));
+                return Some(vn.to_string());
             }
             None
         });
@@ -616,7 +617,8 @@ impl Compiler {
         // `⚛$x` and `$x ⚛= v` are the lenient atomics: any scalar, but not a
         // narrow native integer (#12008). Their `atomic-fetch($x)` /
         // `atomic-assign($x, v)` spellings are guarded by their own branches below.
-        if (name == "__mutsu_atomic_fetch_var" || name == "__mutsu_atomic_store_var")
+        if (*name == crate::sym!("__mutsu_atomic_fetch_var")
+            || *name == crate::sym!("__mutsu_atomic_store_var"))
             && let Some(vn) = &atomic_helper_target
         {
             self.emit_lenient_atomic_guard(vn, false);
@@ -637,7 +639,7 @@ impl Compiler {
                 arity: args.len() as u32,
                 arg_sources_idx: None,
                 literal_native_args: 0,
-                static_arg_types: false,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             return;
         }
@@ -1199,7 +1201,7 @@ impl Compiler {
                 arity: 5,
                 arg_sources_idx: None,
                 literal_native_args: 0,
-                static_arg_types: false,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             self.code.emit(OpCode::SetGlobal(tmp_result_idx));
 
@@ -1262,7 +1264,7 @@ impl Compiler {
                 arity: 5,
                 arg_sources_idx: None,
                 literal_native_args: 0,
-                static_arg_types: false,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             self.code.emit(OpCode::SetGlobal(tmp_result_idx));
 
@@ -1273,7 +1275,7 @@ impl Compiler {
             self.code.emit(OpCode::Pop);
             self.code.emit(OpCode::GetGlobal(tmp_result_idx));
             return;
-        } else if name == "atomic-fetch"
+        } else if *name == crate::sym!("atomic-fetch")
             && args.len() == 1
             && let Expr::Var(var_name) = &args[0]
         {
@@ -1288,10 +1290,10 @@ impl Compiler {
                 arity: 1,
                 arg_sources_idx: None,
                 literal_native_args: 0,
-                static_arg_types: false,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             return;
-        } else if name == "atomic-assign"
+        } else if *name == crate::sym!("atomic-assign")
             && args.len() == 2
             && let Expr::Var(var_name) = &args[0]
         {
@@ -1307,7 +1309,7 @@ impl Compiler {
                 arity: 2,
                 arg_sources_idx: None,
                 literal_native_args: 0,
-                static_arg_types: false,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             return;
         } else if let Some((helper, has_operand, negate)) = Self::int_atomic_routine(name.as_str())
@@ -1321,7 +1323,7 @@ impl Compiler {
             return;
         }
         // Rewrite cas($var, ...) -> __mutsu_cas_var($var_name_str, ...)
-        if name == "cas"
+        if *name == crate::sym!("cas")
             && (args.len() == 2 || args.len() == 3)
             && let Some(var_name) = Self::atomic_target_name(&args[0])
         {
@@ -1356,7 +1358,7 @@ impl Compiler {
                     arity: 2,
                     arg_sources_idx: None,
                     literal_native_args: 0,
-                    static_arg_types: false,
+                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
                 });
                 return;
             }
@@ -1401,7 +1403,7 @@ impl Compiler {
                             arity: 2,
                             arg_sources_idx: None,
                             literal_native_args: 0,
-                            static_arg_types: false,
+                            static_arg_types: crate::opcode::StaticArgTypes::NONE,
                         });
                         return;
                     }
@@ -1437,12 +1439,12 @@ impl Compiler {
                 arity,
                 arg_sources_idx: None,
                 literal_native_args: 0,
-                static_arg_types: false,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             return;
         }
         // Rewrite undefine($var) -> $var = Any (assign type object to the variable)
-        if name == "undefine" && args.len() == 1 {
+        if *name == crate::sym!("undefine") && args.len() == 1 {
             // `undefine` is deprecated from 6.d on: record the use (rakudo
             // reports it at exit, "Saw 1 occurrence of deprecated code").
             self.compile_expr(&Expr::Call {
@@ -1516,7 +1518,7 @@ impl Compiler {
                     arity: 1,
                     arg_sources_idx: None,
                     literal_native_args: 0,
-                    static_arg_types: false,
+                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
                 });
             } else if let Some(vname) = var_name {
                 // For @/% variables, clear in-place so references see the change.
@@ -1557,7 +1559,7 @@ impl Compiler {
                     arity: 1,
                     arg_sources_idx: None,
                     literal_native_args: 0,
-                    static_arg_types: false,
+                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
                 });
             }
         }
@@ -1772,7 +1774,7 @@ impl Compiler {
             self.compile_expr(&method_call);
         }
         // sink: evaluate the expression (including calling blocks), discard result, push Nil
-        else if name == "sink" && args.len() == 1 {
+        else if *name == crate::sym!("sink") && args.len() == 1 {
             match &args[0] {
                 // ADR-0048 Phase 2: `sink {}` does not take a signature in
                 // raku. A bare `{ $^c }` argument was parsed (before this
@@ -1832,7 +1834,7 @@ impl Compiler {
         // present; a normal `start { ... }` (no placeholder, or an explicit
         // `sub { ... }`/named closure argument, which stays `Expr::AnonSub`/
         // some other shape) falls through unchanged.
-        else if name == "start"
+        else if *name == crate::sym!("start")
             && args.len() == 1
             && let Expr::AnonSubParams { body, .. } = &args[0]
             && self.emit_block_placeholder_die(body)
@@ -1842,7 +1844,7 @@ impl Compiler {
         // run it INLINE in the current scope (so `quietly my $x = ...` leaks $x),
         // unlike the `quietly(&block)` builtin which runs the block in its own
         // frame. The guarded warn still resumes in place with its resume value.
-        else if name == "quietly" && args.len() == 1 {
+        else if *name == crate::sym!("quietly") && args.len() == 1 {
             match &args[0] {
                 Expr::AnonSub { body, .. } | Expr::AnonSubParams { body, .. } => {
                     // `quietly { ... }` -- run the block body inline as a
@@ -1866,7 +1868,7 @@ impl Compiler {
         }
         // Rewrite indir($path, { ... }) body into a callable block value so
         // call_function("indir", ...) can execute it after switching $*CWD.
-        else if name == "indir" && args.len() >= 2 {
+        else if *name == crate::sym!("indir") && args.len() >= 2 {
             let mut rewritten_args = args.to_vec();
             if let Expr::Block(body) = &rewritten_args[1] {
                 rewritten_args[1] = make_anon_sub(body.clone());
@@ -1877,16 +1879,17 @@ impl Compiler {
                 self.compile_call_arg(arg);
             }
             let name_idx = self.code.add_constant(Value::str(name.resolve()));
+            let static_arg_types = self.static_arg_types(&rewritten_args);
             self.code.emit(OpCode::CallFunc {
                 name_idx,
                 arity,
                 arg_sources_idx,
                 literal_native_args: self.literal_native_args_mask(name, &rewritten_args),
-                static_arg_types: self.static_arg_types(&rewritten_args),
+                static_arg_types,
             });
         }
         // Rewrite cas($target, $expected, $new)
-        else if name == "cas" && args.len() == 3 {
+        else if *name == crate::sym!("cas") && args.len() == 3 {
             // For array element CAS: cas(@arr[idx], $expected, $new)
             // Emit __mutsu_cas_array_elem("@arr_name", @arr, idx, expected, new):
             // the name picks the shared lane, the read the frame's own binding
@@ -1910,7 +1913,7 @@ impl Compiler {
                     arity: 5,
                     arg_sources_idx: None,
                     literal_native_args: 0,
-                    static_arg_types: false,
+                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
                 });
             }
             // Accessor CAS: cas($obj.attr, $expected, $new) swaps the attribute
@@ -1936,7 +1939,7 @@ impl Compiler {
                     arity: 4,
                     arg_sources_idx: None,
                     literal_native_args: 0,
-                    static_arg_types: false,
+                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
                 });
             }
             // Multi-dim array element CAS: cas(@arr[d1;d2;...], $expected, $new)
@@ -1966,7 +1969,7 @@ impl Compiler {
                     arity: 5,
                     arg_sources_idx: None,
                     literal_native_args: 0,
-                    static_arg_types: false,
+                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
                 });
             } else {
                 let assign_stmt = match &args[0] {
@@ -2029,19 +2032,20 @@ impl Compiler {
                         self.compile_expr(arg);
                     }
                     let name_idx = self.code.add_constant(Value::str(name.resolve()));
+                    let static_arg_types = self.static_arg_types(args);
                     self.code.emit(OpCode::CallFunc {
                         name_idx,
                         arity,
                         arg_sources_idx,
                         literal_native_args: self.literal_native_args_mask(name, args),
-                        static_arg_types: self.static_arg_types(args),
+                        static_arg_types,
                     });
                 }
             }
         }
         // Rewrite cas($var, &fn) to assignment expression:
         // $var = fn($var)
-        else if name == "cas" && args.len() == 2 {
+        else if *name == crate::sym!("cas") && args.len() == 2 {
             let var_name = Self::atomic_target_name(&args[0]);
             if let Some(vname) = var_name {
                 // ADR-0033 Phase 1: see the sibling fast path above — a
@@ -2120,7 +2124,7 @@ impl Compiler {
                     arity: 4,
                     arg_sources_idx: None,
                     literal_native_args: 0,
-                    static_arg_types: false,
+                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
                 });
             } else if let Expr::Index { target, index, .. } = &args[0]
                 && let Some(arr_name) = target.container_var_key().filter(|k| k.starts_with('@'))
@@ -2139,7 +2143,7 @@ impl Compiler {
                     arity: 4,
                     arg_sources_idx: None,
                     literal_native_args: 0,
-                    static_arg_types: false,
+                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
                 });
             } else if let Expr::MultiDimIndex {
                 target, dimensions, ..
@@ -2164,7 +2168,7 @@ impl Compiler {
                     arity: 4,
                     arg_sources_idx: None,
                     literal_native_args: 0,
-                    static_arg_types: false,
+                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
                 });
             } else {
                 let arity = args.len() as u32;
@@ -2173,17 +2177,18 @@ impl Compiler {
                     self.compile_expr(arg);
                 }
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
+                let static_arg_types = self.static_arg_types(args);
                 self.code.emit(OpCode::CallFunc {
                     name_idx,
                     arity,
                     arg_sources_idx,
                     literal_native_args: self.literal_native_args_mask(name, args),
-                    static_arg_types: self.static_arg_types(args),
+                    static_arg_types,
                 });
             }
         } else {
             // Rewrite VAR($var)/VAR(@var)/VAR(%var)/VAR(&var) -> $var.VAR, etc.
-            if name == "VAR"
+            if *name == crate::sym!("VAR")
                 && args.len() == 1
                 && matches!(
                     args[0],
@@ -2215,7 +2220,12 @@ impl Compiler {
                 let arg_sources_idx = self.add_arg_sources_constant(args);
                 let positional_indices = Self::arg_positional_indices(args);
                 let callee_name = name.resolve();
+                // A slip flattens once the arguments after it ran (#19135).
+                let deferred_slips = Self::deferred_slips(args);
                 for (i, arg) in args.iter().enumerate() {
+                    if self.compile_deferred_slip(&deferred_slips, i, arg) {
+                        continue;
+                    }
                     if let Expr::Unary {
                         op: TokenKind::Pipe,
                         expr,
@@ -2233,18 +2243,20 @@ impl Compiler {
                         );
                     }
                 }
+                self.emit_deferred_slips(&deferred_slips);
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 if let Some(chain_idx) = self.lexical_import_chain_idx(*name) {
                     self.code.emit(OpCode::LexImportCall { chain_idx });
                 } else {
                     self.register_late_import_fallback(*name);
                 }
+                let static_arg_types = self.static_arg_types(args);
                 self.code.emit(OpCode::CallFunc {
                     name_idx,
                     arity: args.len() as u32,
                     arg_sources_idx,
                     literal_native_args: self.literal_native_args_mask(name, args),
-                    static_arg_types: self.static_arg_types(args),
+                    static_arg_types,
                 });
             } else if self.try_compile_list_assign_rhs_op(*name, args) {
                 // `my ($a, $b) = EXPR`'s right-hand side (`destructure_lane.rs`).
@@ -2322,16 +2334,43 @@ impl Compiler {
                         && let Expr::Literal(lit) = left.as_ref()
                         && let crate::value::ValueView::Str(key) = lit.view()
                     {
+                        let key_idx = self.code.add_constant(Value::str(key.to_string()));
+                        // A fat-arrow value naming a scalar carries its
+                        // container, even when a later argument writes to it
+                        // before the call. When a later argument can write
+                        // anything, the out-of-band named lane captures that
+                        // cell here, as MakePair does for an in-band argument;
+                        // a VarRef's inner value is only a snapshot of this
+                        // point in argument evaluation. When none can, the
+                        // value read here is the value at the call, and the
+                        // site tags it only where it builds the Pair
+                        // (`take_named_value_tail`).
+                        let later_writes = args[i + 1..]
+                            .iter()
+                            .any(|later| !Self::cannot_write_variables(later));
+                        let captured_scalar = later_writes
+                            .then(|| Self::scalar_container_alias_name(right))
+                            .flatten()
+                            .filter(|_| !self.is_readonly_param_operand(right));
+                        if let Some(source) = captured_scalar {
+                            self.register_container_ref_capture_if_free(source);
+                        }
+                        let before = self.code.ops.len();
+                        self.compile_call_arg_with_escape(right, escaping_args);
+                        let wrap = if captured_scalar.is_some() {
+                            self.code.emit(OpCode::CaptureRwArgCell);
+                            None
+                        } else {
+                            self.take_named_value_tail(before, right)
+                        };
                         named_entries.push(crate::opcode::NamedArgEntry {
                             pos: i as u32,
                             sym: Symbol::intern(&key),
                             key: key.to_string(),
+                            key_idx,
+                            wrap,
+                            readonly: false,
                         });
-                        // The extracted value remains an argument, including
-                        // its resolved variable container and declared type.
-                        // A source-name hint alone cannot identify a package
-                        // binding when the caller has a same-named lexical.
-                        self.compile_call_arg_with_escape(right, escaping_args);
                     } else {
                         self.pending_immutable_topic_block = immutable_topic_cb && i == 0;
                         // ADR-0067's argument producer for the parser-rewritten
@@ -2380,6 +2419,7 @@ impl Compiler {
                     self.code.emit(OpCode::LexImportCall { chain_idx });
                 }
                 if named_entries.is_empty() {
+                    let static_arg_types = self.static_arg_types(args);
                     self.code.emit(OpCode::CallFunc {
                         name_idx,
                         arity,
@@ -2390,12 +2430,13 @@ impl Compiler {
                         // the mask at 0 -- named values travel out-of-band, so
                         // an `args` index is not a stack position there.
                         literal_native_args: self.literal_native_args_mask(name, args),
-                        static_arg_types: self.static_arg_types(args),
+                        static_arg_types,
                     });
                 } else {
-                    let spec_idx = self.code.add_named_arg_spec(crate::opcode::NamedArgsSpec {
-                        entries: named_entries,
-                    });
+                    let spec_idx = self
+                        .code
+                        .add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries));
+                    let static_arg_types = self.static_arg_types(args);
                     self.code.emit(OpCode::CallFuncNamed {
                         name_idx,
                         arity,
@@ -2405,7 +2446,7 @@ impl Compiler {
                         // True only when the sole "named" argument is the
                         // parser's callsite-line marker (`f()`): a real named
                         // argument makes the call a run-time one.
-                        static_arg_types: self.static_arg_types(args),
+                        static_arg_types,
                     });
                 }
             }

@@ -49,12 +49,14 @@ mod exec_observe;
 mod exec_str;
 pub(crate) mod frame;
 pub(crate) mod gen_link;
+mod index_scan;
 mod inline_exec;
 pub(crate) mod lazy_frames;
 mod link;
 mod op;
 pub(crate) mod outers;
 pub(crate) mod peephole;
+mod peephole_copy_loop;
 mod routine_frame;
 pub(crate) mod stats;
 
@@ -212,6 +214,12 @@ pub(crate) struct TrParam {
     /// stand in for, so every door declines such an argument and admits
     /// only a computed value.
     pub(crate) sigilless: bool,
+    /// For a sigilless parameter: every read of it in the body runs before
+    /// anything that could change a caller's variable (see
+    /// `TrirCompiler::mark_sigilless_value_at_entry`). Binding the value the
+    /// argument holds at entry is then indistinguishable from binding its
+    /// container, so the doors admit a variable argument too.
+    pub(crate) value_at_entry: bool,
     /// An untyped routine parameter, implicitly `Any`: a `Mu`-only argument
     /// declines the call, so the untyped path raises (#10878). A block's
     /// parameter is implicitly `Mu` and never sets this.
@@ -266,6 +274,9 @@ pub(crate) struct TrCallSite {
     /// variable declared with a type): published by the by-name fallback so a
     /// binding failure reports the same exception the untyped call would.
     pub(crate) static_arg_types: bool,
+    /// Each argument's declared type when some argument is a typed variable
+    /// (`StaticCallSite::var_types`); empty otherwise.
+    pub(crate) static_var_types: Vec<Option<String>>,
 }
 
 /// A routine compiled to TRIR.
@@ -321,6 +332,11 @@ pub(crate) struct TrChunk {
     /// passes one on hands over its value, never its container, exactly as
     /// the callee's own frame did ([`TrChunk::is_readonly_param_slot`]).
     pub(crate) readonly_slots: Vec<(u16, TrKind)>,
+    /// Per [`TrOp::ShiftCopyRun`] (indexed by its `plan`): bit `c` is set
+    /// when codepoint `c` (below 128) walks the loop's tests to the push,
+    /// so the run copies an ASCII codepoint with one bit test
+    /// (`peephole_copy_loop.rs`).
+    pub(crate) copy_masks: Vec<u128>,
 }
 
 /// One callee inlined into a TRIR body (ADR-8673 D2).

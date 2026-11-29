@@ -18,7 +18,7 @@
 //! Every probe *returns* when it claims a call, so a dispatch that reaches the
 //! native default constructor has been declined by every probe in between.
 //! Reaching it is the proof, and the memo is written exactly there
-//! ([`Interpreter::note_ctor_lane_reached`]), not from a hand-audited list of
+//! ([`Interpreter::install_ctor_lane`]), not from a hand-audited list of
 //! conditions.
 //!
 //! # What the key has to hold constant
@@ -95,6 +95,17 @@ impl Interpreter {
         if !self.ctor_lane_hit(class_sym) {
             return None;
         }
+        self.run_ctor_lane(class_sym, args)
+    }
+
+    /// [`Self::try_ctor_lane`] for a caller that has just asked
+    /// [`Self::ctor_lane_hit`] for `class_sym` (the early form).
+    // Cost: as `try_ctor_lane`, without the hit check.
+    pub(super) fn run_ctor_lane(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
         let installed = self.caches.ctor_lane.get(&class_sym)?;
         // The one non-probe effect of the skipped stretch the constructor can
         // observe: an attribute default expression may read the caller's
@@ -111,6 +122,90 @@ impl Interpreter {
         // env; with one it is impure, exactly as the chain's tail leaves it.
         self.dispatch.method_dispatch_pure = !runs_submethods;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "ctor-lane");
+        Some(result)
+    }
+
+    /// Answer `Class.new(name => value, ...)` from a call site that passes
+    /// its named arguments without building Pairs (`keys[i] => values[i]`),
+    /// for a class the lane holds (see the module doc) whose construction the
+    /// construction kernel expresses (`runtime/ctor_kernel.rs`, ADR-19399).
+    /// `None`, with nothing done, otherwise: the caller then builds the Pairs
+    /// and dispatches as before.
+    ///
+    /// The caller has settled the call shape the lane's key requires (method
+    /// `new`, no `.^`/`.!` modifier, not quoted, a type-object receiver, every
+    /// argument named); this asks the rest of what the early form asks. A
+    /// class with a BUILD or TWEAK declines (they bind from the Pairs), and a
+    /// value the kernel's per-value checks refuse declines.
+    // Cost: O(a + n), a = arguments, n = attributes (the kernel's template
+    // clone).
+    pub(crate) fn try_ctor_lane_kv(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+        keys: &[crate::symbol::Symbol],
+        values: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let installed = self.ctor_lane_kv_class(class_sym)?;
+        self.try_ctor_lane_kv_with(class_sym, &installed, keys, values)
+    }
+
+    /// The class-level half of [`Self::try_ctor_lane_kv`]: the lane's plan
+    /// for `class_sym` when the Pair-free entry could answer `Class.new` for
+    /// it at all, whatever the arguments -- the early form's guards hold,
+    /// the lane holds the class, its own default constructor answers, no
+    /// BUILD/TWEAK binds from Pairs, and the construction kernel expresses
+    /// the class. A caller that must do work to gather the values asks this
+    /// first, so a class the kernel refuses costs no value reads.
+    // Cost: O(1) once the class's kernel verdict is memoized: hash probes
+    // and flag reads.
+    pub(crate) fn ctor_lane_kv_class(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+    ) -> Option<std::sync::Arc<crate::runtime::NativeCtorPlan>> {
+        if self.caches.ctor_lane.is_empty()
+            || self.accessor_ref_pending
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.registry().method_name_ever_wrapped("new")
+            || !self.ctor_lane_hit(class_sym)
+        {
+            return None;
+        }
+        let installed = std::sync::Arc::clone(self.caches.ctor_lane.get(&class_sym)?);
+        // The class's own default constructor, with no user `new` to ask.
+        (installed.eligible
+            && !installed.has_build
+            && !installed.has_tweak
+            && self.ctor_kernel_class_ok(class_sym, &installed))
+        .then_some(installed)
+    }
+
+    /// The value-level half of [`Self::try_ctor_lane_kv`], for the plan
+    /// [`Self::ctor_lane_kv_class`] returned for `class_sym`.
+    // Cost: O(a + n), a = arguments, n = attributes.
+    pub(crate) fn try_ctor_lane_kv_with(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+        installed: &std::sync::Arc<crate::runtime::NativeCtorPlan>,
+        keys: &[crate::symbol::Symbol],
+        values: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if keys.is_empty()
+            || keys.len() != values.len()
+            || values
+                .iter()
+                .any(|v| v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
+        {
+            return None;
+        }
+        // What the gate a skipped `CallMethodMut` would have run clears.
+        self.caches.ctor_lane_candidate = None;
+        self.caches.plain_method_lane_candidate = None;
+        // The kernel evaluates no initializer (literals and memoized seeds
+        // only) and runs no BUILD/TWEAK here, so the caller's env needs no
+        // collapse and the construction stays pure.
+        let result = self.try_ctor_kernel_kv(class_sym, installed, keys, values)?;
+        self.dispatch.method_dispatch_pure = true;
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "ctor-lane-kv");
         Some(result)
     }
 
@@ -131,19 +226,27 @@ impl Interpreter {
         }
     }
 
-    /// Record that the whole chain was inert for `class_sym`, if it is the
-    /// class the current dispatch's gate nominated.
+    /// Whether this dispatch's gate nominated exactly `class_sym` for the
+    /// lane. Asked where the chain reaches the native default constructor,
+    /// before it runs: a BUILD/TWEAK body makes calls of its own, whose gates
+    /// clear the candidate, and they are not part of the chain the memo
+    /// proves.
     ///
     /// The candidate is cleared by every `CallMethodMut` gate, so a nested
     /// dispatch run from inside a probe cannot leave its own key behind for an
     /// outer call to install; and the equality check means an outer call can
     /// only ever install the class it was nominated with.
-    // Cost: O(1) when the candidate does not match; otherwise one plan fetch
-    // and the eligibility checks, once per class and generation.
-    pub(crate) fn note_ctor_lane_reached(&mut self, class_sym: crate::symbol::Symbol) {
-        if self.caches.ctor_lane_candidate != Some(class_sym) {
-            return;
-        }
+    // Cost: O(1).
+    pub(crate) fn ctor_lane_nominated(&self, class_sym: crate::symbol::Symbol) -> bool {
+        self.caches.ctor_lane_candidate == Some((class_sym, crate::symbol::wk::new_method()))
+    }
+
+    /// Record that the whole chain was inert for `class_sym`, for a dispatch
+    /// the gate nominated ([`Self::ctor_lane_nominated`]) whose native default
+    /// construction succeeded.
+    // Cost: one plan fetch and the eligibility checks, once per class and
+    // generation.
+    pub(crate) fn install_ctor_lane(&mut self, class_sym: crate::symbol::Symbol) {
         self.caches.ctor_lane_candidate = None;
         let plan = self.native_ctor_plan(class_sym);
         // A class whose user `new` declined these arguments installs too: the

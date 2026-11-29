@@ -740,9 +740,9 @@ impl Interpreter {
                         if !k.starts_with("__mutsu_")
                             && !k.starts_with("?")
                             && !k.starts_with("!")
-                            && k != "_"
-                            && k != "@_"
-                            && k != "%_"
+                            && *k != crate::sym!("_")
+                            && *k != crate::sym!("@_")
+                            && *k != crate::sym!("%_")
                         {
                             self.env.insert_sym(*k, v.clone());
                         }
@@ -768,7 +768,7 @@ impl Interpreter {
                 };
             // The binding is done: the call site's `static_arg_types` must not
             // reach a call the body makes through a route that publishes none.
-            self.static_call_args = false;
+            self.static_call_args = crate::runtime::StaticCallSite::default();
             let sub_val = Value::make_sub_for_routine(
                 def.package,
                 def.name,
@@ -870,9 +870,9 @@ impl Interpreter {
                             | ValueView::WeakSub(..)
                             | ValueView::Routine { .. }
                     );
-                if k != "_"
-                    && k != "@_"
-                    && k != "%_"
+                if *k != crate::sym!("_")
+                    && *k != crate::sym!("@_")
+                    && *k != crate::sym!("%_")
                     && ((restored_env.contains_key_sym(*k)
                         && !excluded_names.contains(&k_str)
                         && matches!(v.view(), ValueView::Array(..) | ValueView::Hash(..)))

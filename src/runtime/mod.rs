@@ -3,11 +3,16 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 mod attr_per_owner;
+pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 mod complex_real;
 mod module_check_restart;
+#[cfg(test)]
+#[path = "our_writeback_tests.rs"]
+mod our_writeback_tests;
 mod package_keyed;
 mod published_outer_package;
+mod readonly_set;
 mod rw_writeback_slots;
 mod supply_interval;
 mod synth_closure;
@@ -202,23 +207,39 @@ pub(crate) fn seed_native_subclass_payloads(
     positional_args: &[Value],
 ) {
     use crate::builtins::native_base::{INT_PAYLOAD, NUM_PAYLOAD, RAT_PAYLOAD};
-    if class_mro.iter().any(|name| name == "Int") && !attrs.contains_key(INT_PAYLOAD) {
+    if class_mro
+        .iter()
+        .any(|name| *name == crate::symbol::wk::int_type())
+        && !attrs.contains_key(INT_PAYLOAD)
+    {
         let payload = positional_args.first().map_or(0, crate::runtime::to_int);
         attrs.insert(INT_PAYLOAD, Value::int(payload));
-    } else if class_mro.iter().any(|name| name == "Num") && !attrs.contains_key(NUM_PAYLOAD) {
+    } else if class_mro
+        .iter()
+        .any(|name| *name == crate::symbol::wk::num_type())
+        && !attrs.contains_key(NUM_PAYLOAD)
+    {
         // raku: `Num.new(\value)` boxes `value.Num` into the subclass; no
         // argument is `0e0`.
         let payload = positional_args.first().map_or(0.0, |v| {
             crate::runtime::coerce_to_numeric(v.clone()).to_f64()
         });
         attrs.insert(NUM_PAYLOAD, Value::num(payload));
-    } else if class_mro.iter().any(|name| name == "Rat") && !attrs.contains_key(RAT_PAYLOAD) {
+    } else if class_mro
+        .iter()
+        .any(|name| *name == crate::symbol::wk::rat_type())
+        && !attrs.contains_key(RAT_PAYLOAD)
+    {
         // raku: `Rat.new(\nu, \de)` boxes the reduced fraction into the
         // subclass; no argument is `0/1`. The native constructor builds it.
         let payload = Interpreter::build_native_rat_value(positional_args);
         attrs.insert(RAT_PAYLOAD, payload);
     }
-    if class_mro.iter().any(|name| name == "Str") && !attrs.contains_key("__mutsu_str_value") {
+    if class_mro
+        .iter()
+        .any(|name| *name == crate::symbol::wk::str_type())
+        && !attrs.contains_key("__mutsu_str_value")
+    {
         let payload = args
             .iter()
             .find_map(|arg| match arg.view() {
@@ -230,7 +251,10 @@ pub(crate) fn seed_native_subclass_payloads(
     }
     // An `is Attribute` subclass is a metaobject too: `Attribute.new`'s named
     // arguments are its facts, which the `Attribute` rows read.
-    if class_mro.iter().any(|name| name == "Attribute") && !attrs.contains_key("__mutsu_attr_name")
+    if class_mro
+        .iter()
+        .any(|name| *name == crate::symbol::wk::attribute_class())
+        && !attrs.contains_key("__mutsu_attr_name")
     {
         for (key, value) in
             crate::runtime::methods_object_dispatch_new::attribute_facts_from_args(args)
@@ -249,7 +273,7 @@ pub(crate) fn seed_native_subclass_payloads(
     // (`native_base::redirect`).
     if class_mro
         .iter()
-        .any(|name| name == "CompUnit::DependencySpecification")
+        .any(|name| *name == crate::symbol::wk::depspec_class())
         && !attrs.contains_key(crate::builtins::native_base::DEPSPEC_PAYLOAD)
         && let Ok(payload) = Interpreter::build_compunit_dependencyspecification(args)
     {
@@ -260,10 +284,12 @@ pub(crate) fn seed_native_subclass_payloads(
     // `.list`, `.hash`, `<key>` and `[i]` on it (`native_base::redirect`).
     // A `Match` (and a grammar, a `Match` subclass) is a `Capture` too, with its
     // captures of its own.
-    if class_mro.iter().any(|name| name == "Capture")
-        && !class_mro
-            .iter()
-            .any(|name| name == "Match" || name == "Grammar")
+    if class_mro
+        .iter()
+        .any(|name| *name == crate::symbol::wk::capture_class())
+        && !class_mro.iter().any(|name| {
+            *name == crate::symbol::wk::match_class() || *name == crate::symbol::wk::grammar_class()
+        })
         && !attrs.contains_key(crate::builtins::native_base::CAPTURE_PAYLOAD)
     {
         // The nameds live in a hash node of their own, which nqp code shares
@@ -858,282 +884,7 @@ pub(crate) fn attribute_type_constraint(
         .or_else(|| attr.type_constraint.clone())
 }
 
-/// The set of read-only variable names (`readonly_vars`), and the type of a
-/// snapshot taken by `save_readonly_vars`.
-///
-/// `Symbol`-keyed and copy-on-write: every user function call snapshots this set
-/// on entry and restores it on return, so a `HashSet<String>` cost one table
-/// allocation plus one heap `String` per entry *per call*. Behind an `Arc` the
-/// snapshot is a refcount bump, and a mutation (`mark_readonly` /
-/// `unmark_readonly`) pays a `memcpy` of `u32`s only when it actually changes
-/// the set while a snapshot is alive. `Symbol` keys also replace the default
-/// hasher's SipHash-over-the-name with a `u32` hash.
-///
-/// The value records *why* the name is readonly ([`ReadonlyKind`]), which is
-/// what decides the exception an assignment through it throws.
-#[derive(Clone)]
-pub(crate) struct ReadonlySet {
-    map: rustc_hash::FxHashMap<Symbol, ReadonlyKind>,
-    /// The topic `_`'s mark, kept here instead of in `map` (#18267).
-    ///
-    /// Every routine call clears the caller's readonly mark on `$_` before
-    /// binding its parameters (see `call_compiled_function_positional_light_at`),
-    /// and the guard for that was "is the set non-empty" -- true for any program
-    /// with a single readonly parameter anywhere on the stack, so the call paid a
-    /// full hash `remove` that missed, on every call. This answers the question
-    /// exactly, in one branch. Holding the kind here rather than in `map`
-    /// also makes that unmark, and the re-mark `pop_call_frame`'s journal
-    /// replay does when the call returns, free of hashing: a method call made
-    /// from inside a `for` loop paid both (~266 Ir per call).
-    ///
-    /// Kept on the set itself rather than on the `Interpreter` so that every
-    /// mutation path maintains it by construction -- including
-    /// [`replay_readonly_undo`], which reaches the set through a raw pointer from
-    /// a `Drop` impl and never sees the `Interpreter` at all. `map` never
-    /// holds `_`; every accessor answers it from here.
-    topic: Option<ReadonlyKind>,
-    /// Direct-mapped *positive* cache over [`Self::map`], indexed by
-    /// `sym.raw() & (READONLY_CACHE_SLOTS - 1)`.
-    ///
-    /// Every routine call marks each of its parameters readonly and unmarks
-    /// them on return, and in the recursive/monomorphic steady state the mark
-    /// is a pure no-op -- the same name is already in the set with the same
-    /// kind, put there by an outer frame. Answering "already marked with this
-    /// kind?" through the hash map cost a full SwissTable probe (plus, before
-    /// this cache, a hash *insert*: probe, write, length bookkeeping) on the
-    /// hottest call path; `bench-fib` spent ~6% of its cycles there.
-    ///
-    /// Invariant: an occupied slot `(s, k)` implies `map[s] == k`. A slot never
-    /// implies *absence*, so a miss (empty slot, or a slot holding a different
-    /// symbol that evicted this one) falls through to the map. That is what
-    /// makes the cache sound under collision: an insert always overwrites its
-    /// slot, and a remove only clears a slot that still names the symbol being
-    /// removed -- an evicted entry simply stops being cached, it is never
-    /// wrongly reported.
-    ///
-    /// Kept on the set itself, like [`Self::topic`], so every mutation path
-    /// maintains it by construction (including the whole-set `mem::take` /
-    /// assignment in `take_readonly_state` / `restore_readonly_state`, which
-    /// move the cache with the map it describes). Each read re-derives the slow
-    /// answer under `debug_assert`, and CI runs the whole `t/` suite on a debug
-    /// binary (ADR-0014), so the invariant is checked by 3600+ files per push.
-    cache: [Option<(Symbol, ReadonlyKind)>; READONLY_CACHE_SLOTS],
-}
-
-/// Slot count of [`ReadonlySet::cache`]. A power of two so the index is a mask.
-/// Sized to hold every readonly name a realistic call stack has live at once
-/// (parameters and loop aliases) without the table itself costing a cache line
-/// per probe.
-const READONLY_CACHE_SLOTS: usize = 64;
-
-impl Default for ReadonlySet {
-    fn default() -> Self {
-        Self {
-            map: rustc_hash::FxHashMap::default(),
-            topic: None,
-            cache: [None; READONLY_CACHE_SLOTS],
-        }
-    }
-}
-
-impl ReadonlySet {
-    #[inline(always)]
-    fn slot(sym: Symbol) -> usize {
-        (sym.raw() as usize) & (READONLY_CACHE_SLOTS - 1)
-    }
-
-    #[inline]
-    pub(crate) fn insert(&mut self, sym: Symbol, kind: ReadonlyKind) -> Option<ReadonlyKind> {
-        if sym == crate::symbol::wk::topic() {
-            return self.topic.replace(kind);
-        }
-        // Overwrite unconditionally: whatever this evicts stays correct in the
-        // map, it merely stops being cached.
-        self.cache[Self::slot(sym)] = Some((sym, kind));
-        self.map.insert(sym, kind)
-    }
-
-    #[inline]
-    pub(crate) fn remove(&mut self, sym: &Symbol) -> Option<ReadonlyKind> {
-        if *sym == crate::symbol::wk::topic() {
-            return self.topic.take();
-        }
-        let slot = Self::slot(*sym);
-        // Only clear a slot that still names this symbol -- a slot holding the
-        // symbol that evicted it still describes a live map entry.
-        if let Some((cached, _)) = self.cache[slot]
-            && cached == *sym
-        {
-            self.cache[slot] = None;
-        }
-        self.map.remove(sym)
-    }
-
-    /// Is `sym` marked with exactly `kind`? The question every parameter mark
-    /// asks before doing anything, answered from the cache when it can be.
-    #[inline]
-    pub(crate) fn marked_with(&self, sym: Symbol, kind: ReadonlyKind) -> bool {
-        if sym == crate::symbol::wk::topic() {
-            return self.topic == Some(kind);
-        }
-        if let Some((cached, cached_kind)) = self.cache[Self::slot(sym)]
-            && cached == sym
-        {
-            debug_assert_eq!(
-                self.map.get(&sym),
-                Some(&cached_kind),
-                "ReadonlySet::cache drifted from the map"
-            );
-            return cached_kind == kind;
-        }
-        self.map.get(&sym) == Some(&kind)
-    }
-
-    #[inline]
-    pub(crate) fn contains_key(&self, sym: &Symbol) -> bool {
-        if *sym == crate::symbol::wk::topic() {
-            return self.topic.is_some();
-        }
-        if let Some((cached, cached_kind)) = self.cache[Self::slot(*sym)]
-            && cached == *sym
-        {
-            debug_assert_eq!(
-                self.map.get(sym),
-                Some(&cached_kind),
-                "ReadonlySet::cache drifted from the map"
-            );
-            return true;
-        }
-        self.map.contains_key(sym)
-    }
-
-    #[inline]
-    pub(crate) fn get(&self, sym: &Symbol) -> Option<&ReadonlyKind> {
-        if *sym == crate::symbol::wk::topic() {
-            return self.topic.as_ref();
-        }
-        self.map.get(sym)
-    }
-
-    #[inline]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.map.is_empty() && self.topic.is_none()
-    }
-
-    /// Every marked name with its kind, in no particular order.
-    // Cost: O(r), r = marked names.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (Symbol, ReadonlyKind)> + '_ {
-        self.map
-            .iter()
-            .map(|(sym, kind)| (*sym, *kind))
-            .chain(self.topic.map(|kind| (crate::symbol::wk::topic(), kind)))
-    }
-
-    /// Is the topic `_` marked readonly? O(1), no hashing.
-    #[inline]
-    pub(crate) fn topic_marked(&self) -> bool {
-        debug_assert!(
-            !self.map.contains_key(&crate::symbol::wk::topic()),
-            "ReadonlySet::map holds the topic"
-        );
-        self.topic.is_some()
-    }
-}
-
-#[cfg(test)]
-mod readonly_set_cache_tests {
-    use super::{READONLY_CACHE_SLOTS, ReadonlySet};
-    use crate::ast::ReadonlyKind;
-    use crate::symbol::Symbol;
-
-    /// Two distinct symbols that land in the same `ReadonlySet::cache` slot.
-    /// Interned ids are assigned sequentially, so probing a few hundred names
-    /// always finds a colliding pair.
-    fn colliding_pair() -> (Symbol, Symbol) {
-        let syms: Vec<Symbol> = (0..READONLY_CACHE_SLOTS * 4)
-            .map(|i| Symbol::intern(&format!("__ro_cache_probe_{i}")))
-            .collect();
-        for (i, &a) in syms.iter().enumerate() {
-            for &b in &syms[i + 1..] {
-                if ReadonlySet::slot(a) == ReadonlySet::slot(b) {
-                    return (a, b);
-                }
-            }
-        }
-        unreachable!("no colliding symbol pair among {} names", syms.len());
-    }
-
-    /// The cache is a *positive* cache: an occupied slot proves membership, an
-    /// empty or evicted one proves nothing. Eviction and removal must never
-    /// turn that into a wrong answer.
-    #[test]
-    fn an_evicted_entry_is_still_reported_from_the_map() {
-        let (a, b) = colliding_pair();
-        let mut set = ReadonlySet::default();
-        set.insert(a, ReadonlyKind::Alias);
-        set.insert(b, ReadonlyKind::Alias); // evicts `a` from the shared slot
-        assert!(set.contains_key(&a), "an evicted entry is still a member");
-        assert!(set.contains_key(&b));
-        assert!(set.marked_with(a, ReadonlyKind::Alias));
-        assert!(set.marked_with(b, ReadonlyKind::Alias));
-
-        // Removing the evicted symbol must not clear the slot the *other*
-        // symbol now owns.
-        set.remove(&a);
-        assert!(!set.contains_key(&a));
-        assert!(set.contains_key(&b), "the evicting entry survives");
-        assert!(set.marked_with(b, ReadonlyKind::Alias));
-
-        set.remove(&b);
-        assert!(!set.contains_key(&b));
-        assert!(set.is_empty());
-    }
-
-    /// The topic `_` is held beside the map, not in it, and every accessor
-    /// still reports it (#18267).
-    #[test]
-    fn the_topic_is_answered_without_the_map() {
-        let topic = crate::symbol::wk::topic();
-        let mut set = ReadonlySet::default();
-        assert!(set.is_empty());
-        assert_eq!(set.insert(topic, ReadonlyKind::Alias), None);
-        assert!(!set.is_empty());
-        assert!(set.topic_marked());
-        assert!(set.contains_key(&topic));
-        assert!(set.marked_with(topic, ReadonlyKind::Alias));
-        assert_eq!(set.get(&topic), Some(&ReadonlyKind::Alias));
-        assert_eq!(
-            set.iter().collect::<Vec<_>>(),
-            vec![(topic, ReadonlyKind::Alias)]
-        );
-        assert_eq!(set.remove(&topic), Some(ReadonlyKind::Alias));
-        assert!(!set.topic_marked());
-        assert!(set.is_empty());
-    }
-
-    /// Re-marking with a different kind must be visible through the cache.
-    #[test]
-    fn a_rekinded_entry_reports_the_new_kind() {
-        let sym = Symbol::intern("__ro_cache_rekind");
-        let mut set = ReadonlySet::default();
-        set.insert(sym, ReadonlyKind::Alias);
-        assert!(set.marked_with(sym, ReadonlyKind::Alias));
-        set.insert(sym, ReadonlyKind::Immutable);
-        assert!(set.marked_with(sym, ReadonlyKind::Immutable));
-        assert!(!set.marked_with(sym, ReadonlyKind::Alias));
-        assert!(set.contains_key(&sym));
-    }
-
-    /// A symbol that was never inserted is not reported by a stale slot.
-    #[test]
-    fn a_never_inserted_symbol_is_not_a_member() {
-        let (a, b) = colliding_pair();
-        let mut set = ReadonlySet::default();
-        set.insert(a, ReadonlyKind::Alias);
-        assert!(!set.contains_key(&b), "a colliding non-member stays absent");
-        assert!(!set.marked_with(b, ReadonlyKind::Alias));
-    }
-}
+pub(crate) use readonly_set::ReadonlySet;
 
 /// One journaled readonly-set mutation (see `Interpreter::enter_readonly_frame`):
 /// the inverse to replay on scope exit, or a `Scope` sentinel marking a frame
@@ -1271,10 +1022,26 @@ impl MethodClassFrame {
 /// `NativeCtorPlan::smiley_rules`).
 #[derive(Default)]
 pub(crate) struct SmileyRules {
-    /// `(attribute name, smiley)`, the most derived declaration first.
-    pub(crate) smileys: Vec<(String, String)>,
-    /// Attribute names declared `is required` anywhere in the MRO.
-    pub(crate) required: std::collections::HashSet<String>,
+    /// `(attribute name, smiley, declared is required anywhere in the MRO)`,
+    /// the most derived declaration first. The required flag is settled here,
+    /// once per class shape, rather than looked up by name per construction.
+    pub(crate) smileys: Vec<(String, String, bool)>,
+}
+
+/// The named arguments a constructor was called with, asked by name: a scan
+/// over the call's Pairs. A call passes a handful, so this beats collecting
+/// their keys into a hashed set of copies on every construction.
+#[derive(Clone, Copy)]
+pub(crate) struct ProvidedNamed<'a>(pub(crate) &'a [Value]);
+
+impl ProvidedNamed<'_> {
+    /// Whether a named argument `name` was passed.
+    // Cost: O(a), a = arguments.
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.0
+            .iter()
+            .any(|arg| matches!(arg.view(), ValueView::Pair(key, _) if key.as_str() == name))
+    }
 }
 
 pub(crate) struct NativeCtorPlan {
@@ -1326,11 +1093,21 @@ pub(crate) struct NativeCtorPlan {
     /// parameterized constraint, whose seed may come from a user
     /// `^parameterize`.
     pub(crate) deferred_seeds: Box<[std::sync::OnceLock<Value>]>,
+    /// Per attribute (same order as `class_attrs`): whether a `bless` store
+    /// into it has anything to check, i.e. it has a declared type constraint
+    /// or a `where` clause (`check_attr_store_type`). Both are class shape,
+    /// so the answer is computed on the first store and reused: an untyped,
+    /// unconstrained attribute (`has $.x`) no longer walks the MRO by name on
+    /// every construction (#18267 stage 5).
+    pub(crate) store_check_needed: Box<[std::sync::OnceLock<bool>]>,
     pub(crate) class_attrs: Arc<Vec<ClassAttributeDef>>,
     /// Interned attribute names, same order as `class_attrs`. Construction
     /// inserts attributes by Symbol so the per-bless per-attribute
     /// `String` clone + re-intern is paid once per class, not per instance.
     pub(crate) attr_syms: Arc<Vec<crate::symbol::Symbol>>,
+    /// The owning container names of `@`/`%` attributes, built once from the
+    /// declarations rather than formatting them for each construction.
+    pub(crate) attr_descriptor_names: Arc<Vec<Option<String>>>,
     pub(crate) type_constraints: Arc<HashMap<String, String>>,
     pub(crate) has_build: bool,
     pub(crate) has_tweak: bool,
@@ -1447,6 +1224,13 @@ pub(crate) struct NativeCtorPlan {
     /// the MRO for them on every construction cost ~400 instructions of each
     /// `.new` (#9291), almost always to find none.
     pub(crate) alias_attributes: Arc<[String]>,
+    /// The construction kernels of this class shape, one per named-argument
+    /// key sequence seen (`runtime/ctor_kernel.rs`). They live here so that
+    /// whatever drops the plan drops them.
+    pub(crate) ctor_kernels: ctor_kernel::CtorKernels,
+    /// Whether a kernel can express this class's construction at all,
+    /// settled on first use.
+    pub(crate) ctor_kernel_class_ok: std::sync::OnceLock<bool>,
 }
 
 impl NativeCtorPlan {
@@ -1505,7 +1289,22 @@ pub(crate) enum ConstructionPhaseStep {
     /// `run_instance_method_celled` path.
     Class {
         mro_class: String,
+        /// `mro_class` interned at plan build, so a construction does not
+        /// re-intern it for every phase call.
+        mro_sym: crate::symbol::Symbol,
         pinned: Option<MethodDef>,
+        /// The pinned candidate's whole effect is its attributive named
+        /// parameters (`submethod BUILD(:$!a, :@!b) { }`): an empty body,
+        /// so a call binds the attributes and runs no frame
+        /// (`ctor_phase_bind_only`).
+        bind_only: bool,
+        /// The pinned candidate runs in the lean method frame
+        /// (`vm_phase_step_lean`), when this call's arguments allow.
+        lean: Option<crate::vm::vm_phase_step_lean::PhaseStepLean>,
+        /// The pinned candidate's attributive-parameter slots on this
+        /// class's layout (`vm_attr_param_slots`), recorded on the first
+        /// construction that runs the step.
+        attr_slots: std::sync::OnceLock<Option<crate::vm::vm_named_param_bind::AttrSlotHint>>,
     },
 }
 
@@ -2081,6 +1880,65 @@ impl Interpreter {
     }
 }
 
+/// The CURRENT call site's static-argument facts (`OpCode::CallFunc::
+/// static_arg_types`), published for the callee's binder.
+#[derive(Clone, Default)]
+pub(crate) struct StaticCallSite {
+    /// Every argument's type is known at compile time.
+    pub(crate) is_static: bool,
+    /// An `Array` of each positional argument's declared variable type (`Str`)
+    /// or `Nil`, when some argument is a typed variable (#19071).
+    pub(crate) var_types: Option<Value>,
+}
+
+impl StaticCallSite {
+    /// The declared type of each positional argument (`None` for one that is
+    /// not a typed variable); empty when no argument is a typed variable.
+    // Cost: O(n), n = arguments.
+    pub(crate) fn var_type_names(&self) -> Vec<Option<String>> {
+        let Some(types) = &self.var_types else {
+            return Vec::new();
+        };
+        match types.view() {
+            ValueView::Array(items, ..) => items
+                .iter()
+                .map(|v| match v.view() {
+                    ValueView::Str(s) => Some(s.to_string()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The site a TRIR call site republishes.
+    // Cost: O(n), n = arguments.
+    pub(crate) fn from_trir(is_static: bool, var_types: &[Option<String>]) -> Self {
+        Self {
+            is_static,
+            var_types: (!var_types.is_empty()).then(|| {
+                Value::array(
+                    var_types
+                        .iter()
+                        .map(|t| t.as_ref().map_or(Value::NIL, |t| Value::str(t.clone())))
+                        .collect(),
+                )
+            }),
+        }
+    }
+
+    /// The site of an opcode's `static_arg_types`.
+    // Cost: O(1).
+    pub(crate) fn of(code: &crate::opcode::CompiledCode, s: crate::opcode::StaticArgTypes) -> Self {
+        Self {
+            is_static: s.is_static(),
+            var_types: s
+                .var_types_idx()
+                .map(|i| code.constants[i as usize].clone()),
+        }
+    }
+}
+
 /// The interpreter.
 ///
 /// **On the `Arc<...>` collection fields.** A large group of this struct's
@@ -2213,7 +2071,7 @@ pub struct Interpreter {
     /// through any other route never inherits it) and reports a binding
     /// failure as the compile-time `X::TypeCheck::Argument` only when it was
     /// set (#10640; see `Interpreter::enhance_binding_error`).
-    pub(crate) static_call_args: bool,
+    pub(crate) static_call_args: StaticCallSite,
     /// `rw-arg writeback source name -> caller local slot`, captured at arg-binding
     /// time (clobber-safe: before the callee body runs) from
     /// `pending_call_arg_source_slots`. The value also records the call-frame depth

@@ -4,8 +4,8 @@ mutsu's oracle is rakudo (`raku`, currently 2026.11) together with roast. This
 page lists every place where mutsu **deliberately** behaves differently and keeps
 doing so. A divergence here is a decision, not a gap:
 
-- A bug mutsu still has, or a feature it lacks, belongs in an issue, `PLAN.md` or
-  `TODO_roast/BLOCKERS.md`, not here.
+- A bug mutsu still has, or a feature it lacks, belongs in an issue or `PLAN.md`,
+  not here.
 - **Add a new deliberate divergence to this page in the PR that makes it.**
   Write a minimal repro with both outputs, the reason, and links to the issue,
   ADR or PR that records the decision. Remove an entry once mutsu changes to match
@@ -390,6 +390,7 @@ role Weird { method w { 1 } }; enum Flags does Weird (A => 1, B => 2); say Flags
 | `buf32.new(0x11223344, 0x55667788).read-ubits(0, 8)` and the other wide-buffer bit offsets | `0x11223344` (leaked MoarVM pointer arithmetic) | not mirrored | [#6816](https://github.com/tokuhirom/mutsu/pull/6816), news/2026-08/wide-buffer-bit-accessor-divergence-left-unfixed.md |
 | A routine that runs while a block-scoped `use` is live and executes on the caller's env | does not see the imported names | may see them (only widens visibility) | [ADR-11136](adr/11136-module-global-merge-is-lexical-to-the-importing-scope.md) §4 |
 | `GLOBAL::OuterCls` for a class a module merged lexically | not resolvable | resolvable, as mutsu's `GLOBAL` is the shared store (only widens visibility) | ADR-11136 §4 |
+| `sub F { fail "x" }; my @a = 0, 1, &F ... *; try @a[5]; try @a[3,5]` (a second read past a sequence generator's `Failure`) | the second read throws "This continuation has already been invoked" (an iterator-state artefact); the first throws "x" | both reads throw "x" | [#19344](https://github.com/tokuhirom/mutsu/issues/19344), `t/exceptions/sequence-generator-failure-throws.t` |
 
 ### C9. Temporary: module `BEGIN`s run on every load
 
@@ -451,6 +452,38 @@ lists 30 and 25 (2026-10-21). The names mutsu does not list are:
 - Reason: these are rakudo-internal hooks with no user-observable contract, so
   they stay unlisted by design.
 - Refs: [#13494](https://github.com/tokuhirom/mutsu/issues/13494).
+
+### C13. A late `DESTROY` reaches instances built after any `DESTROY` existed
+
+Whether an instance gets a `DESTROY` is decided when it is built. rakudo decides
+per type (an instance built before its class gained a `DESTROY` never runs it);
+mutsu decides on one process-wide latch, "has any `DESTROY` been declared yet".
+The two agree whenever no `DESTROY` existed anywhere when the instance was built.
+They differ when another class already declared one:
+
+```raku
+my $count = 0;
+class Other { submethod DESTROY { } }
+class C { has $.n }
+my @pre = (^50).map({ C.new(n => $_) });
+C.^add_method('DESTROY', method { $count++ });
+C.^compose;
+@pre = ();
+for ^4 { my @junk = (^10000).map({ [$_] }); $*VM.request-garbage-collection }
+say $count;
+```
+
+- raku: `0`.
+- mutsu: `50`.
+
+- Reason: the instance store (`src/value/`) cannot ask the class registry, which
+  lives in the runtime layer, whether a class's MRO has a `DESTROY`, so the
+  per-construction decision is the latch. Accepted as a deliberate divergence
+  (maintainer decision 2026-11-29, option (a) on #19516).
+- Refs: [#19516](https://github.com/tokuhirom/mutsu/pull/19516)
+  (`destroy_applies_at_birth`, `src/value/value_instance.rs`),
+  [#19513](https://github.com/tokuhirom/mutsu/issues/19513) (a role's `DESTROY`
+  never runs, a separate bug).
 
 ## D. Implementation identity
 
@@ -556,6 +589,7 @@ failure shapes are in `ecosystem/accepted-divergences.toml`
 | NativeHelpers::Blob `t/02-cstruct` | `$*VM.name` is not `moar` (D1) | [#12829](https://github.com/tokuhirom/mutsu/issues/12829) |
 | Object::Delayed `t/02-basic` | thread-timing race (D3) | [#16898](https://github.com/tokuhirom/mutsu/issues/16898) |
 | ParaSeq `t/08-grep`, `t/20-unique` | a race in ParaSeq 0.2.7 itself | [#17723](https://github.com/tokuhirom/mutsu/issues/17723) |
+| ParaSeq `t/27-batch` | ParaSeq 0.2.7's unclamped `nqp::slice` on a short final batch; rakudo hangs the same way with a fixed batch size | [#19144](https://github.com/tokuhirom/mutsu/issues/19144) |
 | Rakudo::Options `t/02-with` | `MVM_SPESH_LOG` (D1) | [#16953](https://github.com/tokuhirom/mutsu/issues/16953) |
 | SOAP::Client `t/05-simple-service`, URI::FetchFile `t/060-http-useragent` | bundled module runs its real flow (D2) | [#15525](https://github.com/tokuhirom/mutsu/issues/15525) |
 

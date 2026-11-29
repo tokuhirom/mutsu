@@ -32,6 +32,21 @@ pub(super) enum LightSigillessBind {
     /// A caller lexical still held as a plain value: promote its slot to a
     /// shared cell and bind the cell.
     Promote,
+    /// The caller's env-held topic `$_` holding a plain, writable value: the
+    /// parameter is that value itself (no box, so `v =:= v."name"()` holds,
+    /// as the general binder's `bare_topic_value` rule keeps it), writable,
+    /// and the call's exit writes a changed parameter back to the caller's
+    /// `$_`, as the general binder's exit flush does through its
+    /// `__mutsu_sigilless_alias::` chain (#19455).
+    TopicValue,
+}
+
+/// What [`Interpreter::bind_light_sigilless_args`] bound: the writable
+/// parameters, and among them the [`LightSigillessBind::TopicValue`] ones.
+#[derive(Clone, Copy, Default)]
+pub(super) struct LightSigillessBits {
+    pub(super) writable: u64,
+    pub(super) topic: u64,
 }
 
 impl Interpreter {
@@ -100,6 +115,11 @@ impl Interpreter {
         arg: &Value,
         caller_code: Option<&CompiledCode>,
     ) -> Option<LightSigillessBind> {
+        // A plain value (the common argument) is told apart by tag probes,
+        // without decoding it through `view()`.
+        if !(arg.is_container_ref() || arg.is_hash_entry_ref_value() || arg.is_varref()) {
+            return Self::light_sigilless_plain_bind(arg);
+        }
         match arg.view() {
             ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } => {
                 Self::light_sigilless_cell_ok(arg).then_some(LightSigillessBind::Relay)
@@ -116,11 +136,14 @@ impl Interpreter {
                 if name.is_frame_fixture() {
                     return Some(LightSigillessBind::Readonly);
                 }
-                // The topic, the routine-reset magic, pseudo-packages,
-                // dynamics, attributes, aggregates and qualified names each
-                // have their own rule in the general binder.
+                if source == "_" {
+                    return self.light_sigilless_topic_bind(arg, value);
+                }
+                // The routine-reset magic, pseudo-packages, dynamics,
+                // attributes, aggregates and qualified names each have their
+                // own rule in the general binder.
                 if source.is_empty()
-                    || matches!(source, "_" | "!" | "/")
+                    || matches!(source, "!" | "/")
                     || source.starts_with(['?', '*', '@', '%', '&', '!', '.', '^', ':'])
                     || crate::qualified::is_qualified(name)
                 {
@@ -172,13 +195,67 @@ impl Interpreter {
                         .then_some(LightSigillessBind::RelayHeld(slot))
                 }
             }
-            _ => {
-                if Self::light_sigilless_array_is_slice(arg) {
-                    return None;
-                }
-                Some(LightSigillessBind::Readonly)
-            }
+            _ => Self::light_sigilless_plain_bind(arg),
         }
+    }
+
+    /// [`Self::light_sigilless_bind`] for an argument that is no cell, entry
+    /// token or `VarRef`: a read-only value, unless it is a slice lvalue.
+    // Cost: as `light_sigilless_array_is_slice`.
+    #[inline]
+    fn light_sigilless_plain_bind(arg: &Value) -> Option<LightSigillessBind> {
+        if Self::light_sigilless_array_is_slice(arg) {
+            return None;
+        }
+        Some(LightSigillessBind::Readonly)
+    }
+
+    /// [`Self::light_sigilless_bind`] for a `$_` argument whose `WrapVarRef`
+    /// carried `value`, or `None` for a shape the general binder keeps:
+    ///
+    /// * a topic held in a local slot (only an env-held topic, slot
+    ///   `u32::MAX`, has the by-name writeback below);
+    /// * a topic the general binder aliases by name already;
+    /// * a Proxy or a hash-entry token;
+    /// * a plain value while the live `$_` binding is a cell (the two would
+    ///   disagree about what the parameter aliases).
+    ///
+    /// A cell is bound as that cell, as the general binder's shared-cell rule
+    /// does. A plain value in a read-only `$_` binding is a read-only term; in
+    /// a writable one it is [`LightSigillessBind::TopicValue`].
+    // Cost: O(1) env probes, plus [`Self::light_sigilless_cell_ok`] for a cell.
+    fn light_sigilless_topic_bind(&self, arg: &Value, value: &Value) -> Option<LightSigillessBind> {
+        if arg.varref_slot()? != u32::MAX {
+            return None;
+        }
+        let topic = crate::symbol::wk::topic();
+        if self.lexicals.sigilless_alias_seen
+            && self
+                .env()
+                .get_sym(Self::sigilless_alias_key_for_sym(topic))
+                .is_some()
+        {
+            return None;
+        }
+        if value.is_proxy_value() || matches!(value.view(), ValueView::HashEntryRef { .. }) {
+            return None;
+        }
+        if value.is_container_ref() {
+            return Self::light_sigilless_cell_ok(value).then_some(LightSigillessBind::Relay);
+        }
+        if Self::light_sigilless_array_is_slice(value)
+            || self
+                .env()
+                .get_sym(topic)
+                .is_some_and(|live| live.is_container_ref())
+        {
+            return None;
+        }
+        Some(if self.name_is_readonly_binding_for("_", Some(topic)) {
+            LightSigillessBind::Readonly
+        } else {
+            LightSigillessBind::TopicValue
+        })
     }
 
     /// A cell that is not a read-only binding (`my $x := 5` holds one, and
@@ -195,8 +272,7 @@ impl Interpreter {
     /// lvalue (a list of element cells), which binds writable element-wise.
     // Cost: O(1) for a non-Array; O(n), n = elements, otherwise.
     fn light_sigilless_array_is_slice(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Array(..))
-            && crate::runtime::types::is_multidim_slice_cells(value)
+        value.as_array_data().is_some() && crate::runtime::types::is_multidim_slice_cells(value)
     }
 
     /// The general binder's `arg_is_source_type_object` test: the variable
@@ -215,7 +291,8 @@ impl Interpreter {
 
     /// Bind the sigilless arguments in `stack[args_base..]` in place, while
     /// the CALLER's frame is still current (a promotion indexes its locals).
-    /// Returns the writable-parameter bit set for [`Self::mark_light_sigilless_param`].
+    /// Returns the writable-parameter bit set for [`Self::mark_light_sigilless_param`],
+    /// and the topic parameters [`Self::write_back_light_sigilless_topics`] serves.
     /// Admission ([`Self::positional_light_sigilless_args_admitted`]) already
     /// classified every argument, so a decline here is an internal error.
     // Cost: O(p), p = parameters, plus one cell promotion per promoted argument.
@@ -226,8 +303,9 @@ impl Interpreter {
         actual_count: usize,
         caller_code: Option<&CompiledCode>,
         func_name: &str,
-    ) -> Result<u64, RuntimeError> {
+    ) -> Result<LightSigillessBits, RuntimeError> {
         let mut writable = 0u64;
+        let mut topic = 0u64;
         for (param_idx, pd) in cf.param_defs.iter().enumerate().take(actual_count) {
             if !pd.sigilless || pd.named {
                 continue;
@@ -238,6 +316,12 @@ impl Interpreter {
                 Some(LightSigillessBind::Readonly) => {
                     let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
                     self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg);
+                }
+                Some(LightSigillessBind::TopicValue) => {
+                    let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
+                    self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg);
+                    writable |= 1 << param_idx;
+                    topic |= 1 << param_idx;
                 }
                 Some(LightSigillessBind::Relay) => {
                     let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
@@ -271,7 +355,70 @@ impl Interpreter {
                 }
             }
         }
-        Ok(writable)
+        Ok(LightSigillessBits { writable, topic })
+    }
+
+    /// The final values of the `topic` parameters (bits as
+    /// [`LightSigillessBits::topic`]) that no longer hold what they were
+    /// bound to, read from the callee frame at its exit (decontainerized).
+    /// An unchanged parameter is left out here, so the common call, which
+    /// writes nothing, allocates nothing.
+    // Cost: O(p) over the topic parameters only, p = parameters (O(p * l),
+    // l = the callee's local slots, when no precomputed slot applies);
+    // nothing for a call without one.
+    pub(super) fn light_sigilless_topic_finals(
+        &self,
+        cf: &CompiledFunction,
+        topic: u64,
+        bound: &[Value],
+    ) -> Vec<Value> {
+        let mut out = Vec::new();
+        for (param_idx, pd) in cf.param_defs.iter().enumerate() {
+            if topic & (1 << param_idx) == 0 {
+                continue;
+            }
+            // The precomputed parameter slot when it is indexed like
+            // `param_defs`; else the by-name search of the frame's locals.
+            let slot = cf
+                .param_local_slots
+                .as_ref()
+                .filter(|slots| slots.len() == cf.param_defs.len())
+                .and_then(|slots| slots.get(param_idx).copied())
+                .or_else(|| {
+                    let storage = pd.storage_name();
+                    cf.code.locals.iter().position(|n| *n == storage)
+                });
+            let Some(slot) = slot else {
+                continue;
+            };
+            if let (Some(orig), Some(now)) = (bound.get(param_idx), self.locals.get(slot)) {
+                let now = if now.is_container_ref() {
+                    now.deref_container()
+                } else {
+                    now.clone()
+                };
+                // The same immediate or the same allocation is identical
+                // without the structural comparison `values_identical` falls
+                // back to for a value type (`Int`, `Str`, ...).
+                if orig.same_binding(&now) || crate::value::identity::values_identical(orig, &now) {
+                    continue;
+                }
+                out.push(now);
+            }
+        }
+        out
+    }
+
+    /// The exit half of [`LightSigillessBind::TopicValue`]: with the caller's
+    /// env current again, each changed parameter's final value (from
+    /// [`Self::light_sigilless_topic_finals`]) is written to the caller's
+    /// `$_`, as the general binder's exit flush writes the final slot value
+    /// through the parameter's alias.
+    // Cost: O(t) env writes, t = changed topic parameters.
+    pub(super) fn write_back_light_sigilless_topics(&mut self, finals: Vec<Value>) {
+        for now in finals {
+            self.set_env_with_main_alias("_", now);
+        }
     }
 
     /// Record a light-bound sigilless parameter's mutability in the callee
@@ -280,17 +427,32 @@ impl Interpreter {
     /// by-name alias of the same name an outer frame left visible.
     // Cost: O(1) env writes.
     pub(super) fn mark_light_sigilless_param(&mut self, storage_sym: Symbol, writable: bool) {
+        // Only a mark or alias an outer frame left visible needs shadowing: a
+        // key nobody can see needs no write, and a write would be the only one
+        // that makes the frame's fresh overlay allocate (#19455).
         if self.lexicals.sigilless_alias_seen {
-            self.env_mut()
-                .remove_sym(Self::sigilless_alias_key_for_sym(storage_sym));
+            let alias_key = Self::sigilless_alias_key_for_sym(storage_sym);
+            if self.env().get_sym(alias_key).is_some() {
+                self.env_mut().remove_sym(alias_key);
+            }
         }
         if !writable {
             self.lexicals.sigilless_alias_seen = true;
             let readonly_key = Self::sigilless_readonly_key_for_sym(storage_sym);
-            self.env_mut().insert_sym_noting(readonly_key, Value::TRUE);
+            // The key's latches, from the name's symbol in hand
+            // (`insert_sym_noting` would re-intern the name from the key).
+            crate::env::note_sigilless_readonly_name(storage_sym);
+            self.env_mut().insert_sym(readonly_key, Value::TRUE);
         } else if crate::env::sigilless_readonly_key_possible_for(storage_sym) {
             let readonly_key = Self::sigilless_readonly_key_for_sym(storage_sym);
-            self.env_mut().insert_sym_noting(readonly_key, Value::FALSE);
+            if self
+                .env()
+                .get_sym(readonly_key)
+                .is_some_and(|mark| mark.truthy())
+            {
+                // A mark was found, so its latches are already raised.
+                self.env_mut().insert_sym(readonly_key, Value::FALSE);
+            }
         }
     }
 }

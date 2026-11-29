@@ -110,7 +110,7 @@ impl Interpreter {
         }
 
         match target.view() {
-            ValueView::Package(class_name) if class_name == "Supply" => Err(RuntimeError::new(
+            ValueView::Package(class_name) if class_name == crate::sym!("Supply") => Err(RuntimeError::new(
                 "Cannot call .grep on a Supply type object",
             )),
             ValueView::Instance {
@@ -214,7 +214,7 @@ impl Interpreter {
                 // Route integer ranges through the unified pull iterator so an
                 // open-ended range (`1..Inf` == `Range(1, i64::MAX)`) is
                 // truncated at the cap instead of panicking with
-                // `capacity overflow` (ANALYSIS §8.2). This matches the cap the
+                // `capacity overflow` (analysis-2026-09 §8.2). This matches the cap the
                 // `GenericRange` arm already uses via `value_to_list`.
                 let items = crate::runtime::value_iterator::materialize_capped(
                     &target,
@@ -411,6 +411,7 @@ impl Interpreter {
             grep_adverb,
             0..len,
             None,
+            true,
             &mut crate::runtime::map_grep_plan::MapGrepPlanSlot::default(),
             &mut crate::value::PullOut::default(),
         )
@@ -440,6 +441,7 @@ impl Interpreter {
         grep_adverb: &GrepAdverb,
         range: std::ops::Range<usize>,
         max_matches: Option<usize>,
+        alias: bool,
         plan: &mut crate::runtime::map_grep_plan::MapGrepPlanSlot,
         partial: &mut crate::value::PullOut,
     ) -> Result<(Value, usize), RuntimeError> {
@@ -508,7 +510,10 @@ impl Interpreter {
         // Held from the hole check through the in-place store: no user code
         // runs in between, so §7.4's "never across user code" holds.
         let promotion_guard = lock();
-        for &i in &indices {
+        // `alias` is false when the result's consumer copies the values and
+        // nobody else can see the Seq (`MapGrepMode::GrepArrayValues`): no
+        // cell is minted, and only the callback's own writes are published.
+        for &i in indices.iter().filter(|_| alias) {
             // A `:delete`d (or never-assigned) slot has no element
             // container to alias, and promoting it would *create* one:
             // `ArrayData::hole_at` recognises a hole by the gap marker
@@ -570,7 +575,8 @@ impl Interpreter {
         // be exactly one per matched element or the result would be
         // silently truncated -- which is what the old identity scan did
         // whenever it failed to locate a slot.
-        let filtered = if !indices.is_empty()
+        let filtered = if alias
+            && !indices.is_empty()
             && let ValueView::Array(filtered_items, fkind) = filtered.view()
         {
             debug_assert_eq!(

@@ -1,0 +1,1 @@
+An AST-evaluated unit whose CHECK phase rewrites its compilation tree now discards the original unit's END and LEAVE phasers before running the replacement. END phasers installed by nested EVAL units keep routines imported by enclosing EVAL units, and END declarations in unreached blocks retain those routines for program exit.

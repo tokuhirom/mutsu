@@ -1,11 +1,11 @@
 use super::*;
 
 impl<'a> AttrReadGuard<'a> {
-    pub(super) fn new(guard: std::sync::RwLockReadGuard<'a, AttrMap>, addr: usize) -> Self {
-        HELD_READ_CELLS.with(|c| c.borrow_mut().push(addr));
+    pub(super) fn new(guard: std::sync::RwLockReadGuard<'a, AttrMap>, cell: &'a AttrCell) -> Self {
+        HELD_READ_CELLS.with(|c| c.borrow_mut().push(cell_addr(cell)));
         Self {
             guard: Some(guard),
-            addr,
+            cell,
         }
     }
 }
@@ -19,12 +19,13 @@ impl std::ops::Deref for AttrReadGuard<'_> {
 
 impl Drop for AttrReadGuard<'_> {
     fn drop(&mut self) {
+        let addr = cell_addr(self.cell);
         let still_held = HELD_READ_CELLS.with(|c| {
             let mut v = c.borrow_mut();
-            if let Some(pos) = v.iter().rposition(|&a| a == self.addr) {
+            if let Some(pos) = v.iter().rposition(|&a| a == addr) {
                 v.swap_remove(pos);
             }
-            v.contains(&self.addr)
+            v.contains(&addr)
         });
         // Release this read lock before flushing, so a deferred blocking write
         // does not deadlock against it.
@@ -41,21 +42,21 @@ impl Drop for AttrReadGuard<'_> {
         // (or its delta ops), and the queue is drained in push order.
         let flush = PENDING_CELL_WRITES.with(|p| {
             let mut v = p.borrow_mut();
-            let mut mine: Vec<(AttrCell, PendingWrite)> = Vec::new();
+            let mut mine: Vec<PendingWrite> = Vec::new();
             let mut keep: Vec<PendingCellWrite> = Vec::new();
-            for (addr, cell, write) in std::mem::take(&mut *v) {
-                if addr == self.addr {
-                    mine.push((cell, write));
+            for (queued, write) in std::mem::take(&mut *v) {
+                if queued == addr {
+                    mine.push(write);
                 } else {
-                    keep.push((addr, cell, write));
+                    keep.push((queued, write));
                 }
             }
             *v = keep;
             mine
         });
         super::note_pending_cell_writes_drained(flush.len());
-        for (cell, write) in flush {
-            write.apply(&mut write_attrs(&cell));
+        for write in flush {
+            write.apply(&mut write_attrs(self.cell));
         }
     }
 }
@@ -84,25 +85,49 @@ impl Clone for InstanceAttrs {
         if self.class_name() == crate::symbol::wk::signature() {
             super::signature::sig_instance_born(self.id);
         }
-        Self {
-            class_name: std::sync::atomic::AtomicU32::new(self.class_name().raw()),
-            attributes: Arc::new(RwLock::new(map)),
-            // An independent copy carries the same attribute values, so its
-            // user-`WHICH` identity is the same string — but in its own cell,
-            // since the copy is a separate object whose later mutations must
-            // not retag the original.
-            side: Arc::new(RwLock::new(super::lazy_attrs::InstanceSide {
-                which: self.which_memo(),
-                rakuast_base: self.rakuast_base(),
+        // An independent copy carries the same attribute values, so its
+        // user-`WHICH` identity is the same string — but in its own side
+        // state, since the copy is a separate object whose later mutations
+        // must not retag the original.
+        let which = self.which_memo();
+        let rakuast_base = self.rakuast_base();
+        let side = std::sync::OnceLock::new();
+        if which.is_some() || rakuast_base.is_some() {
+            let _ = side.set(Box::new(RwLock::new(super::lazy_attrs::InstanceSide {
+                which,
+                rakuast_base,
                 lazy: None,
                 pending_attr_initializers: Default::default(),
-            })),
+            })));
+        }
+        Self {
+            class_name: std::sync::atomic::AtomicU32::new(self.class_name().raw()),
+            home: InstanceHome::Own(ObjectCore {
+                attributes: RwLock::new(map),
+                side,
+            }),
             id: self.id,
             queue_destroy: false,
+            registered: false,
             lazy_pending: std::sync::atomic::AtomicBool::new(false),
             finalized: std::sync::atomic::AtomicBool::new(false),
         }
     }
+}
+
+/// Whether an instance being built now takes part in `DESTROY` at all: the
+/// caller asks for it (`queue_destroy`) and some user `DESTROY` already exists.
+///
+/// Decided once, at construction, as rakudo does: a `DESTROY` added later (an
+/// `.^add_method`, a class declared or `EVAL`ed afterwards) runs for the
+/// instances built after it, not for those already alive. It is also what
+/// keeps a program with no `DESTROY` anywhere off the DESTROY bookkeeping: no
+/// `live_instance_refcounts` entry at birth, and `finalize_destroy` returns
+/// on its first test at death.
+// Cost: O(1) (one atomic load).
+#[inline]
+fn destroy_applies_at_birth(queue_destroy: bool) -> bool {
+    queue_destroy && super::any_destroy_method_declared()
 }
 
 impl InstanceAttrs {
@@ -113,47 +138,149 @@ impl InstanceAttrs {
         Self::new(Symbol::intern("Any"), attributes, 0, false)
     }
 
+    /// A node that rebuilds the live object `id` (a copy of it under a new
+    /// class or with new attributes): with `queue_destroy` it is counted in
+    /// the DESTROY dedup table (ADR-19510 D4), so the object's DESTROY fires
+    /// once, at its last node's death. A node whose id was minted for it uses
+    /// [`Self::new_fresh`]; one with a stable or sentinel id no live object
+    /// need carry, [`Self::new_with_stable_id`].
     pub(crate) fn new(
         class_name: Symbol,
         attributes: AttrMap,
         id: u64,
         queue_destroy: bool,
     ) -> Self {
-        if queue_destroy && let Ok(mut counts) = live_instance_refcounts(id).lock() {
-            *counts.entry(id).or_insert(0) += 1;
+        Self::build(class_name, attributes, id, queue_destroy, Some(true))
+    }
+
+    /// A node with a caller-chosen `id` that need not belong to any live
+    /// object yet: a stable synthetic identity (an `Attribute` or `Method`
+    /// meta-object), a sentinel, a deserialized object.
+    pub(crate) fn new_with_stable_id(
+        class_name: Symbol,
+        attributes: AttrMap,
+        id: u64,
+        queue_destroy: bool,
+    ) -> Self {
+        Self::build(class_name, attributes, id, queue_destroy, Some(false))
+    }
+
+    /// An object node whose `id` was minted for it (`next_instance_id`), so
+    /// no other node carries it: it stays out of the DESTROY dedup table
+    /// (ADR-19510 D4).
+    // Cost: O(1) plus the map move.
+    pub(crate) fn new_fresh(class_name: Symbol, attributes: AttrMap, id: u64) -> Self {
+        Self::build(class_name, attributes, id, true, None)
+    }
+
+    /// The one constructor of an owner node. Whether the node takes part in
+    /// DESTROY is decided here, once (#19516, `destroy_applies_at_birth`);
+    /// `shared` is `Some(rebuild)` for a node whose caller-supplied id another
+    /// node may carry, which then registers in the DESTROY dedup table
+    /// (ADR-19510 D4), and `None` for a freshly minted id.
+    #[inline]
+    fn build(
+        class_name: Symbol,
+        attributes: AttrMap,
+        id: u64,
+        queue_destroy: bool,
+        shared: Option<bool>,
+    ) -> Self {
+        let queue_destroy = destroy_applies_at_birth(queue_destroy);
+        let registered = queue_destroy && shared.is_some();
+        if let Some(rebuild) = shared
+            && queue_destroy
+        {
+            register_shared_id(id, rebuild);
         }
         if class_name == crate::symbol::wk::signature() {
             super::signature::sig_instance_born(id);
         }
-        let cell: AttrCell = Arc::new(RwLock::new(attributes));
         Self {
             class_name: std::sync::atomic::AtomicU32::new(class_name.raw()),
-            attributes: cell,
-            side: Arc::new(RwLock::new(Default::default())),
+            home: InstanceHome::Own(ObjectCore {
+                attributes: RwLock::new(attributes),
+                side: std::sync::OnceLock::new(),
+            }),
             id,
             queue_destroy,
+            registered,
             lazy_pending: std::sync::atomic::AtomicBool::new(false),
             finalized: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
-    /// [`Self::new`] for an object whose `source` attributes are computed on
-    /// first access (see `lazy_attrs.rs`).
+    /// [`Self::new_fresh`] for an object whose `source` attributes are
+    /// computed on first access (see `lazy_attrs.rs`).
     pub(crate) fn new_lazy(
         class_name: Symbol,
         attributes: AttrMap,
         id: u64,
         source: Arc<dyn super::lazy_attrs::LazyAttrSource>,
     ) -> Self {
-        let mut attrs = Self::new(class_name, attributes, id, true);
-        attrs.side = Arc::new(RwLock::new(super::lazy_attrs::InstanceSide {
-            which: None,
-            rakuast_base: None,
-            lazy: Some(source),
-            pending_attr_initializers: Default::default(),
-        }));
-        attrs.lazy_pending = std::sync::atomic::AtomicBool::new(true);
+        let attrs = Self::new_fresh(class_name, attributes, id);
+        let _ = attrs
+            .core()
+            .side
+            .set(Box::new(RwLock::new(super::lazy_attrs::InstanceSide {
+                which: None,
+                rakuast_base: None,
+                lazy: Some(source),
+                pending_attr_initializers: Default::default(),
+            })));
         attrs
+            .lazy_pending
+            .store(true, std::sync::atomic::Ordering::Release);
+        attrs
+    }
+
+    /// The node that owns this object's storage: this one, or the node an
+    /// alias views.
+    // Cost: O(1).
+    ///
+    /// An alias always points at an owner node (`with_class` resolves an
+    /// alias of an alias to its owner), so this is one hop, never a walk --
+    /// and not recursive, so it inlines into every attribute access.
+    #[inline(always)]
+    fn owner(&self) -> &InstanceAttrs {
+        match &self.home {
+            InstanceHome::Own(_) => self,
+            InstanceHome::Alias(owner) => owner,
+        }
+    }
+
+    /// The object's storage.
+    // Cost: O(1).
+    #[inline(always)]
+    fn core(&self) -> &ObjectCore {
+        match &self.owner().home {
+            InstanceHome::Own(core) => core,
+            // An owner is never an alias (see `owner`); a severed alias
+            // became an `Own` placeholder. Kept out of line so this stays a
+            // non-recursive, inlinable hop.
+            InstanceHome::Alias(owner) => Self::core_out_of_line(owner),
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn core_out_of_line(owner: &crate::gc::Gc<InstanceAttrs>) -> &ObjectCore {
+        owner.core()
+    }
+
+    /// The side state, if anything has created it.
+    // Cost: O(1).
+    #[inline]
+    fn side(&self) -> Option<&RwLock<super::lazy_attrs::InstanceSide>> {
+        self.core().side.get().map(|side| &**side)
+    }
+
+    /// The side state, created empty on first use.
+    // Cost: O(1); the first call allocates it.
+    fn side_or_init(&self) -> &RwLock<super::lazy_attrs::InstanceSide> {
+        self.core()
+            .side
+            .get_or_init(|| Box::new(RwLock::new(Default::default())))
     }
 
     /// The attribute cell, with any lazy attributes materialized into it. Every
@@ -161,12 +288,16 @@ impl InstanceAttrs {
     /// attributes are indistinguishable from eagerly built ones.
     // Cost: O(1) once materialized; the first access costs the source's
     // `materialize`.
-    #[inline]
+    #[inline(always)]
     fn cell(&self) -> &AttrCell {
-        if self.lazy_pending.load(std::sync::atomic::Ordering::Acquire) {
-            self.materialize_lazy();
+        let owner = self.owner();
+        if owner
+            .lazy_pending
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            owner.materialize_lazy();
         }
-        &self.attributes
+        &owner.core().attributes
     }
 
     /// Move the lazy source's attributes into the cell. The side lock is held
@@ -174,12 +305,15 @@ impl InstanceAttrs {
     /// set waits here instead of reading the map half-filled.
     #[cold]
     fn materialize_lazy(&self) {
-        let Ok(mut side) = self.side.write() else {
+        let Some(side) = self.side() else {
+            return;
+        };
+        let Ok(mut side) = side.write() else {
             return;
         };
         if let Some(source) = side.lazy.take() {
             let entries = source.materialize();
-            let mut map = write_attrs(&self.attributes);
+            let mut map = write_attrs(&self.core().attributes);
             for (key, value) in entries {
                 map.entry(key).or_insert(value);
             }
@@ -192,54 +326,75 @@ impl InstanceAttrs {
     /// for the GC, which must not allocate while it traces. A pending source
     /// holds no `Value`, so the map is the object's whole edge set.
     pub(crate) fn as_map_raw(&self) -> AttrReadGuard<'_> {
-        read_attrs(&self.attributes)
+        read_attrs(&self.core().attributes)
     }
 
-    /// Build an `InstanceAttrs` that shares an existing cell (used by the cell
-    /// reuse path in `make_instance_with_id`).
-    fn from_cell(
-        class_name: Symbol,
-        cell: AttrCell,
-        side: Arc<RwLock<super::lazy_attrs::InstanceSide>>,
-        id: u64,
-        queue_destroy: bool,
-    ) -> Self {
-        if queue_destroy && let Ok(mut counts) = live_instance_refcounts(id).lock() {
-            *counts.entry(id).or_insert(0) += 1;
+    /// The node this one is an alias of, if it is one (for the GC, which
+    /// traces that edge instead of the shared attributes).
+    // Cost: O(1).
+    pub(super) fn alias_owner(&self) -> Option<&crate::gc::Gc<InstanceAttrs>> {
+        match &self.home {
+            InstanceHome::Own(_) => None,
+            InstanceHome::Alias(owner) => Some(owner),
         }
-        if class_name == crate::symbol::wk::signature() {
-            super::signature::sig_instance_born(id);
-        }
-        Self {
-            class_name: std::sync::atomic::AtomicU32::new(class_name.raw()),
-            attributes: cell,
-            side,
-            id,
-            queue_destroy,
-            // An alias built after its source materialized has nothing to do.
-            lazy_pending: std::sync::atomic::AtomicBool::new(false),
-            finalized: std::sync::atomic::AtomicBool::new(false),
+    }
+
+    /// Sever an alias node's edge to its owner (the GC's `drop_gc_edges` for
+    /// an alias), leaving the owner untouched: the owner may still be live.
+    /// The alias is left viewing an empty placeholder object.
+    pub(super) fn sever_alias_edge(&mut self) {
+        if matches!(self.home, InstanceHome::Alias(_)) {
+            self.home = InstanceHome::Own(ObjectCore {
+                attributes: RwLock::new(AttrMap::new()),
+                side: std::sync::OnceLock::new(),
+            });
         }
     }
 
     /// The cached user-`WHICH` identity of this object, if the interpreter has
-    /// deposited one (see the `which_memo` field doc).
+    /// deposited one (see [`ObjectCore::side`]).
     pub(crate) fn which_memo(&self) -> Option<Arc<str>> {
-        self.side.read().ok().and_then(|m| m.which.clone())
+        self.side()?.read().ok().and_then(|m| m.which.clone())
     }
 
     /// Deposit (or refresh) this object's user-`WHICH` identity. Called only by
     /// the interpreter, which is the only layer that can run the user's method.
     pub(crate) fn set_which_memo(&self, which: Arc<str>) {
-        if let Ok(mut slot) = self.side.write() {
+        if let Ok(mut slot) = self.side_or_init().write() {
             slot.which = Some(which);
         }
+    }
+
+    /// Whether this object holds no `Gc` edge right now: every attribute is
+    /// an edgeless value and it carries no RakuAST base. Conservatively
+    /// `false` for an alias (it holds an edge to its owner), while lazy
+    /// attributes are pending (materializing allocates) or when either lock
+    /// is busy -- this runs inside `Gc::drop`, possibly while the caller
+    /// holds one of them, so it never blocks.
+    // Cost: O(a), a = attributes.
+    pub(crate) fn currently_edgeless(&self) -> bool {
+        let InstanceHome::Own(core) = &self.home else {
+            return false;
+        };
+        if self.lazy_pending.load(std::sync::atomic::Ordering::Acquire) {
+            return false;
+        }
+        if let Some(side) = core.side.get()
+            && !matches!(side.try_read(), Ok(side) if side.rakuast_base.is_none())
+        {
+            return false;
+        }
+        let Ok(map) = core.attributes.try_read() else {
+            return false;
+        };
+        map.values()
+            .all(|v| super::nanbox::word_has_no_gc_edge(v.nanbox_bits()))
     }
 
     /// The native RakuAST node whose model fields a user subclass inherits.
     // Cost: O(1).
     pub(crate) fn rakuast_base(&self) -> Option<Value> {
-        self.side
+        self.side()?
             .read()
             .ok()
             .and_then(|side| side.rakuast_base.clone())
@@ -248,7 +403,7 @@ impl InstanceAttrs {
     /// Attach the parent node once the native parent constructor has built it.
     // Cost: O(1).
     pub(crate) fn set_rakuast_base(&self, node: Value) {
-        if let Ok(mut side) = self.side.write() {
+        if let Ok(mut side) = self.side_or_init().write() {
             side.rakuast_base = Some(node);
         }
     }
@@ -286,7 +441,10 @@ impl InstanceAttrs {
     pub(crate) fn get_attribute_value(&self, key: Symbol) -> Value {
         let cell = self.cell();
         let thread_id = std::thread::current().id();
-        let mut side = self.side.write().expect("instance side lock poisoned");
+        let mut side = self
+            .side_or_init()
+            .write()
+            .expect("instance side lock poisoned");
         // `Attribute.get_value` is a user-level read: it vivifies the slot
         // (`nqp::attrinited` turns true), like MoarVM's `getattr` (#11003).
         let value = read_attrs(cell).get_vivify(key).cloned();
@@ -305,7 +463,10 @@ impl InstanceAttrs {
     pub(crate) fn set_attribute_value(&self, key: Symbol, value: Value) -> Value {
         let cell = self.cell();
         let thread_id = std::thread::current().id();
-        let mut side = self.side.write().expect("instance side lock poisoned");
+        let mut side = self
+            .side_or_init()
+            .write()
+            .expect("instance side lock poisoned");
         let mut attrs = write_attrs(cell);
         let pending_key = (thread_id, key);
         let completes_absent_read =
@@ -390,8 +551,25 @@ impl InstanceAttrs {
         self.id
     }
 
+    // Cost: O(1).
     pub(crate) fn contains_key<K: AttrKey>(&self, key: K) -> bool {
-        self.as_map().contains_key(key)
+        self.peek(|map| map.contains_key(key))
+    }
+
+    /// Run a leaf query `f` over the attribute map under a plain read lock,
+    /// without registering the guard in `HELD_READ_CELLS`.
+    ///
+    /// The registry exists so that a write this thread makes *while* holding
+    /// a read guard is deferred instead of self-deadlocking. `f` gets only a
+    /// `&AttrMap` and cannot reach the instance, so it cannot write through
+    /// it while the lock is held; nothing can need deferring, and the
+    /// registration -- two thread-local round trips per read -- is skipped.
+    /// Use [`Self::as_map`] for anything that can run user code or write.
+    // Cost: O(1) plus `f`.
+    #[inline]
+    pub(crate) fn peek<R>(&self, f: impl FnOnce(&AttrMap) -> R) -> R {
+        let guard = self.cell().read().unwrap_or_else(|e| e.into_inner());
+        f(&guard)
     }
 
     /// In-place insert through the shared cell (visible to all aliases).
@@ -426,14 +604,18 @@ impl InstanceAttrs {
     /// step 8/9). The attribute cell is interior-mutable, so this is a plain
     /// (Stacked-Borrows-sound) write.
     pub(crate) fn clear_gc_edges(&self) {
-        write_attrs(&self.attributes).clear();
+        let owner = self.owner();
+        write_attrs(&owner.core().attributes).clear();
         // A pending source holds no edges; dropping it keeps a severed object
         // from growing attributes back.
-        if let Ok(mut side) = self.side.write() {
+        if let Some(side) = owner.side()
+            && let Ok(mut side) = side.write()
+        {
             side.lazy = None;
             side.rakuast_base = None;
         }
-        self.lazy_pending
+        owner
+            .lazy_pending
             .store(false, std::sync::atomic::Ordering::Release);
     }
 
@@ -749,23 +931,35 @@ impl InstanceAttrs {
         Ok((current, next))
     }
 
-    /// Build an `InstanceAttrs` that SHARES this cell but carries a different
-    /// `class_name` (rebless / role mixin). The mutation visibility comes from the
-    /// shared cell; only the class tag differs.
-    pub(super) fn with_class(&self, class_name: Symbol) -> Self {
-        Self::from_cell(
-            class_name,
-            Arc::clone(self.cell()),
-            Arc::clone(&self.side),
-            self.id,
-            self.queue_destroy,
-        )
+    /// Build an alias node of `this`'s object that carries a different
+    /// `class_name` (rebless / role mixin): it forwards every access to the
+    /// owning node, which it keeps alive (ADR-19510 D1). Only the class tag
+    /// differs. The alias never queues a DESTROY of its own: the owner, which
+    /// always outlives it, does.
+    // Cost: O(1).
+    pub(super) fn with_class(this: &crate::gc::Gc<InstanceAttrs>, class_name: Symbol) -> Self {
+        let owner = match &this.home {
+            InstanceHome::Own(_) => crate::gc::Gc::clone(this),
+            InstanceHome::Alias(owner) => crate::gc::Gc::clone(owner),
+        };
+        if class_name == crate::symbol::wk::signature() {
+            super::signature::sig_instance_born(this.id);
+        }
+        Self {
+            class_name: std::sync::atomic::AtomicU32::new(class_name.raw()),
+            home: InstanceHome::Alias(owner),
+            id: this.id,
+            queue_destroy: false,
+            registered: false,
+            lazy_pending: std::sync::atomic::AtomicBool::new(false),
+            finalized: std::sync::atomic::AtomicBool::new(false),
+        }
     }
 }
 
 impl PartialEq for InstanceAttrs {
     fn eq(&self, other: &Self) -> bool {
-        if Arc::ptr_eq(&self.attributes, &other.attributes) {
+        if std::ptr::eq(self.cell(), other.cell()) {
             return true;
         }
         *read_attrs(self.cell()) == *read_attrs(other.cell())
@@ -793,36 +987,22 @@ impl InstanceAttrs {
         if is_in_destroy_handler() {
             return;
         }
-        let should_queue = if let Ok(mut counts) = live_instance_refcounts(self.id).lock() {
-            match counts.get_mut(&self.id) {
-                Some(count) if *count > 1 => {
-                    *count -= 1;
-                    false
-                }
-                Some(_) => {
-                    counts.remove(&self.id);
-                    true
-                }
-                None => true,
-            }
-        } else {
-            true
-        };
-        if !should_queue {
+        if !node_death_queues_destroy(self.id, self.registered) {
             return;
         }
         // Nothing in this program declares a user `DESTROY`, so the queued item
         // could only be walked and thrown away. Checked AFTER the refcount
         // bookkeeping above (skipping that would leak `live_instance_refcounts`
-        // entries) and at DROP time, so a `DESTROY` registered later still
-        // fires for every instance that dies after it.
+        // entries). With `queue_destroy` decided at birth
+        // (`destroy_applies_at_birth`) this cannot fail for an instance that
+        // got this far; it stays as a guard.
         if !super::any_destroy_method_declared() {
             return;
         }
         let _ = PENDING_INSTANCE_DESTROYS.try_with(|pending| {
             pending.borrow_mut().push(PendingInstanceDestroy {
                 class_name: self.class_name(),
-                attributes: read_attrs(&self.attributes).clone(),
+                attributes: read_attrs(&self.core().attributes).clone(),
                 id: self.id,
             });
         });

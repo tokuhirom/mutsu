@@ -39,6 +39,13 @@ pub(super) struct ForParts<'a> {
 }
 
 impl Compiler {
+    /// Whether a multi-dimensional subscript's dimension is written as a slice
+    /// (`*`, an index list, a range).
+    // Cost: O(1).
+    fn multidim_dim_is_slice_syntax(dim: &Expr) -> bool {
+        matches!(dim, Expr::Whatever | Expr::ArrayLiteral(_)) || Self::for_index_is_slice(dim)
+    }
+
     /// Compile a `for` construct in either position.
     ///
     /// Statement callers must have run the statement-level source desugars
@@ -267,14 +274,23 @@ impl Compiler {
         // read would copy each nested Hash and make its `:delete` invisible
         // to the source.  Keep positional slices on their existing path: that
         // family has separate pending writeback semantics.
+        //
+        // A positional slice (`for @a[1;*] <-> $x { ... }`) does the same for
+        // an rw loop: the op promotes each selected leaf to a cell, so the loop
+        // variable aliases the leaf (#19339).
         if let Expr::MultiDimIndex {
             target,
             dimensions,
-            is_positional: false,
+            is_positional,
         } = &normalized_iterable
-            && dimensions
-                .iter()
-                .all(|dimension| matches!(dimension, Expr::Whatever))
+            && if *is_positional {
+                ((param.is_none() && params.is_empty()) || has_rw && !has_copy)
+                    && dimensions.iter().any(Self::multidim_dim_is_slice_syntax)
+            } else {
+                dimensions
+                    .iter()
+                    .all(|dimension| matches!(dimension, Expr::Whatever))
+            }
         {
             self.compile_expr(target);
             for dimension in dimensions {
@@ -282,7 +298,7 @@ impl Compiler {
             }
             self.code.emit(OpCode::MultiDimIndexBindRef {
                 ndims: dimensions.len() as u32,
-                is_positional: false,
+                is_positional: *is_positional,
             });
         } else if let Expr::Index {
             target,
@@ -313,6 +329,17 @@ impl Compiler {
             let topic_loop = param.is_none() && params.is_empty();
             if (topic_loop || has_rw && !has_copy) && Self::is_accessor_shaped_source(iterable) {
                 self.mark_trailing_method_call_as_accessor_ref();
+            }
+            // `for %h.values { ... }` whose body cannot observe whether `$_`
+            // is the element's container (#14495's analysis) needs no element
+            // containers: read the values instead of promoting every element
+            // of the source to a shared cell first.
+            if topic_loop
+                && !has_rw
+                && Self::for_iterable_is_values_alias(iterable)
+                && super::for_topic_alias::topic_alias_unobservable(body)
+            {
+                self.demote_trailing_values_call_to_read();
             }
         }
         self.suppress_list_var_alias = saved_suppress;
@@ -355,12 +382,60 @@ impl Compiler {
                     && !super::body_scans::loop_param_slot_hazard(&loop_body)
             })
             .cloned();
+        // A plain `-> $w` parameter whose body cannot observe how it is bound
+        // (the topic's allow-list, and no write to `$w`) is read only through
+        // its fresh slot: the VM need not bind it in the env or mark it
+        // readonly per item (`ForLoopSpec::param_slot_only`).
+        let threaded = matches!(mode, crate::ast::ForMode::Race | crate::ast::ForMode::Hyper);
+        let param_slot_only = fresh_single_param.as_deref().is_some_and(|p| {
+            p.chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+                && !threaded
+                && !has_rw
+                && !has_copy
+                && !has_raw
+                && param_def
+                    .as_ref()
+                    .is_none_or(|d| d.type_constraint.is_none() && !d.sigilless)
+                && super::for_topic_alias::param_alias_unobservable(&loop_body, p)
+        });
         if let Some(p) = &fresh_single_param {
-            self.alloc_local(p);
+            if param_slot_only {
+                // A slot of its own hidden name, as the topic's own slot is
+                // (`topic_slot_only`): no env/slot coherence rule pairs it
+                // with the env's `p`, which keeps whatever an enclosing scope
+                // bound there.
+                let hidden = format!("__mutsu_for_param_{}", self.tmp_counter);
+                self.tmp_counter += 1;
+                let slot = self.alloc_fresh_local(&hidden);
+                self.local_map.insert(p.clone(), slot);
+            } else {
+                self.alloc_local(p);
+            }
         }
         let param_local = param
             .as_ref()
             .and_then(|p| self.local_map.get(p.as_str()).copied());
+        // A readonly scalar loop parameter that nothing rebinds keeps one
+        // binding per iteration: a closure created in the iteration may freeze
+        // its value (`CompiledCode::readonly_loop_params`, filtered once the
+        // chunk is final).
+        if let (Some(p), Some(slot)) = (param.as_ref(), param_local)
+            && !has_rw
+            && !has_copy
+            && !has_raw
+            && !threaded
+            && p.chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+            && !p.contains("::")
+            && !super::for_topic_alias::param_rebound(&loop_body, p)
+        {
+            self.code
+                .readonly_loop_param_candidates
+                .push((crate::symbol::Symbol::intern(p), slot));
+        }
         // The loop parameter rebinds the name's slot, so a call argument
         // naming it is no longer the routine's readonly parameter (#13782).
         for name in param.iter().chain(params.iter()) {
@@ -424,9 +499,39 @@ impl Compiler {
         // Only an implicit-topic loop rebinds `$_`; see `ForLoopSpec::topic_local`.
         // A multi-parameter loop leaves `$_` alone (its batch travels through
         // a hidden variable), so it has no topic slot to mirror.
-        let topic_local = (param.is_none() && params.is_empty())
+        let topic_loop = param.is_none() && params.is_empty();
+        let mut topic_local = topic_loop
             .then(|| self.local_map.get("_").copied())
             .flatten();
+        // A topic loop whose body cannot observe its topic's container
+        // (#14495's allow-list: no call into user code, no closure, no write,
+        // bind or capture of `$_`) reads `$_` from a slot of its own, and the
+        // VM need not bind the env's `_` per item (`ForLoopSpec::topic_slot_only`).
+        let topic_slot_only = topic_local.is_none()
+            && topic_loop
+            && !threaded
+            && !has_rw
+            && !has_copy
+            && !has_raw
+            && super::for_topic_alias::topic_alias_unobservable(&loop_body);
+        // A topic loop over a range literal reads `$_` from a mirror slot
+        // while the env's `_` stays bound per item (`for_topic_mirror`).
+        let topic_mirror = topic_local.is_none()
+            && !topic_slot_only
+            && topic_loop
+            && !threaded
+            && !has_rw
+            && !has_copy
+            && !has_raw
+            && super::for_topic_mirror::iterable_is_range_literal(iterable)
+            // The written body, phasers included: a `LAST`/`NEXT` runs where
+            // the mirror slot is not the topic.
+            && super::for_topic_mirror::topic_mirror_coherent(body);
+        if topic_slot_only || topic_mirror {
+            let slot = self.alloc_fresh_local(crate::symbol::wk::loop_topic().as_str());
+            self.local_map.insert("_".to_string(), slot);
+            topic_local = Some(slot);
+        }
         let kv_mode = has_rw && Self::for_iterable_is_kv(iterable);
         // Names of the loop's multi-params whose value is written back to the
         // source each iteration. Only a *genuinely rw* param writes back: a
@@ -504,7 +609,6 @@ impl Compiler {
         // prefix built by `build_for_bind_stmts`) through a local slot, not
         // the env (`ForLoopSpec::chunk_local`). A `race`/`hyper` loop runs the
         // body on other interpreters, which keep the by-name key.
-        let threaded = matches!(mode, crate::ast::ForMode::Race | crate::ast::ForMode::Hyper);
         let chunk_local =
             (!params.is_empty() && !threaded).then(|| self.alloc_local("__mutsu_for_chunk"));
         let loop_idx = self
@@ -513,6 +617,8 @@ impl Compiler {
                 param_idx,
                 param_local,
                 topic_local,
+                topic_slot_only,
+                param_slot_only,
                 chunk_local,
                 source_container_local,
                 body_end: 0,
@@ -762,8 +868,16 @@ impl Compiler {
         }
         if let Some(name) = &fresh_single_param
             && let Some(slot) = self.local_map.remove(name)
+            // A hidden-name slot is not reused for a later declaration of the
+            // name: that one pairs with the env's binding.
+            && !param_slot_only
         {
             self.retired_loop_param_slots.insert(name.clone(), slot);
+        }
+        // The loop's own topic slot ends with the body: a `$_` after the loop
+        // is the enclosing topic, read by name again.
+        if topic_slot_only || topic_mirror {
+            self.local_map.remove("_");
         }
         // Restore the single named loop param after the post (LAST) phasers ran.
         // The ForLoop opcode deferred this restore (pushing its saved binding)

@@ -2,7 +2,7 @@
 //!
 //! The bytecode Interpreter is intended to execute everything natively, but today it
 //! still delegates a large fraction of method dispatch to the tree-walking
-//! `Interpreter` (see `ANALYSIS.md` section 1). This module counts how often
+//! `Interpreter` (see `docs/archive/analysis-2026-09.md` section 1). This module counts how often
 //! that delegation happens so progress on decoupling the Interpreter can be measured
 //! per change instead of guessed at.
 //!
@@ -1484,6 +1484,9 @@ pub(crate) fn dump() {
     eprintln!(
         "[mutsu vm-stats] jit: compiles={jit_compiles} entries={jit_entries} bailouts={jit_bailouts} container_cells={cells} caller_binds={caller_binds} local_read_spoilers={spoilers}"
     );
+    eprintln!("{}", crate::vm::vm_kernel::stats_line());
+    #[cfg(feature = "jit")]
+    eprintln!("{}", crate::vm::vm_loop_kernel::stats_line());
     eprintln!(
         "[mutsu vm-stats] poll: polls={}",
         crate::vm::vm_poll::polls_so_far()

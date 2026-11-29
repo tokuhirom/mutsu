@@ -346,6 +346,76 @@ impl Interpreter {
                         Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[obase + *text as usize], pos);
                     self.trir.ns.push(cp);
                 }
+                TrOp::AddLocalIC { slot, c } => {
+                    let v = nat::add_i(self.trir.nl[nbase + *slot as usize], *c as i64);
+                    self.trir.ns.push(v);
+                }
+                TrOp::AddLocalICVoid { slot, c } => {
+                    let s = nbase + *slot as usize;
+                    self.trir.nl[s] = nat::add_i(self.trir.nl[s], *c as i64);
+                }
+                TrOp::AddRefIC { pos_ref, c } => {
+                    let r = self.trir.nl[nbase + *pos_ref as usize] as usize;
+                    let v = nat::add_i(self.trir.nl[r], *c as i64);
+                    self.trir.ns.push(v);
+                }
+                TrOp::AddRefICVoid { pos_ref, c } => {
+                    let r = self.trir.nl[nbase + *pos_ref as usize] as usize;
+                    self.trir.nl[r] = nat::add_i(self.trir.nl[r], *c as i64);
+                }
+                TrOp::JumpAtPosIOuter { outer, on, target } => {
+                    let idx = self.ipop();
+                    let v = Self::trir_atpos_i(&self.trir.outers[cbase + *outer as usize], idx)?;
+                    if (v != 0) == *on {
+                        ip = *target as usize;
+                        continue;
+                    }
+                }
+                TrOp::JumpCmpOrdAtRefC {
+                    text,
+                    pos_ref,
+                    cmp,
+                    on,
+                    c,
+                    target,
+                } => {
+                    let r = self.trir.nl[nbase + *pos_ref as usize] as usize;
+                    let pos = self.trir.nl[r];
+                    let t = &mut self.trir;
+                    let cp =
+                        Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[obase + *text as usize], pos);
+                    if cmp.eval(cp, *c as i64) == *on {
+                        ip = *target as usize;
+                        continue;
+                    }
+                }
+                TrOp::JumpCmpOrdAtSlotC {
+                    text,
+                    pos,
+                    cmp,
+                    on,
+                    c,
+                    target,
+                } => {
+                    let pos = self.trir.nl[nbase + *pos as usize];
+                    let t = &mut self.trir;
+                    let cp =
+                        Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[obase + *text as usize], pos);
+                    if cmp.eval(cp, *c as i64) == *on {
+                        ip = *target as usize;
+                        continue;
+                    }
+                }
+                TrOp::CopyObjLocal { from, to } => {
+                    let v = self.trir.ol[obase + *from as usize].clone();
+                    self.trir.ol[obase + *to as usize] = v;
+                }
+                TrOp::UnboxILocal(n) => {
+                    // `UnboxI`'s coercion, on the slot in place.
+                    let v = &self.trir.ol[obase + *n as usize];
+                    let i = v.as_int().unwrap_or_else(|| crate::runtime::to_int(v));
+                    self.trir.ns.push(i);
+                }
                 TrOp::OrdAtOuter(n) => {
                     let pos = self.ipop();
                     // Read in place: the operand is not consumed, so cloning
@@ -412,6 +482,19 @@ impl Interpreter {
                     let v = self.trir_substr(&src, from, want)?;
                     self.trir.os.push(v);
                 }
+                TrOp::FindCClassS { want } => self.trir_find_cclass(*want),
+                op @ (TrOp::EqAtLocalC { .. }
+                | TrOp::IndexLocalC { .. }
+                | TrOp::SubstrLocal(_)
+                | TrOp::FindCClassLocal { .. }) => {
+                    self.trir_local_str_op(op, obase, &chunk.constants)?;
+                }
+                TrOp::IsCClassS => self.trir_iscclass(),
+                TrOp::IndexS
+                | TrOp::StrToCodesS
+                | TrOp::StrFromCodesS
+                | TrOp::P6ScalarWithValueS => self.trir_str_value_op(&ops[ip])?,
+                TrOp::CreateO => self.trir_create()?,
                 TrOp::EqAtS => {
                     let pos = self.ipop();
                     let needle = self.opop();
@@ -448,9 +531,32 @@ impl Interpreter {
                 | TrOp::ElemsLocal(_)
                 | TrOp::ShiftILocal(_)
                 | TrOp::PushILocal(_)
-                | TrOp::PushILocalVoid(_)
-                | TrOp::ShiftIStoreLocal { .. }
-                | TrOp::PushISlotLocalVoid { .. } => self.trir_list_op(&ops[ip], nbase, obase)?,
+                | TrOp::PushILocalVoid(_) => self.trir_list_op(&ops[ip], obase)?,
+                // The two ops of a codepoint-copying loop (JSON::Fast's
+                // `unjsonify-string` runs one of each per character) get arms
+                // of their own: routed through `trir_list_op` they paid a
+                // second jump-table dispatch on the op they had just matched.
+                TrOp::ShiftIStoreLocal {
+                    list,
+                    slot,
+                    bits,
+                    signed,
+                } => {
+                    let v = self.trir_shift_int_local(obase + *list as usize)?;
+                    self.trir.nl[nbase + *slot as usize] =
+                        super::exec_str::wrap_sized(v, *bits, *signed);
+                }
+                // Cost: as `trir_loop_op` states (linear in the codepoints).
+                TrOp::ShiftCopyRun { .. }
+                | TrOp::ScanAtPosIRef { .. }
+                | TrOp::IndexScanRun { .. } => {
+                    ip = self.trir_loop_op(ops, &chunk.copy_masks, ip, nbase, obase, cbase)?;
+                    continue;
+                }
+                TrOp::PushISlotLocalVoid { list, slot } => {
+                    let i = self.trir.nl[nbase + *slot as usize];
+                    self.trir_push_int_local(obase + *list as usize, i)?;
+                }
                 TrOp::JumpIfNonEmptyLocal { slot, target } => {
                     if self.trir_local_elems(obase + *slot as usize)? != 0 {
                         ip = *target as usize;

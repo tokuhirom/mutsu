@@ -209,7 +209,7 @@ fn value_to_ser(v: &Value) -> Result<SerValue, String> {
         ValueView::Int(n) => Ok(SerValue::Int(n)),
         ValueView::BigInt(n) => Ok(SerValue::BigInt((**n).clone())),
         ValueView::Num(n) => Ok(SerValue::Num(n)),
-        ValueView::Str(s) => Ok(SerValue::Str((**s).clone())),
+        ValueView::Str(s) => Ok(SerValue::Str(s.to_string())),
         ValueView::Bool(b) => Ok(SerValue::Bool(b)),
         ValueView::Range(a, b) => Ok(SerValue::Range(a, b)),
         ValueView::RangeExcl(a, b) => Ok(SerValue::RangeExcl(a, b)),
@@ -342,7 +342,7 @@ fn value_to_ser(v: &Value) -> Result<SerValue, String> {
                 .iter()
                 .map(|(k, v)| value_to_ser(v).map(|sv| (k.resolve(), sv)))
                 .collect();
-            let sig_info = (class_name == "Signature")
+            let sig_info = (class_name == crate::sym!("Signature"))
                 .then(|| crate::value::signature::lookup_sig_info(id))
                 .flatten();
             // A sig-info `Signature` is rebuilt under a fresh id on decode, so
@@ -392,7 +392,7 @@ fn value_to_ser(v: &Value) -> Result<SerValue, String> {
             })
         }
         ValueView::Uni(u) => Ok(SerValue::Uni {
-            form: u.form.clone(),
+            form: u.form.to_string(),
             text: u.text(),
         }),
         ValueView::ParametricRole {
@@ -620,7 +620,7 @@ fn ser_to_value(sv: SerValue) -> Value {
             ..
         } => Value::from_repr(ValueRepr::Instance {
             class_name,
-            attributes: crate::gc::Gc::new(crate::value::InstanceAttrs::new(
+            attributes: crate::gc::Gc::new(crate::value::InstanceAttrs::new_with_stable_id(
                 class_name,
                 attributes
                     .into_iter()

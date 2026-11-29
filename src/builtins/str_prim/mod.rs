@@ -23,12 +23,16 @@
 
 mod build;
 pub(crate) mod codepoint;
+mod decimal;
 mod fold;
 mod strands;
 
-pub(crate) use build::{Normal, concat, flip, join, normalize, repeat, titlecase_each};
+pub(crate) use build::{
+    Normal, concat, flip, join, join_str_values, normalize, repeat, titlecase_each,
+};
+pub(crate) use decimal::IntDecimal;
 pub(crate) use fold::{Fold, eq_at, find, nomark};
-pub(crate) use strands::Joiner;
+pub(crate) use strands::{Joiner, Piece, PlainPiece};
 
 use crate::builtins::grapheme_index::{GraphemeIndex, Units, with_str_index};
 use crate::value::{RuntimeError, Value};
@@ -52,9 +56,10 @@ pub(crate) fn str_order(a: &str, b: &str) -> std::cmp::Ordering {
 /// The number of graphemes in `v`'s string form (`.chars`, `nqp::chars`).
 ///
 /// Cost: O(1) amortized for a cached `Str` (the index is built once in O(n)
-/// and cached per payload, see `grapheme_index`); O(n) otherwise.
+/// and cached per payload, see `grapheme_index`); O(n) otherwise, which
+/// includes every `Str` short enough to be counted without an index.
 pub(crate) fn chars(v: &Value) -> usize {
-    with_str_index(v, |_, idx| idx.len())
+    crate::builtins::grapheme_index::grapheme_count(v)
 }
 
 /// `text[start .. start + count]` in graphemes, both clamped to the string.
@@ -72,30 +77,40 @@ pub(crate) fn slice<'a>(text: &'a str, idx: &GraphemeIndex, start: usize, count:
 ///
 /// Cost: O(k) amortized, k = graphemes returned.
 pub(crate) fn nqp_substr(v: &Value, from: i64, want: Option<i64>) -> Result<Value, RuntimeError> {
-    with_str_index(v, |text, idx| {
-        let len = idx.len() as i64;
-        let start = if from < 0 { len + from } else { from };
-        let end = match want {
-            Some(w) if w >= 0 => start.saturating_add(w),
-            Some(w) if w < -1 => {
-                return Err(RuntimeError::new(format!(
-                    "Substring length ({w}) cannot be negative"
-                )));
-            }
-            _ => len,
-        };
-        if end < 0 {
+    with_str_index(v, |text, idx| nqp_substr_in(text, idx, from, want))
+}
+
+/// [`nqp_substr`] on a string whose grapheme index is in hand.
+///
+/// Cost: O(k) amortized, k = graphemes returned.
+pub(crate) fn nqp_substr_in(
+    text: &str,
+    idx: &GraphemeIndex,
+    from: i64,
+    want: Option<i64>,
+) -> Result<Value, RuntimeError> {
+    let len = idx.len() as i64;
+    let start = if from < 0 { len + from } else { from };
+    let end = match want {
+        Some(w) if w >= 0 => start.saturating_add(w),
+        Some(w) if w < -1 => {
             return Err(RuntimeError::new(format!(
-                "Substring end ({end}) cannot be less than 0"
+                "Substring length ({w}) cannot be negative"
             )));
         }
-        let start = start.clamp(0, len) as usize;
-        let end = end.clamp(0, len) as usize;
-        if end <= start {
-            return Ok(Value::str(String::new()));
-        }
-        Ok(Value::str(slice(text, idx, start, end - start).to_string()))
-    })
+        _ => len,
+    };
+    if end < 0 {
+        return Err(RuntimeError::new(format!(
+            "Substring end ({end}) cannot be less than 0"
+        )));
+    }
+    let start = start.clamp(0, len) as usize;
+    let end = end.clamp(0, len) as usize;
+    if end <= start {
+        return Ok(Value::str(String::new()));
+    }
+    Ok(Value::str(slice(text, idx, start, end - start).to_string()))
 }
 
 /// The grapheme index of the first occurrence of `needle` at or after
@@ -151,12 +166,32 @@ pub(crate) fn rindex(
 ///
 /// Cost: see [`index`].
 pub(crate) fn nqp_index(v: &Value, needle: &str, from: i64, fold: Fold) -> i64 {
-    with_str_index(v, |text, idx| {
-        let Ok(from) = usize::try_from(from) else {
-            return -1;
-        };
-        index(text, idx, from, needle, fold).map_or(-1, |g| g as i64)
-    })
+    with_str_index(v, |text, idx| nqp_index_in(text, idx, needle, from, fold))
+}
+
+/// [`nqp_index`] on a haystack whose grapheme index is in hand.
+///
+/// Cost: see [`index`].
+pub(crate) fn nqp_index_in(
+    text: &str,
+    idx: &GraphemeIndex,
+    needle: &str,
+    from: i64,
+    fold: Fold,
+) -> i64 {
+    let Ok(from) = usize::try_from(from) else {
+        return -1;
+    };
+    index(text, idx, from, needle, fold).map_or(-1, |g| g as i64)
+}
+
+/// [`nqp_index`] with the needle still a `Value`: a `Str` is read where it
+/// lies, anything else is stringified (`nqp::index`'s operand coercion).
+/// Shared by the `nqp::` table and TRIR's typed form.
+///
+/// Cost: O((n - from) * m), n = graphemes of the haystack, m = chars of the needle.
+pub(crate) fn nqp_index_value(v: &Value, needle: &Value, from: i64, fold: Fold) -> i64 {
+    crate::builtins::grapheme_index::with_str(needle, |needle| nqp_index(v, needle, from, fold))
 }
 
 /// `nqp::rindex($s, $needle, $from?)`: -1 when absent. A negative (or absent)
@@ -189,11 +224,22 @@ pub(crate) fn nqp_rindex(v: &Value, needle: &str, from: Option<i64>) -> Result<i
 ///
 /// Cost: O(m) amortized, m = chars of `needle`.
 pub(crate) fn nqp_eqat(v: &Value, needle: &str, pos: i64, fold: Fold) -> bool {
-    with_str_index(v, |text, idx| {
-        let len = idx.len() as i64;
-        let pos = if pos < 0 { pos + len } else { pos };
-        usize::try_from(pos).is_ok_and(|p| eq_at(text, idx, p, needle, fold))
-    })
+    with_str_index(v, |text, idx| nqp_eqat_in(text, idx, needle, pos, fold))
+}
+
+/// [`nqp_eqat`] on a haystack whose grapheme index is in hand.
+///
+/// Cost: O(m) amortized, m = chars of `needle`.
+pub(crate) fn nqp_eqat_in(
+    text: &str,
+    idx: &GraphemeIndex,
+    needle: &str,
+    pos: i64,
+    fold: Fold,
+) -> bool {
+    let len = idx.len() as i64;
+    let pos = if pos < 0 { pos + len } else { pos };
+    usize::try_from(pos).is_ok_and(|p| eq_at(text, idx, p, needle, fold))
 }
 
 /// `.contains($needle, $from, :i, :m)`: whether [`index`] finds `needle` at
@@ -294,38 +340,50 @@ pub(crate) fn ordat_in(text: &str, idx: &GraphemeIndex, pos: i64) -> i64 {
         .map_or(-1, |c| c as i64)
 }
 
-/// The first grapheme in `from .. from + count` (clamped) whose [`char_at`]
-/// satisfies `want`, or the window's end when none does -- the contract of
-/// `nqp::findcclass` / `nqp::findnotcclass`.
+/// The first grapheme in `from .. from + count` whose [`char_at`] satisfies
+/// `want`, or the window's end when none does -- the contract of
+/// `nqp::findcclass` / `nqp::findnotcclass`, as MoarVM keeps it: the end is
+/// `from + count` cut down to the string's length (and may be negative), and
+/// a start outside the string, or a window that ends before it starts, scans
+/// nothing and answers the end.
 ///
 /// Cost: O(d), d = graphemes scanned.
-pub(crate) fn find_char(
-    v: &Value,
+pub(crate) fn find_char(v: &Value, from: i64, count: i64, want: impl FnMut(char) -> bool) -> i64 {
+    with_str_index(v, |text, idx| find_char_in(text, idx, from, count, want))
+}
+
+/// [`find_char`] on a string whose grapheme index is in hand.
+///
+/// Cost: O(d), d = graphemes scanned.
+pub(crate) fn find_char_in(
+    text: &str,
+    idx: &GraphemeIndex,
     from: i64,
     count: i64,
     mut want: impl FnMut(char) -> bool,
-) -> usize {
-    with_str_index(v, |text, idx| {
-        let len = idx.len();
-        let start = (from.max(0) as usize).min(len);
-        let end = start.saturating_add(count.max(0) as usize).min(len);
-        // A flat string has one ASCII byte per grapheme, so the window is a
-        // byte range and each byte is its own `unit_char`. Segmenting it
-        // would build a UAX #29 cursor per grapheme to learn exactly that.
-        if idx.is_flat() {
-            return text.as_bytes()[start..end]
-                .iter()
-                .position(|&b| want(b as char))
-                .map_or(end, |i| start + i);
+) -> i64 {
+    let len = idx.len() as i64;
+    let end = from.saturating_add(count).min(len);
+    if from < 0 || from >= len || end <= from {
+        return end;
+    }
+    let (start, stop) = (from as usize, end as usize);
+    // A flat string has one ASCII byte per grapheme, so the window is a byte
+    // range and each byte is its own `unit_char`. Segmenting it would build a
+    // UAX #29 cursor per grapheme to learn exactly that.
+    if idx.is_flat() {
+        return text.as_bytes()[start..stop]
+            .iter()
+            .position(|&b| want(b as char))
+            .map_or(end, |i| (start + i) as i64);
+    }
+    let b = idx.byte_at(text, start);
+    for (g, (_, unit)) in (start..stop).zip(Units::from(text, b)) {
+        if want(unit_char(unit)) {
+            return g as i64;
         }
-        let b = idx.byte_at(text, start);
-        for (g, (_, unit)) in (start..end).zip(Units::from(text, b)) {
-            if want(unit_char(unit)) {
-                return g;
-            }
-        }
-        end
-    })
+    }
+    end
 }
 
 /// The graphemes of `text` from grapheme `g` on, each as the codepoint

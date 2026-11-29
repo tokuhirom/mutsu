@@ -82,10 +82,45 @@ impl<'a> Iterator for Units<'a> {
 /// True when `s` has one grapheme per byte. ASCII guarantees one byte per
 /// codepoint; the only ASCII sequence that merges two codepoints into one
 /// grapheme is `\r\n`.
+// Cost: O(n), n = bytes of `s`.
 #[inline]
 pub(crate) fn is_flat_ascii(s: &str) -> bool {
-    s.is_ascii() && !s.contains("\r\n")
+    let b = s.as_bytes();
+    if b.len() >= FLAT_ASCII_WORD_SCAN_MAX {
+        // A string with no CR has no CRLF: one byte scan answers the common
+        // case without building a substring searcher for the two-byte needle.
+        return s.is_ascii() && (!b.contains(&b'\r') || !s.contains("\r\n"));
+    }
+    // A short string (`.chars` of a name, a message line) is scanned once, a
+    // word at a time, for both a non-ASCII byte and a CR: `is_ascii` and the
+    // `memchr` for CR each cost more in call and alignment set-up than the
+    // whole scan of a few dozen bytes.
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    const CR: u64 = 0x0d0d_0d0d_0d0d_0d0d;
+    let mut any_cr = false;
+    let (words, rest) = b.as_chunks::<8>();
+    for word in words {
+        let w = u64::from_le_bytes(*word);
+        if w & HI != 0 {
+            return false;
+        }
+        // The has-zero-byte test on `w ^ CR`: exact for ASCII bytes.
+        let x = w ^ CR;
+        any_cr |= x.wrapping_sub(LO) & !x & HI != 0;
+    }
+    for &byte in rest {
+        if byte >= 0x80 {
+            return false;
+        }
+        any_cr |= byte == b'\r';
+    }
+    !any_cr || !s.contains("\r\n")
 }
+
+/// Below this length `is_flat_ascii` scans a word at a time; at or above it
+/// the vectorized `is_ascii` and `memchr` win.
+const FLAT_ASCII_WORD_SCAN_MAX: usize = 64;
 
 impl GraphemeIndex {
     pub(crate) fn build(s: &str) -> Self {
@@ -254,6 +289,26 @@ pub(crate) fn index_of_arc(arc: &Arc<StrBody>) -> Arc<GraphemeIndex> {
 /// Run `f` over `v`'s string form and its grapheme index. A `Str` value is
 /// borrowed (no copy) and its index comes from the cache; anything else is
 /// stringified and indexed on the spot.
+/// The number of graphemes in `v`'s string form. A short `Str` is counted in
+/// place: building (and dropping) a heap-allocated index just to read its
+/// length cost more than the count itself, and a string below the cache
+/// threshold never reuses one.
+// Cost: O(n), n = bytes, for a string below `CACHE_MIN_BYTES`; O(1)
+// amortized above it (the cached index).
+pub(crate) fn grapheme_count(v: &Value) -> usize {
+    if let ValueView::Str(arc) = v.view()
+        && arc.len() < CACHE_MIN_BYTES
+    {
+        let s = arc.as_str();
+        return if is_flat_ascii(s) {
+            s.len()
+        } else {
+            Units::from(s, 0).count()
+        };
+    }
+    with_str_index(v, |_, idx| idx.len())
+}
+
 pub(crate) fn with_str_index<R>(v: &Value, f: impl FnOnce(&str, &GraphemeIndex) -> R) -> R {
     if let ValueView::Str(arc) = v.view() {
         let idx = index_of_arc(&arc);
@@ -280,6 +335,12 @@ pub(crate) fn str_and_index(v: &Value) -> (Arc<StrBody>, Arc<GraphemeIndex>) {
 /// Run `f` over `v`'s string form, borrowing a `Str` payload instead of
 /// copying it.
 pub(crate) fn with_str<R>(v: &Value, f: impl FnOnce(&str) -> R) -> R {
+    // A `Str` by its tag: `view()` decodes every kind through an out-of-line
+    // match, and the needle of an `nqp::eqat`/`nqp::index` is nearly always
+    // a plain `Str` (#8673).
+    if let Some(text) = v.as_str() {
+        return f(text);
+    }
     if let ValueView::Str(arc) = v.view() {
         return f(arc.as_str());
     }
@@ -297,8 +358,19 @@ pub(crate) fn find_graphemes(
     needle: &str,
 ) -> Option<usize> {
     let mut at = from;
+    // A one-byte (ASCII) needle -- JSON::Fast's `nqp::index($text, '"', $pos)`
+    // -- is searched as a `char`, which is a `memchr`; a `&str` pattern builds
+    // a substring searcher on every call (#8673).
+    let single = match needle.as_bytes() {
+        [b] if b.is_ascii() => Some(*b),
+        _ => None,
+    };
     loop {
-        let b = at + text[at..].find(needle)?;
+        let found = match single {
+            Some(b) => text[at..].find(char::from(b)),
+            None => text[at..].find(needle),
+        };
+        let b = at + found?;
         if idx.grapheme_at_boundary(text, b).is_some()
             && idx.grapheme_at_boundary(text, b + needle.len()).is_some()
         {
@@ -364,66 +436,5 @@ pub(crate) fn rfind_graphemes(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::builtins::string_pos::grapheme_units;
-
-    fn check_against_units(s: &str) {
-        let idx = GraphemeIndex::build(s);
-        let units = grapheme_units(s);
-        assert_eq!(idx.len(), units.len(), "len of {s:?}");
-        let mut off = 0;
-        for (g, u) in units.iter().enumerate() {
-            assert_eq!(idx.byte_at(s, g), off, "byte_at({g}) of {s:?}");
-            assert_eq!(idx.grapheme_at_boundary(s, off), Some(g));
-            for b in off..off + u.len() {
-                assert_eq!(idx.grapheme_at(s, b), g);
-                if b > off {
-                    assert_eq!(idx.grapheme_at_boundary(s, b), None);
-                }
-            }
-            off += u.len();
-        }
-        assert_eq!(idx.byte_at(s, units.len()), s.len());
-        assert_eq!(idx.grapheme_at_boundary(s, s.len()), Some(units.len()));
-        for start in 0..=units.len() {
-            for count in [0, 1, 2, STRIDE, STRIDE + 3, usize::MAX] {
-                let end = start.saturating_add(count).min(units.len());
-                let want = units[start..end].concat();
-                let (b0, b1) = idx.byte_range(s, start, count);
-                assert_eq!(&s[b0..b1], want, "range {start}+{count} of {s:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn flat_ascii() {
-        check_against_units("");
-        check_against_units("hello world");
-        check_against_units(&"abc".repeat(50));
-    }
-
-    #[test]
-    fn crlf_and_combining_marks() {
-        check_against_units(&"a\r\nb".repeat(40));
-        check_against_units(&"q\u{301}xあ\u{1F1EF}\u{1F1F5}".repeat(30));
-        check_against_units(&"👨\u{200D}👩\u{200D}👧!".repeat(25));
-    }
-
-    #[test]
-    fn utf8_c8_synthetic_is_one_unit() {
-        let syn = format!("{}xFE", crate::runtime::utf8_c8::SYNTHETIC_MARKER);
-        let s = format!("a{syn}b").repeat(20);
-        check_against_units(&s);
-        assert_eq!(GraphemeIndex::build(&s).len(), 60);
-    }
-
-    #[test]
-    fn cache_returns_same_index_while_string_lives() {
-        let arc = Arc::new(StrBody::from("あ".repeat(200)));
-        let a = index_of_arc(&arc);
-        let b = index_of_arc(&arc);
-        assert!(Arc::ptr_eq(&a, &b));
-        assert_eq!(a.len(), 200);
-    }
-}
+#[path = "grapheme_index_tests.rs"]
+mod tests;

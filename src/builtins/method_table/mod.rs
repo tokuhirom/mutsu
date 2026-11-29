@@ -83,6 +83,7 @@ pub(crate) use collections::composed_real::is_user_real_instance;
 pub(crate) use collections::composed_roles;
 pub(crate) use collections::list_transform::flat_defers_long_list;
 pub(crate) use collections::list_transform::flat_plain as flat_list;
+pub(crate) use collections::pair::{key as pair_key_row, value as pair_value_row};
 pub(crate) use collections::positional::is_native_array;
 pub(crate) use collections::sampling::callable_count as sampling_callable_count;
 pub(crate) use collections::{
@@ -124,8 +125,8 @@ pub(crate) use ctors_mop::{ENUM_HOW_OWNERS, MOP_OWNERS, mop_declares};
 pub(crate) use dispatch::try_dispatch;
 pub(crate) use dispatch::{
     admits, answer, answer_as, answer_shapeless, cool_text_for_shapeless, invoke, invoke_base,
-    invoke_in, invoke_mro, invoke_mro_late, invoke_mut, invoke_owner, invoke_owner_raw,
-    shapeless_row, try_dispatch_in,
+    invoke_in, invoke_mro, invoke_mro_late, invoke_mut, invoke_on_inert_scalar, invoke_owner,
+    invoke_owner_raw, shapeless_row, try_dispatch_in,
 };
 pub(crate) use implicit_named::{strip_undeclared_nameds, strip_undeclared_nameds_sym};
 pub(crate) use mutating::owners_of as mut_owners_of;

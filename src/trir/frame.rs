@@ -96,10 +96,14 @@ impl TrStacks {
     /// either operand stack.
     pub(crate) fn pop_frame(&mut self, frame: TrFrame) {
         self.nl.truncate(frame.nbase as usize);
-        self.ol.truncate(frame.obase as usize);
-        self.outers.truncate(frame.outer_base as usize);
+        // The boxed stacks are truncated only when there is something to
+        // drop: `Vec<Value>::truncate` is an out-of-line call that walks the
+        // tail, and a frame often leaves its operand and free-variable
+        // stacks exactly as it found them.
+        drop_above(&mut self.ol, frame.obase as usize);
+        drop_above(&mut self.outers, frame.outer_base as usize);
         self.ns.truncate(frame.ns_mark as usize);
-        self.os.truncate(frame.os_mark as usize);
+        drop_above(&mut self.os, frame.os_mark as usize);
         if frame.nbase == 0 && frame.obase == 0 {
             // The outermost frame is gone: do not keep its text alive.
             self.str_memo = None;
@@ -112,5 +116,14 @@ impl TrStacks {
             .iter()
             .chain(self.os.iter())
             .chain(self.outers.iter())
+    }
+}
+
+/// Truncate `v` to `len` when it is longer.
+// Cost: O(k), k = values dropped.
+#[inline]
+fn drop_above(v: &mut Vec<Value>, len: usize) {
+    if v.len() > len {
+        v.truncate(len);
     }
 }

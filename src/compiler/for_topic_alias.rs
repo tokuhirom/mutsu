@@ -21,6 +21,8 @@
 //! - an associative store into a `%` variable, `%h{$k} = $v`: a hash element
 //!   is never an array element, so the store cannot reach the source array,
 //!   and the stored value is a copy of what the operands evaluate to.
+//! - a read of a `%` variable's element, `%h{$k}`, and `++`/`--` of one
+//!   (`%h{$w}++`), for the same reason.
 //!
 //! Accepted limits, all of which need the loop to mutate the very array it
 //! iterates and to read `$_` afterwards in the same iteration: an operator
@@ -36,7 +38,11 @@ use crate::token_kind::TokenKind;
 /// implicit topic is the element's container or a copy of its value.
 // Cost: O(n), n = AST nodes of the body.
 pub(crate) fn topic_alias_unobservable(body: &[Stmt]) -> bool {
-    let mut scan = AliasScan { ok: true };
+    let mut scan = AliasScan {
+        ok: true,
+        index_target: std::ptr::null(),
+        element_stores: false,
+    };
     for stmt in body {
         scan.visit_stmt(stmt);
         if !scan.ok {
@@ -46,8 +52,126 @@ pub(crate) fn topic_alias_unobservable(body: &[Stmt]) -> bool {
     true
 }
 
+/// Whether `body`, the statements of a `for ... -> $param` block, cannot
+/// observe how its parameter `$param` (`param` without its sigil) is bound:
+/// the topic's allow-list, and no write to the parameter itself (which is
+/// readonly, so the write would have to raise). The VM may then bind only the
+/// parameter's slot per item (`ForLoopSpec::param_slot_only`).
+// Cost: O(n), n = AST nodes of the body.
+pub(crate) fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
+    let mut scan = AliasScan {
+        ok: true,
+        index_target: std::ptr::null(),
+        element_stores: true,
+    };
+    let mut writes = ParamWrites {
+        param,
+        found: false,
+    };
+    for stmt in body {
+        scan.visit_stmt(stmt);
+        writes.visit_stmt(stmt);
+        if !scan.ok || writes.found {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether `body` binds the scalar name `param` (`$param := ...`, as a
+/// statement or an expression) anywhere, nested closures included. A loop
+/// parameter that is never rebound keeps one binding for its iteration, which
+/// is what lets a closure created in that iteration capture its value
+/// (`CompiledCode::readonly_loop_params`).
+// Cost: O(n), n = AST nodes of the body.
+pub(crate) fn param_rebound(body: &[Stmt], param: &str) -> bool {
+    let mut scan = ParamBinds {
+        param,
+        found: false,
+    };
+    for stmt in body {
+        scan.visit_stmt(stmt);
+        if scan.found {
+            return true;
+        }
+    }
+    false
+}
+
+struct ParamBinds<'p> {
+    param: &'p str,
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for ParamBinds<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::Assign {
+                name,
+                op: AssignOp::Bind,
+                ..
+            } if name == self.param => self.found = true,
+            _ => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        match expr {
+            Expr::AssignExpr {
+                name,
+                is_bind: true,
+                ..
+            } if name == self.param => self.found = true,
+            _ => walk_expr(self, expr),
+        }
+    }
+}
+
+/// Finds a write to one scalar name among the forms the allow-list admits:
+/// `=`, a compound assignment, `++`/`--`, or a `my` of the same name (which
+/// would shadow it with a slot of its own).
+struct ParamWrites<'p> {
+    param: &'p str,
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for ParamWrites<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::Assign { name, .. } | Stmt::VarDecl { name, .. } if name == self.param => {
+                self.found = true;
+            }
+            _ => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        let target_is_param = |e: &Expr| matches!(e, Expr::Var(n) if n == self.param);
+        match expr {
+            Expr::AssignExpr { name, .. } if name == self.param => self.found = true,
+            Expr::CompoundAssign { target, .. } if target_is_param(target) => self.found = true,
+            Expr::Unary { op, expr: e, .. } | Expr::PostfixOp { op, expr: e }
+                if matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus)
+                    && target_is_param(e) =>
+            {
+                self.found = true
+            }
+            _ => walk_expr(self, expr),
+        }
+    }
+}
+
 struct AliasScan {
     ok: bool,
+    /// The `@a` of the `@a[...]` read being walked: that one `ArrayVar` is
+    /// admitted, as the element read's target. Compared by address only.
+    index_target: *const Expr,
+    /// Whether `@a[$i] = $v` is admitted. Only for a named parameter: a
+    /// topic aliases the source's element, which a store through another
+    /// name of the source would change (the reason `@o[$_]++` is refused),
+    /// whereas binding a named parameter in its slot only skips the env
+    /// binding and the readonly mark, which an element store cannot see.
+    element_stores: bool,
 }
 
 /// A plain scalar variable name that is not the topic: the only assignment
@@ -65,6 +189,20 @@ fn is_plain_scalar_var(expr: &Expr) -> bool {
     matches!(expr, Expr::Var(name) if is_plain_scalar(name))
 }
 
+/// `%h{$k}`: an element of a `%` variable. Incrementing one (`%h{$w}++`)
+/// writes a hash element, which is never an element of the source array --
+/// the same reasoning that admits `%h{$k} = $v`.
+fn is_hash_element(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Index {
+            target,
+            is_positional: false,
+            ..
+        } if matches!(**target, Expr::HashVar(_))
+    )
+}
+
 fn safe_binary(op: &TokenKind) -> bool {
     matches!(
         op,
@@ -73,6 +211,8 @@ fn safe_binary(op: &TokenKind) -> bool {
             | TokenKind::Star
             | TokenKind::StarStar
             | TokenKind::Percent
+            | TokenKind::PercentPercent
+            | TokenKind::BangPercentPercent
             | TokenKind::Slash
             | TokenKind::Tilde
             | TokenKind::EqEq
@@ -165,16 +305,44 @@ impl<'ast> Visit<'ast> for AliasScan {
                 is_positional: false,
                 ..
             } => matches!(**target, Expr::HashVar(_)),
+            // `@a[$i] = $v` under a named parameter: like `%h{$k} = $v`, the
+            // store hands on the operands' values and writes an element, never
+            // the parameter's binding. Only its own `@a` target is admitted.
+            Expr::IndexAssign {
+                target,
+                is_positional: true,
+                ..
+            } if self.element_stores && matches!(**target, Expr::ArrayVar(_)) => {
+                self.index_target = &**target;
+                true
+            }
             Expr::Ternary { .. } => true,
+            // Reading `%h{$k}` (and the element a `%h{$k}++` writes): a hash
+            // element is never an element of the source array.
+            expr if is_hash_element(expr) => true,
+            // Reading `@a[$i]`: an rvalue element read hands the subscript's
+            // value to the subscript, never the parameter's binding, and
+            // writes nothing (an `@a[$i] = v` or `@a[$i]++` is a different
+            // node, still refused). The `@a` target is a name the scan does
+            // not otherwise admit, so only this node's own target is.
+            Expr::Index {
+                target,
+                is_positional: true,
+                ..
+            } if matches!(**target, Expr::ArrayVar(_)) => {
+                self.index_target = &**target;
+                true
+            }
+            Expr::ArrayVar(_) => std::ptr::eq(expr, self.index_target),
             Expr::Binary { op, .. } => safe_binary(op),
             Expr::Unary { op, expr, .. } => {
                 safe_unary(op)
                     || (matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus)
-                        && is_plain_scalar_var(expr))
+                        && (is_plain_scalar_var(expr) || is_hash_element(expr)))
             }
             Expr::PostfixOp { op, expr } => {
                 matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus)
-                    && is_plain_scalar_var(expr)
+                    && (is_plain_scalar_var(expr) || is_hash_element(expr))
             }
             Expr::AssignExpr { name, is_bind, .. } => !*is_bind && is_plain_scalar(name),
             Expr::CompoundAssign { target, op, .. } => {
@@ -222,6 +390,68 @@ mod tests {
         assert!(unobservable("my $c = 0; for @a { $c++ }"));
         assert!(unobservable("my %h; for @a { %h{$_} = 1 }"));
         assert!(unobservable("my %h; for @a { %h{$_ ~ 'x'} = $_ + 1 }"));
+        assert!(unobservable("my $n = 0; for @a { $n++ if $_ %% 3 }"));
+        assert!(unobservable("my $n = 0; for @a { $n++ if $_ !%% 3 }"));
+    }
+
+    #[test]
+    fn hash_element_increments_are_unobservable() {
+        assert!(unobservable("my %h; for @a { %h{$_}++ }"));
+        assert!(unobservable("my %h; for @a { --%h{$_} }"));
+        assert!(unobservable("my %h; my $n = 0; for @a { $n += %h{$_} }"));
+        assert!(!unobservable("my @o; for @a { @o[$_]++ }"));
+    }
+
+    #[test]
+    fn param_rebinds_are_found() {
+        assert!(param_rebound(&body_of("for ^3 -> $t { $t := 5 }"), "t"));
+        assert!(param_rebound(
+            &body_of("for ^3 -> $t { my $f = { $t := 5 } }"),
+            "t"
+        ));
+        assert!(!param_rebound(
+            &body_of("for ^3 -> $t { my $x := $t }"),
+            "t"
+        ));
+        assert!(!param_rebound(&body_of("for ^3 -> $t { say $t }"), "t"));
+    }
+
+    #[test]
+    fn positional_element_reads_are_unobservable() {
+        assert!(unobservable("my $n = 0; for @a { $n += @b[$_ % 4] }"));
+        assert!(param_unobservable(
+            "my $s = 0; for ^9 -> $i { $s += @a[$i +& 255] + $r }",
+            "i"
+        ));
+        assert!(param_unobservable("for ^9 -> $i { @a[$i] = 1 }", "i"));
+        assert!(param_unobservable(
+            "for ^9 -> $i { @s[$i +& 15] = $t * 1000 + $i }",
+            "i"
+        ));
+        assert!(!unobservable("my @o; for @a { @o[$_] = 1 }"));
+        assert!(!param_unobservable("for ^9 -> $i { @a[$i] = f($i) }", "i"));
+        assert!(!param_unobservable("for ^9 -> $i { $a[$i] = 1 }", "i"));
+        assert!(!param_unobservable("for ^9 -> $i { @a[$i]++ }", "i"));
+        assert!(!param_unobservable("for ^9 -> $i { $s += @a[f($i)] }", "i"));
+        assert!(!param_unobservable("for ^9 -> $i { $s += $a[$i] }", "i"));
+    }
+
+    fn param_unobservable(src: &str, param: &str) -> bool {
+        param_alias_unobservable(&body_of(src), param)
+    }
+
+    #[test]
+    fn named_param_bodies() {
+        assert!(param_unobservable("my %c; for @a -> $w { %c{$w}++ }", "w"));
+        assert!(param_unobservable(
+            "my $n = 0; for @a -> $w { $n += $w }",
+            "w"
+        ));
+        assert!(!param_unobservable("for @a -> $w { $w = 1 }", "w"));
+        assert!(!param_unobservable("for @a -> $w { $w++ }", "w"));
+        assert!(!param_unobservable("for @a -> $w { my $w = 1 }", "w"));
+        assert!(!param_unobservable("for @a -> $w { foo($w) }", "w"));
+        assert!(!param_unobservable("for @a -> $w { my $f = { $w } }", "w"));
     }
 
     #[test]

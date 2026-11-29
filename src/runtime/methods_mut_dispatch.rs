@@ -562,50 +562,7 @@ impl Interpreter {
             // its lazy source instead of turning it into an empty Seq.
             && !matches!(target.view(), ValueView::LazyList(ll) if ll.needs_vm_lazy_dispatch())
         {
-            Self::validate_map_callable(args.first(), &target)?;
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmutwithvalues",
-                "map-rw-writeback",
-            );
-            let items = crate::value::MapGrepItems::of(&target, || {
-                if crate::runtime::utils::is_shaped_array(&target) {
-                    crate::runtime::utils::shaped_array_leaves(&target)
-                } else {
-                    Self::value_to_list(&target)
-                }
-            });
-            // With no elements there is neither a callback invocation nor an
-            // rw writeback to defer. Avoid creating a MapGrep source merely to
-            // reify it immediately as empty; this is the mutable-array route
-            // used by attribute TWEAKs such as `@!resources.map(*.flat)`.
-            if items.len() == 0 {
-                return Ok(Value::seq(Vec::new()));
-            }
-            // ADR-0058 §9.4: this used to run the map loop RIGHT HERE, which
-            // made `@a.map({ ... })` -- the commonest `.map` spelling there
-            // is -- the one receiver step 2 never reached, because a `.map`
-            // on a named array variable compiles to `OpCode::CallMethodMut`
-            // and lands in this rw dispatch instead of `dispatch_map_method`.
-            // It now defers exactly like every other `.map`: the callback
-            // runs at first consumption, through `SeqSource::MapGrep`.
-            //
-            // The rw write-back is what made deferring this one awkward, and
-            // it is carried by `rw_source`: the pull runs
-            // `eval_map_over_items_rw_into` and publishes any mutation by writing
-            // the source `ArrayData` IN PLACE, so it needs no frame and no
-            // name (`publish_rw_map_writeback`). That matters because the
-            // pull happens wherever the Seq is consumed -- rakudo writes back
-            // at consumption too (`my @a=1,2,3; @a.map({$_++})` leaves
-            // `[2 3 4]` only because a sunk statement consumes the Seq).
-            let func = self.loop_callback(args.iter().take(1).cloned().collect()).pop();
-            return Ok(Value::seq_deferred(crate::value::SeqSource::MapGrep {
-                items,
-                pos: 0,
-                func,
-                fatal: self.module.fatal_mode,
-                mode: crate::value::MapGrepMode::MapRw(target.clone()),
-                plan: Default::default(),
-            }));
+            return self.map_rw_writeback_seq(&target, &args);
         }
 
         // SharedPromise/SharedChannel are internally mutable — delegate to immutable dispatch
@@ -645,7 +602,7 @@ impl Interpreter {
             // A built-in iterator's protocol methods are rows of the `Iterator`
             // and `PredictiveIterator` roles, found by their owner; they commit
             // through the instance's shared cell (ADR-11276 §9.126).
-            if class_name == "Iterator" {
+            if class_name == crate::sym!("Iterator") {
                 crate::vm::vm_stats::record_dispatch_entry_intercept(
                     "callmethodmutwithvalues",
                     "iterator-protocol",

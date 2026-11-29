@@ -303,7 +303,7 @@ impl Interpreter {
         // provenance mask. Native variables must retain their source type
         // when this call boxes them for ordinary multi dispatch.
         let saved = std::mem::replace(&mut self.literal_native_args, call.native_args);
-        let saved_static = std::mem::replace(&mut self.static_call_args, false);
+        let saved_static = std::mem::take(&mut self.static_call_args);
         let armed = self.trir_gen_arm(call.name);
         // Only an `is rw` parameter was handed a container, so only then do
         // the arguments need keeping for the read-back below.
@@ -391,6 +391,23 @@ impl Interpreter {
             self.trir.os.push(Value::str(rendered));
             return Ok(());
         }
+        // `.NFC` / `.NFD` / `.NFKC` / `.NFKD` on a `Str` (JSON::Fast's
+        // `str-escape` takes `.NFD` of every key and string value it
+        // encodes): the handler the method table's `Str` row names, past the
+        // guards of the pure-scalar lane below (an augmented `Str` method, a
+        // user `^find_method`), without the general native lookup.
+        if n == 0
+            && let Some(handler) =
+                crate::builtins::method_table::scalars::unicode::normalization_handler(&name)
+            && matches!(target.view(), ValueView::Str(_))
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.native_lever_a_user_override_sym(&target, m.name)
+            && let Some(result) = handler(&target, &[])
+        {
+            self.dispatch.method_dispatch_pure = true;
+            self.trir.os.push(Self::hllize_value(result?));
+            return Ok(());
+        }
         // A pure native method on an immutable scalar (`$str.Numeric` in
         // JSON::Fast's `parse-numeric`) takes the lane the VM's `CallMethod`
         // takes for the same receiver, with the same guards (an augmented
@@ -439,7 +456,7 @@ impl Interpreter {
     }
 
     /// Which of the routine named `name`'s first 64 positional parameters are
-    /// `is rw`, as a bitmask — the arguments a generic call must hand over as
+    /// `is rw` or sigilless, as a bitmask — the arguments a generic call must hand over as
     /// containers so the callee's write reaches this frame's slot.
     ///
     /// `0` for everything this cannot resolve to a routine: a builtin or an
@@ -465,7 +482,10 @@ impl Interpreter {
         mask
     }
 
-    /// The `is rw` bits of `def`'s first 64 positional parameters.
+    /// The bits of `def`'s first 64 positional parameters that bind the
+    /// argument's container: `is rw`, and a sigilless (`\x`) parameter, which
+    /// is implicitly raw and aliases a variable handed to it (as the untyped
+    /// call's `WrapVarRef` lets it).
     // Cost: O(p), p = the routine's parameters.
     fn rw_positional_mask(def: &crate::ast::FunctionDef) -> u64 {
         let mut mask = 0u64;
@@ -477,7 +497,7 @@ impl Interpreter {
             if positional >= 64 {
                 break;
             }
-            if pd.traits.iter().any(|t| t == "rw") {
+            if pd.traits.iter().any(|t| t == "rw") || (pd.sigilless && !pd.slurpy && !pd.onearg) {
                 mask |= 1 << positional;
             }
             positional += 1;

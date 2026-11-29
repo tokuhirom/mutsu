@@ -269,7 +269,7 @@ impl Compiler {
                     if let Expr::Literal(lit) = index.as_ref()
                         && let ValueView::Str(key) = lit.view()
                     {
-                        let key_idx = self.code.add_constant(Value::str((**key).clone()));
+                        let key_idx = self.code.add_constant(Value::str(key.to_string()));
                         self.code.emit(OpCode::ExistsEnvIndex(key_idx));
                         return;
                     }
@@ -545,9 +545,14 @@ impl Compiler {
             let single_with_trailing_comma = trailing_comma && elems.len() == 1;
             if elems.len() == 1 && !single_with_trailing_comma {
                 if let Expr::ArrayLiteral(items) = &elems[0] {
-                    for item in items {
-                        s.compile_expr(item);
+                    // A slip flattens once the elements after it ran (#19135).
+                    let deferred_slips = Self::deferred_slips(items);
+                    for (i, item) in items.iter().enumerate() {
+                        if !s.compile_deferred_slip(&deferred_slips, i, item) {
+                            s.compile_expr(item);
+                        }
                     }
+                    s.emit_deferred_slips(&deferred_slips);
                     s.code.emit(OpCode::MakeRealArray(items.len() as u32));
                 } else {
                     s.compile_expr(&elems[0]);
@@ -563,9 +568,13 @@ impl Compiler {
                     }
                 }
             } else {
-                for elem in elems {
-                    s.compile_expr(elem);
+                let deferred_slips = Self::deferred_slips(elems);
+                for (i, elem) in elems.iter().enumerate() {
+                    if !s.compile_deferred_slip(&deferred_slips, i, elem) {
+                        s.compile_expr(elem);
+                    }
                 }
+                s.emit_deferred_slips(&deferred_slips);
                 if single_with_trailing_comma {
                     s.code
                         .emit(OpCode::MakeRealArrayNoFlatten(elems.len() as u32));
@@ -659,7 +668,7 @@ impl Compiler {
             // A `&` key keeps its sigil: a lexical routine lives under `&name`,
             // and `CALLERS::` walks every caller scope for it.
             let bare: String = match key.chars().next() {
-                Some('&') => String::clone(&key),
+                Some('&') => key.to_string(),
                 Some('$' | '@' | '%') => key.chars().skip(1).collect(),
                 // A sigil-less key names a term: a constant's binding is its
                 // term key (#9962, #17846).
@@ -728,7 +737,7 @@ impl Compiler {
         {
             let bare: String = match key.chars().next() {
                 Some('$' | '@' | '%' | '&') => key.chars().skip(1).collect(),
-                _ => String::clone(&key),
+                _ => key.to_string(),
             };
             let name_idx = self.code.add_constant(Value::str(bare));
             self.code.emit(OpCode::GetCallerVar {
@@ -766,10 +775,10 @@ impl Compiler {
                     {
                         term
                     } else {
-                        String::clone(&key)
+                        key.to_string()
                     }
                 }
-                _ => String::clone(&key),
+                _ => key.to_string(),
             };
             match scope {
                 OuterStash::At(depth) => self.emit_outer_var_access(bare, depth),

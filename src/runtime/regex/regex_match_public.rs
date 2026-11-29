@@ -167,9 +167,10 @@ impl Interpreter {
         regex: &Value,
         text: &str,
     ) -> Option<RegexCaptures> {
-        let pattern = match regex.view() {
-            ValueView::Regex(pattern) => pattern.to_string(),
-            ValueView::RegexWithAdverbs(adverbs) => adverbs.pattern.to_string(),
+        // A refcount bump: this runs on every match attempt.
+        let pattern: std::sync::Arc<String> = match regex.view() {
+            ValueView::Regex(pattern) => std::sync::Arc::clone(&pattern),
+            ValueView::RegexWithAdverbs(adverbs) => std::sync::Arc::clone(&adverbs.pattern),
             _ => return None,
         };
         // The value-aware path is intentionally only a leaf for the static
@@ -192,10 +193,11 @@ impl Interpreter {
         //
         // All of that is a function of the tree and the pattern, so it is
         // decided once per tree (`regex_value_memo`).
-        if super::regex_value_memo::regex_value_facts(regex, tree, &pattern).string_path {
+        let facts = super::regex_value_memo::regex_value_facts(regex, tree, &pattern);
+        if facts.string_path {
             return self.regex_match_with_captures(&pattern, text);
         }
-        let parsed = self.parse_regex_value(regex)?;
+        let parsed = self.parse_regex_value_with_facts(&pattern, tree, &facts)?;
         let result = self.regex_match_with_parsed_captures(&parsed, text);
         if let Some(caps) = &result {
             self.persist_embedded_my_decls(caps, &HashSet::new());
@@ -252,6 +254,12 @@ impl Interpreter {
     }
 
     pub(super) fn parse_anchored_single_subrule(pattern: &str) -> Option<String> {
+        // The shape is `^ <name> $`: reject anything else before building the
+        // whitespace-free copy, as this runs on every match.
+        let trimmed = pattern.trim();
+        if !trimmed.starts_with('^') || !trimmed.ends_with('$') {
+            return None;
+        }
         let compact: String = pattern.chars().filter(|c| !c.is_whitespace()).collect();
         let inner = compact.strip_prefix("^<")?.strip_suffix(">$")?;
         if inner.is_empty()

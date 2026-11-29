@@ -29,6 +29,16 @@ impl Interpreter {
         self.stack.push(Value::real_array(items));
     }
 
+    /// `MakeSlip` on the entry `depth` below the stack top (`MakeSlipAt`).
+    // Cost: O(e + d), e = elements slipped, d = depth.
+    pub(super) fn exec_make_slip_at_op(&mut self, depth: usize) -> Result<(), RuntimeError> {
+        let at = self.stack.len() - 1 - depth;
+        let above = self.stack.split_off(at + 1);
+        self.exec_make_slip_op()?;
+        self.stack.extend(above);
+        Ok(())
+    }
+
     pub(super) fn exec_make_slip_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap();
         // Slipping (`|EXPR`) always flattens through containers/itemization, e.g.
@@ -406,6 +416,19 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        // Plain `Str`/`Int`/`Num` operands, the common `~`: no BOOT box to
+        // hllize, no junction to thread, no `.Stringy`/`.Str` to dispatch
+        // (`coerce_stringy_operand` answers all three unchanged) and no Blob,
+        // so only a user `infix:<~>` or a user `^find_method` could answer
+        // differently. Each step below declines such operands one probe at a
+        // time (~800 Ir per `~`).
+        if Self::plain_concat_operand(&left)
+            && Self::plain_concat_operand(&right)
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.user_infix_override("infix:<~>")
+        {
+            return Ok(crate::builtins::str_prim::concat(left, &right));
+        }
         // A raw BOOT scalar box is its high-level value at an operator (#12881).
         let left = left.hllize_operand();
         let right = right.hllize_operand();
@@ -469,7 +492,15 @@ impl Interpreter {
         // one of them answers it unchanged. Infix `~`, `eq` and the other
         // string operators coerce two operands per call, so this skips a
         // dozen probes on their most common operand.
-        if matches!(v.view(), ValueView::Str(_)) {
+        //
+        // A plain `Int` or `Num` is answered unchanged for the same reason:
+        // it is not an `Instance`, `Package`, Proxy, Seq, Failure, Rational,
+        // Nil, Code, mixin or list, so every probe below declines it and the
+        // last match returns it as is (the pure `concat_values` renders it).
+        if matches!(
+            v.view(),
+            ValueView::Str(_) | ValueView::Int(_) | ValueView::Num(_)
+        ) {
             return Ok(v);
         }
         // An exact `ObjAt` / `ValueObjAt` instance (`.WHICH`) is its identity
@@ -478,7 +509,7 @@ impl Interpreter {
         // claim one, so it is answered before them: Monad keys its type cache
         // by `M.WHICH ~ '|' ~ T.WHICH`, two of these per key (#17331).
         if let ValueView::Instance { class_name, .. } = v.view()
-            && (class_name == "ObjAt" || class_name == "ValueObjAt")
+            && (class_name == crate::sym!("ObjAt") || class_name == crate::sym!("ValueObjAt"))
         {
             let cn = class_name.as_str();
             if !self.has_user_method(cn, "Stringy")
@@ -782,6 +813,12 @@ impl Interpreter {
     // `STRAND_MIN_BYTES` whose join cannot compose); O(n1 + n2) otherwise (a
     // small result, or a join that is renormalized over a bounded window).
     pub(crate) fn concat_values(left: Value, right: Value) -> Result<Value, RuntimeError> {
+        // Only an `Instance` (a Blob) or a holder around one takes the Buf
+        // branches below; two operands that are neither go straight to the
+        // string join, skipping four Blob probes per `~`.
+        if !Self::may_hold_buf(&left) && !Self::may_hold_buf(&right) {
+            return Ok(crate::builtins::str_prim::concat(left, &right));
+        }
         // `$blob.item` / `$sock.read(..).item` hands `~` a Scalar around the Blob;
         // rakudo decontainerizes it, so the byte-concatenation branch below must
         // see the Blob itself (LWP::Simple's `($status, $h, $content) = ...item`).
@@ -835,6 +872,23 @@ impl Interpreter {
         Ok(crate::builtins::str_prim::concat(left, &right))
     }
 
+    /// A `Str`, `Int` or `Num`: an operand every preparation step of infix
+    /// `~` leaves unchanged.
+    // Cost: O(1) — a tag probe, plus one view for a non-`Str`.
+    fn plain_concat_operand(v: &Value) -> bool {
+        v.is_str_value() || matches!(v.view(), ValueView::Int(_) | ValueView::Num(_))
+    }
+
+    /// Whether `v` is a Blob or a holder that may wrap one: the only values
+    /// the Buf branches of [`Self::concat_values`] act on.
+    // Cost: O(1) — one tag view.
+    fn may_hold_buf(v: &Value) -> bool {
+        matches!(
+            v.view(),
+            ValueView::Instance { .. } | ValueView::Scalar(_) | ValueView::ContainerRef(_)
+        )
+    }
+
     /// A Scalar/container holder around a Blob, peeled; anything else unchanged.
     // Cost: O(1) — one view match and, for a holder, one clone of the inner handle.
     fn peel_scalar_around_buf(v: Value) -> Value {
@@ -876,7 +930,7 @@ impl Interpreter {
 
     pub fn is_buf_value(val: &Value) -> bool {
         if let ValueView::Instance { class_name, .. } = val.view() {
-            crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+            crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
         } else {
             false
         }

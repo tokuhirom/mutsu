@@ -36,19 +36,69 @@ unsafe impl Send for Engine {}
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 
+/// The engine behind `guard`, created on first use.
+fn engine_in(guard: &mut Option<Engine>) -> Option<&mut Engine> {
+    if guard.is_none() {
+        let mut flags = settings::builder();
+        flags.set("opt_level", "speed").ok()?;
+        // ADR-19368: Cranelift's verifier is a development aid; it runs in
+        // debug builds and under `MUTSU_JIT_VERIFY=1`, not in release builds.
+        flags
+            .set(
+                "enable_verifier",
+                if super::vm_jit_verify::verifier_enabled() {
+                    "true"
+                } else {
+                    "false"
+                },
+            )
+            .ok()?;
+        let isa = cranelift_native::builder()
+            .ok()?
+            .finish(settings::Flags::new(flags))
+            .ok()?;
+        let builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
+        *guard = Some(Engine {
+            module: JITModule::new(builder),
+            fn_counter: 0,
+        });
+    }
+    guard.as_mut()
+}
+
+/// Run `f` with the process-wide JIT module and a fresh function-name number,
+/// for a compiler other than this file's (the native kernels, ADR-19288).
+/// `None` when the engine cannot be created on this host.
+pub(super) fn with_engine<R>(f: impl FnOnce(&mut JITModule, u64) -> Option<R>) -> Option<R> {
+    let mut guard = ENGINE.lock().ok()?;
+    let engine = engine_in(&mut guard)?;
+    engine.fn_counter += 1;
+    let n = engine.fn_counter;
+    f(&mut engine.module, n)
+}
+
 /// Compile `code` to a native Tier A body. `None` = bailout (unsupported
 /// opcode, or an internal Cranelift failure): the caller marks the chunk so
 /// it is never scanned again.
-pub(super) fn compile_chunk(code: &CompiledCode) -> Option<JitEntryFn> {
-    compile_range(code, 0, code.ops.len())
+pub(super) fn compile_chunk(code: &CompiledCode, arms: &SiteArms) -> Option<JitEntryFn> {
+    compile_range(code, 0, code.ops.len(), arms)
 }
+
+/// The method-site arms of a compilation, by op index
+/// (`Interpreter::jit_site_arms`).
+pub(super) type SiteArms = rustc_hash::FxHashMap<usize, usize>;
 
 /// Compile the opcode sub-range `[start, end)` of `code` to a native body
 /// (ADR-0004 J4b hot-loop entry: a compound loop's body/cond executed by
 /// `run_range`). Same acceptance rules as a whole chunk, plus: every jump
 /// must stay inside the range (a target of exactly `end` is the normal
 /// fall-through exit). `None` = bailout, cached per range by the caller.
-pub(super) fn compile_range(code: &CompiledCode, start: usize, end: usize) -> Option<JitEntryFn> {
+pub(super) fn compile_range(
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+    arms: &SiteArms,
+) -> Option<JitEntryFn> {
     // Static support scan + jump-target collection. Any opcode outside the
     // Tier A set rejects the whole range (no partial compilation).
     let mut targets: std::collections::HashSet<usize> = std::collections::HashSet::new();
@@ -143,7 +193,7 @@ pub(super) fn compile_range(code: &CompiledCode, start: usize, end: usize) -> Op
             }
         }
     }
-    build(code, start, end, &targets)
+    build(code, start, end, &targets, arms)
 }
 
 /// Static half of the Tier B `GetLocal` fast-path eligibility (ADR-0004
@@ -209,6 +259,7 @@ fn build(
     start: usize,
     end: usize,
     targets: &std::collections::HashSet<usize>,
+    arms: &SiteArms,
 ) -> Option<JitEntryFn> {
     // `MUTSU_JIT_DUMP` (#7737): when on, every emitted instruction is tagged
     // with its source opcode index so the dump can report a per-opcode byte
@@ -216,22 +267,7 @@ fn build(
     // then is this `OnceLock` read.
     let dump = super::vm_jit_dump::mode();
     let mut guard = ENGINE.lock().unwrap();
-    let engine = match guard.as_mut() {
-        Some(e) => e,
-        None => {
-            let mut flags = settings::builder();
-            flags.set("opt_level", "speed").ok()?;
-            let isa = cranelift_native::builder()
-                .ok()?
-                .finish(settings::Flags::new(flags))
-                .ok()?;
-            let builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
-            guard.insert(Engine {
-                module: JITModule::new(builder),
-                fn_counter: 0,
-            })
-        }
-    };
+    let engine = engine_in(&mut guard)?;
     let module = &mut engine.module;
 
     let frontend_config = module.target_config();
@@ -325,11 +361,17 @@ fn build(
 
     // `open` = the current block still needs a terminator.
     let mut open = true;
+    // The op just emitted together with the one before it (a fused
+    // element store and its sink): skip it.
+    let mut fused_next = false;
     for (i, op) in code.ops[start..end]
         .iter()
         .enumerate()
         .map(|(k, op)| (start + k, op))
     {
+        if std::mem::take(&mut fused_next) {
+            continue;
+        }
         if let Some(&blk) = block_at.get(&i) {
             if open {
                 b.ins().jump(blk, &[]);
@@ -408,6 +450,15 @@ fn build(
             OpCode::Mul if tier_b.is_some() => {
                 let tb = tier_b.as_ref().unwrap();
                 tb.emit_int_num_arith(&mut b, IntArith::Mul, helpers::mul as *const () as usize);
+            }
+            OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor if let Some(tb) = &tier_b => {
+                use super::vm_jit_tier_b_bitop::IntBitOp;
+                let (bop, shim) = match op {
+                    OpCode::BitAnd => (IntBitOp::And, helpers::bit_and as *const () as usize),
+                    OpCode::BitOr => (IntBitOp::Or, helpers::bit_or as *const () as usize),
+                    _ => (IntBitOp::Xor, helpers::bit_xor as *const () as usize),
+                };
+                tb.emit_int_bitop(&mut b, bop, shim);
             }
             OpCode::IntDiv if tier_b.is_some() => {
                 let tb = tier_b.as_ref().unwrap();
@@ -699,6 +750,17 @@ fn build(
                 b.switch_to_block(next);
                 check_status(&mut b, status);
             }
+            OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } if arms.contains_key(&i) => {
+                let opidx = b.ins().iconst(types::I32, i as i64);
+                let arm = b.ins().iconst(ptr, arms[&i] as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_call,
+                    super::vm_jit_site_arm::call_method_arm as *const () as usize,
+                    &[interp, codep, opidx, arm],
+                )?;
+                check_status(&mut b, status);
+            }
             OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } => {
                 let f = if matches!(op, OpCode::CallMethod { .. }) {
                     helpers::call_method as *const () as usize
@@ -759,14 +821,43 @@ fn build(
                     helpers::jump_if_true_cond as *const () as usize,
                 );
             }
-            OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::JumpIfNotNil(t) => {
+            OpCode::JumpIfNotNil(t) => {
+                // `//`'s condition shim answers with a status, because a
+                // `Proxy` operand's FETCH can throw (#19611): `JIT_STATUS_TAKEN`
+                // branches, `JIT_STATUS_OK` falls through, anything else is an
+                // error status the function returns.
+                let t = *t as usize;
+                let status = call_helper(
+                    &mut b,
+                    sigs.s1,
+                    helpers::jump_if_not_nil_cond as *const () as usize,
+                    &[interp],
+                )?;
+                let taken = b.ins().icmp_imm_u(
+                    cranelift_codegen::ir::condcodes::IntCC::Equal,
+                    status,
+                    super::vm_jit::JIT_STATUS_TAKEN as i64,
+                );
+                let fall = b.create_block();
+                if t <= i {
+                    let poll = b.create_block();
+                    b.ins().brif(taken, poll, &[], fall, &[]);
+                    b.switch_to_block(poll);
+                    let _ = emit_safepoint(&mut b, safepoint_fn, i as u32);
+                    b.ins().jump(block_at[&t], &[]);
+                } else {
+                    b.ins().brif(taken, block_at[&t], &[], fall, &[]);
+                }
+                b.switch_to_block(fall);
+                check_status(&mut b, status);
+            }
+            OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
                 // Conditional branch: the cond helper returns 1 when the jump
-                // must be taken (JumpIfFalse pops the tested value; the other
-                // two peek, mirroring their interpreter arms).
+                // must be taken (JumpIfFalse pops the tested value; JumpIfTrue
+                // peeks, mirroring their interpreter arms).
                 let cond_fn = match op {
                     OpCode::JumpIfFalse(_) => helpers::jump_if_false_cond as *const () as usize,
-                    OpCode::JumpIfTrue(_) => helpers::jump_if_true_cond as *const () as usize,
-                    _ => helpers::jump_if_not_nil_cond as *const () as usize,
+                    _ => helpers::jump_if_true_cond as *const () as usize,
                 };
                 let t = *t as usize;
                 let cond = call_helper(&mut b, sigs.s1, cond_fn, &[interp])?;
@@ -847,6 +938,64 @@ fn build(
                         &[interp, codep, opidx, fnsp],
                     )?;
                     check_status(&mut b, status);
+                } else if super::vm_jit_element_step::sunk_element_store_at(code, i, end)
+                    && !block_at.contains_key(&(i + 1))
+                {
+                    // An element store statement and its sink, as one shim.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_element_step::element_store_sunk as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                    fused_next = true;
+                } else if matches!(op, OpCode::GetBareWord(_)) {
+                    // A bare word: its site memo's hit without the
+                    // interpreter dispatch, else the generic op.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_bareword_step::bareword_step as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                } else if matches!(op, OpCode::SetVarDynamic { .. }) {
+                    // A `my` declaration's binding step: its body without the
+                    // interpreter dispatch.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_set_var_dynamic_step::set_var_dynamic_step as *const ()
+                            as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                } else if matches!(op, OpCode::StringConcat(_)) {
+                    // A string interpolation: the op's body without the
+                    // interpreter dispatch.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_concat_step::concat_step as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                } else if super::vm_jit_element_step::is_element_step_op(op) {
+                    // An element read or store: its fast lane without the
+                    // interpreter dispatch (#19286), else the generic op.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_element_step::element_step as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
                 } else if step_supported(op) {
                     // Generic straight-line step: one interpreter dispatch.
                     let opidx = b.ins().iconst(types::I32, i as i64);
@@ -886,7 +1035,7 @@ fn build(
         .declare_function(&name, Linkage::Local, &ctx.func.signature)
         .ok()?;
     super::vm_jit_dump::before_define(dump, &name, code, start, end, &mut ctx);
-    module.define_function(id, &mut ctx).ok()?;
+    super::vm_jit_verify::define_function_checked(module, id, &mut ctx, "bytecode JIT")?;
     let code_len = super::vm_jit_dump::after_define(dump, &name, &ctx);
     module.clear_context(&mut ctx);
     module.finalize_definitions().ok()?;

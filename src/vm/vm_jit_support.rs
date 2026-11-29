@@ -77,6 +77,11 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::GetCodeVarLocal { .. }
             | OpCode::GetSelfOrNoSelf(_)
             | OpCode::GetUpvalue { .. }
+            // `GetUpvalue` fused with the `Index` reading it (ADR-18637):
+            // straight-line like both halves. Unlisted, a `start` block reading
+            // a captured array in a loop (`@alias[$i +& 255]`) ran interpreted.
+            | OpCode::IndexUpvalue { .. }
+            | OpCode::GetLexFree { .. }
             // Variable writes / declarations
             | OpCode::SetGlobal(_)
             | OpCode::SetGlobalRaw { .. }
@@ -145,6 +150,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::NqpOp { .. }
             | OpCode::NqpAttrC(..)
             | OpCode::NqpCreateC(..)
+            | OpCode::NqpIsTypeC(..)
             // In-place container mutation
             | OpCode::ArrayPush { .. }
             | OpCode::TagContainerRef(..)
@@ -177,6 +183,13 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::IndexArgRef(..)
             | OpCode::RwArgCalleeBindsContainer(..)
             | OpCode::IndexAutovivifyLazy { .. }
+            // `%h{$k}++` / `@a[$i]--`: straight-line like the prefix forms
+            // listed above (the lean `%` step, else the generic increment,
+            // which may run a user `.succ` and raise like any other step).
+            // Unlisted, every loop counting into a hash
+            // (`for @words -> $w { %c{$w}++ }`) ran interpreted.
+            | OpCode::PostIncrementIndex(..)
+            | OpCode::PostDecrementIndex(..)
             // String / bool / numeric helpers
             | OpCode::StringConcat(_)
             | OpCode::StrCoerce
@@ -195,6 +208,11 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::SinkPop(_, _)
             | OpCode::SinkPopCall(_)
             | OpCode::SinkPopKeepProxy(_, _)
+            // An assignment statement's sink: straight-line like `SinkPop`
+            // (its arm drains a lazy value or raises a fatal Failure, then
+            // steps). Unlisted, every loop body holding an element store
+            // (`@a[$i] = $v;`) was rejected whole and ran interpreted (#19285).
+            | OpCode::SinkPopAssign
             // Topic / context markers
             | OpCode::MarkBindContext
             // `my $x := ...`'s scalar-bind marker, the sibling of

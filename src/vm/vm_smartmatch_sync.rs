@@ -147,6 +147,14 @@ impl Interpreter {
                 Self::value_sync_at(item, left_is_hash, depth + 1, seen, names);
             }
         };
+        // A lazy `Match` holds no regex the smartmatch would run -- it falls in
+        // the same no-op bucket as the eager Instance it presents as -- and
+        // `view()` would force its materialization. That cost is per element:
+        // `$s ~~ s:g/../../` returns the list of every occurrence's Match, and
+        // syncing it used to materialize (and then drop) each one.
+        if value.is_lazy_match_value() {
+            return;
+        }
         match value.view() {
             ValueView::Regex(pattern) => {
                 merge_names(names, &regex_pattern_var_names(pattern.as_str()))
@@ -203,6 +211,73 @@ impl Interpreter {
             }
             _ => {}
         }
+    }
+
+    /// [`Self::smartmatch_rhs_sync`] and [`Self::smartmatch_rhs_adverb_names`]
+    /// of the `SmartMatchExpr` op whose RHS is `[rhs_start, rhs_end)`, computed
+    /// for every such op of the chunk on first use and memoized on it: both
+    /// are pure functions of the chunk's ops and constants.
+    // Cost: O(1) after the chunk's first smartmatch; that first call is
+    // O(o + p), o = the chunk's ops, p = the total length of the patterns its
+    // smartmatch RHSs hold.
+    pub(super) fn smartmatch_rhs_names(
+        code: &CompiledCode,
+        rhs_start: usize,
+        rhs_end: usize,
+    ) -> std::sync::Arc<crate::opcode::SmartMatchRhsNames> {
+        let compute = |start: usize, end: usize| {
+            std::sync::Arc::new(crate::opcode::SmartMatchRhsNames {
+                sync: Self::smartmatch_rhs_sync(code, start, end),
+                adverb: Self::smartmatch_rhs_adverb_names(code, start, end),
+            })
+        };
+        let table = code.smartmatch_rhs_names.get_or_init(|| {
+            code.ops
+                .iter()
+                .enumerate()
+                .filter_map(|(i, op)| match op {
+                    OpCode::SmartMatchExpr { rhs_end, .. } => {
+                        Some((i + 1, compute(i + 1, *rhs_end as usize)))
+                    }
+                    _ => None,
+                })
+                .collect()
+        });
+        match table.get(&rhs_start) {
+            Some(names) => std::sync::Arc::clone(names),
+            None => compute(rhs_start, rhs_end),
+        }
+    }
+
+    /// Whether the RHS `[rhs_start, rhs_end)` is a lone regex literal load
+    /// whose closure will carry every one of `names` itself: each is captured
+    /// from a local slot that holds a value, so `capture_regex_closure` takes
+    /// it from that slot (never from `env`), and the match installs it over
+    /// `env` for the engine's by-name reads (`install_regex_closure_scope`).
+    /// Publishing those names before the RHS, and again from the RHS value
+    /// (whose pattern is the same literal), is then invisible to the match.
+    // Cost: O(n * c), n = names, c = the literal's captures (both a handful).
+    pub(super) fn lone_regex_closure_covers(
+        &self,
+        code: &CompiledCode,
+        rhs_start: usize,
+        rhs_end: usize,
+        names: &[String],
+    ) -> bool {
+        if rhs_end != rhs_start + 1 {
+            return false;
+        }
+        let Some(OpCode::LoadRegexClosure { captures, .. }) = code.ops.get(rhs_start) else {
+            return false;
+        };
+        names.iter().all(|name| {
+            captures.iter().any(|(sym, slot)| {
+                *slot != crate::opcode::NOT_A_LOCAL
+                    && *slot != crate::opcode::OUTER_STORE_ONLY
+                    && sym.as_str() == name.as_str()
+                    && self.locals.get(*slot as usize).is_some_and(|v| !v.is_nil())
+            })
+        })
     }
 
     /// Publish the locals `names` selected (env-key spellings).

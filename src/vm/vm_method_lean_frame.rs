@@ -45,9 +45,50 @@ pub(super) fn lean_frame_eligible(
     receiver: Symbol,
     can_skip_merge: bool,
 ) -> bool {
+    lean_frame_eligible_with(
+        interp,
+        def,
+        cc,
+        owner,
+        receiver,
+        can_skip_merge,
+        LeanShapes::Method,
+    )
+}
+
+/// Which parameter and body shapes [`lean_frame_eligible_with`] admits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LeanShapes {
+    /// A planned method call (`vm_method_call_plan`): positional parameters
+    /// only, and a body that creates no closure.
+    Method,
+    /// A construction phase step (`BUILD`/`TWEAK`, `ctor_phase_plan`): also
+    /// optional, untyped, default-less attributive named parameters
+    /// (`:$!x`, `:@!x`, `:%!x`), bound by the fast binders' shared named arm
+    /// (`bind_named_param_fast`), and a body that creates closures. A closure
+    /// captures the frame's env as it stands when it is built
+    /// (`capture_closure_env`), so the frame's exit dropping or carrying its
+    /// overlay does not reach it; the one thing the general binder does for
+    /// such a body that a lean frame did not is root the frame's callable id
+    /// (`set_callable_id`, which `$_`/`$!` resolution for the closure's calls
+    /// reads), and the lean frame does that too for a body with closures.
+    PhaseStep,
+}
+
+/// [`lean_frame_eligible`] for the given shapes.
+// Cost: O(p + l), p = parameters, l = local slots.
+pub(crate) fn lean_frame_eligible_with(
+    interp: &Interpreter,
+    def: &crate::runtime::MethodDef,
+    cc: &CompiledCode,
+    owner: Symbol,
+    receiver: Symbol,
+    can_skip_merge: bool,
+    shapes: LeanShapes,
+) -> bool {
     let owner_name = owner.as_str();
     can_skip_merge
-        && cc.closure_compiled_codes.is_empty()
+        && (shapes == LeanShapes::PhaseStep || cc.closure_compiled_codes.is_empty())
         && def.deprecated_message.is_none()
         && !cc.uses_callframe
         && !cc.uses_dispatcher
@@ -70,13 +111,15 @@ pub(super) fn lean_frame_eligible(
         && !interp.method_has_role_bindings(def, owner_name, receiver.as_str())
         && interp.attr_default_classes(owner_name, receiver.as_str()) == (false, false)
         && def.param_defs.iter().all(|pd| {
-            lean_param_ok(pd)
+            (lean_param_ok(pd) || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd)))
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
-                    // A builtin type that nothing in scope renames.
+                    // A builtin type, or a user class (not a role, subset or
+                    // enum, whose checks read more than the instance's class),
+                    // that nothing in scope renames.
                     matches!(
                         interp.resolved_param_constraint_cow(pd, tc),
                         std::borrow::Cow::Borrowed(_)
-                    )
+                    ) && (lean_type_ok(tc) || interp.is_lean_nominal_class(tc))
                 })
         })
 }
@@ -110,6 +153,20 @@ fn lean_type_ok(tc: &str) -> bool {
         )
 }
 
+/// Whether `tc` is spelled like a plain nominal class name: no smiley, no
+/// parameterization, no coercion, no definiteness or native lower-case form.
+/// `lean_frame_eligible` then requires it to name a registered user class.
+// Cost: O(k), k = length of `tc`.
+fn plain_class_name(tc: &str) -> bool {
+    tc.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && tc
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':'))
+        && !tc.ends_with(':')
+        && !tc.contains(":D")
+        && !tc.contains(":U")
+}
+
 /// A parameter the lean binder binds: the plain invocant, the implicit
 /// `*%_`, or an untyped, trait-less, required positional `$` scalar.
 // Cost: O(1).
@@ -139,7 +196,10 @@ fn lean_param_ok(pd: &crate::ast::ParamDef) -> bool {
         && !pd.does_target
         && !pd.block_param
         && pd.default.is_none()
-        && pd.type_constraint.as_deref().is_none_or(lean_type_ok)
+        && pd
+            .type_constraint
+            .as_deref()
+            .is_none_or(|tc| lean_type_ok(tc) || plain_class_name(tc))
         && !pd.is_type_only()
         && pd.type_capture.is_none()
         && pd.literal_value.is_none()
@@ -152,10 +212,37 @@ fn lean_param_ok(pd: &crate::ast::ParamDef) -> bool {
         && pd.trait_args.is_empty()
 }
 
+/// An optional, untyped, trait-less, default-less attributive named
+/// parameter (`:$!x`, `:@!x`, `:%!x`, or the public `.` twigil): the shape
+/// the fast-path gate admits on every call (`named_param_fast_eligible`)
+/// and the fast binders' shared named arm binds (`bind_named_param_fast`).
+// Cost: O(1).
+pub(crate) fn lean_attributive_named_ok(pd: &crate::ast::ParamDef) -> bool {
+    pd.named
+        && crate::value::attr_twigil_base(&pd.name).is_some()
+        && Interpreter::named_param_fast_match_key(pd).is_some()
+        && !pd.required
+        && pd.default.is_none()
+        && pd.type_constraint.is_none()
+        && pd.type_capture.is_none()
+        && pd.where_constraint.is_none()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.code_signature.is_none()
+        && pd.literal_value.is_none()
+        && pd.shape_constraints.is_none()
+        && pd.traits.is_empty()
+        && pd.trait_args.is_empty()
+        && !pd.slurpy
+        && !pd.double_slurpy
+        && !pd.sigilless
+        && !pd.is_invocant
+}
+
 /// The resolved, planned call a lean frame runs.
 pub(super) struct LeanMethodCall<'a> {
     /// The receiver's class (a metamethod's `state` is keyed by it).
-    pub(super) receiver_class_name: &'a str,
+    pub(super) receiver_class: Symbol,
     /// The class that declares the method.
     pub(super) owner_sym: Symbol,
     pub(super) method_sym: Symbol,
@@ -168,6 +255,13 @@ pub(super) struct LeanMethodCall<'a> {
     /// the overlay; otherwise it carries the frame's pending runtime-name
     /// writes out, as the fast binder's non-skip exit does.
     pub(super) can_skip_merge: bool,
+    /// The body a slot frame runs (`MethodCallPlan::slot_body`); `None` runs
+    /// `cc`. Only the ops run from it: frame plans and facts stay keyed on
+    /// `cc`, the method's own code.
+    pub(super) slot_body: Option<&'a CompiledCode>,
+    /// The phase step's attributive-parameter slots
+    /// (`vm_attr_param_slots`); `None` for a method call.
+    pub(super) attr_slots: Option<&'a super::vm_attr_param_slots::AttrSlotHint>,
 }
 
 impl Interpreter {
@@ -181,8 +275,18 @@ impl Interpreter {
         let mut params = def
             .param_defs
             .iter()
-            .filter(|pd| !pd.is_invocant && !pd.slurpy);
+            .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.named);
         args.iter().all(|a| {
+            // A named argument binds a named parameter (an attributive one,
+            // `LeanShapes::PhaseStep`) or the implicit `*%_`: only the
+            // implicit `Any` check of its value is per call, as the gate's
+            // `named_mu_only_arg`.
+            if a.is_string_pair_value() {
+                return match a.view() {
+                    ValueView::Pair(_, v) => !v.is_proxy_value() && self.light_arg_is_any(v),
+                    _ => false,
+                };
+            }
             let Some(pd) = params.next() else {
                 return false;
             };
@@ -192,7 +296,15 @@ impl Interpreter {
             match pd.type_constraint.as_deref() {
                 None => self.light_arg_is_any(a),
                 Some("Mu") => true,
-                Some(tc) => self.type_matches_value(tc, a),
+                Some(tc) if lean_type_ok(tc) => self.type_matches_value(tc, a),
+                // A user class (admitted by `lean_frame_eligible`): an instance
+                // of exactly that class passes. Anything else -- a subclass
+                // instance, the type object, a junction -- goes to the general
+                // binder, which decides it in full.
+                Some(tc) => matches!(
+                    a.view(),
+                    ValueView::Instance { class_name, .. } if class_name.as_str() == tc
+                ),
             }
         })
     }
@@ -225,7 +337,7 @@ impl Interpreter {
             self.call_compiled_method_lean_in_unit(call, args, base)
         );
         let &LeanMethodCall {
-            receiver_class_name,
+            receiver_class,
             owner_sym,
             method_sym,
             method_def,
@@ -233,6 +345,9 @@ impl Interpreter {
             compiled_fns,
             body_package,
             can_skip_merge,
+            // The lean frame runs the method's own code.
+            slot_body: _,
+            attr_slots,
         } = call;
         // A non-multi winner: nothing to skip (see the general binder).
         self.pending_skip_constraint_recheck = false;
@@ -259,7 +374,9 @@ impl Interpreter {
             self.set_env(scoped);
         }
         let method_callable_id = crate::value::next_instance_id();
-        if !can_skip_merge {
+        // A body with closures roots its callable id whether or not its exit
+        // merges, as the general binder does (`skip_env_setup` there).
+        if !can_skip_merge || !cc.closure_compiled_codes.is_empty() {
             // As the fast binder's non-skip arm: the rooted frame answers `$_`
             // and `$!` for the callees this body runs.
             self.env_mut().set_callable_id(method_callable_id as i64);
@@ -287,7 +404,7 @@ impl Interpreter {
             let pd = method_def.param_defs.get(idx);
             if pd.is_some_and(|pd| pd.is_invocant) {
                 let invocant = self
-                    .take_implicit_self_invocant_arrival(method_sym.as_str(), pd)
+                    .take_implicit_self_invocant_arrival_sym(method_sym, pd)
                     .unwrap_or_else(|| base.clone());
                 param_values.push((param_name.as_str(), param_syms[idx], invocant));
                 continue;
@@ -295,7 +412,30 @@ impl Interpreter {
             if pd.is_some_and(|pd| pd.slurpy) {
                 continue;
             }
-            if let Some(val) = args_iter.next() {
+            // An attributive named parameter (`LeanShapes::PhaseStep`): the
+            // fast binders' shared named arm writes the attribute and gives
+            // the value the frame's local starts from.
+            if let Some(pd) = pd.filter(|pd| pd.named) {
+                let (val, _) = self.bind_named_param_fast(
+                    owner_sym,
+                    method_def,
+                    idx,
+                    pd,
+                    &args,
+                    attrs_cell
+                        .as_ref()
+                        .map(|cell| super::vm_named_param_bind::AttrTarget {
+                            cell,
+                            hint: attr_slots,
+                        }),
+                );
+                param_values.push((param_name.as_str(), param_syms[idx], val));
+                continue;
+            }
+            // Positional parameters take the positional arguments in order;
+            // a named argument binds by name.
+            let next_positional = args_iter.by_ref().find(|a| !a.is_string_pair_value());
+            if let Some(val) = next_positional {
                 param_values.push((
                     param_name.as_str(),
                     param_syms[idx],
@@ -386,7 +526,7 @@ impl Interpreter {
         // A method's `state` is keyed by its type; the body has none
         // (`lean_frame_eligible`), but a block nested in it may ask.
         let saved_state_scope = self.lexicals.state_scope_id.take();
-        self.scope_method_state(method_sym.as_str(), receiver_class_name, owner_sym);
+        self.scope_method_state_sym(method_sym, receiver_class, owner_sym);
         self.reconcile_captured_readonly_ex(
             method_def.captured_readonly.as_ref(),
             cc,
@@ -407,6 +547,7 @@ impl Interpreter {
                 class: Some(class_val),
                 role: None,
             },
+            false,
         );
 
         let let_mark = self.let_saves_len();
@@ -518,5 +659,17 @@ impl Interpreter {
             self.finalize_method_result_fast(cc, final_result, spec, effective, return_fast)
         };
         final_result.map(|v| (Self::method_frame_result_sharing(&base, v), None))
+    }
+
+    /// Whether `name` is a registered class that is not a role, subset or
+    /// enum: a type a value passes exactly when its class is it or inherits
+    /// it.
+    // Cost: O(1), four registry probes.
+    pub(super) fn is_lean_nominal_class(&self, name: &str) -> bool {
+        let registry = self.registry();
+        registry.classes.contains_key(name)
+            && !registry.roles.contains_key(name)
+            && !registry.subsets.contains_key(name)
+            && !registry.enum_types.contains_key(name)
     }
 }

@@ -413,7 +413,7 @@ impl Interpreter {
                 node.class,
                 crate::rakuast::RakuAstClass::CompUnit | crate::rakuast::RakuAstClass::StatementList
             ) && stmts.iter().any(|s| {
-                matches!(s, Stmt::SubDecl { name, multi: false, .. } if name.as_str() == "MAIN")
+                matches!(s, Stmt::SubDecl { name, multi: false, .. } if *name == crate::sym!("MAIN"))
             }) {
                 stmts.push(Stmt::Expr(crate::ast::Expr::Call {
                     name: crate::symbol::Symbol::intern("__mutsu_dispatch_main"),
@@ -423,16 +423,16 @@ impl Interpreter {
             }
             // The tree is the unit `$*CU` names while it compiles.
             let _unit = crate::unit_source_text::UnitSourceTextGuard::enter_tree(first_arg.clone());
-            // Pod blocks written into the tree are the unit's `$=pod`, which
-            // is the EVAL's own: the caller's is put back afterwards.
+            // The tree's Pod belongs to EVAL; the caller's is restored afterwards.
             let docs = crate::rakuast::eval_docs::collect(node);
-            // A parsed tree whose Pod is a shape the writer does not produce
-            // (a table, a comment, a margin) is the unit's `$=pod` through the
-            // source it was parsed from.
+            let finish = crate::rakuast::unit_finish::read(node);
+            let finish = matches!(finish.view(), ValueView::Str(_)).then_some(finish);
+            // A parsed tree's Pod may need its source (table, comment, margin):
+            // the writer cannot produce those shapes.
             let Some(pod) = crate::rakuast::origin_pod_source(node)
                 .or_else(|| crate::rakuast::pod_source(node))
             else {
-                let result = self.eval_lowered_unit_with_docs(stmts, docs);
+                let result = self.eval_lowered_unit_with_docs(stmts, docs, finish);
                 if result.is_ok() {
                     self.record_evaluated_package_types(node);
                 }
@@ -441,7 +441,7 @@ impl Interpreter {
             let previous_pod = self.env.get("=pod").cloned();
             self.env.remove("=pod");
             let result = match self.collect_pod_sources(&pod) {
-                Ok(()) => self.eval_lowered_unit_with_docs(stmts, docs),
+                Ok(()) => self.eval_lowered_unit_with_docs(stmts, docs, finish),
                 Err(e) => Err(e),
             };
             if result.is_ok() {
@@ -493,6 +493,8 @@ impl Interpreter {
             }
         }
         let code = Self::positional_string(args, 0);
+        // EVAL parses the source codepoints, not Str's escaped marker bytes.
+        let code = crate::grapheme_break::unescape_literal_marker(&code);
         if let Some(lang) = Self::named_value(args, "lang") {
             let lang = lang.to_string_value();
             if !lang.eq_ignore_ascii_case("raku") && !lang.eq_ignore_ascii_case("perl6") {
@@ -509,11 +511,8 @@ impl Interpreter {
                 return Err(err);
             }
         }
-        // `EVAL $code, context => $ctx` compiles the string as if it stood at
-        // `$ctx`'s frame, so a package the snippet declares is named after the
-        // caller and not after whichever module called EVAL. Without this a
-        // `throws-like 'class Foo { ... }', X::...` written against the real
-        // `Test` module reports `Test::Foo`.
+        // `context => $ctx` compiles in that frame's package; a Test.throws-like
+        // snippet declaring Foo must not create Test::Foo.
         let context_arg = Self::named_value(args, "context");
         let saved_package = context_arg
             .as_ref()
@@ -585,6 +584,18 @@ impl Interpreter {
         {
             self.repl_compiler.session_units.insert(unit_sym);
         }
+        // The snippet's mainline is a `<unit>` frame of its own in a
+        // backtrace, called from here (#19242). Taken before `?FILE` moves on
+        // to the unit, so the call site is the caller's file.
+        let eval_frames_saved = {
+            let depth = self.routine_stack.len();
+            let line = self.current_source_line();
+            let file = self.executing_source_file_sym();
+            let package = self.current_package_sym();
+            self.routine_stack
+                .evals
+                .enter(depth, unit_sym, package, line, file)
+        };
         let saved_unit = std::mem::replace(&mut self.current_unit, unit_sym);
         self.env
             .insert("?FILE".to_string(), Value::str(unit_name.clone()));
@@ -639,6 +650,9 @@ impl Interpreter {
                 self.env.insert_sym(sym, value);
             }
         }
+        // Left before the compile-failure handling below: a snippet that
+        // never compiled has no running frame of its own.
+        self.routine_stack.evals.leave(eval_frames_saved);
         // A compile-time diagnosis (`X::Comp`/`X::Syntax::*`) raised while
         // parsing the EVAL'd string reports `.filename` matching the EVAL
         // pseudo-file (rakudo: `/EVAL/`), just like `.line` reports the line
@@ -671,6 +685,22 @@ impl Interpreter {
                 attributes
                     .insert_if_absent("filename".to_string(), Value::str(compile_name.clone()));
                 attributes.insert_if_absent("file".to_string(), Value::str(compile_name));
+                // rakudo's compile failure carries the backtrace of the `EVAL`
+                // call that compiled it (under the compiler's own frames), so
+                // `.backtrace` is defined; it is not a runtime one (#19242).
+                if !attributes.contains_key("backtrace") {
+                    attributes.insert(
+                        "backtrace".to_string(),
+                        self.build_backtrace_value_with_runtime(false),
+                    );
+                }
+            } else if e.exception.is_none() {
+                // Not built yet (a typed `X::Syntax::...: ` message): build it
+                // now, with that backtrace, so every CATCH path sees one.
+                let exception = e.exception_value_with_backtrace(|| {
+                    Some(self.build_backtrace_value_with_runtime(false))
+                });
+                e.exception = Some(Box::new(exception));
             }
         }
         crate::parser::set_parser_source_file(saved_source_file);

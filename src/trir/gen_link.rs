@@ -164,18 +164,20 @@ impl Interpreter {
         frame: TrFrame,
         compiled_fns: &CompiledFns,
     ) -> Result<GenOutcome, RuntimeError> {
-        if !self.trir.gen_links.links.contains_key(&(chunk.id, site)) {
-            return Ok(GenOutcome::NotLinked);
-        }
-        let ctx = self.trir_gen_context();
-        let Some(link) = self.trir.gen_links.links.get(&(chunk.id, site)) else {
+        // One probe: the link's fields are copied out before the state the
+        // link was observed in is computed (that reads `self`).
+        let Some((link_ctx, callee, callee_pkg)) = self
+            .trir
+            .gen_links
+            .links
+            .get(&(chunk.id, site))
+            .map(|link| (link.ctx, link.chunk.clone(), link.pkg))
+        else {
             return Ok(GenOutcome::NotLinked);
         };
-        if link.ctx != ctx {
+        if link_ctx != self.trir_gen_context() {
             return Ok(GenOutcome::NotLinked);
         }
-        let callee = link.chunk.clone();
-        let callee_pkg = link.pkg;
         if callee.params.len() != call.args.len()
             || (self.any_routine_wrapped() && self.routine_is_wrapped(&call.name.resolve()))
         {
@@ -196,10 +198,10 @@ impl Interpreter {
             self.try_trir_gen_link(chunk, site, call, frame, compiled_fns)
         );
         // A parameter type check can resolve a type name, whose miss path
-        // reads the top frame: push the deferred entries first.
-        if callee.params.iter().any(|p| p.check.is_some()) {
-            self.trir_observe();
-        }
+        // reads the top frame: the deferred entries are pushed before the
+        // first check that cannot be decided from the type tables alone
+        // (`uni_accepts_by_own_type`, JSON::Fast's `Uni:D \codes`).
+        let mut observed = false;
         let n_values = call
             .args
             .iter()
@@ -233,8 +235,9 @@ impl Interpreter {
                 continue;
             }
             // A variable handed to a sigilless parameter binds its
-            // container; only a computed value is a plain slot.
-            if p.sigilless && !matches!(arg, TrArg::Value(_)) {
+            // container; only a computed value is a plain slot, unless the
+            // body reads the parameter before any effect.
+            if p.sigilless && !p.value_at_entry && !matches!(arg, TrArg::Value(_)) {
                 self.trir.pop_frame(callee_frame);
                 return Ok(GenOutcome::NotLinked);
             }
@@ -254,12 +257,27 @@ impl Interpreter {
                     v
                 }
             };
+            // Whether the constraint's base type is already settled by the
+            // value's own type; the binder then skips asking it again.
+            let mut base_known = false;
+            if !observed && let Some(check) = &p.check {
+                base_known = self.uni_accepts_by_own_type(&check.base, &val);
+                if !base_known {
+                    self.trir_observe();
+                    observed = true;
+                }
+            }
             // A junction autothreads and an aggregate shares its container
             // into a `$` parameter; both are the generic binder's business.
-            let declines = matches!(
-                val.view(),
-                ValueView::Junction { .. } | ValueView::Array(..) | ValueView::Hash(..)
-            ) || self.bind_ro_param(callee_frame, p, &val).is_none();
+            // A scalar leaf or a `Uni` is neither, by its tag alone.
+            let declines = (!(val.is_scalar_leaf() || val.as_uni().is_some())
+                && matches!(
+                    val.view(),
+                    ValueView::Junction { .. } | ValueView::Array(..) | ValueView::Hash(..)
+                ))
+                || self
+                    .bind_ro_param_known(callee_frame, p, &val, base_known)
+                    .is_none();
             if declines {
                 self.trir.pop_frame(callee_frame);
                 return Ok(GenOutcome::NotLinked);

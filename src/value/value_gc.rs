@@ -44,6 +44,16 @@ impl Trace for super::PairData {
         self.value = Value::NIL;
         self.source = None;
     }
+    /// A pair of edgeless values (`name => "Rex"`, a named argument) cannot
+    /// be on a cycle.
+    // Cost: O(1).
+    fn currently_acyclic(&self) -> bool {
+        let key_ok = match &self.key {
+            super::PairKey::Value(key) => super::nanbox::word_has_no_gc_edge(key.nanbox_bits()),
+            _ => true,
+        };
+        key_ok && super::nanbox::word_has_no_gc_edge(self.value.nanbox_bits())
+    }
 }
 
 /// Whether an `Arc`-shared wrapper is *uniquely owned* — its only holder is the
@@ -420,10 +430,16 @@ impl Trace for SubData {
 
 /// An object's per-attribute cell holds `Value`s that can close a cycle
 /// (`$obj.parent = $obj`, mutually-referential objects). The attribute cell is
-/// interior-mutable (`AttrCell = Arc<RwLock<..>>`), so severing is a plain cell
+/// interior-mutable (`AttrCell = RwLock<..>`, inline in the node), so severing is a plain cell
 /// write. Second-wave migration (§11 step 9).
 impl Trace for InstanceAttrs {
     fn trace(&self, visit: &mut dyn FnMut(&ErasedGc)) {
+        // An alias node's one edge is its owner, which traces the attributes
+        // (ADR-19510).
+        if let Some(owner) = self.alias_owner() {
+            visit(&owner.erased());
+            return;
+        }
         // Raw: tracing must not materialize (allocate) lazy attributes, and a
         // pending lazy source holds no edges (see `lazy_attrs.rs`).
         for v in self.as_map_raw().values() {
@@ -434,6 +450,11 @@ impl Trace for InstanceAttrs {
         }
     }
     fn drop_gc_edges(&mut self) {
+        // An alias severs only its own edge: its owner may still be live.
+        if self.alias_owner().is_some() {
+            self.sever_alias_edge();
+            return;
+        }
         self.clear_gc_edges();
     }
     /// Queue the Raku `DESTROY` at node death (last-live-handle drop or cycle
@@ -444,6 +465,18 @@ impl Trace for InstanceAttrs {
     }
     fn finalize_clones_edges(&self) -> bool {
         self.queue_destroy && !self.finalized.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    /// An object whose attributes are all strings, numbers and other
+    /// edgeless values cannot be on a cycle. A loop that builds such objects
+    /// (`Dog.new(name => "Rex", legs => 4)`) survivor-drops each one at least
+    /// once, and each collect then trial-deleted thousands of them for
+    /// nothing (#19293). Asked at collect time only: a reused instance is
+    /// survivor-dropped on every method call, where the already-buffered
+    /// one-load fast path must stay (asking at every drop made those calls
+    /// ~2k instructions dearer).
+    // Cost: O(a), a = attributes.
+    fn acyclic_at_collect(&self) -> bool {
+        self.currently_edgeless()
     }
 }
 
@@ -505,9 +538,24 @@ impl Trace for super::MatchNode {
         if let Some(attrs) = self.forced() {
             visit(&attrs.erased());
         }
+        if let Some(list) = self.memoized_list() {
+            list.gc_trace(visit);
+        }
+        if let Some(named) = self.memoized_named() {
+            named.gc_trace(visit);
+        }
     }
     fn drop_gc_edges(&mut self) {
         self.take_attrs_for_gc();
+    }
+    /// No edge until the Match is materialized. A `~~` hit hands its Match
+    /// to `$/` and to the expression's result, so dropping the result was a
+    /// survivor-drop on every successful match: a candidate-buffer push
+    /// (~160 instructions, plus a `Weak` that kept the allocation until the
+    /// next drain) for a node the program usually never materializes.
+    // Cost: O(1).
+    fn currently_acyclic(&self) -> bool {
+        self.forced().is_none() && self.memoized_list().is_none() && self.memoized_named().is_none()
     }
 }
 
@@ -550,6 +598,11 @@ impl Trace for super::ContainerCell {
             return false;
         }
         drop(inner);
+        // Neither side field has ever been given a value: both are `None`
+        // without taking their locks (`ContainerCell::side_edges`).
+        if !self.may_have_side_edges() {
+            return true;
+        }
         matches!(self.quanthash_weight.try_lock(), Ok(w) if w.is_none())
             && matches!(self.default.try_lock(), Ok(d) if d.is_none())
     }

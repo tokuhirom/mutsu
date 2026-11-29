@@ -89,6 +89,14 @@ impl Interpreter {
         }
         let compiled_code = Self::resolve_closure_code(code, cc_idx);
         self.note_frame_lexical_closure_body(code, idx, &compiled_code);
+        // A block closes over its creator's topic binding. Share its container
+        // so later assignments are visible in either direction. Blocks with
+        // their own `$_` parameter (including WhateverCode) own that binding.
+        if compiled_code.as_ref().is_some_and(|cc| {
+            !cc.is_routine && cc.reads_topic && !cc.locals_sym.contains(&crate::symbol::wk::topic())
+        }) {
+            self.topic_container_cell();
+        }
         if spec.capture_match_var {
             self.capture_block_match_var(code, &compiled_code);
         }
@@ -151,18 +159,12 @@ impl Interpreter {
         if let Some(callable_type) = spec.callable_type {
             env.insert_sym(
                 crate::symbol::well_known::callable_type(),
-                Value::str_from(callable_type),
+                Self::callable_type_value(callable_type),
             );
         }
-        if let Some(source) = compiled_code
-            .as_ref()
-            .and_then(|cc| cc.whatever_source.as_deref())
-        {
-            env.insert_sym(
-                crate::symbol::wk::whatever_source(),
-                Value::str_from(source),
-            );
-        }
+        // A WhateverCode's source text (`*.flat`) stays on its compiled body,
+        // which the closure carries: `SubData::whatever_code_repr` reads it
+        // there, so creating one copies no string into its env.
         let source_line = compiled_code
             .as_ref()
             .and_then(|cc| cc.source_line)
@@ -335,5 +337,25 @@ impl Interpreter {
             | ValueView::LazyList(_) => true,
             _ => false,
         }
+    }
+
+    /// The `Str` value of a closure's callable type (`WhateverCode`,
+    /// `Method`, `Submethod`), built once per thread: every closure of that
+    /// kind shares it instead of allocating its own copy of the name.
+    // Cost: O(k), k = callable type names seen by this thread (at most three).
+    fn callable_type_value(name: &'static str) -> Value {
+        thread_local! {
+            static VALUES: std::cell::RefCell<Vec<(&'static str, Value)>> =
+                const { std::cell::RefCell::new(Vec::new()) };
+        }
+        VALUES.with(|values| {
+            let mut values = values.borrow_mut();
+            if let Some((_, val)) = values.iter().find(|(n, _)| *n == name) {
+                return val.clone();
+            }
+            let val = Value::str_from(name);
+            values.push((name, val.clone()));
+            val
+        })
     }
 }

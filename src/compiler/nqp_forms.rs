@@ -410,10 +410,7 @@ impl Compiler {
             e,
             Expr::Call { name, args, .. }
                 if matches!(args.len(), 2 | 3)
-                    && matches!(
-                        name.as_str(),
-                        "nqp::while" | "nqp::until" | "nqp::repeat_while" | "nqp::repeat_until"
-                    )
+                    && crate::sym_in!(*name, "nqp::while" | "nqp::until" | "nqp::repeat_while" | "nqp::repeat_until")
         )
     }
 
@@ -681,6 +678,9 @@ impl Compiler {
             return false;
         };
         if self.try_compile_nqp_attr_op(op, args) || self.try_compile_nqp_create(op, args) {
+            return true;
+        }
+        if self.try_compile_nqp_istype_site(op, id, args) {
             return true;
         }
         if matches!(op, "usecapture" | "savecapture" | "p6argvmarray") {

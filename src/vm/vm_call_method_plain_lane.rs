@@ -168,7 +168,6 @@ impl Interpreter {
         code: &CompiledCode,
         target_name: &str,
         target: Value,
-        method: &str,
         method_sym: crate::symbol::Symbol,
         args: Vec<Value>,
     ) -> Result<(), RuntimeError> {
@@ -179,7 +178,6 @@ impl Interpreter {
             code,
             target_name,
             target,
-            method,
             method_sym,
             args,
         );
@@ -293,6 +291,17 @@ impl Interpreter {
             self.pending_call_arg_source_slots.clear();
             self.set_pending_call_arg_sources(None);
             if let Some(plan) = plan {
+                if !want_ref && let ValueView::Instance { class_name, .. } = target.view() {
+                    self.install_method_site_ic(
+                        class_name,
+                        method_sym,
+                        0,
+                        super::vm_method_site_ic::MethodSiteIcAction::Plan {
+                            arg_keys: std::sync::Arc::from([]),
+                            plan: std::sync::Arc::clone(&plan),
+                        },
+                    );
+                }
                 return Some(self.run_method_call_plan(
                     code,
                     target_name,
@@ -306,7 +315,6 @@ impl Interpreter {
                 code,
                 target_name,
                 target,
-                method,
                 method_sym,
                 Vec::new(),
             ));
@@ -354,6 +362,20 @@ impl Interpreter {
             return Some(Err(e));
         }
         if let Some(plan) = plan {
+            if !want_ref && let ValueView::Instance { class_name, .. } = target.view() {
+                let mut arg_keys = Vec::with_capacity(args.len());
+                if self.plain_lane_arg_keys_into(&args, &mut arg_keys) {
+                    self.install_method_site_ic(
+                        class_name,
+                        method_sym,
+                        args.len(),
+                        super::vm_method_site_ic::MethodSiteIcAction::Plan {
+                            arg_keys: arg_keys.into(),
+                            plan: std::sync::Arc::clone(&plan),
+                        },
+                    );
+                }
+            }
             return Some(self.run_method_call_plan(
                 code,
                 target_name,
@@ -363,7 +385,7 @@ impl Interpreter {
                 args,
             ));
         }
-        Some(self.run_plain_method_lane(code, target_name, target, method, method_sym, args))
+        Some(self.run_plain_method_lane(code, target_name, target, method_sym, args))
     }
 
     /// Method names the stretch handles for an instance receiver by reading
@@ -435,7 +457,7 @@ impl Interpreter {
     /// Runs at most once per `(class, method)` pair -- only on the install side,
     /// never on the gate -- so the `resolve()`/MRO walk here is not on any hot
     /// path.
-    pub(super) fn plain_method_lane_class_eligible(
+    pub(crate) fn plain_method_lane_class_eligible(
         &mut self,
         class_sym: crate::symbol::Symbol,
     ) -> bool {
@@ -453,7 +475,7 @@ impl Interpreter {
         !self
             .class_mro(&class_name)
             .iter()
-            .any(|c| c == "IO::Handle" || c == "IO::Path")
+            .any(|c| *c == crate::sym!("IO::Handle") || *c == crate::sym!("IO::Path"))
     }
 
     /// A mixin type the runtime synthesized for `$obj does R` over a built-in

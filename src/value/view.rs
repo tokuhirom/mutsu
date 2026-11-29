@@ -724,6 +724,13 @@ impl Value {
         self.0.as_bool()
     }
 
+    /// The `Str` payload itself, unread: a tag probe for identity checks
+    /// (`Arc::as_ptr` of a held body against it). No coercion.
+    #[inline]
+    pub(crate) fn as_str_body(&self) -> Option<&crate::value::StrBody> {
+        self.0.as_str_body()
+    }
+
     /// The string slice if this is exactly a `Str`. No coercion.
     #[inline]
     pub fn as_str(&self) -> Option<&str> {
@@ -736,6 +743,15 @@ impl Value {
     #[inline]
     pub(crate) fn as_uni(&self) -> Option<&UniData> {
         self.0.as_uni()
+    }
+
+    /// The `Uni` payload handed to `f` for an in-place edit, visible to every
+    /// holder of the value (they share its `Gc` node). `None` unless this is
+    /// exactly a `Uni`. `f` must not re-enter the interpreter.
+    // Cost: O(1) plus f.
+    #[inline]
+    pub(crate) fn with_uni_inplace<R>(&self, f: impl FnOnce(&mut UniData) -> R) -> Option<R> {
+        self.0.with_uni_inplace(f)
     }
 
     /// Whether this is `Nil`.
@@ -756,6 +772,14 @@ impl Value {
     #[inline]
     pub(crate) fn is_sub_value(&self) -> bool {
         self.0.is_sub()
+    }
+
+    /// Whether this is an `Instance` (a `Mixin` is not). A pure tag probe,
+    /// for a dispatch front that must refuse every other receiver cheaply.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_instance_value(&self) -> bool {
+        self.0.is_instance()
     }
 
     /// Whether this is a `Proxy`. A pure tag probe (see [`Self::is_junction_value`]).
@@ -971,7 +995,7 @@ impl Value {
     /// Nil seed (two distinct uninitialized scalars are not `=:=`).
     #[inline]
     pub fn is_any_type_object(&self) -> bool {
-        matches!(self.view(), ValueView::Package(sym) if sym.as_str() == "Any")
+        matches!(self.view(), ValueView::Package(sym) if sym == crate::sym!("Any"))
     }
 
     /// Whether a positional subscript sees this value as a *one-element list

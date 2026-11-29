@@ -92,15 +92,43 @@ const benchRows = [
   'date\tcommit\tbenchmark\tmutsu_median_s\tmutsu_min_s\traku_median_s\tratio_mutsu_over_raku\truns\trunner\trakudo'
     + '\trakupp_median_s\tratio_mutsu_over_rakupp\trakupp',
 ];
-for (let i = 0; i < 6; i++) {
-  const sha = `${i}`.repeat(40);
-  for (const [name, base] of [['bench-fib', 0.2], ['bench-hash', 0.04]]) {
-    const t = (base * (1 + i / 50)).toFixed(4);
+// 24 commits, more than the 10 the robust figures (medians) read:
+// - bench-fib halves at commit 12; it loses to rakupp (1.10x) and has no
+//   tracking entry;
+// - hash-access jitters by 1% around a flat line; it loses
+//   to rakupp (1.05x) and is tracked (its entry is the real one in
+//   benchmarks/bench-tracking.toml);
+// - bench-json-fast is slower than rakupp only because rakupp parses JSON
+//   natively, which its note says: that is not a loss;
+// - the runner's rakudo moves from 2026.07 to 2026.11 at commit 20, and every
+//   rakudo ratio steps from a loss (1.30x / 1.20x) to a win (0.80x / 0.70x)
+//   there without mutsu changing: the ten-commit median must read only the
+//   four commits since, or every card would claim a loss against rakudo.
+const benchSpecs = [
+  ['bench-fib', (i) => (i < 12 ? 0.2 : 0.1), '1.10'],
+  ['hash-access', (i) => 0.04 * (i % 2 ? 1.01 : 0.99), '1.05'],
+  ['bench-json-fast', (i) => 0.1 * (1 + i / 50), '1.10'],
+];
+for (let i = 0; i < 24; i++) {
+  const sha = `${i}`.padStart(2, '0').repeat(20);
+  const day = String(1 + i).padStart(2, '0');
+  for (const [name, secs, ratioPp] of benchSpecs) {
+    const t = secs(i).toFixed(4);
     // The first commits predate the rakupp columns, as on bench-data: their
     // rows have ten fields, not thirteen.
-    const pp = i < 3 ? '' : '\t0.2000\t1.10\tRaku++';
-    benchRows.push(`2026-07-${10 + i}T00:00:00Z\t${sha}\t${name}\t${t}\t${t}\t0.3000\t0.80\t7\tci\tRakudo${pp}`);
-    benchRows.push(`2026-07-${10 + i}T00:00:00Z\t${sha}\t${name}+jit\t${t}\t${t}\t0.3000\t0.70\t7\tci\tRakudo${pp}`);
+    const pp = i < 3 ? '' : `\t0.2000\t${ratioPp}\tRaku++ 5.0.1 (2026-09-29) x86_64-linux`;
+    const rk = `Welcome to Rakudo™ v${i < 20 ? '2026.07' : '2026.11'}.`;
+    const [r, rj] = i < 20 ? ['1.30', '1.20'] : ['0.80', '0.70'];
+    benchRows.push(`2026-07-${day}T00:00:00Z\t${sha}\t${name}\t${t}\t${t}\t0.3000\t${r}\t7\tci\t${rk}${pp}`);
+    benchRows.push(`2026-07-${day}T00:00:00Z\t${sha}\t${name}+jit\t${t}\t${t}\t0.3000\t${rj}\t7\tci\t${rk}${pp}`);
+     // bench-fib also has a section series (its in-process time, startup excluded)
+    // that starts at commit 8: its card headlines it, the whole-script series
+    // above stays as the secondary one, and no separate @section card appears.
+    if (name === 'bench-fib' && i >= 8) {
+      for (const lane of ['', '+jit']) {
+        benchRows.push(`2026-07-${day}T00:00:00Z\t${sha}\t${name}@section${lane}\t0.0500\t0.0500\t0.0400\t1.25\t7\tci\t${rk}${pp}`);
+      }
+    }
   }
 }
 writeFileSync(BENCH_TSV, benchRows.join('\n') + '\n');
@@ -215,11 +243,75 @@ try {
          'and the shared footer credit');
   assert(await page.locator('.lang-switch button').count() === 2,
          'and the language switch');
-  assert(await page.locator('.bench-card svg').count() === 2,
+  assert(await page.locator('.bench-card svg').count() === 3,
          'the charts still render (one per benchmark)');
+  // The last-updated stamp shows JST and UTC, the language's zone first, and follows
+  // the language switch without a reload.
+  assert((await page.textContent('#updated')) === 'updated 2026-07-24 00:00 UTC (09:00 JST)',
+         'the English last-updated stamp is UTC first, with JST beside it');
+  await page.click('.lang-switch button[data-lang="ja"]');
+  assert((await page.textContent('#updated')) === '更新 2026-07-24 09:00 JST (00:00 UTC)',
+         'the Japanese last-updated stamp is JST first, with UTC beside it');
+  await page.click('.lang-switch button[data-lang="en"]');
+  assert((await page.textContent('#updated')) === 'updated 2026-07-24 00:00 UTC (09:00 JST)',
+         'and switching back restores the English order');
+  // A benchmark's `@section` series is its card's headline, not a card of its own.
+  const secCard = page.locator('.bench-card[data-name="bench-fib"]');
+  assert(await page.locator('.bench-card[data-name="bench-fib@section"]').count() === 0
+         && (await secCard.locator('.headline-tag').textContent()) === 'section'
+         && (await secCard.locator('.standing .wholeline').count()) === 1
+         && (await secCard.locator('.sectionfrom').count()) === 1,
+         'a section series is the headline of its benchmark\'s card, with the whole-script ratios secondary and its start marked');
+  // The vs rakupp ratio is on every card whatever the metric, so the card whose
+  // ratio rakupp wins by parsing JSON natively carries that note throughout.
+  assert(await page.locator('.bench-note').count() === 1
+         && await page.locator('.bench-card[data-name="bench-json-fast"] .bench-note').count() === 1,
+         'only the card whose shown ratio has a caveat carries a note');
+
+  // Where mutsu loses is marked in the ordinary cards, quietly: the losing
+  // ratio in red, the tracking issues as small links.
+  console.log('Test: benchmark dashboard marks the ratios mutsu loses');
+  assert(await page.locator('#losing').count() === 0,
+         'there is no separate losers section');
+  const fib = page.locator('.bench-card[data-name="bench-fib"] .standing');
+  assert(await fib.locator('.lose').count() === 1 && await fib.locator('.win').count() === 1,
+         'a card carries its ratios against both references, the losing one flagged');
+  const ha = page.locator('.bench-card[data-name="hash-access"] .standing');
+  assert(await ha.locator('a[href$="/issues/10951"]').count() === 1,
+         'a losing card links the issue benchmarks/bench-tracking.toml names for it');
+  assert(await fib.locator('a').count() === 0,
+         'and a losing card with no tracking entry links nothing');
+  const json = page.locator('.bench-card[data-name="bench-json-fast"]');
+  assert((await json.locator('.bench-note').textContent()).startsWith('rakupp does not run JSON::Fast'),
+         'a ratio rakupp wins by parsing JSON natively is explained by its note');
+  assert(await json.locator('.standing .lose').count() === 0
+         && await json.locator('.standing a').count() === 0,
+         'and is neither flagged nor linked as a loss');
+  // The reference versions behind the ratios: named at the top, marked on the
+  // ratio charts where they change, and never read across by a median.
+  console.log('Test: benchmark dashboard shows the reference versions');
+  assert(await page.textContent('#refs') === 'vs Rakudo 2026.11 · Raku++ v5.0.1',
+         'the header names the rakudo and rakupp the current ratios are measured against');
+  assert(await fib.locator('.win').textContent() === '0.70×'
+         && (await fib.locator('.since').textContent()).trim() === 'n=4',
+         'a ratio median reads only the commits since the latest rakudo change, and says how few');
+  assert((await fib.locator('span[title*="against Rakudo 2026.11"]').count()) === 1,
+         'and its tooltip names the version it is measured against');
+  assert(await page.locator('.bench-card line.refchange').count() === 0
+         && await page.locator('#legendRef.hidden').count() === 1,
+         'the seconds charts carry no reference-version marker');
+  // Run-to-run motion on the CI runners is instance noise, so the page shows
+  // no change figure at all -- neither a single-commit delta nor a trend.
+  assert(await page.locator('.bench-card .chip').count() === 0
+         && !(await page.textContent('body')).includes('Δ latest'),
+         'no change-since-earlier figure is presented anywhere');
+
   await page.click('#view button[data-v="table"]');
-  assert(await page.locator('#tableWrap tbody tr').count() === 2,
+  assert(await page.locator('#tableWrap tbody tr').count() === 3,
          'and the table view still works');
+  assert(await page.locator('#tableWrap th[data-k="trend"]').count() === 0
+         && await page.locator('#tableWrap tbody td.lose').count() === 2,
+         'with no trend column and the losing ratios flagged');
 
   // The controls are the page's whole state, so a link has to carry them --
   // otherwise "look at the instruction counts over the last 50 commits" cannot
@@ -251,11 +343,57 @@ try {
          'reopening such a link restores the view');
   assert(await page.getAttribute('#metric button[data-v="ratio"]', 'aria-pressed') === 'true',
          'and the metric');
-  assert(await page.locator('#tableWrap tbody tr').count() === 2,
+  assert(await page.locator('#legendRef.hidden').count() === 1,
+         'the table view shows no marker legend');
+  assert(await page.locator('#tableWrap tbody tr').count() === 3,
          'with the table actually rendered');
   assert((await page.textContent('#tableWrap th[data-k="jit"]')).includes('↓'),
          'and the table sorted the way the link asked');
 
+  await page.goto(`${BASE}/bench-trend.html?lang=en#view=table&sort=pp&dir=desc`,
+                  { waitUntil: 'networkidle' });
+  assert(await page.textContent('#tableWrap tbody tr:first-child td:first-child') === 'bench-fib',
+         'the table sorts by the ratio vs rakupp, worst first');
+  // A fresh load, not a same-document hash change (which re-renders on a later
+  // `hashchange` this assertion would race).
+  await page.goto('about:blank');
+  await page.goto(`${BASE}/bench-trend.html?lang=en#view=table&sort=dpct`,
+                  { waitUntil: 'networkidle' });
+  assert(new URL(page.url()).hash === '#view=table',
+         'an old link sorted by the retired single-commit delta falls back to the name');
+
+  await page.goto(`${BASE}/bench-trend.html?lang=en#metric=ratio&window=50`,
+                  { waitUntil: 'networkidle' });
+  assert(await page.locator('.bench-card line.refchange').count() === 3,
+         'a reopened link to the rakudo ratio marks the rakudo change on every chart');
+  assert((await page.textContent('.bench-card line.refchange title'))
+           .startsWith('Rakudo 2026.07 → Rakudo 2026.11'),
+         'and the marker names the two versions');
+  assert(await page.locator('#legendRef:not(.hidden)').count() === 1,
+         'with the marker in the legend');
+  assert(await page.evaluate(() =>
+    [...document.querySelectorAll('.bench-card .now')].every(n => n.textContent.startsWith('0.70'))),
+    'and each card\'s big ratio is the median since the change, not across it');
+
+  // Ratios are read on the JIT-on series only: a ratio chart draws no JIT-off
+  // line (and the legend drops its swatch), the seconds chart draws both.
+  assert(await page.locator('.bench-card svg path.serie.base').count() === 0
+         && await page.locator('.bench-card svg path.serie.jit').count() >= 3
+         && await page.locator('#legendBase.hidden').count() === 1,
+         'a ratio chart draws the JIT-on series only');
+  await page.goto(`${BASE}/bench-trend.html?lang=en#metric=seconds`, { waitUntil: 'networkidle' });
+  assert(await page.locator('.bench-card svg path.serie.base').count() >= 3
+         && await page.locator('#legendBase:not(.hidden)').count() === 1,
+         'the seconds chart still draws the JIT-off series as mutsu\'s own baseline');
+
+  // Each ratio tab emphasizes only its own reference: the rakudo tab shows no
+  // rakupp ratio and none of the rakupp notes, and the rakupp tab the reverse.
+  assert(await page.locator('.bench-card .standing', { hasText: 'vs rakupp' }).count() === 0
+         && await page.locator('.bench-note').count() === 0,
+         'the rakudo tab shows no rakupp ratio and no rakupp note');
+  await page.goto(`${BASE}/bench-trend.html?lang=en#metric=ratiopp`, { waitUntil: 'networkidle' });
+  assert(await page.locator('.bench-card .standing', { hasText: 'vs rakudo' }).count() === 0,
+         'the rakupp tab shows no rakudo ratio');
   await page.goto(`${BASE}/bench-trend.html?lang=en#metric=ratiopp`,
                   { waitUntil: 'networkidle' });
   assert(await page.getAttribute('#metric button[data-v="ratiopp"]', 'aria-pressed') === 'true',
@@ -263,6 +401,13 @@ try {
   assert(await page.evaluate(() =>
     [...document.querySelectorAll('.bench-card text.axis')].some(t => t.textContent === 'rakupp')),
     'and its reference line is labelled rakupp');
+  assert(await page.locator('.bench-card line.refchange').count() === 0,
+         'a reference that never changed version draws no marker');
+  // rakupp answers JSON::Fast::from-json natively, so the JSON rows' rakupp
+  // ratio carries a caveat on that card -- and only on that card.
+  assert(await page.locator('.bench-card[data-name="bench-json-fast"] .bench-note').count() === 1
+         && await page.locator('.bench-note').count() === 1,
+         'the JSON::Fast card notes that rakupp parses JSON natively');
 
   // A link to a metric this history cannot show (no deterministic series here)
   // must fall back rather than render an empty page -- and say so in the URL.
@@ -421,7 +566,20 @@ try {
          'switching to Japanese re-renders the heading');
   assert(await page.locator('table.eco tbody tr.eco-row').count() === ecoExpected,
          'and the rows survive the re-render');
+  // The measurement time is shown in JST and UTC, the language's zone first;
+  // a ledger without `measured.at` shows its day-only date.
+  const ecoAt = ecoManifest.measured?.at;
+  if (ecoAt) {
+    assert(/計測時点: \d{4}-\d\d-\d\d \d\d:\d\d JST \((\d{4}-\d\d-\d\d )?\d\d:\d\d UTC\)/
+             .test(await page.textContent('#eco-provenance')),
+           'the Japanese measurement time is JST first, with UTC beside it');
+  }
   await page.click('.lang-switch button[data-lang="en"]');
+  const ecoProv = await page.textContent('#eco-provenance');
+  assert(ecoAt
+           ? /measured: \d{4}-\d\d-\d\d \d\d:\d\d UTC \((\d{4}-\d\d-\d\d )?\d\d:\d\d JST\)/.test(ecoProv)
+           : ecoProv.includes(`measured: ${ecoManifest.measured?.date ?? '?'}`),
+         'the English measurement time is UTC first, with JST beside it (or an older ledger\'s bare date)');
 
   /* =============================================================== *
    * Manual — mutsu's own user documentation (no WASM needed)

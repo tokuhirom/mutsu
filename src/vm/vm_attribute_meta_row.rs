@@ -27,7 +27,7 @@ impl Interpreter {
         method_sym: Symbol,
         args: &mut [Value],
     ) {
-        if method_sym.as_str() != "set_value" || args.len() != 2 {
+        if method_sym != crate::sym!("set_value") || args.len() != 2 {
             return;
         }
         let slot_hint = args[1].varref_slot();
@@ -52,7 +52,7 @@ impl Interpreter {
         target: &Value,
         method_sym: Symbol,
     ) -> bool {
-        let attribute = Symbol::intern("Attribute");
+        let attribute = crate::symbol::wk::attribute_class();
         let method = method_sym.as_str();
         let receiver = match target.view() {
             ValueView::Instance { class_name, .. } => {

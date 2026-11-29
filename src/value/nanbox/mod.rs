@@ -41,6 +41,10 @@ mod deep_drop;
 mod encode;
 pub(crate) use encode::CONTAINER_CELLS;
 mod peek;
+mod peek_typed;
+pub(crate) use peek_typed::InstancePeek;
+#[cfg(test)]
+mod peek_typed_tests;
 #[cfg(test)]
 mod tests;
 
@@ -451,7 +455,7 @@ unsafe fn payload_op(kind: Kind, bits: u64, op: PayloadOp) {
             Kind::Mixin => arc_op::<MixinBox>(bits, op),
             Kind::Scalar => arc_op::<Value>(bits, op),
             Kind::LazyThunk => arc_op::<LazyThunkData>(bits, op),
-            Kind::Uni => arc_op::<UniData>(bits, op),
+            Kind::Uni => gc_op::<UniData>(bits, op),
             Kind::RakuAst => arc_op::<crate::rakuast::RakuAstNode>(bits, op),
             Kind::RegexWithAdverbs => arc_op::<RegexAdverbs>(bits, op),
             Kind::RegexCaptured => arc_op::<crate::value::RegexClosure>(bits, op),
@@ -620,6 +624,33 @@ pub(in crate::value) fn word_is_refcount_free(bits: u64) -> bool {
     }
 }
 
+/// Whether the value in word `bits` holds no cycle-collected (`Gc`) edge: a
+/// payload-free word, or an `Arc`-backed number or string whose payload holds
+/// no `Value` (a `Str`, a big or boxed `Int`, a `Rat`/`FatRat`/`BigRat`, a
+/// `Complex`). Used by a node's `Trace::currently_acyclic`.
+// Cost: O(1).
+#[inline]
+pub(in crate::value) fn word_has_no_gc_edge(bits: u64) -> bool {
+    match classify(bits) {
+        Classified::Int(_) | Classified::Num(_) => true,
+        Classified::Kind(k) => matches!(
+            k,
+            Kind::Nil
+                | Kind::Whatever
+                | Kind::HyperWhatever
+                | Kind::Bool
+                | Kind::Package
+                | Kind::Str
+                | Kind::BigInt
+                | Kind::IntBoxed
+                | Kind::Rat
+                | Kind::FatRat
+                | Kind::BigRat
+                | Kind::Complex
+        ),
+    }
+}
+
 /// Rebuild a payload-free word from its bits, or `None` when `bits` is not
 /// one: page 0 (the niche, which `cell_publish` uses for its sentinels) or a
 /// word that owns a payload reference. A payload-free word owns nothing, so a
@@ -664,7 +695,18 @@ impl NanBox {
 impl Clone for NanBox {
     fn clone(&self) -> Self {
         let bits = self.0.get();
-        if let Classified::Kind(kind) = classify(bits)
+        if peek_typed::word_is_kind(bits, Kind::Str) {
+            // The most-cloned heap kind, bumped in place rather than through
+            // `payload_op`'s jump table and the out-of-line `arc_op` (~60% of
+            // all payload ops on bench-json-fast-encode were a `Str`).
+            // SAFETY: `self` is live, so the word owns one `Arc<StrBody>`
+            // reference; this adds one for the new word.
+            unsafe {
+                Arc::increment_strong_count(std::ptr::with_exposed_provenance::<
+                    crate::value::StrBody,
+                >(addr_of_payload(bits)));
+            }
+        } else if let Classified::Kind(kind) = classify(bits)
             && kind_owns_payload(kind)
         {
             // SAFETY: `self` is live, so the word owns its payload reference;
@@ -678,7 +720,13 @@ impl Clone for NanBox {
 impl Drop for NanBox {
     fn drop(&mut self) {
         let bits = self.0.get();
-        if let Classified::Kind(kind) = classify(bits)
+        if peek_typed::word_is_kind(bits, Kind::Str) {
+            // See `Clone`: the common heap kind skips `payload_op`. A `Str`
+            // holds no `Value`, so it never needs `release_nested`.
+            // SAFETY: dropping consumes this word's `Arc<StrBody>` reference
+            // exactly once.
+            drop(unsafe { take_arc::<crate::value::StrBody>(bits) });
+        } else if let Classified::Kind(kind) = classify(bits)
             && kind_owns_payload(kind)
         {
             if deep_drop::kind_may_nest(kind) {

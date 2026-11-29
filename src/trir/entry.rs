@@ -258,8 +258,9 @@ impl Interpreter {
             }
             let idx = caller_slot as usize;
             // Every argument here is a caller variable, which a sigilless
-            // parameter would bind as a container.
-            if p.sigilless || idx >= self.locals.len() {
+            // parameter would bind as a container -- indistinguishably from
+            // its value only when the body reads it before any effect.
+            if (p.sigilless && !p.value_at_entry) || idx >= self.locals.len() {
                 return None;
             }
             if let Some(cell) = self.trir_captured_cell(caller_code, idx) {
@@ -310,6 +311,7 @@ impl Interpreter {
             }
             let arg = &self.stack[args_base + i];
             if p.sigilless
+                && !p.value_at_entry
                 && matches!(
                     arg.view(),
                     ValueView::VarRef { .. } | ValueView::ContainerRef(_)
@@ -317,7 +319,7 @@ impl Interpreter {
             {
                 return None;
             }
-            let val = arg.unwrap_varref().clone();
+            let val = deref_cell(arg.unwrap_varref());
             self.bind_ro_param(frame, p, &val)?;
         }
         Some((rw, rw_len))
@@ -342,6 +344,21 @@ impl Interpreter {
         frame: TrFrame,
         p: &crate::trir::TrParam,
         val: &Value,
+    ) -> Option<()> {
+        self.bind_ro_param_known(frame, p, val, false)
+    }
+
+    /// [`Self::bind_ro_param`], told whether the value is already known to
+    /// satisfy the constraint's base type (`uni_accepts_by_own_type` said
+    /// so), in which case the type tables are not asked a second time. The
+    /// definedness smiley is still checked.
+    // Cost: O(1) plus the type check when `base_known` is false.
+    pub(super) fn bind_ro_param_known(
+        &mut self,
+        frame: TrFrame,
+        p: &crate::trir::TrParam,
+        val: &Value,
+        base_known: bool,
     ) -> Option<()> {
         match p.kind {
             TrKind::Int => {
@@ -377,7 +394,7 @@ impl Interpreter {
                     {
                         return None;
                     }
-                    if !self.type_matches_value(&check.base, val) {
+                    if !base_known && !self.type_matches_value(&check.base, val) {
                         return None;
                     }
                 }
@@ -475,7 +492,13 @@ impl Interpreter {
         // names before it ever consults the registry, so a `sub copy(...)`
         // whose bind declined here used to run the core `copy` (#9288).
         let saved = std::mem::replace(&mut self.literal_native_args, 0);
-        let saved_static = std::mem::replace(&mut self.static_call_args, site.static_arg_types);
+        let saved_static = std::mem::replace(
+            &mut self.static_call_args,
+            crate::runtime::StaticCallSite::from_trir(
+                site.static_arg_types,
+                &site.static_var_types,
+            ),
+        );
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         self.test_pending_callsite_line = callsite_line;
         let result = self.vm_call_function_fallback(&name, &args);
@@ -518,8 +541,8 @@ impl Interpreter {
 /// look inside it.
 #[inline]
 pub(super) fn deref_cell(v: &Value) -> Value {
-    match v.view() {
-        ValueView::ContainerRef(cell) => cell.load(),
-        _ => v.clone(),
+    match v.as_container_ref() {
+        Some(cell) => cell.load(),
+        None => v.clone(),
     }
 }

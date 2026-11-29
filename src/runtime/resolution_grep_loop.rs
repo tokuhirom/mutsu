@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::runtime::map_grep_plan::{InlineLoopKind, MapGrepPlanSlot};
-use crate::runtime::resolution_map_grep::bind_loop_topic;
+use crate::runtime::resolution_map_grep::{bind_loop_topic, unobservable_topic};
 use crate::value::{PullOut, ValueView};
 
 /// What a grep over a list of items produced: the matched values, the source
@@ -363,6 +363,13 @@ impl Interpreter {
             // See `CompiledCode::immutable_topic` / `set_loop_topic_readonly`.
             let immutable_topic = plan.immutable_topic;
             let topic_per_element = plan.topic_per_element;
+            let topic_unobservable = plan.topic_unobservable && arity == 1;
+            let lean_readonly = topic_unobservable
+                && crate::runtime::resolution_map_grep::implicit_topic_block(&data);
+            let topic_slot = plan.topic_slot.filter(|_| topic_unobservable);
+            let topic_env_free = topic_slot.is_some()
+                && plan.topic_env_free
+                && crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0;
 
             // CP-3 collapse: run the grep loop with fresh execution registers
             // (replaces the `mem::take(self)` + `VM::new` sub-VM). The closure
@@ -385,6 +392,16 @@ impl Interpreter {
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 slot.take_first_phaser(has_first);
+                // A closed integer predicate runs natively for a plain `Int`
+                // element (`vm_map_kernel`); anything else runs the body.
+                let mut kernel = topic_slot.filter(|_| topic_env_free).and_then(|slot| {
+                    crate::vm::vm_map_kernel::MapKernel::for_callback(
+                        code,
+                        slot,
+                        list_items.len(),
+                        true,
+                    )
+                });
                 let mut i = 0usize;
                 let mut stop = false;
                 loop {
@@ -413,8 +430,11 @@ impl Interpreter {
                             list_items.len() - i
                         )));
                     }
+                    // The topic element, and (arity > 1 only) the whole chunk: an
+                    // arity-1 callback takes no per-element `Vec` (#19323).
+                    let first = list_items[i].clone();
                     let chunk: Vec<Value> = if arity == 1 {
-                        vec![list_items[i].clone()]
+                        Vec::new()
                     } else {
                         list_items[i..i + arity].to_vec()
                     };
@@ -422,9 +442,20 @@ impl Interpreter {
                     // dies, the Seq keeps the matches and resumes after it
                     // (#12048).
                     *consumed = consumed_base + i + arity;
+                    if let Some(k) = kernel.as_mut()
+                        && let Some(keep) = k.test(&unobservable_topic(&first))
+                    {
+                        if keep {
+                            result.push(first);
+                            matched.push(i);
+                        }
+                        i += arity;
+                        continue;
+                    }
                     'body_redo: loop {
                         vm.frame_authoritative = block_authoritative.clone();
                         vm.frame_owned = block_owned.clone();
+                        let mut seed_topic: Option<Value> = None;
                         {
                             let assumed_count = data.assumed_positional.len();
                             for (idx, val) in data.assumed_positional.iter().enumerate() {
@@ -433,24 +464,44 @@ impl Interpreter {
                                 }
                             }
                             if arity == 1 {
-                                if let Some(&p) = plan.param_syms.get(assumed_count) {
-                                    vm.env_mut().insert_sym_noting(p, chunk[0].clone());
+                                // An env-free body reads its topic -- which
+                                // a `$_` parameter is -- from its slot.
+                                if let Some(&p) = plan.param_syms.get(assumed_count)
+                                    && !topic_env_free
+                                {
+                                    vm.env_mut().insert_sym_noting(p, first.clone());
                                 }
-                                bind_loop_topic(
-                                    vm.env_mut(),
-                                    &chunk[0],
-                                    keeps_outer_topic,
-                                    &outer_topic,
-                                );
-                                if !keeps_outer_topic {
-                                    vm.env_mut().insert_sym(topic_source_key, chunk[0].clone());
+                                if topic_unobservable {
+                                    // Nothing can write the topic back: the
+                                    // element's plain value, no source key.
+                                    let topic = unobservable_topic(&first);
+                                    if !topic_env_free {
+                                        bind_loop_topic(
+                                            vm.env_mut(),
+                                            &topic,
+                                            false,
+                                            &outer_topic,
+                                        );
+                                    }
+                                    // The body reads its topic slot, if it has one.
+                                    seed_topic = topic_slot.map(|_| topic);
+                                } else {
+                                    bind_loop_topic(
+                                        vm.env_mut(),
+                                        &first,
+                                        keeps_outer_topic,
+                                        &outer_topic,
+                                    );
+                                    if !keeps_outer_topic {
+                                        vm.env_mut().insert_sym(topic_source_key, first.clone());
+                                    }
                                 }
                             } else {
                                 // The topic is the first element; a `$_` parameter among the
                                 // block's own is bound after it and wins.
                                 bind_loop_topic(
                                     vm.env_mut(),
-                                    &chunk[0],
+                                    &first,
                                     keeps_outer_topic,
                                     &outer_topic,
                                 );
@@ -465,10 +516,16 @@ impl Interpreter {
                         }
                         // `$_` holding the caller's topic is not an alias for the
                         // element, so it must not write back to it.
-                        vm.set_topic_source_var(
-                            (arity == 1 && !keeps_outer_topic)
-                                .then(|| topic_source_key.as_str().to_string()),
-                        );
+                        // Set per element (the body may have changed it), but
+                        // without a fresh `String` when it already names the key.
+                        let wants_source = arity == 1 && !keeps_outer_topic && !topic_unobservable;
+                        if vm.topic_state.topic_source_var.as_deref()
+                            != wants_source.then(|| topic_source_key.as_str())
+                        {
+                            vm.set_topic_source_var(
+                                wants_source.then(|| topic_source_key.as_str().to_string()),
+                            );
+                        }
                         let saved_when_matched = vm.when_matched();
                         // Same per-iteration readonly scope the two map loops
                         // open: this loop also binds the block's params by a
@@ -476,38 +533,54 @@ impl Interpreter {
                         // `run_reuse`, without `push_call_frame`, so a mark made
                         // inside it would otherwise skip the undo journal and
                         // leak permanently (see `mark_readonly_sym_with`).
-                        let _readonly_guard =
-                            crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                        vm.mark_placeholder_params_readonly(&data.params);
-                        super::resolution_map_grep::set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
-                        match vm.run_loop_body(code, compiled_fns, declares_routines) {
+                        //
+                        // A body that cannot write its topic and binds no
+                        // parameter marks nothing, so it opens no scope (#19323).
+                        let _readonly_guard = (!lean_readonly).then(|| {
+                            let guard =
+                                crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
+                            vm.mark_placeholder_params_readonly(&data.params);
+                            super::resolution_map_grep::set_loop_topic_readonly(
+                                vm,
+                                immutable_topic,
+                                topic_per_element,
+                            );
+                            guard
+                        });
+                        let seed = topic_slot.zip(seed_topic.clone());
+                        match vm.run_loop_body_seeded(code, compiled_fns, declares_routines, seed) {
                             Ok(()) => {
                                 let pred = vm
                                     .last_stack_value()
                                     .cloned()
+                                    .or_else(|| seed_topic.clone())
                                     .or_else(|| {
                                         vm.env().get_sym(crate::symbol::wk::topic()).cloned()
                                     })
                                     .unwrap_or(Value::NIL);
-                                let updated_item = if arity == 1 {
+                                let updated_item = if topic_unobservable {
+                                    first.clone()
+                                } else if arity == 1 {
                                     let topic = vm
                                         .env()
                                         .get_sym(topic_source_key)
                                         .cloned()
-                                        .unwrap_or_else(|| chunk[0].clone());
+                                        .unwrap_or_else(|| first.clone());
                                     // The loop aliases a source item that has no
                                     // container (a literal list) through a
                                     // scratch cell: the result is its (possibly
                                     // updated) value, not that cell.
-                                    if chunk[0].is_container_ref() {
+                                    if first.is_container_ref() {
                                         topic
                                     } else {
                                         topic.deref_container()
                                     }
                                 } else {
-                                    chunk[0].clone()
+                                    first.clone()
                                 };
-                                if arity == 1 {
+                                // An unobservable topic was never written:
+                                // the source item is unchanged.
+                                if arity == 1 && !topic_unobservable {
                                     list_items[i] = updated_item.clone();
                                 }
                                 if vm.eval_predicate_truthy(&pred) {
@@ -534,25 +607,29 @@ impl Interpreter {
                             Err(e) if e.is_succeed() => {
                                 vm.set_when_matched(saved_when_matched);
                                 let pred = e.return_value.unwrap_or(Value::NIL);
-                                let updated_item = if arity == 1 {
+                                let updated_item = if topic_unobservable {
+                                    first.clone()
+                                } else if arity == 1 {
                                     let topic = vm
                                         .env()
                                         .get_sym(topic_source_key)
                                         .cloned()
-                                        .unwrap_or_else(|| chunk[0].clone());
+                                        .unwrap_or_else(|| first.clone());
                                     // The loop aliases a source item that has no
                                     // container (a literal list) through a
                                     // scratch cell: the result is its (possibly
                                     // updated) value, not that cell.
-                                    if chunk[0].is_container_ref() {
+                                    if first.is_container_ref() {
                                         topic
                                     } else {
                                         topic.deref_container()
                                     }
                                 } else {
-                                    chunk[0].clone()
+                                    first.clone()
                                 };
-                                if arity == 1 {
+                                // An unobservable topic was never written:
+                                // the source item is unchanged.
+                                if arity == 1 && !topic_unobservable {
                                     list_items[i] = updated_item.clone();
                                 }
                                 if vm.eval_predicate_truthy(&pred) {

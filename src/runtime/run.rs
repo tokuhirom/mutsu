@@ -591,7 +591,7 @@ impl Interpreter {
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(Some(unit_file));
         let _unit_text = crate::unit_source_text::UnitSourceTextGuard::enter(&preprocessed);
         self.cur_source_line = 1;
-        crate::parser::set_parser_lib_paths(self.parser_scan_lib_paths());
+        crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         crate::parser::set_parser_preload_modules(self.module.preload_modules.clone());
         // `$?FILE` folds to the file of the compilation unit being parsed (see
@@ -770,7 +770,7 @@ impl Interpreter {
         self.check_eval_param_type_constraints(&body_main)?;
         self.check_type_capture_inheritance(&body_main)?;
         self.preregister_top_level_subs(&body_main)?;
-        self.preregister_inline_package_subs(&body_main, false)?;
+        self.preregister_inline_package_subs(&body_main)?;
         self.preregister_routine_enums(
             &crate::runtime::routine_scoped_enums::RoutineEnumCollector::collect(&body_main),
         );
@@ -944,6 +944,10 @@ impl Interpreter {
         // `X::ControlFlow` "succeed without when clause" rather than ending the
         // program silently.
         let body_result = match body_result {
+            // A trapped `exit` (a `&*EXIT` hook ran) leaves the block it was
+            // called in; at the mainline that ends the unit silently, with
+            // status 0 and the END phasers still to run.
+            Err(e) if e.is_leave && e.leave_callable_id().is_none() => Ok(e.return_value),
             Err(e) if e.is_succeed() => {
                 if crate::compiler::Compiler::body_has_toplevel_when(&body_main) {
                     Ok(e.return_value)
@@ -963,7 +967,7 @@ impl Interpreter {
         let defer_exit_phasers = body_result.is_ok()
             && !self.explicit_run_main
             && body_main.iter().any(|s| {
-                matches!(s, Stmt::SubDecl { name, multi: false, .. } if name.as_str() == "MAIN")
+                matches!(s, Stmt::SubDecl { name, multi: false, .. } if *name == crate::sym!("MAIN"))
             });
         let success_queue = Self::should_run_success_queue_vm(&body_result, self.env.get("_"));
         let queue_result = if defer_exit_phasers || superseded {
@@ -1507,7 +1511,16 @@ impl Interpreter {
                 } else {
                     fname
                 };
-                if unqualified != "_" && unqualified != "@_" && unqualified != "%_" {
+                // The block's own `our` declarations are written through
+                // their package key (`our @X` in module `M` writes
+                // `@M::X`, recorded in `our_locals`), so they reach
+                // `free_var_writes` although no caller owns them: no frame
+                // would ever claim such a name, and the retain-on-miss list
+                // would keep it for the rest of the run. A module exporting
+                // ~300 `our` arrays left ~300 such names that every later
+                // call return had to look at (#19324).
+                let own_our = code.our_locals.iter().any(|(_, key)| key == fname);
+                if !own_our && unqualified != "_" && unqualified != "@_" && unqualified != "%_" {
                     self.record_caller_var_writeback(unqualified);
                 }
             });

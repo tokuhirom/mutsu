@@ -193,6 +193,15 @@ impl TrirCompiler<'_> {
             if ik != TrKind::Int {
                 return None;
             }
+            // The fused form reads the slot AFTER the second operand ran, the
+            // generic form before it: a second operand that writes the slot
+            // (`nqp::atpos_i($c, ($c := $d, 0))`) would tell them apart.
+            if let TrOp::OrdAtLocal(slot) | TrOp::AtPosILocal(slot) = fused
+                && self.obj_slot_written(slot)
+            {
+                self.note_decline(|| "a fused read whose index writes its operand".to_string());
+                return None;
+            }
             self.ops.push(fused);
             return Some(TrKind::Int);
         }
@@ -204,6 +213,9 @@ impl TrirCompiler<'_> {
         {
             self.ops.push(TrOp::CharsLocal(slot));
             return Some(TrKind::Int);
+        }
+        if let Some(kind) = self.try_local_str_op(op, args) {
+            return kind;
         }
         if let Some((want, result, emit)) = nqp_form(op)
             && args.len() == want.len()
@@ -421,6 +433,8 @@ impl TrirCompiler<'_> {
 
     /// The operand-direct form of a two-operand string/list read whose first
     /// argument is a plain, never-reassigned boxed slot or an outer lexical.
+    /// "Never reassigned" so far: the caller re-checks after compiling the
+    /// second operand, which could write the slot.
     fn try_fused_two(&mut self, op: &str, first: &Expr) -> Option<TrOp> {
         let Expr::Var(n) = first else { return None };
         let make: fn(u16) -> TrOp = match op {
@@ -469,6 +483,10 @@ fn nqp_form(op: &str) -> Option<NqpForm> {
     const OI: &[TrKind] = &[TrKind::Obj, TrKind::Int];
     const OII: &[TrKind] = &[TrKind::Obj, TrKind::Int, TrKind::Int];
     const OOI: &[TrKind] = &[TrKind::Obj, TrKind::Obj, TrKind::Int];
+    const IOI: &[TrKind] = &[TrKind::Int, TrKind::Obj, TrKind::Int];
+    const OIO: &[TrKind] = &[TrKind::Obj, TrKind::Int, TrKind::Obj];
+    const O2: &[TrKind] = &[TrKind::Obj, TrKind::Obj];
+    const IOII: &[TrKind] = &[TrKind::Int, TrKind::Obj, TrKind::Int, TrKind::Int];
     if let Some(p) = crate::runtime::nqp_pure::by_name(op) {
         return pure_form(p);
     }
@@ -482,6 +500,14 @@ fn nqp_form(op: &str) -> Option<NqpForm> {
         "atpos_i" => (OI, Int, &[TrOp::AtPosI]),
         "substr" => (OII, Obj, &[TrOp::SubstrS]),
         "eqat" => (OOI, Int, &[TrOp::EqAtS]),
+        "iscclass" => (IOI, Int, &[TrOp::IsCClassS]),
+        "index" => (OOI, Int, &[TrOp::IndexS]),
+        "strtocodes" => (OIO, Obj, &[TrOp::StrToCodesS]),
+        "strfromcodes" => (O1, Obj, &[TrOp::StrFromCodesS]),
+        "p6scalarwithvalue" => (O2, Obj, &[TrOp::P6ScalarWithValueS]),
+        "create" => (O1, Obj, &[TrOp::CreateO]),
+        "findcclass" => (IOII, Int, &[TrOp::FindCClassS { want: true }]),
+        "findnotcclass" => (IOII, Int, &[TrOp::FindCClassS { want: false }]),
         _ => return None,
     })
 }

@@ -122,7 +122,7 @@ impl Interpreter {
         // threw "No such method 'pull-one'" instead of running the body once
         // and stopping on the labeled `last`).
         if let ValueView::Instance { class_name, .. } = iterator.view()
-            && class_name == "FromLoopIterator"
+            && class_name == crate::sym!("FromLoopIterator")
         {
             let items = self.pull_from_loop_iterator_to_vec(iterator, limit)?;
             out.produced.extend(items);
@@ -136,7 +136,7 @@ impl Interpreter {
             attributes,
             ..
         } = iterator.view()
-            && class_name == "HeadIterator"
+            && class_name == crate::sym!("HeadIterator")
         {
             let (src, left) = {
                 let attrs = attributes.as_map();
@@ -635,6 +635,12 @@ impl Interpreter {
             }
             match arg.view() {
                 ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => {
+                    // Every step below is a no-op unless the value (through
+                    // its container) is a Seq or a lazy list: ask the tags
+                    // before copying the value out of its container.
+                    if !v.with_deref(|inner| inner.is_seq_value() || inner.is_lazy_list_value()) {
+                        continue;
+                    }
                     let v = v.deref_container();
                     self.reify_map_grep_seq(&v)?;
                     // A named argument's gather fills what it is bound to
@@ -1565,7 +1571,7 @@ impl Interpreter {
         };
         matches!(
             body.unpulled_iterator().as_ref().map(Value::view),
-            Some(ValueView::Instance { class_name, .. }) if class_name == "HeadIterator"
+            Some(ValueView::Instance { class_name, .. }) if class_name == crate::sym!("HeadIterator")
         )
     }
 
@@ -1844,8 +1850,15 @@ impl Interpreter {
         // Save current Interpreter state. Locals are kept coherent with env by
         // write-through (`flush_local_to_env`), so no explicit flush is needed
         // here; we restore locals directly on return.
+        // The puller's env is restored exactly as it was (plus the body's
+        // merged-back writes), so it is saved as its chain -- an `Arc` clone --
+        // not flattened: `clone_env` collapsed a scoped chain into one fresh
+        // map, which then became the puller's env. Every pull copied the whole
+        // program/module scope and left every per-tier memo (the closure
+        // capture's `Tier::capture_sys`) cold, so a closure made after a pull
+        // rebuilt it over every name in scope (#19352).
         crate::vm::vm_stats::record_clone_env();
-        let saved_env = self.clone_env();
+        let saved_env = self.env().clone();
         let saved_locals_base = self.locals.push_frame(0);
         let saved_stack = std::mem::take(&mut self.stack);
         // `LazyList` has no upvalue array of its own (its captures live in

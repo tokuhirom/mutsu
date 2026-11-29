@@ -40,7 +40,7 @@ fn boot_collection_op_type(op: &str) -> Option<&'static str> {
 /// `BOOTHash`, `BOOT*Array`), a scalar box type (`BOOTInt`, `BOOTNum`,
 /// `BOOTStr`) or the OS handle type (`BOOTIO`).
 // Cost: O(1).
-fn is_boot_type_name(name: &str) -> bool {
+pub(crate) fn is_boot_type_name(name: &str) -> bool {
     name == "BOOTHash"
         || boot_array_elem(name).is_some()
         || is_boot_object_class(name)
@@ -52,6 +52,15 @@ fn is_boot_type_name(name: &str) -> bool {
 fn is_boot_object_class(name: &str) -> bool {
     super::boot_scalar::boot_scalar_kind(name).is_some()
         || name == super::nqp_ops_proc::OS_HANDLE_CLASS
+}
+
+/// [`is_boot_object_class`] for an interned class name: four symbol compares
+/// instead of resolving the name and matching strings, since every instance
+/// receiver of a method call asks it.
+// Cost: O(1).
+fn is_boot_object_class_sym(name: crate::symbol::Symbol) -> bool {
+    use crate::symbol::wk;
+    name == wk::boot_int() || name == wk::boot_num() || name == wk::boot_str() || name == wk::boot_io()
 }
 
 /// The `BOOT*` type a type object names, if any.
@@ -107,17 +116,18 @@ pub(crate) fn repr_is_vm_array(v: &Value) -> bool {
     if v.is_vm_array() || v.is_iteration_buffer_view() {
         return true;
     }
+    // The common operand, a native array, answers through a typed peek.
+    if let Some(data) = v.as_array_data() {
+        return data.has_native_backing()
+            || data
+                .declared_type
+                .as_deref()
+                .is_some_and(|t| t.starts_with("array"));
+    }
     match v.view() {
         ValueView::Package(name) => boot_array_elem(name.as_str()).is_some(),
-        ValueView::Array(data, _) => {
-            data.has_native_backing()
-                || data
-                    .declared_type
-                    .as_deref()
-                    .is_some_and(|t| t.starts_with("array"))
-        }
         ValueView::Instance { class_name, .. } => {
-            class_name == "IterationBuffer"
+            class_name == crate::sym!("IterationBuffer")
                 || crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
         }
         _ => false,
@@ -128,7 +138,7 @@ pub(crate) fn repr_is_vm_array(v: &Value) -> bool {
 /// `BOOTHash` type object. A Raku `Hash`, `Map` or stash is P6opaque: 0.
 // Cost: O(1).
 pub(crate) fn repr_is_vm_hash(v: &Value) -> bool {
-    v.is_vm_hash() || matches!(v.view(), ValueView::Package(name) if name.as_str() == "BOOTHash")
+    v.is_vm_hash() || matches!(v.view(), ValueView::Package(name) if name == crate::sym!("BOOTHash"))
 }
 
 impl Interpreter {
@@ -213,7 +223,7 @@ pub(crate) fn is_boot_collection_invocant(target: &Value) -> bool {
         // materialize it.
         || (!target.is_lazy_match_value()
             && matches!(target.view(), ValueView::Instance { class_name, .. }
-                if is_boot_object_class(class_name.as_str())))
+                if is_boot_object_class_sym(class_name)))
 }
 
 impl Interpreter {
@@ -326,3 +336,23 @@ impl Interpreter {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::{is_boot_object_class, is_boot_object_class_sym};
+    use crate::symbol::Symbol;
+
+    #[test]
+    fn boot_object_class_sym_agrees_with_the_string_form() {
+        for name in [
+            "BOOTInt", "BOOTNum", "BOOTStr", "BOOTIO", "BOOTHash", "BOOTArray", "Int", "Iterator",
+            "Foo",
+        ] {
+            assert_eq!(
+                is_boot_object_class_sym(Symbol::intern(name)),
+                is_boot_object_class(name),
+                "{name}"
+            );
+        }
+    }
+}

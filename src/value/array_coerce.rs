@@ -99,7 +99,13 @@ fn coerce_to_array_inner(value: Value) -> Value {
     fn metadata_shape_for_items(
         items: &crate::gc::Gc<crate::value::ArrayData>,
     ) -> Option<Vec<usize>> {
-        items.shape.as_deref().map(<[usize]>::to_vec)
+        // A jagged array's shape (one with a `*` dimension, kept as `0`) is
+        // not a fixed one: the array stays a growable Array (#19282).
+        items
+            .shape
+            .as_deref()
+            .filter(|shape| !shape.contains(&0))
+            .map(<[usize]>::to_vec)
     }
 
     match value.view() {
@@ -224,22 +230,20 @@ fn coerce_to_array_inner(value: Value) -> Value {
             }
         }
         ValueView::Slip(_) | ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => {
-            let items = value_to_list(&value);
-            let items = &items[..];
+            let mut items = value_to_list(&value);
             // Like the `Array` arm: assigning to an `@` variable snapshots
             // element VALUES, so decontainerize any shared `ContainerRef` cells the
             // Seq carries (e.g. `my @g = @a.grep(...)`, whose Seq references @a's
             // rw slots) so a later write through the copy does not leak into the
-            // source. Only rebuild when a cell is actually present. (Nil
+            // source. Only the cells are rewritten, in place, and the list is
+            // moved into the array rather than copied a second time. (Nil
             // elements are handled by the assignment sites, not here.)
-            let arc = if items
-                .iter()
-                .any(|v| matches!(v.view(), ValueView::ContainerRef(_)))
-            {
-                crate::value::Value::array_arc(items.iter().map(|v| v.deref_container()).collect())
-            } else {
-                crate::value::Value::array_arc(items.to_vec())
-            };
+            for v in items.iter_mut() {
+                if matches!(v.view(), ValueView::ContainerRef(_)) {
+                    *v = v.deref_container();
+                }
+            }
+            let arc = crate::value::Value::array_arc(items);
             Value::array_with_kind(arc, ArrayKind::Array)
         }
         ValueView::LazyList(_) => value.clone(),

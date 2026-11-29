@@ -63,6 +63,9 @@ pub(crate) struct TrirCompiler<'a> {
     /// Set while compiling an expression that is DIRECTLY an `nqp::` op's
     /// operand, and consumed by the sigilless-parameter read it admits.
     pub(super) nqp_operand: bool,
+    /// Every read of a sigilless parameter: `(slot, index of the load op)`.
+    /// Decides [`TrParam::value_at_entry`] once the body is compiled.
+    pub(super) sigilless_reads: Vec<(u16, usize)>,
     /// The routine declares `--> Nil`, so every `return` discards its value.
     pub(super) returns_nil: bool,
     /// The routine declares a definite return value (`--> True`): the body
@@ -188,6 +191,7 @@ impl<'a> TrirCompiler<'a> {
             nqp_sourced: false,
             nqp_int_result: false,
             nqp_operand: false,
+            sigilless_reads: Vec::new(),
             returns_nil: return_type == Some("Nil") || definite_return.is_some(),
             definite_return,
             nqp_bound: HashSet::new(),
@@ -219,9 +223,13 @@ impl<'a> TrirCompiler<'a> {
             (false, Some(TrKind::Obj)) => c.ops.push(TrOp::ReturnObj),
         }
         c.apply_inline_outer_fixups();
+        c.mark_sigilless_value_at_entry();
+        let mut ops = super::peephole::optimize(std::mem::take(&mut c.ops));
+        let mut copy_masks = super::peephole_copy_loop::fuse_copy_loops(&mut ops);
+        super::index_scan::fuse_index_scans(&mut ops, &mut copy_masks);
         Some(TrChunk {
             id: super::next_chunk_id(),
-            ops: super::peephole::optimize(c.ops),
+            ops,
             constants: c.constants,
             n_native: c.n_native,
             n_obj: c.n_obj,
@@ -236,6 +244,7 @@ impl<'a> TrirCompiler<'a> {
             return_check,
             inline_regions: c.inline_regions,
             readonly_slots: c.readonly_slots,
+            copy_masks,
         })
     }
 
@@ -506,9 +515,12 @@ pub(crate) use inline_call::inlining_enabled;
 mod inline_remap;
 mod method;
 mod nqp;
+mod nqp_local_str;
 mod params;
 mod ret;
+mod sigilless;
 mod slots;
+mod unary;
 
 /// Compile a routine to TRIR at declaration time, or answer `None`.
 ///
