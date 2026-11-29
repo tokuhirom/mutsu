@@ -4,7 +4,7 @@ use Test;
 # slot (#19625): the parameter's readonly-ness is a fact of that slot, not of
 # a per-iteration env mark. Every expected value here is rakudo 2026.11's.
 
-plan 16;
+plan 18;
 
 # A mutating method with an `is rw` invocant is refused on the readonly
 # parameter, as on any other readonly value.
@@ -114,4 +114,15 @@ throws-like {
     my $n = '';
     for <a> -> $w { $n = $w.VAR.^name }
     is $n, 'Scalar', '.VAR on the loop parameter';
+}
+
+# `my $r = $p` takes the parameter's aggregate: a push through `$r` reaches
+# the element, each iteration its own.
+{
+    my @rows = [1], [2];
+    for @rows -> $row { my $r = $row; $r.push(9) }
+    is-deeply @rows, [[1, 9], [2, 9]], 'a scalar copy of the parameter shares its aggregate';
+    my %hs = a => {x => 1};
+    for %hs.values -> $h { my $r = $h; $r<y> = $h.elems }
+    is-deeply %hs, {a => {x => 1, y => 1}}, 'a hash held by the parameter, through a copy';
 }
