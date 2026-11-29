@@ -24,7 +24,9 @@ impl Interpreter {
         }
         let current = match self.find_local_slot(code, source) {
             Some(slot) => self.locals.get(slot).map(Value::deref_container),
-            None => self.get_env_with_main_alias(source).map(|v| v.deref_container()),
+            None => self
+                .get_env_with_main_alias(source)
+                .map(|v| v.deref_container()),
         };
         let item = item.deref_container();
         current.is_none_or(|v| {
