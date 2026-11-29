@@ -185,6 +185,8 @@ struct Sigs {
     s_code_u32_u32: SigRef,
     /// `(interp, code, u32, fns) -> i32`
     s_call: SigRef,
+    /// `(interp, code, u32, u32, fns) -> i32`
+    s_run: SigRef,
 }
 
 fn make_sigs(module: &JITModule, b: &mut FunctionBuilder, ptr: Type) -> Sigs {
@@ -205,6 +207,7 @@ fn make_sigs(module: &JITModule, b: &mut FunctionBuilder, ptr: Type) -> Sigs {
         s_code_u32: sig(&[ptr, ptr, types::I32], Some(types::I32)),
         s_code_u32_u32: sig(&[ptr, ptr, types::I32, types::I32], Some(types::I32)),
         s_call: sig(&[ptr, ptr, types::I32, ptr], Some(types::I32)),
+        s_run: sig(&[ptr, ptr, types::I32, types::I32, ptr], Some(types::I32)),
     }
 }
 
@@ -331,11 +334,19 @@ fn build_in(
     // The op just emitted together with the one before it (a fused
     // element store and its sink): skip it.
     let mut fused_next = false;
+    // The fast tier batches straight-line runs into one `step_run` call
+    // (`vm_jit_step_run`); the ops before this index were part of one. Not
+    // under an armed profiler, whose per-line hooks sit between ops.
+    let batch_runs = tier == Tier::Fast && !poll_with_code;
+    let mut run_until = start;
     for (i, op) in code.ops[start..end]
         .iter()
         .enumerate()
         .map(|(k, op)| (start + k, op))
     {
+        if i < run_until {
+            continue;
+        }
         if std::mem::take(&mut fused_next) {
             continue;
         }
@@ -365,6 +376,22 @@ fn build_in(
         }
         if dump.on() {
             b.set_srcloc(cranelift_codegen::ir::SourceLoc::new(i as u32));
+        }
+        if batch_runs {
+            let j = super::vm_jit_step_run::run_end(code, i, end, |t| block_at.contains_key(&t));
+            if j >= i + 2 {
+                let from = b.ins().iconst(types::I32, i as i64);
+                let to = b.ins().iconst(types::I32, j as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_run,
+                    super::vm_jit_step_run::step_run as *const () as usize,
+                    &[interp, codep, from, to, fnsp],
+                )?;
+                check_status(&mut b, status);
+                run_until = j;
+                continue;
+            }
         }
         match op {
             OpCode::LoadConst(idx) => {
