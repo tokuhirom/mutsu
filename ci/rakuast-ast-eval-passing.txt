@@ -62,6 +62,8 @@ t/collections/array/array-nil-store-default.t
 t/collections/array/array-oob-any.t
 t/collections/array/array-pos-methods-store-in-place.t
 t/collections/array/array-push-byref-coherence.t
+t/collections/array/array-push-free-variable.t
+t/collections/array/array-push-instance-lean.t
 t/collections/array/array-push-lean-local.t
 t/collections/array/array-push-sub-form-named-arg.t
 t/collections/array/array-push-target-forms.t
@@ -162,6 +164,7 @@ t/collections/for-loop-cell-elements.t
 t/collections/for-loop-element-alias.t
 t/collections/for-object-source-element-alias.t
 t/collections/for-single-element-topic-writeback.t
+t/collections/for-topic-element-read.t
 t/collections/for-topic-element-writeback.t
 t/collections/gist-element-cap.t
 t/collections/given-element-source-through-binding-cell.t
@@ -322,6 +325,7 @@ t/collections/itemized-list-hash-coerce.t
 t/collections/itemized-share-holder-producers.t
 t/collections/itemized-slip-raku-still-flattens.t
 t/collections/iterable-instance-list-methods.t
+t/collections/jit-sunk-element-store.t
 t/collections/json-to-json-mutated-container-element.t
 t/collections/lazy-seq/any-seq-reads-own-iterator.t
 t/collections/lazy-seq/are-user-iterator.t
@@ -1153,6 +1157,7 @@ t/collections/transform/grep-array-returns-seq.t
 t/collections/transform/grep-cell-read-deref.t
 t/collections/transform/grep-defers.t
 t/collections/transform/grep-flattens-seq.t
+t/collections/transform/grep-int-predicate-kernel.t
 t/collections/transform/grep-lazy-range.t
 t/collections/transform/grep-map-plain-topic.t
 t/collections/transform/grep-predicate-plain-scalar.t
@@ -1173,6 +1178,7 @@ t/collections/transform/join-nested-list-user-str.t
 t/collections/transform/join-nfc-seams.t
 t/collections/transform/join-objat-elements.t
 t/collections/transform/join-user-str-seq-slip-cells.t
+t/collections/transform/map-array-plain-topic.t
 t/collections/transform/map-array-shared-loop.t
 t/collections/transform/map-assign-key-immutable.t
 t/collections/transform/map-block-my-shadow-leak.t
@@ -1196,11 +1202,14 @@ t/collections/transform/map-grep-prefix-pull.t
 t/collections/transform/map-grep-pure-bulk.t
 t/collections/transform/map-grep-pure-int-prefix-batching.t
 t/collections/transform/map-imported-named-tail-call.t
+t/collections/transform/map-int-callback-kernel.t
 t/collections/transform/map-last-phaser-writeback-coherence.t
 t/collections/transform/map-list-writeback.t
 t/collections/transform/map-listop-container-alias.t
 t/collections/transform/map-loop-phasers-repeated.t
 t/collections/transform/map-missing-key-nil.t
+t/collections/transform/map-named-array-lane-augment.t
+t/collections/transform/map-named-array-lane.t
 t/collections/transform/map-nested-call-rw-writeback-slot.t
 t/collections/transform/map-new-odd-number.t
 t/collections/transform/map-next-phaser.t
@@ -2008,6 +2017,7 @@ t/control/for-loop-zero-arity-block.t
 t/control/for-modifier-trailing-comma.t
 t/control/for-nested-my-not-published-by-unit-class.t
 t/control/for-over-but-mixed-sequence-iterable.t
+t/control/for-pairs-sigilless-no-writeback.t
 t/control/for-pairs-value-quanthash-writeback.t
 t/control/for-paren-comment-semicolon.t
 t/control/for-paren-list-hash-in-quote-not-c-style.t
@@ -2036,6 +2046,7 @@ t/control/given-scalar-assignment-topic.t
 t/control/given-sigilless-instance.t
 t/control/given-source-rebind-with-pointy.t
 t/control/given-topic-alias.t
+t/control/given-topic-reads.t
 t/control/given-when-tail-assign-value.t
 t/control/given-when-tail-if-value.t
 t/control/given-with-pointy-scalar-readonly-enforcement.t
@@ -2084,6 +2095,11 @@ t/control/loop-exit-phasers-positions.t
 t/control/loop-expression-values.t
 t/control/loop-keep-decided-by-definedness-and-assignment-value.t
 t/control/loop-keep-trailing-say.t
+t/control/loop-kernel-array-push.t
+t/control/loop-kernel-elem-read-celled.t
+t/control/loop-kernel-elem-read-view.t
+t/control/loop-kernel-hash-prefixed-read-delete.t
+t/control/loop-kernel-nested-outer-read.t
 t/control/loop-label-in-expression-control.t
 t/control/loop-phaser-value-position-result.t
 t/control/loop-phasers-dynamic-next.t
@@ -2116,6 +2132,7 @@ t/control/quietly-scope-transparency.t
 t/control/quietly.t
 t/control/repeat-loop.t
 t/control/repeat-pointy-condition-value.t
+t/control/sigilless-topic-argument-light-bind.t
 t/control/sigilless-topic-container-identity.t
 t/control/sink-code-variable-block-container.t
 t/control/sink-itemized-aggregate-result.t
@@ -2604,6 +2621,8 @@ t/grammar/grammar-nested-action-capture-rebuild.t
 t/grammar/grammar-nested-action-dispatch.t
 t/grammar/grammar-nested-dynamic-my-initializes-when-reached.t
 t/grammar/grammar-optional-ordered-alternative.t
+t/grammar/grammar-parameterized-token-call-memo.t
+t/grammar/grammar-parse-call-site-route.t
 t/grammar/grammar-parse-calls-new-once.t
 t/grammar/grammar-parse-failure-probe.t
 t/grammar/grammar-parse-missing-rule-error.t
@@ -3033,6 +3052,7 @@ t/lang/eval-compile-checks-nested-positions.t
 t/lang/eval-context-live-target.t
 t/lang/eval-core-term-constant-call-undeclared-class.t
 t/lang/eval-dead-branch-our-symbol.t
+t/lang/eval-end-unreached-block.t
 t/lang/eval-hook-use-after-begin.t
 t/lang/eval-imported-constant-term.t
 t/lang/eval-imported-lowercase-constant.t
@@ -3470,6 +3490,7 @@ t/lang/quoting/interpolation-corner-bracket-nested.t
 t/lang/quoting/interpolation-int-decimal.t
 t/lang/quoting/interpolation-plain-pieces-presized.t
 t/lang/quoting/interpolation-plain-pieces.t
+t/lang/quoting/interpolation-short-flat.t
 t/lang/quoting/interpolation-uninit-warning-names.t
 t/lang/quoting/interpolation-user-infix-tilde.t
 t/lang/quoting/interpolation-var-name-apostrophe.t
@@ -3525,6 +3546,7 @@ t/lang/term-name-with-double-colon.t
 t/lang/term-order-setting-name.t
 t/lang/tight-and-ternary-precedence.t
 t/lang/tolerance-dynamic.t
+t/lang/trir-sigilless-callee-writes-local.t
 t/lang/trir-sigilless-value-at-entry.t
 t/lang/uri-query-misc-fixes.t
 t/lang/user-defined-infix-precedence-equiv.t
@@ -4806,6 +4828,7 @@ t/oo/attribute/accessor-method-signature-count.t
 t/oo/attribute/accessor-mro-shadowing.t
 t/oo/attribute/accessor-proxy-sigilless-bind.t
 t/oo/attribute/accessor-read-gate-memo.t
+t/oo/attribute/accessor-site-lane.t
 t/oo/attribute/accessor-subscript-slice-assign.t
 t/oo/attribute/add-method-alias-of-an-accessor.t
 t/oo/attribute/aggregate-accessor-gather.t
@@ -4842,6 +4865,7 @@ t/oo/attribute/attr-default-trailing-comma.t
 t/oo/attribute/attr-default-user-subset-deferred.t
 t/oo/attribute/attr-definite-required-assignment.t
 t/oo/attribute/attr-definite-smiley-assign.t
+t/oo/attribute/attr-element-store-name-gate.t
 t/oo/attribute/attr-empty-list-hash-coercion.t
 t/oo/attribute/attr-handles-angle-word.t
 t/oo/attribute/attr-hash-assign-nested-method-call.t
@@ -5276,6 +5300,7 @@ t/oo/construct/bless-default-order.t
 t/oo/construct/bless-enforces-is-required.t
 t/oo/construct/bless-hash-attr-coercion.t
 t/oo/construct/bless-is-type-container-attr.t
+t/oo/construct/bless-lane.t
 t/oo/construct/bless-named-arg-last-wins.t
 t/oo/construct/bless-passes-args-to-build.t
 t/oo/construct/build-attr-default-order.t
@@ -5306,6 +5331,7 @@ t/oo/construct/ctor-istype-shaped-attrs.t
 t/oo/construct/ctor-lane-build-tweak.t
 t/oo/construct/ctor-lane-early-form.t
 t/oo/construct/ctor-lane-user-new-declines.t
+t/oo/construct/ctor-lane-user-new.t
 t/oo/construct/ctor-plan-cached-class-shape.t
 t/oo/construct/ctor-self-identity.t
 t/oo/construct/datetime-constructor-container-arg.t
@@ -5329,7 +5355,9 @@ t/oo/construct/pun-before-construction.t
 t/oo/construct/seq-subclass-iterator-constructor.t
 t/oo/construct/set-quant-family-and-constructors.t
 t/oo/construct/subset-element-attr-construct.t
+t/oo/construct/tweak-attributive-bind-only.t
 t/oo/construct/tweak-fail-returns-failure.t
+t/oo/construct/tweak-lean-frame.t
 t/oo/construct/tweak-named-fast-path.t
 t/oo/construct/user-new-declines-default-construct.t
 t/oo/construct/version-subclass-constructor.t
@@ -5676,6 +5704,8 @@ t/oo/method/method-fixed-names-without-env-keys.t
 t/oo/method/method-in-nested-block-of-class-body.t
 t/oo/method/method-in-nested-block-of-unit-class.t
 t/oo/method/method-inner-sub-frame-lexical.t
+t/oo/method/method-kernel-arithmetic.t
+t/oo/method/method-kernel-site-lane.t
 t/oo/method/method-late-rows-cascade-one.t
 t/oo/method/method-late-rows.t
 t/oo/method/method-leave-tail-if-value.t
@@ -5697,6 +5727,7 @@ t/oo/method/method-multi-candidate-proxy-element-argument.t
 t/oo/method/method-multi-invocant-split-ambiguous.t
 t/oo/method/method-my-dynamic-out-scoped.t
 t/oo/method/method-named-arg-key-borrow.t
+t/oo/method/method-named-arg-lazy-seq-reify.t
 t/oo/method/method-named-arg-plain-lane.t
 t/oo/method/method-new-dispatcher-under-outer-multi.t
 t/oo/method/method-not-found-suggestion-memo.t
@@ -5756,8 +5787,11 @@ t/oo/method/method-seq-argument-stays-lazy.t
 t/oo/method/method-set-name.t
 t/oo/method/method-shapeless-names.t
 t/oo/method/method-sigilless-aggregate-var.t
+t/oo/method/method-site-inline-cache.t
+t/oo/method/method-site-lane-inert-scalar-rows.t
 t/oo/method/method-site-lane-shapeless.t
 t/oo/method/method-site-static-verdict.t
+t/oo/method/method-slot-frame-ops.t
 t/oo/method/method-snapshot-lazy-owner-facts.t
 t/oo/method/method-subset-param-predicate-runs-once.t
 t/oo/method/method-subsig-local-keeps-caller-var.t
@@ -5856,6 +5890,7 @@ t/oo/method/nested-method-captured-writeback-coherence.t
 t/oo/method/nested-method-local-sub-code-var.t
 t/oo/method/nextcallee-method-invocant.t
 t/oo/method/nextsame-in-qualified-method-call.t
+t/oo/method/nil-absorbed-method-call.t
 t/oo/method/nil-numeric-method-zero.t
 t/oo/method/nqp-can-on-created-type-asks-how-find-method.t
 t/oo/method/nqp-method-return-hllize.t
@@ -6900,6 +6935,7 @@ t/rakuast/rakuast-calls-assign.t
 t/rakuast/rakuast-capture-literal-finalize.t
 t/rakuast/rakuast-capture-parameter-origins.t
 t/rakuast/rakuast-chained-assignment-node.t
+t/rakuast/rakuast-check-rewrite-phasers.t
 t/rakuast/rakuast-check-rewrite-restart-state.t
 t/rakuast/rakuast-check-rewrite-routine-lexicals.t
 t/rakuast/rakuast-check-time-can.t
@@ -8176,6 +8212,7 @@ t/regex/regex-leaf-atoms-compiled.t
 t/regex/regex-left-recursion-key-identity.t
 t/regex/regex-left-word-boundary-interpolation.t
 t/regex/regex-lexical-shadows-builtin-assertions.t
+t/regex/regex-literal-facts-memo.t
 t/regex/regex-literal-is-a-closure.t
 t/regex/regex-literal-lt-then-scalar.t
 t/regex/regex-longname-alias-rhs.t
@@ -9276,6 +9313,7 @@ t/routines/named-sub-reads-typed-my-of-enclosing-routine.t
 t/routines/nested-routine-undeclared.t
 t/routines/nested-sub-free-var-alias-binding.t
 t/routines/nested-sub-free-var-reads.t
+t/routines/nested-sub-free-var-slot.t
 t/routines/nested-sub-identical-body-own-free-vars.t
 t/routines/nested-sub-identical-body-own-scalar.t
 t/routines/nested-sub-in-block-otf-compile.t
@@ -9395,6 +9433,7 @@ t/routines/signature/closure-captured-amp-param-in-map-gather.t
 t/routines/signature/closure-captured-bang-var-through-code-param.t
 t/routines/signature/closure-captured-readonly-param-rw-arg.t
 t/routines/signature/closure-captured-var-ignores-callers-readonly-param.t
+t/routines/signature/closure-captures-loop-param-per-iteration.t
 t/routines/signature/closure-captures-param-var-source-name.t
 t/routines/signature/closure-parameter-signature.t
 t/routines/signature/closure-rw-param-writeback.t
@@ -9482,6 +9521,7 @@ t/routines/signature/for-param-keeps-outer-capture.t
 t/routines/signature/for-param-restore-on-return.t
 t/routines/signature/for-param-shadow-by-inner-my.t
 t/routines/signature/for-param-shadowed-by-later-local.t
+t/routines/signature/for-param-slot-only.t
 t/routines/signature/for-param.t
 t/routines/signature/for-sigilless-param-closure-later-multi-param-loop.t
 t/routines/signature/for-single-param-shared-lane.t
@@ -9893,6 +9933,8 @@ t/routines/sub-named-like-builtin-is-rw-assign.t
 t/routines/sub-named-like-modifier-keyword.t
 t/routines/sub-named-like-statement-prefix-is-called.t
 t/routines/sub-placeholder-pair-argument-and-list-assign.t
+t/routines/sub-reads-mainline-lexical-slot.t
+t/routines/sub-reads-outer-constant.t
 t/routines/sub-return-type-with-smiley.t
 t/routines/sub-rw-writeback-attr-source-no-leak.t
 t/routines/sub-sym-colonpair-reserved.t
@@ -10403,7 +10445,9 @@ t/types/numeric/int-bare-redeclaration-keeps-value.t
 t/types/numeric/int-bigint-div-subnormal-num.t
 t/types/numeric/int-bit-methods.t
 t/types/numeric/int-bitop-object-numeric.t
+t/types/numeric/int-bitop-small-operands.t
 t/types/numeric/int-bits-power-up-down.t
+t/types/numeric/int-decimal-text.t
 t/types/numeric/int-definite-smiley-scalar-declaration.t
 t/types/numeric/int-enum-type-object-is-int.t
 t/types/numeric/int-eq-fast-path.t
@@ -10484,7 +10528,9 @@ t/types/string/chr-func-str-radix-arg.t
 t/types/string/concat-assign-local-in-place.t
 t/types/string/concat-assign-undefined-identity.t
 t/types/string/concat-assign-user-infix.t
+t/types/string/concat-int-suffix-and-shared-left.t
 t/types/string/concat-plain-operand-fast-path.t
+t/types/string/concat-plain-str-operands.t
 t/types/string/concat-user-stringy.t
 t/types/string/contains-ignoremark.t
 t/types/string/decoded-strings-are-nfc.t
@@ -10513,6 +10559,7 @@ t/types/string/grapheme-unicode18-break.t
 t/types/string/raku-string-escape.t
 t/types/string/samecase-samemark.t
 t/types/string/samecase.t
+t/types/string/split-ascii-string-separator.t
 t/types/string/split-pieces-share-invocant.t
 t/types/string/split-regressions.t
 t/types/string/split-separator-list.t
@@ -10536,6 +10583,7 @@ t/types/string/str-accepts-user-stringify.t
 t/types/string/str-arith-failure.t
 t/types/string/str-ast-compile-errors.t
 t/types/string/str-bitwise-compound-assign.t
+t/types/string/str-chars-short.t
 t/types/string/str-chomp-needle.t
 t/types/string/str-colon-radix-failure.t
 t/types/string/str-compare-plain-operands.t
@@ -10559,6 +10607,7 @@ t/types/string/str-interp-scalar-colon-digits.t
 t/types/string/str-leading-trailing-whitespace.t
 t/types/string/str-mutator-rows.t
 t/types/string/str-naive-word-wrapper.t
+t/types/string/str-normalization-methods-forms.t
 t/types/string/str-num-inf-nan.t
 t/types/string/str-numeric-lone-i.t
 t/types/string/str-numeric-long-decimal-exact-rat.t
@@ -10697,6 +10746,7 @@ t/types/temporal/version-vn-identifier.t
 t/types/temporal/version.t
 t/types/trans.t
 t/types/untyped-slot-ignores-same-named-typed-variable-elsewhere.t
+t/types/user-class-typed-variable-decl.t
 t/types/user-postcircumfix-typed-array-int.t
 t/types/whatever-block-numeric-nomatch.t
 t/types/whatever-chained-comparison.t
@@ -10869,6 +10919,7 @@ t/vm/codegen/adr0051-cool-only-gate.t
 t/vm/codegen/adr0051-lookup-builtin-ancestry.t
 t/vm/codegen/adr0051-one-ancestry-oracle.t
 t/vm/codegen/adr0110-trir-fallback-user-sub-shadows-core.t
+t/vm/codegen/adr0110-trir-fused-read-declared-slot.t
 t/vm/codegen/adr14632-index-assign-local.t
 t/vm/codegen/bench-det-warmup.t
 t/vm/codegen/compile-time-cu-dynamic.t
@@ -10885,9 +10936,11 @@ t/vm/codegen/jit-call-shims-on-off-parity.t
 t/vm/codegen/jit-expression-assign-bind.t
 t/vm/codegen/jit-getlocal-fastpath.t
 t/vm/codegen/jit-hot-loop.t
+t/vm/codegen/jit-index-upvalue-step.t
 t/vm/codegen/jit-int-divmod.t
 t/vm/codegen/jit-state-var-init-guard.t
 t/vm/codegen/jit-tier-b-arith.t
+t/vm/codegen/jit-tier-b-bitops.t
 t/vm/codegen/jit-tier-b-dup-pop.t
 t/vm/codegen/jit-tier-b-infix-override.t
 t/vm/codegen/nqp-int-ops-jit-inline.t
@@ -10895,6 +10948,7 @@ t/vm/codegen/nqp-value-ops-compile-to-opcode.t
 t/vm/codegen/one-pass-parsing.t
 t/vm/codegen/opcode-narrow-form-parity.t
 t/vm/codegen/rebound-return-hot-loop.t
+t/vm/codegen/slot-frame-attr-read-layouts.t
 t/vm/codegen/slot-type-constraint-readers.t
 t/vm/codegen/vm-config-toolchain.t
 t/vm/codegen/vm-osname.t
@@ -10907,6 +10961,7 @@ t/vm/dd-container-names.t
 t/vm/dd-container-prefix.t
 t/vm/deep-recursion-raises-instead-of-aborting.t
 t/vm/delete-adverb-on-scalar-held-container.t
+t/vm/destroy-cycle-after-edgeless-objects.t
 t/vm/destroy-latch-late-registration.t
 t/vm/destroy-snapshot-gc-counts.t
 t/vm/destroy.t
@@ -11039,6 +11094,7 @@ t/vm/nqp-iscoderef-code-body.t
 t/vm/nqp-iscont-where.t
 t/vm/nqp-isfalse.t
 t/vm/nqp-isrwcont-private-attr-bound-to-variable.t
+t/vm/nqp-istype-push-direct-forms.t
 t/vm/nqp-istype-type-object-memo.t
 t/vm/nqp-iterkey-iterval.t
 t/vm/nqp-list-hash-ops.t
@@ -11073,6 +11129,7 @@ t/vm/nqp-stat-fields.t
 t/vm/nqp-storage-raw-view.t
 t/vm/nqp-str-prim-parity.t
 t/vm/nqp-string-ops.t
+t/vm/nqp-strtocodes-operand-shapes.t
 t/vm/nqp-system-ops.t
 t/vm/nqp-text-scan-cache.t
 t/vm/nqp-text-unicode-ops.t
