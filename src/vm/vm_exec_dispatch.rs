@@ -4880,6 +4880,12 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+            // Cost: O(1) on a site hit; otherwise the general `nqp::istype` op's cost
+            // (src/vm/vm_nqp_istype_site.rs).
+            OpCode::NqpIsTypeC(site) => {
+                self.exec_nqp_istype_site(code, *ip, site)?;
+                *ip += 1;
+            }
             // Cost: O(a), a = attributes of the class (a cached slot template is copied; see
             // src/runtime/nqp_create.rs).
             OpCode::NqpCreateC(site) => {

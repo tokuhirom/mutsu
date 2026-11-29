@@ -136,7 +136,7 @@ impl Interpreter {
 
     /// The memo's answer for `key` under the current registry generation.
     // Cost: O(1) expected.
-    fn remembered_type_check(&self, key: &(Symbol, Symbol, MemoCheck)) -> Option<bool> {
+    pub(crate) fn remembered_type_check(&self, key: &(Symbol, Symbol, MemoCheck)) -> Option<bool> {
         let memo = &self.caches.instance_type_accepts;
         if memo.0 != self.registry_write_generation() {
             return None;
@@ -372,7 +372,7 @@ impl Interpreter {
     /// roles of its own: whether it matches a nominal class or role is decided
     /// by its built-in type alone.
     // Cost: O(1).
-    fn builtin_scalar_kind(left: &Value) -> Option<Symbol> {
+    pub(crate) fn builtin_scalar_kind(left: &Value) -> Option<Symbol> {
         use crate::symbol::wk;
         Some(match left.view() {
             ValueView::Int(_) | ValueView::BigInt(_) => wk::int_type(),
@@ -408,7 +408,7 @@ impl Interpreter {
     /// like an unnamed one. `to-json(%doc)` hands `jsonify` the declared
     /// hash itself, and refusing it cost ~19k instructions per check.
     // Cost: O(1).
-    fn builtin_container_kind(left: &Value) -> Option<Symbol> {
+    pub(crate) fn builtin_container_kind(left: &Value) -> Option<Symbol> {
         match left.view() {
             ValueView::Array(data, kind) => {
                 use crate::value::ArrayKind;

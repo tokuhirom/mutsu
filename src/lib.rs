@@ -43,6 +43,7 @@ pub(crate) mod method_signature_shared;
 pub mod native_exit_gate;
 pub(crate) mod native_stack;
 pub(crate) mod native_types;
+pub(crate) mod nqp_istype_site;
 pub(crate) mod nqp_op_ids;
 pub(crate) mod op_names;
 mod op_prec;

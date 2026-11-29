@@ -65,6 +65,14 @@ pub(crate) struct LoopKernelInfo {
     /// The region stores under a `"prefix$i"` key, whose text the store
     /// helper builds as the built-in interpolation would.
     pub(crate) str_keys: bool,
+    /// The slot of each array or hash the region reads, in the order the
+    /// kernel's code indexes the entry's element views by. The entry declines
+    /// a run whose reads arrive in another order.
+    pub(crate) elem_read_slots: Box<[u32]>,
+    /// The region reads a captured array's element (`IndexUpvalue`): the
+    /// subscript-dispatch conditions its helper relies on are checked once at
+    /// entry (`vm_kernel_upvalue`).
+    pub(crate) upvalue_index_reads: bool,
 }
 
 /// An array local a loop kernel's body reads (`@a[$i]`) or stores into

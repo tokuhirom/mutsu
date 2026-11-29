@@ -515,7 +515,11 @@ impl Interpreter {
             .enumerate()
         {
             if let Some(provided) = &provided_attrs[i] {
-                attributes.insert(attr_sym, provided.value.clone());
+                let mut value = provided.value.clone();
+                if let Some(name) = plan.attr_descriptor_names[i].as_deref() {
+                    value.stamp_descriptor_name(name);
+                }
+                attributes.insert(attr_sym, value);
                 continue;
             }
             let attr_name = &attr.name;
@@ -698,7 +702,10 @@ impl Interpreter {
             // What no initializer wrote is the slot's seed: an attribute with
             // no initializer, the parser's synthesized type-object default,
             // and one whose initializer waits for BUILD (`nqp::attrinited`).
-            let val = Self::itemize_attr_store_value(*sigil, val);
+            let mut val = Self::itemize_attr_store_value(*sigil, val);
+            if let Some(name) = plan.attr_descriptor_names[i].as_deref() {
+                val.stamp_descriptor_name(name);
+            }
             // A `set_build` closure is an initializer the program supplied.
             let seeds = (default.is_none() || attr.default_is_seed) && !built_by_override;
             if seeds || is_deferred {

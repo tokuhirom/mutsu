@@ -503,6 +503,21 @@ pub(crate) enum TrOp {
         c: i32,
         exit: u32,
     },
+    /// An index-driven codepoint scan as one op (`index_scan.rs`):
+    /// `IncI(idx); ElemsLocal(list); JumpCmp { Lt, on: false, target: exit };
+    /// LoadI(idx); AtPosILocal(list); StoreI(code)` at this index, then tests
+    /// of `code` that lead back here. The op runs the loop in place: while
+    /// the advanced index is inside the list and the codepoint read there
+    /// walks the tests back to this index (the ASCII answer precomputed in
+    /// `TrChunk::copy_masks[plan]`), it goes round again; otherwise it
+    /// continues at `exit` or at the first test. JSON::Fast's `str-escape`.
+    IndexScanRun {
+        idx: u16,
+        list: u16,
+        code: u16,
+        plan: u16,
+        exit: u32,
+    },
 
     // ---- inlined callees (ADR-8673 D2, `compile/inline_call.rs`) ----
     /// Enter the inlined body of `chunk.inline_regions[region]`: the guards a
@@ -575,6 +590,7 @@ impl TrOp {
             | TrOp::JumpCmpOrdAtSlotC { target: t, .. }
             | TrOp::ShiftCopyRun { push: t, .. }
             | TrOp::ScanAtPosIRef { exit: t, .. }
+            | TrOp::IndexScanRun { exit: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(t),
             _ => None,
@@ -599,6 +615,7 @@ impl TrOp {
             | TrOp::JumpCmpOrdAtSlotC { target: t, .. }
             | TrOp::ShiftCopyRun { push: t, .. }
             | TrOp::ScanAtPosIRef { exit: t, .. }
+            | TrOp::IndexScanRun { exit: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(*t),
             _ => None,

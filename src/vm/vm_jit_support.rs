@@ -150,6 +150,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::NqpOp { .. }
             | OpCode::NqpAttrC(..)
             | OpCode::NqpCreateC(..)
+            | OpCode::NqpIsTypeC(..)
             // In-place container mutation
             | OpCode::ArrayPush { .. }
             | OpCode::TagContainerRef(..)

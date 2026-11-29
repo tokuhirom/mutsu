@@ -1379,6 +1379,9 @@ pub(crate) struct NativeCtorPlan {
     /// inserts attributes by Symbol so the per-bless per-attribute
     /// `String` clone + re-intern is paid once per class, not per instance.
     pub(crate) attr_syms: Arc<Vec<crate::symbol::Symbol>>,
+    /// The owning container names of `@`/`%` attributes, built once from the
+    /// declarations rather than formatting them for each construction.
+    pub(crate) attr_descriptor_names: Arc<Vec<Option<String>>>,
     pub(crate) type_constraints: Arc<HashMap<String, String>>,
     pub(crate) has_build: bool,
     pub(crate) has_tweak: bool,
@@ -1572,6 +1575,10 @@ pub(crate) enum ConstructionPhaseStep {
         /// The pinned candidate runs in the lean method frame
         /// (`vm_phase_step_lean`), when this call's arguments allow.
         lean: Option<crate::vm::vm_phase_step_lean::PhaseStepLean>,
+        /// The pinned candidate's attributive-parameter slots on this
+        /// class's layout (`vm_attr_param_slots`), recorded on the first
+        /// construction that runs the step.
+        attr_slots: std::sync::OnceLock<Option<crate::vm::vm_named_param_bind::AttrSlotHint>>,
     },
 }
 

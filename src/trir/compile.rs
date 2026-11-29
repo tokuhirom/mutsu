@@ -225,7 +225,8 @@ impl<'a> TrirCompiler<'a> {
         c.apply_inline_outer_fixups();
         c.mark_sigilless_value_at_entry();
         let mut ops = super::peephole::optimize(std::mem::take(&mut c.ops));
-        let copy_masks = super::peephole_copy_loop::fuse_copy_loops(&mut ops);
+        let mut copy_masks = super::peephole_copy_loop::fuse_copy_loops(&mut ops);
+        super::index_scan::fuse_index_scans(&mut ops, &mut copy_masks);
         Some(TrChunk {
             id: super::next_chunk_id(),
             ops,

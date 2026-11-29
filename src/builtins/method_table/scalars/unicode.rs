@@ -373,13 +373,21 @@ fn with_normalization_text<R>(target: &Value, f: impl FnOnce(&str) -> R) -> R {
 }
 
 /// The `Uni` of `text` normalized to `form`, built straight from the
-/// normalized text's codepoints.
+/// normalized text's codepoints. The form name is borrowed, and the codepoint
+/// buffer is sized once: ASCII text (every normalization form leaves it as it
+/// is) is one codepoint per byte, and other text has at most one codepoint
+/// per byte. JSON::Fast's `str-escape` builds one per key and string value it
+/// encodes (#8673).
 // Cost: O(n), n = codepoints of the text.
-fn normalized(name: &str, form: Normal, text: &str) -> Value {
-    Value::uni_from_codepoints(
-        name.to_string(),
-        normalize(text, form).chars().map(|c| c as u32),
-    )
+fn normalized(name: &'static str, form: Normal, text: &str) -> Value {
+    let text = normalize(text, form);
+    let mut codes = Vec::with_capacity(text.len());
+    if text.is_ascii() {
+        codes.extend(text.bytes().map(u32::from));
+    } else {
+        codes.extend(text.chars().map(|c| c as u32));
+    }
+    Value::uni_from_codepoints(name, codes)
 }
 
 macro_rules! normalization {
@@ -399,6 +407,22 @@ macro_rules! normalization {
             }
         )*
     };
+}
+
+/// The `Str` row's handler for a normalization method (`NFC`, `NFD`, `NFKC`,
+/// `NFKD`), for a caller that has already ruled out an override of it (TRIR's
+/// method calls, `trir::exec_call`). `None` for any other name.
+// Cost: O(1).
+pub(crate) fn normalization_handler(
+    name: &str,
+) -> Option<crate::builtins::method_table::row::NarrowFn> {
+    Some(match name {
+        "NFC" => nfc,
+        "NFD" => nfd,
+        "NFKC" => nfkc,
+        "NFKD" => nfkd,
+        _ => return None,
+    })
 }
 
 normalization! {

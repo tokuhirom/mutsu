@@ -177,7 +177,9 @@ pub(crate) fn interpreter_version() -> String {
     // string ops (`FindCClassS`, `IsCClassS`, `IndexS`, `StrToCodesS`,
     // `StrFromCodesS`, `P6ScalarWithValueS`), and `TrChunk::copy_masks`
     // (#8673).
-    const CACHE_FORMAT_VERSION: u32 = 78;
+    // 79: `OpCode::NqpIsTypeC` (an `nqp::istype` site with a constant type
+    // operand, #8673) shifts the `OpCode` discriminants after `NqpCreateC`.
+    const CACHE_FORMAT_VERSION: u32 = 79;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

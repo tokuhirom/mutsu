@@ -352,6 +352,21 @@ impl Interpreter {
         }
         // Embed `is default(...)` element defaults into `@`/`%` containers.
         self.apply_container_attribute_defaults(class_name, &mut attrs);
+        // Each aggregate attribute owns the container built above. Its
+        // descriptor names that attribute even when its elements came from a
+        // differently named constructor argument. A bound attribute keeps the
+        // bound source's descriptor instead.
+        for (i, &attr_sym) in plan.attr_syms.iter().enumerate() {
+            if plan.attr_binds[i] {
+                continue;
+            }
+            if let Some(name) = plan.attr_descriptor_names[i].as_deref()
+                && let Some(mut value) = attrs.get(attr_sym).cloned()
+            {
+                value.stamp_descriptor_name(name);
+                attrs.rewrite(attr_sym, value);
+            }
+        }
         // Add alias metadata for `has $x` (no twigil) attributes
         if !plan.alias_attributes.is_empty() {
             crate::vm::vm_method_call_attrs::note_alias_meta_written();
