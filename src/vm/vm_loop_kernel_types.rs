@@ -378,6 +378,12 @@ pub(super) fn carried_slots(
                 {
                     elem(*slot, *name_idx, true, true)?
                 }
+                // `%h{$k}:delete` on a plain declared hash: a store.
+                OpCode::DeleteIndexNamed(
+                    name_idx,
+                    Some(slot),
+                    crate::opcode::SubscriptKind::Associative,
+                ) if hash_slot(*slot) => elem(*slot, *name_idx, true, true)?,
                 // `@a.push($v)` on a plain declared array: an append, a store
                 // at the array's end.
                 OpCode::ArrayPush {

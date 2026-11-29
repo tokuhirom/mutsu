@@ -14,8 +14,10 @@ use super::vm_kernel_elem::{
     kernel_elem_read_num_view, kernel_elem_store_int, kernel_elem_store_num,
 };
 use super::vm_kernel_hash::{
-    kernel_elem2_read_int, kernel_elem2_read_num, kernel_hash_incdec_int, kernel_hash_incdec_item,
-    kernel_hash_read_int, kernel_hash_read_num, kernel_hash_store_int, kernel_hash_store_num,
+    kernel_elem2_read_int, kernel_elem2_read_num, kernel_hash_delete_int,
+    kernel_hash_delete_prefixed, kernel_hash_incdec_int, kernel_hash_incdec_item,
+    kernel_hash_read_int, kernel_hash_read_num, kernel_hash_read_prefixed_int,
+    kernel_hash_read_prefixed_num, kernel_hash_store_int, kernel_hash_store_num,
     kernel_hash_store_prefixed_int, kernel_hash_store_prefixed_num,
 };
 use super::vm_loop_kernel_emit::Em;
@@ -39,6 +41,9 @@ pub(super) struct ElemSigs {
     pub(super) store_num: SigRef,
     /// `(interp, code, slot, i, j, out) -> status`, for both grid reads.
     pub(super) read2: SigRef,
+    /// `(interp, code, slot, prefix, key, out) -> status`, for both
+    /// prefixed hash reads.
+    pub(super) read_prefixed: SigRef,
     /// `(interp, code, slot, prefix, key, value: i64) -> status`.
     pub(super) store_prefixed_int: SigRef,
     /// `(interp, code, slot, prefix, key, value: f64) -> status`.
@@ -149,6 +154,51 @@ impl Em<'_, '_> {
             SlotKind::Num => kernel_hash_read_num as *const () as usize,
         };
         self.read_via(self.elem.read, f, slot, &[key], kind)
+    }
+
+    /// `%h{"prefix$key"}` for the read hash in `slot`, the prefix being the
+    /// `Str` constant at index `prefix`, whose values are `kind`.
+    pub(super) fn hash_read_prefixed(
+        &mut self,
+        slot: u32,
+        prefix: u32,
+        key: ClValue,
+        kind: SlotKind,
+    ) -> ClValue {
+        let f = match kind {
+            SlotKind::Int => kernel_hash_read_prefixed_int as *const () as usize,
+            SlotKind::Num => kernel_hash_read_prefixed_num as *const () as usize,
+        };
+        let prefix_v = self.b.ins().iconst(types::I32, prefix as i64);
+        self.read_via(self.elem.read_prefixed, f, slot, &[prefix_v, key], kind)
+    }
+
+    /// `%h{key}:delete` (or `%h{"prefix$key"}:delete` when `prefix` is
+    /// given) for the stored hash in `slot`, its value sunk.
+    pub(super) fn hash_delete(&mut self, slot: u32, prefix: Option<u32>, key: ClValue) {
+        let unused = self.b.ins().iconst(types::I64, 0);
+        match prefix {
+            None => {
+                let f = kernel_hash_delete_int as *const () as usize;
+                self.store_via(f, slot, key, unused, K::Int);
+            }
+            Some(prefix) => {
+                let (interp, code) = self.elem_ptrs();
+                let slot_v = self.b.ins().iconst(types::I32, slot as i64);
+                let prefix_v = self.b.ins().iconst(types::I32, prefix as i64);
+                let f = self.b.ins().iconst(
+                    self.ptr,
+                    kernel_hash_delete_prefixed as *const () as usize as i64,
+                );
+                let call = self.b.ins().call_indirect(
+                    self.elem.store_prefixed_int,
+                    f,
+                    &[interp, code, slot_v, prefix_v, key, unused],
+                );
+                let status = self.b.inst_results(call)[0];
+                self.guard_status(status);
+            }
+        }
     }
 
     /// `@g[i][j]` for the read grid in `slot`, whose elements are `kind`.
