@@ -47,7 +47,9 @@ pub(super) struct Em<'f, 'c> {
     pub(super) ctxp: ClValue,
     pub(super) poll_sig: SigRef,
     pub(super) poll_fn: usize,
-    pub(super) poll_offset: i32,
+    /// The safepoint countdown, kept in a register for the run: only the
+    /// kernel reads it, and the poll call resets it.
+    pub(super) poll_left: Variable,
     pub(super) ptr: types::Type,
     /// The callee table and sub-kernel context offsets in the loop context.
     pub(super) callees_offset: i32,
@@ -58,6 +60,11 @@ pub(super) struct Em<'f, 'c> {
     pub(super) next_call: usize,
     /// The element kind of each array the region reads.
     pub(super) elem_reads: Vec<super::vm_loop_kernel_types::ElemRead>,
+    /// Each read array's element view `(own, len, ptr)`, loaded once at the
+    /// kernel's entry (`None` for a hash or grid read): the views do not
+    /// change during the run (`kernel_elem_view`). `own` is whether the
+    /// view's slot is the read's own.
+    pub(super) views: Vec<Option<(ClValue, ClValue, ClValue)>>,
     /// Element helper signatures and context offsets.
     pub(super) elem: super::vm_loop_kernel_emit_elem::ElemSigs,
 }
@@ -92,19 +99,20 @@ impl Em<'_, '_> {
 
     /// The back-edge safepoint countdown.
     pub(super) fn poll(&mut self) {
-        let mf = MemFlagsData::trusted();
-        let left = self
-            .b
-            .ins()
-            .load(types::I32, mf, self.ctxp, self.poll_offset);
+        let left = self.b.use_var(self.poll_left);
         let left = self.b.ins().iadd_imm_s(left, -1);
-        self.b.ins().store(mf, left, self.ctxp, self.poll_offset);
+        self.b.def_var(self.poll_left, left);
         let poll_blk = self.b.create_block();
         let go = self.b.create_block();
         self.b.ins().brif(left, go, &[], poll_blk, &[]);
         self.b.switch_to_block(poll_blk);
         let f = self.b.ins().iconst(self.ptr, self.poll_fn as i64);
         self.b.ins().call_indirect(self.poll_sig, f, &[self.ctxp]);
+        let every = self.b.ins().iconst(
+            types::I32,
+            super::vm_loop_kernel_compile::LOOP_POLL_EVERY as i64,
+        );
+        self.b.def_var(self.poll_left, every);
         self.b.ins().jump(go, &[]);
         self.b.switch_to_block(go);
     }
