@@ -908,11 +908,17 @@ impl Interpreter {
                     // the entry's live container instead of a cloned value, so
                     // `.value = X` / the kv list's `[1] = X` write through.
                     if exists
+                        && !delete_after
                         && target_is_real_hash
                         && (matches!(kind, "p" | "kv") || (kind == "v" && is_multi))
                         && let Some(cell) = target.hash_slot_ref(&key_str, true)
                     {
                         value = cell;
+                    }
+                    // A delete reports the value that was removed. Its
+                    // result must not retain a write path to a bound entry.
+                    if delete_after {
+                        value = value.into_deref();
                     }
                     rows.push((key, value, exists));
                 }

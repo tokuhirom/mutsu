@@ -28,8 +28,9 @@
 //!   token or a Proxy).
 //!
 //! It answers what `try_fast_hash_delete` answers for that shape: the removed
-//! value, or the `Any` type object for an absent key. Anything else returns
-//! `false` with the stack untouched, and the dispatch runs exactly as before.
+//! value (read through an element cell), or the `Any` type object for an
+//! absent key. Anything else returns `false` with the stack untouched, and
+//! the dispatch runs exactly as before.
 
 use super::vm_var_assign_element_lean::LeanStoreNode;
 use super::*;
@@ -93,7 +94,7 @@ impl Interpreter {
         }
         // A deferred bind token or a Proxy entry is the general delete's. An
         // element container (a `:=` binding, or one `.values` promoted) is
-        // removed and answered as it is, as `try_fast_hash_delete` does.
+        // removed and read through, as `try_fast_hash_delete` does.
         if let Some(entry) = hash.map.get(key)
             && (entry.is_hash_entry_ref_value() || entry.is_proxy_value())
         {
@@ -118,7 +119,8 @@ impl Interpreter {
         let removed = data
             .map
             .remove(key)
-            .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
+            .unwrap_or_else(|| Value::package(crate::symbol::wk::any()))
+            .into_deref();
         self.stack.pop();
         self.stack.push(removed);
         true
