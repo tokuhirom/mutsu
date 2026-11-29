@@ -7282,12 +7282,9 @@ impl Interpreter {
                         self.drop_main_end_phasers();
                     } else {
                         self.drop_current_compunit_end_phasers();
-                        self.control
-                            .compunit_leave_frames
-                            .last_mut()
-                            .expect("rewritten compunit has a leave frame")
-                            .phasers
-                            .clear();
+                        if let Some(frame) = self.control.compunit_leave_frames.last_mut() {
+                            frame.phasers.clear();
+                        }
                         if let Some(scope) = self.module.import_scope_stack.last_mut() {
                             scope.leave_phasers.clear();
                         }
@@ -7309,11 +7306,9 @@ impl Interpreter {
                     // Its LEAVE phasers too (`run_unit` reads the flag).
                     self.control.mainline_superseded |= main_unit;
                     if !main_unit {
-                        self.control
-                            .compunit_leave_frames
-                            .last_mut()
-                            .expect("rewritten compunit has a leave frame")
-                            .superseded = true;
+                        if let Some(frame) = self.control.compunit_leave_frames.last_mut() {
+                            frame.superseded = true;
+                        }
                     }
                     result?;
                     *ip = code.ops.len();
