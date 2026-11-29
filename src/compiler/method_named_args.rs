@@ -71,12 +71,22 @@ impl Compiler {
     /// is not a Pair compiles to `[LoadConst, ContainerizePair]`, and the
     /// `ContainerizePair` (which only rewrites a Pair) is dropped.
     // Cost: O(1).
-    pub(super) fn take_named_value_tail(&mut self, before: usize, value: &Expr) -> Option<(u32, u32)> {
+    pub(super) fn take_named_value_tail(
+        &mut self,
+        before: usize,
+        value: &Expr,
+    ) -> Option<(u32, u32)> {
         use crate::opcode::OpCode;
         let wrap = match (value, self.code.ops.get(before..)) {
             (
                 Expr::Var(name),
-                Some([_, OpCode::ContainerizePair, OpCode::WrapVarRef { name_idx, slot }]),
+                Some(
+                    [
+                        _,
+                        OpCode::ContainerizePair,
+                        OpCode::WrapVarRef { name_idx, slot },
+                    ],
+                ),
             ) if Self::is_plain_lexical_name(name) => Some((*name_idx, *slot)),
             (Expr::Literal(v), Some([OpCode::LoadConst(_), OpCode::ContainerizePair]))
                 if !v.is_any_pair_value() =>
