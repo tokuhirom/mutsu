@@ -541,7 +541,7 @@ impl Interpreter {
                         super::exec_str::wrap_sized(v, *bits, *signed);
                 }
                 // Cost: as `trir_loop_op` states (linear in the codepoints).
-                TrOp::ShiftCopyRun { .. } | TrOp::ScanAtPosIRef { .. } => {
+                TrOp::ShiftCopyRun { .. } | TrOp::ScanAtPosIRef { .. } | TrOp::IndexScanRun { .. } => {
                     ip = self.trir_loop_op(ops, &chunk.copy_masks, ip, nbase, obase, cbase)?;
                     continue;
                 }

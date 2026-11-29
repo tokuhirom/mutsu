@@ -148,6 +148,11 @@ impl TrirCompiler<'_> {
                 bits: *bits,
                 signed: *signed,
             },
+            // Back to the plain increment: the loop it heads is renamed op by
+            // op, and the caller's own fusion pass fuses it again.
+            TrOp::IndexScanRun { idx, .. } => {
+                return self.inline_op(&TrOp::IncI(*idx), m, shape);
+            }
             // Back to the plain read: the loop it stands for is renamed op by
             // op, and the caller's own peephole pass fuses it again.
             TrOp::ScanAtPosIRef { text, pos_ref, .. } => {

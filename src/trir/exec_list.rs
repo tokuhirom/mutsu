@@ -133,8 +133,8 @@ impl Interpreter {
         }
     }
 
-    /// Run the fused loop op at `ip` ([`TrOp::ShiftCopyRun`] or
-    /// [`TrOp::ScanAtPosIRef`]) in the frame at `nbase`/`obase`/`cbase`,
+    /// Run the fused loop op at `ip` ([`TrOp::ShiftCopyRun`],
+    /// [`TrOp::ScanAtPosIRef`] or [`TrOp::IndexScanRun`]) in the frame at `nbase`/`obase`/`cbase`,
     /// answering the op to continue at.
     // Cost: O(k * t) for a copy run, k = codepoints copied, t = tests per
     // codepoint; O(k) for a scan, k = codepoints scanned.
@@ -177,6 +177,22 @@ impl Interpreter {
                 self.trir_scan_at_pos_i(text, r, cbase + outer as usize, on, c)?;
                 Ok(exit as usize)
             }
+            TrOp::IndexScanRun {
+                idx,
+                list,
+                code,
+                plan,
+                exit,
+            } => self.trir_index_scan_run(
+                ip,
+                (
+                    nbase + idx as usize,
+                    obase + list as usize,
+                    nbase + code as usize,
+                ),
+                copy_masks.get(plan as usize).copied().unwrap_or(0),
+                exit as usize,
+            ),
             _ => Ok(ip + 1),
         }
     }
