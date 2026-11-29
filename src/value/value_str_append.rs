@@ -31,6 +31,31 @@ impl Value {
         }
     }
 
+    /// Append `plan`'s suffix in place when this value is a `Str` whose flat
+    /// buffer it holds alone; `self` back unchanged otherwise. The fast arm
+    /// of `str_prim::concat`, tried before the strand join, which declines a
+    /// unique flat left anyway (ADR-0120).
+    ///
+    /// Cost: O(n2) amortized, n2 = bytes appended; O(1) to decline.
+    pub(crate) fn str_append_if_unique_flat(
+        self,
+        plan: &StrAppendPlan<'_>,
+    ) -> Result<Value, Value> {
+        if !self.is_str_value() {
+            return Err(self);
+        }
+        let ValueRepr::Str(mut arc) = self.into_repr() else {
+            unreachable!("is_str_value");
+        };
+        match Arc::get_mut(&mut arc) {
+            Some(super::StrBody::Flat(buf)) => {
+                append_nfc(buf, plan);
+                Ok(Value::Str(arc))
+            }
+            _ => Err(Value::Str(arc)),
+        }
+    }
+
     /// This value's string, moved out of the payload when this value holds
     /// its only reference, copied otherwise; a non-`Str` is stringified.
     /// What lets a state machine keep a growing text queue in an attribute
@@ -110,6 +135,11 @@ impl Value {
             return Value::str(seeded);
         };
         match Arc::get_mut(&mut arc) {
+            // Unique and flat: append to the buffer where it is.
+            Some(super::StrBody::Flat(buf)) => {
+                append_nfc(buf, plan);
+                Value::Str(arc)
+            }
             // Unique: grow the existing allocation in place. `String::push_str`
             // reallocates geometrically, so a whole accumulation is linear —
             // that amortization IS the fix, not the saved copy alone.
