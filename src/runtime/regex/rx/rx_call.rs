@@ -277,7 +277,13 @@ impl Interpreter {
             // The callee's runtime parameters (`regex_rule_params`), then its
             // `"…"` atoms' qq thunks, run at rule entry: both are read from the
             // window.
-            let prior = self.install_runtime_rule_params(&spec.lookup_name, pkg, args, None);
+            let prior = self.install_runtime_rule_params(
+                &spec.lookup_name,
+                spec.lookup_sym,
+                pkg,
+                args,
+                None,
+            );
             return self.install_subrule_qq_thunks(&spec.lookup_name, pkg, prior);
         }
         self.install_subrule_dynamic_params_named(&spec.lookup_name, pkg, args, None)

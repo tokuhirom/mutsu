@@ -43,9 +43,12 @@
 //!   attribute `does` mixins, a repeated key.
 
 use super::*;
-use super::ctor_kernel_args::{ArgOrder, KernelKeys, MAX_ARGS};
+use super::ctor_kernel_args::ArgOrder;
+use super::ctor_kernel_args::{KernelKeys, MAX_ARGS};
 pub(crate) use super::ctor_kernel_args::KernelArgs;
 use crate::value::AttrMap;
+
+mod build;
 
 /// Where one named argument of a kernel's key set goes.
 #[derive(Clone, Copy)]
@@ -90,6 +93,38 @@ pub(crate) struct CtorKernel {
     template: AttrMap,
     /// Attributes each instance gets its own empty container for.
     fresh: Box<[FreshAttr]>,
+}
+
+impl CtorKernel {
+    /// For a Pair-free call whose argument `pos` carries key `order[pos]`
+    /// (`n` arguments): the slot each argument goes to, when every argument
+    /// is stored as it is for a built-in scalar -- a `$` attribute with no
+    /// type, no smiley and no descriptor name, in a declared slot (see
+    /// [`Interpreter::run_ctor_kernel_direct`]). `None` otherwise.
+    // Cost: O(a), a = arguments.
+    pub(crate) fn direct_slots(
+        &self,
+        plan: &NativeCtorPlan,
+        order: &ArgOrder,
+        n: usize,
+    ) -> Option<Box<[u32]>> {
+        (0..n)
+            .map(|pos| match *self.steps.get(*order.get(pos)? as usize)? {
+                ArgStep::Store {
+                    attr_idx,
+                    slot: Some(slot),
+                    sigil: '$',
+                    check:
+                        StoreCheck {
+                            typed: false,
+                            definite: None,
+                        },
+                    ..
+                } if plan.attr_descriptor_names[attr_idx as usize].is_none() => Some(slot),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 /// A class's kernels: the shapes seen so far, a refused shape included as
@@ -162,6 +197,50 @@ impl Interpreter {
         }
         let mut order: ArgOrder = [0; MAX_ARGS];
         let kernel = self.ctor_kernel_for(class_name, plan, args, &mut order)?;
+        self.run_ctor_kernel(class_name, plan, &kernel, &order, args)
+    }
+
+    /// The kernel and argument order a Pair-free call with `keys` takes for
+    /// `class_name` (whose current plan is `plan`), for a call site to keep
+    /// (`ctor_kernel_site_memo`). `None` where [`Self::try_ctor_kernel_kv`]
+    /// would decline whatever the values.
+    // Cost: as `ctor_kernel_for`.
+    pub(crate) fn ctor_kernel_kv_lookup(
+        &mut self,
+        class_name: Symbol,
+        plan: &Arc<NativeCtorPlan>,
+        keys: &[Symbol],
+        values: &[Value],
+    ) -> Option<(Arc<CtorKernel>, ArgOrder)> {
+        if plan.has_build || plan.has_tweak || keys.is_empty() || keys.len() != values.len() {
+            return None;
+        }
+        {
+            let registry = self.registry();
+            if !registry.class_attribute_does_roles.is_empty()
+                || !registry.class_attribute_container_mixins.is_empty()
+            {
+                return None;
+            }
+        }
+        let mut order: ArgOrder = [0; MAX_ARGS];
+        let kernel =
+            self.ctor_kernel_for(class_name, plan, KernelArgs::Kv(keys, values), &mut order)?;
+        Some((kernel, order))
+    }
+
+    /// Run `kernel` (found for `args`' key set, with `order` filled for it)
+    /// on `args`: the instance, or `None` (nothing published) when a value
+    /// is one the general path treats specially.
+    // Cost: O(a + n), a = arguments, n = attributes (the template clone).
+    pub(crate) fn run_ctor_kernel(
+        &mut self,
+        class_name: Symbol,
+        plan: &NativeCtorPlan,
+        kernel: &CtorKernel,
+        order: &ArgOrder,
+        args: KernelArgs<'_>,
+    ) -> Option<Result<Value, RuntimeError>> {
         // One pass: each argument is checked and stored into the instance's
         // own copy of the template, which is dropped unpublished if a later
         // argument is refused (nothing outside it has been written).
@@ -187,6 +266,55 @@ impl Interpreter {
                 None => attrs.insert(sym, stored),
             };
         }
+        Self::seed_fresh_attrs(plan, kernel, &mut attrs);
+        let inv = Value::make_instance(class_name, attrs);
+        if plan.has_tweak
+            && let KernelArgs::Pairs(pairs) = args
+        {
+            match self.run_tweak_phase(class_name, &inv, pairs) {
+                Ok(Ok(())) => {}
+                // `fail` inside TWEAK: the Failure is the construction's result.
+                Ok(Err(failure)) => return Some(Ok(failure)),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        Some(Ok(inv))
+    }
+
+    /// [`Self::run_ctor_kernel`] for a call site whose every argument the
+    /// kernel stores as it is when the value is a built-in scalar
+    /// (`direct_slots`, argument `pos` going to slot `slots[pos]`). `None`,
+    /// with nothing published, when a value is not one: the caller then runs
+    /// the general kernel on the same arguments.
+    ///
+    /// For an `Int`, `Num`, `Str`, `Bool`, `Rat`, `FatRat` or `Complex` the
+    /// general store (`ctor_kernel_store_value`) answers the value itself for
+    /// a `$` attribute with no type and no smiley, and stamps nothing on an
+    /// attribute with no descriptor name; this is that store with the
+    /// per-argument decisions taken once, when the slots were computed.
+    // Cost: O(a + n), a = arguments, n = attributes (the template clone).
+    pub(crate) fn run_ctor_kernel_direct(
+        class_name: Symbol,
+        plan: &NativeCtorPlan,
+        kernel: &CtorKernel,
+        slots: &[u32],
+        values: &[Value],
+    ) -> Option<Value> {
+        if values.len() != slots.len() || !values.iter().all(Value::is_builtin_scalar) {
+            return None;
+        }
+        let mut attrs = kernel.template.clone();
+        for (&slot, value) in slots.iter().zip(values) {
+            attrs.insert_at_slot(slot as usize, value.clone());
+        }
+        Self::seed_fresh_attrs(plan, kernel, &mut attrs);
+        Some(Value::make_instance(class_name, attrs))
+    }
+
+    /// Give a new instance's attribute map its own empty container for every
+    /// `@`/`%` attribute no argument provides.
+    // Cost: O(f), f = such attributes.
+    fn seed_fresh_attrs(plan: &NativeCtorPlan, kernel: &CtorKernel, attrs: &mut AttrMap) {
         for &(attr_idx, sym, sigil, slot) in kernel.fresh.iter() {
             let mut empty = if sigil == '@' {
                 Value::real_array(Vec::new())
@@ -201,18 +329,6 @@ impl Interpreter {
                 None => attrs.insert_seed(sym, empty),
             }
         }
-        let inv = Value::make_instance(class_name, attrs);
-        if plan.has_tweak
-            && let KernelArgs::Pairs(pairs) = args
-        {
-            match self.run_tweak_phase(class_name, &inv, pairs) {
-                Ok(Ok(())) => {}
-                // `fail` inside TWEAK: the Failure is the construction's result.
-                Ok(Err(failure)) => return Some(Ok(failure)),
-                Err(e) => return Some(Err(e)),
-            }
-        }
-        Some(Ok(inv))
     }
 
     /// What attribute `attr_idx` (declared with `sigil`; `check` asks the
@@ -336,150 +452,6 @@ impl Interpreter {
             .unwrap_or_else(|e| e.into_inner())
             .push((keys, built.clone()));
         built
-    }
-
-    /// Build the kernel for one key set, or `None` when an attribute or
-    /// argument needs something the kernel does not express.
-    // Cost: O(a + n) plus a registry probe per typed attribute, once per shape.
-    /// `sym`'s slot in the layout a kernel's template uses.
-    // Cost: O(1).
-    fn kernel_slot(plan: &NativeCtorPlan, sym: Symbol) -> Option<u32> {
-        plan.layout
-            .slot_of(sym)
-            .and_then(|slot| u32::try_from(slot).ok())
-    }
-
-    fn build_ctor_kernel(
-        &mut self,
-        class_name: Symbol,
-        plan: &NativeCtorPlan,
-        keys: &[Box<str>],
-    ) -> Option<CtorKernel> {
-        let cn = class_name.as_str();
-        let n = plan.class_attrs.len();
-        let mut provided = vec![false; n];
-        let mut steps = Vec::with_capacity(keys.len());
-        // Definedness smileys (`Str:D $.x`): checked per call for a provided
-        // value, and once here for an unprovided attribute's seed.
-        let smileys = self.plan_smiley_rules(cn, plan);
-        let definite_of = |attr: &crate::runtime::ClassAttributeDef| {
-            smileys
-                .smileys
-                .iter()
-                .find(|(name, _, _)| *name == attr.name)
-                .and_then(|(_, smiley, _)| match smiley.as_str() {
-                    "D" => Some(true),
-                    "U" => Some(false),
-                    _ => None,
-                })
-        };
-        for (pos, key) in keys.iter().enumerate() {
-            // `bless(*%attrinit)` keeps the last of a repeated name; the
-            // kernel does not model that.
-            if keys[..pos].contains(key) {
-                return None;
-            }
-            let Some(i) = plan
-                .attr_index
-                .get(&**key)
-                .map(|&i| i as usize)
-                .filter(|&i| plan.attr_buildable[i])
-            else {
-                steps.push(ArgStep::Skip);
-                continue;
-            };
-            let attr = &plan.class_attrs[i];
-            let typed = match plan.attr_constraints[i].as_deref() {
-                None => false,
-                Some(_) if attr.sigil != '$' => return None,
-                Some(tc)
-                    if Self::native_scalar_default(tc).is_some()
-                        || crate::runtime::types::is_coercion_constraint(tc)
-                        || Self::is_native_coercion_ctor_constraint(tc)
-                        || tc.contains(['[', ':', '(']) =>
-                {
-                    return None;
-                }
-                Some(_) => true,
-            };
-            if !typed && self.attr_store_has_constraint(cn, &attr.name) {
-                return None;
-            }
-            // A smiley on an `@`/`%` attribute constrains its elements: the
-            // general path's.
-            let definite = definite_of(attr);
-            if definite.is_some() && attr.sigil != '$' {
-                return None;
-            }
-            provided[i] = true;
-            steps.push(ArgStep::Store {
-                attr_idx: i as u32,
-                sym: plan.attr_syms[i],
-                slot: Self::kernel_slot(plan, plan.attr_syms[i]),
-                sigil: attr.sigil,
-                check: StoreCheck { typed, definite },
-            });
-        }
-        let mut template = AttrMap::with_layout(plan.layout.clone());
-        let mut fresh = Vec::new();
-        for (i, (attr, &sym)) in plan.class_attrs.iter().zip(plan.attr_syms.iter()).enumerate() {
-            if provided[i] {
-                continue;
-            }
-            if attr.is_required.is_some() {
-                return None;
-            }
-            match &attr.default {
-                None if attr.sigil == '@' || attr.sigil == '%' => {
-                    if plan.attr_constraints[i].is_some() {
-                        return None;
-                    }
-                    fresh.push((i as u32, sym, attr.sigil, Self::kernel_slot(plan, sym)));
-                }
-                None => {
-                    let seed = match plan.attr_seeds[i] {
-                        AttrSeed::NativeInt => Value::int(0),
-                        AttrSeed::NativeNum => Value::num(0.0),
-                        AttrSeed::NativeStr => Value::str(String::new()),
-                        AttrSeed::TypeObject(t) => Value::package(t),
-                        AttrSeed::Container => return None,
-                    };
-                    template.insert_seed(sym, Self::itemize_attr_store_value(attr.sigil, seed));
-                }
-                Some(_) if attr.sigil != '$' => return None,
-                Some(_) if attr.default_is_seed => {
-                    let seed = plan.seed_defaults.get(i)?.get()?.clone();
-                    let seed = Self::coerce_attr_value_by_sigil(seed, '$');
-                    template.insert_seed(sym, Self::itemize_attr_store_value('$', seed));
-                }
-                Some(arg) => {
-                    let lit = self.decl_arg_constant(arg)?.clone();
-                    if lit.is_nil() || !lit.is_inert_scalar_store_payload() {
-                        return None;
-                    }
-                    let val = Self::coerce_attr_value_by_sigil(lit, '$');
-                    template.insert(sym, Self::itemize_attr_store_value('$', val));
-                }
-            }
-        }
-        // An unprovided attribute's seed that violates its smiley is the
-        // general path's error, raised on every such construction.
-        for (i, (attr, &sym)) in plan.class_attrs.iter().zip(plan.attr_syms.iter()).enumerate() {
-            if provided[i] {
-                continue;
-            }
-            if let Some(want) = definite_of(attr) {
-                let seed = template.get(sym)?;
-                if attr.sigil != '$' || crate::runtime::types::value_is_defined(seed) != want {
-                    return None;
-                }
-            }
-        }
-        Some(CtorKernel {
-            steps: steps.into_boxed_slice(),
-            template,
-            fresh: fresh.into_boxed_slice(),
-        })
     }
 
 }
