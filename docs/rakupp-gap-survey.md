@@ -391,6 +391,51 @@ What this says:
   yaml-parse-big, regex-capture and ripemd-rounds (~1.4x) have flat instruction counts, so they
   sit with instruction speed (#19199, #15737) and per-opcode cost (#8819).
 
+## Re-measurement (2026-11-29, JIT-on)
+
+Bench CI (Xeon 6975P, `main` `3f04da3f`, 2026-11-29 21:42Z), JIT-on rows:
+
+| row | mutsu | rakupp | ratio |
+|---|---:|---:|---:|
+| string-concat@section+jit | 0.0073 s | 0.0007 s | 10.4x |
+| string-concat+jit | | | 3.86x |
+| bench-string@section+jit | | | 1.65x |
+| bench-string+jit | | | 1.72x |
+
+### string-concat: fixed per-layer cost, not copying (#19681)
+
+The startup explanation above covers the whole-process row; the `@section` row is the loop
+itself. Callgrind (profiling build, `main` `3f3eae13`) on `for ^N { $s ~= 'x' }` in a sub, at
+150k and 300k iterations: **~1,090 instructions per iteration**. The in-place append of
+#8695/#8725 is in effect, so none of it is copying (`memcpy` is the amortized realloc, ~17 Ir):
+
+| per iteration | Ir |
+|---|---:|
+| `for` driver (`exec_for_loop_int_range`, writeback, stack truncate) | ~207 |
+| JIT body re-entry (`run_range_polled`, `try_enter_range`) | ~140 |
+| `CheckReadOnlyModify` / `LoadConst` shims | ~137 |
+| `ConcatAssignLocal` gates (scalar-store metadata lanes 169, env probe, `user_infix_override`, view tests) | ~493 |
+| the append itself | ~94 |
+
+A rope or strand representation would remove none of these rows. ADR-19288's loop kernels skip
+all of them, but carried only `Int`/`Num` slots. The Proposed
+[ADR-19681](adr/19681-loop-kernels-carry-append-only-str-slots.md) lets a kernel carry a `Str`
+slot the body only appends non-composing literals to: the string stays in its slot, the kernel's
+word is its byte length, and a bail truncates the bailed iteration's appends off.
+
+On the branch, the same loop is **~253 Ir per iteration** (45.4M / 83.3M Ir at 150k / 300k).
+Local `@section` medians of 7 (4-core container, the same profiling binary with
+`MUTSU_KERNEL=off` as the baseline, rakupp v5.9.0 in a sandbox):
+
+| row | kernel off | kernel on | rakupp |
+|---|---:|---:|---:|
+| string-concat@section | 8.75 ms | 3.02 ms | 0.78 ms |
+| bench-string@section | 11.72 ms | 11.31 ms | 6.36 ms |
+
+What is left on `string-concat` is the helper call (two `Str` views and a 1-byte `memcpy` per
+append) and the buffer growth. `bench-string`'s concatenation loop is only 10k iterations of its
+workload; its split/join and regex loops (not kernel shapes) dominate the remaining gap.
+
 ## Reproducing
 
 ```bash
