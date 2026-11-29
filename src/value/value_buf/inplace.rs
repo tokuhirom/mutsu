@@ -145,12 +145,17 @@ fn elem_from(chunk: &[u8], w: usize, kind: ElemKind) -> Value {
 pub(crate) fn buf_target(
     v: &Value,
 ) -> Option<(crate::symbol::Symbol, crate::gc::Gc<InstanceAttrs>)> {
+    // Tag probes first: the operand is rarely an Instance or a Mixin, and
+    // `view()` would decode whatever it is.
+    if let Some(inst) = v.as_instance() {
+        return node_in(&inst.attributes.as_map())
+            .is_some()
+            .then(|| (inst.class_name, (*inst.attributes).clone()));
+    }
+    if !v.is_mixin_value() {
+        return None;
+    }
     match v.view() {
-        crate::value::ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } if node_in(&attributes.as_map()).is_some() => Some((class_name, (*attributes).clone())),
         crate::value::ValueView::Mixin(inner, _) => buf_target(inner),
         _ => None,
     }

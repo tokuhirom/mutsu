@@ -166,11 +166,10 @@ impl Interpreter {
             || self.accessor_ref_pending
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.registry().method_name_ever_wrapped("new")
-            || !self.ctor_lane_hit(class_sym)
         {
             return None;
         }
-        let installed = std::sync::Arc::clone(self.caches.ctor_lane.get(&class_sym)?);
+        let installed = self.ctor_lane_hit_plan(class_sym)?;
         // The class's own default constructor, with no user `new` to ask.
         (installed.eligible
             && !installed.has_build
@@ -192,9 +191,9 @@ impl Interpreter {
         if keys.is_empty()
             || keys.len() != values.len()
             || values.iter().any(|v| {
-                matches!(v.view(), ValueView::VarRef { .. })
-                    || v.needs_hllize_for_binding()
-                    || v.is_junction_value()
+                // A built-in scalar (from the tag alone) is none of these.
+                v.builtin_scalar_type().is_none()
+                    && (v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
             })
         {
             return None;
@@ -215,17 +214,22 @@ impl Interpreter {
     /// and class shape: the plan it installed is still the class's plan.
     // Cost: O(1), two hash probes.
     pub(super) fn ctor_lane_hit(&mut self, class_sym: crate::symbol::Symbol) -> bool {
+        self.ctor_lane_hit_plan(class_sym).is_some()
+    }
+
+    /// [`Self::ctor_lane_hit`], answering with the plan the lane holds.
+    // Cost: O(1), two hash probes.
+    pub(super) fn ctor_lane_hit_plan(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+    ) -> Option<std::sync::Arc<crate::runtime::NativeCtorPlan>> {
         if self.caches.ctor_lane.is_empty() {
-            return false;
+            return None;
         }
         self.refresh_method_caches_for_generation();
-        match (
-            self.caches.ctor_lane.get(&class_sym),
-            self.caches.native_ctor_plan_cache.get(&class_sym),
-        ) {
-            (Some(installed), Some(current)) => std::sync::Arc::ptr_eq(installed, current),
-            _ => false,
-        }
+        let installed = self.caches.ctor_lane.get(&class_sym)?;
+        let current = self.caches.native_ctor_plan_cache.get(&class_sym)?;
+        std::sync::Arc::ptr_eq(installed, current).then(|| std::sync::Arc::clone(installed))
     }
 
     /// Whether this dispatch's gate nominated exactly `class_sym` for the

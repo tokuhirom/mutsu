@@ -40,7 +40,7 @@ fn boot_collection_op_type(op: &str) -> Option<&'static str> {
 /// `BOOTHash`, `BOOT*Array`), a scalar box type (`BOOTInt`, `BOOTNum`,
 /// `BOOTStr`) or the OS handle type (`BOOTIO`).
 // Cost: O(1).
-fn is_boot_type_name(name: &str) -> bool {
+pub(crate) fn is_boot_type_name(name: &str) -> bool {
     name == "BOOTHash"
         || boot_array_elem(name).is_some()
         || is_boot_object_class(name)
@@ -116,15 +116,16 @@ pub(crate) fn repr_is_vm_array(v: &Value) -> bool {
     if v.is_vm_array() || v.is_iteration_buffer_view() {
         return true;
     }
+    // The common operand, a native array, answers through a typed peek.
+    if let Some(data) = v.as_array_data() {
+        return data.has_native_backing()
+            || data
+                .declared_type
+                .as_deref()
+                .is_some_and(|t| t.starts_with("array"));
+    }
     match v.view() {
         ValueView::Package(name) => boot_array_elem(name.as_str()).is_some(),
-        ValueView::Array(data, _) => {
-            data.has_native_backing()
-                || data
-                    .declared_type
-                    .as_deref()
-                    .is_some_and(|t| t.starts_with("array"))
-        }
         ValueView::Instance { class_name, .. } => {
             class_name == crate::sym!("IterationBuffer")
                 || crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())

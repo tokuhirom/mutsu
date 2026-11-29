@@ -127,9 +127,6 @@ impl Interpreter {
         // within a frame, so the slot index stays valid across the body.
         let topic_local_slot = self.find_local_slot(code, "_");
         let saved_local_topic = topic_local_slot.map(|s| self.locals[s].clone());
-        if let Some(slot) = topic_local_slot {
-            self.locals[slot] = topic.clone();
-        }
         // A `for` body is compiled through an implicit `given $_` and carries
         // `TagContainerRef("_")`.  When the loop item is an element cell,
         // keep that cell as the body's topic binding instead of installing its
@@ -143,6 +140,18 @@ impl Interpreter {
                 Some(ValueView::ContainerRef(_))
             ) {
             saved_topic.clone().unwrap_or(topic)
+        } else if let Some(cell) = self.given_topic_alias_cell(
+            code,
+            &topic,
+            container_binding.as_deref(),
+            container_source_slot,
+            topic_readonly || has_pointy_topic_binding || element_source.is_some(),
+        ) {
+            // `given $x { ... }` binds `$_` to `$x`'s container, as rakudo
+            // does: every write through `$_` -- an assignment, a sigilless
+            // parameter it is passed to, a closure or thread that captured
+            // it -- lands in `$x` itself (#19585).
+            cell
         } else {
             topic
         };
@@ -165,6 +174,9 @@ impl Interpreter {
             self.topic_state
                 .given_pointy_topic_values
                 .push(pointy_value);
+        }
+        if let Some(slot) = topic_local_slot {
+            self.locals[slot] = body_topic.clone();
         }
         self.env_mut()
             .insert_sym(crate::symbol::wk::topic(), body_topic);
@@ -417,9 +429,6 @@ impl Interpreter {
                 self.topic_state.topic_container_source = Some(src.clone());
             }
         }
-        if let Some(slot) = topic_local_slot {
-            self.locals[slot] = topic.clone();
-        }
         // A pointy block (`do given X -> $p { ... }`) reads the topic once for
         // its synthetic parameter declaration via `GetGivenPointyTopic`, same
         // as the statement-position `Given` (which pushes it when the body
@@ -436,6 +445,24 @@ impl Interpreter {
                 saved_topic.clone().unwrap_or(Value::NIL),
                 saved_source_for_restore.clone(),
             ));
+        }
+        // `do given $x { ... }` binds `$_` to `$x`'s container, as the
+        // statement form does (#19585).
+        let topic = if element_source.is_none() && !restore_outer_topic {
+            let source = saved_container_ref.as_ref().map(|(n, s)| (n.as_str(), *s));
+            self.given_topic_alias_cell(
+                code,
+                &topic,
+                source.map(|(n, _)| n),
+                source.and_then(|(_, s)| s),
+                false,
+            )
+            .unwrap_or(topic)
+        } else {
+            topic
+        };
+        if let Some(slot) = topic_local_slot {
+            self.locals[slot] = topic.clone();
         }
         self.env_mut().insert_sym(crate::symbol::wk::topic(), topic);
         loan_env!(self, set_when_matched(false));
@@ -532,6 +559,12 @@ impl Interpreter {
             .map(|slot| self.locals[slot].clone())
             .or_else(|| self.env().get_sym(crate::symbol::wk::topic()).cloned())
             .unwrap_or(Value::NIL);
+        // A `given $x` topic is `$x`'s cell (#19585); `when` matches the value.
+        let topic_snapshot = if topic_snapshot.is_container_ref() {
+            topic_snapshot.deref_container()
+        } else {
+            topic_snapshot
+        };
 
         // `when 2` numifies the topic as `~~ 2` does (#16750); `when *` arrives
         // as `Num(Inf)` and is not a literal number.

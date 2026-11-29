@@ -6,7 +6,14 @@ impl Interpreter {
         // A lazy Match can be tested for truthiness without materializing its
         // capture map. Do not inspect it as an Instance just to determine
         // whether it is a Failure.
-        if stack.last().is_some_and(Value::is_lazy_match_value) {
+        // The class is read by a tag probe first: the operand is almost never
+        // a Failure, and `view()` would decode whatever it is.
+        // `is_some_and`: the symbol is looked up only for an Instance.
+        if !stack
+            .last()
+            .and_then(Value::plain_instance_class)
+            .is_some_and(|c| c == crate::sym!("Failure"))
+        {
             return;
         }
         if let Some(ValueView::Instance {
@@ -302,12 +309,7 @@ impl Interpreter {
                 self.stack.push(result);
                 *ip += 1;
             }
-            // -- Constants --
-            // Cost: O(1).
-            OpCode::LoadConst(idx) => {
-                self.stack.push(code.constants[*idx as usize].clone());
-                *ip += 1;
-            }
+            // -- Constants (`LoadConst` is answered by `exec_one_front`) --
             // Cost: O(c), c = captured names (one scope-map insert, and a name copy, each);
             // O(1) (one payload allocation) for a literal that captures nothing.
             // What the pattern text says is settled once per chunk
@@ -379,20 +381,6 @@ impl Interpreter {
             OpCode::GetUpvalue { index, name_idx } => {
                 self.exec_get_upvalue_op(code, *index, *name_idx, ip)?;
             }
-            // Cost: O(d) on a hit, d = env tiers walked (overlay -> parent chain -> base);
-            // a miss runs the fallback chain, O(d + p*|name|), p = enclosing packages probed.
-            // A routine-nested sub's free variable this call already resolved is
-            // O(c + l), c = cached bindings (at most 16), l = running `for` parameter names.
-            OpCode::GetGlobal(name_idx) | OpCode::GetGlobalDeferred(name_idx) => {
-                self.exec_get_global_op(code, *name_idx, ip)?
-            }
-            // Cost: O(l) on a filled slot, l = names of the running `for` parameters;
-            // otherwise the by-name read `kind` names (see `vm_lexsub_free_slot.rs`).
-            OpCode::GetLexFree {
-                slot,
-                name_idx,
-                kind,
-            } => self.exec_get_lex_free_op(code, *slot, *name_idx, *kind, ip)?,
             _ => unreachable!("opcode routed to the wrong exec_ops group"),
         }
         Ok(())
@@ -1504,6 +1492,9 @@ impl Interpreter {
                     && !is_bind_ctx
                     && !is_rebind
                     && (name.starts_with("@!") || name.starts_with("%!"))
+                    // After a twiddled `clone` the slot shares its container
+                    // with the other object: this store detaches it (#19617).
+                    && !self.self_attr_store_detaches(&name)
                     && let Some(current) = self.read_self_attr_cell(&name)
                     && let Some(stored) = Self::container_rebuild_in_place(&current, &val)
                 {
@@ -4017,18 +4008,6 @@ impl Interpreter {
                     return Err(RuntimeError::goto_signal(target));
                 }
             }
-            // Cost: O(1).
-            OpCode::Jump(target) => {
-                *ip = *target as usize;
-            }
-            // Cost: O(1) (a user `Bool` method costs its call).
-            OpCode::JumpIfFalse(target) => {
-                *ip = if self.try_jump_if_false_taken()? {
-                    *target as usize
-                } else {
-                    *ip + 1
-                };
-            }
             // Cost: O(1) (a user `Bool` method costs its call).
             OpCode::JumpIfTrue(target) => {
                 *ip = if self.try_jump_if_true_taken()? {
@@ -4038,9 +4017,10 @@ impl Interpreter {
                 };
             }
             // Cost: O(1); for an instance, the `defined`-override probe
-            // (has_user_method) is memoized per class, a miss O(d), d = MRO depth.
+            // (has_user_method) is memoized per class, a miss O(d), d = MRO depth;
+            // a Proxy operand adds its FETCH.
             OpCode::JumpIfNotNil(target) => {
-                *ip = if self.jump_if_not_nil_taken() {
+                *ip = if self.jump_if_not_nil_taken()? {
                     *target as usize
                 } else {
                     *ip + 1
@@ -4050,9 +4030,14 @@ impl Interpreter {
             // Cost: O(1) (an instance's has_user_method probe is memoized per
             // class, a miss O(d), d = MRO depth); with a user `.defined`
             // method, plus its call and the drain of any by-name caller write
-            // it recorded (O(1) when none).
+            // it recorded (O(1) when none); a Proxy operand adds its FETCH.
             OpCode::CallDefined => {
                 self.sync_source_line(code, *ip);
+                // A `Proxy` is asked through its FETCH, as rakudo decontainerizes
+                // the invocant of `.defined`: a `with` temp keeps the Proxy raw
+                // (so `with lv() { $_ = 'a' }` reaches its STORE), and a NULL
+                // `CArray[Str]` slot is a Proxy whose FETCH gives `(Str)`.
+                self.fetch_proxy_on_top()?;
                 // `.defined` on a Failure marks it handled (`Failure.defined`),
                 // whichever construct asks: `with`, `andthen`, `orelse`.
                 Self::mark_failure_handled_on_stack(&mut self.stack);
@@ -4173,8 +4158,9 @@ impl Interpreter {
             // Cost: O(1), or O(k) for a Seq of k elements (copied into a List).
             OpCode::SeqToList => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                let out = match val.view() {
-                    ValueView::Seq(items) => Value::array(items.to_vec()),
+                // Tag probe first: only a Seq is copied, anything else passes.
+                let out = match val.is_seq_value().then(|| val.view()) {
+                    Some(ValueView::Seq(items)) => Value::array(items.to_vec()),
                     _ => val,
                 };
                 self.stack.push(out);
@@ -4183,10 +4169,8 @@ impl Interpreter {
             // Cost: O(k), k = elements (copied into a Seq); O(1) for a non-List.
             OpCode::ListToSeq => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                let out = match val.view() {
-                    ValueView::Array(items, kind) if !kind.is_real_array() => {
-                        Value::seq(items.to_vec())
-                    }
+                let out = match val.as_array() {
+                    Some((items, kind)) if !kind.is_real_array() => Value::seq(items.to_vec()),
                     _ => val,
                 };
                 self.stack.push(out);
@@ -4339,6 +4323,7 @@ impl Interpreter {
             // Cost: O(1); O(k) when a lazy list is sunk here, k = elements forced.
             OpCode::Pop => {
                 if let Some(popped) = self.stack.pop()
+                    && popped.is_lazy_list_value()
                     && let ValueView::LazyList(list) = popped.view()
                     // A lazy `@`-array, an itemized Seq and a `.cache`d view are
                     // not drained by `sink` (the `SinkPop` rule): a module whose
@@ -4414,7 +4399,13 @@ impl Interpreter {
                 // A promise its worker already broke is fatal right here: it
                 // is being sunk, so nothing can observe it any more (#9767).
                 // A user `uncaught_handler` replaces that default.
-                let unhandled = match self.stack.last().map(Value::view) {
+                // A tag probe first: the sunk value is almost never a Promise.
+                let unhandled = match self
+                    .stack
+                    .last()
+                    .filter(|v| v.is_promise_value())
+                    .map(Value::view)
+                {
                     Some(ValueView::Promise(shared)) => shared.mark_unhandled(),
                     _ => None,
                 };
@@ -4431,7 +4422,10 @@ impl Interpreter {
             OpCode::SinkPopAssign => {
                 self.sync_source_line(code, *ip);
                 if let Some(val) = self.stack.pop() {
-                    match val.view() {
+                    // As in `SinkPop`: only a LazyList or a Seq needs the
+                    // payload, so anything else skips the `view()` decode.
+                    let lazy_payload = val.is_lazy_list_value() || val.is_seq_value();
+                    match lazy_payload.then(|| val.view()) {
                         // Keep SinkPop's lazy handling: mutsu's lazy closures do
                         // not yet track later mutations of captured outer
                         // lexicals, so leaving `@a[$i] = gather ... for ...;`
@@ -4441,9 +4435,9 @@ impl Interpreter {
                         // `@`-array is an Array, whose `sink` is a no-op, the
                         // same exemption `SinkPop` makes: sinking `%h<f> :=
                         // @fib` must not force an infinite sequence (#10861).
-                        ValueView::LazyList(list)
+                        Some(ValueView::LazyList(list))
                             if list.is_cached_no_sink() || list.in_array_context() => {}
-                        ValueView::LazyList(list) => {
+                        Some(ValueView::LazyList(list)) => {
                             self.force_lazy_list_vm(&list)?;
                         }
                         // ADR-0058: a `.map`/`.grep` Seq assigned into a
@@ -4455,7 +4449,7 @@ impl Interpreter {
                         // exemption through `SeqBody::mark_itemized`; an
                         // ELEMENT store has no equivalent hook, so recognise
                         // the source kind here instead.
-                        ValueView::Seq(body)
+                        Some(ValueView::Seq(body))
                             if body.needs_touch() && !body.is_map_grep_source() =>
                         {
                             let body = std::sync::Arc::clone(&body);
@@ -4467,240 +4461,6 @@ impl Interpreter {
                             // is in effect.
                             if self.module.lexical_fatal_mode
                                 && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
-                            {
-                                return Err(err);
-                            }
-                        }
-                    }
-                }
-                *ip += 1;
-            }
-            // Cost: O(1) for a plain value; O(k) when a lazy list or untouched Seq
-            // is drained, k = elements; O(d) for a `user_sink` instance, d = MRO
-            // depth; with a user `sink` method, plus its call and the drain of any
-            // by-name caller write it recorded (O(1) when none).
-            //
-            // `SinkPopCall`: as `SinkPop(false, true)`, plus O(1) to resolve the
-            // callee when the value has a user `sink` method.
-            // `SinkPopKeepProxy`: as `SinkPop`, without the Proxy FETCH.
-            OpCode::SinkPop(..) | OpCode::SinkPopCall(_) | OpCode::SinkPopKeepProxy(..) => {
-                self.sync_source_line(code, *ip);
-                // `sink_call`: the callee of a `SinkPopCall`, whose value may
-                // still be spared by `sink_call_may_explode` -- asked only once
-                // a value that would explode is in hand, as the question costs
-                // a by-name callee lookup and almost every sunk call returns a
-                // value that sinks to nothing.
-                let (user_sink, may_explode_failure, sink_call) = match &code.ops[*ip] {
-                    OpCode::SinkPop(user_sink, may_explode_failure)
-                    | OpCode::SinkPopKeepProxy(user_sink, may_explode_failure) => {
-                        (*user_sink, *may_explode_failure, None)
-                    }
-                    OpCode::SinkPopCall(name_idx) => (
-                        self.sunk_call_result_runs_sink(code, *ip, *name_idx),
-                        true,
-                        Some(*name_idx),
-                    ),
-                    _ => unreachable!(),
-                };
-                if let Some(val) = self.stack.pop() {
-                    // A word with no payload (`$i++;`, a sunk comparison)
-                    // has nothing to sink: none of the cases below applies.
-                    if val.is_payload_free_word() {
-                        *ip += 1;
-                        return Ok(());
-                    }
-                    // A Proxy in sink context is FETCHed, as Rakudo decontainerizes
-                    // it (`$obj.rw-accessor;` runs the FETCH, which may die).
-                    // Not for `SinkPopCall`: `f() = 1` on an `is rw` routine
-                    // sinks the assignment, which runs STORE alone. Not for the
-                    // Proxy object `.VAR` hands back (#15893).
-                    let val = if val.is_proxy_value()
-                        && !val.is_proxy_var_object()
-                        && matches!(code.ops[*ip], OpCode::SinkPop(..))
-                    {
-                        self.auto_fetch_proxy(&val)?
-                    } else {
-                        val
-                    };
-                    // A bare statement value whose class defines its own `sink`
-                    // method invokes it in sink context (Raku semantics:
-                    // `class C { method sink {...} }; C.new;` runs the sink).
-                    // Gated on:
-                    //  - `user_sink` (compile-time): the value is a fresh rvalue
-                    //    (method call / term), not a bare variable or function
-                    //    return that Raku keeps container-wrapped (mutsu decont's
-                    //    those before SinkPop, losing the distinction);
-                    //  - a user-defined `sink` method, so built-in / container
-                    //    sink behavior is untouched;
-                    //  - the class has no `STORE` method (a STORE class is itself
-                    //    a container — Raku sinks the container, not the inner;
-                    //    sink.t "we don't sink the result of thing().=method").
-                    // TODO: a normal (non-`is rw`) sub returning a fresh instance
-                    // should also sink it; that needs first-class container
-                    // identity to tell an `is rw` (container) return from a plain
-                    // one. Until then function-call returns are conservatively
-                    // not auto-sunk.
-                    // A `but`/`does` role mixin is a `ValueView::Mixin`, not an
-                    // `Instance`, so the class lookup below never saw one and a
-                    // composed `method sink` was silently skipped
-                    // (`(1) does R;` ran nothing). The composition is dispatched
-                    // through the role-aware path instead; the `STORE` exemption
-                    // applies to the wrapped class exactly as it does to a bare
-                    // instance.
-                    let mixin_sink = user_sink
-                        && val.is_mixin_value()
-                        && !matches!(val.view(), ValueView::Mixin(inner, _)
-                            if matches!(inner.view(), ValueView::Instance { class_name, .. }
-                                if self.has_user_method(class_name.as_str(), "STORE")))
-                        && self.mixin_composes_method(&val, "sink");
-                    // A lazy Match answers its class without the view, which
-                    // would force its materialization.
-                    let instance_class = if !user_sink || mixin_sink {
-                        None
-                    } else if val.is_lazy_match_value() {
-                        Some(val.match_dispatch_class().to_string())
-                    } else if let ValueView::Instance { class_name, .. } = val.view() {
-                        Some(class_name.resolve())
-                    } else {
-                        None
-                    };
-                    let sink_class = instance_class.filter(|cn| {
-                        self.has_user_method(cn, "sink") && !self.has_user_method(cn, "STORE")
-                    });
-                    if mixin_sink {
-                        // Same captured-outer writeback as the class arm below:
-                        // the doc idiom `($b + 1) does role { method sink { $b++
-                        // } }` mutates a caller lexical from inside sink.
-                        let _ = self.dispatch_mixin_method_call(&val, "sink", Vec::new());
-                        self.apply_pending_caller_var_writeback(code);
-                        *ip += 1;
-                        return Ok(());
-                    }
-                    // A type whose `^find_method` answers `sink` (no declared
-                    // `sink` method): the sunk value asks the metaobject, as
-                    // any method call does (#16331).
-                    if user_sink
-                        && sink_class.is_none()
-                        && !mixin_sink
-                        && self.user_find_method_declares(&val)
-                        && let ValueView::Instance { class_name, .. } = val.view()
-                        && !self.has_user_method(class_name.as_str(), "STORE")
-                    {
-                        let _ = self.try_user_find_method_dispatch(&val, "sink", &[]);
-                        self.apply_pending_caller_var_writeback(code);
-                        *ip += 1;
-                        return Ok(());
-                    }
-                    if let Some(cn) = sink_class {
-                        let attrs = match val.view() {
-                            ValueView::Instance { attributes, .. } => attributes.to_map(),
-                            _ => AttrMap::new(),
-                        };
-                        // `sink` can mutate a captured-outer caller lexical
-                        // (`my @reg; method sink { @reg.push(...) }`): a
-                        // captured-and-mutated lexical is a shared cell the slot
-                        // already observes, and a by-name write the return merge
-                        // recorded for this frame is drained here as an ordinary
-                        // method call drains it (same as CallDefined).
-                        let _ = self.vm_run_instance_method(
-                            &cn,
-                            attrs,
-                            "sink",
-                            Vec::new(),
-                            Some(val.clone()),
-                        );
-                        self.apply_pending_caller_var_writeback(code);
-                        *ip += 1;
-                        return Ok(());
-                    }
-                    // A lazy Match is none of the kinds below, and viewing it
-                    // would force its materialization: sinking it does nothing.
-                    if val.is_lazy_match_value() {
-                        *ip += 1;
-                        return Ok(());
-                    }
-                    match val.view() {
-                        // A `.cache`-returned view is a cached, re-iterable list;
-                        // sinking it is a no-op and must NOT drain the underlying
-                        // source (e.g. `(my $l = $cat.lines).cache;` keeps the cat
-                        // unread). A `$s = SEQ` scalar assignment itemized this
-                        // value (`LazyList::itemized`) — raku's `sink` never
-                        // forces an itemized Scalar, only a genuinely bare Seq
-                        // (measured: `my $s = (gather die)[]; $s;` lives). A bare
-                        // lazy Seq still drains below. A lazy `@`-array is an
-                        // Array, whose `sink` is a no-op too: sinking
-                        // `my @a = 1..*; @a.unshift(0);` must not force the
-                        // infinite list (#10846).
-                        ValueView::LazyList(list)
-                            if list.is_cached_no_sink()
-                                || list.is_itemized()
-                                || list.in_array_context() => {}
-                        ValueView::LazyList(list) => {
-                            if !self.sink_lazy_pipe_in_gather(
-                                &list,
-                                &val,
-                                (code.ops.as_ptr() as usize, *ip),
-                            )? {
-                                self.force_lazy_list_vm(&list)?;
-                            }
-                        }
-                        ValueView::Seq(body) if body.needs_touch() => {
-                            // Sinking a not-yet-read Seq source must drain it
-                            // so that side effects (read position, .eof for
-                            // an IO::Handle.lines source) are observable.
-                            let body = std::sync::Arc::clone(&body);
-                            self.sink_seq_body(&body)?;
-                        }
-                        _ => {
-                            // Sinking an unhandled Failure throws (Raku behavior) —
-                            // except inside a regex `{ ... }` code block, whose
-                            // statements rakudo compiles as wanted, not sunk: a
-                            // stored Failure there stays soft (only a DESTROY-time
-                            // warning), e.g. Cro's generated route matcher relies
-                            // on the Failure reaching the signature-bind check.
-                            // Also except a bare container read (`may_explode_failure
-                            // == false`): Raku's optimizer never actually sinks a
-                            // pure variable mention (the "Useless use of ... in sink
-                            // context" case), so reaching it here must not
-                            // retroactively explode a Failure that was created
-                            // without `use fatal` in effect (`t/failure-fatal-mode-
-                            // creation-time.t`) — Raku decides a Failure's fate at
-                            // *construction* time, not at every later mention.
-                            //
-                            // Under `use fatal` (and so inside a `try`) the value of a
-                            // statement call is sunk through its container too: a
-                            // closure that hands back a variable holding an unhandled
-                            // Failure (`dies-ok { $failure }`) throws.
-                            let sunk_failure = if self.module.lexical_fatal_mode {
-                                val.deref_container()
-                            } else {
-                                val.clone()
-                            };
-                            if !self.regex_state.in_regex_code_block
-                                && may_explode_failure
-                                && let Some(err) =
-                                    self.failure_to_runtime_error_if_unhandled(&sunk_failure)
-                                && self.sink_call_may_explode(code, sink_call)
-                            {
-                                return Err(err);
-                            }
-                            // Deliberately no `unhandled_failure_in_list_for_fatal`
-                            // descent here — see the identical note on
-                            // `OpCode::ThrowIfFailure` above: the ambient
-                            // `self.module.fatal_mode` at this sink can be the
-                            // *caller's* restored state, not the state the
-                            // sunk list's elements were actually produced
-                            // under, and `.map`/`.grep`'s own native loop
-                            // already enforces `use fatal` at the correct,
-                            // per-element time.
-                            // Sinking an unsuccessful Proc (non-zero exitcode, or killed
-                            // by a signal) throws X::Proc::Unsuccessful
-                            if may_explode_failure
-                                && let Some(err) =
-                                    crate::runtime::native_methods::proc_unsuccessful_sink_error(
-                                        &val,
-                                    )
-                                && self.sink_call_may_explode(code, sink_call)
                             {
                                 return Err(err);
                             }
@@ -4878,12 +4638,6 @@ impl Interpreter {
                     }
                     return Err(e);
                 }
-                *ip += 1;
-            }
-            // Cost: O(1) on a site hit; otherwise the general `nqp::istype` op's cost
-            // (src/vm/vm_nqp_istype_site.rs).
-            OpCode::NqpIsTypeC(site) => {
-                self.exec_nqp_istype_site(code, *ip, site)?;
                 *ip += 1;
             }
             // Cost: O(a), a = attributes of the class (a cached slot template is copied; see
@@ -7496,12 +7250,7 @@ impl Interpreter {
                 *ip += 1;
             }
 
-            // -- Local variables --
-            // Cost: O(1).
-            OpCode::GetLocal(idx) => {
-                self.exec_get_local_op(code, *idx)?;
-                *ip += 1;
-            }
+            // -- Local variables (`GetLocal` is answered by `exec_one_front`) --
             // Cost: O(1).
             OpCode::GetLocalMetaAssign { slot, identity } => {
                 self.exec_get_local_op(code, *slot)?;
@@ -8023,25 +7772,56 @@ impl Interpreter {
             code.location_at(*ip)
                 .map(|(file, line)| crate::profile::LineLocation { file, line }),
         );
-        crate::trace::trace_log!(
-            "vm",
-            "exec_one[{}]: {:?}",
-            ip,
-            std::mem::discriminant(&code.ops[*ip])
-        );
-        // Per-opcode execution histogram (MUTSU_VM_STATS=1 only; a single
-        // cached bool load when off). Feeds instruction-set tuning decisions.
-        crate::vm::vm_stats::record_opcode(&code.ops[*ip]);
+        // `MUTSU_TRACE=vm` and the `MUTSU_VM_STATS` opcode histogram, behind
+        // one relaxed byte: both are off in an ordinary run, and two `OnceLock`
+        // probes per executed op were measurable at this frequency. A run with
+        // either on (or not yet resolved) takes the out-of-line copy, so this
+        // path makes no call that would need the arguments saved and the front
+        // below stays frameless.
+        if !crate::vm::vm_op_diag::per_op_diagnostics_known_off() {
+            return self.exec_one_diagnosed(code, ip, compiled_fns);
+        }
         // Per-opcode allocation accounting (`alloc-stats` builds only; expands
         // to nothing otherwise). `mfast:body` -- the bytecode execution of a
         // method -- is the largest region in the #7561 report and could not be
         // attributed any further without splitting it by opcode family.
         crate::alloc_scope_dyn!(crate::alloc_stats::opcode_label(&code.ops[*ip]));
-        // Track the currently-executing frame's code so the lazy-force machinery
-        // can reconcile this (caller) frame's local slots from env after a reify
-        // that mutated a captured-outer lexical (Slice F). See `current_code`.
-        self.current_code = code as *const CompiledCode as usize;
-        self.route_op(code, ip, compiled_fns)
+        self.exec_one_front(code, ip, compiled_fns)
+    }
+
+    /// [`Self::exec_one_dispatch`] with the per-op diagnostics settled and,
+    /// when on, run first.
+    // Cost: O(1) (the diagnostics) plus the op.
+    #[cold]
+    #[inline(never)]
+    fn exec_one_diagnosed(
+        &mut self,
+        code: &CompiledCode,
+        ip: &mut usize,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
+        if crate::vm::vm_op_diag::per_op_diagnostics_on() {
+            Self::per_op_diagnostics(code, *ip);
+        }
+        crate::alloc_scope_dyn!(crate::alloc_stats::opcode_label(&code.ops[*ip]));
+        self.exec_one_front(code, ip, compiled_fns)
+    }
+
+    /// The per-op diagnostics of [`Self::exec_one_dispatch`], out of line: the
+    /// `vm` trace line and the opcode histogram. Each checks its own switch,
+    /// since [`crate::vm::vm_op_diag::per_op_diagnostics_on`] is their union.
+    // Cost: O(1) (a trace line, a histogram bump under its mutex).
+    #[cold]
+    #[inline(never)]
+    fn per_op_diagnostics(code: &CompiledCode, ip: usize) {
+        crate::trace::trace_log!(
+            "vm",
+            "exec_one[{}]: {:?}",
+            ip,
+            std::mem::discriminant(&code.ops[ip])
+        );
+        // Per-opcode execution histogram. Feeds instruction-set tuning decisions.
+        crate::vm::vm_stats::record_opcode(&code.ops[ip]);
     }
 
     /// Adopt the source line of the instruction at `ip` as the current line.

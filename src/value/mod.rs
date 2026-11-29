@@ -601,6 +601,7 @@ mod array_holes;
 mod array_plain_read;
 pub(crate) mod array_shared_store;
 /// The instance-attribute map (`Symbol -> Value`); see [`AttrMap`].
+mod attr_detach;
 mod attr_map;
 mod attr_site;
 mod attr_slots;
@@ -675,9 +676,11 @@ use mixin_type_name::NameSuffixMemo;
 /// NaN-boxed 8-byte representation core (3b-1 step B): the packed word that
 /// IS the `Value` storage. The only module that knows the bit layout.
 mod nanbox;
+mod typed_peek;
 pub use mix_weight::MixWeight;
 pub(crate) use mix_weight::mix_weight_render;
 pub use mix_weight::mix_weight_to_value;
+pub(crate) use typed_peek::InstancePeek;
 pub(crate) mod numeric_coerce;
 pub(crate) mod numeric_payload;
 mod param_copy;

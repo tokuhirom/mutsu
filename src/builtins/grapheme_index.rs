@@ -335,6 +335,12 @@ pub(crate) fn str_and_index(v: &Value) -> (Arc<StrBody>, Arc<GraphemeIndex>) {
 /// Run `f` over `v`'s string form, borrowing a `Str` payload instead of
 /// copying it.
 pub(crate) fn with_str<R>(v: &Value, f: impl FnOnce(&str) -> R) -> R {
+    // A `Str` by its tag: `view()` decodes every kind through an out-of-line
+    // match, and the needle of an `nqp::eqat`/`nqp::index` is nearly always
+    // a plain `Str` (#8673).
+    if let Some(text) = v.as_str() {
+        return f(text);
+    }
     if let ValueView::Str(arc) = v.view() {
         return f(arc.as_str());
     }
@@ -352,8 +358,19 @@ pub(crate) fn find_graphemes(
     needle: &str,
 ) -> Option<usize> {
     let mut at = from;
+    // A one-byte (ASCII) needle -- JSON::Fast's `nqp::index($text, '"', $pos)`
+    // -- is searched as a `char`, which is a `memchr`; a `&str` pattern builds
+    // a substring searcher on every call (#8673).
+    let single = match needle.as_bytes() {
+        [b] if b.is_ascii() => Some(*b),
+        _ => None,
+    };
     loop {
-        let b = at + text[at..].find(needle)?;
+        let found = match single {
+            Some(b) => text[at..].find(char::from(b)),
+            None => text[at..].find(needle),
+        };
+        let b = at + found?;
         if idx.grapheme_at_boundary(text, b).is_some()
             && idx.grapheme_at_boundary(text, b + needle.len()).is_some()
         {
