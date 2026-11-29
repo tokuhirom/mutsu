@@ -940,6 +940,21 @@ impl Compiler {
                                 // position too (e.g. a bare `my Str $x := 3` whose
                                 // value is the program result).
                                 if let Some(tc) = type_constraint {
+                                    // The store must see this declaration's
+                                    // constraint when a computed initializer is
+                                    // Nil, so it can reset the scalar to its
+                                    // type object before the expression reads
+                                    // the stored value back. As in the statement
+                                    // form, a default trait registers its type
+                                    // only after the default has been applied.
+                                    if *bind != Some(crate::ast::bind_decl::BindKind::Scalar)
+                                        && !custom_traits.iter().any(|(t, _)| t == "default")
+                                    {
+                                        let name_idx =
+                                            self.code.add_constant(Value::str(name.clone()));
+                                        let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                                        self.emit_set_var_type(name, name_idx, tc_idx, false);
+                                    }
                                     let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                                     let display_name = format!("${}", name);
                                     let var_name_idx =
@@ -1112,16 +1127,11 @@ impl Compiler {
                         raw_init: false,
                     });
                 }
-                // An uninitialized scalar declared `is default(V)` used as an
-                // expression (`(my $x is default(42))`, `(my Foo $b is
-                // default(42))`) must evaluate to its default, not the raw Nil the
-                // container was seeded with. The `default` trait was just applied
-                // to the container above; read the variable back so the expression
-                // result reflects it. Gated on an uninitialized (Nil) declaration,
-                // so a real initializer (`my $d is default(42) = "foo"`) still
-                // returns its assigned value.
+                // A scalar with `is default(V)` used as an expression must
+                // return the value after the trait is applied. A computed
+                // initializer may yield Nil even though its AST is not a Nil
+                // literal; in either case the trait can replace that value.
                 let has_default_trait = custom_traits.iter().any(|(t, _)| t == "default");
-                let is_nil_init = matches!(expr, Expr::Literal(lit) if lit.is_nil());
                 // A CONTAINER trait (`is SetHash`, `is BagHash`, `is MixHash`,
                 // `is Buf`, a custom container class) REPLACES the declared
                 // container, so the value this expression pushed before the
@@ -1139,7 +1149,7 @@ impl Compiler {
                 // one (`(my $c is default(7))` — `t/is-default-where-expr.t`);
                 // it belongs on the container arm, whose names carry their
                 // sigil and where it excludes the anonymous bare `@`/`%`.
-                let scalar_default = has_default_trait && is_nil_init && !sigil_container;
+                let scalar_default = has_default_trait && !sigil_container;
                 let container_trait = has_named_trait && sigil_container && name.len() > 1;
                 if !anonymous_scalar && (scalar_default || container_trait) {
                     self.code.emit(OpCode::Pop);
