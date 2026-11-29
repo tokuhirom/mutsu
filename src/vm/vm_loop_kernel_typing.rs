@@ -166,6 +166,18 @@ impl Walk<'_> {
                     }
                     stack.push(K::Int);
                 }
+                OpCode::IndexAssignExprNamed {
+                    is_positional: true,
+                    index_first: true,
+                    concat_append: false,
+                    element_share: false,
+                    ..
+                } => {
+                    if stack.pop()? != K::Int || stack.pop()? != K::Int {
+                        return None;
+                    }
+                    stack.push(K::Int);
+                }
                 // `@a[$i]`: an Int index into a read array; the element is
                 // the kind the entry settled (a different one declines there).
                 // `@g[$i]` of a grid is a row, which only a second subscript

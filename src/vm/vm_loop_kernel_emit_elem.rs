@@ -162,6 +162,24 @@ impl Em<'_, '_> {
         self.read_via(self.elem.read, f, index, &[key], SlotKind::Int)
     }
 
+    /// `@name[index] = value` (`IndexAssignExprNamed`, the name constant
+    /// `name_idx`) of an `Int`, through the shared in-range store's helper
+    /// (`vm_kernel_upvalue`).
+    pub(super) fn named_shared_store(&mut self, name_idx: u32, index: ClValue, value: ClValue) {
+        let (interp, code) = self.elem_ptrs();
+        let slot_v = self.b.ins().iconst(types::I32, name_idx as i64);
+        let f = self.b.ins().iconst(
+            self.ptr,
+            super::vm_kernel_upvalue::kernel_named_shared_store_int as *const () as usize as i64,
+        );
+        let call =
+            self.b
+                .ins()
+                .call_indirect(self.elem.store_int, f, &[interp, code, slot_v, index, value]);
+        let status = self.b.inst_results(call)[0];
+        self.guard_status(status);
+    }
+
     /// `%h{key}` for the read hash in `slot`, whose values are `kind`.
     pub(super) fn hash_read(&mut self, slot: u32, key: ClValue, kind: SlotKind) -> ClValue {
         let f = match kind {
