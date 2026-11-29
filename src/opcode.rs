@@ -14871,7 +14871,7 @@ pub(crate) struct NamedArgsSpec {
     /// In argument (stack) order.
     pub(crate) entries: Vec<NamedArgEntry>,
     /// The entries' keys, in the same order, for a lane that binds the
-    /// values by key straight off the stack (`try_ctor_lane_kv`).
+    /// values by key straight off the stack (`try_ctor_lane_kv_at_site`).
     pub(crate) keys: Vec<Symbol>,
 }
 
