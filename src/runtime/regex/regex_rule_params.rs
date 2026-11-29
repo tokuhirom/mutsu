@@ -250,9 +250,25 @@ impl Interpreter {
         if !ANY_POSITIONAL_TOKEN_PARAM.load(Ordering::Relaxed) {
             return None;
         }
+        self.runtime_rule_params_sym(name, Symbol::intern(name), pkg)
+    }
+
+    /// [`Self::runtime_rule_params`] for a caller that holds `name` interned
+    /// (a `<subrule>` call's spec does): the memo probe hashes no text
+    /// (#19644).
+    // Cost: as `runtime_rule_params`.
+    pub(crate) fn runtime_rule_params_sym(
+        &self,
+        name: &str,
+        name_sym: Symbol,
+        pkg: Symbol,
+    ) -> Option<Arc<[String]>> {
+        if !ANY_POSITIONAL_TOKEN_PARAM.load(Ordering::Relaxed) {
+            return None;
+        }
         let generation =
             crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
-        let key = (pkg, Symbol::intern(name));
+        let key = (pkg, name_sym);
         if let Some(hit) = RUNTIME_RULE_PARAMS.with(|c| {
             c.borrow()
                 .get(&key)
@@ -286,6 +302,7 @@ impl Interpreter {
     pub(crate) fn install_runtime_rule_params(
         &mut self,
         name: &str,
+        name_sym: Symbol,
         pkg: Symbol,
         args: &[Value],
         prior: Option<SavedDynParams>,
@@ -293,7 +310,7 @@ impl Interpreter {
         if args.is_empty() {
             return prior;
         }
-        let Some(names) = self.runtime_rule_params(name, pkg) else {
+        let Some(names) = self.runtime_rule_params_sym(name, name_sym, pkg) else {
             return prior;
         };
         if names.len() != args.len() || !args.iter().all(arg_binds_by_identity) {

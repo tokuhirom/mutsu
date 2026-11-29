@@ -1,6 +1,15 @@
 use super::*;
 
 impl Interpreter {
+    /// The frame's own `$/` local slot, if it has one (a `method foo($/)`
+    /// parameter, a `-> $/ { }` block).
+    // Cost: O(1), one symbol-keyed slot-index probe.
+    pub(super) fn frame_local_match_var(&self, code: &CompiledCode) -> Option<Value> {
+        code.local_slots_of(crate::symbol::wk::match_var())
+            .first()
+            .map(|&slot| self.locals[slot as usize].clone())
+    }
+
     /// The `$/` visible to the executing frame: its local slot when one exists
     /// (a `method foo($/)` parameter, a `my $/`), else the env entry. This is
     /// the `$/` the `$/` variable itself reads, so every construct defined in
@@ -9,10 +18,12 @@ impl Interpreter {
     /// method rewrites env `/` to its own (possibly failed) match while the
     /// method's `$/` parameter stays intact.
     ///
-    /// Cost: O(1), one hashed `find_local_slot` probe plus one env probe.
+    /// Cost: O(1), one symbol-keyed slot probe plus one env probe.
     pub(super) fn frame_match_topic(&self, code: &CompiledCode) -> Option<Value> {
-        self.locals_get_by_name(code, "/")
-            .or_else(|| self.env().get("/").cloned())
+        // By the pre-interned `$/` symbol: `make` and `$<key>` ask this once
+        // per action call, and a by-name probe hashed the text twice (#19644).
+        self.frame_local_match_var(code)
+            .or_else(|| self.env().get_sym(crate::symbol::wk::match_var()).cloned())
             // A `$/` a block shares with its scope is a cell
             // (`env::routine_owned`); `make` works on what it holds.
             .map(|v| v.deref_container())
