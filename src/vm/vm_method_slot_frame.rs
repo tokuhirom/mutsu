@@ -319,9 +319,11 @@ impl Interpreter {
             // Lean parameters are the plain invocant, positional `$`
             // scalars in order, and the implicit `*%_` (`lean_param_ok`).
             let inv_pd = method_def.param_defs.iter().find(|pd| pd.is_invocant);
-            let invocant = inv_pd
-                .and_then(|pd| self.take_implicit_self_invocant_arrival_sym(method_sym, Some(pd)))
-                .unwrap_or_else(|| base.clone());
+            // An arrival from the raw-invocant channel, else the receiver
+            // itself, borrowed: each slot it seeds takes its own copy.
+            let arrival = inv_pd
+                .and_then(|pd| self.take_implicit_self_invocant_arrival_sym(method_sym, Some(pd)));
+            let invocant: &Value = arrival.as_ref().unwrap_or(&base);
             let inv_offset = usize::from(inv_pd.is_some());
             // Each parameter seeds exactly one slot (`slot_frame_body_ok`), so
             // its argument is moved into it rather than cloned and dropped.
