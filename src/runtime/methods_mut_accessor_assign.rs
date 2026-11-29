@@ -87,7 +87,12 @@ impl Interpreter {
                     // containers `Mu.clone` deliberately shares between the
                     // original and the clone (raku: "Hash and Array attribute
                     // modifications in clone appear in original as well").
-                    if let Some(existing) = attributes.as_map().get(method)
+                    // After a twiddled `clone` the slot shares its container
+                    // with the other object, and this store detaches it
+                    // instead (#19617).
+                    let detaches = attributes.peek(|map| map.take_detach_on_store(method));
+                    if !detaches
+                        && let Some(existing) = attributes.as_map().get(method)
                         && existing.replace_container_contents(&assigned)
                     {
                         return Some(Ok(existing.clone()));
