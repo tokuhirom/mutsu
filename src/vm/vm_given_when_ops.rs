@@ -102,7 +102,7 @@ impl Interpreter {
             // writeback; promoting that staging slot breaks the pair.
             && !crate::with_desugar::is_tmp_name(source)
             && !source.starts_with(['@', '%', '&', '!', '.', '*', '?'])
-            && !source.contains("::")
+            && !crate::qualified::is_qualified_str(source)
         {
             match container_source_slot {
                 Some(slot) => self.capture_rw_arg_cell(code, source, topic, Some(slot)),
