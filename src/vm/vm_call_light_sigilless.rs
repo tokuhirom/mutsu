@@ -390,8 +390,7 @@ impl Interpreter {
                 // The same immediate or the same allocation is identical
                 // without the structural comparison `values_identical` falls
                 // back to for a value type (`Int`, `Str`, ...).
-                if orig.same_binding(&now) || crate::value::identity::values_identical(orig, &now)
-                {
+                if orig.same_binding(&now) || crate::value::identity::values_identical(orig, &now) {
                     continue;
                 }
                 out.push(now);
