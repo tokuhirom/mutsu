@@ -33,6 +33,7 @@ impl Interpreter {
         // compiler stores scalars bare), no twigil, not the topic itself.
         if source.is_empty()
             || source == "_"
+            || source.starts_with("__")
             || source.starts_with(['@', '%', '&', '!', '.', '*', '?', '^', '='])
             || source.contains("::")
         {
@@ -47,9 +48,9 @@ impl Interpreter {
             // Not a local of this frame: an enclosing routine's lexical, seen
             // through the env. Its container is that env entry, promoted to a
             // shared cell in place (as `substr-rw` on a captured outer does).
-            if self
+            if !self
                 .get_env_with_main_alias(source)
-                .is_none_or(|v| v.is_proxy_value())
+                .is_some_and(|v| Self::given_source_holds(&v, topic))
             {
                 return None;
             }
@@ -58,13 +59,34 @@ impl Interpreter {
         if code.locals.get(slot as usize).map(String::as_str) != Some(source) {
             return None;
         }
-        // A topic that is not a scalar's content (a bare List/Array/Hash value
-        // held without a Scalar) has no container to alias.
-        let current = &self.locals[slot as usize];
-        if current.is_proxy_value() {
+        // The tag must describe this topic (see `given_source_holds`).
+        if !Self::given_source_holds(&self.locals[slot as usize], topic) {
             return None;
         }
         let cell = self.capture_rw_arg_cell(code, source, topic.clone(), Some(slot));
         cell.is_container_ref().then_some(cell)
+    }
+
+    /// Whether the source variable's current content is the topic value
+    /// itself: the `TagContainerRef` names where the topic was read from, and
+    /// a tag that does not describe this topic (a Proxy, or a stale tag from
+    /// an earlier expression) must not redirect `$_` to that variable.
+    // Cost: O(1) for an identical allocation or immediate; a value type's
+    // structural comparison otherwise.
+    fn given_source_holds(current: &Value, topic: &Value) -> bool {
+        if current.is_proxy_value() {
+            return false;
+        }
+        let current = if current.is_container_ref() {
+            current.deref_container()
+        } else {
+            current.clone()
+        };
+        let topic = if topic.is_container_ref() {
+            topic.deref_container()
+        } else {
+            topic.clone()
+        };
+        current.same_binding(&topic) || crate::value::identity::values_identical(&current, &topic)
     }
 }
