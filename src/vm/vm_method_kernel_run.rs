@@ -42,6 +42,7 @@ impl Interpreter {
     /// lexical scope or not), no user `^find_method`, no wrapped routine.
     /// Only the kernel's own disable latch is left to ask.
     // Cost: as `try_method_kernel`.
+    #[cfg(feature = "jit")]
     pub(super) fn try_method_kernel_folded(
         &mut self,
         kernel: &MethodKernel,

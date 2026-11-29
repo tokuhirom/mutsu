@@ -43,6 +43,7 @@ pub(crate) fn note_change() {
 
 /// The epoch a snapshot keeps: read before it checks the latches.
 // Cost: O(1), one atomic load.
+#[cfg(feature = "jit")]
 #[inline]
 pub(crate) fn snapshot_epoch() -> u64 {
     SPEC_GATE_EPOCH.load(Ordering::Acquire)
@@ -51,12 +52,13 @@ pub(crate) fn snapshot_epoch() -> u64 {
 /// The current epoch, for the per-call comparison with a kept one: equal
 /// epochs bracket a span in which no folded latch was set.
 // Cost: O(1), one atomic load.
+#[cfg(feature = "jit")]
 #[inline(always)]
 pub(crate) fn epoch() -> u64 {
     SPEC_GATE_EPOCH.load(Ordering::Relaxed)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "jit"))]
 mod tests {
     #[test]
     fn note_change_moves_the_epoch() {
