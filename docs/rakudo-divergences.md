@@ -453,6 +453,37 @@ lists 30 and 25 (2026-10-21). The names mutsu does not list are:
   they stay unlisted by design.
 - Refs: [#13494](https://github.com/tokuhirom/mutsu/issues/13494).
 
+### C13. Proposed: a late `DESTROY` reaches instances built after any `DESTROY` existed
+
+Whether an instance gets a `DESTROY` is decided when it is built. rakudo decides
+per type (an instance built before its class gained a `DESTROY` never runs it);
+mutsu decides on one process-wide latch, "has any `DESTROY` been declared yet".
+The two agree whenever no `DESTROY` existed anywhere when the instance was built.
+They differ when another class already declared one:
+
+```raku
+my $count = 0;
+class Other { submethod DESTROY { } }
+class C { has $.n }
+my @pre = (^50).map({ C.new(n => $_) });
+C.^add_method('DESTROY', method { $count++ });
+C.^compose;
+@pre = ();
+for ^4 { my @junk = (^10000).map({ [$_] }); $*VM.request-garbage-collection }
+say $count;
+```
+
+- raku: `0`.
+- mutsu: `50`.
+
+- Reason: the instance store (`src/value/`) cannot ask the class registry, which
+  lives in the runtime layer, whether a class's MRO has a `DESTROY`, so the
+  per-construction decision is the latch. Pending the maintainer's decision on
+  the PR that introduced it.
+- Refs: the PR adding `destroy_applies_at_birth` (`src/value/value_instance.rs`),
+  [#19513](https://github.com/tokuhirom/mutsu/issues/19513) (a role's `DESTROY`
+  never runs, a separate bug).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself
