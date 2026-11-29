@@ -8,7 +8,12 @@ impl Interpreter {
         // whether it is a Failure.
         // The class is read by a tag probe first: the operand is almost never
         // a Failure, and `view()` would decode whatever it is.
-        if stack.last().and_then(Value::plain_instance_class) != Some(crate::sym!("Failure")) {
+        // `is_some_and`: the symbol is looked up only for an Instance.
+        if !stack
+            .last()
+            .and_then(Value::plain_instance_class)
+            .is_some_and(|c| c == crate::sym!("Failure"))
+        {
             return;
         }
         if let Some(ValueView::Instance {
@@ -4417,7 +4422,13 @@ impl Interpreter {
                 // A promise its worker already broke is fatal right here: it
                 // is being sunk, so nothing can observe it any more (#9767).
                 // A user `uncaught_handler` replaces that default.
-                let unhandled = match self.stack.last().map(Value::view) {
+                // A tag probe first: the sunk value is almost never a Promise.
+                let unhandled = match self
+                    .stack
+                    .last()
+                    .filter(|v| v.is_promise_value())
+                    .map(Value::view)
+                {
                     Some(ValueView::Promise(shared)) => shared.mark_unhandled(),
                     _ => None,
                 };
@@ -4434,7 +4445,10 @@ impl Interpreter {
             OpCode::SinkPopAssign => {
                 self.sync_source_line(code, *ip);
                 if let Some(val) = self.stack.pop() {
-                    match val.view() {
+                    // As in `SinkPop`: only a LazyList or a Seq needs the
+                    // payload, so anything else skips the `view()` decode.
+                    let lazy_payload = val.is_lazy_list_value() || val.is_seq_value();
+                    match lazy_payload.then(|| val.view()) {
                         // Keep SinkPop's lazy handling: mutsu's lazy closures do
                         // not yet track later mutations of captured outer
                         // lexicals, so leaving `@a[$i] = gather ... for ...;`
@@ -4444,9 +4458,9 @@ impl Interpreter {
                         // `@`-array is an Array, whose `sink` is a no-op, the
                         // same exemption `SinkPop` makes: sinking `%h<f> :=
                         // @fib` must not force an infinite sequence (#10861).
-                        ValueView::LazyList(list)
+                        Some(ValueView::LazyList(list))
                             if list.is_cached_no_sink() || list.in_array_context() => {}
-                        ValueView::LazyList(list) => {
+                        Some(ValueView::LazyList(list)) => {
                             self.force_lazy_list_vm(&list)?;
                         }
                         // ADR-0058: a `.map`/`.grep` Seq assigned into a
@@ -4458,7 +4472,7 @@ impl Interpreter {
                         // exemption through `SeqBody::mark_itemized`; an
                         // ELEMENT store has no equivalent hook, so recognise
                         // the source kind here instead.
-                        ValueView::Seq(body)
+                        Some(ValueView::Seq(body))
                             if body.needs_touch() && !body.is_map_grep_source() =>
                         {
                             let body = std::sync::Arc::clone(&body);
@@ -4562,10 +4576,9 @@ impl Interpreter {
                         None
                     } else if val.is_lazy_match_value() {
                         Some(val.match_dispatch_class().to_string())
-                    } else if let ValueView::Instance { class_name, .. } = val.view() {
-                        Some(class_name.resolve())
                     } else {
-                        None
+                        val.plain_instance_class()
+                            .map(|class_name| class_name.resolve())
                     };
                     let sink_class = instance_class.filter(|cn| {
                         self.has_user_method(cn, "sink") && !self.has_user_method(cn, "STORE")

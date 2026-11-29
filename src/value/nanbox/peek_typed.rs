@@ -197,6 +197,13 @@ impl NanBox {
         })
     }
 
+    /// Whether this word is a `Promise` — a pure tag probe.
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn is_promise(&self) -> bool {
+        word_is_kind(self.0.get(), Kind::Promise)
+    }
+
     /// Whether this word views as `ValueView::Hash`: a plain or itemized
     /// `Hash`, or a raw `VMHash` (ADR-12666).
     // Cost: O(1).

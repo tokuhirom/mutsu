@@ -13,7 +13,10 @@ use crate::value::AttrMap;
 pub(crate) fn proc_unsuccessful_sink_error(val: &Value) -> Option<RuntimeError> {
     // A tag probe first: almost every sunk value is not an Instance at all,
     // and a lazy Match (never a Proc) stays unforced.
-    if val.plain_instance_class() != Some(crate::sym!("Proc")) {
+    if !val
+        .plain_instance_class()
+        .is_some_and(|c| c == crate::sym!("Proc"))
+    {
         return None;
     }
     let ValueView::Instance { attributes, .. } = val.view() else {

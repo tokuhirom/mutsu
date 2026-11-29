@@ -64,6 +64,13 @@ impl Value {
         self.0.builtin_scalar_type()
     }
 
+    /// Whether this is a `Promise` — a pure tag probe.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_promise_value(&self) -> bool {
+        self.0.is_promise()
+    }
+
     /// Whether this views as `ValueView::Hash` (a `Hash`, itemized or not, or
     /// a raw `VMHash`), from the tag alone.
     // Cost: O(1).

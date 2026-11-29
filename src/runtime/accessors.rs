@@ -315,7 +315,10 @@ impl Interpreter {
         // every sunk value is something else, which `view()` would decode,
         // and a lazy Match (never a Failure) is not materialized by the
         // per-capture `~$match` path.
-        if value.plain_instance_class() != Some(crate::sym!("Failure")) {
+        if !value
+            .plain_instance_class()
+            .is_some_and(|c| c == crate::sym!("Failure"))
+        {
             return None;
         }
         let ValueView::Instance { attributes, .. } = value.view() else {

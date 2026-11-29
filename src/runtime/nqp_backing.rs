@@ -80,15 +80,13 @@ pub(crate) fn with_list_data_mut<R>(
     v: &Value,
     f: impl FnOnce(&mut crate::value::ArrayData) -> R,
 ) -> Option<R> {
-    match v.view() {
-        // SAFETY: audited aliased in-place container write (see
-        // value::aliased_mut and docs/gc-contents-mut-inventory.md) -- every
-        // caller's `f` is a pure element edit (push/shift) that never
-        // re-enters the interpreter, so no other borrow into the node is
-        // live across it.
-        ValueView::Array(items, _) => Some(f(unsafe { crate::value::gc_contents_mut(&items) })),
-        _ => None,
-    }
+    // SAFETY: audited aliased in-place container write (see
+    // value::aliased_mut and docs/gc-contents-mut-inventory.md) -- every
+    // caller's `f` is a pure element edit (push/shift) that never
+    // re-enters the interpreter, so no other borrow into the node is
+    // live across it.
+    v.as_array()
+        .map(|(items, _)| f(unsafe { crate::value::gc_contents_mut(&items) }))
 }
 
 /// A `Uni`'s codepoint store, read in place. `None` for anything else. A
@@ -286,8 +284,8 @@ pub(crate) fn elem_at(target: &Value, idx: i64) -> Result<Option<Value>, Runtime
     // lookup of its storage (an `IterationBuffer` reads its items attribute
     // once, not once for the length and again for the element).
     let view = target.is_iteration_buffer_view();
-    if let Some(answer) = with_nqp_backing_array(target, |array| match array.view() {
-        ValueView::Array(items, _) => Some(
+    if let Some(answer) = with_nqp_backing_array(target, |array| match array.as_array() {
+        Some((items, _)) => Some(
             resolve_index(idx, items.len()).map(|i| Interpreter::array_elem_at(&items, i, view)),
         ),
         _ => None,
