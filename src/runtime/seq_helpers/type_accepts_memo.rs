@@ -78,7 +78,9 @@ impl Interpreter {
         type_name: Symbol,
         operand: TypeOperand,
     ) -> bool {
-        if let Some(kind) = Self::builtin_scalar_kind(left) {
+        if let Some(kind) =
+            Self::builtin_scalar_kind(left).or_else(|| Self::builtin_container_kind(left))
+        {
             return self.scalar_type_object_accepts(left, kind, type_name, operand);
         }
         let Some((class, _)) = self.instance_nominal_memo_key(left, type_name.as_str(), false)
@@ -382,6 +384,65 @@ impl Interpreter {
             ValueView::Complex(..) => wk::complex_type(),
             _ => return None,
         })
+    }
+
+    /// The built-in type of a plain `List`, `Array` or `Hash` receiver, whose
+    /// nominal type checks the scalar memo may answer exactly as it answers a
+    /// plain scalar's, else `None`. Such a container's class and roles are
+    /// fixed by its built-in type: what it holds plays no part in a nominal
+    /// check. JSON::Fast's `jsonify` asks ~14 `nqp::istype` of every value,
+    /// and each one on a Hash or Array took the full check (~19k
+    /// instructions).
+    ///
+    /// An itemized container (`$[...]`, a Hash or Array held in a hash or
+    /// array element, which is what `jsonify` mostly sees) keys apart from
+    /// a bare one: it also answers `Scalar`. Anything that carries a type of
+    /// its own is left out: a shaped, lazy or native array, an nqp
+    /// typed list, a typed or defaulted element or key, a declared type (a
+    /// `Map`, an `is`-declared container), an object hash, a bound slice or
+    /// row view.
+    // Cost: O(1).
+    fn builtin_container_kind(left: &Value) -> Option<Symbol> {
+        match left.view() {
+            ValueView::Array(data, kind) => {
+                use crate::value::ArrayKind;
+                let plain = matches!(
+                    kind,
+                    ArrayKind::List | ArrayKind::Array | ArrayKind::ItemList | ArrayKind::ItemArray
+                ) && data.value_type.is_none()
+                    && data.key_type.is_none()
+                    && data.declared_type.is_none()
+                    && data.default.is_none()
+                    && data.shape.is_none()
+                    && data.descriptor_name.is_none()
+                    && data.native_storage_address().is_none()
+                    && matches!(data.nqp_elem, crate::value::NqpElemKind::Object)
+                    && !data.bound_slice
+                    && !data.row_view;
+                // An itemized container is also a `Scalar` to a type check,
+                // so it keys apart from the bare one.
+                plain.then(|| match kind {
+                    ArrayKind::Array => crate::sym!("Array"),
+                    ArrayKind::ItemArray => crate::sym!("\u{0}item:Array"),
+                    ArrayKind::ItemList => crate::sym!("\u{0}item:List"),
+                    _ => crate::sym!("List"),
+                })
+            }
+            ValueView::Hash(data) => (data.value_type.is_none()
+                && data.key_type.is_none()
+                && data.declared_type.is_none()
+                && data.original_keys.is_none()
+                && data.default.is_none()
+                && data.descriptor_name.is_none())
+            .then(|| {
+                if left.hash_is_itemized() {
+                    crate::sym!("\u{0}item:Hash")
+                } else {
+                    crate::sym!("Hash")
+                }
+            }),
+            _ => None,
+        }
     }
 
     /// Whether the spelling `base` (a type name with any `:D` removed) can
