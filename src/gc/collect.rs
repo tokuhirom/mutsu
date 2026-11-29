@@ -379,7 +379,7 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
     // strong-buffer era's 16k-node sweeps with an off-thread reclamation
     // helper are gone — dead garbage no longer accumulates in the buffer).
     let (dead, suspects): (Vec<ErasedGc>, Vec<ErasedGc>) =
-        drained.into_iter().partition(|n| n.gc_strong() == 0);
+        drained.into_iter().partition(|n| std::sync::Arc::strong_count(n) == 1);
     // A suspect with no outgoing edge right now cannot be on a cycle
     // (`Trace::acyclic_at_collect`): leave it out of the scan. Its `buffered`
     // flag is already clear, so its next survivor-drop offers it again.
@@ -490,6 +490,11 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
         );
     }
 
+    // D3 ceiling probe: `header.strong` is no longer maintained by the
+    // mutators; seed it here, under the stop-the-world, as a scratch count:
+    // the `Arc` count minus the collector's own handles.
+    seed_scratch_counts(&roots);
+
     // Pristine snapshot for verify, before trial-deletion mutates strong counts.
     let snapshot = verify.then(|| snapshot_reachable(&roots));
 
@@ -567,6 +572,30 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
         roots_scanned,
         reclaimed_nodes,
         reclaimed_cycles: cycles,
+    }
+}
+
+/// D3 ceiling probe: write each node's scratch count (`header.strong`) for the
+/// subgraph reachable from `roots` as its `Arc` count net of the handles the
+/// collector holds (one per root entry, one in `seen`).
+fn seed_scratch_counts(roots: &[ErasedGc]) {
+    let root_ids: HashSet<usize> = roots.iter().map(erased_id).collect();
+    let mut seen: HashMap<usize, ErasedGc> = HashMap::new();
+    let mut work: Vec<ErasedGc> = roots.to_vec();
+    while let Some(node) = work.pop() {
+        let id = erased_id(&node);
+        if seen.contains_key(&id) {
+            continue;
+        }
+        work.extend(children(&node));
+        seen.insert(id, node);
+    }
+    drop(work);
+    for (id, node) in &seen {
+        let held = 1 + usize::from(root_ids.contains(id));
+        let live = std::sync::Arc::strong_count(node).saturating_sub(held);
+        node.gc_set_strong(live);
+        node.gc_set_color(Color::Black);
     }
 }
 

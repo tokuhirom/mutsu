@@ -340,13 +340,8 @@ impl<T: Trace + 'static> WeakGc<T> {
     /// GC-visible strong count and marks the node live (`Black`) — upgrading a
     /// weak reference *is* taking a new temporary strong reference.
     pub(crate) fn upgrade(&self) -> Option<Gc<T>> {
-        self.inner.upgrade().map(|arc| {
-            arc.header.strong.fetch_add(1, Ordering::Relaxed);
-            arc.header
-                .color
-                .store(Color::Black as u8, Ordering::Relaxed);
-            Gc { inner: arc }
-        })
+        // D3 ceiling probe: one count, no color store.
+        self.inner.upgrade().map(|arc| Gc { inner: arc })
     }
 }
 
@@ -438,7 +433,7 @@ impl<T: Trace + 'static> Gc<T> {
 
     /// The GC-visible strong count (live `Gc` handles to this node).
     pub(crate) fn strong_count(&self) -> usize {
-        self.inner.header.strong.load(Ordering::Relaxed)
+        Arc::strong_count(&self.inner)
     }
 
     /// Machine-check (GC-soundness-tail Step 4, PLAN §2.1) the
@@ -540,7 +535,7 @@ impl<T: Trace + 'static> Gc<T> {
     /// `Arc::strong_count` analog in associated-fn form (the method
     /// [`Gc::strong_count`] returns the same value). Live GC handles only.
     pub(crate) fn strong_count_of(this: &Gc<T>) -> usize {
-        this.inner.header.strong.load(Ordering::Relaxed)
+        Arc::strong_count(&this.inner)
     }
 
     // (`as_ptr` is defined once above, in raw-`addr_of` form — the earlier
@@ -633,15 +628,13 @@ impl<T: Trace + Clone + 'static> Gc<T> {
         // `WeakGc` user is `WeakSub`, whose upgrades happen on the thread that
         // owns the sub's env, so the race is not reachable today. If `WeakGc`
         // grows a cross-thread consumer, port the weak-lock (see ADR-0001 §3-8).
-        if self.inner.header.strong.load(Ordering::Relaxed) != 1 {
+        if Arc::strong_count(&self.inner) != 1 {
             // Shared: this handle is moving off the old node onto a fresh copy.
             // `prev == 1` is legal (not underflow): a concurrent drop of the
             // other handle can land between the `!= 1` load above and this
             // fetch_sub, making us the last holder after all — the COW is then
             // merely unnecessary. Only `prev == 0` (a drop with no handle on
             // the books) is corruption.
-            let prev = self.inner.header.strong.fetch_sub(1, Ordering::Relaxed);
-            debug_assert!(prev >= 1, "Gc::make_mut strong-count underflow");
             let cloned = self.inner.val().clone();
             self.inner = Arc::new(GcBox {
                 header: GcHeader::fresh(),
@@ -650,7 +643,6 @@ impl<T: Trace + Clone + 'static> Gc<T> {
         } else {
             // Fast path: reusing the existing node IS the `strong == 1 ⟹ unique`
             // claim — machine-check the backing `Arc` agrees (Step 4).
-            self.verify_unique_for_aliased_mut("Gc::make_mut");
             self.inner.val().note_mutable_access();
         }
         // Sole live handle. SAFETY: `&mut` from the payload `UnsafeCell` (valid
@@ -684,11 +676,7 @@ impl<T: Trace + 'static> Clone for Gc<T> {
         // A fresh handle means the node is live: bump the GC-visible count and
         // (re)mark it Black. Bacon-Rajan clears any stale Purple candidacy on a
         // new reference; the collector re-buffers on the next survivor-drop.
-        self.inner.header.strong.fetch_add(1, Ordering::Relaxed);
-        self.inner
-            .header
-            .color
-            .store(Color::Black as u8, Ordering::Relaxed);
+        // D3 ceiling probe: the `Arc` increment is the only count.
         Gc {
             inner: self.inner.clone(),
         }
@@ -705,7 +693,9 @@ impl<T: Trace + 'static> Drop for Gc<T> {
         if collecting() {
             return;
         }
-        let prev = self.inner.header.strong.fetch_sub(1, Ordering::Relaxed);
+        // D3 ceiling probe: `prev` from a plain load of the one count; the
+        // `Arc`'s own drop is the only decrement.
+        let prev = Arc::strong_count(&self.inner);
         // Underflow here (a drop with no live handle on the books) is the
         // corruption signature MUTSU_GC_VERIFY reports as a survivor-invariant
         // violation; catch it at the source in debug builds.
@@ -1074,6 +1064,10 @@ impl GcBox<dyn Trace> {
         // reported a phantom edge (e.g. the shared-Arc-wrapper over-trace
         // fixed in #4135) — the earliest observable point of that bug class.
         debug_assert!(prev >= 1, "trial-deletion strong-count underflow");
+    }
+    /// D3 ceiling probe: seed the scratch count.
+    pub(crate) fn gc_set_strong(&self, n: usize) {
+        self.header.strong.store(n, Ordering::Relaxed);
     }
     pub(crate) fn gc_strong_inc(&self) {
         self.header.strong.fetch_add(1, Ordering::Relaxed);
