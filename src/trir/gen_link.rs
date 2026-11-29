@@ -182,7 +182,7 @@ impl Interpreter {
         if link_ctx != self.trir_gen_context() {
             return Ok(GenOutcome::NotLinked);
         }
-        self.run_trir_gen_linked(chunk, site, call, frame, compiled_fns, (callee, callee_pkg))
+        self.run_trir_gen_linked(call, frame, compiled_fns, (callee, callee_pkg))
     }
 
     /// Run a `CallGen` site through the forward link its first call made
@@ -192,8 +192,6 @@ impl Interpreter {
     #[inline]
     pub(super) fn try_trir_forward_link(
         &mut self,
-        chunk: &TrChunk,
-        site: u32,
         call: &TrInnerCall,
         frame: TrFrame,
         compiled_fns: &CompiledFns,
@@ -201,7 +199,7 @@ impl Interpreter {
         let Some(linked) = call.forward.linked() else {
             return Ok(GenOutcome::NotLinked);
         };
-        let outcome = self.run_trir_gen_linked(chunk, site, call, frame, compiled_fns, linked)?;
+        let outcome = self.run_trir_gen_linked(call, frame, compiled_fns, linked)?;
         if matches!(outcome, GenOutcome::Done) {
             super::stats::record_forward_link();
         }
@@ -214,8 +212,6 @@ impl Interpreter {
     // Cost: O(a), a = arguments, plus the callee's run.
     fn run_trir_gen_linked(
         &mut self,
-        chunk: &TrChunk,
-        site: u32,
         call: &TrInnerCall,
         frame: TrFrame,
         compiled_fns: &CompiledFns,
@@ -238,14 +234,7 @@ impl Interpreter {
         }
         crate::guard_native_stack!(
             self,
-            self.run_trir_gen_linked(
-                chunk,
-                site,
-                call,
-                frame,
-                compiled_fns,
-                (callee.clone(), callee_pkg)
-            )
+            self.run_trir_gen_linked(call, frame, compiled_fns, (callee.clone(), callee_pkg))
         );
         // A parameter type check can resolve a type name, whose miss path
         // reads the top frame: the deferred entries are pushed before the
