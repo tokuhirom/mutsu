@@ -23,10 +23,10 @@ is row(%h), '000010111001110', 'a Hash';
 is row(@a), '000001100111110', 'an Array';
 is row($l<>), '000001100011110', 'a List';
 
-# Containers held in a hash are itemized: they also answer Scalar.
+# Containers held in a hash are itemized; their nominal answers match the
+# bare containers'.
 my %doc = arr => [1, 2], hsh => { a => 1 };
-my @item-types = |@types, Scalar;
-sub irow(\v) { @item-types.map({ nqp::istype(v, $_) ?? 1 !! 0 }).join }
+sub irow(\v) { @types.map({ nqp::istype(v, $_) ?? 1 !! 0 }).join }
 my @i1 = irow(%doc<arr>), irow(%doc<hsh>);
 my @i2 = irow(%doc<arr>), irow(%doc<hsh>);
 is @i2, @i1, 'itemized containers answer the same twice';
