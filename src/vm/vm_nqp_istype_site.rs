@@ -13,6 +13,7 @@ impl Interpreter {
     // Cost: O(1) on a site hit; otherwise the general op's cost (O(1)
     // expected on a type-check memo hit, O(d) on a miss, d = depth of the
     // value's MRO/role closure).
+    #[inline(never)]
     pub(super) fn exec_nqp_istype_site(
         &mut self,
         code: &CompiledCode,
