@@ -199,3 +199,48 @@ fn clone_and_rebless_carry_lazy_attributes() {
     assert!(obj2.as_map().get("lazy").is_some());
     assert_eq!(calls(&source2), 1);
 }
+
+/// An alias node (ADR-19510 D1) reaches the owner's one cell and side state:
+/// a write or a `WHICH` memo through either view is seen through the other,
+/// and the alias keeps the owner alive after the owner's last handle drops.
+#[test]
+fn alias_forwards_to_its_owner() {
+    let owner = crate::gc::Gc::new(attrs());
+    let alias = crate::gc::Gc::new(InstanceAttrs::with_class(&owner, Symbol::intern("U")));
+    alias.insert("x", Value::int(1));
+    assert_eq!(owner.as_map().get("x"), Some(&Value::int(1)));
+    owner.set_which_memo(Arc::from("T|1"));
+    assert_eq!(alias.which_memo().as_deref(), Some("T|1"));
+    assert_eq!(alias.class_name(), Symbol::intern("U"));
+    assert_eq!(owner.class_name(), Symbol::intern("T"));
+    // An alias of an alias still points at the owner.
+    let alias2 = InstanceAttrs::with_class(&alias, Symbol::intern("V"));
+    assert!(std::ptr::eq(alias2.owner(), &*owner));
+    drop(owner);
+    assert_eq!(alias.as_map().get("x"), Some(&Value::int(1)));
+}
+
+/// The DESTROY dedup table (ADR-19510 D4): an object's DESTROY fires once,
+/// at the death of its last node, whichever of its fresh and rebuilt nodes
+/// dies first.
+#[test]
+fn shared_id_destroy_fires_once_at_the_last_node() {
+    // Ids far from the counter, so no other test's objects collide.
+    let (a, b, c) = (u64::MAX - 101, u64::MAX - 102, u64::MAX - 103);
+
+    // A fresh node, then a rebuild of it; the rebuild dies first.
+    super::register_shared_id(a, true);
+    assert!(!super::node_death_queues_destroy(a, true));
+    assert!(super::node_death_queues_destroy(a, false));
+
+    // The fresh node dies first: the rebuild fires.
+    super::register_shared_id(b, true);
+    assert!(!super::node_death_queues_destroy(b, false));
+    assert!(super::node_death_queues_destroy(b, true));
+
+    // Two nodes of a stable id with no fresh node: the last one fires.
+    super::register_shared_id(c, false);
+    super::register_shared_id(c, false);
+    assert!(!super::node_death_queues_destroy(c, true));
+    assert!(super::node_death_queues_destroy(c, true));
+}

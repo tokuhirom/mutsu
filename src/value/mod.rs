@@ -602,8 +602,8 @@ mod array_plain_read;
 pub(crate) mod array_shared_store;
 /// The instance-attribute map (`Symbol -> Value`); see [`AttrMap`].
 mod attr_map;
-mod attr_slots;
 mod attr_site;
+mod attr_slots;
 mod attr_store_kind;
 mod bareword_site;
 pub(crate) mod buf_class_names;
