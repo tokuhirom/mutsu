@@ -1124,6 +1124,30 @@ impl Interpreter {
         // A free variable that a package / compunit / escaped-`our` store
         // owns: its container is that store's cell, not this call's env copy
         // (see `outer_store_lexical_cell`, #10372).
+        if sym == crate::sym!("_")
+            && captures_topic
+            && let Some(source) = self.topic_state.topic_source_var.clone()
+            && source != "_"
+            && !crate::with_desugar::is_tmp_name(&source)
+            && !source.starts_with(['@', '%', '&', '!', '.', '*', '?'])
+            && !crate::qualified::is_qualified_str(&source)
+        {
+            // A writable `given $scalar` topic shares its source's Scalar only
+            // when an argument or Pair captures it. Ordinary `when` and
+            // substitution reads continue to see the topic's plain value.
+            let cell = if let Some(source_slot) = self.find_local_slot(code, &source) {
+                self.capture_rw_arg_cell(code, &source, value.clone(), Some(source_slot as u32))
+            } else {
+                self.capture_outer_scalar_cell(&source)
+                    .unwrap_or_else(|| value.clone().into_container_ref())
+            };
+            self.env_mut()
+                .insert_sym(crate::symbol::wk::topic(), cell.clone());
+            if code.locals.get(slot as usize).map(String::as_str) == Some("_") {
+                self.locals[slot as usize] = cell.clone();
+            }
+            value = cell;
+        }
         if slot == u32::MAX
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
