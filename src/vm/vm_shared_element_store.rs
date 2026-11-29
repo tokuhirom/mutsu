@@ -41,7 +41,8 @@ impl Interpreter {
         let Ok(index) = usize::try_from(index) else {
             return false;
         };
-        if !self.shared_in_range_store_word(code, name_idx, target_slot, index, &self.stack[n - 2]) {
+        if !self.shared_in_range_store_word(code, name_idx, target_slot, index, &self.stack[n - 2])
+        {
             return false;
         }
         self.stack.pop();
