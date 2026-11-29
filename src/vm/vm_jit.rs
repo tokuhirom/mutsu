@@ -34,6 +34,11 @@ pub(crate) const JIT_STATUS_PANIC: u32 = 3;
 /// continues at `ip + 2`. The emitted code for that op consumes it.
 #[cfg(feature = "jit")]
 pub(crate) const JIT_STATUS_SKIP: u32 = 4;
+/// Returned only by the `JumpIfNotNil` condition shim: the branch is taken. Its
+/// other results are `JIT_STATUS_OK` (fall through) and the error statuses,
+/// because a `Proxy` operand's FETCH can throw. The emitted branch consumes it.
+#[cfg(feature = "jit")]
+pub(crate) const JIT_STATUS_TAKEN: u32 = 5;
 
 #[cfg(feature = "jit")]
 thread_local! {

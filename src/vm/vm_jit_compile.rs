@@ -821,14 +821,43 @@ fn build(
                     helpers::jump_if_true_cond as *const () as usize,
                 );
             }
-            OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::JumpIfNotNil(t) => {
+            OpCode::JumpIfNotNil(t) => {
+                // `//`'s condition shim answers with a status, because a
+                // `Proxy` operand's FETCH can throw (#19611): `JIT_STATUS_TAKEN`
+                // branches, `JIT_STATUS_OK` falls through, anything else is an
+                // error status the function returns.
+                let t = *t as usize;
+                let status = call_helper(
+                    &mut b,
+                    sigs.s1,
+                    helpers::jump_if_not_nil_cond as *const () as usize,
+                    &[interp],
+                )?;
+                let taken = b.ins().icmp_imm_u(
+                    cranelift_codegen::ir::condcodes::IntCC::Equal,
+                    status,
+                    super::vm_jit::JIT_STATUS_TAKEN as i64,
+                );
+                let fall = b.create_block();
+                if t <= i {
+                    let poll = b.create_block();
+                    b.ins().brif(taken, poll, &[], fall, &[]);
+                    b.switch_to_block(poll);
+                    let _ = emit_safepoint(&mut b, safepoint_fn, i as u32);
+                    b.ins().jump(block_at[&t], &[]);
+                } else {
+                    b.ins().brif(taken, block_at[&t], &[], fall, &[]);
+                }
+                b.switch_to_block(fall);
+                check_status(&mut b, status);
+            }
+            OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
                 // Conditional branch: the cond helper returns 1 when the jump
-                // must be taken (JumpIfFalse pops the tested value; the other
-                // two peek, mirroring their interpreter arms).
+                // must be taken (JumpIfFalse pops the tested value; JumpIfTrue
+                // peeks, mirroring their interpreter arms).
                 let cond_fn = match op {
                     OpCode::JumpIfFalse(_) => helpers::jump_if_false_cond as *const () as usize,
-                    OpCode::JumpIfTrue(_) => helpers::jump_if_true_cond as *const () as usize,
-                    _ => helpers::jump_if_not_nil_cond as *const () as usize,
+                    _ => helpers::jump_if_true_cond as *const () as usize,
                 };
                 let t = *t as usize;
                 let cond = call_helper(&mut b, sigs.s1, cond_fn, &[interp])?;
