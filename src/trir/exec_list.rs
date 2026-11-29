@@ -141,6 +141,7 @@ impl Interpreter {
     pub(super) fn trir_loop_op(
         &mut self,
         ops: &[TrOp],
+        copy_masks: &[u128],
         ip: usize,
         nbase: usize,
         obase: usize,
@@ -151,11 +152,13 @@ impl Interpreter {
                 list,
                 slot,
                 dst,
+                plan,
                 bits,
                 signed,
                 push,
             } => self.trir_shift_copy_run(
                 ops,
+                copy_masks.get(plan as usize).copied().unwrap_or(0),
                 ip,
                 (obase + list as usize, obase + dst as usize),
                 nbase + slot as usize,
@@ -186,19 +189,30 @@ impl Interpreter {
     /// at: `push + 2` once the list is empty, or wherever a codepoint left
     /// the tests. Exactly the ops the fused one stands for, in the same order
     /// (`peephole_copy_loop.rs` proved the tests read only the slot and only
-    /// jump forward, so the walk ends).
+    /// jump forward, so the walk ends). `ascii` is the loop's mask
+    /// ([`super::TrChunk::copy_masks`]), the walk's answer precomputed for
+    /// every codepoint below 128.
     // Cost: O(k * t), k = codepoints copied before one leaves the loop,
     // t = tests between the shift and the push.
     fn trir_shift_copy_run(
         &mut self,
         ops: &[TrOp],
+        ascii: u128,
         ip: usize,
         (src, dst): (usize, usize),
         slot_abs: usize,
         (slot, bits, signed): (u16, u8, bool),
         push: usize,
     ) -> Result<usize, RuntimeError> {
-        let walk = |v: i64| copy_run_walk(ops, ip, slot, v);
+        // An ASCII codepoint the mask says is copied is answered by one bit
+        // test; anything else walks the tests themselves.
+        let walk = |v: i64| {
+            if (0..128).contains(&v) && ascii >> v & 1 == 1 {
+                push
+            } else {
+                super::peephole_copy_loop::copy_run_walk(ops, ip, slot, v)
+            }
+        };
         // Two `Uni`s, a non-empty source, and a wrap that leaves every u32
         // codepoint as it is: whole runs at a time.
         if bits == 64 || (bits >= 32 && !signed) {
@@ -314,29 +328,4 @@ enum CopyStep {
     Drained { last: i64 },
     /// The batch was full and the source still has codepoints.
     More { last: i64 },
-}
-
-/// Where codepoint `v` leaves the tests that follow the copy run at `ip`:
-/// each is a [`TrOp::JumpCmpLC`] of `slot`, and all jump forward
-/// (`peephole_copy_loop.rs` checked both), so the walk ends.
-// Cost: O(t), t = tests walked.
-#[inline]
-fn copy_run_walk(ops: &[TrOp], ip: usize, slot: u16, v: i64) -> usize {
-    let mut j = ip + 1;
-    while let Some(TrOp::JumpCmpLC {
-        cmp,
-        on,
-        slot: s,
-        c,
-        target,
-    }) = ops.get(j)
-        && *s == slot
-    {
-        j = if cmp.eval(v, *c as i64) == *on {
-            *target as usize
-        } else {
-            j + 1
-        };
-    }
-    j
 }

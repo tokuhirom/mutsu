@@ -541,7 +541,7 @@ impl Interpreter {
                 }
                 // Cost: as `trir_loop_op` states (linear in the codepoints).
                 TrOp::ShiftCopyRun { .. } | TrOp::ScanAtPosIRef { .. } => {
-                    ip = self.trir_loop_op(ops, ip, nbase, obase, cbase)?;
+                    ip = self.trir_loop_op(ops, &chunk.copy_masks, ip, nbase, obase, cbase)?;
                     continue;
                 }
                 TrOp::PushISlotLocalVoid { list, slot } => {

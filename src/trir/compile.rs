@@ -224,9 +224,11 @@ impl<'a> TrirCompiler<'a> {
         }
         c.apply_inline_outer_fixups();
         c.mark_sigilless_value_at_entry();
+        let mut ops = super::peephole::optimize(std::mem::take(&mut c.ops));
+        let copy_masks = super::peephole_copy_loop::fuse_copy_loops(&mut ops);
         Some(TrChunk {
             id: super::next_chunk_id(),
-            ops: super::peephole::optimize(c.ops),
+            ops,
             constants: c.constants,
             n_native: c.n_native,
             n_obj: c.n_obj,
@@ -241,6 +243,7 @@ impl<'a> TrirCompiler<'a> {
             return_check,
             inline_regions: c.inline_regions,
             readonly_slots: c.readonly_slots,
+            copy_masks,
         })
     }
 

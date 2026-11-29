@@ -173,7 +173,11 @@ pub(crate) fn interpreter_version() -> String {
     // 76: TRIR gained `JumpAtPosIOuter`, `JumpCmpOrdAtRefC`/`SlotC`,
     // `CopyObjLocal` and `UnboxILocal` (#8673).
     // 77: `CompiledCode` gained `readonly_loop_params` (#19406).
-    const CACHE_FORMAT_VERSION: u32 = 77;
+    // 78: TRIR gained `ShiftCopyRun`/`ScanAtPosIRef`, the typed class and
+    // string ops (`FindCClassS`, `IsCClassS`, `IndexS`, `StrToCodesS`,
+    // `StrFromCodesS`, `P6ScalarWithValueS`), and `TrChunk::copy_masks`
+    // (#8673).
+    const CACHE_FORMAT_VERSION: u32 = 78;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

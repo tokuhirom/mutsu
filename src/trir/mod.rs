@@ -331,6 +331,11 @@ pub(crate) struct TrChunk {
     /// passes one on hands over its value, never its container, exactly as
     /// the callee's own frame did ([`TrChunk::is_readonly_param_slot`]).
     pub(crate) readonly_slots: Vec<(u16, TrKind)>,
+    /// Per [`TrOp::ShiftCopyRun`] (indexed by its `plan`): bit `c` is set
+    /// when codepoint `c` (below 128) walks the loop's tests to the push,
+    /// so the run copies an ASCII codepoint with one bit test
+    /// (`peephole_copy_loop.rs`).
+    pub(crate) copy_masks: Vec<u128>,
 }
 
 /// One callee inlined into a TRIR body (ADR-8673 D2).
