@@ -176,14 +176,12 @@ pub(super) unsafe extern "C" fn kernel_named_shared_store_int(
     if crate::qualified::is_package_array(code.const_sym(slot)) {
         return KERNEL_ELEM_DECLINE;
     }
-    vm.stack.push(Value::int(value));
-    vm.stack.push(Value::int(index));
-    if vm.try_shared_in_range_store(code, slot, None) {
-        vm.stack.pop();
+    let Ok(index) = usize::try_from(index) else {
+        return KERNEL_ELEM_DECLINE;
+    };
+    if vm.shared_in_range_store_word(code, slot, None, index, &Value::int(value)) {
         KERNEL_ELEM_OK
     } else {
-        vm.stack.pop();
-        vm.stack.pop();
         KERNEL_ELEM_DECLINE
     }
 }

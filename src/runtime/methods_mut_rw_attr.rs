@@ -204,7 +204,8 @@ impl Interpreter {
 
     /// Read-side counterpart of [`Self::itemize_attr_store_value`]: the value
     /// a GENERATED public accessor call (`self.x`, `$obj.x`) hands back for a
-    /// `$`-sigil attribute.
+    /// `$`-sigil attribute. This also unwraps a stored itemized Seq or List
+    /// without consuming its iterator.
     ///
     /// Raku's generated accessor decontainerizes its result — `self.a` is
     /// NOT itemized, only `$.a` (defined as `self.a.item`) is
@@ -224,6 +225,12 @@ impl Interpreter {
                 Value::array_with_kind(items.clone(), kind.decontainerize())
             }
             ValueView::Hash(_) if value.hash_is_itemized() => value.with_hash_itemized(false),
+            ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemSeq => {
+                Value::seq_body(body.as_bare_seq_view())
+            }
+            ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemList => {
+                Value::seq_body(body.as_list_view())
+            }
             _ => value,
         }
     }

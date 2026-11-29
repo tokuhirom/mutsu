@@ -1709,19 +1709,24 @@ impl Interpreter {
     // m = its class's MRO (`type_matches_value`).
     #[inline]
     pub(crate) fn light_arg_is_any(&mut self, val: &Value) -> bool {
+        !Self::light_arg_any_needs_lookup(val) || self.type_matches_value("Any", val)
+    }
+
+    /// Whether [`Self::light_arg_is_any`] has to ask the type checker about
+    /// `val`; every other value is an `Any` without a lookup.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn light_arg_any_needs_lookup(val: &Value) -> bool {
         // A lazy Match (a grammar action's `$/`) is an `Any`, as the type
         // checker's own lazy-Match fast path answers; viewing it here would
         // materialize its attribute map for nothing.
         if val.is_lazy_match_value() {
-            return true;
+            return false;
         }
         match val.view() {
-            ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Mixin(..) => {
-                self.type_matches_value("Any", val)
-            }
+            ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Mixin(..) => true,
             // A raw native-element `VMArray` is not an `Any` (#12689).
-            _ if val.is_vm_array() => self.type_matches_value("Any", val),
-            _ => true,
+            _ => val.is_vm_array(),
         }
     }
 

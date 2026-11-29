@@ -535,7 +535,12 @@ impl Value {
             ValueView::Int(i) => i.to_string(),
             ValueView::BigInt(n) => n.to_string(),
             ValueView::Num(f) => format_num(f),
-            ValueView::Str(s) => s.to_string(),
+            // The body's text copied as it is: `to_string` would go through
+            // `Display`, whose formatter pads into a growing buffer.
+            ValueView::Str(s) => {
+                let text: &str = &s;
+                text.to_owned()
+            }
             ValueView::Bool(true) => "True".to_string(),
             ValueView::Bool(false) => "False".to_string(),
             ValueView::Range(a, b) => {
