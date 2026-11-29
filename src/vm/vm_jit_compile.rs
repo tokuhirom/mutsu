@@ -38,6 +38,13 @@ pub(super) fn compile_chunk(code: &CompiledCode, arms: &SiteArms) -> Option<JitE
     compile_range(code, 0, code.ops.len(), arms)
 }
 
+/// How many ops of `[start, end)` a compilation would emit: the size that
+/// decides its compile cost (`vm_jit_engine::hot_threshold`).
+// Cost: O(1).
+pub(super) fn compiled_op_count(_code: &CompiledCode, start: usize, end: usize) -> usize {
+    end - start
+}
+
 /// The method-site arms of a compilation, by op index
 /// (`Interpreter::jit_site_arms`).
 pub(super) type SiteArms = rustc_hash::FxHashMap<usize, usize>;

@@ -8695,6 +8695,9 @@ pub(crate) type StmtPoolSignatures = Box<[std::sync::OnceLock<ClosureSignature>]
 #[derive(Debug, Default)]
 pub(crate) struct JitCodeState {
     pub(crate) calls: std::sync::atomic::AtomicU32,
+    /// The entry count at which the chunk compiles, settled once `calls`
+    /// first reaches the base threshold (`vm_jit::hot_enough`); 0 = not yet.
+    pub(crate) hot_at: std::sync::atomic::AtomicU32,
     pub(crate) entry: std::sync::atomic::AtomicU64,
     /// Per-sub-range JIT state for compound-loop bodies (ADR-0004 J4b
     /// hot-loop entry): `(start, end) -> state`, resolved and populated by
@@ -8731,6 +8734,8 @@ pub(crate) type JitRangeTable = Vec<((u32, u32), std::sync::Arc<JitRangeState>)>
 #[derive(Debug, Default)]
 pub(crate) struct JitRangeState {
     pub(crate) calls: std::sync::atomic::AtomicU32,
+    /// As `JitCodeState::hot_at`, for this range.
+    pub(crate) hot_at: std::sync::atomic::AtomicU32,
     pub(crate) entry: std::sync::atomic::AtomicU64,
 }
 
