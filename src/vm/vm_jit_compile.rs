@@ -8,73 +8,27 @@
 //! left to the interpreter.
 
 use super::vm_jit::JitEntryFn;
+use super::vm_jit_engine::{Engine, Tier, tier_for, with_tier};
 use super::vm_jit_helpers as helpers;
 use super::vm_jit_support::{noarg_shim, step_supported};
 use super::vm_jit_tier_b::{IntArith, IntDivMod, NqpIntOp, NumCmp, TierB};
 use super::*;
 
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, SigRef, Type, types};
-use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_jit::{JITBuilder, JITModule};
+use cranelift_jit::JITModule;
 use cranelift_module::{Linkage, Module};
-use std::sync::Mutex;
-
-/// The one process-wide JIT module. Compiled code lives for the process
-/// lifetime (entries are cached in `CompiledCode::jit.entry` as raw function
-/// pointers), so the module is created once and never dropped.
-struct Engine {
-    module: JITModule,
-    fn_counter: u64,
-}
-
-// SAFETY: `JITModule` is only manipulated under the `ENGINE` mutex; the
-// finalized code memory it owns is immutable after `finalize_definitions`
-// and is executed (not mutated) from any thread, which is sound regardless
-// of which thread performed the compilation.
-unsafe impl Send for Engine {}
-
-static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
-
-/// The engine behind `guard`, created on first use.
-fn engine_in(guard: &mut Option<Engine>) -> Option<&mut Engine> {
-    if guard.is_none() {
-        let mut flags = settings::builder();
-        flags.set("opt_level", "speed").ok()?;
-        // ADR-19368: Cranelift's verifier is a development aid; it runs in
-        // debug builds and under `MUTSU_JIT_VERIFY=1`, not in release builds.
-        flags
-            .set(
-                "enable_verifier",
-                if super::vm_jit_verify::verifier_enabled() {
-                    "true"
-                } else {
-                    "false"
-                },
-            )
-            .ok()?;
-        let isa = cranelift_native::builder()
-            .ok()?
-            .finish(settings::Flags::new(flags))
-            .ok()?;
-        let builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
-        *guard = Some(Engine {
-            module: JITModule::new(builder),
-            fn_counter: 0,
-        });
-    }
-    guard.as_mut()
-}
 
 /// Run `f` with the process-wide JIT module and a fresh function-name number,
 /// for a compiler other than this file's (the native kernels, ADR-19288).
 /// `None` when the engine cannot be created on this host.
+/// Kernels always compile in the speed tier (`vm_jit_engine`).
 pub(super) fn with_engine<R>(f: impl FnOnce(&mut JITModule, u64) -> Option<R>) -> Option<R> {
-    let mut guard = ENGINE.lock().ok()?;
-    let engine = engine_in(&mut guard)?;
-    engine.fn_counter += 1;
-    let n = engine.fn_counter;
-    f(&mut engine.module, n)
+    with_tier(Tier::Speed, |engine| {
+        engine.fn_counter += 1;
+        let n = engine.fn_counter;
+        f(&mut engine.module, n)
+    })
 }
 
 /// Compile `code` to a native Tier A body. `None` = bailout (unsupported
@@ -261,13 +215,26 @@ fn build(
     targets: &std::collections::HashSet<usize>,
     arms: &SiteArms,
 ) -> Option<JitEntryFn> {
+    let tier = tier_for(end - start);
+    with_tier(tier, |engine| {
+        build_in(engine, tier, code, start, end, targets, arms)
+    })
+}
+
+fn build_in(
+    engine: &mut Engine,
+    tier: Tier,
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+    targets: &std::collections::HashSet<usize>,
+    arms: &SiteArms,
+) -> Option<JitEntryFn> {
     // `MUTSU_JIT_DUMP` (#7737): when on, every emitted instruction is tagged
     // with its source opcode index so the dump can report a per-opcode byte
     // range (and a profiler a per-opcode cost). Off by default; the only cost
     // then is this `OnceLock` read.
     let dump = super::vm_jit_dump::mode();
-    let mut guard = ENGINE.lock().unwrap();
-    let engine = engine_in(&mut guard)?;
     let module = &mut engine.module;
 
     let frontend_config = module.target_config();
@@ -1029,7 +996,10 @@ fn build(
     b.finalize(frontend_config);
 
     engine.fn_counter += 1;
-    let name = format!("mutsu_jit_{}", engine.fn_counter);
+    let name = match tier {
+        Tier::Speed => format!("mutsu_jit_{}", engine.fn_counter),
+        Tier::Fast => format!("mutsu_jit_fast_{}", engine.fn_counter),
+    };
     let module = &mut engine.module;
     let id = module
         .declare_function(&name, Linkage::Local, &ctx.func.signature)
