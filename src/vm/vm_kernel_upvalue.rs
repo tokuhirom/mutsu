@@ -77,6 +77,20 @@ pub(super) unsafe extern "C" fn kernel_upvalue_read_int(
 ) -> u32 {
     // SAFETY: see the function's safety contract.
     let vm = unsafe { &*interp };
+    // The common read: a captured cell whose value is a published
+    // payload-free word, read with one atomic load and no lock, as
+    // `deref_clone` reads it first (ADR-8069 §2 D1). An `Int` is the same
+    // value itemized or not.
+    if vm.lexicals.escaping_our_lexical_names.is_empty()
+        && let Some(Some(v)) = vm.upvalues.get(slot as usize)
+        && let ValueView::ContainerRef(cell) = v.view()
+        && let Some(published) = cell.published_value()
+        && let ValueView::Int(n) = published.view()
+    {
+        // SAFETY: `out` is writable (contract).
+        unsafe { *out = n };
+        return KERNEL_ELEM_OK;
+    }
     match vm.kernel_upvalue_value(slot).as_ref().map(Value::view) {
         Some(ValueView::Int(n)) => {
             // SAFETY: `out` is writable (contract).
