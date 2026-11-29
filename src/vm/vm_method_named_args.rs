@@ -28,16 +28,25 @@ impl Interpreter {
             return;
         };
         for e in &spec.entries {
-            let Some(slot) = self.stack.get_mut(base + e.pos as usize) else {
+            let idx = base + e.pos as usize;
+            let Some(slot) = self.stack.get_mut(idx) else {
                 continue;
             };
-            let val = std::mem::replace(slot, Value::NIL);
+            let mut val = std::mem::replace(slot, Value::NIL);
+            // A plain variable's `WrapVarRef` was left to the Pair-building
+            // route (`Compiler::take_named_value_tail`): apply it now, in the
+            // caller's frame, as the op would have.
+            if let Some((name_idx, var_slot)) = e.wrap {
+                self.stack.push(val);
+                self.exec_wrap_var_ref_op(code, name_idx, var_slot, false);
+                val = self.stack.pop().unwrap_or(Value::NIL);
+            }
             let val = if val.is_varref() {
                 crate::runtime::types::unwrap_varref_value(val)
             } else {
                 val
             };
-            *slot = Value::pair_str_key(&code.constants[e.key_idx as usize], val);
+            self.stack[idx] = Value::pair_str_key(&code.constants[e.key_idx as usize], val);
         }
     }
 

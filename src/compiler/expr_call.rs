@@ -2335,17 +2335,20 @@ impl Compiler {
                         && let crate::value::ValueView::Str(key) = lit.view()
                     {
                         let key_idx = self.code.add_constant(Value::str(key.to_string()));
+                        // The extracted value remains an argument, including
+                        // its resolved variable container and declared type.
+                        // A source-name hint alone cannot identify a package
+                        // binding when the caller has a same-named lexical.
+                        let before = self.code.ops.len();
+                        self.compile_call_arg_with_escape(right, escaping_args);
+                        let wrap = self.take_named_value_tail(before, right);
                         named_entries.push(crate::opcode::NamedArgEntry {
                             pos: i as u32,
                             sym: Symbol::intern(&key),
                             key: key.to_string(),
                             key_idx,
+                            wrap,
                         });
-                        // The extracted value remains an argument, including
-                        // its resolved variable container and declared type.
-                        // A source-name hint alone cannot identify a package
-                        // binding when the caller has a same-named lexical.
-                        self.compile_call_arg_with_escape(right, escaping_args);
                     } else {
                         self.pending_immutable_topic_block = immutable_topic_cb && i == 0;
                         // ADR-0067's argument producer for the parser-rewritten
