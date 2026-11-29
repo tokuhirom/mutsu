@@ -1,14 +1,16 @@
-# ADR-19537: JIT code specializes method calls, accessors and `new` behind call-boundary guards, without deoptimization
+# ADR-19537: JIT code specializes method calls, accessors and `new` behind call-boundary guards; deoptimization is weighed per stage
 
 - **Status**: Proposed
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#19537](https://github.com/tokuhirom/mutsu/issues/19537) (sub-issue of
   [#19293](https://github.com/tokuhirom/mutsu/issues/19293), the OO bench rows)
 - **Related**:
-  - [ADR-0004](0004-jit-strategy.md) §2.3: the JIT has no guards, no deopt and no OSR exit.
-    This ADR adds guards and keeps the other two rules.
-  - [ADR-19315](19315-speculative-optimization-with-deopt.md): deopt is not built. Its §3 lists
-    the risks this design must avoid.
+  - [ADR-0004](0004-jit-strategy.md) §2.3: the JIT was built with no guards, no deopt and no OSR
+    exit. This ADR adds guards.
+  - [ADR-19540](19540-deoptimization-is-not-ruled-out.md): deopt is a permitted option, justified
+    per use. It partially supersedes ADR-19315's no-deopt clause.
+  - [ADR-19315](19315-speculative-optimization-with-deopt.md): its §3 lists what a deopt costs and
+    how it can go wrong. This ADR uses that list to weigh deopt per stage (§3).
   - [ADR-19288](19288-native-int-num-kernels.md): native kernels and their D4 rule, bail and
     rerun from the start.
   - [ADR-19399](19399-construction-kernel.md): the construction kernel.
@@ -89,12 +91,18 @@ entry and the ctor kernel. Each call pays for:
 - *the generic shape around it*: the helper's re-entry, the Pairs, the binder and the frame;
 - *the instance layout*: the lock, the `Arc` hops and the allocations.
 
-### 1.4 The constraint
+### 1.4 Deoptimization is an option, not a constraint
 
-ADR-19315 keeps deoptimization out. Its risk 1 is silent wrong answers from an incomplete
-frame-state map. That is permanent maintenance cost on every opcode. Whatever this ADR builds must
-need no frame-state maps, no mid-region resume, no reconstruction of inlined frames and no
-patching of code another thread may be running.
+Since ADR-19540, deopt is allowed where it is the simplest sound mechanism. Its costs are those in
+ADR-19315 §3:
+
+- **its worst risk**: silent wrong answers from an incomplete frame-state map;
+- **ongoing cost**: a frame-state description for every op that can sit between guards;
+- **testing**: a deopt-stress mode.
+
+So for each stage the question is whether a guard *before* the call's first effect suffices. If
+it does, the call can simply be rerun generically, and deopt buys nothing. Deopt earns its cost
+only where a specialized region must give up *after* an effect (§3).
 
 ## 2. Decision
 
@@ -106,7 +114,8 @@ generic helper on the same operand stack, so the outcome is exactly the unspecia
 call op is the region, in ADR-19288 D4's sense: a guard failure, or a bail inside an inlined body,
 reruns the call from its start. Nothing ever resumes mid-region.
 
-That is the whole no-deopt argument, and every rule below exists to keep it true.
+For every shape in D1 that is enough: no stage below needs to give up after an effect, so none
+needs deopt (§3 weighs each one). A later stage that inlines non-leaf bodies would need it.
 
 ### D1. Which call shapes are specialized
 
@@ -193,8 +202,9 @@ that could ask for `callframe`, `CALLER::`, `&?ROUTINE` or a backtrace. A bail d
 partial result and runs the generic call from the same untouched stack, which then builds the
 real frame and raises whatever must be raised.
 
-A non-leaf callee is never inlined. Inlining it would require reconstructing its frame for
-backtraces, dynamic lookups and exceptions, which is deopt. It gets S2's direct call instead.
+A non-leaf callee is not inlined in these stages. Inlining it would mean reconstructing its frame
+for backtraces, dynamic lookups and exceptions, which is deopt (§3). It gets S2's direct call
+instead.
 
 bench-class's bodies are all leaves under this policy:
 
@@ -312,7 +322,18 @@ This design does not depend on ADR-19510, but its cost targets do:
   trip.
 - If ADR-19510 is rejected or changed, S5's target is the four-allocation one (§4 stage 5).
 
-## 3. Why this is not a deopt, stated against ADR-19315 §3
+## 3. Guarded fallback or deopt, per stage
+
+| stage / shape | guarded fallback suffices? | deopt would add | choice |
+|---|---|---|---|
+| S6 named-arg helper (stage 1) | not a specialization | nothing | plain lowering |
+| S1 accessor (stage 2) | yes: the guard precedes the read, which has no effect | nothing | guarded fallback |
+| S2/S3 direct call (stage 3) | yes: the guard precedes frame entry; the callee runs its normal frame | nothing | guarded fallback |
+| S4 leaf inlining (stage 4) | yes: a leaf has no effect, so a bail reruns the call | nothing for leaves | guarded fallback plus bail-and-rerun |
+| S5 construction (stage 5) | yes: the guards and the value check precede the allocation; TWEAK runs as ordinary calls | nothing | guarded fallback |
+| non-leaf inlining (not in these stages) | no: an exception, `callframe` or a callee frame in the middle of the inlined body has to see a real frame | inlined-frame reconstruction | deferred; a new stage chooses deopt if a measured row needs it |
+
+So the stages in §4 need none of ADR-19315 §3's pieces:
 
 | deopt piece | needed here? |
 |---|---|
@@ -345,8 +366,10 @@ condition. If stage 5 lands and a row still trails, the next ADR starts from tha
 
 ## 5. Alternatives considered
 
-- **Full spesh with deopt** (ADR-19315 §3). Rejected by ADR-19315. Every row here is reachable
-  with call-boundary guards and leaf inlining.
+- **Full spesh with deopt** (ADR-19315 §3) from the start. Not chosen. Deopt is permitted
+  (ADR-19540), but every shape in §4 is reachable with call-boundary guards and leaf inlining,
+  which avoid frame-state maps altogether. The deopt machinery is kept for the shape that needs
+  it, non-leaf inlining.
 - **Mutable per-site cells read by the code** (a V8-style data-driven inline cache, no recompile
   on class change). Rejected. The cells would be shared by every thread running the chunk. Each
   update would need an atomic pointer swap of an `Arc`'d plan, and old plans would need a
@@ -354,8 +377,10 @@ condition. If stage 5 lands and a row still trails, the next ADR starts from tha
   torn-read hazard. The immutable snapshot plus bounded re-specialization (D5) has none of these.
 - **Patching code on invalidation.** Rejected. Cross-thread code patching needs safepoints and
   icache coherence for code another thread may be executing. This is ADR-19315 risk 3.
-- **Inlining non-leaf methods.** Rejected. It needs inlined-frame reconstruction for
-  backtraces, `CALLER::` and exceptions, which is deopt.
+- **Inlining non-leaf methods now.** Deferred, not rejected. It needs inlined-frame
+  reconstruction for backtraces, `CALLER::` and exceptions, which is deopt. It becomes a stage,
+  with its own frame-state contract and deopt-stress mode, when a measured row still trails after
+  stage 5.
 - **Only continuing O2 on the interpreter side** (#19293, ADR-18393). This is necessary but not
   sufficient. Its floor is a generic call (≤ 3k Ir), which reaches rakupp but not rakudo, whose
   calls on these rows are inlined away.
