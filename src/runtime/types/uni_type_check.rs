@@ -35,8 +35,9 @@ impl Interpreter {
     /// Whether the bare `Uni` `value` satisfies `constraint` by its own type,
     /// decided without reading the current scope (see the module docs).
     /// `false` means only that the general check has to decide.
-    // Cost: O(n) in the name's length, plus three hash probes and a binary
-    // search of the core catalogue.
+    // Cost: O(n) in the name's length, plus two hash probes; a name other than
+    // the five core codepoint-store types also pays a third probe and a
+    // binary search of the core catalogue.
     pub(crate) fn uni_accepts_by_own_type(&self, constraint: &str, value: &Value) -> bool {
         if value.as_uni().is_none() {
             return false;
@@ -44,9 +45,21 @@ impl Interpreter {
         if constraint != "Uni" && constraint != crate::runtime::value_type_name(value) {
             return false;
         }
+        // The five core codepoint-store types are known type names with a
+        // core catalogue row, which the tables would only confirm again: a
+        // routine with a `Uni:D` parameter asked them on every call (#8673,
+        // JSON::Fast's `unjsonify-string`, a third of a million times per
+        // 3000 decodes). A user subclass of `Uni` still takes the lookups.
+        let core = matches!(constraint, "Uni" | "NFC" | "NFD" | "NFKC" | "NFKD");
+        debug_assert!(
+            !core
+                || (crate::runtime::utils::is_known_type_constraint(constraint)
+                    && crate::builtin_types::catalog::builtin_type_info(constraint).is_some())
+        );
         !Self::any_type_capture_seen()
-            && crate::runtime::utils::is_known_type_constraint(constraint)
-            && crate::builtin_types::catalog::builtin_type_info(constraint).is_some()
+            && (core
+                || (crate::runtime::utils::is_known_type_constraint(constraint)
+                    && crate::builtin_types::catalog::builtin_type_info(constraint).is_some()))
             && !self.is_subset_type_name(constraint)
             && !self.types.package_type_aliases.contains_name(constraint)
     }

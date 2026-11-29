@@ -48,6 +48,18 @@ impl Interpreter {
     }
 }
 
+/// Whether a kernel about to run may serve captured arrays' element reads:
+/// the core subscript answers them (no `rw` return context, no core-subscript
+/// re-entry, no user `postcircumfix:<[ ]>` candidate). Each answer changes
+/// only when code runs -- a declaration, an `EVAL`, a call returning `is rw`
+/// -- and a kernel runs none, so the kernel asks once per entry.
+// Cost: O(1) expected (a function-table probe).
+pub(super) fn upvalue_index_entry_ok(interp: &Interpreter) -> bool {
+    !(interp.rw_return_context
+        || interp.dispatch.skip_postcircumfix_overload
+        || interp.user_subscript_routine_may_answer(true))
+}
+
 /// `GetUpvalue { index }` (`slot` = the upvalue index) for a captured value
 /// that is a plain `Int`; `_key` is unused.
 ///
@@ -65,6 +77,23 @@ pub(super) unsafe extern "C" fn kernel_upvalue_read_int(
 ) -> u32 {
     // SAFETY: see the function's safety contract.
     let vm = unsafe { &*interp };
+    // The common read: a captured cell whose value is a published
+    // payload-free word, read with one atomic load and no lock, as
+    // `deref_clone` reads it first (ADR-8069 §2 D1). An `Int` is the same
+    // value itemized or not. Cells publish their word only once a second
+    // mutator thread exists (`cell_publish`), so before that the general read
+    // below is the one that answers.
+    if crate::value::container_lock::multi_mutator_threads_live()
+        && vm.lexicals.escaping_our_lexical_names.is_empty()
+        && let Some(Some(v)) = vm.upvalues.get(slot as usize)
+        && let ValueView::ContainerRef(cell) = v.view()
+        && let Some(published) = cell.published_value()
+        && let ValueView::Int(n) = published.view()
+    {
+        // SAFETY: `out` is writable (contract).
+        unsafe { *out = n };
+        return KERNEL_ELEM_OK;
+    }
     match vm.kernel_upvalue_value(slot).as_ref().map(Value::view) {
         Some(ValueView::Int(n)) => {
             // SAFETY: `out` is writable (contract).
@@ -92,12 +121,8 @@ pub(super) unsafe extern "C" fn kernel_upvalue_index_read_int(
 ) -> u32 {
     // SAFETY: see the function's safety contract.
     let vm = unsafe { &*interp };
-    if vm.rw_return_context
-        || vm.dispatch.skip_postcircumfix_overload
-        || vm.user_subscript_routine_may_answer(true)
-    {
-        return KERNEL_ELEM_DECLINE;
-    }
+    // The subscript-dispatch conditions were checked at the kernel's entry
+    // (`upvalue_index_entry_ok`), and nothing the kernel runs changes them.
     let elem = match vm.with_shared_upvalue_cell(slot, |cell| cell.snapshot_element(key)) {
         Some(elem) => elem,
         None => {

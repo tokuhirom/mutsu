@@ -122,7 +122,9 @@ impl Em<'_, '_> {
     /// no call. An index out of range, or an element that is not an inline
     /// `Int` (a `Num` for a `Num` read), bails, as the view helper declines.
     pub(super) fn elem_read(&mut self, slot: u32, index: ClValue, kind: SlotKind) -> ClValue {
-        // The entry fills the views in `elem_reads` order (`try_loop_kernel`).
+        // The entry fills the views in `elem_reads` order, and declines
+        // unless that order is the one this kernel was compiled for
+        // (`LoopKernelInfo::elem_read_slots`), so view `k` is this slot's.
         let Some(k) = self.elem_reads.iter().position(|e| e.0 == slot) else {
             return self.elem_read_call(slot, index, kind);
         };
@@ -130,19 +132,6 @@ impl Em<'_, '_> {
         use crate::value::jit_words as w;
         let base = self.elem.views_offset + (k * std::mem::size_of::<ElemView>()) as i32;
         let mf = MemFlagsData::trusted();
-        // The view must be this slot's: the same check the helper's lookup
-        // makes, so a view filled for another read can never be used.
-        let view_slot = self.b.ins().load(
-            types::I32,
-            mf,
-            self.ctxp,
-            base + std::mem::offset_of!(ElemView, slot) as i32,
-        );
-        let own = self
-            .b
-            .ins()
-            .icmp_imm_s(IntCC::Equal, view_slot, slot as i64);
-        self.guard(own);
         let len = self.b.ins().load(
             self.ptr,
             mf,

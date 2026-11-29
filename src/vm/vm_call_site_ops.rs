@@ -241,6 +241,9 @@ impl Interpreter {
         // Out-of-band named values take their Pairs, and lazy `:$var`
         // arguments are resolved, before anything reads the arguments
         // (`vm_method_named_args`; `vm_lazy_named_args`, #19384).
+        if let Some(result) = self.try_method_site_named_ctor(code, ip) {
+            return result;
+        }
         self.materialize_method_site_named_args(code, ip);
         if let Some(result) = self.resolve_lazy_named_args(code, ip) {
             return result;

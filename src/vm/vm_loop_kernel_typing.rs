@@ -40,6 +40,8 @@ pub(super) struct Typed {
     /// The region stores under a `"prefix$i"` key: the entry checks that the
     /// interpolation is the built-in one (`any_user_find_method`).
     pub(super) str_keys: bool,
+    /// The region reads a captured array's element (`IndexUpvalue`).
+    pub(super) upvalue_index_reads: bool,
 }
 
 struct Walk<'c> {
@@ -161,21 +163,13 @@ impl Walk<'_> {
                 // (`vm_kernel_upvalue`): an `Int`, or the helper declines.
                 OpCode::GetUpvalue { .. } => stack.push(K::Int),
                 OpCode::IndexUpvalue { .. } => {
-                    if stack.pop()? != K::Int {
-                        return None;
-                    }
+                    self.t.upvalue_index_reads = true;
+                    (stack.pop()? == K::Int).then_some(())?;
                     stack.push(K::Int);
                 }
-                OpCode::IndexAssignExprNamed {
-                    is_positional: true,
-                    index_first: true,
-                    concat_append: false,
-                    element_share: false,
-                    ..
-                } => {
-                    if stack.pop()? != K::Int || stack.pop()? != K::Int {
-                        return None;
-                    }
+                // A plain positional store, as `carried_slots` admitted it.
+                OpCode::IndexAssignExprNamed { .. } => {
+                    (stack.pop()? == K::Int && stack.pop()? == K::Int).then_some(())?;
                     stack.push(K::Int);
                 }
                 // `@a[$i]`: an Int index into a read array; the element is
@@ -476,6 +470,7 @@ pub(super) fn type_region(
             calls: Vec::new(),
             joins: BTreeMap::new(),
             str_keys: false,
+            upvalue_index_reads: false,
         },
         loop_vars: Vec::new(),
         declared: Vec::new(),

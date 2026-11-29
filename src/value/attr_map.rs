@@ -309,7 +309,7 @@ impl ClassLayout {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct AttrMap {
     layout: Option<Arc<ClassLayout>>,
-    slots: Vec<Option<Value>>,
+    slots: super::attr_slots::SlotBuf,
     extra: FxHashMap<Symbol, Value>,
     /// The declared slots that hold only what construction seeded them with
     /// and that nothing has stored into or read since (`nqp::attrinited`,
@@ -453,19 +453,13 @@ impl AttrMap {
     /// An empty map over `layout`: every declared slot present but absent.
     pub(crate) fn with_layout(layout: Arc<ClassLayout>) -> Self {
         Self {
-            slots: vec![None; layout.len()],
+            slots: super::attr_slots::SlotBuf::absent(layout.len()),
             layout: Some(layout),
             extra: FxHashMap::default(),
             pristine: PristineSlots::default(),
         }
     }
 
-    /// Store `value` as `key`'s construction seed: the value an attribute
-    /// with no initializer and no argument starts with. Until something
-    /// stores into it or reads it, the slot reports as not initialized
-    /// ([`Self::is_inited`]). A key outside the layout is stored as by
-    /// [`Self::insert`].
-    // Cost: O(1).
     /// [`Self::insert_seed`] into declared slot `slot` of this map's layout.
     // Cost: O(1).
     #[inline]
@@ -475,6 +469,12 @@ impl AttrMap {
         self.pristine.set(slot, len);
     }
 
+    /// Store `value` as `key`'s construction seed: the value an attribute
+    /// with no initializer and no argument starts with. Until something
+    /// stores into it or reads it, the slot reports as not initialized
+    /// ([`Self::is_inited`]). A key outside the layout is stored as by
+    /// [`Self::insert`].
+    // Cost: O(1).
     pub(crate) fn insert_seed<K: AttrKey>(&mut self, key: K, value: Value) {
         let sym = key.into_symbol();
         match self.slot_index(sym) {
@@ -835,7 +835,7 @@ impl IntoIterator for AttrMap {
             .map_or_else(Vec::new, |l| l.keys.to_vec());
         let present: PresentSlot = |(k, v)| v.map(|v| (k, v));
         keys.into_iter()
-            .zip(self.slots)
+            .zip(self.slots.into_vec())
             .filter_map(present)
             .chain(self.extra)
     }
