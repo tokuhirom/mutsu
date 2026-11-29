@@ -396,9 +396,7 @@ impl Compiler {
                 .or_else(|| self.private_aggregate_attr_slot(&target_name));
             let target_name_idx = self.code.add_constant(Value::str(target_name));
             let named_spec_idx = (!named_entries.is_empty()).then(|| {
-                self.code.add_named_arg_spec(crate::opcode::NamedArgsSpec {
-                    entries: named_entries,
-                })
+                self.code.add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries))
             });
             self.code.emit(OpCode::CallMethodMut {
                 name_idx,

@@ -14821,6 +14821,17 @@ pub(crate) const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 pub(crate) struct NamedArgsSpec {
     /// In argument (stack) order.
     pub(crate) entries: Vec<NamedArgEntry>,
+    /// The entries' keys, in the same order, for a lane that binds the
+    /// values by key straight off the stack (`try_ctor_lane_kv`).
+    pub(crate) keys: Vec<Symbol>,
+}
+
+impl NamedArgsSpec {
+    /// The spec of `entries` (in stack order).
+    pub(crate) fn new(entries: Vec<NamedArgEntry>) -> Self {
+        let keys = entries.iter().map(|e| e.sym).collect();
+        NamedArgsSpec { entries, keys }
+    }
 }
 
 /// One named argument of a [`NamedArgsSpec`].
