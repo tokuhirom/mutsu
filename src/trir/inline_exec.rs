@@ -28,6 +28,9 @@ pub(crate) struct ActiveInline {
     pub(crate) os_mark: u32,
     /// Where the callee's free variables start.
     pub(crate) outer_base: u32,
+    /// Whether the callee has free variables of its own, which its region
+    /// seeded at `outer_base`.
+    pub(crate) seeded: bool,
     /// The package to switch back to, when the callee's differs.
     pub(crate) saved_pkg: Option<Symbol>,
 }
@@ -164,6 +167,7 @@ impl Interpreter {
             ns_mark: self.trir.ns.len() as u32,
             os_mark: self.trir.os.len() as u32,
             outer_base,
+            seeded: !r.link.chunk.outers.is_empty(),
             saved_pkg,
         };
         super::stats::record_inline_entry();
@@ -205,10 +209,9 @@ impl Interpreter {
     ) -> bool {
         let n = callee.outers.len();
         let base = outer_base as usize;
+        // A callee with no free variables reads nothing at the base: what a
+        // previous region left there stays for that callee's next region.
         if n == 0 {
-            if self.trir.outers.len() > base {
-                self.trir.outers.truncate(base);
-            }
             return true;
         }
         let lex_gen = self.trir_outer_cache_gen();
@@ -257,8 +260,10 @@ impl Interpreter {
     // Cost: O(f), f = the callee's free variables (dropped).
     pub(super) fn trir_inline_leave(&mut self) -> Option<ActiveInline> {
         let a = self.trir.inline.pop()?;
-        self.trir.outers.truncate(a.outer_base as usize);
-        self.trir.region_outers = None;
+        if a.seeded {
+            self.trir.outers.truncate(a.outer_base as usize);
+            self.trir.region_outers = None;
+        }
         self.trir_finish_deferred_routine();
         Some(a)
     }
