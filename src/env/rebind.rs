@@ -34,13 +34,13 @@ impl Env {
         self.untombstone(key);
         self.note_frame_write(key);
         self.note_code_entry(key);
-        if let Some(tier) = Arc::get_mut(&mut self.inner)
-            && let Some(slot) = tier.get_mut(&key)
-        {
-            crate::env_tier::note_alias_entry(key, &value);
-            *slot = value;
-            return;
-        }
+        let value = match Arc::get_mut(&mut self.inner) {
+            Some(tier) => match tier.overwrite(key, value) {
+                Ok(()) => return,
+                Err(value) => value,
+            },
+            None => value,
+        };
         self.cow_mut().insert(key, value);
     }
 }

@@ -293,7 +293,7 @@ impl Tier {
     pub(crate) fn new(map: SymMap) -> Self {
         for (key, value) in &map {
             crate::symbol::mark_tier_key(*key);
-            note_alias_entry(*key, value);
+            note_entry(*key, value);
         }
         Self {
             map,
@@ -601,7 +601,7 @@ impl Tier {
 
     #[inline]
     pub(crate) fn insert(&mut self, key: Symbol, value: Value) -> Option<Value> {
-        note_alias_entry(key, &value);
+        note_entry(key, &value);
         let prev = self.map.insert(key, value);
         self.note_capture_sys_write(key, prev.is_none());
         if prev.is_none() {
@@ -625,10 +625,30 @@ impl Tier {
         prev
     }
 
+    /// Store `value` over the key's present value, leaving the key set alone;
+    /// `Err(value)` hands the value back when the key is absent. The value is
+    /// known, so it passes [`note_entry`] instead of the blanket latch
+    /// [`Self::get_mut`] needs.
+    // Cost: O(1) expected.
+    #[inline]
+    pub(crate) fn overwrite(&mut self, key: Symbol, value: Value) -> Result<(), Value> {
+        self.note_capture_sys_write(key, false);
+        match self.map.get_mut(&key) {
+            Some(slot) => {
+                note_entry(key, &value);
+                *slot = value;
+                Ok(())
+            }
+            None => Err(value),
+        }
+    }
+
     /// Value-only: the key must already be present, so the key set is unchanged.
     #[inline]
     pub(crate) fn get_mut(&mut self, key: &Symbol) -> Option<&mut Value> {
         self.note_capture_sys_write(*key, false);
+        // The caller may store anything through the reference (ADR-19638).
+        crate::symbol::note_foreign_binding(*key);
         self.map.get_mut(key)
     }
 
@@ -637,15 +657,27 @@ impl Tier {
         &mut self,
     ) -> std::collections::hash_map::ValuesMut<'_, Symbol, Value> {
         self.capture_sys.take();
+        // Every value becomes writable (ADR-19638).
+        for key in self.map.keys() {
+            crate::symbol::note_foreign_binding(*key);
+        }
         self.map.values_mut()
     }
 
     /// Filtering can only remove keys — superset indexes survive it.
     #[inline]
-    pub(crate) fn retain(&mut self, f: impl FnMut(&Symbol, &mut Value) -> bool) {
+    pub(crate) fn retain(&mut self, mut f: impl FnMut(&Symbol, &mut Value) -> bool) {
         // The predicate gets `&mut Value`, so it may write as well as drop.
         self.capture_sys.take();
-        self.map.retain(f);
+        self.map.retain(|key, value| {
+            // A kept entry's value may have been rewritten (ADR-19638); a
+            // dropped one is gone, which no lookup can mistake for a binding.
+            let keep = f(key, value);
+            if keep {
+                crate::symbol::note_foreign_binding(*key);
+            }
+            keep
+        });
     }
 
     #[inline]
@@ -668,7 +700,7 @@ impl Tier {
         let out = f(&mut self.map);
         for (key, value) in &self.map {
             crate::symbol::mark_tier_key(*key);
-            note_alias_entry(*key, value);
+            note_entry(*key, value);
         }
         out
     }
@@ -694,20 +726,42 @@ impl std::fmt::Debug for Tier {
     }
 }
 
-/// Feed a `__mutsu_sigilless_alias::` entry to [`crate::sigilless_alias_index`]:
-/// its key bit for every value, its target for a string value. The key flag
-/// test comes first, so an insert of any other key costs one memoized flag
-/// load.
+/// The per-entry hook every value stored into a tier passes (`Tier::new`,
+/// `Tier::insert`, `Env::rebind_sym`'s in-place store), called before the
+/// value is visible:
+/// - latch [`flags::FOREIGN_BINDING`] for a value that is not the key's own
+///   type object (ADR-19638);
+/// - feed a `__mutsu_sigilless_alias::` entry to
+///   [`crate::sigilless_alias_index`]: its key bit for every value, its target
+///   for a string value.
+///
+/// Both read the one memoized flag word, so a key whose bit is already set
+/// pays two bit tests.
 // Cost: O(1) (see `sigilless_alias_index::note_alias_entry` for a new pair).
 #[inline(always)]
-pub(crate) fn note_alias_entry(key: Symbol, value: &Value) {
+pub(crate) fn note_entry(key: Symbol, value: &Value) {
+    let f = key.flags();
+    // ADR-19638: a binding to anything but the key's own type object latches
+    // `FOREIGN_BINDING` before the value becomes visible.
+    if f & flags::FOREIGN_BINDING == 0 && !is_own_type_object(key, value) {
+        crate::symbol::latch_foreign_binding(key);
+    }
     // Test the key flag first: `as_str()` on a lazy strand string (ADR-0120)
     // flattens it, so probing every stored value would materialize each
     // `"a" x 2**32-1` the moment it is bound to a variable.
-    if key.flags() & crate::symbol::flags::SIGILLESS_ALIAS_KEY != 0 {
+    if f & flags::SIGILLESS_ALIAS_KEY != 0 {
         crate::sigilless_alias_index::note_alias_key(key);
         crate::sigilless_alias_index::note_alias_entry(key, value);
     }
+}
+
+/// Whether `value` is `Package(key)`, the key's own type object (a class
+/// declaration's binding of its name).
+// Cost: O(1), a tag probe.
+#[inline]
+fn is_own_type_object(key: Symbol, value: &Value) -> bool {
+    value.is_package_value()
+        && matches!(value.view(), crate::value::ValueView::Package(p) if p == key)
 }
 
 #[cfg(test)]
@@ -733,6 +787,35 @@ mod tests {
         want.sort_by_key(|k| k.id());
         got.sort_by_key(|k| k.id());
         want == got
+    }
+
+    /// ADR-19638: a key's own type object leaves `FOREIGN_BINDING` clear;
+    /// any other value, and any `&mut` hand-out, latches it.
+    #[test]
+    fn foreign_binding_latch_follows_the_values_written() {
+        use crate::symbol::may_bind_foreign;
+        let own = s("ForeignLatchOwnType");
+        let other = s("ForeignLatchOtherValue");
+        let mutated = s("ForeignLatchGetMut");
+        let mut tier = Tier::default();
+        tier.insert(own, Value::package(own));
+        tier.insert(own, Value::package(own));
+        assert!(!may_bind_foreign(own), "its own type object is not foreign");
+        tier.insert(other, Value::package(own));
+        assert!(may_bind_foreign(other), "another type object is foreign");
+        tier.insert(mutated, Value::package(mutated));
+        assert!(!may_bind_foreign(mutated));
+        let _ = tier.get_mut(&mutated);
+        assert!(
+            may_bind_foreign(mutated),
+            "`&mut` access latches whatever is stored"
+        );
+        let fresh = s("ForeignLatchNew");
+        let _ = Tier::new(SymMap::from_iter([(fresh, Value::int(1))]));
+        assert!(
+            may_bind_foreign(fresh),
+            "a whole-map rebuild latches its values"
+        );
     }
 
     #[test]
