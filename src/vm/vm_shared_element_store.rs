@@ -31,6 +31,38 @@ impl Interpreter {
         name_idx: u32,
         target_slot: Option<u32>,
     ) -> bool {
+        let n = self.stack.len();
+        if n < 2 {
+            return false;
+        }
+        let ValueView::Int(index) = self.stack[n - 1].view() else {
+            return false;
+        };
+        let Ok(index) = usize::try_from(index) else {
+            return false;
+        };
+        if !self.shared_in_range_store_word(code, name_idx, target_slot, index, &self.stack[n - 2]) {
+            return false;
+        }
+        self.stack.pop();
+        let value = self.stack.pop().unwrap_or(Value::NIL);
+        self.stack.push(Self::itemize_value(value));
+        true
+    }
+
+    /// The store of [`Self::try_shared_in_range_store`] with the index and
+    /// value given directly (a loop kernel's store, `vm_kernel_upvalue`):
+    /// `true` = `value` was written at `index`; `false` = nothing changed.
+    /// The one implementation of the store's conditions and the store.
+    // Cost: O(1).
+    pub(super) fn shared_in_range_store_word(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+        index: usize,
+        value: &Value,
+    ) -> bool {
         if !multi_mutator_threads_live() {
             return false;
         }
@@ -45,16 +77,6 @@ impl Interpreter {
         {
             return false;
         }
-        let n = self.stack.len();
-        if n < 2 {
-            return false;
-        }
-        let ValueView::Int(index) = self.stack[n - 1].view() else {
-            return false;
-        };
-        let Ok(index) = usize::try_from(index) else {
-            return false;
-        };
         // The variable's root as `named_root_struct_guard` finds it: this
         // frame's slot, else the env (a captured `@a` a `start` block closes
         // over). `gate_local_slot_at` and `Env::get`, asked through the
@@ -92,14 +114,6 @@ impl Interpreter {
         let Some(_shared) = ContainerStructGuard::acquire_shared_pair(cell_addr, node_addr) else {
             return false;
         };
-        let value = &self.stack[n - 2];
-        if !crate::value::array_shared_store::store_word_in_range(&node, kind, index, value) {
-            return false;
-        }
-        drop(_shared);
-        self.stack.pop();
-        let value = self.stack.pop().unwrap_or(Value::NIL);
-        self.stack.push(Self::itemize_value(value));
-        true
+        crate::value::array_shared_store::store_word_in_range(&node, kind, index, value)
     }
 }
