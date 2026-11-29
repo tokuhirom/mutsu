@@ -172,10 +172,11 @@ impl Em<'_, '_> {
             self.ptr,
             super::vm_kernel_upvalue::kernel_named_shared_store_int as *const () as usize as i64,
         );
-        let call =
-            self.b
-                .ins()
-                .call_indirect(self.elem.store_int, f, &[interp, code, slot_v, index, value]);
+        let call = self.b.ins().call_indirect(
+            self.elem.store_int,
+            f,
+            &[interp, code, slot_v, index, value],
+        );
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
     }
