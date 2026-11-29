@@ -28,10 +28,10 @@ impl Interpreter {
                 .clone();
             return Err(Self::readonly_binding_error(kind, &bound));
         }
-        // Most cells carry a constraint that checks nothing (an untyped
-        // `my $x`, promoted with `of Any` and a name for the error wording):
-        // decide that under the lock instead of cloning the constraint, whose
-        // two `String`s cost an allocation pair per store.
+        // The constraint is shared out of the lock (a reference-count bump),
+        // not copied: its two `String`s cost an allocation pair per store. A
+        // constraint that checks nothing (`of Any`, no `where`) is decided
+        // under the lock and not taken at all.
         let Some(c) = crate::value::lookup_cell_constraint_unless_trivial(cell) else {
             return Ok(val);
         };
@@ -46,8 +46,8 @@ impl Interpreter {
             // An ELEMENT's cell blames the container, exactly as a direct
             // `@a[0] = v` store does ("Type check failed for an element of
             // @a"); a plain typed scalar's cell keeps the assignment wording.
-            return Err(match c.element_of {
-                Some(owner) => self.type_check_element_failure(&owner, &c.ty, &val),
+            return Err(match &c.element_of {
+                Some(owner) => self.type_check_element_failure(owner, &c.ty, &val),
                 // `assign_to` is the name the cell was promoted from, so a write
                 // arriving through an alias or from another frame still reads
                 // "in assignment to $a" like rakudo's descriptor-carried wording.
