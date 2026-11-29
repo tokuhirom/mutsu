@@ -124,6 +124,53 @@ impl Interpreter {
         }) as i64
     }
 
+    /// Run [`super::TrOp::ScanAtPosIRef`]: while the int list in absolute
+    /// outer slot `table` does not send the codepoint of boxed slot `text` at
+    /// native slot `pos` to the exit (`atpos_i` truthiness equal to `on`),
+    /// advance `pos` by `c`. The read, the test and the add are those of
+    /// the ops it stands for.
+    // Cost: O(k), k = codepoints scanned.
+    pub(super) fn trir_scan_at_pos_i(
+        &mut self,
+        text: usize,
+        pos: usize,
+        table: usize,
+        on: bool,
+        c: i32,
+    ) -> Result<(), RuntimeError> {
+        loop {
+            let t = &mut self.trir;
+            let cp = Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[text], t.nl[pos]);
+            if (Self::trir_atpos_i(&t.outers[table], cp)? != 0) == on {
+                return Ok(());
+            }
+            t.nl[pos] = crate::runtime::nqp_native::add_i(t.nl[pos], i64::from(c));
+        }
+    }
+
+    /// [`super::TrOp::FindCClassS`]: the op's own body
+    /// (`cclass::nqp_find_cclass`) on its operands.
+    // Cost: O(d), d = graphemes scanned.
+    pub(super) fn trir_find_cclass(&mut self, want: bool) {
+        let count = self.ipop();
+        let offset = self.ipop();
+        let cclass = self.ipop();
+        let src = self.opop();
+        let found = crate::builtins::cclass::nqp_find_cclass(want, cclass, &src, offset, count);
+        self.trir.ns.push(found);
+    }
+
+    /// [`super::TrOp::IsCClassS`]: the op's own body
+    /// (`cclass::nqp_iscclass`) on its operands.
+    // Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
+    pub(super) fn trir_iscclass(&mut self) {
+        let pos = self.ipop();
+        let cclass = self.ipop();
+        let src = self.opop();
+        let yes = crate::builtins::cclass::nqp_iscclass(cclass, &src, pos);
+        self.trir.ns.push(i64::from(yes));
+    }
+
     /// `nqp::atpos_i`'s answer: the op's own body (`nqp_backing::atpos_i`).
     pub(super) fn trir_atpos_i(v: &Value, idx: i64) -> Result<i64, RuntimeError> {
         crate::runtime::nqp_backing::atpos_i(v, idx)

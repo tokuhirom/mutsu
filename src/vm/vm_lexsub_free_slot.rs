@@ -17,7 +17,9 @@
 //! slot holds the binding or, as every call opens its frame, Nil:
 //!
 //! - **Nil**: take the running sub's alias binding from the env
-//!   (`lexsub_alias_binding`), unless a probe the by-name chain asks ahead of
+//!   (`lexsub_alias_binding`) -- or, for a sub declared at the mainline or in
+//!   a bare block, the cell ADR-0024 captured into its unit-lexical bucket,
+//!   also fixed for the call -- unless a probe the by-name chain asks ahead of
 //!   the alias could answer instead (the guards below, a frame linked to a
 //!   code object that captured its activation, a name the sub rebinds). That
 //!   binding is a shared cell, or the plain value of a read-only parameter
@@ -60,20 +62,16 @@ impl Interpreter {
         kind: LexFreeKind,
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
-        let held = self
-            .locals
-            .get(slot as usize)
-            .cloned()
-            .unwrap_or(Value::NIL);
-        if !held.is_nil() {
-            let name = Self::const_str(code, name_idx);
-            if self.lex_free_guards_hold(name, kind) {
-                let val = held.deref_clone();
-                if Self::lex_free_servable(&val, kind) {
-                    self.stack.push(val);
-                    *ip += 1;
-                    return Ok(());
-                }
+        let filled = self.locals.get(slot as usize).is_some_and(|v| !v.is_nil());
+        if filled {
+            // Borrowed, not cloned: only the content leaves the slot.
+            let val = (self.lex_free_guards_hold_at(code, name_idx, kind))
+                .then(|| self.locals[slot as usize].deref_clone())
+                .filter(|val| Self::lex_free_servable(val, kind));
+            if let Some(val) = val {
+                self.stack.push(val);
+                *ip += 1;
+                return Ok(());
             }
             return self.exec_lex_free_by_name(code, name_idx, kind, ip);
         }
@@ -133,6 +131,33 @@ impl Interpreter {
         self.lexsub_free_cache_guards_hold(name)
             && (matches!(kind, LexFreeKind::Scalar | LexFreeKind::Constant)
                 || !crate::runtime::shared_store::atomic_lane_entries_exist())
+    }
+
+    /// [`Self::lex_free_guards_hold`] for the name constant `name_idx`, testing
+    /// the per-interpreter flags first and resolving the name only for the
+    /// tests that need it (an atomic variable registered somewhere, a running
+    /// `for` parameter).
+    // Cost: O(l), l = names of the running `for` parameters; O(1) when none
+    // runs and no atomic variable exists.
+    #[inline]
+    fn lex_free_guards_hold_at(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        kind: LexFreeKind,
+    ) -> bool {
+        if self.rw_return_context
+            || self.threads.sigilless_attrs_active
+            || !self.lexicals.escaping_our_lexical_names.is_empty()
+            || (matches!(kind, LexFreeKind::Array | LexFreeKind::Hash)
+                && crate::runtime::shared_store::atomic_lane_entries_exist())
+        {
+            return false;
+        }
+        if !self.atomic_var_seen() && !self.topic_state.any_loop_param_active() {
+            return true;
+        }
+        self.lex_free_guards_hold(Self::const_str(code, name_idx), kind)
     }
 
     /// The by-name read `kind` stands for.
@@ -199,12 +224,18 @@ impl Interpreter {
         {
             return None;
         }
-        let binding = self.lexsub_alias_binding(name, Some(name_sym))?;
+        let binding = match self.lexsub_alias_binding(name, Some(name_sym)) {
+            Some(cell) => cell.clone(),
+            // A mainline or bare-block sub: its ADR-0024 capture.
+            None => self
+                .active_unit_lexical_entry()
+                .and_then(|(_, cells)| cells.get(name).cloned())?,
+        };
         if binding.is_container_ref()
             || !(code.free_var_writes.contains(&name_sym)
                 || code.free_var_container_writes.contains(&name_sym))
         {
-            Some(binding.clone())
+            Some(binding)
         } else {
             None
         }

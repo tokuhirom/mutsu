@@ -38,7 +38,10 @@ use crate::token_kind::TokenKind;
 /// implicit topic is the element's container or a copy of its value.
 // Cost: O(n), n = AST nodes of the body.
 pub(crate) fn topic_alias_unobservable(body: &[Stmt]) -> bool {
-    let mut scan = AliasScan { ok: true };
+    let mut scan = AliasScan {
+        ok: true,
+        index_target: std::ptr::null(),
+    };
     for stmt in body {
         scan.visit_stmt(stmt);
         if !scan.ok {
@@ -55,7 +58,10 @@ pub(crate) fn topic_alias_unobservable(body: &[Stmt]) -> bool {
 /// parameter's slot per item (`ForLoopSpec::param_slot_only`).
 // Cost: O(n), n = AST nodes of the body.
 pub(crate) fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
-    let mut scan = AliasScan { ok: true };
+    let mut scan = AliasScan {
+        ok: true,
+        index_target: std::ptr::null(),
+    };
     let mut writes = ParamWrites {
         param,
         found: false,
@@ -106,6 +112,9 @@ impl<'ast> Visit<'ast> for ParamWrites<'_> {
 
 struct AliasScan {
     ok: bool,
+    /// The `@a` of the `@a[...]` read being walked: that one `ArrayVar` is
+    /// admitted, as the element read's target. Compared by address only.
+    index_target: *const Expr,
 }
 
 /// A plain scalar variable name that is not the topic: the only assignment
@@ -243,6 +252,20 @@ impl<'ast> Visit<'ast> for AliasScan {
             // Reading `%h{$k}` (and the element a `%h{$k}++` writes): a hash
             // element is never an element of the source array.
             expr if is_hash_element(expr) => true,
+            // Reading `@a[$i]`: an rvalue element read hands the subscript's
+            // value to the subscript, never the parameter's binding, and
+            // writes nothing (an `@a[$i] = v` or `@a[$i]++` is a different
+            // node, still refused). The `@a` target is a name the scan does
+            // not otherwise admit, so only this node's own target is.
+            Expr::Index {
+                target,
+                is_positional: true,
+                ..
+            } if matches!(**target, Expr::ArrayVar(_)) => {
+                self.index_target = &**target;
+                true
+            }
+            Expr::ArrayVar(_) => std::ptr::eq(expr, self.index_target),
             Expr::Binary { op, .. } => safe_binary(op),
             Expr::Unary { op, expr, .. } => {
                 safe_unary(op)
@@ -309,6 +332,19 @@ mod tests {
         assert!(unobservable("my %h; for @a { --%h{$_} }"));
         assert!(unobservable("my %h; my $n = 0; for @a { $n += %h{$_} }"));
         assert!(!unobservable("my @o; for @a { @o[$_]++ }"));
+    }
+
+    #[test]
+    fn positional_element_reads_are_unobservable() {
+        assert!(unobservable("my $n = 0; for @a { $n += @b[$_ % 4] }"));
+        assert!(param_unobservable(
+            "my $s = 0; for ^9 -> $i { $s += @a[$i +& 255] + $r }",
+            "i"
+        ));
+        assert!(!param_unobservable("for ^9 -> $i { @a[$i] = 1 }", "i"));
+        assert!(!param_unobservable("for ^9 -> $i { @a[$i]++ }", "i"));
+        assert!(!param_unobservable("for ^9 -> $i { $s += @a[f($i)] }", "i"));
+        assert!(!param_unobservable("for ^9 -> $i { $s += $a[$i] }", "i"));
     }
 
     fn param_unobservable(src: &str, param: &str) -> bool {

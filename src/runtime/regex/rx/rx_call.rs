@@ -207,7 +207,13 @@ impl Interpreter {
         // User dispatch around the rule's invocation, which the walk's
         // producer tries before anything else: a wrapped token, then a custom
         // HOW's `find_method` for a call that names rules.
-        let verdict = if self.token_method_has_wrap_chain(pkg.as_str(), &spec.lookup_name) {
+        // Asked once per call: both the wrapped-token check here and the
+        // rule frame's routine slot depend on it, and each ask takes the
+        // registry's read lock.
+        let any_wraps = self.has_any_wrap_chains();
+        let verdict = if any_wraps
+            && self.token_method_has_wrap_chain(pkg.as_str(), &spec.lookup_name)
+        {
             CallTarget::Wrapped
         } else if !self.registry().grammar_custom_how.is_empty()
             && matches!(
@@ -225,13 +231,13 @@ impl Interpreter {
         // installs its own.
         let window = match (&verdict, window) {
             (CallTarget::Plain(..) | CallTarget::Proto(_), window) => {
-                self.rx_call_rule_frame(name, pkg, window)
+                self.rx_call_rule_frame(name, pkg, window, any_wraps)
             }
             // An eager call holds the window around its evaluation only; the
             // seed loop pushes the routine frame itself, around each
             // candidate's evaluation (`subrule_candidate_ends_with_frame`).
             (CallTarget::Eager(..) | CallTarget::Wrapped | CallTarget::CustomHow(_), window) => {
-                self.rx_call_rule_frame(name, pkg, window)
+                self.rx_call_rule_frame(name, pkg, window, any_wraps)
                     .map(|w| CallWindow { routine: None, ..w })
             }
             (_, Some(saved)) => {
@@ -277,7 +283,8 @@ impl Interpreter {
         self.install_subrule_dynamic_params_named(&spec.lookup_name, pkg, args, None)
     }
 
-    /// The whole window of a call that runs as a frame: `params` (what
+    /// The whole window of a call that runs as a frame (`any_wraps`: whether
+    /// any method wrap is installed, as the caller asked): `params` (what
     /// [`Self::rx_call_window`] installed) and then the callee's own `:my $*x`
     /// declarations, initialized for this invocation as the walk does at rule
     /// entry (`enter_grammar_rule_dynvars`). The declarations are entered only
@@ -291,6 +298,7 @@ impl Interpreter {
         name: &NamedAtom,
         pkg: Symbol,
         params: Option<SavedDynParams>,
+        any_wraps: bool,
     ) -> Option<CallWindow> {
         let rule_frame = if self.regex_state.grammar_rule_dynvar_decls.is_empty()
             || !self
@@ -302,7 +310,7 @@ impl Interpreter {
         } else {
             self.enter_grammar_rule_dynvars(&name.spec().lookup_name)
         };
-        let routine = (self.has_any_wrap_chains()
+        let routine = (any_wraps
             || ANY_RULE_READS_ROUTINE.load(std::sync::atomic::Ordering::Relaxed))
         .then(|| (pkg, name.spec().lookup_sym));
         if params.is_none() && rule_frame.is_none() && routine.is_none() {

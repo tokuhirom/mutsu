@@ -175,13 +175,21 @@ under mutsu."""
 [[divergence]]
 dist = "Object::Delayed"
 file = "t/02-basic.rakutest"
-shape = { verdict = "fail", ok = 14, nok = 1, plan = 15, first_failure = "did we get something else than Foo yet again" }
+shape = { verdict = "fail", plan = 15, first_failure = [
+  "did we get something else than Foo yet again",
+  "did we get the right bar again",
+] }
 issue = 16898
 reason = """test 7 checks that `$foo3` is still a trampoline while a sibling thread \
 (`catchup { sleep 1; $foo3.Bar }`) is due to resolve it at the same one-second mark. Which thread \
 gets there first is unordered; rakudo also fails the assertion once a 0.3 s delay is inserted \
 before the block. The write-through itself matches rakudo since #16914 (maintainer decision \
-2026-11-12, #16898)."""
+2026-11-12, #16898). The second alternative (11 of 15, first seen in the 2026-11-28 sweep) is the \
+same race one step later: Object::Trampoline's `my constant` proto shares one `$name` closure that \
+`bar3`'s thread reassigns with `nqp::assign(SELF)`. rakudo's ThreadPoolScheduler starts its \
+workers ~10 ms apart, which hides it; mutsu starts all promises at once. Not emulated: the race is \
+the dist's, and staggering worker start only to hide it would be a band-aid (maintainer decision \
+2026-11-29, #19484)."""
 
 [[divergence]]
 dist = "ParaSeq"

@@ -55,6 +55,7 @@ mod link;
 mod op;
 pub(crate) mod outers;
 pub(crate) mod peephole;
+mod peephole_copy_loop;
 mod routine_frame;
 pub(crate) mod stats;
 

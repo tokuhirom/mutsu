@@ -480,6 +480,8 @@ fn nqp_form(op: &str) -> Option<NqpForm> {
     const OI: &[TrKind] = &[TrKind::Obj, TrKind::Int];
     const OII: &[TrKind] = &[TrKind::Obj, TrKind::Int, TrKind::Int];
     const OOI: &[TrKind] = &[TrKind::Obj, TrKind::Obj, TrKind::Int];
+    const IOI: &[TrKind] = &[TrKind::Int, TrKind::Obj, TrKind::Int];
+    const IOII: &[TrKind] = &[TrKind::Int, TrKind::Obj, TrKind::Int, TrKind::Int];
     if let Some(p) = crate::runtime::nqp_pure::by_name(op) {
         return pure_form(p);
     }
@@ -493,6 +495,9 @@ fn nqp_form(op: &str) -> Option<NqpForm> {
         "atpos_i" => (OI, Int, &[TrOp::AtPosI]),
         "substr" => (OII, Obj, &[TrOp::SubstrS]),
         "eqat" => (OOI, Int, &[TrOp::EqAtS]),
+        "iscclass" => (IOI, Int, &[TrOp::IsCClassS]),
+        "findcclass" => (IOII, Int, &[TrOp::FindCClassS { want: true }]),
+        "findnotcclass" => (IOII, Int, &[TrOp::FindCClassS { want: false }]),
         _ => return None,
     })
 }
