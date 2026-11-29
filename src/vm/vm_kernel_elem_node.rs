@@ -106,4 +106,3 @@ pub(super) fn plain_array_node(
     };
     array_node_served(&items).then_some(items)
 }
-
