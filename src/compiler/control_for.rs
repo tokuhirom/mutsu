@@ -514,7 +514,20 @@ impl Compiler {
             && !has_copy
             && !has_raw
             && super::for_topic_alias::topic_alias_unobservable(&loop_body);
-        if topic_slot_only {
+        // A topic loop over a range literal reads `$_` from a mirror slot
+        // while the env's `_` stays bound per item (`for_topic_mirror`).
+        let topic_mirror = topic_local.is_none()
+            && !topic_slot_only
+            && topic_loop
+            && !threaded
+            && !has_rw
+            && !has_copy
+            && !has_raw
+            && super::for_topic_mirror::iterable_is_range_literal(iterable)
+            // The written body, phasers included: a `LAST`/`NEXT` runs where
+            // the mirror slot is not the topic.
+            && super::for_topic_mirror::topic_mirror_coherent(body);
+        if topic_slot_only || topic_mirror {
             let slot = self.alloc_fresh_local(crate::symbol::wk::loop_topic().as_str());
             self.local_map.insert("_".to_string(), slot);
             topic_local = Some(slot);
@@ -863,7 +876,7 @@ impl Compiler {
         }
         // The loop's own topic slot ends with the body: a `$_` after the loop
         // is the enclosing topic, read by name again.
-        if topic_slot_only {
+        if topic_slot_only || topic_mirror {
             self.local_map.remove("_");
         }
         // Restore the single named loop param after the post (LAST) phasers ran.
