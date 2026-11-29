@@ -43,6 +43,7 @@ pub(crate) fn topic_alias_unobservable(body: &[Stmt]) -> bool {
         index_target: std::ptr::null(),
         element_stores: false,
         calls_for: None,
+        named_args: Vec::new(),
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -65,6 +66,7 @@ pub(crate) fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
         index_target: std::ptr::null(),
         element_stores: true,
         calls_for: Some(param),
+        named_args: Vec::new(),
     };
     let mut writes = ParamWrites {
         param,
@@ -186,6 +188,9 @@ struct AliasScan<'p> {
     /// every call: it aliases the source's element, which a callee can
     /// reach through the source.
     calls_for: Option<&'p str>,
+    /// The `key => value` call arguments `admit_call_args` admitted, by
+    /// address.
+    named_args: Vec<*const Expr>,
 }
 
 /// A method or routine name a call on the loop's parameter, or with it in
@@ -288,27 +293,25 @@ impl AliasScan<'_> {
         }
     }
 
-    /// Walk a call's arguments: a named argument's key is a literal, so only
-    /// its value is walked.
-    fn visit_call_args<'ast>(&mut self, args: &'ast [Expr]) {
+    /// Whether a call's arguments are admissible: none passes the bare
+    /// parameter. Each `key => value` argument is recorded so the walk
+    /// admits its pair node (its key is a literal; its value is walked).
+    fn admit_call_args(&mut self, args: &[Expr]) -> bool {
         for arg in args {
             if self.passes_param(arg) {
-                self.ok = false;
-                return;
+                return false;
             }
-            match arg {
-                Expr::Binary {
-                    left,
-                    op: TokenKind::FatArrow,
-                    right,
-                    ..
-                } if matches!(**left, Expr::Literal(_)) => self.visit_expr(right),
-                _ => self.visit_expr(arg),
-            }
-            if !self.ok {
-                return;
+            if let Expr::Binary {
+                left,
+                op: TokenKind::FatArrow,
+                ..
+            } = arg
+                && matches!(**left, Expr::Literal(_))
+            {
+                self.named_args.push(arg as *const Expr);
             }
         }
+        true
     }
 }
 
@@ -406,8 +409,8 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
             Expr::ArrayVar(_) => std::ptr::eq(expr, self.index_target),
             // A method call (#19625, named parameter only): its target is
             // walked like any operand (an `@a`/`%h` or type-name receiver is
-            // admitted as this node's own target), its arguments by
-            // `visit_call_args`.
+            // admitted as this node's own target), and its arguments, once
+            // `admit_call_args` accepts them, like any operand.
             Expr::MethodCall {
                 target,
                 name,
@@ -419,18 +422,18 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
                 if matches!(**target, Expr::ArrayVar(_) | Expr::BareWord(_)) {
                     self.index_target = &**target;
                 }
-                self.visit_expr(target);
-                if self.ok {
-                    self.visit_call_args(args);
-                }
-                return;
+                self.admit_call_args(args)
             }
             Expr::Call { name, args, .. }
                 if self.calls_for.is_some() && !binding_observing_name(name.as_str()) =>
             {
-                self.visit_call_args(args);
-                return;
+                self.admit_call_args(args)
             }
+            // A call's `key => value` argument (`admit_call_args`).
+            Expr::Binary {
+                op: TokenKind::FatArrow,
+                ..
+            } if self.named_args.contains(&(expr as *const Expr)) => true,
             Expr::BareWord(_) => std::ptr::eq(expr, self.index_target),
             Expr::Binary { op, .. } => safe_binary(op),
             Expr::Unary { op, expr, .. } => {
@@ -549,7 +552,38 @@ mod tests {
         assert!(!param_unobservable("for @a -> $w { $w++ }", "w"));
         assert!(!param_unobservable("for @a -> $w { my $w = 1 }", "w"));
         assert!(!param_unobservable("for @a -> $w { foo($w) }", "w"));
+        assert!(!param_unobservable("for @a -> $w { foo(k => $w) }", "w"));
         assert!(!param_unobservable("for @a -> $w { my $f = { $w } }", "w"));
+    }
+
+    #[test]
+    fn named_param_calls() {
+        assert!(param_unobservable(
+            "my $c = 0; for @a -> $w { $c += $w.describe().chars }",
+            "w"
+        ));
+        assert!(param_unobservable(
+            "for ^9 -> $i { my $d = Dog.new(name => 'x', n => $i + 1); $c += $d.bark.chars }",
+            "i"
+        ));
+        assert!(param_unobservable(
+            "for ^9 -> $i { @o.push(Animal.new(n => 4)) }",
+            "i"
+        ));
+        assert!(param_unobservable("for @a -> $w { say f($w.uc) }", "w"));
+        assert!(!param_unobservable("for @a -> $w { $o.m($w) }", "w"));
+        assert!(!param_unobservable("for @a -> $w { $o.m(k => $w) }", "w"));
+        assert!(!param_unobservable("for @a -> $w { $o.m(:$w) }", "w"));
+        assert!(!param_unobservable("for @a -> $w { say $w.VAR.name }", "w"));
+        assert!(!param_unobservable("for @a -> $w { $w.EVAL }", "w"));
+        assert!(!param_unobservable("for @a -> $w { EVAL($w ~ '') }", "w"));
+        assert!(!param_unobservable("for @a -> $w { $w.\"$m\"() }", "w"));
+        assert!(!param_unobservable("for @a -> $w { $w.&f }", "w"));
+        assert!(!param_unobservable("for @a -> $w { $w.?m }", "w"));
+        assert!(!param_unobservable("for @a -> $w { $o.m({ $w }) }", "w"));
+        // A topic keeps refusing every call.
+        assert!(!unobservable("my $c = 0; for @a { $c += .chars }"));
+        assert!(!unobservable("my $c = 0; for @a { $c += f(1) }"));
     }
 
     #[test]
