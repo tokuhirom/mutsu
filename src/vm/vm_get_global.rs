@@ -166,10 +166,8 @@ impl Interpreter {
             None
         };
         let fast_hit = if let Some(val) = &loop_param_val {
-            (!val.is_nil()
-                && !val.is_container_ref()
-                && !matches!(val.view(), ValueView::LazyThunk(_)))
-            .then(|| val.clone())
+            (!val.is_nil() && !val.is_container_ref() && !val.is_lazy_thunk_value())
+                .then(|| val.clone())
         } else {
             let b0 = name.as_bytes().first().copied();
             if !matches!(b0, Some(b'@' | b'%'))
@@ -197,7 +195,7 @@ impl Interpreter {
                     Some(val)
                         if !val.is_nil()
                             && !val.is_container_ref()
-                            && !matches!(val.view(), ValueView::LazyThunk(_)) =>
+                            && !val.is_lazy_thunk_value() =>
                     {
                         Some(val.clone())
                     }
@@ -277,11 +275,7 @@ impl Interpreter {
             "a store ahead of env holds the topic"
         );
         match self.env().get_sym(crate::symbol::wk::topic()) {
-            Some(val)
-                if !val.is_nil()
-                    && !val.is_container_ref()
-                    && !matches!(val.view(), ValueView::LazyThunk(_)) =>
-            {
+            Some(val) if !val.is_nil() && !val.is_container_ref() && !val.is_lazy_thunk_value() => {
                 Some(val.clone())
             }
             _ => None,

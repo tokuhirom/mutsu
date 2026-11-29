@@ -170,16 +170,32 @@ impl Interpreter {
         }
         // The stretch's own decode and spread (`true`: a `|` at the call site).
         let decoded = self.decode_arg_sources_shared(code, arg_sources_idx);
-        let raw = self.stack[target_idx + 1..].to_vec();
-        let (args, sources) = if decoded.as_ref().is_some_and(|(_, spread)| *spread) {
-            Self::spread_call_args_by_syntax_shared(code, raw, arg_sources_idx, decoded)
+        // A `|` spread rebuilds the argument list from a copy; otherwise the
+        // call's own arguments are the list, taken off the stack once
+        // committed.
+        let (spread_args, sources) = if decoded.as_ref().is_some_and(|(_, spread)| *spread) {
+            let raw = self.stack[target_idx + 1..].to_vec();
+            let (args, sources) =
+                Self::spread_call_args_by_syntax_shared(code, raw, arg_sources_idx, decoded);
+            (Some(args), sources)
         } else {
-            (raw, decoded.map(|(names, _)| names))
+            (None, decoded.map(|(names, _)| names))
         };
-        if !Self::bless_lane_args_ok(&args)
-            || args.iter().any(Value::needs_hllize_for_binding)
-            || Self::has_builtin_seq_read(&args)
         {
+            let args = spread_args
+                .as_deref()
+                .unwrap_or(&self.stack[target_idx + 1..]);
+            if !Self::bless_lane_args_ok(args)
+                || args.iter().any(Value::needs_hllize_for_binding)
+                || Self::has_builtin_seq_read(args)
+            {
+                return None;
+            }
+        }
+        // The native `bless` must answer (the plan identity says it does;
+        // this asks before anything is committed).
+        let receiver = self.stack[target_idx].clone();
+        if !self.native_bless_applies(&receiver) {
             return None;
         }
         // No scoped overlay env is collapsed: the full path does not collapse
@@ -191,6 +207,7 @@ impl Interpreter {
         // Committed: the call's own arguments leave the stack.
         let raw_args = self.stack.split_off(target_idx + 1);
         let target = self.stack.pop()?;
+        let args = spread_args.unwrap_or(raw_args);
         // What the stretch leaves behind for a call with these arguments.
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
@@ -200,13 +217,7 @@ impl Interpreter {
         {
             return Some(Err(e));
         }
-        let Some(result) = loan_env!(self, try_native_bless(&target, &args)) else {
-            // The native `bless` declined (the plan identity says it cannot):
-            // the whole chain runs on the call as it arrived.
-            self.stack.push(target);
-            self.stack.extend(raw_args);
-            return None;
-        };
+        let result = loan_env!(self, dispatch_bless(&target, args));
         // As the chain's tail leaves it (`try_compiled_method_mut_or_interpret_sym`).
         self.dispatch.method_dispatch_pure = !runs_submethods;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "bless-lane");

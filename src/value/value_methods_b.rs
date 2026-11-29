@@ -89,10 +89,12 @@ impl Value {
     /// by [`Value::bound_slice_array`] or [`Value::with_bound_slice_flag`].
     // Cost: O(1).
     pub fn is_bound_slice(&self) -> bool {
-        match self.view() {
-            ValueView::Array(arc, _) => arc.bound_slice,
-            ValueView::ContainerRef(_) => self.deref_container().is_bound_slice(),
-            _ => false,
+        if let Some(data) = self.as_array_data() {
+            data.bound_slice
+        } else if self.is_container_ref() {
+            self.deref_container().is_bound_slice()
+        } else {
+            false
         }
     }
 

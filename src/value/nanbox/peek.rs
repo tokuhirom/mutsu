@@ -34,7 +34,7 @@ unsafe fn clone_arc<T>(bits: u64) -> Arc<T> {
 /// # Safety
 /// `bits` must be a live word packed with a `Gc<T>` payload, borrowed for `'a`.
 #[inline]
-unsafe fn peek_gc<'a, T: Trace + 'static>(bits: u64) -> &'a T {
+pub(super) unsafe fn peek_gc<'a, T: Trace + 'static>(bits: u64) -> &'a T {
     let g = ManuallyDrop::new(unsafe { take_gc::<T>(bits) });
     // SAFETY: the pointee outlives 'a because the word owns a strong Gc
     // reference for at least that long; `g` is only a borrow-shaped handle.
@@ -51,7 +51,7 @@ unsafe fn arc_guard<'a, T>(bits: u64) -> ArcRef<'a, T> {
 /// # Safety
 /// `bits` must be a live word packed with a `Gc<T>` payload, borrowed for `'a`.
 #[inline]
-unsafe fn gc_guard<'a, T: Trace + 'static>(bits: u64) -> GcRef<'a, T> {
+pub(super) unsafe fn gc_guard<'a, T: Trace + 'static>(bits: u64) -> GcRef<'a, T> {
     RefGuard::from_reconstructed(unsafe { take_gc::<T>(bits) })
 }
 
@@ -204,6 +204,31 @@ impl NanBox {
         }
     }
 
+    /// [`Self::as_uni`] for an in-place edit of the shared node.
+    // Cost: O(1) plus f.
+    #[inline]
+    pub(in crate::value) fn with_uni_inplace<R>(
+        &self,
+        f: impl FnOnce(&mut UniData) -> R,
+    ) -> Option<R> {
+        let bits = self.0.get();
+        if !matches!(classify(bits), Classified::Kind(Kind::Uni)) {
+            return None;
+        }
+        // SAFETY: Uni words carry a Gc<UniData>; the word owns a strong
+        // reference for the whole call, and `ManuallyDrop` keeps this
+        // borrow-shaped handle from releasing it.
+        let gc = ManuallyDrop::new(unsafe { take_gc::<UniData>(bits) });
+        // SAFETY: audited aliased in-place container write (see
+        // value::aliased_mut and docs/gc-contents-mut-inventory.md): every
+        // caller's `f` is a pure codepoint edit (push/shift/set/splice) that
+        // never re-enters the interpreter, so no other borrow into the node
+        // is live across it. A program racing two threads on one `Uni`
+        // without synchronization may corrupt that `Uni`, as on rakudo.
+        let data = unsafe { crate::value::gc_contents_mut(&*gc) };
+        Some(f(data))
+    }
+
     /// The codepoint store's holder if this is a `Uni`. A tag test and a
     /// payload peek, where `view()` decodes through the out-of-line
     /// `view_kind` match.
@@ -212,9 +237,9 @@ impl NanBox {
     pub(in crate::value) fn as_uni(&self) -> Option<&UniData> {
         let bits = self.0.get();
         match classify(bits) {
-            // SAFETY: Uni words carry an Arc<UniData>, live for the &self
+            // SAFETY: Uni words carry a Gc<UniData>, live for the &self
             // borrow (the same mapping `view_kind` uses).
-            Classified::Kind(Kind::Uni) => Some(unsafe { peek_arc::<UniData>(bits) }),
+            Classified::Kind(Kind::Uni) => Some(unsafe { peek_gc::<UniData>(bits) }),
             _ => None,
         }
     }
@@ -1254,7 +1279,7 @@ unsafe fn view_kind<'a>(kind: Kind, bits: u64) -> ValueView<'a> {
             }
             Kind::Scalar => ValueView::Scalar(peek_arc::<Value>(bits)),
             Kind::LazyThunk => ValueView::LazyThunk(arc_guard(bits)),
-            Kind::Uni => ValueView::Uni(peek_arc::<UniData>(bits)),
+            Kind::Uni => ValueView::Uni(peek_gc::<UniData>(bits)),
             Kind::RakuAst => ValueView::RakuAst(peek_arc::<crate::rakuast::RakuAstNode>(bits)),
             Kind::RegexWithAdverbs => ValueView::RegexWithAdverbs(peek_arc::<RegexAdverbs>(bits)),
             // Deliberately views as a plain Regex: the captured scope is
