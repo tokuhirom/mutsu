@@ -13,12 +13,28 @@ use crate::ast::ReadonlyKind;
 
 impl Interpreter {
     // Cost: O(1), as `CheckReadOnly`; the error path is cold.
+    #[inline]
     pub(crate) fn exec_check_read_only_modify_op(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
     ) -> Result<(), RuntimeError> {
-        self.exec_check_read_only_op(code, name_idx).map_err(|err| {
+        if self.read_only_check_clear(code, name_idx) {
+            return Ok(());
+        }
+        self.exec_check_read_only_modify_gated(code, name_idx)
+    }
+
+    /// [`Self::exec_check_read_only_modify_op`] once the shared gates did not
+    /// all clear.
+    // Cost: O(1), as `CheckReadOnly`; the error path is cold.
+    #[inline(never)]
+    fn exec_check_read_only_modify_gated(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Result<(), RuntimeError> {
+        self.exec_check_read_only_op_gated(code, name_idx).map_err(|err| {
             self.immutable_binding_modify_error(code, name_idx)
                 .unwrap_or(err)
         })
