@@ -17,7 +17,8 @@
 //!   from the chain's tail, and the replay requires the very same
 //!   `NativeCtorPlan` and registry generation;
 //! - **a call whose arguments the stretch would change is refused**, so the
-//!   key computed from the arguments as they stand is the late gate's key: a
+//!   key computed from the arguments as they stand is the late gate's key
+//!   (one scan, `vm_ctor_arg_scan`): a
 //!   `|` spread at the call site, a `VarRef`, a value `hllize_for_binding`
 //!   rewrites, and a gather or consumed `Seq` (`method_gather_args` reads
 //!   those for a built-in `new`);
@@ -56,21 +57,13 @@ impl Interpreter {
             return None;
         }
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
-        let class_sym = Self::ctor_lane_key(
-            &self.stack[target_idx],
-            &self.stack[target_idx + 1..],
-            None,
-            false,
-            false,
-            method_sym,
-        )?;
-        let args = &self.stack[target_idx + 1..];
-        if args
-            .iter()
-            .any(|a| matches!(a.view(), ValueView::VarRef { .. }) || a.needs_hllize_for_binding())
-            || Self::has_builtin_seq_read(args)
-            || !self.ctor_lane_hit(class_sym)
-        {
+        // `ctor_lane_key`'s receiver half; the argument half, and every other
+        // per-argument refusal, is the one scan (`vm_ctor_arg_scan`).
+        let ValueView::Package(class_sym) = self.stack[target_idx].view() else {
+            return None;
+        };
+        let scan = Self::ctor_early_args_scan(&self.stack[target_idx + 1..], false)?;
+        if !self.ctor_lane_hit(class_sym) {
             return None;
         }
         // The stretch's own decode: `true` means a `|` spread at the call site.
@@ -84,7 +77,7 @@ impl Interpreter {
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
         self.set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
-        let reifies = args.iter().any(Self::ctor_arg_may_hold_lazy);
+        let reifies = scan.may_hold_lazy;
         if reifies && let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args) {
             return Some(Err(e));
         }
@@ -115,6 +108,12 @@ impl Interpreter {
         let ValueView::Pair(_, value) = arg.view() else {
             return true;
         };
+        Self::ctor_value_may_hold_lazy(value)
+    }
+
+    /// [`Self::ctor_arg_may_hold_lazy`] for a named argument's value.
+    // Cost: O(1): tag probes, and one container read.
+    pub(super) fn ctor_value_may_hold_lazy(value: &Value) -> bool {
         let holds_lazy = |v: &Value| v.is_seq_value() || v.is_lazy_list_value();
         holds_lazy(value) || (value.is_container_ref() && holds_lazy(&value.deref_container()))
     }

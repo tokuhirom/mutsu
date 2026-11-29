@@ -239,6 +239,7 @@ mod vm_coerce_concat_ops;
 mod vm_comparison_container_ops;
 mod vm_comparison_ops;
 mod vm_comparison_order_ops;
+mod vm_ctor_arg_scan;
 mod vm_ctor_early_lane;
 mod vm_ctor_lane;
 mod vm_ctor_site_front;
