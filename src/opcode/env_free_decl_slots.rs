@@ -28,9 +28,11 @@ impl CompiledCode {
     // Cost: O(1) after the first call per chunk; O(L * (o + s)) once, L =
     // locals, o / s = `our` / `state` locals.
     pub(crate) fn env_free_decl_static(&self, idx: usize) -> u8 {
-        let slots = self
-            .env_free_decl_slots
-            .get_or_init(|| (0..self.locals.len()).map(|i| self.env_free_decl_compute(i)).collect());
+        let slots = self.env_free_decl_slots.get_or_init(|| {
+            (0..self.locals.len())
+                .map(|i| self.env_free_decl_compute(i))
+                .collect()
+        });
         slots.get(idx).copied().unwrap_or(0)
     }
 
