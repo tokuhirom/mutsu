@@ -71,6 +71,52 @@ pub(super) fn tier_for(ops: usize) -> Tier {
     }
 }
 
+/// The entry count at which a chunk or range of `ops` compiled ops is hot,
+/// given the base threshold `base` (`MUTSU_JIT_THRESHOLD`, default 100).
+///
+/// A range below [`SCALED_MIN_OPS`] compiles at `base`. A larger one
+/// compiles at `ops * per_op` entries ([`threshold_per_op`]): a speed-tier
+/// compile costs ~120k instructions per op (#19631), so a large body must run
+/// that much more often before it pays back. A workload that enters
+/// JSON::Fast's 267-op `jsonify` body ~6k times (`bench-json-fast-encode`
+/// run once) never compiles it, and one that keeps encoding compiles it
+/// after ~8.5k entries.
+// Cost: O(1) after the first call (two `OnceLock` reads).
+pub(super) fn hot_threshold(base: u32, ops: usize) -> u32 {
+    if ops < SCALED_MIN_OPS {
+        return base;
+    }
+    let scaled = (ops as u64).saturating_mul(threshold_per_op() as u64);
+    scaled.clamp(base as u64, u32::MAX as u64) as u32
+}
+
+/// The size from which a range's threshold grows with its op count.
+const SCALED_MIN_OPS: usize = 128;
+
+/// Entries per compiled op a large range needs before it compiles (see
+/// [`hot_threshold`]); tunable with `MUTSU_JIT_THRESHOLD_PER_OP`. An explicit
+/// `MUTSU_JIT_THRESHOLD` alone turns the scaling off (`0`), so a stress run
+/// with a low threshold still compiles every range at that threshold.
+// Cost: O(1) (one `OnceLock` read after the first call).
+fn threshold_per_op() -> u32 {
+    static PER_OP: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *PER_OP.get_or_init(|| {
+        match std::env::var("MUTSU_JIT_THRESHOLD_PER_OP")
+            .ok()
+            .and_then(|v| v.parse().ok())
+        {
+            Some(n) => n,
+            None if std::env::var_os("MUTSU_JIT_THRESHOLD").is_some() => 0,
+            None => DEFAULT_THRESHOLD_PER_OP,
+        }
+    })
+}
+
+/// See [`threshold_per_op`]: about a quarter of the ~120 entries per op at
+/// which a 267-op body's measured speed-tier compile pays for itself on a
+/// warm encode, so a body that keeps running compiles early in its run.
+const DEFAULT_THRESHOLD_PER_OP: u32 = 32;
+
 /// Run `f` with `tier`'s engine, created on first use. `None` when the
 /// engine cannot be created on this host or its mutex is poisoned.
 // Cost: O(1) plus `f`; the first call per tier builds the ISA.

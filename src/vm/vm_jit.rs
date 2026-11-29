@@ -260,6 +260,38 @@ pub(super) fn jit_threshold() -> u32 {
     })
 }
 
+/// Whether a chunk or range entered for the `calls`-th time is hot enough to
+/// compile. Below the base [`jit_threshold`] it never is; at it, the range's
+/// own threshold is settled once into `hot_at` from its compiled size
+/// ([`super::vm_jit_engine::hot_threshold`]), so a large range waits longer
+/// than a small one (#19631).
+// Cost: O(1) per entry; O(n) once per range, n = its op count, when the
+// threshold is settled.
+#[cfg(feature = "jit")]
+#[inline]
+fn hot_enough(
+    calls: u32,
+    hot_at: &std::sync::atomic::AtomicU32,
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+) -> bool {
+    use std::sync::atomic::Ordering;
+    let base = jit_threshold();
+    if calls < base {
+        return false;
+    }
+    let mut at = hot_at.load(Ordering::Relaxed);
+    if at == 0 {
+        at = super::vm_jit_engine::hot_threshold(
+            base,
+            super::vm_jit_compile::compiled_op_count(code, start, end),
+        );
+        hot_at.store(at, Ordering::Relaxed);
+    }
+    calls >= at
+}
+
 /// Run the native body `f` of `code`. The only place native code is entered:
 /// like `Interpreter::exec_one`, it takes the `DispatchPolls` of the entry,
 /// which only `DispatchPolls::enter(code)` builds, so no native body runs
@@ -300,7 +332,7 @@ pub(crate) fn try_enter(
     let entry = code.jit.entry.load(Ordering::Acquire);
     let f: JitEntryFn = if entry == 0 {
         let calls = code.jit.calls.fetch_add(1, Ordering::Relaxed) + 1;
-        if calls < jit_threshold() {
+        if !hot_enough(calls, &code.jit.hot_at, code, 0, code.ops.len()) {
             return None;
         }
         match super::vm_jit_compile::compile_chunk(
@@ -406,7 +438,7 @@ pub(crate) fn try_enter_range(
         let entry = st.entry.load(Ordering::Acquire);
         if entry == 0 {
             let calls = st.calls.fetch_add(1, Ordering::Relaxed) + 1;
-            if calls < jit_threshold() {
+            if !hot_enough(calls, &st.hot_at, code, start, end) {
                 return None;
             }
             match super::vm_jit_compile::compile_range(
