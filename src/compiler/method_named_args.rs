@@ -34,8 +34,10 @@ impl Compiler {
     /// `Str` key (`key => v`, `:key(v)`) and a value whose `MakeNamedArg`
     /// the site can reproduce --
     ///
-    /// - a literal, an infix expression (other than a nested `=>`) or a
-    ///   string interpolation: the plain `key => value` Pair;
+    /// - a literal, an infix expression (other than a nested `=>`), a string
+    ///   interpolation, an `@`/`%` variable or an array/hash composer: the
+    ///   plain `key => value` Pair (none of them is `WrapVarRef`-tagged, so
+    ///   `MakeNamedArg` paired the value as it was);
     /// - a plain lexical scalar (or the topic) whose argument travels lazily
     ///   (#19384): the Pair of the `WrapVarRef`-tagged value, which the site
     ///   resolves as before (`vm_lazy_named_args`);
@@ -67,7 +69,12 @@ impl Compiler {
             return None;
         };
         let kind = match right.as_ref() {
-            Expr::Literal(_) | Expr::StringInterpolation(_) => MethodNamedValue::Plain,
+            Expr::Literal(_)
+            | Expr::StringInterpolation(_)
+            | Expr::ArrayVar(_)
+            | Expr::HashVar(_)
+            | Expr::BracketArray(..)
+            | Expr::Hash(..) => MethodNamedValue::Plain,
             Expr::Binary { op, .. } if !matches!(op, TokenKind::FatArrow) => {
                 MethodNamedValue::Plain
             }
