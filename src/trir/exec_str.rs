@@ -147,6 +147,75 @@ impl Interpreter {
         })
     }
 
+    /// The operand-direct string ops ([`super::TrOp::EqAtLocalC`],
+    /// [`super::TrOp::IndexLocalC`], [`super::TrOp::SubstrLocal`],
+    /// [`super::TrOp::FindCClassLocal`]): the bodies of their stack forms,
+    /// reading the string slot and the constant needle in place, so no
+    /// operand is cloned to be read (#8673).
+    // Cost: as each stack form's body: O(m) for `eqat`, O((n - from) * m) for
+    // `index`, O(k) for `substr`, O(d) for `findcclass`.
+    pub(super) fn trir_local_str_op(
+        &mut self,
+        op: &super::TrOp,
+        obase: usize,
+        constants: &[Value],
+    ) -> Result<(), RuntimeError> {
+        use super::TrOp;
+        use crate::builtins::str_prim::{self, Fold};
+        match *op {
+            TrOp::EqAtLocalC { text, needle } => {
+                let pos = self.ipop();
+                let t = &self.trir;
+                let yes = crate::builtins::grapheme_index::with_str(
+                    &constants[needle as usize],
+                    |needle| {
+                        Self::trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
+                            str_prim::nqp_eqat_in(s, idx, needle, pos, Fold::Exact)
+                        })
+                    },
+                );
+                self.trir.ns.push(yes as i64);
+            }
+            TrOp::IndexLocalC { text, needle } => {
+                let from = self.ipop();
+                let t = &self.trir;
+                let at = crate::builtins::grapheme_index::with_str(
+                    &constants[needle as usize],
+                    |needle| {
+                        Self::trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
+                            str_prim::nqp_index_in(s, idx, needle, from, Fold::Exact)
+                        })
+                    },
+                );
+                self.trir.ns.push(at);
+            }
+            TrOp::SubstrLocal(text) => {
+                let want = self.ipop();
+                let from = self.ipop();
+                let t = &self.trir;
+                let v = Self::trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
+                    str_prim::nqp_substr_in(s, idx, from, Some(want))
+                })?;
+                self.trir.os.push(v);
+            }
+            TrOp::FindCClassLocal { want, text } => {
+                let count = self.ipop();
+                let offset = self.ipop();
+                let cclass = self.ipop();
+                let t = &self.trir;
+                let found =
+                    Self::trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
+                        crate::builtins::cclass::nqp_find_cclass_in(
+                            want, cclass, s, idx, offset, count,
+                        )
+                    });
+                self.trir.ns.push(found);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// `nqp::eqat($haystack, $needle, $pos)`'s answer.
     pub(super) fn trir_eqat(&mut self, haystack: &Value, needle: &Value, pos: i64) -> i64 {
         crate::builtins::grapheme_index::with_str(needle, |needle| {
