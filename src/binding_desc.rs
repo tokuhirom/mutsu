@@ -40,6 +40,8 @@ impl BindingFlags {
     const OTHER_TERM_DECL: u8 = 0b1000;
     /// See [`BindingFlags::bound_expr_term`].
     const BOUND_EXPR_TERM: u8 = 0b1_0000;
+    /// See [`BindingFlags::readonly_loop_param`].
+    const READONLY_LOOP_PARAM: u8 = 0b10_0000;
 
     #[inline]
     pub(crate) fn new(plain_local: bool, simple_scalar_local: bool) -> Self {
@@ -84,6 +86,25 @@ impl BindingFlags {
     pub(crate) fn bound_expr_term(self) -> bool {
         self.0 & (Self::READONLY_TERM | Self::OTHER_TERM_DECL | Self::BOUND_EXPR_TERM)
             == Self::BOUND_EXPR_TERM
+    }
+
+    /// True if the slot is a `for ... -> $p` parameter's own hidden slot,
+    /// bound per item with the item's value only
+    /// (`ForLoopSpec::param_slot_only`, #19625). The parameter is readonly,
+    /// and that is a fact of this slot rather than of an env mark: no
+    /// operation may write through the slot, so a method call on it is
+    /// compiled with a plain value receiver (`CallMethod`), which refuses a
+    /// mutating method (an `is rw` invocant) the way rakudo refuses one on a
+    /// readonly parameter.
+    #[inline]
+    pub(crate) fn readonly_loop_param(self) -> bool {
+        self.0 & Self::READONLY_LOOP_PARAM != 0
+    }
+
+    /// Record that the slot is a value-bound readonly loop parameter's.
+    #[inline]
+    pub(crate) fn note_readonly_loop_param(&mut self) {
+        self.0 |= Self::READONLY_LOOP_PARAM;
     }
 
     /// Record a sigilless term declaration of the slot bound to a subscript's

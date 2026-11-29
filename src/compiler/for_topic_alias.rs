@@ -42,6 +42,7 @@ pub(crate) fn topic_alias_unobservable(body: &[Stmt]) -> bool {
         ok: true,
         index_target: std::ptr::null(),
         element_stores: false,
+        calls_for: None,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -63,6 +64,7 @@ pub(crate) fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
         ok: true,
         index_target: std::ptr::null(),
         element_stores: true,
+        calls_for: Some(param),
     };
     let mut writes = ParamWrites {
         param,
@@ -161,7 +163,7 @@ impl<'ast> Visit<'ast> for ParamWrites<'_> {
     }
 }
 
-struct AliasScan {
+struct AliasScan<'p> {
     ok: bool,
     /// The `@a` of the `@a[...]` read being walked: that one `ArrayVar` is
     /// admitted, as the element read's target. Compared by address only.
@@ -172,6 +174,28 @@ struct AliasScan {
     /// whereas binding a named parameter in its slot only skips the env
     /// binding and the readonly mark, which an element store cannot see.
     element_stores: bool,
+    /// The named parameter whose loop admits method and sub calls (#19625),
+    /// `None` for a topic. A call cannot observe how the parameter is bound:
+    /// a callee reaches the caller's lexicals only through `CALLER::` /
+    /// `callframe`, where rakudo shows no loop parameter either, and a method
+    /// call on the parameter itself takes a value receiver
+    /// (`BindingFlags::readonly_loop_param`). What stays refused is what
+    /// could reach the binding: `.VAR`, `EVAL`, a dynamic or `&`-routine
+    /// method name, and the bare parameter as an argument (an `is rw`
+    /// callee parameter would bind its container). A topic keeps refusing
+    /// every call: it aliases the source's element, which a callee can
+    /// reach through the source.
+    calls_for: Option<&'p str>,
+}
+
+/// A method or routine name a call on the loop's parameter, or with it in
+/// the arguments, may not use: each can see or reach the binding itself.
+fn binding_observing_name(name: &str) -> bool {
+    matches!(
+        name,
+        "VAR" | "EVAL" | "EVALFILE" | "callframe" | "callsame" | "nextsame" | "samewith"
+    ) || name.contains("::")
+        || name.starts_with(['^', '!', '&'])
 }
 
 /// A plain scalar variable name that is not the topic: the only assignment
@@ -242,7 +266,53 @@ fn safe_unary(op: &TokenKind) -> bool {
     )
 }
 
-impl<'ast> Visit<'ast> for AliasScan {
+impl AliasScan<'_> {
+    /// Whether `arg` passes the bare parameter itself, positionally or as a
+    /// named argument's value (`k => $p`, `:$p`).
+    fn passes_param(&self, arg: &Expr) -> bool {
+        let Some(param) = self.calls_for else {
+            return false;
+        };
+        let mut arg = arg;
+        loop {
+            match arg {
+                Expr::Grouped(inner) => arg = inner,
+                Expr::Binary {
+                    op: TokenKind::FatArrow,
+                    right,
+                    ..
+                } => arg = right,
+                Expr::Var(n) => return n == param,
+                _ => return false,
+            }
+        }
+    }
+
+    /// Walk a call's arguments: a named argument's key is a literal, so only
+    /// its value is walked.
+    fn visit_call_args<'ast>(&mut self, args: &'ast [Expr]) {
+        for arg in args {
+            if self.passes_param(arg) {
+                self.ok = false;
+                return;
+            }
+            match arg {
+                Expr::Binary {
+                    left,
+                    op: TokenKind::FatArrow,
+                    right,
+                    ..
+                } if matches!(**left, Expr::Literal(_)) => self.visit_expr(right),
+                _ => self.visit_expr(arg),
+            }
+            if !self.ok {
+                return;
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for AliasScan<'_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if !self.ok {
             return;
@@ -334,6 +404,34 @@ impl<'ast> Visit<'ast> for AliasScan {
                 true
             }
             Expr::ArrayVar(_) => std::ptr::eq(expr, self.index_target),
+            // A method call (#19625, named parameter only): its target is
+            // walked like any operand (an `@a`/`%h` or type-name receiver is
+            // admitted as this node's own target), its arguments by
+            // `visit_call_args`.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if self.calls_for.is_some() && !binding_observing_name(name.as_str()) => {
+                if matches!(**target, Expr::ArrayVar(_) | Expr::BareWord(_)) {
+                    self.index_target = &**target;
+                }
+                self.visit_expr(target);
+                if self.ok {
+                    self.visit_call_args(args);
+                }
+                return;
+            }
+            Expr::Call { name, args, .. }
+                if self.calls_for.is_some() && !binding_observing_name(name.as_str()) =>
+            {
+                self.visit_call_args(args);
+                return;
+            }
+            Expr::BareWord(_) => std::ptr::eq(expr, self.index_target),
             Expr::Binary { op, .. } => safe_binary(op),
             Expr::Unary { op, expr, .. } => {
                 safe_unary(op)
