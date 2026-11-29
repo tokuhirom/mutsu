@@ -366,6 +366,8 @@ mod vm_kernel_compile;
 mod vm_kernel_elem;
 #[cfg(feature = "jit")]
 mod vm_kernel_hash;
+#[cfg(feature = "jit")]
+mod vm_kernel_upvalue;
 mod vm_lazy_front_mutate;
 mod vm_lazy_index_prefix;
 mod vm_lazy_slip;

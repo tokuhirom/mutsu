@@ -263,6 +263,15 @@ impl Em<'_, '_> {
                     let (v, k) = *self.vars.get(s)?;
                     stack.push((self.b.use_var(v), K::of(k)));
                 }
+                OpCode::GetUpvalue { index, .. } => {
+                    let v = self.upvalue_read(*index);
+                    stack.push((v, K::Int));
+                }
+                OpCode::IndexUpvalue { index, .. } => {
+                    let (key, _) = stack.pop()?;
+                    let v = self.upvalue_index_read(*index, key);
+                    stack.push((v, K::Int));
+                }
                 OpCode::Index { .. } => {
                     let (index, key_kind) = stack.pop()?;
                     let (row, k) = stack.pop()?;

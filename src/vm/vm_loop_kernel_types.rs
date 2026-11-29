@@ -355,7 +355,11 @@ pub(super) fn carried_slots(
                 | OpCode::WhileLoop { .. }
                 | OpCode::ContainerizePair
                 | OpCode::WrapVarRef { .. }
-                | OpCode::CallFunc { .. } => {}
+                | OpCode::CallFunc { .. }
+                // A captured variable's read: a helper call per iteration
+                // (`vm_kernel_upvalue`), no slot carried.
+                | OpCode::GetUpvalue { .. }
+                | OpCode::IndexUpvalue { .. } => {}
                 OpCode::GetLocal(s) if array_slot(*s) => elem(*s, 0, false, false)?,
                 OpCode::GetLocal(s) if hash_slot(*s) => elem(*s, 0, false, true)?,
                 OpCode::IndexAssignLocal {

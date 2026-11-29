@@ -1,0 +1,128 @@
+//! Captured-variable reads for loop kernels (#18274, bench-threads).
+//!
+//! A loop kernel (ADR-19288 D5) used to decline any region that read a
+//! closure's captured variable -- `$s += @alias[$i +& 255] + $sref` in a
+//! `start` block -- so the loop paid the interpreter's per-iteration cost
+//! (~1,500-2,200 instructions) instead of the kernel's (~30). These helpers
+//! let a kernel do the read itself, through a call on every iteration, under
+//! the kernel element helpers' contract (`vm_kernel_elem`):
+//!
+//! - **status 0 = OK, 1 = DECLINE.** A declined read reruns its iteration on
+//!   the generic path, the authority on every shape served here.
+//! - **The cell is read on every iteration**, exactly as `GetUpvalue` /
+//!   `IndexUpvalue` read it: a write another thread makes to the captured
+//!   variable is seen by the next read, as it is on the generic path. No
+//!   value is hoisted out of the loop.
+//! - **No user code, no polling, no GC allocation.** A read copies an `Int`
+//!   out of the cell or out of a plain array element; every shape that could
+//!   reach user code (a lazy thunk, a `Proxy`, a user
+//!   `postcircumfix:<[ ]>`, a typed or defaulted miss) declines first.
+//!
+//! Each helper answers exactly what the interpreter op answers in the case it
+//! serves, by asking the same functions the op asks
+//! (`exec_get_upvalue_op`'s cell read, `exec_index_upvalue_op`'s snapshot and
+//! `plain_positional_element`).
+
+use super::vm_kernel_elem::{KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK};
+use super::*;
+
+impl Interpreter {
+    /// The value `GetUpvalue { index }` reads, when it reads one without
+    /// running anything: the captured cell's value, or the captured plain
+    /// value. `None` for every shape the op's general path must answer.
+    // Cost: O(1) (one cell read).
+    fn kernel_upvalue_value(&self, index: u32) -> Option<Value> {
+        if !self.lexicals.escaping_our_lexical_names.is_empty() {
+            return None;
+        }
+        let v = self.upvalues.get(index as usize)?.as_ref()?;
+        let val = if v.is_container_ref() {
+            v.deref_clone()
+        } else {
+            v.clone()
+        };
+        if val.is_lazy_thunk_value() || val.is_proxy_value() {
+            return None;
+        }
+        Some(val.into_deref())
+    }
+}
+
+/// `GetUpvalue { index }` (`slot` = the upvalue index) for a captured value
+/// that is a plain `Int`; `_key` is unused.
+///
+/// # Safety
+/// `interp` is the live interpreter the kernel entry received; `out` points to
+/// a writable `i64`. No other borrow of the interpreter is live during the
+/// call.
+// Cost: O(1), one cell read.
+pub(super) unsafe extern "C" fn kernel_upvalue_read_int(
+    interp: *mut Interpreter,
+    _code: *const CompiledCode,
+    slot: u32,
+    _key: i64,
+    out: *mut i64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    let vm = unsafe { &*interp };
+    match vm.kernel_upvalue_value(slot).as_ref().map(Value::view) {
+        Some(ValueView::Int(n)) => {
+            // SAFETY: `out` is writable (contract).
+            unsafe { *out = n };
+            KERNEL_ELEM_OK
+        }
+        _ => KERNEL_ELEM_DECLINE,
+    }
+}
+
+/// `IndexUpvalue { index }` (`slot` = the upvalue index) with the `Int`
+/// subscript `key`, for an element that is a plain `Int`: the captured cell's
+/// published snapshot when it has one (as the op reads it), else a plain
+/// positional read of the captured array.
+///
+/// # Safety
+/// As [`kernel_upvalue_read_int`].
+// Cost: O(1), one snapshot or cell read and one element read.
+pub(super) unsafe extern "C" fn kernel_upvalue_index_read_int(
+    interp: *mut Interpreter,
+    _code: *const CompiledCode,
+    slot: u32,
+    key: i64,
+    out: *mut i64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    let vm = unsafe { &*interp };
+    if vm.rw_return_context
+        || vm.dispatch.skip_postcircumfix_overload
+        || vm.user_subscript_routine_may_answer(true)
+    {
+        return KERNEL_ELEM_DECLINE;
+    }
+    let elem = match vm.with_shared_upvalue_cell(slot, |cell| cell.snapshot_element(key)) {
+        Some(elem) => elem,
+        None => {
+            let Some(target) = vm.kernel_upvalue_value(slot) else {
+                return KERNEL_ELEM_DECLINE;
+            };
+            let Some(elem) = Interpreter::plain_positional_element(&target, &Value::int(key))
+            else {
+                return KERNEL_ELEM_DECLINE;
+            };
+            // The op's unfused read counts itself, so a read-mostly array
+            // shared across threads earns a snapshot; so does this one.
+            vm.with_shared_upvalue_cell(slot, |cell| {
+                cell.note_slow_indexed_read();
+                Some(())
+            });
+            elem
+        }
+    };
+    match elem.view() {
+        ValueView::Int(n) => {
+            // SAFETY: `out` is writable (contract).
+            unsafe { *out = n };
+            KERNEL_ELEM_OK
+        }
+        _ => KERNEL_ELEM_DECLINE,
+    }
+}

@@ -147,6 +147,21 @@ impl Em<'_, '_> {
         self.b.ins().stack_load(self.ptr, ty, out, 0)
     }
 
+    /// `GetUpvalue { index }`: the captured `Int`, read through its cell on
+    /// every iteration (`vm_kernel_upvalue`).
+    pub(super) fn upvalue_read(&mut self, index: u32) -> ClValue {
+        let f = super::vm_kernel_upvalue::kernel_upvalue_read_int as *const () as usize;
+        let unused = self.b.ins().iconst(types::I64, 0);
+        self.read_via(self.elem.read, f, index, &[unused], SlotKind::Int)
+    }
+
+    /// `IndexUpvalue { index }` with the `Int` subscript `key`: the captured
+    /// array's `Int` element, read on every iteration (`vm_kernel_upvalue`).
+    pub(super) fn upvalue_index_read(&mut self, index: u32, key: ClValue) -> ClValue {
+        let f = super::vm_kernel_upvalue::kernel_upvalue_index_read_int as *const () as usize;
+        self.read_via(self.elem.read, f, index, &[key], SlotKind::Int)
+    }
+
     /// `%h{key}` for the read hash in `slot`, whose values are `kind`.
     pub(super) fn hash_read(&mut self, slot: u32, key: ClValue, kind: SlotKind) -> ClValue {
         let f = match kind {
