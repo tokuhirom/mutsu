@@ -27,7 +27,7 @@ mod decimal;
 mod fold;
 mod strands;
 
-pub(crate) use build::{Normal, concat, flip, join, join_values, normalize, repeat, titlecase_each};
+pub(crate) use build::{Normal, concat, flip, join, normalize, repeat, titlecase_each};
 pub(crate) use decimal::IntDecimal;
 pub(crate) use fold::{Fold, eq_at, find, nomark};
 pub(crate) use strands::Joiner;

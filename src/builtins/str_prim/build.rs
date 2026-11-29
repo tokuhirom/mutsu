@@ -25,46 +25,15 @@ pub(super) fn nfc_value(s: String) -> Value {
 // Cost: O(t), t = bytes of the result (no second pass for ASCII or for text
 // already in NFC, which `is_nfc_quick` answers in the same pass).
 pub(crate) fn join<S: AsRef<str>>(parts: &[S], sep: &str) -> String {
-    let bytes = parts.iter().map(|p| p.as_ref().len()).sum::<usize>();
-    join_with(parts.len(), sep, bytes, |out, i| out.push_str(parts[i].as_ref()))
-}
-
-/// [`join`] over values, each stringified as `Value::to_string_value` would
-/// (`nqp::join`): a `Str` element is appended from its own body instead of
-/// being copied into a `String` of its own first.
-// Cost: O(t), t = bytes of the result, as `join`; one allocation for the
-// result plus one per non-`Str` element.
-pub(crate) fn join_values(items: &[Value], sep: &str) -> String {
-    use crate::value::ValueView;
-    let bytes = items
-        .iter()
-        .map(|v| match v.view() {
-            ValueView::Str(s) => s.len(),
-            _ => 0,
-        })
-        .sum::<usize>();
-    join_with(items.len(), sep, bytes, |out, i| match items[i].view() {
-        ValueView::Str(s) => out.push_str(&s),
-        _ => out.push_str(&items[i].to_string_value()),
-    })
-}
-
-/// The one body of [`join`] and [`join_values`]: `n` parts, the `i`th
-/// appended by `push_part(out, i)`, `sep` between them, `part_bytes` the
-/// parts' known length (a capacity hint), then the NFC pass.
-// Cost: O(t), t = bytes of the result.
-fn join_with(
-    n: usize,
-    sep: &str,
-    part_bytes: usize,
-    mut push_part: impl FnMut(&mut String, usize),
-) -> String {
-    let mut out = String::with_capacity(part_bytes + sep.len() * n.saturating_sub(1));
-    for i in 0..n {
+    let mut out = String::with_capacity(
+        parts.iter().map(|p| p.as_ref().len()).sum::<usize>()
+            + sep.len() * parts.len().saturating_sub(1),
+    );
+    for (i, part) in parts.iter().enumerate() {
         if i > 0 {
             out.push_str(sep);
         }
-        push_part(&mut out, i);
+        out.push_str(part.as_ref());
     }
     crate::ucd::normalize::nfc(out)
 }
