@@ -97,6 +97,24 @@ impl Compiler {
         )
     }
 
+    /// Whether `target` is a `for ... -> $p` parameter read through its own
+    /// value-bound slot (`BindingFlags::readonly_loop_param`, #19625). A
+    /// method call on it has no variable to write back to: it is compiled
+    /// as a call on the value, like a call on a literal, so a mutating
+    /// method (an `is rw` invocant such as `subst-mutate`) is refused as
+    /// rakudo refuses it on a readonly parameter.
+    pub(super) fn is_readonly_loop_param_var(&self, target: &Expr) -> bool {
+        let Expr::Var(name) = target else {
+            return false;
+        };
+        self.local_map.get(name).is_some_and(|&slot| {
+            self.code
+                .binding_descs
+                .get(slot as usize)
+                .is_some_and(|d| d.flags.readonly_loop_param())
+        })
+    }
+
     /// Compile method call on variable target (needs writeback).
     pub(super) fn compile_expr_method_on_var(
         &mut self,
