@@ -877,9 +877,10 @@ thread_local! {
 /// looking for a `DESTROY` that cannot exist -- two `Symbol::intern`s per MRO
 /// level, per dead instance. On `bench-ctor` (a 21-attribute class) that was
 /// ~8 interns plus a 21-entry map clone per construction, all discarded.
-/// Read at DROP time, not at construction, so a `DESTROY` added later (an
-/// `.^add_method`, an `EVAL`ed class) still fires for everything that dies
-/// after it is registered.
+/// Read at CONSTRUCTION (`InstanceAttrs::new`), as rakudo decides: a `DESTROY`
+/// added later (an `.^add_method`, an `EVAL`ed class) fires for the instances
+/// built after it is registered, not for those already alive. The death-side
+/// reads below stay as a cheap guard.
 static ANY_DESTROY_DECLARED: AtomicBool = AtomicBool::new(false);
 
 /// Record that a user `DESTROY` submethod now exists (see

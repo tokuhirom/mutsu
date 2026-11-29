@@ -105,6 +105,21 @@ impl Clone for InstanceAttrs {
     }
 }
 
+/// Whether an instance being built now takes part in `DESTROY` at all: the
+/// caller asks for it (`queue_destroy`) and some user `DESTROY` already exists.
+///
+/// Decided once, at construction, as rakudo does: a `DESTROY` added later (an
+/// `.^add_method`, a class declared or `EVAL`ed afterwards) runs for the
+/// instances built after it, not for those already alive. It is also what
+/// keeps a program with no `DESTROY` anywhere off the DESTROY bookkeeping: no
+/// `live_instance_refcounts` entry at birth, and `finalize_destroy` returns
+/// on its first test at death.
+// Cost: O(1) (one atomic load).
+#[inline]
+fn destroy_applies_at_birth(queue_destroy: bool) -> bool {
+    queue_destroy && super::any_destroy_method_declared()
+}
+
 impl InstanceAttrs {
     /// Build a private attribute store for a role mixin. It reuses the
     /// interior-mutability and GC tracing machinery of ordinary instances but
@@ -119,6 +134,7 @@ impl InstanceAttrs {
         id: u64,
         queue_destroy: bool,
     ) -> Self {
+        let queue_destroy = destroy_applies_at_birth(queue_destroy);
         if queue_destroy && let Ok(mut counts) = live_instance_refcounts(id).lock() {
             *counts.entry(id).or_insert(0) += 1;
         }
@@ -204,6 +220,8 @@ impl InstanceAttrs {
         id: u64,
         queue_destroy: bool,
     ) -> Self {
+        // An alias of an instance shares its decision (`with_class` passes the
+        // source's own flag), so it is not re-asked here.
         if queue_destroy && let Ok(mut counts) = live_instance_refcounts(id).lock() {
             *counts.entry(id).or_insert(0) += 1;
         }
@@ -834,8 +852,9 @@ impl InstanceAttrs {
         // Nothing in this program declares a user `DESTROY`, so the queued item
         // could only be walked and thrown away. Checked AFTER the refcount
         // bookkeeping above (skipping that would leak `live_instance_refcounts`
-        // entries) and at DROP time, so a `DESTROY` registered later still
-        // fires for every instance that dies after it.
+        // entries). With `queue_destroy` decided at birth
+        // (`destroy_applies_at_birth`) this cannot fail for an instance that
+        // got this far; it stays as a guard.
         if !super::any_destroy_method_declared() {
             return;
         }
