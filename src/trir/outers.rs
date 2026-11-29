@@ -130,9 +130,23 @@ impl Interpreter {
             && *g == self.trir_outer_cache_gen()
             && *p == self.current_package_sym()
         {
+            // Most calls write none of the free variables, so a slot usually
+            // still holds what its binding holds: leave it, rather than clone
+            // the same word again and release the copy it replaces (#19537).
             for (i, v) in bindings.iter().enumerate() {
-                let v = super::entry::deref_cell(v);
-                self.trir.outers[base + i] = v;
+                let slot = &mut self.trir.outers[base + i];
+                match v.as_container_ref() {
+                    Some(cell) => {
+                        if !cell.holds_binding(slot) {
+                            *slot = cell.load();
+                        }
+                    }
+                    None => {
+                        if !v.same_binding(slot) {
+                            *slot = v.clone();
+                        }
+                    }
+                }
             }
             return true;
         }
