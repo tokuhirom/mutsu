@@ -216,20 +216,23 @@ impl Interpreter {
         }
         let lex_gen = self.trir_outer_cache_gen();
         let pkg = self.current_package_sym();
-        let key = (outer_base, callee.id, lex_gen, pkg);
+        let key = (callee.id, lex_gen, pkg);
         let activation = self.env().runs_in_activation_frame();
         if !activation
-            && self.trir.region_outers == Some(key)
             && self.trir.outers.len() == base + n
-            && self.trir.region_bindings.len() == n
+            && let Some(m) = self.trir.region_memos.last()
+            && m.base == outer_base
+            && m.key == key
+            && m.bindings.len() == n
         {
             let t = &mut self.trir;
-            for (slot, binding) in t.outers[base..].iter_mut().zip(&t.region_bindings) {
+            let m = t.region_memos.last().expect("checked above");
+            for (slot, binding) in t.outers[base..].iter_mut().zip(&m.bindings) {
                 *slot = super::entry::deref_cell(binding);
             }
             return true;
         }
-        self.trir.region_outers = None;
+        self.trir.drop_region_memos(outer_base);
         self.trir.outers.truncate(base);
         let seeding = TrFrame {
             outer_base,
@@ -246,9 +249,12 @@ impl Interpreter {
             && *g == lex_gen
             && *p == pkg
         {
-            self.trir.region_bindings.clear();
-            self.trir.region_bindings.extend(bindings.iter().cloned());
-            self.trir.region_outers = Some(key);
+            let bindings = bindings.clone();
+            self.trir.region_memos.push(super::frame::RegionMemo {
+                base: outer_base,
+                key,
+                bindings,
+            });
         }
         true
     }
@@ -262,7 +268,7 @@ impl Interpreter {
         let a = self.trir.inline.pop()?;
         if a.seeded {
             self.trir.outers.truncate(a.outer_base as usize);
-            self.trir.region_outers = None;
+            self.trir.drop_region_memos(a.outer_base);
         }
         self.trir_finish_deferred_routine();
         Some(a)

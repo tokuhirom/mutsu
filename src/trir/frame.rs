@@ -55,14 +55,24 @@ pub(crate) struct TrStacks {
     /// The inlined callees running now (ADR-8673 D2, `inline_exec.rs`).
     pub(crate) inline: super::inline_exec::InlineRegions,
     /// Which callee's free variables sit at a region's base in `outers`
-    /// after its pending region returned: `(base, callee chunk id, lexical
-    /// generation, package)`. A later region of that callee at that base
-    /// re-reads the remembered bindings instead of resolving them again
-    /// (`trir_seed_region_outers`). Cleared whenever `outers` is cut below
-    /// the base.
-    pub(crate) region_outers: Option<(u32, u64, u64, crate::symbol::Symbol)>,
-    /// The bindings (cells or plain values) behind `region_outers`.
-    pub(crate) region_bindings: Vec<Value>,
+    /// after its pending region returned, one entry per base, innermost
+    /// last. A later region of that callee at that base re-reads the
+    /// remembered bindings instead of resolving them again
+    /// (`trir_seed_region_outers`). An entry goes when `outers` is cut below
+    /// its base: a frame's pop drops its own entries and keeps its caller's.
+    pub(crate) region_memos: Vec<RegionMemo>,
+}
+
+/// One entry of [`TrStacks::region_memos`].
+#[derive(Debug)]
+pub(crate) struct RegionMemo {
+    /// Where the callee's free variables start in `outers`.
+    pub(crate) base: u32,
+    /// The callee chunk's id, and the lexical generation and package its
+    /// bindings were resolved under.
+    pub(crate) key: (u64, u64, crate::symbol::Symbol),
+    /// The bindings (cells or plain values) the free-variable cache held.
+    pub(crate) bindings: Vec<Value>,
 }
 
 /// See [`TrStacks::str_memo`].
@@ -111,17 +121,20 @@ impl TrStacks {
         // stacks exactly as it found them.
         drop_above(&mut self.ol, frame.obase as usize);
         drop_above(&mut self.outers, frame.outer_base as usize);
-        if self
-            .region_outers
-            .is_some_and(|(base, ..)| base >= frame.outer_base)
-        {
-            self.region_outers = None;
-        }
+        self.drop_region_memos(frame.outer_base);
         self.ns.truncate(frame.ns_mark as usize);
         drop_above(&mut self.os, frame.os_mark as usize);
         if frame.nbase == 0 && frame.obase == 0 {
             // The outermost frame is gone: do not keep its text alive.
             self.str_memo = None;
+        }
+    }
+
+    /// Forget the region memos at or above `base`.
+    // Cost: O(k), k = memos dropped.
+    pub(crate) fn drop_region_memos(&mut self, base: u32) {
+        while self.region_memos.last().is_some_and(|m| m.base >= base) {
+            self.region_memos.pop();
         }
     }
 
@@ -131,7 +144,7 @@ impl TrStacks {
             .iter()
             .chain(self.os.iter())
             .chain(self.outers.iter())
-            .chain(self.region_bindings.iter())
+            .chain(self.region_memos.iter().flat_map(|m| m.bindings.iter()))
     }
 }
 
