@@ -177,6 +177,27 @@ impl Interpreter {
         Some(result)
     }
 
+    /// Whether [`Self::try_ctor_lane_kv`] could answer `Class.new` for
+    /// `class_sym` at all, whatever the arguments: the lane holds the class,
+    /// its own default constructor answers, no BUILD/TWEAK binds from Pairs,
+    /// and the construction kernel expresses the class. A caller that must
+    /// do work to gather the values asks this first, so a class the kernel
+    /// refuses costs no value reads.
+    // Cost: O(1) once the class's kernel verdict is memoized: two hash
+    // probes and flag reads.
+    pub(crate) fn ctor_lane_kv_class_ok(&mut self, class_sym: crate::symbol::Symbol) -> bool {
+        if self.caches.ctor_lane.is_empty() || !self.ctor_lane_hit(class_sym) {
+            return false;
+        }
+        let Some(installed) = self.caches.ctor_lane.get(&class_sym).map(std::sync::Arc::clone) else {
+            return false;
+        };
+        installed.eligible
+            && !installed.has_build
+            && !installed.has_tweak
+            && self.ctor_kernel_class_ok(class_sym, &installed)
+    }
+
     /// Whether the lane holds `class_sym` for the current registry generation
     /// and class shape: the plan it installed is still the class's plan.
     // Cost: O(1), two hash probes.

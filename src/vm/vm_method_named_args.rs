@@ -181,6 +181,7 @@ impl Interpreter {
             return None;
         };
         if spec.entries.len() > MAX_VALUES
+            || !self.ctor_lane_kv_class_ok(class_sym)
             || !self.lazy_named_ctor_candidate(code, name_idx, None, false, base)
         {
             return None;
