@@ -73,6 +73,12 @@ pub(super) const fn kind_may_nest(kind: Kind) -> bool {
 /// Release the payload owned by `bits`, deferring it when too many releases
 /// are already nested on this thread.
 ///
+/// The common case -- below the depth limit, nothing parked -- is a load, a
+/// store, the release and a store back. The limit's parking, the outermost
+/// release's drain and the thread-teardown fallback live out of line, so this
+/// path keeps only what it needs across the release call (#19537: with them
+/// inlined, every release saved and restored six registers).
+///
 /// # Safety
 /// `bits` must be a live word of `kind` whose ownership is being consumed
 /// (exactly once), as for `payload_op(.., PayloadOp::Release)`.
@@ -83,20 +89,12 @@ pub(super) unsafe fn release_nested(kind: Kind, bits: u64) {
     // directly then (the recursion is what it was before this guard).
     let Ok(depth) = DEPTH.try_with(Cell::get) else {
         // SAFETY: forwarded from the caller.
-        unsafe { payload_op(kind, bits, PayloadOp::Release) };
+        unsafe { release_unguarded(kind, bits) };
         return;
     };
     if depth >= MAX_NESTED_RELEASES {
-        // SAFETY: the caller hands over this word's ownership; the parked
-        // `NanBox` now owns it and releases it when the work list drops it.
-        let word = NanBox(unsafe { std::num::NonZeroU64::new_unchecked(bits) });
-        // If the work list is already torn down the closure is dropped
-        // uncalled, which drops (releases) `word` there: never a leak or a
-        // double release.
-        let parked = DEFERRED.try_with(|q| q.borrow_mut().push(word)).is_ok();
-        if parked {
-            let _ = PARKED.try_with(|n| n.set(n.get() + 1));
-        }
+        // SAFETY: forwarded from the caller.
+        unsafe { park(bits) };
         return;
     }
     let _ = DEPTH.try_with(|d| d.set(depth + 1));
@@ -108,9 +106,45 @@ pub(super) unsafe fn release_nested(kind: Kind, bits: u64) {
     let _ = DEPTH.try_with(|d| d.set(depth));
 }
 
+/// [`release_nested`] once this thread's locals are gone: release directly.
+///
+/// # Safety
+/// As for [`release_nested`].
+// Cost: O(1) plus the payload's own release.
+#[cold]
+#[inline(never)]
+unsafe fn release_unguarded(kind: Kind, bits: u64) {
+    // SAFETY: forwarded from the caller.
+    unsafe { payload_op(kind, bits, PayloadOp::Release) };
+}
+
+/// Park `bits` on the work list: [`MAX_NESTED_RELEASES`] releases are already
+/// in progress on this thread.
+///
+/// # Safety
+/// As for [`release_nested`]: the parked word takes over `bits`' ownership.
+// Cost: O(1) amortized (a work-list push).
+#[cold]
+#[inline(never)]
+unsafe fn park(bits: u64) {
+    // SAFETY: the caller hands over this word's ownership; the parked
+    // `NanBox` now owns it and releases it when the work list drops it.
+    let word = NanBox(unsafe { std::num::NonZeroU64::new_unchecked(bits) });
+    // If the work list is already torn down the closure is dropped
+    // uncalled, which drops (releases) `word` there: never a leak or a
+    // double release.
+    let parked = DEFERRED.try_with(|q| q.borrow_mut().push(word)).is_ok();
+    if parked {
+        let _ = PARKED.try_with(|n| n.set(n.get() + 1));
+    }
+}
+
 /// Release every parked word, each from depth 1 so the drain itself never
 /// recurses into another drain. Runs only from the outermost release, with
 /// [`DEPTH`] at 1.
+// Cost: O(p) releases, p = parked words.
+#[cold]
+#[inline(never)]
 fn drain_deferred() {
     // `try_with`: a thread-local `Value` dropped during thread teardown runs
     // here after the work list itself may be gone (nothing is parked then).
