@@ -440,7 +440,7 @@ impl Interpreter {
             // out of the same cells, so a writeback loop mutates through
             // into `@a`. That whole arm runs here now instead of at the
             // `.grep` call. See `MapGrepMode::GrepArray`.
-            MapGrepMode::GrepArray(source) => match source.view() {
+            MapGrepMode::GrepArray(source) | MapGrepMode::GrepArrayValues(source) => match source.view() {
                 // A `List` literal's elements have no container of their own
                 // (`(1,2,3).grep(...)[0].VAR` is `Int`): promoting its slots would
                 // mint scratch cells and hand them out. A list whose elements
@@ -458,6 +458,7 @@ impl Interpreter {
                         &crate::runtime::methods_collection_ops::GrepAdverb::V,
                         start..end,
                         max_matches,
+                        matches!(mode, MapGrepMode::GrepArray(_)),
                         plan,
                         out,
                     )
