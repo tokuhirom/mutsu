@@ -373,17 +373,7 @@ impl Interpreter {
     /// by its built-in type alone.
     // Cost: O(1).
     pub(crate) fn builtin_scalar_kind(left: &Value) -> Option<Symbol> {
-        use crate::symbol::wk;
-        Some(match left.view() {
-            ValueView::Int(_) | ValueView::BigInt(_) => wk::int_type(),
-            ValueView::Num(_) => wk::num_type(),
-            ValueView::Str(_) => wk::str_type(),
-            ValueView::Bool(_) => wk::bool_type(),
-            ValueView::Rat(..) => wk::rat_type(),
-            ValueView::FatRat(..) => wk::fat_rat(),
-            ValueView::Complex(..) => wk::complex_type(),
-            _ => return None,
-        })
+        left.builtin_scalar_type()
     }
 
     /// The built-in type of a plain `List`, `Array` or `Hash` receiver, whose

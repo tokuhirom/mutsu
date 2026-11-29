@@ -83,6 +83,7 @@ pub(crate) use collections::composed_real::is_user_real_instance;
 pub(crate) use collections::composed_roles;
 pub(crate) use collections::list_transform::flat_defers_long_list;
 pub(crate) use collections::list_transform::flat_plain as flat_list;
+pub(crate) use collections::pair::{key as pair_key_row, value as pair_value_row};
 pub(crate) use collections::positional::is_native_array;
 pub(crate) use collections::sampling::callable_count as sampling_callable_count;
 pub(crate) use collections::{

@@ -469,7 +469,7 @@ pub(super) unsafe extern "C" fn ret(
 /// per step. Native code runs no per-op line update, which is why every call
 /// site body starts with `sync_source_line`.
 #[inline]
-fn call_site_status(
+pub(super) fn call_site_status(
     interp: &mut Interpreter,
     code: &CompiledCode,
     r: Result<(), RuntimeError>,

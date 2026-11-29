@@ -238,6 +238,12 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
+        // A pure built-in method on an inert scalar with no arguments,
+        // answered from the site's memo before anything else
+        // (`vm_scalar_row_front`).
+        if let Some(result) = self.try_scalar_row_front(code, ip) {
+            return result;
+        }
         // Out-of-band named values take their Pairs, and lazy `:$var`
         // arguments are resolved, before anything reads the arguments
         // (`vm_method_named_args`; `vm_lazy_named_args`, #19384).

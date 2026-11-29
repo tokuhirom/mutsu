@@ -38,13 +38,10 @@ pub(crate) fn join<S: AsRef<str>>(parts: &[S], sep: &str) -> String {
 pub(crate) fn join_str_values(parts: &[Value], sep: &str) -> Option<String> {
     let mut bytes = 0usize;
     for v in parts {
-        match v.view() {
-            crate::value::ValueView::Str(body) => bytes += body.byte_len(),
-            _ => return None,
-        }
+        bytes += v.as_str_body()?.byte_len();
     }
     Some(join_by(parts.len(), bytes, sep, |i, out| {
-        if let crate::value::ValueView::Str(body) = parts[i].view() {
+        if let Some(body) = parts[i].as_str_body() {
             out.push_str(body.as_str());
         }
     }))
@@ -85,41 +82,40 @@ fn join_by(
 /// result is built as strands; else O(n1 + n2), n1, n2 = chars of the
 /// operands (a small result, or a join that has to be renormalized).
 pub(crate) fn concat(left: Value, right: &Value) -> Value {
-    use crate::value::ValueView;
     // A unique flat `Str` on the left grows in place: the strand join below
     // declines exactly that left, after measuring both operands.
-    let left = match right.view() {
-        ValueView::Str(suffix) => {
-            match left.str_append_if_unique_flat(&crate::value::StrAppendPlan::for_suffix(
-                suffix.as_str(),
-            )) {
-                Ok(joined) => return joined,
-                Err(left) => left,
-            }
+    // Typed peeks rather than `view()`: the operands are almost always a
+    // `Str` or an `Int`, which answer from the tag.
+    let left = if let Some(suffix) = right.as_str_body() {
+        match left
+            .str_append_if_unique_flat(&crate::value::StrAppendPlan::for_suffix(suffix.as_str()))
+        {
+            Ok(joined) => return joined,
+            Err(left) => left,
         }
-        ValueView::Int(n) => {
-            let digits = super::decimal::IntDecimal::of(n);
-            match left.str_append_if_unique_flat(&crate::value::StrAppendPlan::for_suffix(
-                digits.as_str(),
-            )) {
-                Ok(joined) => return joined,
-                Err(left) => left,
-            }
+    } else if let Some(n) = right.as_int() {
+        let digits = super::decimal::IntDecimal::of(n);
+        match left
+            .str_append_if_unique_flat(&crate::value::StrAppendPlan::for_suffix(digits.as_str()))
+        {
+            Ok(joined) => return joined,
+            Err(left) => left,
         }
-        _ => left,
+    } else {
+        left
     };
     let left = match super::strands::concat(left, right) {
         Ok(joined) => return joined,
         Err(left) => left,
     };
-    if let ValueView::Str(_) = left.view() {
-        if let ValueView::Str(suffix) = right.view() {
+    if left.is_str_value() {
+        if let Some(suffix) = right.as_str_body() {
             let plan = crate::value::StrAppendPlan::for_suffix(suffix.as_str());
             return left.str_appended_nfc(&plan);
         }
         // An `Int` suffix (`$name ~ $count`) is written on the stack, not
         // into a heap `String` that is copied once and freed.
-        if let ValueView::Int(n) = right.view() {
+        if let Some(n) = right.as_int() {
             let digits = super::decimal::IntDecimal::of(n);
             let plan = crate::value::StrAppendPlan::for_suffix(digits.as_str());
             return left.str_appended_nfc(&plan);

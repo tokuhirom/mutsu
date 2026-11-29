@@ -295,7 +295,10 @@ pub(crate) fn try_enter(
         if calls < jit_threshold() {
             return None;
         }
-        match super::vm_jit_compile::compile_chunk(code) {
+        match super::vm_jit_compile::compile_chunk(
+            code,
+            &interp.jit_site_arms(code, 0, code.ops.len()),
+        ) {
             Some(f) => {
                 code.jit.entry.store(f as usize as u64, Ordering::Release);
                 crate::vm::vm_stats::record_jit_compile();
@@ -398,7 +401,12 @@ pub(crate) fn try_enter_range(
             if calls < jit_threshold() {
                 return None;
             }
-            match super::vm_jit_compile::compile_range(code, start, end) {
+            match super::vm_jit_compile::compile_range(
+                code,
+                start,
+                end,
+                &interp.jit_site_arms(code, start, end),
+            ) {
                 Some(f) => {
                     st.entry.store(f as usize as u64, Ordering::Release);
                     crate::vm::vm_stats::record_jit_compile();
