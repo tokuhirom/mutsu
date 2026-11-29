@@ -47,6 +47,9 @@ pub(super) enum LightSigillessBind {
 pub(super) struct LightSigillessBits {
     pub(super) writable: u64,
     pub(super) topic: u64,
+    /// The caller's slot-closed topicalizer slot the topic parameters were
+    /// read from (ADR-19613), or `None` for the env-held `$_`.
+    pub(super) topic_slot: Option<u32>,
 }
 
 impl Interpreter {
@@ -137,7 +140,7 @@ impl Interpreter {
                     return Some(LightSigillessBind::Readonly);
                 }
                 if source == "_" {
-                    return self.light_sigilless_topic_bind(arg, value);
+                    return self.light_sigilless_topic_bind(arg, value, caller_code);
                 }
                 // The routine-reset magic, pseudo-packages, dynamics,
                 // attributes, aggregates and qualified names each have their
@@ -224,9 +227,29 @@ impl Interpreter {
     /// does. A plain value in a read-only `$_` binding is a read-only term; in
     /// a writable one it is [`LightSigillessBind::TopicValue`].
     // Cost: O(1) env probes, plus [`Self::light_sigilless_cell_ok`] for a cell.
-    fn light_sigilless_topic_bind(&self, arg: &Value, value: &Value) -> Option<LightSigillessBind> {
-        if arg.varref_slot()? != u32::MAX {
-            return None;
+    fn light_sigilless_topic_bind(
+        &self,
+        arg: &Value,
+        value: &Value,
+        caller_code: Option<&CompiledCode>,
+    ) -> Option<LightSigillessBind> {
+        let slot = arg.varref_slot()?;
+        if slot != u32::MAX {
+            // A slot-closed topicalizer's `$_` (ADR-19613) holding a plain
+            // value is a writable topic value, as the env-held one is; its
+            // exit writeback targets the slot. A cell in the slot is relayed.
+            let code = caller_code?;
+            if code.locals_sym.get(slot as usize) != Some(&crate::symbol::wk::given_topic())
+                || value.is_proxy_value()
+                || matches!(value.view(), ValueView::HashEntryRef { .. })
+                || Self::light_sigilless_array_is_slice(value)
+            {
+                return None;
+            }
+            if value.is_container_ref() {
+                return Self::light_sigilless_cell_ok(value).then_some(LightSigillessBind::Relay);
+            }
+            return Some(LightSigillessBind::TopicValue);
         }
         let topic = crate::symbol::wk::topic();
         if self.lexicals.sigilless_alias_seen
@@ -306,6 +329,7 @@ impl Interpreter {
     ) -> Result<LightSigillessBits, RuntimeError> {
         let mut writable = 0u64;
         let mut topic = 0u64;
+        let mut topic_slot = None;
         for (param_idx, pd) in cf.param_defs.iter().enumerate().take(actual_count) {
             if !pd.sigilless || pd.named {
                 continue;
@@ -319,6 +343,7 @@ impl Interpreter {
                 }
                 Some(LightSigillessBind::TopicValue) => {
                     let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
+                    topic_slot = arg.varref_slot().filter(|s| *s != u32::MAX);
                     self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg);
                     writable |= 1 << param_idx;
                     topic |= 1 << param_idx;
@@ -355,7 +380,11 @@ impl Interpreter {
                 }
             }
         }
-        Ok(LightSigillessBits { writable, topic })
+        Ok(LightSigillessBits {
+            writable,
+            topic,
+            topic_slot,
+        })
     }
 
     /// The final values of the `topic` parameters (bits as
@@ -415,9 +444,16 @@ impl Interpreter {
     /// `$_`, as the general binder's exit flush writes the final slot value
     /// through the parameter's alias.
     // Cost: O(t) env writes, t = changed topic parameters.
-    pub(super) fn write_back_light_sigilless_topics(&mut self, finals: Vec<Value>) {
+    pub(super) fn write_back_light_sigilless_topics(
+        &mut self,
+        finals: Vec<Value>,
+        topic_slot: Option<u32>,
+    ) {
         for now in finals {
-            self.set_env_with_main_alias("_", now);
+            match topic_slot {
+                Some(slot) => self.locals[slot as usize] = now,
+                None => self.set_env_with_main_alias("_", now),
+            }
         }
     }
 

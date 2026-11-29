@@ -185,7 +185,11 @@ impl<'ast> Visit<'ast> for SlotScan {
             }
             Expr::AssignExpr { name, is_bind, .. } => !*is_bind && name != "_" && plain_name(name),
             Expr::CompoundAssign { target, .. } => !is_topic(target),
-            Expr::MethodCall { args, .. } => self.args_ok(args),
+            // `.EVAL` runs code that reads `$_` by name (a RakuAST
+            // `TopicCall`, a string).
+            Expr::MethodCall { name, args, .. } => {
+                !refused_call(name.as_str()) && self.args_ok(args)
+            }
             Expr::Call { name, args, .. } | Expr::UserRoutineCall { name, args, .. } => {
                 !args.is_empty() && !refused_call(name.as_str()) && self.args_ok(args)
             }
@@ -213,25 +217,30 @@ impl super::Compiler {
             }
             None => {
                 let given_topic = crate::symbol::wk::given_topic();
-                if saved.is_some_and(|s| {
+                let hides = saved.is_some_and(|s| {
                     self.code.locals.get(s as usize).map(String::as_str)
                         == Some(given_topic.as_str())
-                }) {
-                    self.local_map.remove("_");
+                });
+                if !hides {
+                    // Nothing to hide: leave `local_map` as the body's own
+                    // declarations make it (a `-> $_ is copy` keeps its slot).
+                    return TopicSlotScope(None);
                 }
+                self.local_map.remove("_");
             }
         }
-        TopicSlotScope(saved)
+        TopicSlotScope(Some(saved))
     }
 
     /// Undo [`Self::enter_topic_slot_scope`].
     // Cost: O(1).
     pub(super) fn leave_topic_slot_scope(&mut self, scope: TopicSlotScope) {
         match scope.0 {
-            Some(slot) => {
+            None => {}
+            Some(Some(slot)) => {
                 self.local_map.insert("_".to_string(), slot);
             }
-            None => {
+            Some(None) => {
                 self.local_map.remove("_");
             }
         }
@@ -246,5 +255,6 @@ impl super::Compiler {
     }
 }
 
-/// The `$_` mapping an enclosing scope had, restored on leaving a body.
-pub(super) struct TopicSlotScope(Option<u32>);
+/// The `$_` mapping an enclosing scope had, restored on leaving a body;
+/// `None` when entering the body changed nothing.
+pub(super) struct TopicSlotScope(Option<Option<u32>>);

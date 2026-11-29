@@ -1355,7 +1355,10 @@ impl Interpreter {
         // overlay.
         self.finish_light_env(cf, caller_env);
         if !sigilless_topic_finals.is_empty() {
-            self.write_back_light_sigilless_topics(sigilless_topic_finals);
+            self.write_back_light_sigilless_topics(
+                sigilless_topic_finals,
+                sigilless_bits.topic_slot,
+            );
         }
         self.leave_routine_package(saved_package);
         // Leave the callee's compilation unit HERE, alongside every other

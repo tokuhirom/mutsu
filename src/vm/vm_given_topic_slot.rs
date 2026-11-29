@@ -32,6 +32,10 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let topic = self.stack.pop().unwrap_or(Value::NIL);
         let source = self.take_container_ref_for(code);
+        // The element-source tag is a one-shot signal for the next
+        // topicalizer, as `exec_given_op` consumes it: left set, it would make
+        // a later env-path `given` write its topic into that element.
+        self.topic_state.element_source = None;
         let topic = match &source {
             Some((name, source_slot)) => self
                 .given_topic_alias_cell(code, &topic, Some(name), *source_slot, topic_readonly)
