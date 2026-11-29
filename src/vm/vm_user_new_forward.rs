@@ -82,9 +82,12 @@ impl BlessForward {
         let str_const = |idx: u32| cc.constants.get(idx as usize).and_then(Value::as_str);
         let is_slurpy = |idx: u32| str_const(idx) == Some("%_");
         let ops = &cc.ops;
+        // A name test on the slot, not an env read (ADR-14843): the
+        // receiver must be the method's own `self`, not `?CLASS` (a
+        // subclass's `.new` would bless the declaring class instead).
         let self_slot = match ops.first()? {
             OpCode::GetLocal(s)
-                if cc.locals.get(*s as usize).map(String::as_str) == Some("self") =>
+                if cc.locals_sym.get(*s as usize) == Some(&crate::symbol::wk::self_()) =>
             {
                 *s
             }
