@@ -1076,9 +1076,17 @@ impl Interpreter {
             // weight would clobber the MixHash/BagHash. The per-element
             // `write_back_quanthash_value_item` handles that source, so suppress
             // the whole-topic writeback here.
+            //
+            // A bare (scalar) source names the topic's container only while it
+            // holds this item: `for $m<list> { ... }` stages the subscript in
+            // a `__for_scalar_elem_src_*` scalar that holds the whole flattening
+            // list, and a `$_` captured as an argument there (`f($p, $_) = v`)
+            // must stay the element, not box the list (TOML::Thumb, #19609).
             self.topic_state.topic_source_var =
                 if writes_back_topic && !(spec.values_mode && source_mutable_quant) {
-                    container_binding.clone()
+                    container_binding
+                        .clone()
+                        .filter(|src| self.scalar_loop_source_holds_item(code, src, &item))
                 } else {
                     None
                 };
