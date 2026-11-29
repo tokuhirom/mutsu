@@ -44,6 +44,11 @@ deterministic, is the one to compare to a tenth of a percent. Ir is per warm wor
 | bench-json-fast-encode@section | −13.5% | −4.2% | −4.2% |
 | bench-json-fast@section | −1.5% | −4.7% | −4.7% |
 
+With `--enable-opt-safety-checks` (§3.5), a second session of 15 interleaved runs measured
+glibc → jemalloc and glibc → jemalloc + checks: bench-class −7.5% / −5.1% wall and −1.7% / −1.3%
+Ir; encode −11.7% / −10.5% wall and −4.2% / −3.6% Ir; json-fast −11.5% / −11.9% wall and
+−4.6% / −4.2% Ir. The wall difference between the two jemalloc builds is within noise.
+
 Wall time falls by more than Ir because jemalloc's size-class slabs keep same-sized objects
 together (fewer cache and TLB misses). The startup and memory costs separate the two allocators:
 
@@ -83,7 +88,12 @@ seen with the preload came from replacing the dynamic loader's and libc's own al
    (`--with-lg-page=16`, valid on 4K, 16K and 64K kernels; rustc's own aarch64 Linux dist
    build does the same), and aarch64 macOS uses 16K. Both are set in `.cargo/config.toml` as
    target-prefixed `JEMALLOC_SYS_WITH_LG_PAGE` variables. x86_64 keeps 4K.
-5. **`scripts/bench-det.sh` counts the `_rjem_` entry points** alongside libc's, so the
+5. **jemalloc is built with `--enable-opt-safety-checks`** (`-DJEMALLOC_OPT_SAFETY_CHECKS`
+   through target-prefixed `CPPFLAGS` in `.cargo/config.toml`). It aborts on a free whose size
+   class disagrees with the allocation's (Rust always frees with its `Layout`), on a double free
+   (at once for a large block, at least 16 KiB; at the thread-cache flush for a small one), and
+   on slab-metadata mismatches. It costs 0.4-0.6 percentage points of the Ir gain (§2).
+6. **`scripts/bench-det.sh` counts the `_rjem_` entry points** alongside libc's, so the
    allocations column keeps its meaning. On bench-class it counted 101,200 calls under glibc and
    100,899 under jemalloc.
 
@@ -94,8 +104,10 @@ seen with the preload came from replacing the dynamic loader's and libc's own al
   toolchain's default flags. What changes is the allocator's own integrity checking for Rust
   allocations. glibc detects some heap corruption at `free` (safe-linking of tcache and fastbin
   pointers, double-free detection by the tcache key, chunk-size sanity checks) and aborts.
-  jemalloc does fewer such checks, so a heap-corrupting bug in mutsu's `unsafe` code is less
-  likely to abort and more likely to go unnoticed. `docs/security.md` requires memory safety
+  jemalloc with `--enable-opt-safety-checks` (§3.5) catches size mismatches and double frees,
+  the latter later than glibc for small blocks. It has nothing like safe-linking, though its free
+  lists are not stored inside freed blocks, so that corruption shape differs. A heap-corrupting
+  bug in mutsu's `unsafe` code is somewhat less likely to abort. `docs/security.md` requires memory safety
   without depending on the allocator to catch violations, so this is a loss of defence in depth,
   not of a guarantee. That is why this ADR is Proposed and its PR waits for the maintainer.
 - **Supply chain.** `tikv-jemallocator` and `tikv-jemalloc-sys` are maintained by the TiKV
