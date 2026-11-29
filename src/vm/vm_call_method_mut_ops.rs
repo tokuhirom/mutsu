@@ -223,6 +223,18 @@ impl Interpreter {
         modifier_idx: Option<u32>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        // `@outer.push($v)` on a plain Array receiver: an in-place append
+        // (`vm_call_method_mut_push_lane.rs`). Scoped like this function's own
+        // exit: nothing below ran, so nothing pending was set.
+        if target_slot.is_none()
+            && modifier_idx.is_none()
+            && arity == 1
+            && !name.quoted
+            && name.raw == "push"
+            && self.try_stack_receiver_array_push(code.const_sym(target_name_idx))
+        {
+            return Ok(());
+        }
         let name = self.perl_as_raku_name(name, modifier_idx, arity);
         let quoted = name.quoted;
         // An ordinary instance receiver whose call the accessor or plain-method
