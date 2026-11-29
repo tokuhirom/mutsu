@@ -68,29 +68,53 @@ impl Interpreter {
     /// attributive named parameters from `args` into `cell`, the attribute
     /// cell of the object under construction `inv`. `false`, with nothing
     /// written, when the fast-path gate refuses this call: the caller then
-    /// runs the step's frame as before.
-    // Cost: O(p * a), p = parameters, a = arguments (the gate and the named
-    // matches).
+    /// runs the step's frame as before. `replay_gate`: the step has a
+    /// lean-frame plan, whose replay of the gate's verdict stands in for the
+    /// gate.
+    // Cost: O(p * a), p = parameters, a = arguments (the gate or its replay,
+    // and the named matches).
     pub(super) fn run_bind_only_phase_step(
         &mut self,
-        owner: &str,
         owner_sym: Symbol,
         def: &MethodDef,
         inv: &Value,
-        cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
-        args: &[Value],
+        target: crate::vm::vm_named_param_bind::AttrTarget<'_>,
+        pargs: &crate::vm::vm_phase_step_lean::PhaseStepArgs<'_>,
+        replay_gate: bool,
     ) -> bool {
+        let args = pargs.args;
+        let cell = target.cell;
         let Some(cc) = def.compiled_code.as_ref() else {
             return false;
         };
-        // A CStruct keeps its fields in native memory, which the frame
-        // re-reads and writes back around the call.
-        if self.cstruct_class_name(owner).is_some() {
-            return false;
-        }
-        let gate = self.method_fast_gate(def, cc, owner, inv, CallAttrs::Cell(cell), args);
-        if !gate.fast || gate.has_rw_params || gate.has_attr_aliases {
-            return false;
+        let owner = owner_sym.as_str();
+        if replay_gate {
+            // The step also has a lean-frame plan, so its signature is one
+            // whose gate verdict the plan replays from four per-call
+            // questions (`vm_phase_step_lean`), and its class is no CStruct
+            // (the plan refused those). The cell carries no alias metadata
+            // (the caller asked).
+            if !self.phase_step_lean_args_ok(def, pargs) {
+                return false;
+            }
+            #[cfg(debug_assertions)]
+            {
+                let gate = self.method_fast_gate(def, cc, owner, inv, CallAttrs::Cell(cell), args);
+                debug_assert!(
+                    gate.fast && !gate.has_rw_params && !gate.has_attr_aliases,
+                    "bind-only replay disagrees with the fast-path gate: {gate:?}"
+                );
+            }
+        } else {
+            // A CStruct keeps its fields in native memory, which the frame
+            // re-reads and writes back around the call.
+            if self.cstruct_class_name(owner).is_some() {
+                return false;
+            }
+            let gate = self.method_fast_gate(def, cc, owner, inv, CallAttrs::Cell(cell), args);
+            if !gate.fast || gate.has_rw_params || gate.has_attr_aliases {
+                return false;
+            }
         }
         for (idx, pd) in def.param_defs.iter().enumerate() {
             if pd.is_invocant || !pd.named {
@@ -99,7 +123,7 @@ impl Interpreter {
             // The fast binder's own named arm (`vm_named_param_bind`); the
             // shapes `phase_step_bind_only` admits need nothing of the caller
             // beyond the attribute write it performs.
-            self.bind_named_param_fast(owner_sym, def, idx, pd, args, Some(cell));
+            self.bind_named_param_fast(owner_sym, def, idx, pd, args, Some(target));
         }
         true
     }

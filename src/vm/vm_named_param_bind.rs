@@ -12,6 +12,7 @@
 //! shared cell, as `bind_param_value` does, before the frame's locals are
 //! seeded from the cell.
 
+pub(crate) use super::vm_attr_param_slots::{AttrSlotHint, AttrTarget};
 use super::*;
 
 /// What a caller of [`Interpreter::bind_named_param_fast`] has to do besides
@@ -33,8 +34,9 @@ impl Interpreter {
     /// Bind the named parameter `pd` (index `idx` of `method_def`, declared by
     /// `owner_sym`) from `args`. `attrs_cell` is the invocant's attribute
     /// cell, written for an attributive parameter.
-    // Cost: O(a), a = arguments (the last-wins key scan), plus one intern and
-    // up to four attribute-map probes for an attributive parameter.
+    // Cost: O(a), a = arguments (the last-wins key scan), plus up to four
+    // attribute-map probes for an attributive parameter (its interned base
+    // name is memoized on the def).
     pub(crate) fn bind_named_param_fast(
         &mut self,
         owner_sym: Symbol,
@@ -42,8 +44,10 @@ impl Interpreter {
         idx: usize,
         pd: &crate::ast::ParamDef,
         args: &[Value],
-        attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
+        attrs: Option<AttrTarget<'_>>,
     ) -> (Value, NamedParamBind) {
+        let attrs_cell = attrs.map(|t| t.cell);
+        let hint = attrs.and_then(|t| t.hint);
         let mut outcome = NamedParamBind::Plain;
         let bound = Self::named_param_fast_match_key(pd).and_then(|key| {
             args.iter().rev().find_map(|a| {
@@ -59,13 +63,36 @@ impl Interpreter {
                 }
             })
         });
+        let attributive = crate::value::attr_twigil_base(&pd.name);
         let bound = bound.map(|value| {
-            if crate::value::attr_twigil_base(&pd.name).is_some() {
+            if attributive.is_some() {
                 value.deref_container()
             } else {
                 value
             }
         });
+        // An attributive `@`/`%` parameter is the attribute's assignment
+        // (`@!a = <arg>`): when the attribute holds a plain container, the
+        // contents land in it, as rakudo's `Array.STORE`/`Hash.STORE` do.
+        if let Some((_, is_private)) = attributive
+            && let Some(cell) = attrs_cell
+            && let Some(sigil @ ('@' | '%')) = crate::value::attr_twigil_sigil(&pd.name)
+            && (bound.is_some()
+                || (pd.default.is_none()
+                    && method_def
+                        .named_fast(idx)
+                        .is_none_or(|plan| plan.fill.is_none())))
+            && let Some(stored) = self.bind_attr_aggregate_in_place(
+                owner_sym,
+                method_def,
+                idx,
+                (is_private, sigil),
+                bound.as_ref(),
+                AttrTarget { cell, hint },
+            )
+        {
+            return (stored, outcome);
+        }
         let val = match bound {
             // A `:$x is raw` the gate admitted (`method_container_args_light`)
             // and the promotion rewrote: a shared cell or a Proxy aliases the
@@ -116,7 +143,7 @@ impl Interpreter {
         // Attributive param: write the one attribute through `self`'s shared
         // cell (the single-key cell write `bind_param_value` performs) BEFORE
         // the frame's locals are read off the cell.
-        if let Some((attr_name, is_private)) = crate::value::attr_twigil_base(&pd.name)
+        if let Some((_, is_private)) = attributive
             && let Some(cell) = attrs_cell
         {
             // Inside a BUILD phase this bind counts as "BUILD set it", even
@@ -126,14 +153,18 @@ impl Interpreter {
             // this via its exit attr-local sync through
             // `write_attr_cell_by_key`; the fast binders record it here. No-op
             // outside BUILD.
-            let bare_sym = Symbol::intern(attr_name);
             // A scalar and a container attribute may share a bare name
             // (`has %!c; has $!c`); resolve the storage key by sigil so `:$!c`
             // does not overwrite the `%!c` slot.
             let sigil = crate::value::attr_twigil_sigil(&pd.name).unwrap_or('$');
-            let attr_sym =
-                Self::attr_key_in_map(Some(owner_sym), bare_sym, is_private, sigil, &cell.as_map())
-                    .unwrap_or(bare_sym);
+            let (attr_sym, _) = Self::attributive_param_key(
+                owner_sym,
+                method_def,
+                idx,
+                (is_private, sigil),
+                &cell.as_map(),
+                hint,
+            );
             self.record_build_attr_write(cell, attr_sym);
             cell.insert(attr_sym, val.clone());
         }

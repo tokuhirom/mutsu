@@ -1,0 +1,1 @@
+Aggregate attributes now keep their owning container descriptor through generated public accessors. For example, `$object.items.VAR.name` reports `@!items` for `has @.items`, including empty, initialized, and constructor-supplied attributes. Explicit `:=` binding still reports the bound source container's name.

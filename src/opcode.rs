@@ -2892,6 +2892,12 @@ pub(crate) enum OpCode {
     /// generation. Nothing is on the stack. Otherwise the same work as
     /// [`OpCode::NqpOp`], which every other `create` site keeps.
     NqpCreateC(Box<crate::trir::class_operand::ClassOperandSite>),
+    /// `nqp::istype(EXPR, Type)` whose type operand compiled to a lone
+    /// `LoadConst` of a type object: the tested value is on the stack, the
+    /// type is the site's, and the site keeps a copy of the type-check memo's
+    /// answer per built-in receiver kind (`crate::nqp_istype_site`).
+    /// Otherwise the same work as [`OpCode::NqpOp`] for `nqp::istype`.
+    NqpIsTypeC(Box<crate::nqp_istype_site::NqpIsTypeSite>),
     /// Expression-level function call whose literal named args travel
     /// out-of-band: `arity` values on the stack, of which the positions
     /// listed in `CompiledCode::named_arg_specs[spec_idx]` are named-arg
@@ -10934,6 +10940,7 @@ impl CompiledCode {
                     .get(*slot as usize)
                     .is_some_and(|name| !matches!(name.as_str(), "?CLASS" | "?ROLE")),
                 OpCode::NqpOp { id, .. } => !nqp_op_names_lexical(*id, false),
+                OpCode::NqpIsTypeC(_) => true,
                 // A non-rw routine decontainerizes a tail call's result
                 // (`compile_tail_expr`); that reads the stack top only.
                 OpCode::DerefContainer => true,
@@ -14829,6 +14836,17 @@ pub(crate) const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 pub(crate) struct NamedArgsSpec {
     /// In argument (stack) order.
     pub(crate) entries: Vec<NamedArgEntry>,
+    /// The entries' keys, in the same order, for a lane that binds the
+    /// values by key straight off the stack (`try_ctor_lane_kv`).
+    pub(crate) keys: Vec<Symbol>,
+}
+
+impl NamedArgsSpec {
+    /// The spec of `entries` (in stack order).
+    pub(crate) fn new(entries: Vec<NamedArgEntry>) -> Self {
+        let keys = entries.iter().map(|e| e.sym).collect();
+        NamedArgsSpec { entries, keys }
+    }
 }
 
 /// One named argument of a [`NamedArgsSpec`].
@@ -14849,6 +14867,10 @@ pub(crate) struct NamedArgEntry {
     /// built (`materialize_named_args`): a lane that binds the value by key
     /// takes it bare, without the `VarRef` allocation.
     pub(crate) wrap: Option<(u32, u32)>,
+    /// The value is a readonly parameter's (`-> $i { C.new(k => $i) }`):
+    /// the Pair-building route wraps it in the readonly binding container a
+    /// `MakeNamedArg { readonly: true }` would have built.
+    pub(crate) readonly: bool,
 }
 
 /// Precomputed bind plan for the light named-call path: what

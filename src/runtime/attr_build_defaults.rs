@@ -169,6 +169,8 @@ impl Interpreter {
         };
         let attr_type_constraints = self.attribute_type_constraints_shared(class_key);
         let class_attrs = self.class_attributes_shared(class_key);
+        let owned_plan = plan.is_none().then(|| self.native_ctor_plan(class_name));
+        let descriptor_plan = plan.or(owned_plan.as_deref());
         for d in deferred {
             let key = super::attribute_storage_key(&class_attrs, &d.name, d.sigil);
             if written.contains(&key) {
@@ -274,7 +276,18 @@ impl Interpreter {
             } else {
                 val
             };
-            let val = Self::itemize_attr_store_value(d.sigil, val);
+            let mut val = Self::itemize_attr_store_value(d.sigil, val);
+            if let Some(plan) = descriptor_plan
+                && let Some(slot) = plan.layout.slot_of(key)
+                && !plan.attr_binds[slot]
+                && let Some(name) = plan.attr_descriptor_names[slot].as_deref()
+            {
+                // A default expression assigns into the attribute's own
+                // container. Detach a source aggregate before naming it, so
+                // `has @.a = @source` leaves `@source.VAR.name` intact.
+                val = val.detached_container_copy().unwrap_or(val);
+                val.stamp_descriptor_name(name);
+            }
             if d.default_is_seed {
                 cell.insert_seed(key, val);
             } else {

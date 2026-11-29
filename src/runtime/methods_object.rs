@@ -539,6 +539,12 @@ impl Interpreter {
                 .map(|a| super::attribute_storage_key(class_attrs.as_ref(), &a.name, a.sigil))
                 .collect::<Vec<_>>(),
         );
+        let attr_descriptor_names = std::sync::Arc::new(
+            class_attrs
+                .iter()
+                .map(|a| matches!(a.sigil, '@' | '%').then(|| format!("{}!{}", a.sigil, a.name)))
+                .collect::<Vec<_>>(),
+        );
         // MRO-resolved `is Type` container traits for every declared attribute
         // (usually empty — the registry map is keyed by declaring class).
         let attr_is_types = std::sync::Arc::new(
@@ -649,6 +655,14 @@ impl Interpreter {
                         && !a.default_is_trait
                     {
                         crate::value::AttrStoreKind::PlainArray
+                    } else if a.sigil == '%'
+                        && attr_constraints[i].is_none()
+                        && a.where_constraint.is_none()
+                        && !has_smiley
+                        && !attr_is_types.contains_key(&a.name)
+                        && !a.default_is_trait
+                    {
+                        crate::value::AttrStoreKind::PlainHash
                     } else if a.sigil != '$'
                         || a.where_constraint.is_some()
                         || has_smiley
@@ -717,6 +731,7 @@ impl Interpreter {
             quanthash_base: std::sync::OnceLock::new(),
             class_attrs,
             attr_syms,
+            attr_descriptor_names,
             type_constraints,
             has_build,
             has_tweak,

@@ -59,7 +59,7 @@ impl Interpreter {
     /// whose upvalue slot `exec_get_upvalue_op` ignores.
     // Cost: O(1).
     #[inline]
-    fn with_shared_upvalue_cell<R>(
+    pub(super) fn with_shared_upvalue_cell<R>(
         &self,
         index: u32,
         f: impl FnOnce(&crate::value::ContainerCell) -> Option<R>,

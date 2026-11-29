@@ -313,6 +313,7 @@ impl TrirCompiler<'_> {
             | TrOp::StrToCodesS
             | TrOp::StrFromCodesS
             | TrOp::P6ScalarWithValueS
+            | TrOp::CreateO
             | TrOp::ConcatN(_)
             | TrOp::ConcatBin
             | TrOp::DupObj

@@ -208,6 +208,16 @@ impl Interpreter {
         else {
             return Ok(LoopOutcome::Declined);
         };
+        // The kernel reads view `k` as `elem_reads[k]`'s, with no slot check
+        // of its own (`Em::elem_read`).
+        if !info
+            .elem_read_slots
+            .iter()
+            .copied()
+            .eq(elem_reads.iter().map(|r| r.0))
+        {
+            return Ok(LoopOutcome::Declined);
+        }
         // A readonly check that fails raises on the generic path, at its op.
         for &(modify, name_idx) in info.readonly_checks.iter() {
             let r = if modify {
@@ -223,6 +233,12 @@ impl Interpreter {
         // it, which a user `^find_method` could intercept (the plain-piece
         // fast path of `exec_string_concat_plain` asks the same).
         if info.str_keys && crate::runtime::find_method_intercept::any_user_find_method() {
+            return Ok(LoopOutcome::Declined);
+        }
+        // A captured array's element read answers through the core subscript
+        // only while these hold; each changes only when code runs, and a
+        // kernel runs none, so they are asked once here (`vm_kernel_upvalue`).
+        if info.upvalue_index_reads && !super::vm_kernel_upvalue::upvalue_index_entry_ok(self) {
             return Ok(LoopOutcome::Declined);
         }
         // Each `.Num` site must reach the built-in method: the method lane
@@ -403,6 +419,8 @@ impl Interpreter {
                     num_sites: typed.num_sites.clone().into_boxed_slice(),
                     calls: typed.calls.clone().into_boxed_slice(),
                     str_keys: typed.str_keys,
+                    elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
+                    upvalue_index_reads: typed.upvalue_index_reads,
                 }))
             });
         if compiled.is_some() {

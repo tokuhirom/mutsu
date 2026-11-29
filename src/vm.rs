@@ -195,6 +195,7 @@ mod vm_attr_aggregate_slot;
 mod vm_attr_global_site;
 use vm_attr_global_site::GlobalAttrSite;
 mod vm_attr_array_store_lane;
+pub(crate) mod vm_attr_param_slots;
 mod vm_attr_site;
 mod vm_attr_store_lane;
 mod vm_attr_type_constraint;
@@ -241,12 +242,14 @@ mod vm_comparison_order_ops;
 mod vm_ctor_arg_scan;
 mod vm_ctor_early_lane;
 mod vm_ctor_lane;
+mod vm_ctor_site_front;
 mod vm_eqv_instances;
 mod vm_instance_method_front;
 mod vm_lazy_named_args;
 mod vm_method_named_args;
 mod vm_multi_light_call;
 pub(crate) mod vm_named_param_bind;
+mod vm_nqp_istype_site;
 mod vm_operator_values;
 pub(crate) mod vm_phase_step_lean;
 mod vm_pseudo_method_lane;
@@ -368,13 +371,18 @@ mod vm_kernel_compile;
 #[cfg(feature = "jit")]
 mod vm_kernel_elem;
 #[cfg(feature = "jit")]
+mod vm_kernel_elem_node;
+#[cfg(feature = "jit")]
 mod vm_kernel_hash;
+#[cfg(feature = "jit")]
+mod vm_kernel_upvalue;
 mod vm_lazy_front_mutate;
 mod vm_lazy_index_prefix;
 mod vm_lazy_slip;
 mod vm_lazy_strict_force;
 mod vm_let_save_elem;
 mod vm_local_cell_adoption;
+mod vm_loop_body_release;
 mod vm_loop_cstyle_repeat;
 mod vm_loop_exit_guard;
 #[cfg(feature = "jit")]
@@ -421,6 +429,8 @@ pub(crate) mod vm_method_fast_gate;
 mod vm_method_finalize;
 pub(crate) mod vm_method_frame_plan;
 pub(crate) mod vm_method_kernel;
+mod vm_method_kernel_run;
+mod vm_method_kernel_value;
 pub(crate) mod vm_method_lean_frame;
 mod vm_method_named_slurpy;
 mod vm_method_return_spec;

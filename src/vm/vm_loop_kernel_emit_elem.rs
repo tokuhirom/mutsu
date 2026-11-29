@@ -122,7 +122,9 @@ impl Em<'_, '_> {
     /// no call. An index out of range, or an element that is not an inline
     /// `Int` (a `Num` for a `Num` read), bails, as the view helper declines.
     pub(super) fn elem_read(&mut self, slot: u32, index: ClValue, kind: SlotKind) -> ClValue {
-        // The entry fills the views in `elem_reads` order (`try_loop_kernel`).
+        // The entry fills the views in `elem_reads` order, and declines
+        // unless that order is the one this kernel was compiled for
+        // (`LoopKernelInfo::elem_read_slots`), so view `k` is this slot's.
         let Some(k) = self.elem_reads.iter().position(|e| e.0 == slot) else {
             return self.elem_read_call(slot, index, kind);
         };
@@ -130,19 +132,6 @@ impl Em<'_, '_> {
         use crate::value::jit_words as w;
         let base = self.elem.views_offset + (k * std::mem::size_of::<ElemView>()) as i32;
         let mf = MemFlagsData::trusted();
-        // The view must be this slot's: the same check the helper's lookup
-        // makes, so a view filled for another read can never be used.
-        let view_slot = self.b.ins().load(
-            types::I32,
-            mf,
-            self.ctxp,
-            base + std::mem::offset_of!(ElemView, slot) as i32,
-        );
-        let own = self
-            .b
-            .ins()
-            .icmp_imm_s(IntCC::Equal, view_slot, slot as i64);
-        self.guard(own);
         let len = self.b.ins().load(
             self.ptr,
             mf,
@@ -219,6 +208,40 @@ impl Em<'_, '_> {
             SlotKind::Num => types::F64,
         };
         self.b.ins().stack_load(self.ptr, ty, out, 0)
+    }
+
+    /// `GetUpvalue { index }`: the captured `Int`, read through its cell on
+    /// every iteration (`vm_kernel_upvalue`).
+    pub(super) fn upvalue_read(&mut self, index: u32) -> ClValue {
+        let f = super::vm_kernel_upvalue::kernel_upvalue_read_int as *const () as usize;
+        let unused = self.b.ins().iconst(types::I64, 0);
+        self.read_via(self.elem.read, f, index, &[unused], SlotKind::Int)
+    }
+
+    /// `IndexUpvalue { index }` with the `Int` subscript `key`: the captured
+    /// array's `Int` element, read on every iteration (`vm_kernel_upvalue`).
+    pub(super) fn upvalue_index_read(&mut self, index: u32, key: ClValue) -> ClValue {
+        let f = super::vm_kernel_upvalue::kernel_upvalue_index_read_int as *const () as usize;
+        self.read_via(self.elem.read, f, index, &[key], SlotKind::Int)
+    }
+
+    /// `@name[index] = value` (`IndexAssignExprNamed`, the name constant
+    /// `name_idx`) of an `Int`, through the shared in-range store's helper
+    /// (`vm_kernel_upvalue`).
+    pub(super) fn named_shared_store(&mut self, name_idx: u32, index: ClValue, value: ClValue) {
+        let (interp, code) = self.elem_ptrs();
+        let slot_v = self.b.ins().iconst(types::I32, name_idx as i64);
+        let f = self.b.ins().iconst(
+            self.ptr,
+            super::vm_kernel_upvalue::kernel_named_shared_store_int as *const () as usize as i64,
+        );
+        let call = self.b.ins().call_indirect(
+            self.elem.store_int,
+            f,
+            &[interp, code, slot_v, index, value],
+        );
+        let status = self.b.inst_results(call)[0];
+        self.guard_status(status);
     }
 
     /// `%h{key}` for the read hash in `slot`, whose values are `kind`.
