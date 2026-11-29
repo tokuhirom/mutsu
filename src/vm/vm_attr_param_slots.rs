@@ -120,8 +120,8 @@ impl Interpreter {
             let name = &method_def.param_defs[idx].name;
             Symbol::intern(crate::value::attr_twigil_base(name).map_or(name.as_str(), |(b, _)| b))
         });
-        let key = Self::attr_key_in_map(Some(owner_sym), bare, is_private, sigil, map)
-            .unwrap_or(bare);
+        let key =
+            Self::attr_key_in_map(Some(owner_sym), bare, is_private, sigil, map).unwrap_or(bare);
         let slot = if map.has_undeclared() {
             None
         } else {
@@ -231,13 +231,16 @@ impl Interpreter {
         }
         // An element holding the attribute's own container is a circular
         // store, whose fixups the general path owns.
-        if new_gc
-            .iter()
-            .any(|v| matches!(v.view(), ValueView::Array(g, _) if crate::gc::Gc::ptr_eq(&g, old_gc)))
-        {
+        if new_gc.iter().any(
+            |v| matches!(v.view(), ValueView::Array(g, _) if crate::gc::Gc::ptr_eq(&g, old_gc)),
+        ) {
             return None;
         }
-        Some(Self::array_inplace_reassign(old_gc, &new_gc, ArrayKind::Array))
+        Some(Self::array_inplace_reassign(
+            old_gc,
+            &new_gc,
+            ArrayKind::Array,
+        ))
     }
 
     /// `%!h = bound` into the plain attribute Hash `old_gc`; `None` for an

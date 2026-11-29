@@ -12,8 +12,8 @@
 //! shared cell, as `bind_param_value` does, before the frame's locals are
 //! seeded from the cell.
 
-use super::*;
 pub(crate) use super::vm_attr_param_slots::AttrSlotHint;
+use super::*;
 
 /// What a caller of [`Interpreter::bind_named_param_fast`] has to do besides
 /// installing the returned value.
