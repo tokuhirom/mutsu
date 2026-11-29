@@ -228,7 +228,13 @@ pub(crate) fn nqp_eqat(v: &Value, needle: &str, pos: i64, fold: Fold) -> bool {
 /// [`nqp_eqat`] on a haystack whose grapheme index is in hand.
 ///
 /// Cost: O(m) amortized, m = chars of `needle`.
-pub(crate) fn nqp_eqat_in(text: &str, idx: &GraphemeIndex, needle: &str, pos: i64, fold: Fold) -> bool {
+pub(crate) fn nqp_eqat_in(
+    text: &str,
+    idx: &GraphemeIndex,
+    needle: &str,
+    pos: i64,
+    fold: Fold,
+) -> bool {
     let len = idx.len() as i64;
     let pos = if pos < 0 { pos + len } else { pos };
     usize::try_from(pos).is_ok_and(|p| eq_at(text, idx, p, needle, fold))
@@ -340,12 +346,7 @@ pub(crate) fn ordat_in(text: &str, idx: &GraphemeIndex, pos: i64) -> i64 {
 /// nothing and answers the end.
 ///
 /// Cost: O(d), d = graphemes scanned.
-pub(crate) fn find_char(
-    v: &Value,
-    from: i64,
-    count: i64,
-    want: impl FnMut(char) -> bool,
-) -> i64 {
+pub(crate) fn find_char(v: &Value, from: i64, count: i64, want: impl FnMut(char) -> bool) -> i64 {
     with_str_index(v, |text, idx| find_char_in(text, idx, from, count, want))
 }
 
