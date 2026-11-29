@@ -51,6 +51,10 @@ use crate::value::ValueMap;
 #[path = "end_phaser_walker.rs"]
 mod walker;
 use walker::EndWalker;
+#[path = "end_phaser_preinstall.rs"]
+mod preinstall;
+#[path = "end_phaser_capture_cells.rs"]
+mod capture_cells;
 
 impl Interpreter {
     /// Remove the `my $*x` bindings still held by the exit-time env (the
@@ -126,77 +130,6 @@ impl Interpreter {
         }
     }
 
-    /// Install one of the main compunit's END phasers ahead of the body, at
-    /// the source-order position `end_index`, and remember its slot so that
-    /// reaching the declaration later re-captures into it.
-    ///
-    /// rakudo installs every END in a compunit when the compunit is compiled,
-    /// so one inside a block that never runs — or a sub that is never called —
-    /// still runs at exit. Such a phaser never captures a scope, and its body
-    /// then sees the declaring block's lexicals the way rakudo does: as
-    /// undefined, because nothing ever assigned them.
-    pub(crate) fn preinstall_end_phaser(
-        &mut self,
-        body: Vec<Stmt>,
-        end_index: u32,
-        package: String,
-        lexicals: &[String],
-        order_base: u64,
-    ) {
-        // Idempotent per index. The walker can reach one declaration twice
-        // through an AST node that keeps both a source form and its expansion;
-        // installing a second phaser for it would run the body twice.
-        if self.control.main_end_slots.contains_key(&end_index) {
-            return;
-        }
-        // No registration sequence is involved: the source-order index IS the
-        // install position for a main-compunit END, which is the whole point
-        // of numbering them at parse time.
-        let order = if order_base == super::end_order::MAIN {
-            order_base + super::end_order::slot(Some(end_index), 0)
-        } else {
-            let order = order_base + super::end_order::slot(None, self.control.end_phaser_seq);
-            self.control.end_phaser_seq += 1;
-            order
-        };
-        let slot = self.control.end_phasers.len();
-        // Seeded rather than cloned from the pre-run env: rakudo's END is a
-        // closure that was never CLONED against a live frame, so every `my`/
-        // `state` lexical it mentions reads as that container's *unassigned*
-        // value -- `Any` for a `$`, an empty `Array`/`Hash` for `@`/`%` --
-        // no matter which enclosing scope declared it and no matter what that
-        // scope later stored there. Measured: `my $t = 5; if False { END {
-        // say $t } }` prints `Any`, not 5, and `my @arr = 1,2,3; if False {
-        // END { say @arr } }` prints `[]`. Only these names are seeded, so
-        // everything that is NOT a per-frame lexical container -- routines,
-        // `our`/package variables, constants, types, dynamics -- still
-        // resolves against the live exit-time env, which is also what rakudo
-        // does.
-        let mut env = Env::new();
-        let mut dead_keys = crate::runtime::NameSet::default();
-        for name in lexicals {
-            let sym = Symbol::intern(name);
-            env.insert_sym(sym, Self::unassigned_lexical_value(name));
-            // The seed is this phaser's authoritative binding for the name, so
-            // it must win over a live same-named variable further out at exit
-            // (`my $w = 1; if False { my $w = 2; END { say $w } }` is `Any`).
-            dead_keys.insert(sym);
-        }
-        self.control.end_phasers.push(super::EndPhaser {
-            body,
-            env,
-            package,
-            unit: self.executing_unit_sym_for_module_load(),
-            dead_keys,
-            order,
-            capture_seq: None,
-            fixtures: None,
-            unit_routines: Default::default(),
-            import_chain: None,
-        });
-        self.control.main_end_slots.insert(end_index, slot);
-    }
-
     /// Drop the END phasers `preregister_main_end_phasers` installed for the
     /// main compunit: a CHECK-time rewrite of `$*CU` made the unit run its
     /// rewritten tree, which installs its own (#17501).
@@ -254,11 +187,18 @@ impl Interpreter {
     /// which is what rakudo does: `sub f($n) { my $v = $n; END { say $v } }`
     /// called with 1, 2, 3 prints 3, and a `for` loop's END sees the final
     /// iteration.
-    pub(crate) fn capture_end_phaser_env(&mut self, end_index: Option<u32>) -> bool {
+    pub(crate) fn capture_end_phaser_env(
+        &mut self,
+        end_index: Option<u32>,
+        code: &crate::opcode::CompiledCode,
+    ) -> bool {
         let Some(slot) = end_index.and_then(|i| self.control.main_end_slots.get(&i).copied())
         else {
             return false;
         };
+        if self.control.end_phasers[slot].order >= super::end_order::RUNTIME {
+            self.promote_eval_end_captures(code);
+        }
         let captured_env = self.env.clone();
         let package = self.current_package();
         let unit = self.executing_unit_sym_for_module_load();
