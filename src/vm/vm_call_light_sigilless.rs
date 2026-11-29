@@ -348,9 +348,11 @@ impl Interpreter {
         Ok(LightSigillessBits { writable, topic })
     }
 
-    /// The bound values of the `topic` parameters (bits as
-    /// [`LightSigillessBits::topic`]), read from the callee frame at its
-    /// exit, paired with what they were bound to: `(bound, final)`.
+    /// The final values of the `topic` parameters (bits as
+    /// [`LightSigillessBits::topic`]) that no longer hold what they were
+    /// bound to, read from the callee frame at its exit (decontainerized).
+    /// An unchanged parameter is left out here, so the common call, which
+    /// writes nothing, allocates nothing.
     // Cost: O(p) over the topic parameters only, p = parameters (O(p * l),
     // l = the callee's local slots, when no precomputed slot applies);
     // nothing for a call without one.
@@ -359,7 +361,7 @@ impl Interpreter {
         cf: &CompiledFunction,
         topic: u64,
         bound: &[Value],
-    ) -> Vec<(Value, Value)> {
+    ) -> Vec<Value> {
         let mut out = Vec::new();
         for (param_idx, pd) in cf.param_defs.iter().enumerate() {
             if topic & (1 << param_idx) == 0 {
@@ -380,30 +382,32 @@ impl Interpreter {
                 continue;
             };
             if let (Some(orig), Some(now)) = (bound.get(param_idx), self.locals.get(slot)) {
-                out.push((orig.clone(), now.clone()));
+                let now = if now.is_container_ref() {
+                    now.deref_container()
+                } else {
+                    now.clone()
+                };
+                // The same immediate or the same allocation is identical
+                // without the structural comparison `values_identical` falls
+                // back to for a value type (`Int`, `Str`, ...).
+                if orig.same_binding(&now) || crate::value::identity::values_identical(orig, &now)
+                {
+                    continue;
+                }
+                out.push(now);
             }
         }
         out
     }
 
     /// The exit half of [`LightSigillessBind::TopicValue`]: with the caller's
-    /// env current again, a parameter that no longer holds the value it was
-    /// bound to is written to the caller's `$_`, as the general binder's exit
-    /// flush writes the final slot value through the parameter's alias.
+    /// env current again, each changed parameter's final value (from
+    /// [`Self::light_sigilless_topic_finals`]) is written to the caller's
+    /// `$_`, as the general binder's exit flush writes the final slot value
+    /// through the parameter's alias.
     // Cost: O(t) env writes, t = changed topic parameters.
-    pub(super) fn write_back_light_sigilless_topics(&mut self, finals: Vec<(Value, Value)>) {
-        for (orig, now) in finals {
-            let now = if now.is_container_ref() {
-                now.deref_container()
-            } else {
-                now
-            };
-            // The same immediate or the same allocation is identical without
-            // the structural comparison `values_identical` falls back to for
-            // a value type (`Int`, `Str`, ...).
-            if orig.same_binding(&now) || crate::value::identity::values_identical(&orig, &now) {
-                continue;
-            }
+    pub(super) fn write_back_light_sigilless_topics(&mut self, finals: Vec<Value>) {
+        for now in finals {
             self.set_env_with_main_alias("_", now);
         }
     }
