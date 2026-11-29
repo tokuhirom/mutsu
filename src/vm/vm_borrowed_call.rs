@@ -91,9 +91,7 @@ impl Interpreter {
         // borrow (no kernel to run, a plan replay, an unplanned call) must
         // cost the sequence only these probes.
         let (method, arity, _) = super::vm_method_site_ic::site_shape(code, call_ip)?;
-        let ValueView::Instance { class_name, .. } = self.locals[slots[0] as usize].view() else {
-            return None;
-        };
+        let class_name = self.locals[slots[0] as usize].as_instance()?.class_name;
         let key = super::vm_method_site_ic::site_key(code, call_ip);
         let (action, write_generation) =
             self.method_site_ic_borrowing_entry(key, class_name, method, arity)?;
