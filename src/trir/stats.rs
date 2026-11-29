@@ -32,6 +32,7 @@ static COMPLETED: AtomicU64 = AtomicU64::new(0);
 static BAILS: AtomicU64 = AtomicU64::new(0);
 static BIND_DECLINES: AtomicU64 = AtomicU64::new(0);
 static GEN_LINKS: AtomicU64 = AtomicU64::new(0);
+static FORWARD_LINKS: AtomicU64 = AtomicU64::new(0);
 static LAZY_DEFERRED: AtomicU64 = AtomicU64::new(0);
 static LAZY_PUSHED: AtomicU64 = AtomicU64::new(0);
 static INLINED: AtomicU64 = AtomicU64::new(0);
@@ -72,6 +73,15 @@ pub(crate) fn record_gen_link() {
     }
 }
 
+/// A `CallGen` site served through its forward link (ADR-19656): the
+/// declaring scope proved its callee, so no resolution state was probed.
+#[inline]
+pub(crate) fn record_forward_link() {
+    if crate::vm::vm_stats::enabled() {
+        FORWARD_LINKS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// The outcome of one entry into a TRIR chunk from the ordinary VM.
 #[derive(Clone, Copy)]
 pub(crate) enum TrirEntry {
@@ -97,12 +107,13 @@ pub(crate) fn record(outcome: TrirEntry) {
 /// The report line, printed with the rest of `MUTSU_VM_STATS`.
 pub(crate) fn report() {
     eprintln!(
-        "[mutsu vm-stats] trir: entries={} completed={} bails={} bind-declines={} gen-links={} lazy-deferred={} lazy-pushed={} inlined={}",
+        "[mutsu vm-stats] trir: entries={} completed={} bails={} bind-declines={} gen-links={} forward-links={} lazy-deferred={} lazy-pushed={} inlined={}",
         ENTRIES.load(Ordering::Relaxed),
         COMPLETED.load(Ordering::Relaxed),
         BAILS.load(Ordering::Relaxed),
         BIND_DECLINES.load(Ordering::Relaxed),
         GEN_LINKS.load(Ordering::Relaxed),
+        FORWARD_LINKS.load(Ordering::Relaxed),
         LAZY_DEFERRED.load(Ordering::Relaxed),
         LAZY_PUSHED.load(Ordering::Relaxed),
         INLINED.load(Ordering::Relaxed),

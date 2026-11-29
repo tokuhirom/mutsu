@@ -48,6 +48,7 @@ mod exec_list;
 mod exec_observe;
 mod exec_str;
 pub(crate) mod frame;
+pub(crate) mod forward;
 pub(crate) mod gen_link;
 mod index_scan;
 mod inline_exec;
@@ -173,6 +174,10 @@ pub(crate) struct TrInnerCall {
     /// report the line in this body, not the line of whatever called it
     /// (#18080).
     pub(crate) line: u32,
+    /// For a `CallGen` site: the routine its name lexically denotes, when
+    /// the declaring block proved it, and the link the first call made to
+    /// it (ADR-19656, `forward.rs`).
+    pub(crate) forward: forward::TrForward,
 }
 
 /// One pre-resolved outer lexical (ADR-0110 §3.1).

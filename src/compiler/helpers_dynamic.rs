@@ -31,6 +31,9 @@ pub(super) struct LexicalScopeSnapshot {
     /// block's body (pinned by `t/vm/codegen/adr0110-trir-differential.t`'s
     /// sibling, `t/routines/lexical-sub-shadow-static-link.t`).
     trir_routines: std::collections::HashMap<(String, usize), (crate::symbol::Symbol, u64)>,
+    /// ADR-19656: the enclosing scope's forward-link record, set aside while
+    /// the entered block collects its own.
+    trir_forward: super::trir_forward::TrirForwardScope,
     /// See [`crate::compiler::Compiler`]'s `provably_bare_receiver_vars` field
     /// doc — cloned rather than reset so a nested block still sees an outer
     /// `:=`-bound/`Seq`-holding variable's fact, and restored on exit so a
@@ -88,6 +91,7 @@ impl Compiler {
             dynamic_scope_names: self.dynamic_scope_names.clone(),
             user_listop_shadows: self.user_listop_shadows.clone(),
             trir_routines: self.trir_routines.clone(),
+            trir_forward: self.trir_forward_enter(),
             provably_bare_receiver_vars: self.provably_bare_receiver_vars.clone(),
             constant_vars_in_scope: self.constant_vars_in_scope.clone(),
             lexical_type_shadows: self.lexical_type_shadows.clone(),
@@ -150,6 +154,7 @@ impl Compiler {
         self.dynamic_scope_names = saved.dynamic_scope_names;
         self.user_listop_shadows = saved.user_listop_shadows;
         self.trir_routines = saved.trir_routines;
+        self.trir_forward_exit(saved.trir_forward, saved.owns_decls);
         self.provably_bare_receiver_vars = saved.provably_bare_receiver_vars;
         // Constants declared inside the exiting block are `our`-scoped: they stay
         // installed in the package, but their lexical local slot is no longer

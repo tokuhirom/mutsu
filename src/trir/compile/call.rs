@@ -125,6 +125,7 @@ impl TrirCompiler<'_> {
             native_args,
             result: kind,
             line: self.cur_line,
+            forward: Default::default(),
         });
         self.ops.push(if resolved {
             TrOp::CallTr(idx)

@@ -262,6 +262,9 @@ impl TrirCompiler<'_> {
                 native_args: c.native_args,
                 result: c.result,
                 line: c.line,
+                // The inlined call names what it named in the callee's own
+                // scope, so it shares the callee site's proof and link.
+                forward: c.forward.clone(),
             });
         }
         self.calls.extend(calls);
