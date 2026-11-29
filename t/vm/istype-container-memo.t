@@ -7,7 +7,7 @@ use nqp;
 # from the memo, and containers that carry a type of their own must keep
 # their own answers.
 
-plan 11;
+plan 14;
 
 my %h = a => 1;
 my @a = 1, 2;
@@ -22,6 +22,16 @@ is @second, @first, 'the remembered answers are the full checks';
 is row(%h), '000010111001110', 'a Hash';
 is row(@a), '000001100111110', 'an Array';
 is row($l<>), '000001100011110', 'a List';
+
+# Containers held in a hash are itemized: they also answer Scalar.
+my %doc = arr => [1, 2], hsh => { a => 1 };
+my @item-types = |@types, Scalar;
+sub irow(\v) { @item-types.map({ nqp::istype(v, $_) ?? 1 !! 0 }).join }
+my @i1 = irow(%doc<arr>), irow(%doc<hsh>);
+my @i2 = irow(%doc<arr>), irow(%doc<hsh>);
+is @i2, @i1, 'itemized containers answer the same twice';
+is irow(%doc<arr>), irow([1, 2]), 'an itemized Array';
+is irow(%doc<hsh>), irow({ a => 1 }), 'an itemized Hash';
 
 # Containers with a type of their own.
 my Int @typed = 1, 2;

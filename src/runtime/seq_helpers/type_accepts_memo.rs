@@ -394,8 +394,10 @@ impl Interpreter {
     /// and each one on a Hash or Array took the full check (~19k
     /// instructions).
     ///
-    /// Anything that carries a type of its own is left out: an itemized
-    /// container (it is a `Scalar`), a shaped, lazy or native array, an nqp
+    /// An itemized container (`$[...]`, a Hash or Array held in a hash or
+    /// array element, which is what `jsonify` mostly sees) keys apart from
+    /// a bare one: it also answers `Scalar`. Anything that carries a type of
+    /// its own is left out: a shaped, lazy or native array, an nqp
     /// typed list, a typed or defaulted element or key, a declared type (a
     /// `Map`, an `is`-declared container), an object hash, a bound slice or
     /// row view.
@@ -403,9 +405,10 @@ impl Interpreter {
     fn builtin_container_kind(left: &Value) -> Option<Symbol> {
         match left.view() {
             ValueView::Array(data, kind) => {
+                use crate::value::ArrayKind;
                 let plain = matches!(
                     kind,
-                    crate::value::ArrayKind::List | crate::value::ArrayKind::Array
+                    ArrayKind::List | ArrayKind::Array | ArrayKind::ItemList | ArrayKind::ItemArray
                 ) && data.value_type.is_none()
                     && data.key_type.is_none()
                     && data.declared_type.is_none()
@@ -416,22 +419,28 @@ impl Interpreter {
                     && matches!(data.nqp_elem, crate::value::NqpElemKind::Object)
                     && !data.bound_slice
                     && !data.row_view;
-                plain.then(|| {
-                    if matches!(kind, crate::value::ArrayKind::Array) {
-                        crate::sym!("Array")
-                    } else {
-                        crate::sym!("List")
-                    }
+                // An itemized container is also a `Scalar` to a type check,
+                // so it keys apart from the bare one.
+                plain.then(|| match kind {
+                    ArrayKind::Array => crate::sym!("Array"),
+                    ArrayKind::ItemArray => crate::sym!("\u{0}item:Array"),
+                    ArrayKind::ItemList => crate::sym!("\u{0}item:List"),
+                    _ => crate::sym!("List"),
                 })
             }
-            ValueView::Hash(data) => (!left.hash_is_itemized()
-                && data.value_type.is_none()
+            ValueView::Hash(data) => (data.value_type.is_none()
                 && data.key_type.is_none()
                 && data.declared_type.is_none()
                 && data.original_keys.is_none()
                 && data.default.is_none()
                 && data.descriptor_name.is_none())
-            .then(|| crate::sym!("Hash")),
+            .then(|| {
+                if left.hash_is_itemized() {
+                    crate::sym!("\u{0}item:Hash")
+                } else {
+                    crate::sym!("Hash")
+                }
+            }),
             _ => None,
         }
     }
