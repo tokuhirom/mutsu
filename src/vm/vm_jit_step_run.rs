@@ -27,9 +27,16 @@ fn batchable(op: &OpCode) -> bool {
         )
 }
 
-/// The end of the batched run starting at `i`: the first index after `i`
-/// that is not batchable, is a jump target, or is `end`. A result below
-/// `i + 2` means "no run worth batching".
+/// The end of the batched run starting at `i`: the first index at or after
+/// `i` that is not batchable, is a jump target (other than `i` itself), starts
+/// a borrowable call shape, or is `end`. A result below `i + 2` means "no run
+/// worth batching".
+///
+/// A borrowable call's receiver `GetLocal` (ADR-19599 D1) is never batched:
+/// its interpreter arm may run the whole call shape and continue after the
+/// `CallMethodMut`, which a run -- whose ops after it are emitted as code that
+/// runs regardless -- cannot follow. It keeps its own emission, which branches
+/// past the call on `JIT_STATUS_SKIP`.
 // Cost: O(r), r = length of the run.
 pub(super) fn run_end(
     code: &CompiledCode,
@@ -38,10 +45,21 @@ pub(super) fn run_end(
     is_target: impl Fn(usize) -> bool,
 ) -> usize {
     let mut j = i;
-    while j < end && (j == i || !is_target(j)) && batchable(&code.ops[j]) {
+    while j < end
+        && (j == i || !is_target(j))
+        && batchable(&code.ops[j])
+        && !starts_borrow_call(code, j)
+    {
         j += 1;
     }
     j
+}
+
+/// Whether the op at `j` is the receiver `GetLocal` of a borrowable call
+/// shape, which the interpreter arm may execute together with the call.
+// Cost: O(1) after the chunk's borrow-site table is built.
+fn starts_borrow_call(code: &CompiledCode, j: usize) -> bool {
+    matches!(code.ops[j], OpCode::GetLocal(_)) && code.borrow_call_sites().starts_at(j)
 }
 
 /// `extern "C"` shim: the ops `from .. to`, one interpreter dispatch each.
