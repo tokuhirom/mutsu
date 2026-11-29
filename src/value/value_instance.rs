@@ -2,7 +2,7 @@ use super::*;
 
 impl<'a> AttrReadGuard<'a> {
     pub(super) fn new(guard: std::sync::RwLockReadGuard<'a, AttrMap>, cell: &'a AttrCell) -> Self {
-        HELD_READ_CELLS.with(|c| c.borrow_mut().push(cell_addr(cell)));
+        super::held_reads::push(cell_addr(cell));
         Self {
             guard: Some(guard),
             cell,
@@ -20,13 +20,7 @@ impl std::ops::Deref for AttrReadGuard<'_> {
 impl Drop for AttrReadGuard<'_> {
     fn drop(&mut self) {
         let addr = cell_addr(self.cell);
-        let still_held = HELD_READ_CELLS.with(|c| {
-            let mut v = c.borrow_mut();
-            if let Some(pos) = v.iter().rposition(|&a| a == addr) {
-                v.swap_remove(pos);
-            }
-            v.contains(&addr)
-        });
+        let still_held = super::held_reads::pop(addr);
         // Release this read lock before flushing, so a deferred blocking write
         // does not deadlock against it.
         self.guard = None;
@@ -617,7 +611,7 @@ impl InstanceAttrs {
     // Cost: O(1).
     pub(crate) fn bind_attr_through<K: AttrKey + Copy>(&self, key: K, value: Value) {
         let addr = cell_addr(self.cell());
-        if HELD_READ_CELLS.with(|c| c.borrow().contains(&addr)) {
+        if super::held_reads::contains(addr) {
             let mut map = self.to_map();
             map.insert_through(key, value);
             self.commit_attrs(map);
@@ -633,7 +627,7 @@ impl InstanceAttrs {
     // Cost: O(1).
     pub(crate) fn bind_attr_replace<K: AttrKey + Copy>(&self, key: K, value: Value) {
         let addr = cell_addr(self.cell());
-        if HELD_READ_CELLS.with(|c| c.borrow().contains(&addr)) {
+        if super::held_reads::contains(addr) {
             let mut map = self.to_map();
             map.insert(key, value);
             self.commit_attrs(map);

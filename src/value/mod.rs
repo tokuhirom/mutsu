@@ -615,6 +615,7 @@ pub(crate) mod compare;
 pub(crate) mod container_lock;
 pub(crate) mod container_read;
 mod dispatch_shape;
+mod held_reads;
 pub(crate) mod mixin_identity;
 pub(crate) use dispatch_shape::iterator_kind::native_iterator_is_lazy;
 mod pair_value_swap;
@@ -1003,13 +1004,6 @@ fn node_death_queues_destroy(id: u64, registered: bool) -> bool {
 pub(crate) type AttrCell = RwLock<AttrMap>;
 
 thread_local! {
-    /// Addresses of attribute cells this thread is currently holding a read
-    /// guard on (with nesting; the same cell can be read-locked recursively).
-    /// The writeback consults this to tell apart a *same-thread* read-then-write
-    /// (which would self-deadlock on the non-reentrant `RwLock`) from legitimate
-    /// *cross-thread* contention (which must block and write — e.g. concurrent
-    /// `cas` on a shared instance attribute). See [`write_cell_respecting_reads`].
-    static HELD_READ_CELLS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 
     /// Writes to instance cells that were deferred because this thread held a
     /// read guard on the cell at write time (a self-deadlock hazard). Applied —
@@ -1094,7 +1088,7 @@ fn cell_addr(cell: &RwLock<AttrMap>) -> usize {
 /// A read guard over an instance's attribute map. Derefs to `&AttrMap`, so the
 /// vast majority of read sites (`.get`, `.iter`, `.len`, `for (k, v) in ...`)
 /// and `&guard` argument coercions to `&AttrMap` keep working unchanged. On
-/// construction it records the cell address in [`HELD_READ_CELLS`]; on drop it
+/// construction it records the cell address in the held-read set (`held_reads`); on drop it
 /// removes it and, when this was the last read guard on the cell, applies any
 /// write that was deferred while the cell was read-locked.
 pub(crate) struct AttrReadGuard<'a> {
@@ -1102,7 +1096,7 @@ pub(crate) struct AttrReadGuard<'a> {
     // writes — otherwise the flush's blocking write lock would deadlock against
     // this guard's own still-held read lock (struct fields drop after `drop`).
     guard: Option<std::sync::RwLockReadGuard<'a, AttrMap>>,
-    /// The cell this guard reads: its address keys [`HELD_READ_CELLS`], and
+    /// The cell this guard reads: its address keys the held-read set (`held_reads`), and
     /// the drop applies deferred writes through it.
     cell: &'a AttrCell,
 }
@@ -1705,7 +1699,7 @@ pub fn make_frozen_container(value: Value, constraint: Option<&str>) -> Value {
 /// (e.g. concurrent `cas` on a shared instance attribute must not drop updates).
 fn write_cell_respecting_reads(cell: &AttrCell, write: PendingWrite) {
     let addr = cell_addr(cell);
-    if HELD_READ_CELLS.with(|c| c.borrow().contains(&addr)) {
+    if held_reads::contains(addr) {
         PENDING_CELL_WRITES.with(|p| p.borrow_mut().push((addr, write)));
         note_pending_cell_write_pushed();
         return;
