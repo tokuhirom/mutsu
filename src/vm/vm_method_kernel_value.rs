@@ -120,7 +120,9 @@ pub(super) fn concat_n(pieces: &mut [KV]) -> KV {
     if let Some(joined) = crate::builtins::str_prim::Joiner::join_plain_pieces(pieces) {
         return KV::S(joined);
     }
-    let mut iter = pieces.iter_mut().map(|p| std::mem::replace(p, KV::I(0)).into_value());
+    let mut iter = pieces
+        .iter_mut()
+        .map(|p| std::mem::replace(p, KV::I(0)).into_value());
     let first = iter.next().unwrap_or(Value::NIL);
     KV::S(iter.fold(first, |acc, b| crate::builtins::str_prim::concat(acc, &b)))
 }
