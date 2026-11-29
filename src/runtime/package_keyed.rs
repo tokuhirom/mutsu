@@ -200,10 +200,11 @@ impl<V> PackageKeyed<V> {
     /// `false` is a definitive miss for every `lookup_in_package_chain` /
     /// `lookup_in_running_package` query over this table, whatever owner
     /// package it would have anchored on.
-    // Cost: O(1) while the filter is built; after a mutation, O(p + k) once,
-    // p = packages, k = keys of the maps written since the last query.
+    // Cost: O(1) while the filter is built (no hashing at all while it is
+    // empty); after a mutation, O(p + k) once, p = packages, k = keys of the
+    // maps written since the last query.
     pub(crate) fn contains_name(&self, name: &str) -> bool {
-        self.names
+        let names = self.names
             .get_or_init(|| {
                 // Held for the whole build, so a concurrent `clone` sees
                 // either the seed and the marks from before it, or neither.
@@ -219,8 +220,11 @@ impl<V> PackageKeyed<V> {
                     }
                 }
                 names
-            })
-            .contains(name)
+            });
+        // An empty table (no package type alias declared, the usual case for
+        // `package_type_aliases`) answers without hashing `name` (#8673: a
+        // `Uni:D` parameter asked once per call).
+        !names.is_empty() && names.contains(name)
     }
 
     /// `&mut V` for an entry that already exists, WITHOUT dropping the name
