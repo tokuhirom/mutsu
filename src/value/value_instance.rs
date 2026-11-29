@@ -256,9 +256,16 @@ impl InstanceAttrs {
         match &self.owner().home {
             InstanceHome::Own(core) => core,
             // An owner is never an alias (see `owner`); a severed alias
-            // became an `Own` placeholder.
-            InstanceHome::Alias(_) => unreachable!("an alias's owner is an owner node"),
+            // became an `Own` placeholder. Kept out of line so this stays a
+            // non-recursive, inlinable hop.
+            InstanceHome::Alias(owner) => Self::core_out_of_line(owner),
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn core_out_of_line(owner: &crate::gc::Gc<InstanceAttrs>) -> &ObjectCore {
+        owner.core()
     }
 
     /// The side state, if anything has created it.
