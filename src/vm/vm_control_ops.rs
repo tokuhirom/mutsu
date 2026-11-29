@@ -600,11 +600,15 @@ impl Interpreter {
         // (owned_captures, incl. `while my $x = ...` condition declarations).
         // Balanced by pop on every exit path.
         self.push_loop_local_scope(Default::default(), Default::default());
+        // A DESTROY exists: the body's scalars die at each iteration end
+        // (`vm_loop_body_release`), which a native kernel would skip. The
+        // condition's own declarations are enclosing-scoped and stay.
+        let release = Self::loop_body_release_slots(code, body_start, loop_end);
 
         // ADR-19288 D5: a loop of closed Int/Num arithmetic runs natively from
         // this iteration boundary on; a bail reruns its iteration from here.
         #[cfg(feature = "jit")]
-        let mut kernel_tried = false;
+        let mut kernel_tried = release.is_some();
         #[cfg(feature = "jit")]
         let mut iterations: u32 = 0;
         'while_loop: loop {
@@ -810,6 +814,7 @@ impl Interpreter {
                     }
                 }
             }
+            self.release_loop_body_slots(release.as_deref());
             if self.is_halted() {
                 break;
             }

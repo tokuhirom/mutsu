@@ -14,6 +14,9 @@ pub(crate) struct KernelInfo {
     pub(crate) arity: u8,
     /// The name every self-call in the body uses; `None` when there is none.
     pub(crate) self_name: Option<Symbol>,
+    /// The body's value is a comparison result (0 or 1), not an `Int`: only
+    /// a predicate (a `.grep` callback) may run such a kernel.
+    pub(crate) returns_bool: bool,
 }
 
 /// One routine's kernel state.
@@ -62,6 +65,10 @@ pub(crate) struct LoopKernelInfo {
     /// The region stores under a `"prefix$i"` key, whose text the store
     /// helper builds as the built-in interpolation would.
     pub(crate) str_keys: bool,
+    /// The region reads a captured array's element (`IndexUpvalue`): the
+    /// subscript-dispatch conditions its helper relies on are checked once at
+    /// entry (`vm_kernel_upvalue`).
+    pub(crate) upvalue_index_reads: bool,
 }
 
 /// An array local a loop kernel's body reads (`@a[$i]`) or stores into

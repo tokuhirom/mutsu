@@ -65,9 +65,9 @@ impl Interpreter {
                     "indexicim" => Fold::CaseMark,
                     _ => Fold::Exact,
                 };
-                Ok(Value::int(str_prim::nqp_index(
+                Ok(Value::int(str_prim::nqp_index_value(
                     args.first().unwrap_or(&Value::NIL),
-                    &sarg(args, 1),
+                    args.get(1).unwrap_or(&Value::NIL),
                     iarg(args, 2),
                     fold,
                 )))

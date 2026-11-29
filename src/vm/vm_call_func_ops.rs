@@ -592,20 +592,9 @@ impl Interpreter {
         // ordinary CallFunc dispatch (which re-records the dispatch stat;
         // subtract nothing — the double count is a stats-only artifact of
         // the fallback and keeps this wrapper branch-free).
-        if self.stack.len() >= arity_usize {
-            let base = self.stack.len() - arity_usize;
-            for e in &spec.entries {
-                let slot = &mut self.stack[base + e.pos as usize];
-                let val = std::mem::replace(slot, Value::NIL);
-                // The VarRef is call-site provenance, not the Pair's value.
-                // Keep an already-resolved container inside it (rw binding),
-                // while native named-value readers receive the actual value.
-                *slot = Value::pair(
-                    e.key.clone(),
-                    crate::runtime::types::unwrap_varref_value(val),
-                );
-            }
-        }
+        // The VarRef is call-site provenance, not the Pair's value; an
+        // already-resolved container inside it is kept (rw binding).
+        self.materialize_named_args(code, spec, arity_usize, false);
         // `_inner`, not the wrapper: this frame's mask is already published by
         // `exec_call_func_named_op`, and re-entering the wrapper would
         // overwrite it with a zero it was never given.

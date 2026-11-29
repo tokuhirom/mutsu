@@ -3185,7 +3185,25 @@ impl Interpreter {
                         ..
                     })
                 );
-                self.exec_wrap_var_ref_op_fetching(code, *name_idx, *slot, named_arg)?;
+                let captures_topic = matches!(
+                    code.ops.get(*ip + 1),
+                    Some(
+                        OpCode::MakePair
+                            | OpCode::MakeNamedArg {
+                                readonly: false,
+                                ..
+                            }
+                            | OpCode::CaptureVarCell
+                            | OpCode::CaptureRwArgCell
+                    )
+                );
+                self.exec_wrap_var_ref_op_fetching(
+                    code,
+                    *name_idx,
+                    *slot,
+                    named_arg,
+                    captures_topic,
+                )?;
                 *ip += 1;
             }
             // Cost: O(1) with the compiler's slot hint; O(L) by-name locals fallback.
@@ -4035,6 +4053,9 @@ impl Interpreter {
             // it recorded (O(1) when none).
             OpCode::CallDefined => {
                 self.sync_source_line(code, *ip);
+                // `.defined` on a Failure marks it handled (`Failure.defined`),
+                // whichever construct asks: `with`, `andthen`, `orelse`.
+                Self::mark_failure_handled_on_stack(&mut self.stack);
                 let val = self.stack.pop().unwrap();
                 // A role-composed mixin (`but role { method defined {...} }`)
                 // keeps its `.defined` override in a role, not a class MRO, so
@@ -7243,7 +7264,7 @@ impl Interpreter {
                 );
                 *ip += 1;
             }
-            // Cost: O(c) calls plus the closures' own cost, c = closures `add-check-code` queued; O(1) when `$*CU` was never built. Otherwise O(n) to fingerprint `$*CU`, n = nodes of its tree, and a tree the CHECK phase changed is lowered and run in place of the program.
+            // Cost: O(c) calls plus the closures' own cost, c = closures `add-check-code` queued; O(1) when `$*CU` was never built. Otherwise O(n) to fingerprint `$*CU`, n = nodes of its tree; a rewritten tree is lowered and run, with O(e log e) to remove the old unit's ENDs, e = registered ENDs.
             OpCode::RunCheckCode => {
                 let queued = crate::unit_source_text::take_check_code();
                 crate::unit_source_text::publish_late_imports(
@@ -7294,6 +7315,14 @@ impl Interpreter {
                     let main_unit = self.control.compunit_leave_frames.is_empty();
                     if main_unit {
                         self.drop_main_end_phasers();
+                    } else {
+                        self.drop_current_compunit_end_phasers();
+                        if let Some(frame) = self.control.compunit_leave_frames.last_mut() {
+                            frame.phasers.clear();
+                        }
+                        if let Some(scope) = self.module.import_scope_stack.last_mut() {
+                            scope.leave_phasers.clear();
+                        }
                     }
                     // The types the first compile declared are declared again.
                     let outer = std::mem::replace(
@@ -7311,6 +7340,10 @@ impl Interpreter {
                     self.module.suppress_cross_eval_class_redeclaration_check = outer;
                     // Its LEAVE phasers too (`run_unit` reads the flag).
                     self.control.mainline_superseded |= main_unit;
+                    if !main_unit && let Some(frame) = self.control.compunit_leave_frames.last_mut()
+                    {
+                        frame.superseded = true;
+                    }
                     result?;
                     *ip = code.ops.len();
                     return Ok(());

@@ -114,7 +114,7 @@ impl Interpreter {
     /// the way in) or a boot object (a raw VM value the general push routes
     /// through its own lanes).
     // Cost: O(1), tag probes and one class-name compare.
-    fn lean_push_value_is_plain_instance(val: &Value) -> bool {
+    pub(super) fn lean_push_value_is_plain_instance(val: &Value) -> bool {
         val.is_instance_value()
             && !val.is_lazy_match_value()
             && !val.is_proxy_value()

@@ -121,7 +121,7 @@ impl Interpreter {
     // `New` type costs its `.new`.
     pub(crate) fn nqp_create(&mut self, ty: Value) -> Result<Value, RuntimeError> {
         if let ValueView::Package(sym) = ty.view()
-            && let Some(err) = self.uninstantiable_error(sym.as_str())
+            && let Some(err) = self.uninstantiable_error_sym(sym)
         {
             return Err(err);
         }
@@ -155,11 +155,8 @@ impl Interpreter {
         };
         match kind {
             CreateKind::Uni => {
-                let form = if name == "Uni" {
-                    String::new()
-                } else {
-                    name.to_string()
-                };
+                // `name` is interned, so a named form is borrowed: no `String`.
+                let form: &'static str = if name == "Uni" { "" } else { name };
                 Ok(Value::uni_from_codepoints(form, std::iter::empty()))
             }
             CreateKind::VmHash => Ok(Value::vm_hash(ValueMap::default())),
@@ -190,6 +187,18 @@ impl Interpreter {
     /// declared `is repr('Uninstantiable')` (upstream NativeCall's `void`).
     // Cost: O(n), n = chars of the name (one hash probe, skipped while no
     // such class exists).
+    /// [`Self::uninstantiable_error`] for an interned name, which reads the
+    /// name's text only when some class is uninstantiable at all: every
+    /// `nqp::create` asks this.
+    // Cost: O(1) when no class is uninstantiable; otherwise one set probe,
+    // O(n), n = chars of the name.
+    pub(crate) fn uninstantiable_error_sym(&self, class_name: Symbol) -> Option<RuntimeError> {
+        if self.registry().uninstantiable_classes.is_empty() {
+            return None;
+        }
+        self.uninstantiable_error(class_name.as_str())
+    }
+
     pub(crate) fn uninstantiable_error(&self, class_name: &str) -> Option<RuntimeError> {
         let reg = self.registry();
         (!reg.uninstantiable_classes.is_empty() && reg.uninstantiable_classes.contains(class_name))

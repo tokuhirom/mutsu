@@ -21,9 +21,8 @@ impl Interpreter {
     /// three-word `mem::take` and an empty `Vec`'s construction and drop.
     ///
     /// The latch is monotonic, so a `DESTROY` registered later turns this back
-    /// on for everything that dies after it — which is exactly the contract
-    /// `ANY_DESTROY_DECLARED` documents, read at drop time rather than at
-    /// construction.
+    /// on; the instances it then has to run for are those built after it
+    /// (`ANY_DESTROY_DECLARED` is read at construction, as rakudo decides).
     #[inline]
     pub(crate) fn run_pending_instance_destroys(&mut self) -> Result<(), RuntimeError> {
         if !crate::value::any_destroy_method_declared() {
@@ -38,7 +37,10 @@ impl Interpreter {
     #[cold]
     #[inline(never)]
     fn run_queued_instance_destroys(&mut self) -> Result<(), RuntimeError> {
-        let pending = take_pending_instance_destroys();
+        let mut pending = take_pending_instance_destroys();
+        // DESTROYs a finished worker queued with no interpreter left to run
+        // them (#19546).
+        pending.append(&mut crate::value::orphan_destroys::take());
         if pending.is_empty() {
             return Ok(());
         }

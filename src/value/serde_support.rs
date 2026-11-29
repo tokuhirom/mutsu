@@ -392,7 +392,7 @@ fn value_to_ser(v: &Value) -> Result<SerValue, String> {
             })
         }
         ValueView::Uni(u) => Ok(SerValue::Uni {
-            form: u.form.clone(),
+            form: u.form.to_string(),
             text: u.text(),
         }),
         ValueView::ParametricRole {
@@ -620,7 +620,7 @@ fn ser_to_value(sv: SerValue) -> Value {
             ..
         } => Value::from_repr(ValueRepr::Instance {
             class_name,
-            attributes: crate::gc::Gc::new(crate::value::InstanceAttrs::new(
+            attributes: crate::gc::Gc::new(crate::value::InstanceAttrs::new_with_stable_id(
                 class_name,
                 attributes
                     .into_iter()

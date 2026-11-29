@@ -238,14 +238,23 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
-        // Lazy `:$var` arguments are resolved before anything reads the
-        // arguments (`vm_lazy_named_args`, #19384).
+        // Out-of-band named values take their Pairs, and lazy `:$var`
+        // arguments are resolved, before anything reads the arguments
+        // (`vm_method_named_args`; `vm_lazy_named_args`, #19384).
+        if let Some(result) = self.try_method_site_named_ctor(code, ip) {
+            return result;
+        }
+        self.materialize_method_site_named_args(code, ip);
         if let Some(result) = self.resolve_lazy_named_args(code, ip) {
             return result;
         }
         // A site whose last call a plan or the accessor lane answered
         // replays it in front of every layer below (`vm_method_site_ic`).
         if let Some(result) = self.try_method_site_ic(code, ip) {
+            return result;
+        }
+        // `Type.new(...)` on a class the ctor lane holds (`vm_ctor_site_front`).
+        if let Some(result) = self.try_ctor_site_front(code, ip) {
             return result;
         }
         // `.VAR` of a readonly sigilless term bound to a value is that value
@@ -303,6 +312,7 @@ impl Interpreter {
                 modifier_idx,
                 quoted,
                 arg_sources_idx,
+                ..
             } => {
                 if *arity == 0 && Self::const_str(code, *name_idx) == "VAR" {
                     self.publish_reflected_binding(code, *target_name_idx, *target_slot);

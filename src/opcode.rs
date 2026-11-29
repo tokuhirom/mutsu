@@ -1,5 +1,9 @@
 mod attribute_decl;
 mod class_body_free_vars;
+mod env_free_decl_slots;
+pub(crate) use env_free_decl_slots::{
+    ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+};
 #[cfg(feature = "jit")]
 pub(crate) mod kernel_slot;
 mod lexsub_free_slots;
@@ -7,6 +11,7 @@ mod lexsub_free_slots;
 #[path = "opcode/nested_decl_names_tests.rs"]
 mod nested_decl_names_tests;
 mod proto_decl;
+mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
@@ -2972,6 +2977,13 @@ pub(crate) enum OpCode {
         quoted: bool,
         /// Optional arg sources for `is rw` parameter writeback support.
         arg_sources_idx: Option<u32>,
+        /// The site's literal named arguments that travel out-of-band
+        /// (`CompiledCode::named_arg_specs`): their stack positions hold the
+        /// bare VALUES, and no Pair was built for them. A site-entry step
+        /// builds the Pairs in place unless a lane consumes the values by key
+        /// first (`vm_method_named_args`), so every other reader of the
+        /// arguments sees exactly what a `MakeNamedArg` would have built.
+        named_spec_idx: Option<u32>,
     },
     /// Dynamic method call: method name is evaluated at runtime.
     /// Stack layout: [target, name_value, arg0, arg1, ...]
@@ -7315,6 +7327,22 @@ pub(crate) struct CompiledCode {
     /// (ADR-12529 §2.1). Populated with `param_locals`; empty for hand-built
     /// chunks.
     pub(crate) readonly_code_params: rustc_hash::FxHashSet<Symbol>,
+    /// The readonly `for` loop parameters (`-> $t`, no `is rw`/`is copy`/
+    /// `is raw`, not `<->`, never `:=`-rebound, never passed as a container)
+    /// whose name no other local of this code shares. Within one iteration
+    /// nothing can rebind or assign such a binding, so a closure created in
+    /// that iteration may freeze its value as `readonly_code_params` does
+    /// (`capture_upvalues`), instead of reading the name back from the env on
+    /// every `GetUpvalue` (#19406). Per iteration only: unlike
+    /// `readonly_code_params`, the binding changes between iterations, so
+    /// nothing that outlives an iteration (`vm_lexsub_aliases`) may rely on it.
+    /// Filled by `compute_needs_env_sync` from
+    /// `readonly_loop_param_candidates`.
+    pub(crate) readonly_loop_params: rustc_hash::FxHashSet<Symbol>,
+    /// Compile-time scratch for `readonly_loop_params`: each readonly loop
+    /// parameter's name and slot, recorded when the loop is compiled and
+    /// filtered once the chunk's locals and ops are final.
+    pub(crate) readonly_loop_param_candidates: Vec<(Symbol, u32)>,
     /// Out-of-band lexical scope chains for `SymbolicDeref` sites (indexed by the
     /// op's `scopes_idx`). `$::($name)::x` can only be recognised as an `OUTER::`
     /// lookup once the name string exists, by which time the compile-time scope
@@ -8406,6 +8434,9 @@ pub(crate) struct CompiledCode {
     /// bit per local slot (see [`CompiledCode::native_int_step_slot`],
     /// ADR-18357).
     pub(crate) native_int_step_slots: std::sync::OnceLock<Box<[bool]>>,
+    /// Lazily-built static half of the env-free declaration predicate per
+    /// local slot (see [`CompiledCode::env_free_decl_static`]).
+    pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
     /// Raw slots that a *statement- or expression-level* `:=` REBINDS after
     /// their declaration (`$a := 2`, `if $a := f() {}`), recorded by
     /// [`Self::note_rebound_slot`]. It holds no declaration binds and no
@@ -9022,6 +9053,8 @@ impl CompiledCode {
             param_local_slots: Vec::new(),
             param_locals: rustc_hash::FxHashSet::default(),
             readonly_code_params: rustc_hash::FxHashSet::default(),
+            readonly_loop_params: rustc_hash::FxHashSet::default(),
+            readonly_loop_param_candidates: Vec::new(),
             lex_scopes: Vec::new(),
             closure_compiled_codes: Vec::new(),
             compiled_fns: None,
@@ -9150,6 +9183,7 @@ impl CompiledCode {
             type_decl_sites: Default::default(),
             local_read_plain: std::sync::OnceLock::new(),
             native_int_step_slots: std::sync::OnceLock::new(),
+            env_free_decl_slots: std::sync::OnceLock::new(),
             rebound_slots: Vec::new(),
             rebound_free_names: Vec::new(),
             outer_captures: Vec::new(),
@@ -10278,6 +10312,7 @@ impl CompiledCode {
         self.compute_locals_sym();
         self.compute_free_vars();
         self.compute_fresh_locals();
+        self.compute_readonly_loop_params();
         // Collect env-only `my` declarations so the method-dispatch return merge
         // can treat them as callee-local and not propagate them into a same-named
         // caller lexical across (self-)recursion. Two sources:
@@ -14794,6 +14829,17 @@ pub(crate) const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 pub(crate) struct NamedArgsSpec {
     /// In argument (stack) order.
     pub(crate) entries: Vec<NamedArgEntry>,
+    /// The entries' keys, in the same order, for a lane that binds the
+    /// values by key straight off the stack (`try_ctor_lane_kv`).
+    pub(crate) keys: Vec<Symbol>,
+}
+
+impl NamedArgsSpec {
+    /// The spec of `entries` (in stack order).
+    pub(crate) fn new(entries: Vec<NamedArgEntry>) -> Self {
+        let keys = entries.iter().map(|e| e.sym).collect();
+        NamedArgsSpec { entries, keys }
+    }
 }
 
 /// One named argument of a [`NamedArgsSpec`].
@@ -14806,6 +14852,18 @@ pub(crate) struct NamedArgEntry {
     pub(crate) sym: Symbol,
     /// The key string, for fallback Pair materialization.
     pub(crate) key: String,
+    /// The constant-pool index of the key as a `Str` value: a Pair built
+    /// from it shares the constant's body instead of copying the string.
+    pub(crate) key_idx: u32,
+    /// `Some((name_idx, slot))` when the value is a plain variable read whose
+    /// `WrapVarRef { name_idx, slot }` the site applies only where a Pair is
+    /// built (`materialize_named_args`): a lane that binds the value by key
+    /// takes it bare, without the `VarRef` allocation.
+    pub(crate) wrap: Option<(u32, u32)>,
+    /// The value is a readonly parameter's (`-> $i { C.new(k => $i) }`):
+    /// the Pair-building route wraps it in the readonly binding container a
+    /// `MakeNamedArg { readonly: true }` would have built.
+    pub(crate) readonly: bool,
 }
 
 /// Precomputed bind plan for the light named-call path: what

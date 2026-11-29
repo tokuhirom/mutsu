@@ -36,8 +36,10 @@ pub(crate) struct PullOut {
     pub(crate) consumed: usize,
 }
 
+mod count_only;
 mod gather_source;
 mod generations;
+mod grep_values;
 mod map_grep_stream;
 
 /// Which deferred `.map`/`.grep` shape a [`SeqSource::MapGrep`] body carries.
@@ -63,6 +65,11 @@ pub(crate) enum MapGrepMode {
     /// at pull time for the same reason `MapRw` is
     /// (`news/2026-09/grep-promotion-is-published-in-place.md`).
     GrepArray(Value),
+    /// [`MapGrepMode::GrepArray`] whose result nobody can see as containers:
+    /// an `@`/`%` assignment took the only reference to the Seq and copies
+    /// the values (`my @e = @a.grep(...)`), so the pull skips promoting the
+    /// matched slots. The callback's own writes still reach the source.
+    GrepArrayValues(Value),
     /// `.flat` of a large `List` (#15962): no callback; each source element
     /// is flattened in turn as a pull reaches it, an `Iterable` instance
     /// among them read through its own `iterator` then. Deferring that check
@@ -74,7 +81,10 @@ impl MapGrepMode {
     /// Whether this is a `.grep` (which may skip source elements).
     // Cost: O(1).
     pub(crate) fn is_grep(&self) -> bool {
-        matches!(self, MapGrepMode::Grep | MapGrepMode::GrepArray(_))
+        matches!(
+            self,
+            MapGrepMode::Grep | MapGrepMode::GrepArray(_) | MapGrepMode::GrepArrayValues(_)
+        )
     }
 }
 
@@ -1356,7 +1366,9 @@ impl SeqSource {
                     f.gc_trace(visit);
                 }
                 match mode {
-                    MapGrepMode::MapRw(src) | MapGrepMode::GrepArray(src) => src.gc_trace(visit),
+                    MapGrepMode::MapRw(src)
+                    | MapGrepMode::GrepArray(src)
+                    | MapGrepMode::GrepArrayValues(src) => src.gc_trace(visit),
                     MapGrepMode::Map | MapGrepMode::Grep | MapGrepMode::Flat => {}
                 }
             }

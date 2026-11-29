@@ -58,6 +58,27 @@ KPI_KEYS = ("dist_parity", "file_parity", "graded_distributions",
             "green_distributions", "baseline_files", "parity_files")
 
 
+def load_summary() -> dict | None:
+    """`ecosystem/summary.json`, the rollup of the same ledger revision, or None."""
+    path = os.path.join(REPO, "ecosystem", "summary.json")
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def measured_at(summary: dict | None, measured: dict) -> str | None:
+    """The UTC time to show beside the newest record's provenance: the
+    summary's `generated_at`, but only when it is the rollup of that day's
+    sweep. A dispatch that re-measured records without a rollup leaves an older
+    summary behind; showing its time next to a newer `date` would be wrong, so
+    the page then shows the day-only `date` alone."""
+    at = (summary or {}).get("generated_at")
+    if at and measured.get("date") and at[:10] == measured["date"]:
+        return at
+    return None
+
+
 def check_against_summary(numbers: dict) -> None:
     """Refuse to publish a KPI that differs from the ledger's own summary.
 
@@ -68,11 +89,9 @@ def check_against_summary(numbers: dict) -> None:
     deliberately one edit ahead of the summary), or the summary predates the
     `excluded_dists` field.
     """
-    path = os.path.join(REPO, "ecosystem", "summary.json")
-    if not os.path.exists(path):
+    summary = load_summary()
+    if summary is None:
         return
-    with open(path, encoding="utf-8") as fh:
-        summary = json.load(fh)
     if summary.get("excluded_dists") != numbers["excluded_dists"]:
         print("note: ecosystem/summary.json was rolled up with another exclude list "
               "(or before it recorded one); not cross-checking the KPI against it")
@@ -114,7 +133,12 @@ def main() -> int:
             row.update(status="excluded", passed=0, baseline=0,
                        reason=excluded[record["dist"]][1][:160])
         rows.append(row)
-        measured = record.get("measured", measured)
+        # The provenance shown is the newest measurement's: a ledger mixes
+        # records from several sweeps, and the last file read is not the
+        # latest one.
+        m = record.get("measured") or {}
+        if m.get("date", "") >= measured.get("date", ""):
+            measured = m
 
     rows.sort(key=lambda r: (STATUS_ORDER.index(r["status"])
                              if r["status"] in STATUS_ORDER else 99,
@@ -146,8 +170,10 @@ def main() -> int:
     manifest = {
         "generated_from": "ecosystem/dists",
         "has_chart": has_chart,
-        "measured": {k: measured.get(k) for k in
-                     ("date", "mutsu_commit", "mutsu_version", "raku_version", "host")},
+        "measured": {**{k: measured.get(k) for k in
+                        ("date", "mutsu_commit", "mutsu_version", "raku_version",
+                         "host")},
+                     "at": measured_at(load_summary(), measured)},
         "counts": {"distributions": len(rows),
                    "graded": numbers["graded_distributions"],
                    "green": numbers["green_distributions"], "corpus": corpus_total},

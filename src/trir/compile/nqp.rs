@@ -480,6 +480,10 @@ fn nqp_form(op: &str) -> Option<NqpForm> {
     const OI: &[TrKind] = &[TrKind::Obj, TrKind::Int];
     const OII: &[TrKind] = &[TrKind::Obj, TrKind::Int, TrKind::Int];
     const OOI: &[TrKind] = &[TrKind::Obj, TrKind::Obj, TrKind::Int];
+    const IOI: &[TrKind] = &[TrKind::Int, TrKind::Obj, TrKind::Int];
+    const OIO: &[TrKind] = &[TrKind::Obj, TrKind::Int, TrKind::Obj];
+    const O2: &[TrKind] = &[TrKind::Obj, TrKind::Obj];
+    const IOII: &[TrKind] = &[TrKind::Int, TrKind::Obj, TrKind::Int, TrKind::Int];
     if let Some(p) = crate::runtime::nqp_pure::by_name(op) {
         return pure_form(p);
     }
@@ -493,6 +497,14 @@ fn nqp_form(op: &str) -> Option<NqpForm> {
         "atpos_i" => (OI, Int, &[TrOp::AtPosI]),
         "substr" => (OII, Obj, &[TrOp::SubstrS]),
         "eqat" => (OOI, Int, &[TrOp::EqAtS]),
+        "iscclass" => (IOI, Int, &[TrOp::IsCClassS]),
+        "index" => (OOI, Int, &[TrOp::IndexS]),
+        "strtocodes" => (OIO, Obj, &[TrOp::StrToCodesS]),
+        "strfromcodes" => (O1, Obj, &[TrOp::StrFromCodesS]),
+        "p6scalarwithvalue" => (O2, Obj, &[TrOp::P6ScalarWithValueS]),
+        "create" => (O1, Obj, &[TrOp::CreateO]),
+        "findcclass" => (IOII, Int, &[TrOp::FindCClassS { want: true }]),
+        "findnotcclass" => (IOII, Int, &[TrOp::FindCClassS { want: false }]),
         _ => return None,
     })
 }

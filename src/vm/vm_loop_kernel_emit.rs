@@ -263,8 +263,29 @@ impl Em<'_, '_> {
                     let (v, k) = *self.vars.get(s)?;
                     stack.push((self.b.use_var(v), K::of(k)));
                 }
-                OpCode::Index { .. } => {
+                OpCode::GetUpvalue { index, .. } => {
+                    let v = self.upvalue_read(*index);
+                    stack.push((v, K::Int));
+                }
+                OpCode::IndexUpvalue { index, .. } => {
+                    let (key, _) = stack.pop()?;
+                    let v = self.upvalue_index_read(*index, key);
+                    stack.push((v, K::Int));
+                }
+                OpCode::IndexAssignExprNamed {
+                    name_idx,
+                    is_positional: true,
+                    index_first: true,
+                    concat_append: false,
+                    element_share: false,
+                } => {
+                    let (v, _) = stack.pop()?;
                     let (index, _) = stack.pop()?;
+                    self.named_shared_store(*name_idx, index, v);
+                    stack.push((v, K::Int));
+                }
+                OpCode::Index { .. } => {
+                    let (index, key_kind) = stack.pop()?;
                     let (row, k) = stack.pop()?;
                     let (slot, second) = match k {
                         K::Arr(s) => (s, false),
@@ -275,7 +296,10 @@ impl Em<'_, '_> {
                     use super::vm_loop_kernel_types::ElemShape;
                     let v = match (shape, second) {
                         (ElemShape::Array, _) => self.elem_read(slot, index, kind),
-                        (ElemShape::Hash, _) => self.hash_read(slot, index, kind),
+                        (ElemShape::Hash, _) => match key_kind {
+                            K::IntKey(prefix) => self.hash_read_prefixed(slot, prefix, index, kind),
+                            _ => self.hash_read(slot, index, kind),
+                        },
                         (ElemShape::Grid, false) => {
                             stack.push((index, K::Row(slot)));
                             i += 1;
@@ -307,6 +331,16 @@ impl Em<'_, '_> {
                 } => {
                     let (v, k) = stack.pop()?;
                     self.elem_push(*slot, v, k);
+                    let none = self.b.ins().iconst(types::I64, 0);
+                    stack.push((none, K::Sunk));
+                }
+                OpCode::DeleteIndexNamed(_, Some(slot), _) => {
+                    let (key, key_kind) = stack.pop()?;
+                    let prefix = match key_kind {
+                        K::IntKey(prefix) => Some(prefix),
+                        _ => None,
+                    };
+                    self.hash_delete(*slot, prefix, key);
                     let none = self.b.ins().iconst(types::I64, 0);
                     stack.push((none, K::Sunk));
                 }

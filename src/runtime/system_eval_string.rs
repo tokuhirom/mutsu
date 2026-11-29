@@ -78,10 +78,14 @@ impl Interpreter {
             .eval_unit_capture_key
             .replace(unit_capture_key.clone());
         let routine_snapshot = self.snapshot_routine_registry();
-        let saved_functions_base = self
-            .module
-            .eval_unit_functions_base
-            .replace(std::sync::Arc::clone(&routine_snapshot.0));
+        // An END installed by a nested EVAL may call a routine the enclosing
+        // EVAL imported. Both units leave the registry before that END runs,
+        // so compare its capture against the outermost EVAL's base.
+        let saved_functions_base = self.module.eval_unit_functions_base.clone();
+        if saved_functions_base.is_none() {
+            self.module.eval_unit_functions_base =
+                Some(std::sync::Arc::clone(&routine_snapshot.0));
+        }
         let hidden_local_subsets = self.hide_dynamic_callers_local_subs();
         // An EVAL'd `use` may load a module whose exported MAIN is recorded as
         // a module-owned GLOBAL routine.  The EVAL rollback deliberately

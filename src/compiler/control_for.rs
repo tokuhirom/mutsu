@@ -417,6 +417,25 @@ impl Compiler {
         let param_local = param
             .as_ref()
             .and_then(|p| self.local_map.get(p.as_str()).copied());
+        // A readonly scalar loop parameter that nothing rebinds keeps one
+        // binding per iteration: a closure created in the iteration may freeze
+        // its value (`CompiledCode::readonly_loop_params`, filtered once the
+        // chunk is final).
+        if let (Some(p), Some(slot)) = (param.as_ref(), param_local)
+            && !has_rw
+            && !has_copy
+            && !has_raw
+            && !threaded
+            && p.chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+            && !p.contains("::")
+            && !super::for_topic_alias::param_rebound(&loop_body, p)
+        {
+            self.code
+                .readonly_loop_param_candidates
+                .push((crate::symbol::Symbol::intern(p), slot));
+        }
         // The loop parameter rebinds the name's slot, so a call argument
         // naming it is no longer the routine's readonly parameter (#13782).
         for name in param.iter().chain(params.iter()) {
@@ -495,7 +514,20 @@ impl Compiler {
             && !has_copy
             && !has_raw
             && super::for_topic_alias::topic_alias_unobservable(&loop_body);
-        if topic_slot_only {
+        // A topic loop over a range literal reads `$_` from a mirror slot
+        // while the env's `_` stays bound per item (`for_topic_mirror`).
+        let topic_mirror = topic_local.is_none()
+            && !topic_slot_only
+            && topic_loop
+            && !threaded
+            && !has_rw
+            && !has_copy
+            && !has_raw
+            && super::for_topic_mirror::iterable_is_range_literal(iterable)
+            // The written body, phasers included: a `LAST`/`NEXT` runs where
+            // the mirror slot is not the topic.
+            && super::for_topic_mirror::topic_mirror_coherent(body);
+        if topic_slot_only || topic_mirror {
             let slot = self.alloc_fresh_local(crate::symbol::wk::loop_topic().as_str());
             self.local_map.insert("_".to_string(), slot);
             topic_local = Some(slot);
@@ -844,7 +876,7 @@ impl Compiler {
         }
         // The loop's own topic slot ends with the body: a `$_` after the loop
         // is the enclosing topic, read by name again.
-        if topic_slot_only {
+        if topic_slot_only || topic_mirror {
             self.local_map.remove("_");
         }
         // Restore the single named loop param after the post (LAST) phasers ran.

@@ -782,7 +782,14 @@ impl Interpreter {
             }
         }
 
-        let mut queue_res = if !ran_undo {
+        let compunit_superseded = self
+            .control
+            .compunit_leave_frames
+            .last()
+            .is_some_and(|frame| frame.superseded);
+        let mut queue_res = if compunit_superseded {
+            Ok(())
+        } else if !ran_undo {
             self.run_leave_queue_guarded(code, keep_start, undo_start, compiled_fns)
         } else {
             self.run_leave_queue_guarded(code, undo_start, post_start, compiled_fns)
@@ -790,11 +797,12 @@ impl Interpreter {
         // LEAVE phasers a `use` attached to the scope this block is the body of
         // (`runtime::attach_target`) run here, still inside the block: the
         // dynamic variables the module exported are the block's own.
-        if self
-            .module
-            .import_scope_stack
-            .last()
-            .is_some_and(|scope| scope.block_end == Some(bounds[6]))
+        if !compunit_superseded
+            && self
+                .module
+                .import_scope_stack
+                .last()
+                .is_some_and(|scope| scope.block_end == Some(bounds[6]))
         {
             let attached = self.take_import_scope_leave_phasers();
             if !attached.is_empty() {

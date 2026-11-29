@@ -223,6 +223,18 @@ impl Interpreter {
         modifier_idx: Option<u32>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        // `@outer.push($v)` on a plain Array receiver: an in-place append
+        // (`vm_call_method_mut_push_lane.rs`). Scoped like this function's own
+        // exit: nothing below ran, so nothing pending was set.
+        if target_slot.is_none()
+            && modifier_idx.is_none()
+            && arity == 1
+            && !name.quoted
+            && name.raw == "push"
+            && self.try_stack_receiver_array_push(code.const_sym(target_name_idx))
+        {
+            return Ok(());
+        }
         let name = self.perl_as_raku_name(name, modifier_idx, arity);
         let quoted = name.quoted;
         // An ordinary instance receiver whose call the accessor or plain-method
@@ -456,6 +468,25 @@ impl Interpreter {
         if let Some(result) =
             self.try_pseudo_method_lane(name.raw, arity, modifier_idx, quoted, arg_sources_idx)
         {
+            self.stack.push(result?);
+            return Ok(());
+        }
+        // `@a.map(&f)` on a plain Array (`vm_map_rw_lane`).
+        if let Some(result) =
+            self.try_map_rw_lane(code, name.raw, arity, target_name_idx, modifier_idx, quoted)
+        {
+            self.stack.push(result?);
+            return Ok(());
+        }
+        // `$p.key` / `$p.value` on a plain Pair (`vm_pair_accessor_lane`).
+        if let Some(result) = self.try_pair_accessor_lane(
+            code,
+            name.sym,
+            arity,
+            target_name_idx,
+            modifier_idx,
+            quoted,
+        ) {
             self.stack.push(result?);
             return Ok(());
         }
@@ -914,6 +945,10 @@ impl Interpreter {
         let target = if matches!(target.view(), ValueView::Instance { .. }) {
             target
         } else {
+            if let Some(n) = Self::unread_seq_elems(&target, method, &args) {
+                self.stack.push(n);
+                return Ok(());
+            }
             let target = Self::lazy_slip_receiver(target, method);
             let target = Self::shaped_iteration_receiver(target, method);
             // A named Seq receiver takes this mutable opcode even for the

@@ -29,7 +29,7 @@
 //! - **The argument key set** is the memo key, compared exactly per call (in
 //!   any order, as a `|%_` spread passes them in hash order); the
 //!   values are not part of it, so every per-value decision is made per call
-//!   *before anything is written* ([`CtorKernel::accepts_values`]): a value
+//!   *before anything is written* (`ctor_kernel_accepts_values`): a value
 //!   the general path treats specially (`Nil`, a Proxy, a lazy or non-list
 //!   aggregate, a value failing its attribute's type) declines the kernel and
 //!   the general path runs on untouched arguments.
@@ -68,7 +68,7 @@ pub(crate) struct CtorKernel {
     /// Every attribute no argument provides, seeded.
     template: AttrMap,
     /// Attributes each instance gets its own empty container for.
-    fresh: Box<[(Symbol, char)]>,
+    fresh: Box<[(u32, Symbol, char)]>,
 }
 
 /// A class's kernels: the shapes seen so far, a refused shape included as
@@ -232,27 +232,41 @@ impl Interpreter {
             return None;
         }
         let mut attrs = kernel.template.clone();
-        for &(sym, sigil) in kernel.fresh.iter() {
-            let empty = if sigil == '@' {
+        for &(attr_idx, sym, sigil) in kernel.fresh.iter() {
+            let mut empty = if sigil == '@' {
                 Value::real_array(Vec::new())
             } else {
                 Value::hash(crate::value::ValueMap::default())
             };
+            if let Some(name) = plan.attr_descriptor_names[attr_idx as usize].as_deref()
+            {
+                empty.stamp_descriptor_name(name);
+            }
             attrs.insert_seed(sym, empty);
         }
         for pos in 0..args.len() {
-            let ArgStep::Store { sym, sigil, .. } = kernel.steps[order[pos] as usize] else {
+            let ArgStep::Store {
+                attr_idx,
+                sym,
+                sigil,
+                ..
+            } = kernel.steps[order[pos] as usize]
+            else {
                 continue;
             };
             let Some(value) = args.value(pos) else {
                 continue;
             };
             let value = value.deref_container();
-            let stored = if sigil == '$' {
+            let mut stored = if sigil == '$' {
                 Self::itemize_attr_store_value('$', value)
             } else {
                 Self::coerce_provided_attr_value_by_sigil(value, sigil)
             };
+            if let Some(name) = plan.attr_descriptor_names[attr_idx as usize].as_deref()
+            {
+                stored.stamp_descriptor_name(name);
+            }
             attrs.insert(sym, stored);
         }
         let inv = Value::make_instance(class_name, attrs);
@@ -429,7 +443,7 @@ impl Interpreter {
                     if plan.attr_constraints[i].is_some() {
                         return None;
                     }
-                    fresh.push((sym, attr.sigil));
+                    fresh.push((i as u32, sym, attr.sigil));
                 }
                 None => {
                     let seed = match plan.attr_seeds[i] {
@@ -464,58 +478,4 @@ impl Interpreter {
         })
     }
 
-    /// Whether `class_name`'s construction is one a kernel can express at
-    /// all, whatever the arguments (see the module doc), answered once per
-    /// class shape.
-    // Cost: O(1) once memoized; the first answer is O(n) over the attributes
-    // plus the class-level registry probes.
-    fn ctor_kernel_class_ok(&mut self, class_name: Symbol, plan: &NativeCtorPlan) -> bool {
-        if let Some(&ok) = plan.ctor_kernel_class_ok.get() {
-            return ok;
-        }
-        let ok = self.compute_ctor_kernel_class_ok(class_name, plan);
-        let _ = plan.ctor_kernel_class_ok.set(ok);
-        ok
-    }
-
-    // Cost: O(n), n = attributes, plus the class-level registry probes.
-    fn compute_ctor_kernel_class_ok(&mut self, class_name: Symbol, plan: &NativeCtorPlan) -> bool {
-        let cn = class_name.as_str();
-        if plan.has_build
-            || plan.has_build_overrides
-            || !plan.attrs_fully_known
-            || plan.has_custom_bless
-            || plan.has_container_defaults
-            || plan.new_skips_phases
-            || plan.has_smiley
-            || plan.has_subset_attr
-            || plan.user_buildall.is_some()
-            || !plan.attr_is_types.is_empty()
-            || !plan.alias_attributes.is_empty()
-            || plan.attr_binds.iter().any(|&b| b)
-        {
-            return false;
-        }
-        if plan.class_attrs.iter().any(|a| {
-            a.where_constraint.is_some() || a.default_is_trait || a.declared_shape.is_some()
-        }) {
-            return false;
-        }
-        if !self.plain_method_lane_class_eligible(class_name)
-            || self.uninstantiable_error(cn).is_some()
-            || self.is_carray_repr_class(cn)
-            || self.buildplan_replaced_in_mro(class_name)
-            || self.registry().roles.contains_key(cn)
-        {
-            return false;
-        }
-        // The payload seeders (`seed_native_subclass_payloads` and kin) and the
-        // container-subclass storage key off a builtin class in the MRO; a
-        // class whose MRO is its own declarations plus the roots has none.
-        let mro = self.class_mro(cn);
-        let user_declared = &self.types.user_declared_classes;
-        mro.iter().all(|c| {
-            *c == crate::sym!("Any") || *c == crate::sym!("Mu") || user_declared.contains(c.as_str())
-        })
-    }
 }

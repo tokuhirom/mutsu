@@ -55,6 +55,28 @@ pub(crate) fn join<S: AsRef<str>>(parts: &[S], sep: &str) -> String {
 /// operands (a small result, or a join that has to be renormalized).
 pub(crate) fn concat(left: Value, right: &Value) -> Value {
     use crate::value::ValueView;
+    // A unique flat `Str` on the left grows in place: the strand join below
+    // declines exactly that left, after measuring both operands.
+    let left = match right.view() {
+        ValueView::Str(suffix) => {
+            match left.str_append_if_unique_flat(&crate::value::StrAppendPlan::for_suffix(
+                suffix.as_str(),
+            )) {
+                Ok(joined) => return joined,
+                Err(left) => left,
+            }
+        }
+        ValueView::Int(n) => {
+            let digits = super::decimal::IntDecimal::of(n);
+            match left.str_append_if_unique_flat(&crate::value::StrAppendPlan::for_suffix(
+                digits.as_str(),
+            )) {
+                Ok(joined) => return joined,
+                Err(left) => left,
+            }
+        }
+        _ => left,
+    };
     let left = match super::strands::concat(left, right) {
         Ok(joined) => return joined,
         Err(left) => left,
@@ -62,6 +84,13 @@ pub(crate) fn concat(left: Value, right: &Value) -> Value {
     if let ValueView::Str(_) = left.view() {
         if let ValueView::Str(suffix) = right.view() {
             let plan = crate::value::StrAppendPlan::for_suffix(suffix.as_str());
+            return left.str_appended_nfc(&plan);
+        }
+        // An `Int` suffix (`$name ~ $count`) is written on the stack, not
+        // into a heap `String` that is copied once and freed.
+        if let ValueView::Int(n) = right.view() {
+            let digits = super::decimal::IntDecimal::of(n);
+            let plan = crate::value::StrAppendPlan::for_suffix(digits.as_str());
             return left.str_appended_nfc(&plan);
         }
         let suffix = crate::runtime::utils::coerce_to_str(right);

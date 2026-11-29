@@ -342,6 +342,9 @@ pub(super) fn carried_slots(
     // the run, so the exit writeback (which skips an unchanged word) never
     // stores into it, and its constraint has nothing to check.
     let mut written = Vec::new();
+    // A named element store next to a captured array's read: the rerun of a
+    // bailed iteration would read what the first run stored.
+    let (mut named_store, mut upvalue_index) = (false, false);
     for (start, end, _) in shape.segments() {
         for op in code.ops.get(start..end)? {
             if num_method_call(code, op).is_some() {
@@ -355,7 +358,20 @@ pub(super) fn carried_slots(
                 | OpCode::WhileLoop { .. }
                 | OpCode::ContainerizePair
                 | OpCode::WrapVarRef { .. }
-                | OpCode::CallFunc { .. } => {}
+                | OpCode::CallFunc { .. }
+                // A captured variable's read: a helper call per iteration
+                // (`vm_kernel_upvalue`), no slot carried.
+                | OpCode::GetUpvalue { .. } => {}
+                OpCode::IndexUpvalue { .. } => upvalue_index = true,
+                // `@name[$i] = $v` on a captured, thread-shared array: the
+                // shared in-range store's helper (`vm_kernel_upvalue`).
+                | OpCode::IndexAssignExprNamed {
+                    is_positional: true,
+                    index_first: true,
+                    concat_append: false,
+                    element_share: false,
+                    ..
+                } => named_store = true,
                 OpCode::GetLocal(s) if array_slot(*s) => elem(*s, 0, false, false)?,
                 OpCode::GetLocal(s) if hash_slot(*s) => elem(*s, 0, false, true)?,
                 OpCode::IndexAssignLocal {
@@ -378,6 +394,12 @@ pub(super) fn carried_slots(
                 {
                     elem(*slot, *name_idx, true, true)?
                 }
+                // `%h{$k}:delete` on a plain declared hash: a store.
+                OpCode::DeleteIndexNamed(
+                    name_idx,
+                    Some(slot),
+                    crate::opcode::SubscriptKind::Associative,
+                ) if hash_slot(*slot) => elem(*slot, *name_idx, true, true)?,
                 // `@a.push($v)` on a plain declared array: an append, a store
                 // at the array's end.
                 OpCode::ArrayPush {
@@ -437,6 +459,9 @@ pub(super) fn carried_slots(
                 _ => return None,
             }
         }
+    }
+    if named_store && upvalue_index {
+        return None;
     }
     let var = match shape.loop_var() {
         Some(LoopVar::Slot(s)) => Some(s),

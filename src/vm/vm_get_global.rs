@@ -264,7 +264,7 @@ impl Interpreter {
     /// `None` sends the read down the full arm.
     // Cost: O(d), d = env tiers walked.
     #[inline]
-    fn topic_read_shortcut(&self, code: &CompiledCode) -> Option<Value> {
+    pub(super) fn topic_read_shortcut(&self, code: &CompiledCode) -> Option<Value> {
         if self.rw_return_context
             || (self.atomic_var_seen() && Self::atomic_name_possible("_"))
             || self.threads.sigilless_attrs_active

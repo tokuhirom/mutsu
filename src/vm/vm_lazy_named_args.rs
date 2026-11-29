@@ -55,6 +55,7 @@ impl Interpreter {
             modifier_idx,
             quoted,
             arg_sources_idx,
+            ..
         } = code.ops[ip]
         else {
             return None;
@@ -105,7 +106,7 @@ impl Interpreter {
     /// attribute `is built(:bind)` to its argument's container.
     // Cost: O(n), n = attributes of the class, plus hash probes; the BUILDPLAN
     // check is O(m), m = MRO length, only once a program has replaced one.
-    fn lazy_named_ctor_candidate(
+    pub(super) fn lazy_named_ctor_candidate(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
@@ -171,9 +172,10 @@ impl Interpreter {
     }
 
     /// The value the eager cell of `varref`'s variable would hold, read from
-    /// the variable's own slot of this frame; `None` when the variable is not
-    /// a plain local here (a `:=` alias, a captured outer variable), where
-    /// only the cell capture knows its container.
+    /// the variable's own slot of this frame, or for a topic `$_` with no slot
+    /// here from the env as its `GetGlobal` read it; `None` when the variable
+    /// is not a plain local here (a `:=` alias, a captured outer variable),
+    /// where only the cell capture knows its container.
     ///
     /// A slot that already holds a container hands it on as the eager capture
     /// does. A plain scalar value is handed on as it is: the constructor
@@ -183,16 +185,50 @@ impl Interpreter {
     // Cost: O(1); O(1) env probe for the alias check once the program has a
     // sigilless or `:=` binding.
     fn lazy_named_current_value(&self, code: &CompiledCode, varref: &Value) -> Option<Value> {
-        let slot = varref.varref_slot().filter(|slot| *slot != u32::MAX)? as usize;
         let (name, _, _) = varref.as_varref()?;
-        let name = name.as_str();
-        if code.locals.get(slot).map(String::as_str) != Some(name) {
-            return None;
-        }
+        self.lazy_named_current_value_of(code, name.as_str(), varref.varref_slot())
+    }
+
+    /// [`Self::lazy_named_current_value`] for the variable `name` the
+    /// compiler resolved to `slot` (`u32::MAX`: not a local of this frame).
+    // Cost: as `lazy_named_current_value`.
+    pub(super) fn lazy_named_current_value_of(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        slot: Option<u32>,
+    ) -> Option<Value> {
         if crate::env::sigilless_meta_keys_possible() && self.resolve_alias_root(name) != name {
             return None;
         }
-        let current = self.locals.get(slot)?;
+        let current = match slot.filter(|slot| *slot != u32::MAX) {
+            Some(slot) => {
+                let slot = slot as usize;
+                // A loop's own topic slot (`topic_slot_only` or the range
+                // mirror, `for_topic_mirror`) is registered under its hidden
+                // name, and holds `$_` all the same.
+                let slot_name = code.locals.get(slot).map(String::as_str);
+                if slot_name != Some(name)
+                    && !(name == "_" && slot_name == Some(crate::symbol::wk::loop_topic().as_str()))
+                {
+                    return None;
+                }
+                self.locals.get(slot)?.clone()
+            }
+            // A topic with no slot here is read by name, as its `GetGlobal`
+            // read it; a topic only the full read answers takes its cell.
+            None if name == "_" => self.topic_read_shortcut(code)?,
+            None => return None,
+        };
+        // The topic bound to a bare List/Array/Hash (or a Seq) aliases the
+        // value itself: the eager capture hands it on unboxed
+        // (`capture_var_cell_with`, #12518), so this does too.
+        if name == "_"
+            && (!Self::topic_holds_scalar(&current) || matches!(current.view(), ValueView::Seq(..)))
+        {
+            return Some(current);
+        }
+        let current = &current;
         if current.is_container_ref()
             || matches!(
                 current.view(),

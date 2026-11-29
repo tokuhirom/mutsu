@@ -318,7 +318,7 @@ impl Interpreter {
         // precompilation cache would break that, since it outlives the process
         // whose counter produced the index — which is why `end_index` is
         // `#[serde(skip)]` and a cache hit carries none.)
-        if loan_env!(self, capture_end_phaser_env(end_index)) {
+        if loan_env!(self, capture_end_phaser_env(end_index, code)) {
             return;
         }
         // No pre-installed slot: a module's END, an `EVAL`'s, an rvalue one, or
