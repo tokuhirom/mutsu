@@ -103,13 +103,17 @@ impl Interpreter {
             .slot_vivify((entry & LANE_SLOT_MASK) as usize)?
             .deref_container();
         drop(map);
-        if matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_)) {
-            // An aggregate read is the full path's: decontainerize unless the
-            // accessor is `is rw`, and hand back a container that already
-            // carries its declared element type. One that does not (a bare
-            // container stored before the type was known) still goes the full
-            // path, which tags it.
-            if entry & LANE_NEEDS_META != 0 && !self.has_container_type_metadata(&value) {
+        if matches!(
+            value.view(),
+            ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
+        ) {
+            // Decontainerize an Array/Hash/Seq unless the accessor is `is rw`.
+            // An aggregate lacking its declared element type still uses the
+            // full path, which attaches that metadata.
+            if matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
+                && entry & LANE_NEEDS_META != 0
+                && !self.has_container_type_metadata(&value)
+            {
                 return None;
             }
             return Some(if entry & LANE_RW != 0 {

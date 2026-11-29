@@ -642,11 +642,14 @@ impl Interpreter {
                 } else {
                     out
                 };
-                // Only an Array/Hash value is affected by either use of the
-                // declaration below (decontainerizing, type tagging), so a
-                // plain scalar read skips the MRO attribute collection, which
-                // clones every attribute definition (#10229).
-                let attr = if matches!(out.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+                // Array/Hash reads need the declared type metadata, and a Seq
+                // read needs to distinguish a plain accessor (decontainerize)
+                // from `is rw` (keep its Scalar itemization). Other scalar
+                // reads skip the MRO attribute collection (#10229).
+                let attr = if matches!(
+                    out.view(),
+                    ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
+                ) {
                     self.find_public_class_attribute(cn, method)
                 } else {
                     None
