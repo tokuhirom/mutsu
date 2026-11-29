@@ -33,14 +33,13 @@ impl ForItemIter<'_> {
     /// The next item of a materialized or live source. Never called on
     /// [`ForItemIter::Pulled`], which needs the interpreter to pull.
     // Cost: O(1).
+    #[inline]
     pub(super) fn next_ready(&mut self) -> Option<(usize, Value)> {
         match self {
             ForItemIter::Pulled { .. } => None,
             ForItemIter::Owned(items) => items.next(),
             ForItemIter::Live { array, next } => {
-                let ValueView::Array(items, _) = array.view() else {
-                    return None;
-                };
+                let (items, _) = array.as_array()?;
                 // A live source can be restructured by another thread between
                 // two steps (ADR-0068): read each item under the node's stripe,
                 // released before the body runs.

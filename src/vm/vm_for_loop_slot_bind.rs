@@ -55,6 +55,7 @@ impl Interpreter {
     /// keeps the enclosing topic readonly, and the QuantHash bind list is the
     /// loop's.
     // Cost: O(1) plus a Proxy item's FETCH.
+    #[inline]
     pub(super) fn bind_slot_only_param(
         &mut self,
         name: &str,
@@ -89,6 +90,7 @@ impl Interpreter {
     /// reallocating when both the old and the new list are empty (the common
     /// case, every iteration of a loop with no `%` parameter).
     // Cost: O(k), k = `%` parameters (0 in the common case).
+    #[inline]
     pub(super) fn set_quanthash_bind_params(
         state: &mut crate::runtime::topic_state::TopicState,
         quanthash_params: &[String],
