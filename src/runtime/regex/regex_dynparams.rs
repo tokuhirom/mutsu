@@ -342,7 +342,17 @@ impl Interpreter {
     ) -> Option<SavedDynParams> {
         // The rule's runtime parameters (`regex_rule_params`) are bound first:
         // its `"..."` atoms' qq thunks may read them.
-        let prior = self.install_runtime_rule_params(name, pkg, arg_values, prior);
+        let prior = if arg_values.is_empty() {
+            prior
+        } else {
+            self.install_runtime_rule_params(
+                name,
+                Symbol::intern(name),
+                pkg,
+                arg_values,
+                prior,
+            )
+        };
         // The rule's `"..."` atoms' qq thunks run in the same window, so the
         // pre-pass sees their results while the rule's pattern is parsed.
         let prior = self.install_subrule_qq_thunks(name, pkg, prior);
