@@ -64,6 +64,14 @@ impl Value {
         self.0.builtin_scalar_type()
     }
 
+    /// Whether this is an `Int`, `Num`, `Str`, `Bool`, `Rat`, `FatRat` or
+    /// `Complex`: [`Self::builtin_scalar_type`] is `Some`, from the tag alone.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_builtin_scalar(&self) -> bool {
+        self.0.is_builtin_scalar()
+    }
+
     /// Whether this is a `Promise` — a pure tag probe.
     // Cost: O(1).
     #[inline]

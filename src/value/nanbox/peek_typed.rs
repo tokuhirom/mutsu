@@ -197,6 +197,27 @@ impl NanBox {
         })
     }
 
+    /// Whether [`Self::builtin_scalar_type`] is `Some`, without building the
+    /// type's symbol.
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn is_builtin_scalar(&self) -> bool {
+        matches!(
+            classify(self.0.get()),
+            Classified::Int(_)
+                | Classified::Num(_)
+                | Classified::Kind(
+                    Kind::IntBoxed
+                        | Kind::BigInt
+                        | Kind::Str
+                        | Kind::Bool
+                        | Kind::Rat
+                        | Kind::FatRat
+                        | Kind::Complex
+                )
+        )
+    }
+
     /// Whether this word is a `Promise` — a pure tag probe.
     // Cost: O(1).
     #[inline]
