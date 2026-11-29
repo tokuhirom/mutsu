@@ -1,7 +1,7 @@
 # ADR-19599: A method call borrows its local operands, and a GC node keeps one reference count
 
 - **Status**: Accepted (maintainer approval on PR #19620, 2026-11-29; proposed 2026-11-29).
-  §7 (D3 as implemented: std's `Arc` kept) is Proposed, 2026-11-30.
+  §7 (D3 as implemented: std's `Arc` kept) is Accepted (maintainer decision 2026-11-29, on #19679).
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#19599](https://github.com/tokuhirom/mutsu/issues/19599) (carrier and
   measurements). Bench rows: `bench-class@section+jit` (1.89x rakudo, the last OO row behind)
@@ -285,7 +285,7 @@ ADR-19510 and their successors), not in this ADR.
 - Whether the plan replay can bind a borrowed receiver as `self` when the callee's slot frame
   provably never stores `self` (a stage-2 refinement of D2).
 
-## 7. Amendment (2026-11-30, Proposed): D3 keeps std's `Arc`
+## 7. Amendment (2026-11-30, Accepted): D3 keeps std's `Arc`
 
 Stage 3 was measured before it was built, and it is built differently from §D3's sketch.
 
