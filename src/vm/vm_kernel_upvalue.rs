@@ -126,3 +126,39 @@ pub(super) unsafe extern "C" fn kernel_upvalue_index_read_int(
         _ => KERNEL_ELEM_DECLINE,
     }
 }
+
+/// `@name[$index] = $value` (`IndexAssignExprNamed`, `slot` = the name
+/// constant) for a plain `Int` value, through the shared in-range store the
+/// op itself tries first (`try_shared_in_range_store`, ADR-18752): a celled
+/// `@name` that several threads share, an in-range index. That store either
+/// writes or leaves everything as it was, so a decline here mutates nothing.
+///
+/// # Safety
+/// `interp` and `code` are the live interpreter and chunk the kernel entry
+/// received. No other borrow of the interpreter is live during the call.
+// Cost: O(1), one stripe pair and one word store.
+pub(super) unsafe extern "C" fn kernel_named_shared_store_int(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    slot: u32,
+    index: i64,
+    value: i64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    let (vm, code) = unsafe { (&mut *interp, &*code) };
+    // A package-qualified `@Pkg::name` persists through the package store,
+    // which this store is blind to.
+    if crate::qualified::is_package_array(code.const_sym(slot)) {
+        return KERNEL_ELEM_DECLINE;
+    }
+    vm.stack.push(Value::int(value));
+    vm.stack.push(Value::int(index));
+    if vm.try_shared_in_range_store(code, slot, None) {
+        vm.stack.pop();
+        KERNEL_ELEM_OK
+    } else {
+        vm.stack.pop();
+        vm.stack.pop();
+        KERNEL_ELEM_DECLINE
+    }
+}
