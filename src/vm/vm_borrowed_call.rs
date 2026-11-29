@@ -114,7 +114,7 @@ impl Interpreter {
         }
         let mut operands: [Value; MAX_BORROWED_OPERANDS] = std::array::from_fn(|_| Value::NIL);
         for (operand, &slot) in operands.iter_mut().zip(slots) {
-            *operand = std::mem::replace(&mut self.locals[slot as usize], Value::NIL);
+            std::mem::swap(operand, &mut self.locals[slot as usize]);
         }
         let answer = self.borrowed_call_answer(
             code,
@@ -128,7 +128,8 @@ impl Interpreter {
                 self.locals[slot as usize].is_nil(),
                 "a borrowing lane wrote operand slot {slot} while it was lent out"
             );
-            self.locals[slot as usize] = std::mem::replace(operand, Value::NIL);
+            // A swap, not an assignment: the slot's `Nil` needs no drop.
+            std::mem::swap(&mut self.locals[slot as usize], operand);
         }
         // Every element is `Nil` again (a tag constant that owns nothing), so
         // the array needs no element drops.
