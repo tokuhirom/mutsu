@@ -1,7 +1,7 @@
 # ADR-19537: JIT code specializes method calls, accessors and `new` behind call-boundary guards; deoptimization is weighed per stage
 
 - **Status**: Accepted (maintainer decision 2026-11-29). Amendment §D2a (the spec gate epoch):
-  Proposed 2026-11-29.
+  Accepted (maintainer decision 2026-11-29, on #19629).
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#19537](https://github.com/tokuhirom/mutsu/issues/19537) (sub-issue of
   [#19293](https://github.com/tokuhirom/mutsu/issues/19293), the OO bench rows)
@@ -177,7 +177,7 @@ workload, a later stage introduces a per-class dispatch epoch:
 That later stage must show the epoch covers every source the global generation covers. Until then
 the global counter, which is already relied on, is the guard.
 
-### D2a. Amendment: the process gates fold into one epoch word (Proposed 2026-11-29)
+### D2a. Amendment: the process gates fold into one epoch word (Accepted 2026-11-29)
 
 **Context.** After #19589 and #19608 an S2/S3 arm call cost about 2.6k Ir on bench-class, and
 about 0.9k of it was guards and bookkeeping around a ~1.7k kernel. The arm re-asked D2 item 4 one
