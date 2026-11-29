@@ -193,8 +193,8 @@ fn clone_and_rebless_carry_lazy_attributes() {
     let copy = obj.clone();
     assert!(copy.as_map().get("lazy").is_some());
     let source2 = Arc::new(CountingSource::default());
-    let obj2 = lazy_attrs(&source2);
-    let alias = obj2.with_class(Symbol::intern("U"));
+    let obj2 = crate::gc::Gc::new(lazy_attrs(&source2));
+    let alias = InstanceAttrs::with_class(&obj2, Symbol::intern("U"));
     assert!(alias.as_map().get("lazy").is_some());
     assert!(obj2.as_map().get("lazy").is_some());
     assert_eq!(calls(&source2), 1);

@@ -430,10 +430,16 @@ impl Trace for SubData {
 
 /// An object's per-attribute cell holds `Value`s that can close a cycle
 /// (`$obj.parent = $obj`, mutually-referential objects). The attribute cell is
-/// interior-mutable (`AttrCell = Arc<RwLock<..>>`), so severing is a plain cell
+/// interior-mutable (`AttrCell = RwLock<..>`, inline in the node), so severing is a plain cell
 /// write. Second-wave migration (§11 step 9).
 impl Trace for InstanceAttrs {
     fn trace(&self, visit: &mut dyn FnMut(&ErasedGc)) {
+        // An alias node's one edge is its owner, which traces the attributes
+        // (ADR-19510).
+        if let Some(owner) = self.alias_owner() {
+            visit(&owner.erased());
+            return;
+        }
         // Raw: tracing must not materialize (allocate) lazy attributes, and a
         // pending lazy source holds no edges (see `lazy_attrs.rs`).
         for v in self.as_map_raw().values() {
@@ -444,6 +450,11 @@ impl Trace for InstanceAttrs {
         }
     }
     fn drop_gc_edges(&mut self) {
+        // An alias severs only its own edge: its owner may still be live.
+        if self.alias_owner().is_some() {
+            self.sever_alias_edge();
+            return;
+        }
         self.clear_gc_edges();
     }
     /// Queue the Raku `DESTROY` at node death (last-live-handle drop or cycle

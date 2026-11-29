@@ -620,7 +620,7 @@ fn ser_to_value(sv: SerValue) -> Value {
             ..
         } => Value::from_repr(ValueRepr::Instance {
             class_name,
-            attributes: crate::gc::Gc::new(crate::value::InstanceAttrs::new(
+            attributes: crate::gc::Gc::new(crate::value::InstanceAttrs::new_with_stable_id(
                 class_name,
                 attributes
                     .into_iter()
