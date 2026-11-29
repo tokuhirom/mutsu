@@ -1,0 +1,439 @@
+//! The construction kernel: one memoized construction plan per (class shape,
+//! named-argument key set), shared by `Class.new(named...)`'s native
+//! default constructor and `self.bless(named...)` (#19399).
+//!
+//! Both constructors walk every attribute of the class on every call: per
+//! attribute they ask whether a named argument provides it, which initializer
+//! it has, whether it seeds or inits, whether it needs a type check or an
+//! empty container, and then they look the arguments up by name. For a class
+//! whose construction is plain, every one of those answers is a function of
+//! the class shape and of the argument KEYS alone, so this module answers
+//! them once and keeps the result in the class's [`NativeCtorPlan`]:
+//!
+//! - a **template** attribute map holding every attribute no argument
+//!   provides, already seeded (type objects, literal defaults, memoized seed
+//!   defaults), so a construction clones it instead of filling it;
+//! - the attributes each instance gets a **fresh** empty `Array`/`Hash` for;
+//! - one **step per argument**: the slot its value goes to and how it is
+//!   coerced, or nothing for a name that is not a buildable attribute.
+//!
+//! A construction then clones the template, writes the provided values,
+//! makes the instance and runs the class's TWEAK steps exactly as the general
+//! constructors do.
+//!
+//! # Why a replay cannot differ from the general path
+//!
+//! - **The class shape** is pinned by the plan: the kernels live in the
+//!   `NativeCtorPlan`, which every class-shape mutation and registry
+//!   generation bump drops.
+//! - **The argument key set** is the memo key, compared exactly per call (in
+//!   any order, as a `|%_` spread passes them in hash order); the
+//!   values are not part of it, so every per-value decision is made per call
+//!   *before anything is written* (`ctor_kernel_accepts_values`): a value
+//!   the general path treats specially (`Nil`, a Proxy, a lazy or non-list
+//!   aggregate, a value failing its attribute's type) declines the kernel and
+//!   the general path runs on untouched arguments.
+//! - **What the kernel cannot express** is refused when it is built
+//!   ([`Interpreter::ctor_kernel_class_ok`] and the per-shape checks): a
+//!   BUILD, a build override, an initializer that is not a literal or a
+//!   memoized seed, a `where`/subset/smiley/`is Type`/`is default`/binding
+//!   attribute, a typed aggregate, a required attribute the keys do not
+//!   provide, a builtin base, a REPR, a user BUILDALL, alias attributes,
+//!   attribute `does` mixins, a repeated key.
+
+use super::*;
+use crate::value::AttrMap;
+
+/// Where one named argument of a kernel's key set goes.
+#[derive(Clone, Copy)]
+enum ArgStep {
+    /// Not a buildable attribute of the class (dropped, as BUILDALL does).
+    Skip,
+    /// Stored into attribute `sym` (declared with `sigil`). `typed` says the
+    /// value must match the attribute's nominal type, checked per call.
+    Store {
+        attr_idx: u32,
+        sym: Symbol,
+        sigil: char,
+        typed: bool,
+    },
+}
+
+/// A construction plan for one class shape and one named-argument key
+/// set (see the module doc).
+pub(crate) struct CtorKernel {
+    /// One step per key of the key set this kernel is stored under in
+    /// [`CtorKernels`], in that set's order.
+    steps: Box<[ArgStep]>,
+    /// Every attribute no argument provides, seeded.
+    template: AttrMap,
+    /// Attributes each instance gets its own empty container for.
+    fresh: Box<[(Symbol, char)]>,
+}
+
+/// A class's kernels: the shapes seen so far, a refused shape included as
+/// `None` so it is not re-analysed per call.
+pub(crate) type CtorKernels = std::sync::Mutex<Vec<(Box<[Box<str>]>, Option<Arc<CtorKernel>>)>>;
+
+/// The most shapes one class keeps kernels for; a call site passing more
+/// distinct key sets than this takes the general path for the rest.
+const MAX_SHAPES: usize = 8;
+
+/// The most named arguments a kernel covers.
+const MAX_ARGS: usize = 32;
+
+/// For each argument of a call, the index of its key in a kernel's key set.
+type ArgOrder = [u8; MAX_ARGS];
+
+impl CtorKernel {
+    /// Whether `args` carry exactly the key set `keys` (in any order: a
+    /// `|%_` spread hands them over in hash order, which differs per call),
+    /// recording in `order` which key each argument is. A repeated argument
+    /// key never matches.
+    // Cost: O(a * k), a = arguments, k = keys (short string compares; both
+    // are a constructor call's handful).
+    fn match_keys(keys: &[Box<str>], args: &[Value], order: &mut ArgOrder) -> bool {
+        if keys.len() != args.len() || args.len() > MAX_ARGS {
+            return false;
+        }
+        let mut seen: u32 = 0;
+        for (pos, arg) in args.iter().enumerate() {
+            let ValueView::Pair(key, _) = arg.view() else {
+                return false;
+            };
+            let key = key.as_str();
+            let Some(k) = keys.iter().position(|k| &**k == key) else {
+                return false;
+            };
+            if seen & (1 << k) != 0 {
+                return false;
+            }
+            seen |= 1 << k;
+            order[pos] = k as u8;
+        }
+        true
+    }
+}
+
+impl Interpreter {
+    /// Construct `class_name` from the named arguments `args` through its
+    /// kernel, or `None` (nothing done) when the class or this call is outside
+    /// what a kernel expresses. `plan` is the class's current plan.
+    // Cost: O(a + n), a = arguments, n = attributes (the template clone);
+    // building a kernel, once per class shape and key set, is O(a + n)
+    // registry probes.
+    pub(crate) fn try_ctor_kernel(
+        &mut self,
+        class_name: Symbol,
+        plan: &Arc<NativeCtorPlan>,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if args.is_empty() || !self.ctor_kernel_class_ok(class_name, plan) {
+            return None;
+        }
+        // An attribute `does`/container mixin is applied by the constructors
+        // after the phases; a program declaring none (the common case) has
+        // nothing to apply.
+        {
+            let registry = self.registry();
+            if !registry.class_attribute_does_roles.is_empty()
+                || !registry.class_attribute_container_mixins.is_empty()
+            {
+                return None;
+            }
+        }
+        let mut order: ArgOrder = [0; MAX_ARGS];
+        let kernel = self.ctor_kernel_for(class_name, plan, args, &mut order)?;
+        if !self.ctor_kernel_accepts_values(&kernel, plan, args, &order) {
+            return None;
+        }
+        let mut attrs = kernel.template.clone();
+        for &(sym, sigil) in kernel.fresh.iter() {
+            let empty = if sigil == '@' {
+                Value::real_array(Vec::new())
+            } else {
+                Value::hash(crate::value::ValueMap::default())
+            };
+            attrs.insert_seed(sym, empty);
+        }
+        for (pos, arg) in args.iter().enumerate() {
+            let ArgStep::Store { sym, sigil, .. } = kernel.steps[order[pos] as usize] else {
+                continue;
+            };
+            let ValueView::Pair(_, value) = arg.view() else {
+                continue;
+            };
+            let value = value.deref_container();
+            let stored = if sigil == '$' {
+                Self::itemize_attr_store_value('$', value)
+            } else {
+                Self::coerce_provided_attr_value_by_sigil(value, sigil)
+            };
+            attrs.insert(sym, stored);
+        }
+        let inv = Value::make_instance(class_name, attrs);
+        if plan.has_tweak {
+            match self.run_tweak_phase(class_name, &inv, args) {
+                Ok(Ok(())) => {}
+                // `fail` inside TWEAK: the Failure is the construction's result.
+                Ok(Err(failure)) => return Some(Ok(failure)),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        Some(Ok(inv))
+    }
+
+    /// The per-call half of the kernel's proof: every provided value is one
+    /// the general constructors store exactly as the kernel does.
+    // Cost: O(a), a = arguments; a typed attribute adds its type match.
+    fn ctor_kernel_accepts_values(
+        &mut self,
+        kernel: &CtorKernel,
+        plan: &NativeCtorPlan,
+        args: &[Value],
+        order: &ArgOrder,
+    ) -> bool {
+        for (pos, arg) in args.iter().enumerate() {
+            let ArgStep::Store {
+                attr_idx,
+                sigil,
+                typed,
+                ..
+            } = kernel.steps[order[pos] as usize]
+            else {
+                continue;
+            };
+            let ValueView::Pair(_, value) = arg.view() else {
+                return false;
+            };
+            if Self::arg_carries_store_proxy(arg) {
+                return false;
+            }
+            let value = value.deref_container();
+            let plain = match sigil {
+                // `Nil` resets the Scalar to its declared default, a lazy
+                // list may need reifying: both are the general path's.
+                '$' => {
+                    !value.is_nil()
+                        && !value.is_seq_value()
+                        && !value.is_lazy_list_value()
+                        && !value.is_junction_value()
+                }
+                '@' => matches!(value.view(), ValueView::Array(..)),
+                _ => matches!(value.view(), ValueView::Hash(_)),
+            };
+            if !plain {
+                return false;
+            }
+            if typed {
+                let Some(tc) = plan.attr_constraints[attr_idx as usize].as_deref() else {
+                    return false;
+                };
+                if !self.type_matches_value(tc, &value) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// The kernel for `args`' key set, built on first use, with `order`
+    /// filled for it. `None` for a key set the kernel cannot express
+    /// (remembered), or once the class holds [`MAX_SHAPES`] key sets.
+    // Cost: O(s * a) to find, s = shapes kept (at most `MAX_SHAPES`), a =
+    // arguments; a build is once per shape.
+    fn ctor_kernel_for(
+        &mut self,
+        class_name: Symbol,
+        plan: &Arc<NativeCtorPlan>,
+        args: &[Value],
+        order: &mut ArgOrder,
+    ) -> Option<Arc<CtorKernel>> {
+        {
+            let kernels = plan.ctor_kernels.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((_, k)) = kernels
+                .iter()
+                .find(|(keys, _)| CtorKernel::match_keys(keys, args, order))
+            {
+                return k.clone();
+            }
+            if kernels.len() >= MAX_SHAPES {
+                return None;
+            }
+        }
+        let keys: Box<[Box<str>]> = args
+            .iter()
+            .map(|a| match a.view() {
+                ValueView::Pair(key, _) => Some(Box::<str>::from(key.as_str())),
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+        // A repeated key, or more than the kernel covers, never matches.
+        if !CtorKernel::match_keys(&keys, args, order) {
+            return None;
+        }
+        let built = self.build_ctor_kernel(class_name, plan, &keys).map(Arc::new);
+        plan.ctor_kernels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((keys, built.clone()));
+        built
+    }
+
+    /// Build the kernel for one key set, or `None` when an attribute or
+    /// argument needs something the kernel does not express.
+    // Cost: O(a + n) plus a registry probe per typed attribute, once per shape.
+    fn build_ctor_kernel(
+        &mut self,
+        class_name: Symbol,
+        plan: &NativeCtorPlan,
+        keys: &[Box<str>],
+    ) -> Option<CtorKernel> {
+        let cn = class_name.as_str();
+        let n = plan.class_attrs.len();
+        let mut provided = vec![false; n];
+        let mut steps = Vec::with_capacity(keys.len());
+        for (pos, key) in keys.iter().enumerate() {
+            // `bless(*%attrinit)` keeps the last of a repeated name; the
+            // kernel does not model that.
+            if keys[..pos].contains(key) {
+                return None;
+            }
+            let Some(i) = plan
+                .attr_index
+                .get(&**key)
+                .map(|&i| i as usize)
+                .filter(|&i| plan.attr_buildable[i])
+            else {
+                steps.push(ArgStep::Skip);
+                continue;
+            };
+            let attr = &plan.class_attrs[i];
+            let typed = match plan.attr_constraints[i].as_deref() {
+                None => false,
+                Some(_) if attr.sigil != '$' => return None,
+                Some(tc)
+                    if Self::native_scalar_default(tc).is_some()
+                        || crate::runtime::types::is_coercion_constraint(tc)
+                        || Self::is_native_coercion_ctor_constraint(tc)
+                        || tc.contains(['[', ':', '(']) =>
+                {
+                    return None;
+                }
+                Some(_) => true,
+            };
+            if !typed && self.attr_store_has_constraint(cn, &attr.name) {
+                return None;
+            }
+            provided[i] = true;
+            steps.push(ArgStep::Store {
+                attr_idx: i as u32,
+                sym: plan.attr_syms[i],
+                sigil: attr.sigil,
+                typed,
+            });
+        }
+        let mut template = AttrMap::with_layout(plan.layout.clone());
+        let mut fresh = Vec::new();
+        for (i, (attr, &sym)) in plan.class_attrs.iter().zip(plan.attr_syms.iter()).enumerate() {
+            if provided[i] {
+                continue;
+            }
+            if attr.is_required.is_some() {
+                return None;
+            }
+            match &attr.default {
+                None if attr.sigil == '@' || attr.sigil == '%' => {
+                    if plan.attr_constraints[i].is_some() {
+                        return None;
+                    }
+                    fresh.push((sym, attr.sigil));
+                }
+                None => {
+                    let seed = match plan.attr_seeds[i] {
+                        AttrSeed::NativeInt => Value::int(0),
+                        AttrSeed::NativeNum => Value::num(0.0),
+                        AttrSeed::NativeStr => Value::str(String::new()),
+                        AttrSeed::TypeObject(t) => Value::package(t),
+                        AttrSeed::Container => return None,
+                    };
+                    template.insert_seed(sym, Self::itemize_attr_store_value(attr.sigil, seed));
+                }
+                Some(_) if attr.sigil != '$' => return None,
+                Some(_) if attr.default_is_seed => {
+                    let seed = plan.seed_defaults.get(i)?.get()?.clone();
+                    let seed = Self::coerce_attr_value_by_sigil(seed, '$');
+                    template.insert_seed(sym, Self::itemize_attr_store_value('$', seed));
+                }
+                Some(arg) => {
+                    let lit = self.decl_arg_constant(arg)?.clone();
+                    if lit.is_nil() || !lit.is_inert_scalar_store_payload() {
+                        return None;
+                    }
+                    let val = Self::coerce_attr_value_by_sigil(lit, '$');
+                    template.insert(sym, Self::itemize_attr_store_value('$', val));
+                }
+            }
+        }
+        Some(CtorKernel {
+            steps: steps.into_boxed_slice(),
+            template,
+            fresh: fresh.into_boxed_slice(),
+        })
+    }
+
+    /// Whether `class_name`'s construction is one a kernel can express at
+    /// all, whatever the arguments (see the module doc), answered once per
+    /// class shape.
+    // Cost: O(1) once memoized; the first answer is O(n) over the attributes
+    // plus the class-level registry probes.
+    fn ctor_kernel_class_ok(&mut self, class_name: Symbol, plan: &NativeCtorPlan) -> bool {
+        if let Some(&ok) = plan.ctor_kernel_class_ok.get() {
+            return ok;
+        }
+        let ok = self.compute_ctor_kernel_class_ok(class_name, plan);
+        let _ = plan.ctor_kernel_class_ok.set(ok);
+        ok
+    }
+
+    // Cost: O(n), n = attributes, plus the class-level registry probes.
+    fn compute_ctor_kernel_class_ok(&mut self, class_name: Symbol, plan: &NativeCtorPlan) -> bool {
+        let cn = class_name.as_str();
+        if plan.has_build
+            || plan.has_build_overrides
+            || !plan.attrs_fully_known
+            || plan.has_custom_bless
+            || plan.has_container_defaults
+            || plan.new_skips_phases
+            || plan.has_smiley
+            || plan.has_subset_attr
+            || plan.user_buildall.is_some()
+            || !plan.attr_is_types.is_empty()
+            || !plan.alias_attributes.is_empty()
+            || plan.attr_binds.iter().any(|&b| b)
+        {
+            return false;
+        }
+        if plan.class_attrs.iter().any(|a| {
+            a.where_constraint.is_some() || a.default_is_trait || a.declared_shape.is_some()
+        }) {
+            return false;
+        }
+        if !self.plain_method_lane_class_eligible(class_name)
+            || self.uninstantiable_error(cn).is_some()
+            || self.is_carray_repr_class(cn)
+            || self.buildplan_replaced_in_mro(class_name)
+            || self.registry().roles.contains_key(cn)
+        {
+            return false;
+        }
+        // The payload seeders (`seed_native_subclass_payloads` and kin) and the
+        // container-subclass storage key off a builtin class in the MRO; a
+        // class whose MRO is its own declarations plus the roots has none.
+        let mro = self.class_mro(cn);
+        let user_declared = &self.types.user_declared_classes;
+        mro.iter().all(|c| {
+            *c == crate::sym!("Any") || *c == crate::sym!("Mu") || user_declared.contains(c.as_str())
+        })
+    }
+}

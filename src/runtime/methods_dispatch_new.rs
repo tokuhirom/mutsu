@@ -455,6 +455,13 @@ impl Interpreter {
         // (shape-only data, invalidated with the dispatch caches) instead of
         // being re-collected on every bless.
         let plan = self.native_ctor_plan(class_name);
+        // A plain class's construction from these argument keys, planned once
+        // (`runtime/ctor_kernel.rs`).
+        if matches!(target.view(), ValueView::Package(_))
+            && let Some(result) = self.try_ctor_kernel(class_name, &plan, &args)
+        {
+            return result;
+        }
         crate::alloc_scope_named!(_sc_defaults, "bless:attr-defaults");
         let cn_resolved = class_name.as_str();
         let mut attributes = AttrMap::with_layout(plan.layout.clone());

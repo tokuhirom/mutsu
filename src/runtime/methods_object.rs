@@ -739,6 +739,8 @@ impl Interpreter {
             user_buildall,
             create_slots,
             layout,
+            ctor_kernels: Default::default(),
+            ctor_kernel_class_ok: std::sync::OnceLock::new(),
         });
         // Don't freeze a plan for a class that is not (yet) registered: e.g. a
         // role punned to a class on first use would otherwise keep a stale
@@ -836,6 +838,11 @@ impl Interpreter {
                 })
         {
             return None;
+        }
+        // A plain class's construction from these argument keys, planned once
+        // (`runtime/ctor_kernel.rs`).
+        if let Some(result) = self.try_ctor_kernel(class_name, &plan, args) {
+            return Some(result);
         }
         // The class's own `new` declined these arguments, so the VM left a
         // named `.map`/`.grep`/gather Seq unread for it (a user method binds
