@@ -1192,14 +1192,8 @@ impl Interpreter {
         }
         let target = Self::lazy_slip_receiver(target, method);
         let target = Self::shaped_iteration_receiver(target, method);
-        // `.elems` on an unread Seq whose source knows its count (`%h.keys`,
-        // `@a.keys`) answers without reifying (#19499).
-        if method == "elems"
-            && args.is_empty()
-            && let ValueView::Seq(body) = target.view()
-            && let Some(n) = body.unread_known_count()
-        {
-            self.stack.push(Value::int(n as i64));
+        if let Some(n) = Self::unread_seq_elems(&target, method, &args) {
+            self.stack.push(n);
             return Ok(());
         }
         if let Some(found) = self.first_over_map_grep_seq(&target, method, &args)? {

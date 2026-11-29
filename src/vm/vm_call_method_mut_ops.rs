@@ -914,6 +914,10 @@ impl Interpreter {
         let target = if matches!(target.view(), ValueView::Instance { .. }) {
             target
         } else {
+            if let Some(n) = Self::unread_seq_elems(&target, method, &args) {
+                self.stack.push(n);
+                return Ok(());
+            }
             let target = Self::lazy_slip_receiver(target, method);
             let target = Self::shaped_iteration_receiver(target, method);
             // A named Seq receiver takes this mutable opcode even for the

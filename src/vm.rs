@@ -218,6 +218,7 @@ mod vm_call_method_compiled_mut_tail;
 mod vm_call_method_mut_ops;
 mod vm_call_method_mut_prenative;
 mod vm_call_method_ops;
+mod vm_seq_count_only;
 mod vm_call_method_plain_lane;
 mod vm_call_named;
 mod vm_call_named_inner;
