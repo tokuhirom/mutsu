@@ -19,7 +19,7 @@ rustflags = ["-C", "link-arg=-zstack-size=8388608"]
 AARCH64_UNKNOWN_LINUX_GNU_JEMALLOC_SYS_WITH_LG_PAGE = "16"
 AARCH64_APPLE_DARWIN_JEMALLOC_SYS_WITH_LG_PAGE = "14"
 
-# jemalloc's "low-overhead checks, even in opt mode" (ADR-19198 §3.6): a free
+# jemalloc's "low-overhead checks, even in opt mode" (ADR-19198 §3.5): a free
 # whose size class disagrees with the allocation's (Rust always frees with its
 # `Layout`), a double free (at once for a large block, at the thread-cache
 # flush for a small one) and slab-metadata mismatches abort the process.
