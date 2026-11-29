@@ -1,6 +1,6 @@
 # ADR-19656: A TRIR call to a later `my sub` of the same scope is linked once, by a compile-time proof
 
-- **Status**: Proposed (awaiting the maintainer's approval).
+- **Status**: Accepted (maintainer decision 2026-11-29, on #19660).
 - **Issue**: [#19656](https://github.com/tokuhirom/mutsu/issues/19656), part of
   [#8673](https://github.com/tokuhirom/mutsu/issues/8673) (json-fast-decode).
 - **Builds on**: [ADR-0110](0110-typed-resolved-ir-for-statically-typed-routines.md) §3.3
