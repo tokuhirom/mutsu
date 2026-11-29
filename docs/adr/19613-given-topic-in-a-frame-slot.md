@@ -1,6 +1,7 @@
 # ADR-19613: A `given`/`with` topic lives in a frame slot; the env `_` insert is the fallback for a body with a by-name reader
 
-- **Status**: Proposed (2026-11-29; awaiting the maintainer's approval)
+- **Status**: Accepted (2026-11-29; approved by the maintainer on
+  [#19614](https://github.com/tokuhirom/mutsu/pull/19614))
 - **Issue**: [#19613](https://github.com/tokuhirom/mutsu/issues/19613), under
   [#8673](https://github.com/tokuhirom/mutsu/issues/8673) (`bench-json-fast-encode@section+jit`)
 - **Related**:
@@ -57,6 +58,12 @@ capture, as they capture any `my` variable.
 that slot: the source's shared cell for a writable scalar source (#19612), else the value.
 Because the slot is fresh per topicalizer, there is no outer `$_` to save in it.
 
+The same applies to a `for` block's **implicit topic** (`for @a { .say }`, a block with no
+signature and no `$_` parameter): the loop body's `$_` is a fresh local slot that the loop stores
+each element into, and the env `_` insert is kept only when D2 finds a by-name reader in the body
+(scope note on #19614: about 7.8k of the 44.6k `$_` env reads per `bench-json-fast-encode`
+workload come from implicit `for` topics).
+
 ### D2. The env insert is the fallback, decided at compile time
 
 A `Visit` analysis (ADR-0137) classifies the body as **slot-closed** when nothing in it reads
@@ -106,9 +113,9 @@ Until that is done, an element source is not slot-closed.
 - **Keep the env insert and only resolve reads to a mirror slot.** Removes the read cost but not
   the overlay allocation, and keeps two copies of `$_` in sync. Rejected.
 
-## 5. Open questions
+## 5. Resolved scope questions
 
-- Whether `when` should compile to a slot read in the first slice (it is common in user code,
-  but JSON::Fast's encode does not use it).
-- Whether the light sigilless binder's `TopicValue` writeback (`write_back_light_sigilless_topics`,
-  env `_`) should write the slot instead, or be retired once every writable topic holds a cell.
+- `when` / `default` stay by-name readers in the first slice: a body with `when` keeps the env
+  insert. Compiling `when` to a slot read is a later step with its own tests.
+- The light sigilless binder's `TopicValue` writeback (`write_back_light_sigilless_topics`, env
+  `_`) is unchanged in the first slice; it applies only to bodies that keep the env insert.
