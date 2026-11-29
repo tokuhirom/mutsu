@@ -44,6 +44,8 @@ mod peek;
 mod peek_typed;
 pub(crate) use peek_typed::InstancePeek;
 #[cfg(test)]
+mod peek_typed_tests;
+#[cfg(test)]
 mod tests;
 
 pub(in crate::value) use boxes::*;

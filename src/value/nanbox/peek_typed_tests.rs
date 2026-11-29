@@ -1,0 +1,113 @@
+//! The typed peeks (`peek_typed.rs`) answer exactly what the matching
+//! `view()` arm would: same kinds, same payload. Checked over one sample of
+//! every variant plus every flavour the peeks distinguish by tag.
+
+use super::tests::every_variant_samples;
+use super::*;
+
+fn samples() -> Vec<Value> {
+    let mut out: Vec<Value> = every_variant_samples()
+        .into_iter()
+        .map(|repr| Value(NanBox::from_repr(repr)))
+        .collect();
+    for kind in [
+        ArrayKind::List,
+        ArrayKind::Array,
+        ArrayKind::ItemList,
+        ArrayKind::ItemArray,
+        ArrayKind::Shaped,
+        ArrayKind::Lazy,
+    ] {
+        out.push(Value::array_with_kind(
+            Gc::new(ArrayData::new(vec![Value::int(1)])),
+            kind,
+        ));
+    }
+    out.push(Value::vm_array(vec![Value::int(2)]));
+    out.push(Value::iteration_buffer_view(Gc::new(ArrayData::new(
+        vec![],
+    ))));
+    out.push(Value::vm_hash(HashData::default()));
+    out.push(Value::hash(ValueMap::default()).with_hash_itemized(true));
+    let cell = || Gc::new(crate::value::ContainerCell::new(Value::int(3)));
+    out.push(Value::container_ref(cell()));
+    out.push(Value::container_ref_itemized(cell()));
+    out.push(Value::container_ref_bound_itemized(cell()));
+    out.push(Value::container_view(cell()));
+    out.push(Value::make_instance(
+        Symbol::intern("Point"),
+        std::collections::HashMap::new(),
+    ));
+    out.push(Value::NIL);
+    out.push(Value::int(i64::MAX));
+    out
+}
+
+#[test]
+fn typed_peeks_agree_with_view() {
+    for v in samples() {
+        let what = format!("{v:?}");
+        let view = v.view();
+        match (&view, v.as_container_ref()) {
+            (ValueView::ContainerRef(a), Some(b)) => assert!(Gc::ptr_eq(a, &b), "{what}"),
+            (ValueView::ContainerRef(_), None) | (_, Some(_)) => panic!("as_container_ref: {what}"),
+            _ => {}
+        }
+        match (&view, v.as_container_view()) {
+            (ValueView::ContainerView(a), Some(b)) => assert!(Gc::ptr_eq(a, &b), "{what}"),
+            (ValueView::ContainerView(_), None) | (_, Some(_)) => {
+                panic!("as_container_view: {what}")
+            }
+            _ => {}
+        }
+        match (&view, v.as_array()) {
+            (ValueView::Array(a, ka), Some((b, kb))) => {
+                assert!(Gc::ptr_eq(a, &b) && *ka == kb, "{what}")
+            }
+            (ValueView::Array(..), None) | (_, Some(_)) => panic!("as_array: {what}"),
+            _ => {}
+        }
+        assert_eq!(
+            matches!(view, ValueView::Array(..)),
+            v.as_array_data().is_some(),
+            "as_array_data: {what}"
+        );
+        match (&view, v.as_instance()) {
+            (ValueView::Instance { class_name, id, .. }, Some(p)) => {
+                assert!(*class_name == p.class_name && *id == p.id, "{what}")
+            }
+            (ValueView::Instance { .. }, None) | (_, Some(_)) => panic!("as_instance: {what}"),
+            _ => {}
+        }
+        let plain_class = match &view {
+            ValueView::Instance { class_name, .. } if !v.is_lazy_match_value() => Some(*class_name),
+            _ => None,
+        };
+        assert_eq!(plain_class, v.plain_instance_class(), "{what}");
+        assert_eq!(
+            matches!(view, ValueView::Hash(_)),
+            v.is_hash_view(),
+            "is_hash_view: {what}"
+        );
+        assert_eq!(
+            matches!(view, ValueView::Promise(_)),
+            v.is_promise_value(),
+            "is_promise_value: {what}"
+        );
+        let scalar = match &view {
+            ValueView::Int(_) | ValueView::BigInt(_) => Some("Int"),
+            ValueView::Num(_) => Some("Num"),
+            ValueView::Str(_) => Some("Str"),
+            ValueView::Bool(_) => Some("Bool"),
+            ValueView::Rat(..) => Some("Rat"),
+            ValueView::FatRat(..) => Some("FatRat"),
+            ValueView::Complex(..) => Some("Complex"),
+            _ => None,
+        };
+        assert_eq!(
+            scalar,
+            v.builtin_scalar_type().map(|s| s.as_str()),
+            "builtin_scalar_type: {what}"
+        );
+    }
+}
