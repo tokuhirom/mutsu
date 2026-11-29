@@ -5,7 +5,7 @@ use Test;
 # lane when the receiver is a plain Array (#18274). Every shape must answer what
 # the generic push does.
 
-plan 14;
+plan 16;
 
 sub collect(@words) {
     my @out;
@@ -71,3 +71,10 @@ sub tokens() {
 }
 is tokens(), 'ab', 'a nested sub pushes objects onto its routine\'s array';
 
+
+{
+    dies-ok { EVAL '@typed.push("abc")' }, 'a push hoisted above a typed declaration checks its type';
+    my Int @typed; #OK
+}
+sub typed-outer() { my Int @t; sub add($v) { @t.push($v) }; add(1); add(2); @t.join(',') }
+is typed-outer(), '1,2', 'a nested sub pushes onto a typed outer array';

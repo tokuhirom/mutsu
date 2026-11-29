@@ -12,7 +12,10 @@
 //! The push itself is an append to the receiver's node, which every holder of
 //! the array shares; the element semantics live on the node (its declared
 //! element type, native backing, `is default`, shape), which is why a push
-//! through any alias -- an `@x` parameter -- checks them there. So when the
+//! through any alias -- an `@x` parameter -- checks them there. The one
+//! exception is a typed declaration that has not run yet (an `EVAL` hoisted
+//! above `my Int @a`), whose type lives only in the by-name constraint record;
+//! the name's constraint latch covers it. So when the
 //! receiver on the stack is an ordinary `Array` node with none of those, the
 //! pushed value is a plain immutable scalar, and no thread can be mutating
 //! the node, the append is all there is to do: it is the lean local push's
@@ -30,9 +33,14 @@ impl Interpreter {
     /// leaving the array on the stack as the generic `push` does, when every
     /// condition in the module docs holds. `true` = pushed; `false` =
     /// declined, stack untouched.
-    // Cost: O(1) amortized (an in-place append) plus four process latches.
-    pub(super) fn try_stack_receiver_array_push(&mut self) -> bool {
-        if self.is_thread_clone()
+    // Cost: O(1) amortized (an in-place append) plus five process latches.
+    pub(super) fn try_stack_receiver_array_push(&mut self, target: Symbol) -> bool {
+        // A declared element type is not always on the node: a typed `@a`
+        // whose `my Int @a` has not run yet (an `EVAL` hoisted above it)
+        // keeps it only in the by-name constraint record. Its latch is a bit
+        // test; a set bit sends the push the general way.
+        if Self::env_type_constraint_seen_for(target)
+            || self.is_thread_clone()
             || crate::runtime::shared_store::atomic_lane_entries_exist()
             || crate::value::container_lock::multi_mutator_threads_live()
             || self.threads.shared_vars_active

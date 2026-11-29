@@ -231,7 +231,7 @@ impl Interpreter {
             && arity == 1
             && !name.quoted
             && name.raw == "push"
-            && self.try_stack_receiver_array_push()
+            && self.try_stack_receiver_array_push(code.const_sym(target_name_idx))
         {
             return Ok(());
         }
