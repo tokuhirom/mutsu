@@ -40,7 +40,7 @@ fn boot_collection_op_type(op: &str) -> Option<&'static str> {
 /// `BOOTHash`, `BOOT*Array`), a scalar box type (`BOOTInt`, `BOOTNum`,
 /// `BOOTStr`) or the OS handle type (`BOOTIO`).
 // Cost: O(1).
-fn is_boot_type_name(name: &str) -> bool {
+pub(crate) fn is_boot_type_name(name: &str) -> bool {
     name == "BOOTHash"
         || boot_array_elem(name).is_some()
         || is_boot_object_class(name)
