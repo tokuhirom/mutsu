@@ -39,10 +39,15 @@ $a.r.push(9);
 is @src.raku, '[1, 2, 3]', 'a push to the attribute leaves the argument alone';
 
 # Bind-only steps (empty body) take the same store.
-class E { has @.r = 7; has %.h = a => 1; submethod TWEAK(:@!r, :%!h) { } }
+class E {
+    has @.r = 7;
+    has %.h = a => 1;
+    submethod TWEAK(:@!r, :%!h) { }
+    method vn { @!r.VAR.name ~ "/" ~ %!h.VAR.name }
+}
 is E.new.r.raku, '[]', 'bind-only: unpassed @ overwrites the default';
 is E.new.h.raku, '{}', 'bind-only: unpassed % overwrites the default';
-is E.new.r.VAR.name, '@!r', 'bind-only: the attribute keeps its container';
+is E.new.vn, '@!r/%!h', 'bind-only: the attributes keep their containers';
 is E.new(r => [1, 2]).r.raku, '[1, 2]', 'bind-only: passed Array';
 
 # A sigil-colliding pair of attributes: `:%!c` writes the `%` one.
