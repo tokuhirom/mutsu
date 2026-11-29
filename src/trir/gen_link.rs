@@ -257,19 +257,27 @@ impl Interpreter {
                     v
                 }
             };
-            if !observed
-                && let Some(check) = &p.check
-                && !self.uni_accepts_by_own_type(&check.base, &val)
-            {
-                self.trir_observe();
-                observed = true;
+            // Whether the constraint's base type is already settled by the
+            // value's own type; the binder then skips asking it again.
+            let mut base_known = false;
+            if !observed && let Some(check) = &p.check {
+                base_known = self.uni_accepts_by_own_type(&check.base, &val);
+                if !base_known {
+                    self.trir_observe();
+                    observed = true;
+                }
             }
             // A junction autothreads and an aggregate shares its container
             // into a `$` parameter; both are the generic binder's business.
-            let declines = matches!(
-                val.view(),
-                ValueView::Junction { .. } | ValueView::Array(..) | ValueView::Hash(..)
-            ) || self.bind_ro_param(callee_frame, p, &val).is_none();
+            // A scalar leaf or a `Uni` is neither, by its tag alone.
+            let declines = (!(val.is_scalar_leaf() || val.as_uni().is_some())
+                && matches!(
+                    val.view(),
+                    ValueView::Junction { .. } | ValueView::Array(..) | ValueView::Hash(..)
+                ))
+                || self
+                    .bind_ro_param_known(callee_frame, p, &val, base_known)
+                    .is_none();
             if declines {
                 self.trir.pop_frame(callee_frame);
                 return Ok(GenOutcome::NotLinked);

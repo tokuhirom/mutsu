@@ -32,7 +32,7 @@ pub(crate) use build::{
 };
 pub(crate) use decimal::IntDecimal;
 pub(crate) use fold::{Fold, eq_at, find, nomark};
-pub(crate) use strands::Joiner;
+pub(crate) use strands::{Joiner, Piece, PlainPiece};
 
 use crate::builtins::grapheme_index::{GraphemeIndex, Units, with_str_index};
 use crate::value::{RuntimeError, Value};

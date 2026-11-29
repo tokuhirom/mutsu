@@ -111,13 +111,41 @@ pub(super) fn sqrt(n: &KV) -> Option<KV> {
     }
 }
 
-/// `a ~ b` on two plain operands: the `str_prim` routine the `~` operator's
-/// plain-operand path calls (`Interpreter::infix_concat`). The caller has
-/// checked the operator gates that path checks.
-// Cost: O(|a| + |b|).
-pub(super) fn concat(a: KV, b: KV) -> KV {
-    KV::S(crate::builtins::str_prim::concat(
-        a.into_value(),
-        &b.into_value(),
-    ))
+/// `a ~ b ~ ...` over `pieces` (at least two plain operands, left to right):
+/// one join through `str_prim::Joiner::join_plain_pieces`, the routine the
+/// interpolation op's plain-piece path calls, when every piece is a `Str` or
+/// an `Int`; otherwise (a `Num` piece) the pieces folded through
+/// `str_prim::concat`, the `~` operator's plain-operand routine
+/// (`Interpreter::infix_concat`). Both give the per-`~` text. The caller has
+/// checked the operator gates that path checks. The pieces are consumed.
+// Cost: O(t), t = bytes of the result.
+pub(super) fn concat_n(pieces: &mut [KV]) -> KV {
+    if let Some(joined) = crate::builtins::str_prim::Joiner::join_plain_pieces(pieces) {
+        return KV::S(joined);
+    }
+    let mut iter = pieces
+        .iter_mut()
+        .map(|p| std::mem::replace(p, KV::I(0)).into_value());
+    let first = iter.next().unwrap_or(Value::NIL);
+    KV::S(iter.fold(first, |acc, b| crate::builtins::str_prim::concat(acc, &b)))
+}
+
+impl crate::builtins::str_prim::PlainPiece for KV {
+    // Cost: O(1).
+    fn piece(&self) -> Option<crate::builtins::str_prim::Piece<'_>> {
+        use crate::builtins::str_prim::Piece;
+        match self {
+            KV::I(i) => Some(Piece::Int(*i)),
+            KV::S(v) => Some(Piece::Val(v)),
+            KV::F(_) => None,
+        }
+    }
+
+    // Cost: O(1).
+    fn take_unique_flat(&mut self) -> Option<std::sync::Arc<crate::value::StrBody>> {
+        match self {
+            KV::S(v) => v.take_unique_flat(),
+            _ => None,
+        }
+    }
 }

@@ -89,8 +89,9 @@ pub(super) enum KOp {
     /// `** k`, `k` a constant pushed just before (folded in here).
     PowConst(i64),
     Sqrt,
-    /// `~`.
-    Concat,
+    /// `~` of the top `n` values in order (`n >= 2`): a left-associated
+    /// chain `a ~ b ~ c` fused into one join (`fuse_concats`).
+    ConcatN(u8),
 }
 
 /// A compiled method kernel and its bail bookkeeping.
@@ -181,7 +182,7 @@ impl MethodKernel {
                 OpCode::Add => KOp::Add,
                 OpCode::Sub => KOp::Sub,
                 OpCode::Mul => KOp::Mul,
-                OpCode::Concat => KOp::Concat,
+                OpCode::Concat => KOp::ConcatN(2),
                 OpCode::Pow => match ops.pop()? {
                     KOp::Int(k) if (0..=MAX_INT_POW).contains(&k) => {
                         depth -= 1;
@@ -210,7 +211,7 @@ impl MethodKernel {
                 | KOp::Attr(_)
                 | KOp::ParamAccessor(..)
                 | KOp::SelfMethod(..) => depth + 1,
-                KOp::Add | KOp::Sub | KOp::Mul | KOp::Concat => depth.checked_sub(1)?,
+                KOp::Add | KOp::Sub | KOp::Mul | KOp::ConcatN(_) => depth.checked_sub(1)?,
                 KOp::PowConst(_) | KOp::Sqrt => {
                     if depth == 0 {
                         return None;
@@ -231,11 +232,23 @@ impl MethodKernel {
         let worth = ops.iter().any(|k| {
             matches!(
                 k,
-                KOp::Add | KOp::Sub | KOp::Mul | KOp::PowConst(_) | KOp::Sqrt | KOp::Concat
+                KOp::Add | KOp::Sub | KOp::Mul | KOp::PowConst(_) | KOp::Sqrt | KOp::ConcatN(_)
             )
         }) || matches!(ops.as_slice(), [KOp::Int(_) | KOp::Num(_) | KOp::Str(_)]);
-        let concats = ops.iter().any(|k| matches!(k, KOp::Concat));
-        (depth == 1 && worth && max_depth <= KERNEL_STACK).then(|| MethodKernel {
+        let concats = ops.iter().any(|k| matches!(k, KOp::ConcatN(_)));
+        if depth != 1 || !worth || max_depth > KERNEL_STACK {
+            return None;
+        }
+        // A fused chain keeps all its pieces on the stack at once, so it can
+        // need a deeper stack than the per-op form; past the limit the
+        // per-op form is kept.
+        if concats {
+            let fused = fuse_concats(&ops);
+            if stack_need(&fused).is_some_and(|need| need <= KERNEL_STACK) {
+                ops = fused;
+            }
+        }
+        Some(MethodKernel {
             ops: ops.into_boxed_slice(),
             strs: strs.into_boxed_slice(),
             concats,
@@ -246,6 +259,82 @@ impl MethodKernel {
             disabled: AtomicBool::new(false),
         })
     }
+}
+
+/// The longest chain one `ConcatN` joins.
+const MAX_CONCAT_FUSE: u8 = 8;
+
+/// `ops` with each left-associated `~` chain fused into one `ConcatN`:
+/// `a b ~ c ~` (`ConcatN(2)` twice) becomes `a b c ConcatN(3)`.
+///
+/// Every kernel op is pure and a kernel that bails discards everything it
+/// computed, so joining the pieces after the last one is evaluated rather
+/// than after each one gives the same answer: a piece is a plain `Str`,
+/// `Int` or `Num` by the time it is on the stack (anything else bails the
+/// whole kernel before any join), so no `.Str` call can be moved past
+/// another piece's evaluation. NFC is renormalized once over the join, which
+/// equals renormalizing at each seam (canonical equivalence is preserved by
+/// concatenation).
+// Cost: O(n), n = ops, once per plan.
+fn fuse_concats(ops: &[KOp]) -> Vec<KOp> {
+    let mut out: Vec<KOp> = Vec::with_capacity(ops.len());
+    // For each value on the expression stack, the index in `out` of the op
+    // that produced it.
+    let mut producers: Vec<usize> = Vec::new();
+    for &op in ops {
+        match op {
+            KOp::Int(_)
+            | KOp::Num(_)
+            | KOp::Str(_)
+            | KOp::Param(_)
+            | KOp::Attr(_)
+            | KOp::ParamAccessor(..)
+            | KOp::SelfMethod(..) => {
+                producers.push(out.len());
+                out.push(op);
+            }
+            KOp::PowConst(_) | KOp::Sqrt => {
+                if let Some(top) = producers.last_mut() {
+                    *top = out.len();
+                }
+                out.push(op);
+            }
+            KOp::Add | KOp::Sub | KOp::Mul | KOp::ConcatN(_) => {
+                let _right = producers.pop();
+                let left = producers.pop();
+                let n = match (op, left.map(|l| (l, out[l]))) {
+                    // The left operand is itself a chain: its pieces stay on
+                    // the stack and this `~` joins one more. Every op after
+                    // `l` produced the right operand, so no producer index
+                    // below `l` moves.
+                    (KOp::ConcatN(2), Some((l, KOp::ConcatN(m)))) if m < MAX_CONCAT_FUSE => {
+                        out.remove(l);
+                        Some(m + 1)
+                    }
+                    _ => None,
+                };
+                producers.push(out.len());
+                out.push(n.map_or(op, KOp::ConcatN));
+            }
+        }
+    }
+    out
+}
+
+/// The deepest value stack `ops` reach, or `None` if they underflow.
+// Cost: O(n), n = ops.
+fn stack_need(ops: &[KOp]) -> Option<usize> {
+    let (mut depth, mut max) = (0usize, 0usize);
+    for op in ops {
+        depth = match *op {
+            KOp::Add | KOp::Sub | KOp::Mul => depth.checked_sub(1)?,
+            KOp::ConcatN(n) => depth.checked_sub(usize::from(n) - 1)?,
+            KOp::PowConst(_) | KOp::Sqrt => depth,
+            _ => depth + 1,
+        };
+        max = max.max(depth);
+    }
+    Some(max)
 }
 
 /// The method name of a zero-argument, unmodified call on the value local

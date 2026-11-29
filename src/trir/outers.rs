@@ -24,7 +24,21 @@ use crate::value::Value;
 impl Interpreter {
     /// Push this invocation's free variables onto the frame, answering
     /// whether all of them resolved.
+    ///
+    /// Most chunks have no free variable, and this runs on every TRIR call:
+    /// the empty test is inlined into the caller, so such a call does not pay
+    /// the out-of-line body's prologue and epilogue (#8673).
+    // Cost: O(1) for a chunk with no free variable; else the slow body's.
+    #[inline(always)]
     pub(crate) fn trir_seed_outers(&mut self, chunk: &TrChunk, frame: TrFrame) -> bool {
+        chunk.outers.is_empty() || self.trir_seed_outers_slow(chunk, frame)
+    }
+
+    /// [`Self::trir_seed_outers`] for a chunk with free variables.
+    // Cost: O(f) on a cache hit, f = free variables; a miss resolves each by
+    // name.
+    #[inline(never)]
+    fn trir_seed_outers_slow(&mut self, chunk: &TrChunk, frame: TrFrame) -> bool {
         debug_assert_eq!(
             self.trir.outers.len(),
             frame.outer_base as usize,
@@ -92,7 +106,20 @@ impl Interpreter {
     /// written a free variable, and re-reading the bindings is the sound
     /// alternative to proving it did not. One cell read per CALL, where the
     /// untyped path pays a full by-name lookup per ACCESS.
+    ///
+    /// The empty test is inlined, as for [`Self::trir_seed_outers`]: this
+    /// runs after every call, and most calling chunks have no free variable.
+    // Cost: O(1) for a chunk with no free variable; else the slow body's.
+    #[inline(always)]
     pub(crate) fn trir_reseed_outers(&mut self, chunk: &TrChunk, frame: TrFrame) -> bool {
+        chunk.outers.is_empty() || self.trir_reseed_outers_slow(chunk, frame)
+    }
+
+    /// [`Self::trir_reseed_outers`] for a chunk with free variables.
+    // Cost: O(f) on a cache hit, f = free variables; a miss resolves each by
+    // name.
+    #[inline(never)]
+    fn trir_reseed_outers_slow(&mut self, chunk: &TrChunk, frame: TrFrame) -> bool {
         if chunk.outers.is_empty() {
             return true;
         }

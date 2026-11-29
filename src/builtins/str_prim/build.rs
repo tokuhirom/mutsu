@@ -11,10 +11,16 @@ use crate::value::{RuntimeError, StrBody, Value};
 
 /// A string built by joining pieces, in NFC.
 pub(super) fn nfc_value(s: String) -> Value {
+    Value::str(nfc_string(s))
+}
+
+/// `s` in NFC (`s` itself when it is ASCII).
+// Cost: O(n), n = bytes of `s`.
+pub(super) fn nfc_string(s: String) -> String {
     if s.is_ascii() {
-        Value::str(s)
+        s
     } else {
-        Value::str(s.nfc().collect::<String>())
+        s.nfc().collect::<String>()
     }
 }
 
