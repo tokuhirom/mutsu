@@ -116,14 +116,18 @@ jobs:
     runs-on: ubuntu-24.04
     # Raised from 30 when the deterministic instruction-count pass was added
     # (#8085): callgrind is ~90x native, which costs roughly 12 more minutes
-    # for the two configurations of the whole suite.
-    timeout-minutes: 45
+    # for the two configurations of the whole suite. 45 -> 75 for the
+    # profile-guided build (ADR-19644): two builds plus a training run.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+        with:
+          # llvm-profdata for the profile-guided build (ADR-19644).
+          components: llvm-tools
 
       # rust-cache restores the registry + built dependencies (small, reliable)
       # instead of the whole multi-GB target/. Deliberately NOT mold-linked: this
@@ -204,8 +208,14 @@ jobs:
           fi
           exit 0
 
-      - name: Build (release)
-        run: cargo build --release
+      # Profile-guided, exactly as release.yml builds the shipped binary
+      # (ADR-19644): the series measures what users run. The training corpus is
+      # a sample of t/ and never benchmarks/, so no measured file is trained on.
+      # The switch steps every series once; it is recorded as `build` in
+      # bench-runners.tsv and as a `+pgo` suffix on bench-det-history.tsv's
+      # `toolchain`, so a reader can tell that step from a regression.
+      - name: Build (release, profile-guided)
+        run: scripts/pgo-build.sh
         env:
           CARGO_PROFILE_RELEASE_DEBUG: "false"
 
@@ -347,6 +357,11 @@ jobs:
           DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           RUNNER_INFO="$(nproc)c-$(uname -m)-${ImageOS:-unknown}"
           RUSTC_VER=$(rustc --version 2>/dev/null | tr '\t' ' ' || echo unknown)
+          # The binary measured above is profile-guided (ADR-19644). PGO steps
+          # the instruction counts the way a toolchain bump does, so it is part
+          # of what the det series' `toolchain` column names.
+          BUILD_KIND=pgo
+          RUSTC_VER="$RUSTC_VER +$BUILD_KIND"
           # The CPU this job ran on (bench-runners.tsv, below). Read here, in
           # the same job (so on the same VM) as the measurements above.
           CPU_HEADER=$(scripts/bench-cpu-info.sh --header)
@@ -413,9 +428,14 @@ jobs:
             [ -s "$GITHUB_WORKSPACE/tmp/bench-results.tsv" ] && series="wall"
             [ -s "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv" ] && series="${series:+$series+}det"
             if [ ! -f bench-runners.tsv ]; then
-              printf 'date\tcommit\tseries\trunner\t%s\n' "$CPU_HEADER" > bench-runners.tsv
+              printf 'date\tcommit\tseries\trunner\t%s\tbuild\n' "$CPU_HEADER" > bench-runners.tsv
+            elif ! head -1 bench-runners.tsv | grep -q 'build'; then
+              # One-time header migration (ADR-19644): `build` is appended
+              # last, so rows written before it keep their shape and read as
+              # the plain (non-PGO) build they were.
+              sed -i '1s/$/\tbuild/' bench-runners.tsv
             fi
-            printf '%s\t%s\t%s\t%s\t%s\n' "$DATE" "$SHA" "${series:-none}" "$RUNNER_INFO" "$CPU_ROW" >> bench-runners.tsv
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$DATE" "$SHA" "${series:-none}" "$RUNNER_INFO" "$CPU_ROW" "$BUILD_KIND" >> bench-runners.tsv
             git add bench-history.tsv bench-det-history.tsv bench-runners.tsv
             git commit -q -m "bench: ${SHA} (${DATE})"
             if git push -q origin bench-data; then
