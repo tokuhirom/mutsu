@@ -187,13 +187,17 @@ impl Interpreter {
     /// which is what rakudo does: `sub f($n) { my $v = $n; END { say $v } }`
     /// called with 1, 2, 3 prints 3, and a `for` loop's END sees the final
     /// iteration.
-    pub(crate) fn capture_end_phaser_env(&mut self, end_index: Option<u32>) -> bool {
+    pub(crate) fn capture_end_phaser_env(
+        &mut self,
+        end_index: Option<u32>,
+        code: &crate::opcode::CompiledCode,
+    ) -> bool {
         let Some(slot) = end_index.and_then(|i| self.control.main_end_slots.get(&i).copied())
         else {
             return false;
         };
         if self.control.end_phasers[slot].order >= super::end_order::RUNTIME {
-            self.promote_eval_end_captures();
+            self.promote_eval_end_captures(code);
         }
         let captured_env = self.env.clone();
         let package = self.current_package();
