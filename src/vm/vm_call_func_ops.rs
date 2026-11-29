@@ -594,7 +594,7 @@ impl Interpreter {
         // the fallback and keeps this wrapper branch-free).
         // The VarRef is call-site provenance, not the Pair's value; an
         // already-resolved container inside it is kept (rw binding).
-        self.materialize_named_args(code, spec, arity_usize);
+        self.materialize_named_args(code, spec, arity_usize, false);
         // `_inner`, not the wrapper: this frame's mask is already published by
         // `exec_call_func_named_op`, and re-entering the wrapper would
         // overwrite it with a zero it was never given.

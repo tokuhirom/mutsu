@@ -106,7 +106,7 @@ impl Interpreter {
     /// attribute `is built(:bind)` to its argument's container.
     // Cost: O(n), n = attributes of the class, plus hash probes; the BUILDPLAN
     // check is O(m), m = MRO length, only once a program has replaced one.
-    fn lazy_named_ctor_candidate(
+    pub(super) fn lazy_named_ctor_candidate(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
@@ -186,11 +186,22 @@ impl Interpreter {
     // sigilless or `:=` binding.
     fn lazy_named_current_value(&self, code: &CompiledCode, varref: &Value) -> Option<Value> {
         let (name, _, _) = varref.as_varref()?;
-        let name = name.as_str();
+        self.lazy_named_current_value_of(code, name.as_str(), varref.varref_slot())
+    }
+
+    /// [`Self::lazy_named_current_value`] for the variable `name` the
+    /// compiler resolved to `slot` (`u32::MAX`: not a local of this frame).
+    // Cost: as `lazy_named_current_value`.
+    pub(super) fn lazy_named_current_value_of(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        slot: Option<u32>,
+    ) -> Option<Value> {
         if crate::env::sigilless_meta_keys_possible() && self.resolve_alias_root(name) != name {
             return None;
         }
-        let current = match varref.varref_slot().filter(|slot| *slot != u32::MAX) {
+        let current = match slot.filter(|slot| *slot != u32::MAX) {
             Some(slot) => {
                 let slot = slot as usize;
                 // A loop's own topic slot (`topic_slot_only` or the range

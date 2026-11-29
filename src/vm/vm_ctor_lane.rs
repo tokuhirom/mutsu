@@ -139,11 +139,6 @@ impl Interpreter {
     /// value the kernel's per-value checks refuse declines.
     // Cost: O(a + n), a = arguments, n = attributes (the kernel's template
     // clone).
-    #[expect(
-        dead_code,
-        reason = "the entry for the Pair-free named-argument call sites and the JIT's \
-                  known-class `new`, which land separately; remove when one calls it"
-    )]
     pub(crate) fn try_ctor_lane_kv(
         &mut self,
         class_sym: crate::symbol::Symbol,
