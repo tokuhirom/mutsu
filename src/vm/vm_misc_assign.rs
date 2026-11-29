@@ -1096,6 +1096,13 @@ impl Interpreter {
         if self.readonly_term_holds_value(code, slot) {
             return;
         }
+        // A slot-closed `for` topic (ADR-19613 D1) holding a plain value the
+        // loop marked read-only (a literal list's or a range's item) has no
+        // container to hand on either: an `is rw` parameter must refuse it,
+        // as rakudo refuses the bare value `for 1, 2` binds.
+        if self.for_topic_slot_is_readonly_value(code, slot) {
+            return;
+        }
         let sym = code.const_sym(name_idx);
         // The same for a term bound at run time to a plain value (`my \h =
         // $map<a>`, whose bind took a non-writable verdict and left the
@@ -1149,11 +1156,15 @@ impl Interpreter {
             value = cell;
         }
         if slot != u32::MAX
-            && code.locals_sym.get(slot as usize) == Some(&crate::symbol::wk::given_topic())
+            && code
+                .locals_sym
+                .get(slot as usize)
+                .is_some_and(|sym| crate::symbol::wk::is_topic_slot_sym(*sym))
         {
             // A slot-closed topicalizer's `$_` (ADR-19613): the slot holds the
-            // source's shared cell for a writable `given $x`, and that cell is
-            // the container an argument names.
+            // source's shared cell for a writable `given $x`, or a `for`
+            // element's own cell, and that cell is the container an argument
+            // names.
             if let Some(cell) = self
                 .locals
                 .get(slot as usize)

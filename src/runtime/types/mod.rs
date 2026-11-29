@@ -620,6 +620,14 @@ impl Interpreter {
     /// was a plain value, not a writable container (`my \h = $map<a>`).
     // Cost: O(1): a flag-word read when no such marker exists, else one env probe.
     pub(crate) fn sigilless_name_marked_readonly(&self, name: &str) -> bool {
+        // A light-bound sigilless parameter of the executing frame keeps its
+        // verdict in the frame's record (#19455).
+        if self.lexicals.light_sigilless_marks.len != 0
+            && let Some(verdict) =
+                Symbol::lookup(name).and_then(|sym| self.light_sigilless_sym_mark(sym))
+        {
+            return verdict;
+        }
         crate::env::sigilless_readonly_keys_possible()
             && crate::runtime::term_names::term_spelling(name).is_some()
             && matches!(
@@ -651,6 +659,11 @@ impl Interpreter {
         };
         if readonly {
             return true;
+        }
+        // A light-bound sigilless parameter of the executing frame keeps its
+        // verdict in the frame's record, not in an env marker (#19455).
+        if let Some(verdict) = name_sym.and_then(|sym| self.light_sigilless_sym_mark(sym)) {
+            return verdict;
         }
         if !crate::env::sigilless_readonly_keys_possible() {
             return false;

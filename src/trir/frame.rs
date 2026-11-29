@@ -35,8 +35,16 @@ pub(crate) struct TrStacks {
     pub(crate) ol: Vec<Value>,
     /// Boxed operand stack.
     pub(crate) os: Vec<Value>,
-    /// Each live frame's resolved free variables, oldest frame first.
-    pub(crate) outers: Vec<Value>,
+    /// Each live frame's free variables, oldest frame first. A slot is
+    /// `None` until the body first reads it (`outers.rs`, #19665): a seed
+    /// from the binding cache loads nothing, so a variable the call never
+    /// reads costs no clone and no release. `None` is the `Value` niche, so
+    /// a slot is still one word.
+    pub(crate) outers: Vec<Option<Value>>,
+    /// Where each region of empty `outers` slots loads from: the bindings
+    /// the seed found current, oldest region first. A region seeded eagerly
+    /// has no entry, since none of its slots is ever empty.
+    pub(crate) outer_srcs: Vec<OuterSrc>,
     /// A spare, empty argument vector for the generic `nqp::` op
     /// (`TrOp::NqpOpGen`). Never holds a value outside that one call.
     pub(crate) nqp_args: Vec<Value>,
@@ -54,6 +62,15 @@ pub(crate) struct TrStacks {
     pub(crate) lazy: super::lazy_frames::LazyFrames,
     /// The inlined callees running now (ADR-8673 D2, `inline_exec.rs`).
     pub(crate) inline: super::inline_exec::InlineRegions,
+}
+
+/// See [`TrStacks::outer_srcs`].
+#[derive(Debug)]
+pub(crate) struct OuterSrc {
+    /// The region's first slot in [`TrStacks::outers`].
+    pub(crate) base: u32,
+    /// The region's bindings, shared with `trir_outer_cache`.
+    pub(crate) bindings: std::sync::Arc<[Value]>,
 }
 
 /// See [`TrStacks::str_memo`].
@@ -101,7 +118,7 @@ impl TrStacks {
         // tail, and a frame often leaves its operand and free-variable
         // stacks exactly as it found them.
         drop_above(&mut self.ol, frame.obase as usize);
-        drop_above(&mut self.outers, frame.outer_base as usize);
+        self.truncate_outers(frame.outer_base as usize);
         self.ns.truncate(frame.ns_mark as usize);
         drop_above(&mut self.os, frame.os_mark as usize);
         if frame.nbase == 0 && frame.obase == 0 {
@@ -115,14 +132,109 @@ impl TrStacks {
         self.ol
             .iter()
             .chain(self.os.iter())
-            .chain(self.outers.iter())
+            .chain(self.outers.iter().flatten())
+    }
+
+    /// Open a region of free-variable slots that load on first read from
+    /// `bindings`, which the binding cache answered as current.
+    // Cost: O(f), f = free variables (one empty word each).
+    #[inline]
+    pub(crate) fn seed_lazy(&mut self, bindings: &std::sync::Arc<[Value]>) {
+        let base = self.outers.len();
+        self.outer_srcs.push(OuterSrc {
+            base: base as u32,
+            bindings: bindings.clone(),
+        });
+        // A plain push loop: `resize` is an out-of-line generic call that
+        // costs more than the few empty words it writes.
+        for _ in 0..bindings.len() {
+            self.outers.push(None);
+        }
+    }
+
+    /// Point the lazy region starting at `base`, if there is one, at
+    /// `bindings`, the cache's current ones.
+    // Cost: O(r), r = free-variable regions above it (usually 0).
+    #[inline]
+    pub(crate) fn refresh_outer_src(&mut self, base: usize, bindings: &std::sync::Arc<[Value]>) {
+        let src = self
+            .outer_srcs
+            .iter_mut()
+            .rev()
+            .take_while(|s| s.base as usize >= base)
+            .find(|s| s.base as usize == base);
+        if let Some(src) = src
+            && !std::sync::Arc::ptr_eq(&src.bindings, bindings)
+        {
+            src.bindings = bindings.clone();
+        }
+    }
+
+    /// Drop the free-variable slots from `len` up, with their regions'
+    /// sources.
+    // Cost: O(k), k = slots and regions dropped.
+    #[inline]
+    pub(crate) fn truncate_outers(&mut self, len: usize) {
+        // Popped one by one: most slots are empty or few, and
+        // `Vec::truncate` is an out-of-line call that walks the tail anyway.
+        while self.outers.len() > len {
+            self.outers.pop();
+        }
+        while self
+            .outer_srcs
+            .last()
+            .is_some_and(|s| s.base as usize >= len)
+        {
+            self.outer_srcs.pop();
+        }
+    }
+
+    /// Make sure absolute free-variable slot `abs` is loaded; [`Self::outer`]
+    /// then reads it.
+    // Cost: O(1) when loaded; else `load_outer`'s.
+    #[inline(always)]
+    pub(crate) fn ensure_outer(&mut self, abs: usize) {
+        if self.outers[abs].is_none() {
+            self.load_outer(abs);
+        }
+    }
+
+    /// Load an empty slot: its first read since the seed (or a reseed) left
+    /// it empty. The binding is the one the seed found current, so a cell
+    /// reads what it holds now and a bound value is the one bound then --
+    /// what an eager seed would have read, as no call has run since (a call
+    /// reseeds).
+    // Cost: O(r), r = free-variable regions above the slot's (usually 0).
+    #[inline(never)]
+    fn load_outer(&mut self, abs: usize) {
+        let v = self
+            .outer_srcs
+            .iter()
+            .rev()
+            .find(|s| s.base as usize <= abs)
+            .and_then(|s| s.bindings.get(abs - s.base as usize))
+            .map(super::entry::deref_cell);
+        debug_assert!(v.is_some(), "an empty TRIR free-variable slot has a source");
+        self.outers[abs] = Some(v.unwrap_or(Value::NIL));
+    }
+
+    /// The loaded free variable in absolute slot `abs`. A reader first makes
+    /// sure it is loaded (`Interpreter::trir_ensure_outer`).
+    // Cost: O(1).
+    #[inline(always)]
+    pub(crate) fn outer(&self, abs: usize) -> &Value {
+        // Always loaded by then; an empty slot would read as `Nil` rather
+        // than panic.
+        self.outers[abs]
+            .as_ref()
+            .unwrap_or(&crate::value::NIL_VALUE)
     }
 }
 
 /// Truncate `v` to `len` when it is longer.
 // Cost: O(k), k = values dropped.
 #[inline]
-fn drop_above(v: &mut Vec<Value>, len: usize) {
+fn drop_above<T>(v: &mut Vec<T>, len: usize) {
     if v.len() > len {
         v.truncate(len);
     }

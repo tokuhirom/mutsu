@@ -238,8 +238,13 @@ impl Interpreter {
             // A slot-closed topicalizer's `$_` (ADR-19613) holding a plain
             // value is a writable topic value, as the env-held one is; its
             // exit writeback targets the slot. A cell in the slot is relayed.
+            // (A read-only `for` topic's plain value never gets here: its
+            // `WrapVarRef` passes the bare value.)
             let code = caller_code?;
-            if code.locals_sym.get(slot as usize) != Some(&crate::symbol::wk::given_topic())
+            if !code
+                .locals_sym
+                .get(slot as usize)
+                .is_some_and(|sym| crate::symbol::wk::is_topic_slot_sym(*sym))
                 || value.is_proxy_value()
                 || matches!(value.view(), ValueView::HashEntryRef { .. })
                 || Self::light_sigilless_array_is_slice(value)
@@ -457,21 +462,28 @@ impl Interpreter {
         }
     }
 
-    /// Record a light-bound sigilless parameter's mutability in the callee
-    /// frame's env, as the general binder does: a read-only term gets the
-    /// `__mutsu_sigilless_readonly::` mark, a writable one shadows any mark or
-    /// by-name alias of the same name an outer frame left visible.
-    // Cost: O(1) env writes.
-    pub(super) fn mark_light_sigilless_param(&mut self, storage_sym: Symbol, writable: bool) {
-        // Only a mark or alias an outer frame left visible needs shadowing: a
-        // key nobody can see needs no write, and a write would be the only one
-        // that makes the frame's fresh overlay allocate (#19455).
+    /// Hide a by-name alias of the parameter's name an outer frame left
+    /// visible: the parameter is bound by value or cell, not by name. Only a
+    /// key someone can see needs the write, which would otherwise be the one
+    /// that makes the frame's fresh overlay allocate (#19455).
+    // Cost: O(1) env probes.
+    #[inline]
+    pub(super) fn unshadow_light_sigilless_alias(&mut self, storage_sym: Symbol) {
         if self.lexicals.sigilless_alias_seen {
             let alias_key = Self::sigilless_alias_key_for_sym(storage_sym);
             if self.env().get_sym(alias_key).is_some() {
                 self.env_mut().remove_sym(alias_key);
             }
         }
+    }
+
+    /// Record a light-bound sigilless parameter's mutability in the callee
+    /// frame's env, as the general binder does: a read-only term gets the
+    /// `__mutsu_sigilless_readonly::` mark, a writable one shadows any mark or
+    /// by-name alias of the same name an outer frame left visible.
+    // Cost: O(1) env writes.
+    pub(super) fn mark_light_sigilless_param(&mut self, storage_sym: Symbol, writable: bool) {
+        self.unshadow_light_sigilless_alias(storage_sym);
         if !writable {
             self.lexicals.sigilless_alias_seen = true;
             let readonly_key = Self::sigilless_readonly_key_for_sym(storage_sym);

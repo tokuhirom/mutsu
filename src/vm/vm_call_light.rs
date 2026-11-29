@@ -834,6 +834,9 @@ impl Interpreter {
         // The binding is done: the call site's `static_arg_types` must not
         // reach a call the body makes through a route that publishes none.
         self.static_call_args = crate::runtime::StaticCallSite::default();
+        // The sigilless parameters whose verdict the frame's record keeps
+        // (slot bit sets, `vm_light_sigilless_marks`).
+        let mut lean_sigilless = crate::runtime::lexical_state::LightSigillessMarks::NONE;
         for (param_idx, slot) in param_slots.iter().enumerate() {
             let is_rw_param = cf.has_rw_positional_param
                 && param_idx < actual_count
@@ -1018,6 +1021,15 @@ impl Interpreter {
                 };
                 let writable =
                     param_idx < actual_count && sigilless_writable & (1 << param_idx) != 0;
+                // A slot only the body's own ops can name keeps its verdict
+                // in the frame's record, not in an env marker (#19455).
+                if !needs_env
+                    && cf.code.lean_sigilless_param_slot(*slot)
+                    && lean_sigilless.push(storage_sym, !writable)
+                {
+                    self.unshadow_light_sigilless_alias(storage_sym);
+                    continue;
+                }
                 self.mark_light_sigilless_param(storage_sym, writable);
                 continue;
             }
@@ -1031,6 +1043,9 @@ impl Interpreter {
                 None => self.mark_readonly(&cf.param_defs[param_idx].name),
             }
         }
+        // Closed with the frame, at each `pop_frame` below.
+        let saved_sigilless_marks =
+            (lean_sigilless.len != 0).then(|| self.open_light_sigilless_marks(cf, lean_sigilless));
         // The arguments are consumed: drop their (now `Nil`) stack slots so the
         // body runs with the same stack depth the caller's drain used to leave
         // behind. Every early return above truncates for the same reason.
@@ -1264,6 +1279,7 @@ impl Interpreter {
                 self.stack.truncate(saved_stack_depth.min(self.stack.len()));
                 self.cur_source_line = saved_line;
                 self.locals.pop_frame(saved_locals_base);
+                self.close_light_sigilless_marks(saved_sigilless_marks);
                 self.topic_state
                     .loop_local_vars
                     .pop_frame(saved_loop_local_vars);
@@ -1330,6 +1346,7 @@ impl Interpreter {
             Vec::new()
         };
         self.locals.pop_frame(saved_locals_base);
+        self.close_light_sigilless_marks(saved_sigilless_marks);
         self.topic_state
             .loop_local_vars
             .pop_frame(saved_loop_local_vars);

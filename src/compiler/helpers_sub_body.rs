@@ -693,6 +693,9 @@ impl Compiler {
         sub_compiler.note_routines_naming_lexicals();
         sub_compiler.code.compute_needs_env_sync();
         sub_compiler.record_routine_scoped_free();
+        // ADR-19656: the body is a scope of this one. A forward call its own
+        // routines could not settle continues the lexical lookup here.
+        self.trir_forward_hand_up(&mut sub_compiler);
         // See the twin call in `compile_closure_body_of_kind`: a
         // parameter default / `where` constraint reads its outer lexicals from
         // the `ParamDef` AST at call time, invisibly to the op scan. A named
@@ -816,6 +819,11 @@ impl Compiler {
                     captured_fatal_mode: cf.captured_fatal_mode,
                 },
             );
+            // ADR-19656: its generic calls wait for the scope that declares
+            // their names.
+            if let Some(chunk) = &cf.trir {
+                self.trir_forward_queue(chunk, &frame_lexicals);
+            }
         }
         // Contribute this directly-nested named sub's cell-requiring capture set
         // to the enclosing scope. Besides writes, a scalar fed to WrapVarRef

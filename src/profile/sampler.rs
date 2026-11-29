@@ -154,7 +154,11 @@ fn spawn_timer(rate_hz: u64) {
     let period = Duration::from_nanos(1_000_000_000 / rate_hz.max(1));
     let spawned = std::thread::Builder::new()
         .name("mutsu-profiler-tick".to_string())
-        .stack_size(64 * 1024)
+        // Not smaller: the thread's first allocation (`std` names it and
+        // records its info) makes jemalloc set up the thread's cache and
+        // arena binding, which in a debug build -- jemalloc's C at -O0 --
+        // overflowed a 64 KiB stack (ADR-19198).
+        .stack_size(256 * 1024)
         .spawn(move || {
             loop {
                 std::thread::sleep(period);

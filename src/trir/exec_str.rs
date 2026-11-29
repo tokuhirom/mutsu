@@ -249,7 +249,7 @@ impl Interpreter {
         loop {
             let t = &mut self.trir;
             let cp = Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[text], t.nl[pos]);
-            if (Self::trir_atpos_i(&t.outers[table], cp)? != 0) == on {
+            if (Self::trir_atpos_i(t.outer(table), cp)? != 0) == on {
                 return Ok(());
             }
             t.nl[pos] = crate::runtime::nqp_native::add_i(t.nl[pos], i64::from(c));

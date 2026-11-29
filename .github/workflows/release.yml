@@ -71,7 +71,9 @@ jobs:
             archive_name: macos-arm64
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # 30 -> 75 for the profile-guided build (ADR-19644): it builds mutsu twice
+    # (instrumented, then optimized) and runs a training corpus in between.
+    timeout-minutes: 75
     # All four targets are required. macOS arm64 was `continue-on-error` while
     # the vendored libffi 3.4.x could not assemble under Apple Clang 16/17+
     # (Mach-O CFI, upstream libffi #852). The vendored-libffi bump (ADR-0012)
@@ -89,6 +91,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
           targets: ${{ matrix.target }}
+          # llvm-profdata for the profile-guided build: it must come from the
+          # toolchain's own LLVM (a profile is only readable by the LLVM that
+          # wrote it), so it is this rustup component, never a system package.
+          components: llvm-tools
 
       # rust-cache restores the registry + built dependencies instead of the
       # whole multi-GB target/, which is faster and far more reliable than the
@@ -104,9 +110,16 @@ jobs:
           shared-key: ${{ matrix.target }}
 
       # Build both shipped binaries: the interpreter (`mutsu`) and the package
-      # manager shim (`mzef`).
+      # manager shim (`mzef`), profile-guided (ADR-19644, scripts/pgo-build.sh):
+      # an instrumented mutsu runs a training corpus (a sample of t/, never
+      # benchmarks/), then the shipped binaries are built with that profile.
+      # A leg whose target the runner cannot execute (x86_64-apple-darwin on an
+      # arm64 macOS runner) builds without PGO and says so with a warning
+      # rather than failing: all four targets stay required.
       - name: Build release binaries
-        run: cargo build --release --target ${{ matrix.target }} --bin mutsu --bin mzef
+        env:
+          TARGET: ${{ matrix.target }}
+        run: scripts/pgo-build.sh --target "$TARGET" -- --bin mutsu --bin mzef
 
       # Assemble the distribution tree so an unpacked release is self-contained
       # and `mzef` finds the bundled zef with no configuration. `bin/` and

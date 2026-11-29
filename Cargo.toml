@@ -37,7 +37,7 @@ path = "tests/alloc_budget.rs"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["native", "jit"]
+default = ["native", "jit", "jemalloc"]
 native = ["rustyline", "libc", "libloading", "libffi", "stacker"]
 wasm = ["wasm-bindgen", "console_error_panic_hook"]
 # NativeCall (C FFI) support — gated under `native`; wasm builds cannot do FFI.
@@ -48,6 +48,12 @@ libffi = ["dep:libffi"]
 # `alloc_scope!` expand to a real guard. Never enable it for a timing run or a
 # shipped binary. See todo/perf/adr0019-g3-diffuse-bless-allocation-cost.md.
 alloc-stats = []
+# jemalloc as the process's `#[global_allocator]` for Rust allocations
+# (ADR-19198). A separate feature, not part of `native`, so that the Miri job
+# (`--no-default-features --features native`) never sees C, and so that
+# `--no-default-features --features native,jit` builds a glibc-malloc binary
+# for an A/B measurement. Never compiled for wasm32 (see `src/lib.rs`).
+jemalloc = ["dep:tikv-jemallocator"]
 # Cranelift method JIT (ADR-0004, layer 4). Compiled in by default but inert
 # unless MUTSU_JIT=on at runtime. Disable for targets Cranelift can't build on.
 jit = [
@@ -147,6 +153,17 @@ cranelift-frontend = { version = "0.138", optional = true }
 cranelift-jit = { version = "0.138", optional = true }
 cranelift-module = { version = "0.138", optional = true }
 cranelift-native = { version = "0.138", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# KEEP (c), ADR-19198: jemalloc as the global allocator. glibc malloc/free
+# were 10-20% of instructions on the allocation-heavy rows; this measured
+# -10..-14% wall time on bench-class and bench-json-fast-encode. TiKV's
+# maintained fork of the `jemallocator` crate (rustc ships the same one).
+# Pulls in only `libc` and, at build time, `cc` (both already in the graph);
+# builds jemalloc 5.3 from vendored C with `make`. Symbols are `_rjem_`-
+# prefixed, so C libraries keep the platform malloc. A target-specific
+# dependency so that no wasm32 build tries to compile its C.
+tikv-jemallocator = { version = "0.7", optional = true }
 
 [dev-dependencies]
 # Used only by `builtins::unicode_name_gen` to (re)generate and verify the

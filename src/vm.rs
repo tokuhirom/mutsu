@@ -166,6 +166,7 @@ mod vm_lexsub_capture;
 mod vm_lexsub_free_cache;
 mod vm_lexsub_free_slot;
 mod vm_light_aggregate_params;
+mod vm_light_sigilless_marks;
 mod vm_maybe_call_miss_lane;
 mod vm_module_own_type;
 mod vm_nil_absorb_lane;
@@ -363,6 +364,8 @@ mod vm_jit_helpers;
 mod vm_jit_layout;
 #[cfg(feature = "jit")]
 mod vm_jit_native_int_step;
+#[cfg(feature = "jit")]
+mod vm_jit_scalar_row_arm;
 #[cfg(feature = "jit")]
 mod vm_jit_set_var_dynamic_step;
 #[cfg(feature = "jit")]

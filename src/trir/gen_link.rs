@@ -139,6 +139,10 @@ impl Interpreter {
         let Some(cf) = mine else {
             return;
         };
+        // A site whose callee the declaring scope proved links for good
+        // (ADR-19656); it still gets the keyed link below, which serves it
+        // if the proved routine is ever not what the dispatch reached.
+        chunk.calls[site as usize].forward.observe(&cf);
         let Some(callee) = cf.trir.clone() else {
             return;
         };
@@ -178,6 +182,41 @@ impl Interpreter {
         if link_ctx != self.trir_gen_context() {
             return Ok(GenOutcome::NotLinked);
         }
+        self.run_trir_gen_linked(call, frame, compiled_fns, (callee, callee_pkg))
+    }
+
+    /// Run a `CallGen` site through the forward link its first call made
+    /// (ADR-19656): the declaring scope proved the name denotes that routine,
+    /// so no resolution state is recomputed.
+    // Cost: O(a), a = arguments, plus the callee's run.
+    #[inline]
+    pub(super) fn try_trir_forward_link(
+        &mut self,
+        call: &TrInnerCall,
+        frame: TrFrame,
+        compiled_fns: &CompiledFns,
+    ) -> Result<GenOutcome, RuntimeError> {
+        let Some(linked) = call.forward.linked() else {
+            return Ok(GenOutcome::NotLinked);
+        };
+        let outcome = self.run_trir_gen_linked(call, frame, compiled_fns, linked)?;
+        if matches!(outcome, GenOutcome::Done) {
+            super::stats::record_forward_link();
+        }
+        Ok(outcome)
+    }
+
+    /// Bind a linked `CallGen` site's arguments to `callee` and run it. A
+    /// shape the binder does not serve declines before any operand is
+    /// consumed, so the generic path takes the call.
+    // Cost: O(a), a = arguments, plus the callee's run.
+    fn run_trir_gen_linked(
+        &mut self,
+        call: &TrInnerCall,
+        frame: TrFrame,
+        compiled_fns: &CompiledFns,
+        (callee, callee_pkg): (Arc<TrChunk>, Option<Symbol>),
+    ) -> Result<GenOutcome, RuntimeError> {
         if callee.params.len() != call.args.len()
             || (self.any_routine_wrapped() && self.routine_is_wrapped(&call.name.resolve()))
         {
@@ -195,7 +234,7 @@ impl Interpreter {
         }
         crate::guard_native_stack!(
             self,
-            self.try_trir_gen_link(chunk, site, call, frame, compiled_fns)
+            self.run_trir_gen_linked(call, frame, compiled_fns, (callee.clone(), callee_pkg))
         );
         // A parameter type check can resolve a type name, whose miss path
         // reads the top frame: the deferred entries are pushed before the
@@ -249,7 +288,9 @@ impl Interpreter {
                 }
                 TrArg::Obj(s) => self.trir.ol[obase + *s as usize].clone(),
                 TrArg::Outer(i) => {
-                    self.trir.outers[frame.outer_base as usize + *i as usize].clone()
+                    let abs = frame.outer_base as usize + *i as usize;
+                    self.trir.ensure_outer(abs);
+                    self.trir.outer(abs).clone()
                 }
                 TrArg::Value(_) => {
                     let v = self.trir.os[next_value].clone();
