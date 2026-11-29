@@ -4057,9 +4057,19 @@ impl Interpreter {
             // Cost: O(1) (an instance's has_user_method probe is memoized per
             // class, a miss O(d), d = MRO depth); with a user `.defined`
             // method, plus its call and the drain of any by-name caller write
-            // it recorded (O(1) when none).
+            // it recorded (O(1) when none); a Proxy operand adds its FETCH.
             OpCode::CallDefined => {
                 self.sync_source_line(code, *ip);
+                // A `Proxy` is asked through its FETCH, as rakudo decontainerizes
+                // the invocant of `.defined`: a `with` temp keeps the Proxy raw
+                // (so `with lv() { $_ = 'a' }` reaches its STORE), and a NULL
+                // `CArray[Str]` slot is a Proxy whose FETCH gives `(Str)`.
+                if self.stack.last().is_some_and(Value::is_proxy_value)
+                    && let Some(proxy) = self.stack.pop()
+                {
+                    let fetched = self.fetch_proxy_operand(proxy)?;
+                    self.stack.push(fetched);
+                }
                 // `.defined` on a Failure marks it handled (`Failure.defined`),
                 // whichever construct asks: `with`, `andthen`, `orelse`.
                 Self::mark_failure_handled_on_stack(&mut self.stack);
