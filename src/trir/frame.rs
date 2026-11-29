@@ -57,9 +57,12 @@ pub(crate) struct TrStacks {
     /// Which callee's free variables sit at a region's base in `outers`
     /// after its pending region returned: `(base, callee chunk id, lexical
     /// generation, package)`. A later region of that callee at that base
-    /// reuses them (`trir_seed_region_outers`). Cleared whenever `outers` is
-    /// cut below the base.
+    /// re-reads the remembered bindings instead of resolving them again
+    /// (`trir_seed_region_outers`). Cleared whenever `outers` is cut below
+    /// the base.
     pub(crate) region_outers: Option<(u32, u64, u64, crate::symbol::Symbol)>,
+    /// The bindings (cells or plain values) behind `region_outers`.
+    pub(crate) region_bindings: Vec<Value>,
 }
 
 /// See [`TrStacks::str_memo`].
@@ -128,6 +131,7 @@ impl TrStacks {
             .iter()
             .chain(self.os.iter())
             .chain(self.outers.iter())
+            .chain(self.region_bindings.iter())
     }
 }
 

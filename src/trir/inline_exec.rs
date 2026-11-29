@@ -188,13 +188,15 @@ impl Interpreter {
         true
     }
 
-    /// Seed `callee`'s free variables at `outer_base`, unless the ones there
-    /// are still current: the same callee's, seeded under the same lexical
-    /// generation and package, and all plain values rather than cells (a
-    /// cell's value can change without the generation moving; a value read
-    /// out of the declaration stores changes only by a rebinding, which bumps
-    /// it). Answers whether every one resolved.
-    // Cost: O(1) when current; else O(f), f = the callee's free variables.
+    /// Seed `callee`'s free variables at `outer_base`. When the last region
+    /// of the same callee at the same base resolved them under the same
+    /// lexical generation and package, the bindings it resolved are still the
+    /// ones (`trir_outer_cache`'s own validity rule), so only their values are
+    /// re-read: a cell's current value, a plain binding as it is. That skips
+    /// the cache probe and the per-call checks around it. Answers whether
+    /// every one resolved.
+    // Cost: O(f), f = the callee's free variables (one cell read each when
+    // the bindings are current; else their resolution).
     fn trir_seed_region_outers(
         &mut self,
         callee: &TrChunk,
@@ -212,7 +214,16 @@ impl Interpreter {
         let lex_gen = self.trir_outer_cache_gen();
         let pkg = self.current_package_sym();
         let key = (outer_base, callee.id, lex_gen, pkg);
-        if self.trir.region_outers == Some(key) && self.trir.outers.len() == base + n {
+        let activation = self.env().runs_in_activation_frame();
+        if !activation
+            && self.trir.region_outers == Some(key)
+            && self.trir.outers.len() == base + n
+            && self.trir.region_bindings.len() == n
+        {
+            let t = &mut self.trir;
+            for (slot, binding) in t.outers[base..].iter_mut().zip(&t.region_bindings) {
+                *slot = super::entry::deref_cell(binding);
+            }
             return true;
         }
         self.trir.region_outers = None;
@@ -224,17 +235,16 @@ impl Interpreter {
         if !self.trir_seed_outers(callee, seeding) {
             return false;
         }
-        // Only an answer the free-variable cache holds for this generation
-        // and package is known to be plain values (`trir_seed_outers_slow`
-        // caches nothing in an activation frame).
-        let current = !self.env().runs_in_activation_frame()
-            && self
-                .trir_outer_cache
-                .get(&callee.id)
-                .is_some_and(|(g, p, bindings)| {
-                    *g == lex_gen && *p == pkg && bindings.iter().all(|v| !v.is_container_ref())
-                });
-        if current {
+        // Remember the bindings only when the free-variable cache holds them
+        // for this generation and package (it caches nothing in an
+        // activation frame, nor a binding the generation does not cover).
+        if !activation
+            && let Some((g, p, bindings)) = self.trir_outer_cache.get(&callee.id)
+            && *g == lex_gen
+            && *p == pkg
+        {
+            self.trir.region_bindings.clear();
+            self.trir.region_bindings.extend(bindings.iter().cloned());
             self.trir.region_outers = Some(key);
         }
         true
