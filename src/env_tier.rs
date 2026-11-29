@@ -625,6 +625,24 @@ impl Tier {
         prev
     }
 
+    /// Store `value` over the key's present value, leaving the key set alone;
+    /// `Err(value)` hands the value back when the key is absent. The value is
+    /// known, so it passes [`note_entry`] instead of the blanket latch
+    /// [`Self::get_mut`] needs.
+    // Cost: O(1) expected.
+    #[inline]
+    pub(crate) fn overwrite(&mut self, key: Symbol, value: Value) -> Result<(), Value> {
+        self.note_capture_sys_write(key, false);
+        match self.map.get_mut(&key) {
+            Some(slot) => {
+                note_entry(key, &value);
+                *slot = value;
+                Ok(())
+            }
+            None => Err(value),
+        }
+    }
+
     /// Value-only: the key must already be present, so the key set is unchanged.
     #[inline]
     pub(crate) fn get_mut(&mut self, key: &Symbol) -> Option<&mut Value> {
