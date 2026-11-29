@@ -26,6 +26,15 @@ pub(crate) fn per_op_diagnostics_on() -> bool {
     }
 }
 
+/// Whether the gate is resolved and off: the dispatcher's fast-path test,
+/// which never calls out (an unresolved gate answers `false`, sending the
+/// caller to its out-of-line copy, which resolves it).
+// Cost: O(1), a relaxed byte load.
+#[inline(always)]
+pub(crate) fn per_op_diagnostics_known_off() -> bool {
+    STATE.load(Ordering::Relaxed) == OFF
+}
+
 /// Settle [`STATE`] from the two switches. Both are `OnceLock`s read from the
 /// environment once, so every resolver stores the same answer.
 #[cold]
@@ -46,5 +55,7 @@ mod tests {
         assert_eq!(per_op_diagnostics_on(), expected);
         // A second read answers from the resolved byte.
         assert_eq!(per_op_diagnostics_on(), expected);
+        // Once resolved, the dispatcher's fast test agrees.
+        assert_eq!(per_op_diagnostics_known_off(), !expected);
     }
 }

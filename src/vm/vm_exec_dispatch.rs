@@ -7832,39 +7832,37 @@ impl Interpreter {
         );
         // `MUTSU_TRACE=vm` and the `MUTSU_VM_STATS` opcode histogram, behind
         // one relaxed byte: both are off in an ordinary run, and two `OnceLock`
-        // probes per executed op were measurable at this frequency.
-        if crate::vm::vm_op_diag::per_op_diagnostics_on() {
-            Self::per_op_diagnostics(code, *ip);
+        // probes per executed op were measurable at this frequency. A run with
+        // either on (or not yet resolved) takes the out-of-line copy, so this
+        // path makes no call that would need the arguments saved and the front
+        // below stays frameless.
+        if !crate::vm::vm_op_diag::per_op_diagnostics_known_off() {
+            return self.exec_one_diagnosed(code, ip, compiled_fns);
         }
         // Per-opcode allocation accounting (`alloc-stats` builds only; expands
         // to nothing otherwise). `mfast:body` -- the bytecode execution of a
         // method -- is the largest region in the #7561 report and could not be
         // attributed any further without splitting it by opcode family.
         crate::alloc_scope_dyn!(crate::alloc_stats::opcode_label(&code.ops[*ip]));
-        // Track the currently-executing frame's code so the lazy-force machinery
-        // can reconcile this (caller) frame's local slots from env after a reify
-        // that mutated a captured-outer lexical (Slice F). See `current_code`.
-        self.current_code = code as *const CompiledCode as usize;
-        // The frameless front (`vm_exec_front.rs`): thin ops tail-call their
-        // handler; the rest enter the full dispatcher.
-        match &code.ops[*ip] {
-            OpCode::GetGlobal(name_idx) | OpCode::GetGlobalDeferred(name_idx) => {
-                self.exec_get_global_op(code, *name_idx, ip)
-            }
-            OpCode::GetLexFree { .. } => self.exec_get_lex_free_at(code, ip),
-            OpCode::NqpIsTypeC(_) => self.exec_nqp_istype_c_at(code, ip),
-            OpCode::JumpIfFalse(_) => self.exec_jump_if_false_at(code, ip),
-            OpCode::GetLocal(_) => self.exec_get_local_at(code, ip),
-            OpCode::LoadConst(_) => self.exec_load_const_at(code, ip),
-            OpCode::SinkPop(..) | OpCode::SinkPopCall(_) | OpCode::SinkPopKeepProxy(..) => {
-                self.exec_sink_pop_at(code, ip)
-            }
-            OpCode::Jump(target) => {
-                *ip = *target as usize;
-                Ok(())
-            }
-            _ => self.exec_one_dispatch_full(code, ip, compiled_fns),
+        self.exec_one_front(code, ip, compiled_fns)
+    }
+
+    /// [`Self::exec_one_dispatch`] with the per-op diagnostics settled and,
+    /// when on, run first.
+    // Cost: O(1) (the diagnostics) plus the op.
+    #[cold]
+    #[inline(never)]
+    fn exec_one_diagnosed(
+        &mut self,
+        code: &CompiledCode,
+        ip: &mut usize,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
+        if crate::vm::vm_op_diag::per_op_diagnostics_on() {
+            Self::per_op_diagnostics(code, *ip);
         }
+        crate::alloc_scope_dyn!(crate::alloc_stats::opcode_label(&code.ops[*ip]));
+        self.exec_one_front(code, ip, compiled_fns)
     }
 
     /// The per-op diagnostics of [`Self::exec_one_dispatch`], out of line: the

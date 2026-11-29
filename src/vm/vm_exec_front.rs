@@ -16,6 +16,41 @@
 use super::*;
 
 impl Interpreter {
+    /// The front: thin ops tail-call their handler, the rest enter
+    /// [`Self::exec_one_dispatch_full`].
+    // Cost: O(1) plus the op's arm.
+    #[inline(always)]
+    pub(super) fn exec_one_front(
+        &mut self,
+        code: &CompiledCode,
+        ip: &mut usize,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
+        // Track the currently-executing frame's code so the lazy-force
+        // machinery can reconcile this (caller) frame's local slots from env
+        // after a reify that mutated a captured-outer lexical (Slice F). See
+        // `current_code`.
+        self.current_code = code as *const CompiledCode as usize;
+        match &code.ops[*ip] {
+            OpCode::GetGlobal(name_idx) | OpCode::GetGlobalDeferred(name_idx) => {
+                self.exec_get_global_op(code, *name_idx, ip)
+            }
+            OpCode::GetLexFree { .. } => self.exec_get_lex_free_at(code, ip),
+            OpCode::NqpIsTypeC(_) => self.exec_nqp_istype_c_at(code, ip),
+            OpCode::JumpIfFalse(_) => self.exec_jump_if_false_at(code, ip),
+            OpCode::GetLocal(_) => self.exec_get_local_at(code, ip),
+            OpCode::LoadConst(_) => self.exec_load_const_at(code, ip),
+            OpCode::SinkPop(..) | OpCode::SinkPopCall(_) | OpCode::SinkPopKeepProxy(..) => {
+                self.exec_sink_pop_at(code, ip)
+            }
+            OpCode::Jump(target) => {
+                *ip = *target as usize;
+                Ok(())
+            }
+            _ => self.exec_one_dispatch_full(code, ip, compiled_fns),
+        }
+    }
+
     /// The full dispatcher: the opcode groups behind the router.
     // Cost: as the op's arm (see `route_op`).
     #[inline(never)]
