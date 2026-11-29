@@ -14,6 +14,9 @@ body made of plain statements (no `given`/`with`/nested `for`, no `~~`,
 `andthen` or `s///`, no closures, no write, bind or declaration of `$_`)
 (`src/compiler/for_topic_mirror.rs`).
 
-`benchmarks/method-call.raku` (callgrind, profiling build, BENCH_DET): 230.3M
--> 224.0M instructions (-2.7%); per loop iteration 20,709 -> 19,980. Refs
+A lazily-passed named argument from the topic (`x => $_`, #19529) reads that
+slot as it reads the topic's own.
+
+`benchmarks/method-call.raku` (callgrind, profiling build, BENCH_DET): 202.7M
+-> 195.8M instructions (-3.4%); per loop iteration 17,921 -> 17,171. Refs
 #19293.
