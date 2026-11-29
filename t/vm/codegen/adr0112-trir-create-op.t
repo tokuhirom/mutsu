@@ -42,7 +42,7 @@ is $on-out, q:to/END/ x 2, 'the transcript carries the expected answers';
     distinct => 10
     END
 
-my @routines = <uni-forms fill-array user-objects distinct>;
+my @routines = <mk-uni mk-nfd mk-nfc mk-nfkd mk-nfkc fill-array mk-point mk-built distinct>;
 my @accepted = $on-err.lines.map({ m/^ 'trir: ' (\S+) ' accepted'/ ?? ~$0 !! Empty }).grep(* (elem) @routines);
 is-deeply @accepted.sort.List, @routines.sort.List, 'every creating routine is accepted into TRIR'
     or diag $on-err;
