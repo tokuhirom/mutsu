@@ -9,8 +9,9 @@
 //!
 //! # Why the lane answers what the chain would
 //!
-//! It runs the chain's own tail (`try_native_method`) and takes only a call
-//! no probe in front of that tail would have answered differently:
+//! It answers from the built-in `Pair` row itself (the row the chain's tail,
+//! `try_native_method`, would resolve), and takes only a call no probe in
+//! front of that tail would have answered differently:
 //!
 //! * `.key` or `.value`, no arguments, no modifier, unquoted;
 //! * the receiver is a plain `Pair` value: not a mixin, a container, a
@@ -72,7 +73,14 @@ impl Interpreter {
         {
             return None;
         }
-        let value = self.try_native_method(&target, name, &[])?;
+        // The checks above leave only the built-in `Pair` row to answer, so
+        // call it directly: the generic method-table walk that would find it
+        // cost ~3,000 instructions a call.
+        let value = if name == crate::sym!("key") {
+            crate::builtins::method_table::pair_key_row(&target, &[])
+        } else {
+            crate::builtins::method_table::pair_value_row(&target, &[])
+        }?;
         self.stack.pop();
         self.pending_call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
