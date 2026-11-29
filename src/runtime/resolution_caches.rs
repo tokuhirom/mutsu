@@ -443,7 +443,7 @@ pub(crate) struct ResolutionCaches {
     /// mutators (`Attribute.set_build`, `^add_attribute`, `^add_method`,
     /// `^compose`). A class not yet registered is never cached (a role punned
     /// to a class on first use must not freeze a negative plan).
-    pub(crate) native_ctor_plan_cache: rustc_hash::FxHashMap<Symbol, Arc<NativeCtorPlan>>,
+    pub(crate) native_ctor_plan_cache: NativeCtorPlanCache,
     /// The same plan for a built-in type with a native constructor that is
     /// not a registered class (`ValueObjAt`): read only while the name is
     /// still unregistered, and cleared with `native_ctor_plan_cache`.

@@ -82,7 +82,7 @@ impl Interpreter {
     /// `Class.new(k => v, ...)` at a `CallMethodMut` site whose every
     /// argument travels out-of-band: answered by the construction lane from
     /// the spec's keys and the values where they lie on the stack
-    /// (`try_ctor_lane_kv`), so no Pair is built or dropped. `None`, with
+    /// (`try_ctor_lane_kv_at_site`), so no Pair is built or dropped. `None`, with
     /// nothing changed, when the shape does not fit or the lane declines;
     /// the site then builds the Pairs and runs as before.
     ///
@@ -119,14 +119,9 @@ impl Interpreter {
             return None;
         }
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
-        // A tag probe first: an instance receiver (`$obj.new(...)`) is not
-        // decoded at all.
-        if !self.stack[target_idx].is_package_value() {
-            return None;
-        }
-        let ValueView::Package(class_sym) = self.stack[target_idx].view() else {
-            return None;
-        };
+        // A tag probe: an instance receiver (`$obj.new(...)`) is not decoded
+        // at all.
+        let class_sym = self.stack[target_idx].package_symbol()?;
         self.sync_source_line(code, ip);
         if let Err(e) = self.explode_if_fatal_failure_in_call_args("", arity) {
             return Some(Err(e));
@@ -137,7 +132,12 @@ impl Interpreter {
             // nor pops; it runs no user code) and put back before anything
             // else runs.
             let stack = std::mem::take(&mut self.stack);
-            let answer = self.try_ctor_lane_kv(class_sym, &spec.keys, &stack[target_idx + 1..]);
+            let answer = self.try_ctor_lane_kv_at_site(
+                super::vm_method_site_ic::site_key(code, ip),
+                class_sym,
+                &spec.keys,
+                &stack[target_idx + 1..],
+            );
             debug_assert!(
                 self.stack.is_empty(),
                 "the construction lane touched the stack"

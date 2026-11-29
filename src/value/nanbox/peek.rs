@@ -740,6 +740,16 @@ impl NanBox {
         matches!(classify(self.0.get()), Classified::Kind(Kind::Package))
     }
 
+    /// The symbol of a `Package` word (a type object), from the tag and the
+    /// inline payload alone -- what `ValueView::Package` carries.
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn package_symbol(&self) -> Option<Symbol> {
+        let bits = self.0.get();
+        matches!(classify(bits), Classified::Kind(Kind::Package))
+            .then(|| Symbol::from_id(inline_payload(bits)))
+    }
+
     /// Whether this word is a `Str` — a pure tag probe (never flattens a
     /// strand list, unlike [`Self::as_str`]).
     #[inline]

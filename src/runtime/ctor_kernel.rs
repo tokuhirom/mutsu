@@ -43,7 +43,8 @@
 //!   attribute `does` mixins, a repeated key.
 
 use super::*;
-use super::ctor_kernel_args::{ArgOrder, KernelKeys, MAX_ARGS};
+use super::ctor_kernel_args::ArgOrder;
+use super::ctor_kernel_args::{KernelKeys, MAX_ARGS};
 pub(crate) use super::ctor_kernel_args::KernelArgs;
 use crate::value::AttrMap;
 
@@ -162,6 +163,50 @@ impl Interpreter {
         }
         let mut order: ArgOrder = [0; MAX_ARGS];
         let kernel = self.ctor_kernel_for(class_name, plan, args, &mut order)?;
+        self.run_ctor_kernel(class_name, plan, &kernel, &order, args)
+    }
+
+    /// The kernel and argument order a Pair-free call with `keys` takes for
+    /// `class_name` (whose current plan is `plan`), for a call site to keep
+    /// (`ctor_kernel_site_memo`). `None` where [`Self::try_ctor_kernel_kv`]
+    /// would decline whatever the values.
+    // Cost: as `ctor_kernel_for`.
+    pub(crate) fn ctor_kernel_kv_lookup(
+        &mut self,
+        class_name: Symbol,
+        plan: &Arc<NativeCtorPlan>,
+        keys: &[Symbol],
+        values: &[Value],
+    ) -> Option<(Arc<CtorKernel>, ArgOrder)> {
+        if plan.has_build || plan.has_tweak || keys.is_empty() || keys.len() != values.len() {
+            return None;
+        }
+        {
+            let registry = self.registry();
+            if !registry.class_attribute_does_roles.is_empty()
+                || !registry.class_attribute_container_mixins.is_empty()
+            {
+                return None;
+            }
+        }
+        let mut order: ArgOrder = [0; MAX_ARGS];
+        let kernel =
+            self.ctor_kernel_for(class_name, plan, KernelArgs::Kv(keys, values), &mut order)?;
+        Some((kernel, order))
+    }
+
+    /// Run `kernel` (found for `args`' key set, with `order` filled for it)
+    /// on `args`: the instance, or `None` (nothing published) when a value
+    /// is one the general path treats specially.
+    // Cost: O(a + n), a = arguments, n = attributes (the template clone).
+    pub(crate) fn run_ctor_kernel(
+        &mut self,
+        class_name: Symbol,
+        plan: &NativeCtorPlan,
+        kernel: &CtorKernel,
+        order: &ArgOrder,
+        args: KernelArgs<'_>,
+    ) -> Option<Result<Value, RuntimeError>> {
         // One pass: each argument is checked and stored into the instance's
         // own copy of the template, which is dropped unpublished if a later
         // argument is refused (nothing outside it has been written).

@@ -73,6 +73,14 @@ impl Value {
         self.0.is_builtin_scalar()
     }
 
+    /// The type object's symbol of a `Package` (`ValueView::Package`), from
+    /// the tag alone.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn package_symbol(&self) -> Option<Symbol> {
+        self.0.package_symbol()
+    }
+
     /// Whether this is a `Promise` — a pure tag probe.
     // Cost: O(1).
     #[inline]
