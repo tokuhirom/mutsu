@@ -180,7 +180,11 @@ impl TrStacks {
         while self.outers.len() > len {
             self.outers.pop();
         }
-        while self.outer_srcs.last().is_some_and(|s| s.base as usize >= len) {
+        while self
+            .outer_srcs
+            .last()
+            .is_some_and(|s| s.base as usize >= len)
+        {
             self.outer_srcs.pop();
         }
     }
