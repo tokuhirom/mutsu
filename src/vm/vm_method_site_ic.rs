@@ -311,7 +311,7 @@ impl Interpreter {
         };
         if !self.plain_method_lane_class_eligible(class_name)
             || !self.method_site_ic_gates_clear()
-            || self.registry().method_name_ever_wrapped(method.as_str())
+            || self.registry().method_sym_ever_wrapped(method)
         {
             self.caches.method_site_ic_site = None;
             return;
