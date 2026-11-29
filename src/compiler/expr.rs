@@ -1017,15 +1017,12 @@ impl Compiler {
                 && *name == crate::sym!("defined")
                 && super::with_defined::is_defined_probe_target(target) =>
             {
+                // `CallDefined` is the `.defined` call `andthen`/`orelse`
+                // make: a user `.defined` (class, role mixin, type object) is
+                // dispatched, anything else answers structurally with no
+                // method dispatch (#18274: ~3k instructions per `with`).
                 self.compile_expr(target);
-                let name_idx = self.code.add_constant(Value::str_from("defined"));
-                self.code.emit(OpCode::CallMethod {
-                    name_idx,
-                    arity: 0,
-                    modifier_idx: None,
-                    quoted: false,
-                    arg_sources_idx: None,
-                });
+                self.code.emit(OpCode::CallDefined);
             }
             // `(EXPR).method` is exactly `EXPR.method`. Parentheses in Raku are
             // pure grouping: they never introduce a container and never strip

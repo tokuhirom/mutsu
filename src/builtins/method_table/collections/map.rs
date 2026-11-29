@@ -150,30 +150,30 @@ fn bool(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 
 /// `Map.keys`: a Seq of the keys. An object hash (`my %h{Any}`, a QuantHash's
 /// `.hash`, a `classify` by non-Str values) yields its real key objects; a
-/// plain hash yields its decoded `Str` keys.
-// Cost: O(e), e = pairs (the keys are copied out).
+/// plain hash yields its decoded `Str` keys. Deferred like Rakudo's mappy
+/// iterator (`list_gen_mappy.rs`): `.elems` copies nothing, and the first
+/// read snapshots the hash.
+// Cost: O(1); O(e) on the first read, e = pairs.
 pub(crate) fn keys(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    let ValueView::Hash(map) = target.view() else {
+    if !matches!(target.view(), ValueView::Hash(_)) {
         return Err(RuntimeError::new("Map.keys: receiver is not a Map"));
-    };
-    let keys: Vec<Value> = if map.has_typed_keys() {
-        map.keys()
-            .map(|k| crate::runtime::utils::hash_typed_key(target, k))
-            .collect()
-    } else {
-        map.keys().map(|k| Value::hash_key_decode(k)).collect()
-    };
-    Ok(Value::seq(keys))
+    }
+    Ok(Value::seq_list_gen(
+        crate::value::ListGen::mappy(target.clone(), false),
+        false,
+    ))
 }
 
 /// `Map.values`: the values, with any bound element containers dereferenced.
-// Cost: O(e), e = map entries copied into the Seq.
+/// Deferred like [`keys`].
+// Cost: O(1); O(e) on the first read, e = map entries.
 pub(crate) fn values(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    let ValueView::Hash(map) = target.view() else {
+    if !matches!(target.view(), ValueView::Hash(_)) {
         return Err(RuntimeError::new("Map.values: receiver is not a Map"));
-    };
-    Ok(Value::seq(
-        map.values().map(Value::deref_container).collect(),
+    }
+    Ok(Value::seq_list_gen(
+        crate::value::ListGen::mappy(target.clone(), true),
+        false,
     ))
 }
 

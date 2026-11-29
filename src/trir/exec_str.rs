@@ -102,6 +102,26 @@ impl Interpreter {
         crate::builtins::str_prim::chars(src) as i64
     }
 
+    /// Run `f` over `src`'s text and grapheme index. When `src` is the very
+    /// string the frame's memo holds (the text a scanner reads over and over,
+    /// which `nqp::ordat` already put there), the memo's index is used;
+    /// otherwise the shared per-thread cache's (`with_str_index`), whose
+    /// lookup is a thread-local borrow, a list probe and a refcount bump.
+    // Cost: O(1) on a memo hit, plus f.
+    #[inline]
+    pub(super) fn trir_with_text<R>(
+        memo: &super::frame::StrMemo,
+        src: &Value,
+        f: impl FnOnce(&str, &crate::builtins::grapheme_index::GraphemeIndex) -> R,
+    ) -> R {
+        if let (Some((s, idx)), Some(body)) = (memo.as_ref(), src.as_str_body())
+            && std::ptr::eq(std::sync::Arc::as_ptr(s), body)
+        {
+            return f(s.as_str(), idx);
+        }
+        crate::builtins::grapheme_index::with_str_index(src, f)
+    }
+
     /// `nqp::substr($src, $from, $want)`'s answer.
     pub(super) fn trir_substr(
         &mut self,
@@ -109,18 +129,23 @@ impl Interpreter {
         from: i64,
         want: i64,
     ) -> Result<Value, RuntimeError> {
-        crate::builtins::str_prim::nqp_substr(src, from, Some(want))
+        Self::trir_with_text(&self.trir.str_memo, src, |text, idx| {
+            crate::builtins::str_prim::nqp_substr_in(text, idx, from, Some(want))
+        })
     }
 
     /// `nqp::eqat($haystack, $needle, $pos)`'s answer.
     pub(super) fn trir_eqat(&mut self, haystack: &Value, needle: &Value, pos: i64) -> i64 {
         crate::builtins::grapheme_index::with_str(needle, |needle| {
-            crate::builtins::str_prim::nqp_eqat(
-                haystack,
-                needle,
-                pos,
-                crate::builtins::str_prim::Fold::Exact,
-            )
+            Self::trir_with_text(&self.trir.str_memo, haystack, |text, idx| {
+                crate::builtins::str_prim::nqp_eqat_in(
+                    text,
+                    idx,
+                    needle,
+                    pos,
+                    crate::builtins::str_prim::Fold::Exact,
+                )
+            })
         }) as i64
     }
 
@@ -156,7 +181,9 @@ impl Interpreter {
         let offset = self.ipop();
         let cclass = self.ipop();
         let src = self.opop();
-        let found = crate::builtins::cclass::nqp_find_cclass(want, cclass, &src, offset, count);
+        let found = Self::trir_with_text(&self.trir.str_memo, &src, |text, idx| {
+            crate::builtins::cclass::nqp_find_cclass_in(want, cclass, text, idx, offset, count)
+        });
         self.trir.ns.push(found);
     }
 
@@ -172,12 +199,17 @@ impl Interpreter {
                 let from = self.ipop();
                 let needle = self.opop();
                 let haystack = self.opop();
-                let at = crate::builtins::str_prim::nqp_index_value(
-                    &haystack,
-                    &needle,
-                    from,
-                    crate::builtins::str_prim::Fold::Exact,
-                );
+                let at = crate::builtins::grapheme_index::with_str(&needle, |needle| {
+                    Self::trir_with_text(&self.trir.str_memo, &haystack, |text, idx| {
+                        crate::builtins::str_prim::nqp_index_in(
+                            text,
+                            idx,
+                            needle,
+                            from,
+                            crate::builtins::str_prim::Fold::Exact,
+                        )
+                    })
+                });
                 self.trir.ns.push(at);
             }
             TrOp::StrToCodesS => {
@@ -210,7 +242,9 @@ impl Interpreter {
         let pos = self.ipop();
         let cclass = self.ipop();
         let src = self.opop();
-        let yes = crate::builtins::cclass::nqp_iscclass(cclass, &src, pos);
+        let yes = Self::trir_with_text(&self.trir.str_memo, &src, |text, idx| {
+            crate::builtins::cclass::nqp_iscclass_in(cclass, text, idx, pos)
+        });
         self.trir.ns.push(i64::from(yes));
     }
 

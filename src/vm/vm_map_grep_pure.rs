@@ -27,7 +27,7 @@ impl Interpreter {
             items,
             pos: 0,
             func,
-            mode: MapGrepMode::GrepArray(_),
+            mode: MapGrepMode::GrepArray(_) | MapGrepMode::GrepArrayValues(_),
             ..
         }) = chain.unstarted_source()
         else {

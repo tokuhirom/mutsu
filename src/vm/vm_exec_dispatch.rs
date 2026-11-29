@@ -3185,7 +3185,25 @@ impl Interpreter {
                         ..
                     })
                 );
-                self.exec_wrap_var_ref_op_fetching(code, *name_idx, *slot, named_arg)?;
+                let captures_topic = matches!(
+                    code.ops.get(*ip + 1),
+                    Some(
+                        OpCode::MakePair
+                            | OpCode::MakeNamedArg {
+                                readonly: false,
+                                ..
+                            }
+                            | OpCode::CaptureVarCell
+                            | OpCode::CaptureRwArgCell
+                    )
+                );
+                self.exec_wrap_var_ref_op_fetching(
+                    code,
+                    *name_idx,
+                    *slot,
+                    named_arg,
+                    captures_topic,
+                )?;
                 *ip += 1;
             }
             // Cost: O(1) with the compiler's slot hint; O(L) by-name locals fallback.
@@ -4035,6 +4053,9 @@ impl Interpreter {
             // it recorded (O(1) when none).
             OpCode::CallDefined => {
                 self.sync_source_line(code, *ip);
+                // `.defined` on a Failure marks it handled (`Failure.defined`),
+                // whichever construct asks: `with`, `andthen`, `orelse`.
+                Self::mark_failure_handled_on_stack(&mut self.stack);
                 let val = self.stack.pop().unwrap();
                 // A role-composed mixin (`but role { method defined {...} }`)
                 // keeps its `.defined` override in a role, not a class MRO, so

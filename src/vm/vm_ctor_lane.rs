@@ -95,6 +95,17 @@ impl Interpreter {
         if !self.ctor_lane_hit(class_sym) {
             return None;
         }
+        self.run_ctor_lane(class_sym, args)
+    }
+
+    /// [`Self::try_ctor_lane`] for a caller that has just asked
+    /// [`Self::ctor_lane_hit`] for `class_sym` (the early form).
+    // Cost: as `try_ctor_lane`, without the hit check.
+    pub(super) fn run_ctor_lane(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
         let installed = self.caches.ctor_lane.get(&class_sym)?;
         // The one non-probe effect of the skipped stretch the constructor can
         // observe: an attribute default expression may read the caller's

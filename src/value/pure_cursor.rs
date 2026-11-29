@@ -26,6 +26,16 @@ impl PureCursor {
         }
     }
 
+    /// How many elements this unread cursor will yield, when that is known
+    /// without pulling ([`crate::value::ListGen::known_count`]).
+    // Cost: O(1).
+    pub(crate) fn known_count(&self) -> Option<usize> {
+        match self {
+            PureCursor::Str(_) => None,
+            PureCursor::List(list_gen) => list_gen.known_count(),
+        }
+    }
+
     /// Whether every element this cursor yields is defined (a `Str`, an
     /// `Int`, a `Pair` or an `Array`), so a reader asking only "is this a
     /// one-element Seq of a Nil" can answer without pulling.

@@ -101,4 +101,27 @@ impl Compiler {
         self.code.op_lines.pop();
         wrap
     }
+
+    /// Whether evaluating the argument `arg` can write no variable: a
+    /// literal, a plain variable read, or a fat-arrow pair of those. Any
+    /// other expression may run code (a call, an operator a class
+    /// overloads, an assignment).
+    // Cost: O(1).
+    pub(super) fn cannot_write_variables(arg: &Expr) -> bool {
+        fn plain(e: &Expr) -> bool {
+            matches!(
+                e,
+                Expr::Literal(_) | Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+            )
+        }
+        match arg {
+            Expr::Binary {
+                op: TokenKind::FatArrow,
+                left,
+                right,
+                ..
+            } => plain(left) && plain(right),
+            _ => plain(arg),
+        }
+    }
 }

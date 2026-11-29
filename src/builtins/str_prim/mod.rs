@@ -75,30 +75,40 @@ pub(crate) fn slice<'a>(text: &'a str, idx: &GraphemeIndex, start: usize, count:
 ///
 /// Cost: O(k) amortized, k = graphemes returned.
 pub(crate) fn nqp_substr(v: &Value, from: i64, want: Option<i64>) -> Result<Value, RuntimeError> {
-    with_str_index(v, |text, idx| {
-        let len = idx.len() as i64;
-        let start = if from < 0 { len + from } else { from };
-        let end = match want {
-            Some(w) if w >= 0 => start.saturating_add(w),
-            Some(w) if w < -1 => {
-                return Err(RuntimeError::new(format!(
-                    "Substring length ({w}) cannot be negative"
-                )));
-            }
-            _ => len,
-        };
-        if end < 0 {
+    with_str_index(v, |text, idx| nqp_substr_in(text, idx, from, want))
+}
+
+/// [`nqp_substr`] on a string whose grapheme index is in hand.
+///
+/// Cost: O(k) amortized, k = graphemes returned.
+pub(crate) fn nqp_substr_in(
+    text: &str,
+    idx: &GraphemeIndex,
+    from: i64,
+    want: Option<i64>,
+) -> Result<Value, RuntimeError> {
+    let len = idx.len() as i64;
+    let start = if from < 0 { len + from } else { from };
+    let end = match want {
+        Some(w) if w >= 0 => start.saturating_add(w),
+        Some(w) if w < -1 => {
             return Err(RuntimeError::new(format!(
-                "Substring end ({end}) cannot be less than 0"
+                "Substring length ({w}) cannot be negative"
             )));
         }
-        let start = start.clamp(0, len) as usize;
-        let end = end.clamp(0, len) as usize;
-        if end <= start {
-            return Ok(Value::str(String::new()));
-        }
-        Ok(Value::str(slice(text, idx, start, end - start).to_string()))
-    })
+        _ => len,
+    };
+    if end < 0 {
+        return Err(RuntimeError::new(format!(
+            "Substring end ({end}) cannot be less than 0"
+        )));
+    }
+    let start = start.clamp(0, len) as usize;
+    let end = end.clamp(0, len) as usize;
+    if end <= start {
+        return Ok(Value::str(String::new()));
+    }
+    Ok(Value::str(slice(text, idx, start, end - start).to_string()))
 }
 
 /// The grapheme index of the first occurrence of `needle` at or after
@@ -154,12 +164,23 @@ pub(crate) fn rindex(
 ///
 /// Cost: see [`index`].
 pub(crate) fn nqp_index(v: &Value, needle: &str, from: i64, fold: Fold) -> i64 {
-    with_str_index(v, |text, idx| {
-        let Ok(from) = usize::try_from(from) else {
-            return -1;
-        };
-        index(text, idx, from, needle, fold).map_or(-1, |g| g as i64)
-    })
+    with_str_index(v, |text, idx| nqp_index_in(text, idx, needle, from, fold))
+}
+
+/// [`nqp_index`] on a haystack whose grapheme index is in hand.
+///
+/// Cost: see [`index`].
+pub(crate) fn nqp_index_in(
+    text: &str,
+    idx: &GraphemeIndex,
+    needle: &str,
+    from: i64,
+    fold: Fold,
+) -> i64 {
+    let Ok(from) = usize::try_from(from) else {
+        return -1;
+    };
+    index(text, idx, from, needle, fold).map_or(-1, |g| g as i64)
 }
 
 /// [`nqp_index`] with the needle still a `Value`: a `Str` is read where it
@@ -201,11 +222,22 @@ pub(crate) fn nqp_rindex(v: &Value, needle: &str, from: Option<i64>) -> Result<i
 ///
 /// Cost: O(m) amortized, m = chars of `needle`.
 pub(crate) fn nqp_eqat(v: &Value, needle: &str, pos: i64, fold: Fold) -> bool {
-    with_str_index(v, |text, idx| {
-        let len = idx.len() as i64;
-        let pos = if pos < 0 { pos + len } else { pos };
-        usize::try_from(pos).is_ok_and(|p| eq_at(text, idx, p, needle, fold))
-    })
+    with_str_index(v, |text, idx| nqp_eqat_in(text, idx, needle, pos, fold))
+}
+
+/// [`nqp_eqat`] on a haystack whose grapheme index is in hand.
+///
+/// Cost: O(m) amortized, m = chars of `needle`.
+pub(crate) fn nqp_eqat_in(
+    text: &str,
+    idx: &GraphemeIndex,
+    needle: &str,
+    pos: i64,
+    fold: Fold,
+) -> bool {
+    let len = idx.len() as i64;
+    let pos = if pos < 0 { pos + len } else { pos };
+    usize::try_from(pos).is_ok_and(|p| eq_at(text, idx, p, needle, fold))
 }
 
 /// `.contains($needle, $from, :i, :m)`: whether [`index`] finds `needle` at
@@ -314,36 +346,42 @@ pub(crate) fn ordat_in(text: &str, idx: &GraphemeIndex, pos: i64) -> i64 {
 /// nothing and answers the end.
 ///
 /// Cost: O(d), d = graphemes scanned.
-pub(crate) fn find_char(
-    v: &Value,
+pub(crate) fn find_char(v: &Value, from: i64, count: i64, want: impl FnMut(char) -> bool) -> i64 {
+    with_str_index(v, |text, idx| find_char_in(text, idx, from, count, want))
+}
+
+/// [`find_char`] on a string whose grapheme index is in hand.
+///
+/// Cost: O(d), d = graphemes scanned.
+pub(crate) fn find_char_in(
+    text: &str,
+    idx: &GraphemeIndex,
     from: i64,
     count: i64,
     mut want: impl FnMut(char) -> bool,
 ) -> i64 {
-    with_str_index(v, |text, idx| {
-        let len = idx.len() as i64;
-        let end = from.saturating_add(count).min(len);
-        if from < 0 || from >= len || end <= from {
-            return end;
+    let len = idx.len() as i64;
+    let end = from.saturating_add(count).min(len);
+    if from < 0 || from >= len || end <= from {
+        return end;
+    }
+    let (start, stop) = (from as usize, end as usize);
+    // A flat string has one ASCII byte per grapheme, so the window is a byte
+    // range and each byte is its own `unit_char`. Segmenting it would build a
+    // UAX #29 cursor per grapheme to learn exactly that.
+    if idx.is_flat() {
+        return text.as_bytes()[start..stop]
+            .iter()
+            .position(|&b| want(b as char))
+            .map_or(end, |i| (start + i) as i64);
+    }
+    let b = idx.byte_at(text, start);
+    for (g, (_, unit)) in (start..stop).zip(Units::from(text, b)) {
+        if want(unit_char(unit)) {
+            return g as i64;
         }
-        let (start, stop) = (from as usize, end as usize);
-        // A flat string has one ASCII byte per grapheme, so the window is a
-        // byte range and each byte is its own `unit_char`. Segmenting it
-        // would build a UAX #29 cursor per grapheme to learn exactly that.
-        if idx.is_flat() {
-            return text.as_bytes()[start..stop]
-                .iter()
-                .position(|&b| want(b as char))
-                .map_or(end, |i| (start + i) as i64);
-        }
-        let b = idx.byte_at(text, start);
-        for (g, (_, unit)) in (start..stop).zip(Units::from(text, b)) {
-            if want(unit_char(unit)) {
-                return g as i64;
-            }
-        }
-        end
-    })
+    }
+    end
 }
 
 /// The graphemes of `text` from grapheme `g` on, each as the codepoint
