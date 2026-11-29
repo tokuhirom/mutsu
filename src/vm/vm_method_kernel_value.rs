@@ -86,15 +86,6 @@ impl Num {
         }
     }
 
-    /// The value as the generic path would have it.
-    // Cost: O(1).
-    pub(super) fn into_value(self) -> Value {
-        match self {
-            Num::I(v) => Value::int(v),
-            Num::F(f) => Value::num(f),
-        }
-    }
-
     // Cost: O(1).
     pub(super) fn kv(self) -> KV {
         match self {
