@@ -167,26 +167,11 @@ pub fn dump_vm_stats() {
 
 /// Count every allocation the process makes, so `alloc_scope!` regions can
 /// report exact per-scope allocation counts. Only compiled in under the
-/// measurement-only `alloc-stats` feature; a default build installs jemalloc
-/// instead (below). See `src/alloc_stats.rs`.
+/// measurement-only `alloc-stats` feature; a default `mutsu` binary installs
+/// jemalloc instead (`src/main.rs`). See `src/alloc_stats.rs`.
 #[cfg(feature = "alloc-stats")]
 #[global_allocator]
 static ALLOC: alloc_stats::CountingAllocator = alloc_stats::CountingAllocator;
-
-/// jemalloc serves every Rust allocation of a default native build
-/// (ADR-19198). It replaces glibc malloc for Rust code only: its symbols are
-/// `_rjem_`-prefixed, so C libraries (and memory NativeCall hands to C to
-/// `free()`, which goes through `libc::malloc` on purpose) keep glibc's
-/// allocator. Not on wasm32, which keeps Rust's default allocator, and not
-/// under `alloc-stats`, whose counting allocator wraps `System`: the counts
-/// do not depend on which allocator serves them.
-#[cfg(all(
-    feature = "jemalloc",
-    not(feature = "alloc-stats"),
-    not(target_arch = "wasm32")
-))]
-#[global_allocator]
-static JEMALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 /// Register the calling thread as the interpreter's main mutator thread for
 /// the GC's cooperative stop-the-world accounting (`gc::stw`). The CLI entry
