@@ -243,6 +243,7 @@ mod vm_ctor_lane;
 mod vm_eqv_instances;
 mod vm_instance_method_front;
 mod vm_lazy_named_args;
+mod vm_method_named_args;
 mod vm_multi_light_call;
 pub(crate) mod vm_named_param_bind;
 mod vm_operator_values;

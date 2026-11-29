@@ -55,6 +55,7 @@ impl Interpreter {
             modifier_idx,
             quoted,
             arg_sources_idx,
+            ..
         } = code.ops[ip]
         else {
             return None;
