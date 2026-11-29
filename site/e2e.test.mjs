@@ -245,6 +245,16 @@ try {
          'and the language switch');
   assert(await page.locator('.bench-card svg').count() === 3,
          'the charts still render (one per benchmark)');
+  // The last-updated stamp is UTC in English and JST in Japanese, and follows
+  // the language switch without a reload.
+  assert((await page.textContent('#updated')) === 'updated 2026-07-24 00:00 UTC',
+         'the English last-updated stamp is in UTC');
+  await page.click('.lang-switch button[data-lang="ja"]');
+  assert((await page.textContent('#updated')) === '更新 2026-07-24 09:00 JST',
+         'the Japanese last-updated stamp is in JST');
+  await page.click('.lang-switch button[data-lang="en"]');
+  assert((await page.textContent('#updated')) === 'updated 2026-07-24 00:00 UTC',
+         'and switching back restores UTC');
   // A benchmark's `@section` series is its card's headline, not a card of its own.
   const secCard = page.locator('.bench-card[data-name="bench-fib"]');
   assert(await page.locator('.bench-card[data-name="bench-fib@section"]').count() === 0

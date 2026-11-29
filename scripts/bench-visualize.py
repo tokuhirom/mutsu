@@ -1231,15 +1231,32 @@ adoptHash();
 const last = commits[N - 1], first = commits[0];
 document.getElementById('meta').textContent =
   `${N} commits · ${first.date.slice(0,10)} → ${last.date.slice(0,10)} · latest ${last.sha}`;
-// Last-updated stamp: the ISO timestamp is shown in UTC so it matches the
-// bench-data rows verbatim; the viewer's local time rides along as a tooltip.
-{
+// Last-updated stamp. In English the ISO timestamp is shown in UTC so it
+// matches the bench-data rows verbatim; in Japanese it is shown in JST
+// (Asia/Tokyo), the time zone its readers keep. Either way the viewer's local
+// time rides along as a tooltip. A plain (non-module) function so the site
+// chrome's module script (`--site-chrome`) can repaint it on `langchange`;
+// without the chrome the page has no language switch and stays in UTC.
+function paintUpdated(lang) {
   const updated = document.getElementById('updated');
   const at = new Date(DATA.updated);
-  updated.textContent = `updated ${DATA.updated.slice(0,10)} ${DATA.updated.slice(11,16)} UTC`;
   updated.setAttribute('datetime', DATA.updated);
-  if (!isNaN(at)) updated.title = at.toLocaleString();
+  if (isNaN(at)) {
+    updated.textContent = `updated ${DATA.updated}`;
+    return;
+  }
+  updated.title = at.toLocaleString();
+  if (lang === 'ja') {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(at).map(x => [x.type, x.value]));
+    updated.textContent = `更新 ${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute} JST`;
+  } else {
+    updated.textContent = `updated ${DATA.updated.slice(0,10)} ${DATA.updated.slice(11,16)} UTC`;
+  }
 }
+paintUpdated('en');
 document.getElementById('foot').innerHTML =
   `A card's <b>headline</b> is the benchmark's in-process, warm <b>section</b> time ` +
   `(<span class="mono">bench-section-seconds:</span>, rakudo's own in-process time as the ` +
@@ -1314,8 +1331,10 @@ CHROME_HEAD = (
 CHROME_NAV = '<nav class="site-nav"></nav>'
 CHROME_FOOTER = """<footer class="site-footer"></footer>
 <script type="module">
-  import { renderChrome } from './assets/i18n.js';
+  import { renderChrome, currentLang } from './assets/i18n.js';
   renderChrome('bench');
+  paintUpdated(currentLang());
+  window.addEventListener('langchange', (e) => paintUpdated(e.detail));
 </script>"""
 
 
