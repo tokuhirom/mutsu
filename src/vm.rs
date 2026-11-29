@@ -257,6 +257,7 @@ mod vm_pseudo_method_lane;
 mod vm_role_default_pun;
 mod vm_scalar_row_front;
 mod vm_seq_count_only;
+mod vm_str_coercion_lane;
 mod vm_str_eq_local_const;
 mod vm_string_concat_user;
 mod vm_take_method_lane;
@@ -353,6 +354,8 @@ mod vm_jit_helpers;
 mod vm_jit_layout;
 #[cfg(feature = "jit")]
 mod vm_jit_native_int_step;
+#[cfg(feature = "jit")]
+mod vm_jit_set_var_dynamic_step;
 #[cfg(feature = "jit")]
 mod vm_jit_site_arm;
 #[cfg(feature = "jit")]

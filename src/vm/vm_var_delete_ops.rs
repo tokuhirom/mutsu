@@ -187,7 +187,8 @@ impl Interpreter {
                 // fast path, so the hole type is always Any here).
                 let removed = removed
                     .or(container_default)
-                    .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
+                    .unwrap_or_else(|| Value::package(crate::symbol::wk::any()))
+                    .into_deref();
                 if let Some(slot) = local_slot
                     && let Some(env_val) = self.place_env_get(place, var_name).cloned()
                 {
@@ -965,13 +966,13 @@ impl Interpreter {
         if let Some(removed) = container.with_hash_mut(|hash| match idx.view() {
             ValueView::Whatever => {
                 let h = crate::value::gc_data_mut(hash);
-                let removed: Vec<Value> = h.values().cloned().collect();
+                let removed: Vec<Value> = h.values().map(Value::deref_container).collect();
                 h.clear();
                 Value::array(removed)
             }
             ValueView::Num(f) if f.is_infinite() && f.is_sign_positive() => {
                 let h = crate::value::gc_data_mut(hash);
-                let removed: Vec<Value> = h.values().cloned().collect();
+                let removed: Vec<Value> = h.values().map(Value::deref_container).collect();
                 h.clear();
                 Value::array(removed)
             }
@@ -982,16 +983,19 @@ impl Interpreter {
                     .map(|key| {
                         // An absent key deletes to the hole type object
                         // (`Any`, or the value type of a typed hash), not Nil.
-                        h.remove(&key.to_string_value()).unwrap_or_else(|| {
-                            Value::package(crate::symbol::Symbol::intern(hole_type))
-                        })
+                        h.remove(&key.to_string_value())
+                            .unwrap_or_else(|| {
+                                Value::package(crate::symbol::Symbol::intern(hole_type))
+                            })
+                            .into_deref()
                     })
                     .collect();
                 Value::array(removed)
             }
             _ => crate::value::gc_data_mut(hash)
                 .remove(&idx.to_string_value())
-                .unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern(hole_type))),
+                .unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern(hole_type)))
+                .into_deref(),
         }) {
             return Ok(removed);
         }

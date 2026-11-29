@@ -10,6 +10,20 @@ pub(crate) fn value_type_name(value: &Value) -> &'static str {
     if value.is_lazy_match_value() {
         return value.match_dispatch_class();
     }
+    // The common scalars answer from the tag, without the `view()` decode
+    // (the same names as their arms below).
+    if value.as_int().is_some() {
+        return "Int";
+    }
+    if value.is_str_value() {
+        return "Str";
+    }
+    if value.as_num().is_some() {
+        return "Num";
+    }
+    if value.as_bool().is_some() {
+        return "Bool";
+    }
     match value.view() {
         // A `VarRef` is a transient binder wrapper, not a type: report the type
         // of the variable's value.

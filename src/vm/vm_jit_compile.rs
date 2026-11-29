@@ -933,6 +933,18 @@ fn build(
                         &[interp, codep, opidx, fnsp],
                     )?;
                     check_status(&mut b, status);
+                } else if matches!(op, OpCode::SetVarDynamic { .. }) {
+                    // A `my` declaration's binding step: its body without the
+                    // interpreter dispatch.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_set_var_dynamic_step::set_var_dynamic_step as *const ()
+                            as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
                 } else if matches!(op, OpCode::StringConcat(_)) {
                     // A string interpolation: the op's body without the
                     // interpreter dispatch.

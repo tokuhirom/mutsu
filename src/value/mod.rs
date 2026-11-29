@@ -675,9 +675,11 @@ use mixin_type_name::NameSuffixMemo;
 /// NaN-boxed 8-byte representation core (3b-1 step B): the packed word that
 /// IS the `Value` storage. The only module that knows the bit layout.
 mod nanbox;
+mod typed_peek;
 pub use mix_weight::MixWeight;
 pub(crate) use mix_weight::mix_weight_render;
 pub use mix_weight::mix_weight_to_value;
+pub(crate) use typed_peek::InstancePeek;
 pub(crate) mod numeric_coerce;
 pub(crate) mod numeric_payload;
 mod param_copy;
@@ -3172,9 +3174,9 @@ pub(in crate::value) enum ValueRepr {
         declared: VarRefDeclared,
     },
     /// Unicode normalization form types (NFC, NFD, NFKC, NFKD).
-    /// `form` is one of "NFC", "NFD", "NFKC", "NFKD".
-    /// `text` is the normalized string. Boxed to keep `Value` small.
-    Uni(Box<UniData>),
+    /// `form` is one of "NFC", "NFD", "NFKC", "NFKD". A shared `Gc` node:
+    /// a Uni is a mutable codepoint array, so clones share it.
+    Uni(crate::gc::Gc<UniData>),
     /// A RakuAST node — a user-facing AST node (ADR-0011). Immutable tree of
     /// child `Value`s. Boxed to keep `Value` small.
     RakuAst(Box<crate::rakuast::RakuAstNode>),
@@ -3476,7 +3478,7 @@ impl Value {
         Value::from_repr(ValueRepr::Mixin(inner, overrides))
     }
     #[inline]
-    pub(in crate::value) fn Uni(data: Box<UniData>) -> Value {
+    pub(in crate::value) fn Uni(data: crate::gc::Gc<UniData>) -> Value {
         Value::from_repr(ValueRepr::Uni(data))
     }
     #[inline]
@@ -3548,16 +3550,19 @@ pub struct CustomTypeData {
 /// the normalized `String` instead left a Uni with no element store at all, so
 /// `nqp::elems` answered 0 and the escaper silently emitted unescaped JSON.
 ///
-/// `codes` is a packed `uint32` store ([`UniCodes`]) in its own shared `Gc`
-/// node — two clones of one Uni therefore share one codepoint store, the way
-/// two references to a VMArray do.
-#[derive(Debug, Clone)]
+/// `codes` is a packed `uint32` store ([`UniCodes`]) held inline: the whole
+/// `UniData` is the payload of one shared `Gc` node (`Kind::Uni`), so two
+/// clones of one Uni value share one codepoint store, the way two references
+/// to a VMArray do, and building a Uni is one allocation for the node (plus
+/// the buffer once it holds codepoints) rather than an `Arc` around a second
+/// `Gc` (#8673).
+#[derive(Debug)]
 pub struct UniData {
     /// The normalization form (`NFD`, `NFC`, ...), or empty for a plain
     /// `Uni`. Borrowed for the form names, which are interned and so live
     /// for the process: building a Uni of a named form allocates no `String`.
     pub form: std::borrow::Cow<'static, str>,
-    pub(crate) codes: Gc<UniCodes>,
+    pub(crate) codes: UniCodes,
 }
 
 impl UniData {
@@ -3566,7 +3571,7 @@ impl UniData {
     pub fn new(form: impl Into<std::borrow::Cow<'static, str>>, codes: Vec<u32>) -> Self {
         UniData {
             form: form.into(),
-            codes: Gc::new(UniCodes::from_vec(codes)),
+            codes: UniCodes::from_vec(codes),
         }
     }
 
@@ -3596,6 +3601,16 @@ impl UniData {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+impl crate::gc::Trace for UniData {
+    // A form name and a packed codepoint buffer hold no `Value`, so a Uni
+    // node has no `Gc` child.
+    fn trace(&self, _visit: &mut dyn FnMut(&crate::gc::ErasedGc)) {}
+
+    fn currently_acyclic(&self) -> bool {
+        true
     }
 }
 
