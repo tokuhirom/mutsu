@@ -191,6 +191,18 @@ impl Interpreter {
         if !Self::bless_lane_args_ok(&bless_args) {
             return None;
         }
+        // The bless lane's stretch effect: a deferred `.map`/`.grep` argument
+        // is reified for the built-in `bless` (a user `new` binds the Seq
+        // itself, so the `new` call left it unread).
+        if bless_args.iter().any(Self::ctor_arg_may_hold_lazy)
+            && let Err(e) = self.reify_map_grep_seq_method_args(
+                target,
+                crate::symbol::wk::bless_method(),
+                &bless_args,
+            )
+        {
+            return Some(Err(e));
+        }
         // The sources the call site published describe the `new` call's own
         // arguments, not this `bless` call's.
         self.set_pending_call_arg_sources_shared(None);
