@@ -250,6 +250,10 @@ impl Interpreter {
         if let Some(result) = self.try_method_site_ic(code, ip) {
             return result;
         }
+        // `Type.new(...)` on a class the ctor lane holds (`vm_ctor_site_front`).
+        if let Some(result) = self.try_ctor_site_front(code, ip) {
+            return result;
+        }
         // `.VAR` of a readonly sigilless term bound to a value is that value
         // (`my \s = 5; s.VAR.^name` is `Int`); the term keeps no env marker
         // for the by-name `.VAR` path to find (ADR-17376).
