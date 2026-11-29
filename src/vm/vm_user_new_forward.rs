@@ -24,19 +24,20 @@
 //!
 //! and nothing else: no other op, no closure, no phaser, no return type, an
 //! implicit invocant and the implicit `*%_` only. Every op in that list is
-//! pure apart from the final call, and the replay runs the same op handlers
-//! the frame would (`exec_make_slip_op`, `exec_make_named_arg_op`, the bless
-//! lane's `try_bless_early_lane`, `DerefContainer`'s `into_deref`) on the
-//! same values: `self` is the type object, and `%_` is the hash the fast
-//! binder would have bound (`implicit_method_named_slurpy`).
+//! pure apart from the final call. `self` is the type object; `|%_` hands
+//! `bless` the pairs of `%_`, which holds exactly the call's named arguments,
+//! so the replay passes the call's own pairs followed by the extra named
+//! arguments, built by the same `exec_make_named_arg_op` from the same
+//! values (`%_` is the hash the fast binder would have bound,
+//! `implicit_method_named_slurpy`). The `bless` itself is the bless lane's:
+//! `try_native_bless`, under that lane's memo (`bless_lane_hit`) and guards.
 //!
 //! # Falling back with nothing mutated
 //!
 //! The replay needs the bless lane to answer the `bless`: it is tried only
-//! when the bless lane holds the class, and when that lane declines, the
-//! values the replay pushed are dropped and the ordinary frame runs on the
-//! call's own arguments. No op before the call has an effect outside the
-//! values it builds.
+//! when the bless lane holds the class, and when the native `bless` declines,
+//! the ordinary frame runs on the call's own arguments. No step before the
+//! call has an effect outside the values it builds.
 //!
 //! What the frame alone would provide is not observable from this body: it
 //! reads no lexical but `self`/`%_`, declares nothing, calls nothing but
@@ -145,9 +146,9 @@ impl BlessForward {
 impl Interpreter {
     /// Run a forwarding `new` (`def`, recognized as `fwd`) for the type object
     /// `target` and the named arguments `args`, as its `bless` call. `None`,
-    /// with the stack as it was, when the bless lane does not answer.
-    // Cost: O(a), a = arguments (the `%_` hash, its slip and the bless lane's
-    // spread); the construction itself is `bless`'s.
+    /// with nothing done, when the bless lane does not answer.
+    // Cost: O(a + e), a = arguments, e = extra named arguments (plus the `%_`
+    // hash when an extra passes it); the construction itself is `bless`'s.
     pub(super) fn try_user_new_forward(
         &mut self,
         def: &crate::runtime::MethodDef,
@@ -155,44 +156,46 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let cc = def.compiled_code.as_deref()?;
-        let mark = self.stack.len();
-        let slurpy = Self::implicit_method_named_slurpy(&def.param_defs, args);
-        self.stack.push(target.clone());
-        self.stack.push(slurpy.clone());
-        if let Err(e) = self.exec_make_slip_op() {
-            self.stack.truncate(mark);
-            return Some(Err(e));
+        let ValueView::Package(class_sym) = target.view() else {
+            return None;
+        };
+        // The bless lane's proof that `Class.bless` reaches the native
+        // `bless` (`vm_bless_lane`), and the guards its early form asks.
+        if !self.bless_lane_hit(class_sym)
+            || self.registry().method_name_ever_wrapped("bless")
+        {
+            return None;
         }
+        let cc = def.compiled_code.as_deref()?;
+        // `|%_` hands `bless` the pairs of `%_`, which holds exactly the
+        // call's named arguments (the implicit slurpy keeps the last of a
+        // repeated key, as `bless`'s own `*%attrinit` does): pass the call's
+        // pairs themselves, then the extra named arguments in order.
+        let needs_slurpy = fwd
+            .extras
+            .iter()
+            .any(|(_, v)| matches!(v, ExtraValue::SlurpyHash));
+        let slurpy =
+            needs_slurpy.then(|| Self::implicit_method_named_slurpy(&def.param_defs, args));
+        let mut bless_args = Vec::with_capacity(args.len() + fwd.extras.len());
+        bless_args.extend(args.iter().cloned());
         for &(key, value) in fwd.extras.iter() {
             self.stack.push(cc.constants[key as usize].clone());
             self.stack.push(match value {
-                ExtraValue::SlurpyHash => slurpy.clone(),
+                ExtraValue::SlurpyHash => slurpy.clone().unwrap_or(Value::NIL),
                 ExtraValue::Const(v) => cc.constants[v as usize].clone(),
             });
             self.exec_make_named_arg_op(cc, false, false);
+            bless_args.push(self.stack.pop().unwrap_or(Value::NIL));
         }
-        match self.try_bless_early_lane(
-            cc,
-            crate::symbol::wk::bless_method(),
-            fwd.arity as usize,
-            None,
-            false,
-            fwd.arg_sources_idx,
-        ) {
-            Some(Ok(())) => {
-                let value = self.stack.pop().unwrap_or(Value::NIL);
-                self.stack.truncate(mark);
-                Some(Ok(value.into_deref()))
-            }
-            Some(Err(e)) => {
-                self.stack.truncate(mark);
-                Some(Err(e))
-            }
-            None => {
-                self.stack.truncate(mark);
-                None
-            }
+        if !Self::bless_lane_args_ok(&bless_args) {
+            return None;
         }
+        // The sources the call site published describe the `new` call's own
+        // arguments, not this `bless` call's.
+        self.set_pending_call_arg_sources_shared(None);
+        let result = loan_env!(self, try_native_bless(target, &bless_args))?;
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "bless-lane");
+        Some(result.map(Value::into_deref))
     }
 }
