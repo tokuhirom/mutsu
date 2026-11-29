@@ -289,10 +289,8 @@ mod from_uni_tests {
     fn from_uni_matches_the_boxed_repr() {
         for form in ["", "NFD", "NFC", "NFKD", "NFKC"] {
             let direct = Value(NanBox::from_uni(UniData::new(form, vec![104, 233])));
-            let boxed = Value::from_repr(ValueRepr::Uni(Box::new(UniData::new(
-                form,
-                vec![104, 233],
-            ))));
+            let boxed =
+                Value::from_repr(ValueRepr::Uni(Box::new(UniData::new(form, vec![104, 233]))));
             let (ValueView::Uni(a), ValueView::Uni(b)) = (direct.view(), boxed.view()) else {
                 panic!("both are Uni values");
             };
