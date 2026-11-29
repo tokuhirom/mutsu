@@ -146,7 +146,15 @@ impl<'ast> Visit<'ast> for SlotScan {
                 bind: None,
                 custom_traits,
                 ..
-            } => name != "_" && plain_name(name) && custom_traits.is_empty(),
+            } => {
+                name != "_"
+                    && plain_name(name)
+                    && custom_traits.is_empty()
+                    // A compiler-synthesized declaration (`__subsig__` of a
+                    // destructuring pointy) feeds a by-name bind; a `with`
+                    // temp is an ordinary local.
+                    && (!name.starts_with("__") || crate::with_desugar::is_tmp_name(name))
+            }
             _ => false,
         };
         if allowed {
