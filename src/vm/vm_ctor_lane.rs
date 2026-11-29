@@ -125,31 +125,7 @@ impl Interpreter {
         Some(result)
     }
 
-    /// Answer `Class.new(name => value, ...)` from a call site that passes
-    /// its named arguments without building Pairs (`keys[i] => values[i]`),
-    /// for a class the lane holds (see the module doc) whose construction the
-    /// construction kernel expresses (`runtime/ctor_kernel.rs`, ADR-19399).
-    /// `None`, with nothing done, otherwise: the caller then builds the Pairs
-    /// and dispatches as before.
-    ///
-    /// The caller has settled the call shape the lane's key requires (method
-    /// `new`, no `.^`/`.!` modifier, not quoted, a type-object receiver, every
-    /// argument named); this asks the rest of what the early form asks. A
-    /// class with a BUILD or TWEAK declines (they bind from the Pairs), and a
-    /// value the kernel's per-value checks refuse declines.
-    // Cost: O(a + n), a = arguments, n = attributes (the kernel's template
-    // clone).
-    pub(crate) fn try_ctor_lane_kv(
-        &mut self,
-        class_sym: crate::symbol::Symbol,
-        keys: &[crate::symbol::Symbol],
-        values: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        let installed = self.ctor_lane_kv_class(class_sym)?;
-        self.try_ctor_lane_kv_with(class_sym, &installed, keys, values)
-    }
-
-    /// The class-level half of [`Self::try_ctor_lane_kv`]: the lane's plan
+    /// The class-level half of [`Self::try_ctor_lane_kv_at_site`]: the lane's plan
     /// for `class_sym` when the Pair-free entry could answer `Class.new` for
     /// it at all, whatever the arguments -- the early form's guards hold,
     /// the lane holds the class, its own default constructor answers, no
@@ -178,7 +154,7 @@ impl Interpreter {
         .then_some(installed)
     }
 
-    /// The value-level half of [`Self::try_ctor_lane_kv`], for the plan
+    /// The value-level half of [`Self::try_ctor_lane_kv_at_site`], for the plan
     /// [`Self::ctor_lane_kv_class`] returned for `class_sym`.
     // Cost: O(a + n), a = arguments, n = attributes.
     pub(crate) fn try_ctor_lane_kv_with(
@@ -188,14 +164,7 @@ impl Interpreter {
         keys: &[crate::symbol::Symbol],
         values: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if keys.is_empty()
-            || keys.len() != values.len()
-            || values.iter().any(|v| {
-                // A built-in scalar (from the tag alone) is none of these.
-                !v.is_builtin_scalar()
-                    && (v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
-            })
-        {
+        if keys.is_empty() || keys.len() != values.len() || !Self::ctor_kv_values_plain(values) {
             return None;
         }
         // What the gate a skipped `CallMethodMut` would have run clears.
@@ -205,6 +174,111 @@ impl Interpreter {
         // only) and runs no BUILD/TWEAK here, so the caller's env needs no
         // collapse and the construction stays pure.
         let result = self.try_ctor_kernel_kv(class_sym, installed, keys, values)?;
+        self.dispatch.method_dispatch_pure = true;
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "ctor-lane-kv");
+        Some(result)
+    }
+
+    /// Whether no value is one the Pair-free lane leaves to the general path
+    /// (a variable reference, a value that needs HLL-izing for a binding, a
+    /// Junction).
+    // Cost: O(a), a = values.
+    #[inline]
+    fn ctor_kv_values_plain(values: &[Value]) -> bool {
+        !values.iter().any(|v| {
+            // A built-in scalar (from the tag alone) is none of these.
+            !v.is_builtin_scalar()
+                && (v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
+        })
+    }
+
+    /// Answer `Class.new(name => value, ...)` from a call site that passes
+    /// its named arguments without building Pairs (`keys[i] => values[i]`),
+    /// for a class the lane holds (see the module doc) whose construction the
+    /// construction kernel expresses (`runtime/ctor_kernel.rs`, ADR-19399).
+    /// `None`, with nothing done, otherwise: the caller then builds the Pairs
+    /// and dispatches as before.
+    ///
+    /// The caller has settled the call shape the lane's key requires (method
+    /// `new`, no `.^`/`.!` modifier, not quoted, a type-object receiver, every
+    /// argument named); this asks the rest of what the early form asks. A
+    /// class with a BUILD or TWEAK declines (they bind from the Pairs), and a
+    /// value the kernel's per-value checks refuse declines.
+    ///
+    /// The call site `site` keeps the class-level answers -- the lane's plan
+    /// and the kernel for its keys -- while they provably hold
+    /// (`runtime/ctor_kernel_site_memo.rs`), so a replay asks only the
+    /// per-call questions.
+    // Cost: O(a + n), a = arguments, n = attributes; the class-level checks
+    // are one hash probe and O(a) key compares on a memo hit.
+    pub(crate) fn try_ctor_lane_kv_at_site(
+        &mut self,
+        site: crate::runtime::SiteKey,
+        class_sym: crate::symbol::Symbol,
+        keys: &[crate::symbol::Symbol],
+        values: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if self.accessor_ref_pending {
+            return None;
+        }
+        // Read before the latches `ctor_lane_kv_class` checks (the spec
+        // gate's snapshot order).
+        let spec_epoch = crate::spec_gate::snapshot_epoch();
+        let write_generation = self.registry_write_generation();
+        let memo = match self.caches.native_ctor_plan_cache.kv_site_hit(
+            site,
+            class_sym,
+            keys,
+            write_generation,
+            spec_epoch,
+        ) {
+            Some(memo) => memo,
+            None => {
+                let plan = self.ctor_lane_kv_class(class_sym)?;
+                let (kernel, order) = self.ctor_kernel_kv_lookup(class_sym, &plan, keys, values)?;
+                // Neither the lookups above nor the kernel build write the
+                // registry or set a folded latch; if one did, the memo is
+                // simply never hit.
+                let direct = kernel.direct_slots(&plan, &order, keys.len());
+                let memo = std::sync::Arc::new(crate::runtime::CtorKvSiteMemo {
+                    direct,
+                    class: class_sym,
+                    keys: keys.into(),
+                    write_generation,
+                    spec_epoch,
+                    plan,
+                    kernel,
+                    order,
+                });
+                self.caches
+                    .native_ctor_plan_cache
+                    .record_kv_site(site, std::sync::Arc::clone(&memo));
+                memo
+            }
+        };
+        if let Some(slots) = memo.direct.as_deref()
+            && let Some(inv) =
+                Self::run_ctor_kernel_direct(class_sym, &memo.plan, &memo.kernel, slots, values)
+        {
+            // What the gate a skipped `CallMethodMut` would have run clears.
+            self.caches.ctor_lane_candidate = None;
+            self.caches.plain_method_lane_candidate = None;
+            self.dispatch.method_dispatch_pure = true;
+            crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "ctor-lane-kv");
+            return Some(Ok(inv));
+        }
+        if !Self::ctor_kv_values_plain(values) {
+            return None;
+        }
+        self.caches.ctor_lane_candidate = None;
+        self.caches.plain_method_lane_candidate = None;
+        let result = self.run_ctor_kernel(
+            class_sym,
+            &memo.plan,
+            &memo.kernel,
+            &memo.order,
+            crate::runtime::KernelArgs::Kv(keys, values),
+        )?;
         self.dispatch.method_dispatch_pure = true;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "ctor-lane-kv");
         Some(result)

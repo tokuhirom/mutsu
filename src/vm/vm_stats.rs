@@ -924,11 +924,18 @@ fn dispatch_entry_intercept_by_arm() -> &'static Mutex<HashMap<String, u64>> {
 
 /// Record one dispatch outcome for VM call entry `entry` (e.g. `"callmethod"`)
 /// with `outcome` one of `intercept`/`native`/`user`/`accessor`/`notfound`.
-#[inline]
+// Cost: O(1) when stats are off (one byte load, inline); a locked map
+// update otherwise.
+#[inline(always)]
 pub(crate) fn record_dispatch_entry_outcome(entry: &str, outcome: &str) {
-    if !enabled() {
-        return;
+    if enabled() {
+        record_dispatch_entry_outcome_on(entry, outcome);
     }
+}
+
+#[cold]
+#[inline(never)]
+fn record_dispatch_entry_outcome_on(entry: &str, outcome: &str) {
     if let Ok(mut map) = dispatch_entry_outcome_by_key().lock() {
         *map.entry(format!("{entry}:{outcome}")).or_insert(0) += 1;
     }

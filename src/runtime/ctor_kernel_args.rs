@@ -14,7 +14,7 @@ use crate::value::{Value, ValueView};
 pub(super) const MAX_ARGS: usize = 32;
 
 /// For each argument of a call, the index of its key in a kernel's key set.
-pub(super) type ArgOrder = [u8; MAX_ARGS];
+pub(crate) type ArgOrder = [u8; MAX_ARGS];
 
 /// A construction's named arguments: the call's `Pair`s, or (for a call
 /// site that passes them without building Pairs) parallel key and value

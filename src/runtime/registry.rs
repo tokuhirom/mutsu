@@ -1368,6 +1368,15 @@ impl Registry {
         }
     }
 
+    /// [`Self::method_name_ever_wrapped`] for an interned name, which is
+    /// resolved to text only once some method has been wrapped.
+    // Cost: O(1) while no method is wrapped; otherwise O(|name|) (a symbol
+    // read and two set probes).
+    #[inline]
+    pub(crate) fn method_sym_ever_wrapped(&self, name: crate::symbol::Symbol) -> bool {
+        !self.method_wrap_chains.is_empty() && self.method_name_ever_wrapped(name.as_str())
+    }
+
     pub(crate) fn method_name_ever_wrapped(&self, name: &str) -> bool {
         !self.method_wrap_chains.is_empty()
             && (self.candidate_wrapped_methods.contains(name)

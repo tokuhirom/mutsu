@@ -90,6 +90,11 @@ fn typed_peeks_agree_with_view() {
             _ => None,
         };
         assert_eq!(plain_class, v.plain_instance_class(), "{what}");
+        let package = match &view {
+            ValueView::Package(sym) => Some(*sym),
+            _ => None,
+        };
+        assert_eq!(package, v.package_symbol(), "package_symbol: {what}");
         assert_eq!(
             matches!(view, ValueView::Hash(_)),
             v.is_hash_view(),

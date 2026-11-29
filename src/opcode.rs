@@ -1,6 +1,6 @@
 mod attribute_decl;
 mod borrow_call_sites;
-pub(crate) use borrow_call_sites::MAX_BORROWED_OPERANDS;
+pub(crate) use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 mod class_body_free_vars;
 mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
@@ -8462,7 +8462,7 @@ pub(crate) struct CompiledCode {
     pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
     /// Lazily-built borrowable method-call shapes, sorted by the `GetLocal`
     /// each starts at (see [`CompiledCode::borrow_call_site`], ADR-19599 D1).
-    pub(crate) borrow_call_sites: std::sync::OnceLock<Box<[borrow_call_sites::BorrowCallShape]>>,
+    pub(crate) borrow_call_sites: std::sync::OnceLock<borrow_call_sites::BorrowCallSites>,
     /// Raw slots that a *statement- or expression-level* `:=` REBINDS after
     /// their declaration (`$a := 2`, `if $a := f() {}`), recorded by
     /// [`Self::note_rebound_slot`]. It holds no declaration binds and no
@@ -14886,7 +14886,7 @@ pub(crate) struct NamedArgsSpec {
     /// In argument (stack) order.
     pub(crate) entries: Vec<NamedArgEntry>,
     /// The entries' keys, in the same order, for a lane that binds the
-    /// values by key straight off the stack (`try_ctor_lane_kv`).
+    /// values by key straight off the stack (`try_ctor_lane_kv_at_site`).
     pub(crate) keys: Vec<Symbol>,
 }
 
