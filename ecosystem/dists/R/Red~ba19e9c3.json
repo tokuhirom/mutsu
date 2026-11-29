@@ -30,7 +30,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 4.37,
+        "secs": 4.73,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -40,7 +40,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 34.85,
+        "secs": 34.2,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -52,7 +52,7 @@
         "nok": 0,
         "ok": 163,
         "plan": 163,
-        "secs": 7.84,
+        "secs": 7.68,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -62,7 +62,7 @@
         "nok": 0,
         "ok": 163,
         "plan": 163,
-        "secs": 9.07,
+        "secs": 10.0,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -74,7 +74,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 4.15,
+        "secs": 4.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -96,7 +96,7 @@
         "nok": 0,
         "ok": 28,
         "plan": 28,
-        "secs": 9.43,
+        "secs": 9.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -106,7 +106,7 @@
         "nok": 0,
         "ok": 28,
         "plan": 28,
-        "secs": 5.24,
+        "secs": 6.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -118,7 +118,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 9.32,
+        "secs": 9.61,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -128,7 +128,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 5.46,
+        "secs": 5.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -140,7 +140,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 4.71,
+        "secs": 4.79,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -150,7 +150,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 3.38,
+        "secs": 3.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -162,7 +162,7 @@
         "nok": 0,
         "ok": 66,
         "plan": 66,
-        "secs": 3.23,
+        "secs": 3.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -172,7 +172,7 @@
         "nok": 0,
         "ok": 66,
         "plan": 66,
-        "secs": 4.14,
+        "secs": 3.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -184,7 +184,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 8.09,
+        "secs": 8.18,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -194,7 +194,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 5.0,
+        "secs": 5.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -206,7 +206,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 5.17,
+        "secs": 5.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -216,7 +216,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 3.84,
+        "secs": 4.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -228,7 +228,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 4.9,
+        "secs": 5.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -238,7 +238,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 15.62,
+        "secs": 16.55,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -250,7 +250,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 8.39,
+        "secs": 8.53,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -260,7 +260,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 4.83,
+        "secs": 4.78,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -272,7 +272,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 4.44,
+        "secs": 4.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -294,7 +294,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 4.46,
+        "secs": 4.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -304,7 +304,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 4.16,
+        "secs": 3.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -316,7 +316,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 4.93,
+        "secs": 5.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -326,7 +326,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 3.62,
+        "secs": 4.2,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -338,7 +338,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 12.19,
+        "secs": 11.83,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -348,7 +348,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 5.34,
+        "secs": 5.97,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -360,7 +360,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 4.29,
+        "secs": 4.1,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -370,7 +370,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 3.74,
+        "secs": 3.91,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -382,7 +382,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 6.35,
+        "secs": 7.65,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -392,6 +392,402 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
+        "secs": 4.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 5.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/017-pp.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 12.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 34,
+        "plan": 34,
+        "secs": 4.94,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/018-phasers.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 34,
+        "plan": 34,
+        "secs": 4.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 26,
+        "plan": 26,
+        "secs": 19.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/019-in-sql.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 26,
+        "plan": 26,
+        "secs": 8.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 1.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/020-new-with-id.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 2.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 7.31,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/021-red-do.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 6.47,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 5.62,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/022-edit-id.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 4.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 66,
+        "plan": 66,
+        "secs": 8.61,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/023-metamodel-model.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 66,
+        "plan": 66,
+        "secs": 6.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 7.75,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/024-grep-no-AND-OR.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 4.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 4.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/025-is-rw.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 3.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 27,
+        "plan": 27,
+        "secs": 21.8,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/026-classify.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 27,
+        "plan": 27,
+        "secs": 8.74,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 9.53,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/027-LPW-2019.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 5.66,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 29,
+        "plan": 29,
+        "secs": 5.66,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/028-events.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 29,
+        "plan": 29,
+        "secs": 5.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 7.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/029-result-seq-pick.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 4.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 14.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/030-update.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 6.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 7.8,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/031-join.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 4.89,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 10.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/032-join.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 5.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 4.84,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/033-join.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 4.15,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 16,
+        "plan": 16,
+        "secs": 6.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/034-ast-generic.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 16,
+        "plan": 16,
         "secs": 4.58,
         "skip": 0,
         "todo": 0,
@@ -402,405 +798,9 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 5.79,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/017-pp.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 11.05,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 34,
-        "plan": 34,
-        "secs": 4.51,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/018-phasers.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 34,
-        "plan": 34,
-        "secs": 4.6,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 26,
-        "plan": 26,
-        "secs": 18.6,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/019-in-sql.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 26,
-        "plan": 26,
-        "secs": 8.2,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 1.85,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/020-new-with-id.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 2.43,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 18,
-        "plan": 18,
-        "secs": 7.52,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/021-red-do.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 18,
-        "plan": 18,
-        "secs": 5.73,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 4.93,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/022-edit-id.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 7,
-        "plan": 7,
-        "secs": 3.57,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 66,
-        "plan": 66,
-        "secs": 9.02,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/023-metamodel-model.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 66,
-        "plan": 66,
-        "secs": 6.87,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 3,
-        "plan": 3,
-        "secs": 7.66,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/024-grep-no-AND-OR.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 3,
-        "plan": 3,
-        "secs": 4.97,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 4.4,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/025-is-rw.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 3.5,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 27,
-        "plan": 27,
-        "secs": 19.11,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/026-classify.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 27,
-        "plan": 27,
-        "secs": 7.87,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 6,
-        "plan": 6,
-        "secs": 8.2,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/027-LPW-2019.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 6,
-        "plan": 6,
-        "secs": 6.62,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 29,
-        "plan": 29,
-        "secs": 6.37,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/028-events.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 29,
-        "plan": 29,
-        "secs": 5.72,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 3,
-        "plan": 3,
-        "secs": 7.02,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/029-result-seq-pick.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 3,
-        "plan": 3,
-        "secs": 4.03,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 7,
-        "plan": 7,
-        "secs": 13.36,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/030-update.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 7,
-        "plan": 7,
-        "secs": 6.21,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 7.34,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/031-join.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 4.77,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 10.02,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/032-join.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 4.53,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 5.46,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/033-join.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 4.13,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 16,
-        "plan": 16,
-        "secs": 5.93,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/034-ast-generic.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 16,
-        "plan": 16,
-        "secs": 4.39,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 7,
-        "plan": 7,
-        "secs": 12.63,
+        "secs": 13.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -810,7 +810,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 5.26,
+        "secs": 5.55,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -822,7 +822,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 5.56,
+        "secs": 5.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -832,7 +832,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 3.87,
+        "secs": 4.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -844,7 +844,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 5.81,
+        "secs": 5.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -854,7 +854,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 3.92,
+        "secs": 4.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -866,7 +866,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 113.15,
+        "secs": 118.84,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -876,7 +876,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 27.31,
+        "secs": 28.29,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -888,7 +888,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 12.72,
+        "secs": 13.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -898,7 +898,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 20.88,
+        "secs": 21.41,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -910,7 +910,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 9.95,
+        "secs": 10.53,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -920,7 +920,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 5.35,
+        "secs": 5.87,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -932,7 +932,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 5.48,
+        "secs": 5.96,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -954,7 +954,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 4.14,
+        "secs": 4.77,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -964,7 +964,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 3.14,
+        "secs": 3.18,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -976,7 +976,7 @@
         "nok": 0,
         "ok": 101,
         "plan": 101,
-        "secs": 51.95,
+        "secs": 53.67,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -986,7 +986,7 @@
         "nok": 0,
         "ok": 101,
         "plan": 101,
-        "secs": 9.74,
+        "secs": 9.95,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -998,7 +998,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 4.29,
+        "secs": 4.2,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1008,7 +1008,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 3.74,
+        "secs": 4.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1020,7 +1020,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 13.61,
+        "secs": 14.55,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1030,7 +1030,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 5.97,
+        "secs": 6.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1042,7 +1042,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 6.08,
+        "secs": 5.83,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1052,7 +1052,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 4.06,
+        "secs": 4.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1064,7 +1064,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 14.66,
+        "secs": 15.53,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1074,7 +1074,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 16.45,
+        "secs": 17.43,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1086,7 +1086,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 9.49,
+        "secs": 9.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1096,7 +1096,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 5.56,
+        "secs": 6.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1108,7 +1108,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 3.48,
+        "secs": 3.61,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1118,7 +1118,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 3.12,
+        "secs": 3.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1130,7 +1130,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 4.03,
+        "secs": 4.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1140,7 +1140,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 2.85,
+        "secs": 3.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1152,7 +1152,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 13.83,
+        "secs": 13.77,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1162,7 +1162,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 6.21,
+        "secs": 6.61,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1174,7 +1174,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 5.43,
+        "secs": 5.82,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1184,7 +1184,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 7.57,
+        "secs": 8.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1196,7 +1196,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 2.09,
+        "secs": 2.19,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1206,7 +1206,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 2.49,
+        "secs": 2.59,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1218,7 +1218,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 5.89,
+        "secs": 6.36,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1228,7 +1228,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 5.21,
+        "secs": 5.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1240,7 +1240,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 0,
-        "secs": 0.09,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1250,7 +1250,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 0,
-        "secs": 1.18,
+        "secs": 1.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1262,7 +1262,7 @@
         "nok": 0,
         "ok": 24,
         "plan": 24,
-        "secs": 5.17,
+        "secs": 5.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1272,7 +1272,7 @@
         "nok": 0,
         "ok": 24,
         "plan": 24,
-        "secs": 4.02,
+        "secs": 4.84,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1284,7 +1284,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.87,
+        "secs": 2.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1294,7 +1294,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 2.2,
+        "secs": 2.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1306,7 +1306,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 9.29,
+        "secs": 9.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1316,7 +1316,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 5.23,
+        "secs": 5.53,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1328,7 +1328,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 4.49,
+        "secs": 5.23,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1338,7 +1338,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 10.28,
+        "secs": 10.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1350,7 +1350,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 4.67,
+        "secs": 4.87,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1360,7 +1360,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 4.23,
+        "secs": 3.46,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1372,7 +1372,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 10.35,
+        "secs": 9.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1382,7 +1382,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 5.2,
+        "secs": 5.54,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1394,7 +1394,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 4.77,
+        "secs": 4.9,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1404,7 +1404,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 3.54,
+        "secs": 4.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1416,7 +1416,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 4.23,
+        "secs": 4.72,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1426,7 +1426,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 3.81,
+        "secs": 4.23,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1438,7 +1438,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 4.42,
+        "secs": 3.95,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1448,7 +1448,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 3.48,
+        "secs": 3.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1460,7 +1460,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 4.19,
+        "secs": 4.33,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1470,7 +1470,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 4.02,
+        "secs": 4.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1482,7 +1482,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 10.22,
+        "secs": 9.81,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1492,7 +1492,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 9.28,
+        "secs": 8.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1504,7 +1504,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 5.53,
+        "secs": 5.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1514,7 +1514,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 4.08,
+        "secs": 4.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1526,7 +1526,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 4.8,
+        "secs": 5.21,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1536,7 +1536,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 11.31,
+        "secs": 11.69,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1548,7 +1548,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 4.57,
+        "secs": 4.59,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1558,7 +1558,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 3.62,
+        "secs": 3.79,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1570,7 +1570,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 5.94,
+        "secs": 5.93,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1580,7 +1580,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 4.51,
+        "secs": 4.77,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1592,7 +1592,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 4.45,
+        "secs": 4.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1602,7 +1602,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 3.96,
+        "secs": 3.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1614,7 +1614,7 @@
         "nok": 0,
         "ok": 32,
         "plan": 32,
-        "secs": 18.52,
+        "secs": 20.2,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1624,7 +1624,7 @@
         "nok": 0,
         "ok": 32,
         "plan": 32,
-        "secs": 7.01,
+        "secs": 7.59,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1636,7 +1636,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 7.2,
+        "secs": 7.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1646,7 +1646,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 11.25,
+        "secs": 12.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1658,7 +1658,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 1.93,
+        "secs": 1.92,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1668,7 +1668,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 2.84,
+        "secs": 2.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1680,7 +1680,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 4.1,
+        "secs": 4.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1690,7 +1690,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 7.76,
+        "secs": 8.68,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1702,7 +1702,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 4.66,
+        "secs": 4.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1712,7 +1712,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 3.61,
+        "secs": 3.91,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1724,7 +1724,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 7.09,
+        "secs": 8.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1734,7 +1734,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 4.39,
+        "secs": 4.68,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1746,7 +1746,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 6.48,
+        "secs": 6.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1756,7 +1756,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 4.53,
+        "secs": 4.77,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1768,7 +1768,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 5.16,
+        "secs": 5.38,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1778,7 +1778,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 4.01,
+        "secs": 3.86,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1790,7 +1790,7 @@
         "nok": 0,
         "ok": 56,
         "plan": 56,
-        "secs": 9.39,
+        "secs": 10.85,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1800,7 +1800,7 @@
         "nok": 0,
         "ok": 56,
         "plan": 56,
-        "secs": 5.2,
+        "secs": 6.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1812,7 +1812,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 4.24,
+        "secs": 4.44,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1822,7 +1822,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 3.56,
+        "secs": 3.95,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1834,7 +1834,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 7.19,
+        "secs": 6.8,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1844,7 +1844,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 6.05,
+        "secs": 5.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1856,7 +1856,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 8.56,
+        "secs": 8.1,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1866,7 +1866,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 9.33,
+        "secs": 8.83,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1878,7 +1878,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 7.33,
+        "secs": 8.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1888,7 +1888,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 9.29,
+        "secs": 9.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1900,7 +1900,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 5.64,
+        "secs": 5.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1910,7 +1910,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 6.58,
+        "secs": 8.46,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1922,7 +1922,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 7.81,
+        "secs": 7.91,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1932,7 +1932,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 8.7,
+        "secs": 7.82,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1944,7 +1944,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 46.67,
+        "secs": 50.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1954,7 +1954,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 15.74,
+        "secs": 15.89,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1966,7 +1966,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 33.68,
+        "secs": 28.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1976,7 +1976,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 17.25,
+        "secs": 13.41,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1988,7 +1988,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 14.46,
+        "secs": 13.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1998,7 +1998,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 6.31,
+        "secs": 6.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2010,7 +2010,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 21.06,
+        "secs": 21.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2020,7 +2020,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 8.74,
+        "secs": 9.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2032,7 +2032,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 17.06,
+        "secs": 17.75,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2042,7 +2042,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 5.97,
+        "secs": 6.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2054,7 +2054,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 2.31,
+        "secs": 2.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2064,7 +2064,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 1.91,
+        "secs": 1.96,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2076,7 +2076,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 2.74,
+        "secs": 2.84,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2086,7 +2086,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 1.95,
+        "secs": 2.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2098,7 +2098,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 3.89,
+        "secs": 4.02,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2108,7 +2108,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 2.48,
+        "secs": 2.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2120,7 +2120,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 6.05,
+        "secs": 6.23,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2130,7 +2130,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 6.74,
+        "secs": 7.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2142,7 +2142,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 7.24,
+        "secs": 7.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2152,7 +2152,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 3.04,
+        "secs": 3.18,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2164,7 +2164,7 @@
         "nok": 0,
         "ok": 39,
         "plan": 39,
-        "secs": 15.04,
+        "secs": 15.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2174,20 +2174,19 @@
         "nok": 0,
         "ok": 39,
         "plan": 39,
-        "secs": 6.55,
+        "secs": 6.78,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "flaky": true,
+      "cmp": "parity",
       "mutsu": {
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 43.82,
+        "secs": 45.52,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2197,7 +2196,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 8.7,
+        "secs": 9.18,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2209,7 +2208,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 17.16,
+        "secs": 17.61,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2219,7 +2218,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 6.34,
+        "secs": 6.69,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2231,7 +2230,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 5.07,
+        "secs": 5.26,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2241,7 +2240,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 2.97,
+        "secs": 3.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2251,11 +2250,11 @@
       "cmp": "no_baseline",
       "path": "t/101-query-plans.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-plan-precomp-2-571772' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-plan-precomp-2-142290' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 14,
         "plan": null,
-        "secs": 6.08,
+        "secs": 6.38,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2267,7 +2266,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 3.23,
+        "secs": 3.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2277,7 +2276,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 2.33,
+        "secs": 2.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2299,7 +2298,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 0.55,
+        "secs": 0.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2311,7 +2310,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 3.73,
+        "secs": 3.8,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2321,7 +2320,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 3.7,
+        "secs": 3.92,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2333,7 +2332,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 12.1,
+        "secs": 12.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2343,7 +2342,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 9.99,
+        "secs": 10.76,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2355,7 +2354,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 3.62,
+        "secs": 3.76,
         "skip": 16,
         "todo": 0,
         "verdict": "pass"
@@ -2365,7 +2364,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 3.48,
+        "secs": 3.72,
         "skip": 16,
         "todo": 0,
         "verdict": "pass"
@@ -2377,7 +2376,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 9.34,
+        "secs": 9.38,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2387,7 +2386,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 3.15,
+        "secs": 3.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2409,7 +2408,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.6,
+        "secs": 1.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2421,7 +2420,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 129.03,
+        "secs": 131.88,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2431,7 +2430,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 23.16,
+        "secs": 24.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2443,7 +2442,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 2.84,
+        "secs": 2.97,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2453,7 +2452,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 1.93,
+        "secs": 1.97,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2465,7 +2464,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 60.14,
+        "secs": 59.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2475,7 +2474,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 12.23,
+        "secs": 12.81,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2487,7 +2486,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 8.02,
+        "secs": 8.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2497,7 +2496,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 4.03,
+        "secs": 4.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2509,7 +2508,7 @@
         "nok": 0,
         "ok": 31,
         "plan": 31,
-        "secs": 12.36,
+        "secs": 12.69,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2519,7 +2518,7 @@
         "nok": 0,
         "ok": 31,
         "plan": 31,
-        "secs": 4.49,
+        "secs": 4.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2531,7 +2530,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 3.3,
+        "secs": 3.35,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2541,7 +2540,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 3.11,
+        "secs": 3.26,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2553,7 +2552,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 3.39,
+        "secs": 3.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2563,7 +2562,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 3.17,
+        "secs": 3.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2575,7 +2574,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 7.44,
+        "secs": 7.53,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2585,7 +2584,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 4.01,
+        "secs": 4.2,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2597,7 +2596,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 6.93,
+        "secs": 7.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2607,7 +2606,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 3.42,
+        "secs": 3.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2619,7 +2618,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 7.96,
+        "secs": 8.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2629,7 +2628,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 3.44,
+        "secs": 3.54,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2641,7 +2640,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 7.2,
+        "secs": 7.25,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2651,7 +2650,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 3.4,
+        "secs": 3.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2663,7 +2662,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 3.78,
+        "secs": 3.89,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2673,7 +2672,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 2.37,
+        "secs": 2.44,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2685,7 +2684,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 16.55,
+        "secs": 16.38,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2695,7 +2694,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 3.93,
+        "secs": 4.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2707,7 +2706,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 4.86,
+        "secs": 4.98,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2717,7 +2716,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 2.84,
+        "secs": 2.94,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2729,7 +2728,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 5.26,
+        "secs": 5.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2739,7 +2738,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 3.0,
+        "secs": 3.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2751,7 +2750,7 @@
         "nok": 0,
         "ok": 76,
         "plan": 76,
-        "secs": 12.77,
+        "secs": 13.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2761,7 +2760,7 @@
         "nok": 0,
         "ok": 76,
         "plan": 76,
-        "secs": 11.15,
+        "secs": 11.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2775,7 +2774,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.48,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2789,7 +2788,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.76,
+        "secs": 2.82,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2799,11 +2798,11 @@
       "cmp": "no_baseline",
       "path": "t/127-versioned-migrations.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-migration-2-6616' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-migration-2-7819' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.54,
+        "secs": 1.58,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2813,11 +2812,11 @@
       "cmp": "no_baseline",
       "path": "t/128-migration-incremental.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-incremental-2-68077' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-incremental-2-36755' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.83,
+        "secs": 1.86,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2827,11 +2826,11 @@
       "cmp": "no_baseline",
       "path": "t/129-migration-cli.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-migration-cli-2-19388' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-migration-cli-2-27802' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.39,
+        "secs": 2.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2841,11 +2840,11 @@
       "cmp": "no_baseline",
       "path": "t/130-migration-failures.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-failure-2-25055' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-failure-2-54982' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.67,
+        "secs": 1.76,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2855,11 +2854,11 @@
       "cmp": "no_baseline",
       "path": "t/131-migration-planner.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/.red-planner-2-51450.migration.lock: Read-only file system",
+        "first_failure": "Failed to open file /tmp/.red-planner-2-39784.migration.lock: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.8,
+        "secs": 1.88,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2869,11 +2868,11 @@
       "cmp": "no_baseline",
       "path": "t/132-migration-locks.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-locks-2-93520' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-locks-2-23194' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.52,
+        "secs": 1.58,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2885,7 +2884,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.61,
+        "secs": 1.64,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -2895,7 +2894,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.66,
+        "secs": 1.69,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -2905,11 +2904,11 @@
       "cmp": "no_baseline",
       "path": "t/134-migration-preparation.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-prepare-2-75496' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-prepare-2-29865' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.03,
+        "secs": 3.22,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2919,11 +2918,11 @@
       "cmp": "no_baseline",
       "path": "t/135-migration-directories.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/.red-files-2-83376.migration.lock: Read-only file system",
+        "first_failure": "Failed to open file /tmp/.red-files-2-15066.migration.lock: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.72,
+        "secs": 1.8,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2933,11 +2932,11 @@
       "cmp": "no_baseline",
       "path": "t/136-migration-test-environment.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/.red-environment-2-50812.migration.lock: Read-only file system",
+        "first_failure": "Failed to open file /tmp/.red-environment-2-79640.migration.lock: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.11,
+        "secs": 3.21,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2947,11 +2946,11 @@
       "cmp": "no_baseline",
       "path": "t/137-migration-serialize.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-serialize-2-60138' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-serialize-2-30362' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.63,
+        "secs": 1.71,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2973,7 +2972,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.65,
+        "secs": 1.71,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -2983,11 +2982,11 @@
       "cmp": "no_baseline",
       "path": "t/139-migration-serialization-conflicts.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-conflict-2-66429' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-conflict-2-88946' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.59,
+        "secs": 1.67,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2997,11 +2996,11 @@
       "cmp": "no_baseline",
       "path": "t/140-migration-workflow.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-workflow-2-46242' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-workflow-2-89135' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.16,
+        "secs": 3.37,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3011,11 +3010,11 @@
       "cmp": "no_baseline",
       "path": "t/141-migration-ancestry.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-ancestry-2-4994' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-ancestry-2-26721' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.71,
+        "secs": 1.76,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3029,7 +3028,7 @@
         "nok": 0,
         "ok": 12,
         "plan": null,
-        "secs": 3.29,
+        "secs": 3.44,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3039,11 +3038,11 @@
       "cmp": "no_baseline",
       "path": "t/143-database-client.rakutest",
       "raku": {
-        "first_failure": "Failed to get the directory contents of '/tmp/red-connect-2-16306': Failed to open dir: no such file or directory",
+        "first_failure": "Failed to get the directory contents of '/tmp/red-connect-2-43006': Failed to open dir: no such file or directory",
         "nok": 0,
         "ok": 3,
         "plan": null,
-        "secs": 3.0,
+        "secs": 3.17,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3057,7 +3056,7 @@
         "nok": 0,
         "ok": 1,
         "plan": null,
-        "secs": 1.34,
+        "secs": 1.45,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3069,7 +3068,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 1.1,
+        "secs": 1.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3079,7 +3078,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 1.27,
+        "secs": 1.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3091,7 +3090,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 7.35,
+        "secs": 7.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3101,7 +3100,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 4.0,
+        "secs": 4.1,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3111,7 +3110,63 @@
       "cmp": "no_baseline",
       "path": "t/147-synchronous-migrations.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red_migration_test_347f6b21f4bb4dbdaea1f4034b3dc25b' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red_migration_test_acfd3a67657c47cca6a1d4464d2d765e' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/148-migration-bundle.rakutest",
+      "raku": {
+        "first_failure": "Failed to get the directory contents of '/tmp/red-bundle-2-1795985821': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/148-synchronous-history.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/red-sync-history-2-26685' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/149-migration-import.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/.red-import-2-43923.migration.lock: Read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.71,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/149-synchronous-explicit-sql.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/red_migration_test_bf1ed59e0c914a83985b0d3fd70b2924' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -3123,69 +3178,13 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/148-migration-bundle.rakutest",
-      "raku": {
-        "first_failure": "Failed to get the directory contents of '/tmp/red-bundle-2-1795973349': Failed to open dir: no such file or directory",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.7,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/148-synchronous-history.rakutest",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-sync-history-2-38951' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 1.63,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/149-migration-import.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/.red-import-2-77235.migration.lock: Read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 1.62,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/149-synchronous-explicit-sql.rakutest",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/red_migration_test_78109b1cf0d84e1aacbfac4b2daff24f' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 1.73,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
       "path": "t/150-migration-discovery.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-discovery-2-18223' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-discovery-2-26253' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.77,
+        "secs": 0.79,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3195,11 +3194,11 @@
       "cmp": "no_baseline",
       "path": "t/150-synchronous-cli.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-sync-cli-2-80033' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-sync-cli-2-75335' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.7,
+        "secs": 2.8,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3209,11 +3208,11 @@
       "cmp": "no_baseline",
       "path": "t/151-migration-import-history.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-import-history-2-82886' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-import-history-2-96564' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.67,
+        "secs": 1.75,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3223,11 +3222,11 @@
       "cmp": "no_baseline",
       "path": "t/151-runtime-configuration.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-runtime-config-2-1795973385' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-runtime-config-2-1795985858' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 19,
         "plan": null,
-        "secs": 3.83,
+        "secs": 3.96,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3237,11 +3236,11 @@
       "cmp": "no_baseline",
       "path": "t/152-migration-complete-bundle.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-complete-bundle-2-24723' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-complete-bundle-2-39934' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.61,
+        "secs": 3.73,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3251,11 +3250,11 @@
       "cmp": "no_baseline",
       "path": "t/153-migration-bundle-safety.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-bundle-safety-2-46933' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-bundle-safety-2-64390' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.6,
+        "secs": 1.66,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3265,49 +3264,7 @@
       "cmp": "no_baseline",
       "path": "t/154-migration-five-levels.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-five-levels-2-70792' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 1.99,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/155-migration-publication-recovery.rakutest",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-publication-recovery-2-80185' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.78,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/156-migration-resolve.rakutest",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-resolve-2-81325' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.15,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/157-migration-diamond.rakutest",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-diamond-2-7933' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-five-levels-2-72075' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -3319,13 +3276,55 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/158-migration-adoption-serialize.rakutest",
+      "path": "t/155-migration-publication-recovery.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-adopt-serialize-2-22008' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-publication-recovery-2-2991' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.88,
+        "secs": 0.82,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/156-migration-resolve.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/red-resolve-2-55936' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.22,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/157-migration-diamond.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/red-diamond-2-24570' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/158-migration-adoption-serialize.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/red-adopt-serialize-2-34' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.96,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3339,7 +3338,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.87,
+        "secs": 3.04,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3353,7 +3352,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.53,
+        "secs": 1.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3363,11 +3362,11 @@
       "cmp": "no_baseline",
       "path": "t/161-migration-reset.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red_migration_test_8690b7274b004c0ab50ac235e6f2e50a' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red_migration_test_dd57f391833449f3b59a0aa4c29aadb5' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.03,
+        "secs": 2.11,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3377,11 +3376,11 @@
       "cmp": "no_baseline",
       "path": "t/162-migration-reset-cli.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/red-reset-cli-2-50222' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/red-reset-cli-2-16156' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.81,
+        "secs": 2.92,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3393,7 +3392,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 2.19,
+        "secs": 2.23,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3403,7 +3402,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 2.55,
+        "secs": 2.77,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3413,11 +3412,11 @@
       "cmp": "no_baseline",
       "path": "t/186-migration-driver-delegation.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/.red-driver-contract-2-11907.migration.lock: Read-only file system",
+        "first_failure": "Failed to open file /tmp/.red-driver-contract-2-6655.migration.lock: Read-only file system",
         "nok": 1,
         "ok": 0,
         "plan": null,
-        "secs": 4.19,
+        "secs": 4.49,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3429,7 +3428,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 2.67,
+        "secs": 2.76,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3439,7 +3438,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 1.96,
+        "secs": 2.03,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3451,7 +3450,7 @@
         "nok": 0,
         "ok": 28,
         "plan": 28,
-        "secs": 4.71,
+        "secs": 4.81,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3461,7 +3460,7 @@
         "nok": 0,
         "ok": 28,
         "plan": 28,
-        "secs": 2.92,
+        "secs": 3.03,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3471,11 +3470,11 @@
       "cmp": "no_baseline",
       "path": "t/188-portable-serial.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/.red-portable-serial-2-8820.migration.lock: Read-only file system",
+        "first_failure": "Failed to open file /tmp/.red-portable-serial-2-9529.migration.lock: Read-only file system",
         "nok": 1,
         "ok": 8,
         "plan": null,
-        "secs": 2.5,
+        "secs": 2.56,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3489,7 +3488,7 @@
         "nok": 4,
         "ok": 0,
         "plan": 4,
-        "secs": 9.19,
+        "secs": 9.72,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3501,7 +3500,7 @@
         "nok": 0,
         "ok": 46,
         "plan": 46,
-        "secs": 12.74,
+        "secs": 12.85,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3511,7 +3510,7 @@
         "nok": 0,
         "ok": 46,
         "plan": 46,
-        "secs": 5.77,
+        "secs": 5.99,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3521,11 +3520,11 @@
       "cmp": "no_baseline",
       "path": "t/191-global-events.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/red-global-2-82148.rakuconf: Read-only file system",
+        "first_failure": "Failed to open file /tmp/red-global-2-75333.rakuconf: Read-only file system",
         "nok": 0,
         "ok": 14,
         "plan": null,
-        "secs": 2.53,
+        "secs": 2.61,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3537,7 +3536,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 3.92,
+        "secs": 4.01,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3547,7 +3546,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 2.29,
+        "secs": 2.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3559,7 +3558,7 @@
         "nok": 0,
         "ok": 32,
         "plan": 32,
-        "secs": 11.31,
+        "secs": 11.59,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3569,7 +3568,7 @@
         "nok": 0,
         "ok": 32,
         "plan": 32,
-        "secs": 3.7,
+        "secs": 3.91,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3583,7 +3582,7 @@
         "nok": 0,
         "ok": 19,
         "plan": null,
-        "secs": 3.37,
+        "secs": 3.5,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3596,7 +3595,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.56,
+        "secs": 1.67,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3606,11 +3605,11 @@
       "cmp": "no_baseline",
       "path": "t/196-row-security-precompilation.rakutest",
       "raku": {
-        "first_failure": "Failed to remove the file '/tmp/red-row-security-precompile-2-65026': Failed to delete file: read-only file system",
+        "first_failure": "Failed to remove the file '/tmp/red-row-security-precompile-2-833721': Failed to delete file: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.63,
+        "secs": 0.65,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3623,7 +3622,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.87,
+        "secs": 1.97,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3635,7 +3634,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 4.19,
+        "secs": 4.41,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3645,7 +3644,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 2.33,
+        "secs": 2.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3657,7 +3656,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 2.94,
+        "secs": 3.02,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3667,7 +3666,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 2.06,
+        "secs": 2.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3679,7 +3678,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 3.89,
+        "secs": 3.9,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3689,7 +3688,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 2.2,
+        "secs": 2.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3699,11 +3698,11 @@
       "cmp": "no_baseline",
       "path": "t/201-database-administration.rakutest",
       "raku": {
-        "first_failure": "Failed to get the directory contents of '/tmp/red-administration-2-68352': Failed to open dir: no such file or directory",
+        "first_failure": "Failed to get the directory contents of '/tmp/red-administration-2-63609': Failed to open dir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.56,
+        "secs": 2.64,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3899,7 +3898,7 @@
     "date": "2026-11-29",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "264317e2",
+    "mutsu_commit": "dd784256",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -3912,10 +3911,10 @@
   },
   "status": "green",
   "totals": {
-    "baseline_assertions": 1828,
-    "baseline_files": 136,
-    "mutsu_assertions": 1828,
-    "parity_files": 136,
+    "baseline_assertions": 1832,
+    "baseline_files": 137,
+    "mutsu_assertions": 1832,
+    "parity_files": 137,
     "regressed_files": 0
   },
   "version": "0.2.17"
