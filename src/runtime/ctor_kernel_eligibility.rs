@@ -52,10 +52,16 @@ impl Interpreter {
         // The payload seeders (`seed_native_subclass_payloads` and kin) and the
         // container-subclass storage key off a builtin class in the MRO; a
         // class whose MRO is its own declarations plus the roots has none.
+        // A role the program declared and the class composes carries no
+        // builtin payload either.
         let mro = self.class_mro(cn);
         let user_declared = &self.types.user_declared_classes;
+        let registry = self.registry();
         mro.iter().all(|c| {
-            *c == crate::sym!("Any") || *c == crate::sym!("Mu") || user_declared.contains(c.as_str())
+            *c == crate::sym!("Any")
+                || *c == crate::sym!("Mu")
+                || user_declared.contains(c.as_str())
+                || registry.user_declared_roles.contains(c.as_str())
         })
     }
 }
