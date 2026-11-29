@@ -10,6 +10,14 @@ use std::sync::atomic::Ordering::Relaxed;
 /// (`full-info` → `describe` is one level).
 const MAX_SELF_CALL_DEPTH: u8 = 2;
 
+/// An accessor-slot memo word whose entry has this bit set records that its
+/// name is *not* a generated accessor of the memoized layout but a leaf
+/// method with a planned kernel (the accessor lane's entries leave bit 31
+/// clear). It is written only after such a self-call succeeded, and lives as
+/// long as the plan that owns the kernel: a registry write that could make
+/// the name an accessor retires that plan.
+const MEMO_NOT_ACCESSOR: u32 = 1 << 31;
+
 impl Interpreter {
     /// Run `kernel` for a planned call on `receiver` with `args`, whose slot
     /// body is `body`. `Some(value)`: the call's result. `None`: the kernel
@@ -90,14 +98,20 @@ impl Interpreter {
                         name,
                     ) {
                         AccessorRead::Value(v) => v,
-                        AccessorRead::NotHeld | AccessorRead::Bail => return None,
+                        AccessorRead::NotHeld { .. } | AccessorRead::Bail => return None,
                     };
                     sp += 1;
                 }
                 KOp::SelfMethod(name, memo) => {
                     stack[sp] = match self.kernel_accessor_read(kernel, memo, receiver, name) {
                         AccessorRead::Value(v) => v,
-                        AccessorRead::NotHeld => self.kernel_self_call(name, receiver, depth)?,
+                        AccessorRead::NotHeld { memoized } => {
+                            let v = self.kernel_self_call(name, receiver, depth)?;
+                            if !memoized {
+                                kernel_memo_not_accessor(kernel, memo, receiver);
+                            }
+                            v
+                        }
                         AccessorRead::Bail => return None,
                     };
                     sp += 1;
@@ -214,6 +228,9 @@ impl Interpreter {
         };
         let word = cell.load(Relaxed);
         if word != 0 && (word >> 32) as u32 == layout_id {
+            if word as u32 & MEMO_NOT_ACCESSOR != 0 {
+                return AccessorRead::NotHeld { memoized: true };
+            }
             if map.has_undeclared() {
                 return AccessorRead::Bail;
             }
@@ -222,11 +239,11 @@ impl Interpreter {
         }
         drop(map);
         if self.caches.accessor_lane.is_empty() {
-            return AccessorRead::NotHeld;
+            return AccessorRead::NotHeld { memoized: false };
         }
         self.refresh_method_caches_for_generation();
         let Some(entry) = self.caches.accessor_lane.get(&(layout_id, name)).copied() else {
-            return AccessorRead::NotHeld;
+            return AccessorRead::NotHeld { memoized: false };
         };
         cell.store((u64::from(layout_id) << 32) | u64::from(entry), Relaxed);
         AccessorRead::of(
@@ -242,8 +259,9 @@ enum AccessorRead {
     /// The generated accessor's value.
     Value(KV),
     /// The accessor lane holds no generated accessor of that name for the
-    /// target's layout: a self-call may still be a leaf method.
-    NotHeld,
+    /// target's layout (`memoized`: as the kernel's memo already recorded):
+    /// a self-call may still be a leaf method.
+    NotHeld { memoized: bool },
     /// The read cannot be answered by a kernel.
     Bail,
 }
@@ -252,6 +270,24 @@ impl AccessorRead {
     // Cost: O(1).
     fn of(v: Option<KV>) -> Self {
         v.map_or(AccessorRead::Bail, AccessorRead::Value)
+    }
+}
+
+/// Record in `kernel`'s accessor-slot `memo` that its name is a leaf method
+/// of `target`'s layout, not a generated accessor (`MEMO_NOT_ACCESSOR`).
+// Cost: O(1).
+fn kernel_memo_not_accessor(kernel: &MethodKernel, memo: u16, target: &Value) {
+    let ValueView::Instance { attributes, .. } = target.view() else {
+        return;
+    };
+    let Some(layout_id) = attributes.as_map().layout().map(|l| l.id()) else {
+        return;
+    };
+    if let Some(cell) = kernel.accessor_slots.get(memo as usize) {
+        cell.store(
+            (u64::from(layout_id) << 32) | u64::from(MEMO_NOT_ACCESSOR),
+            Relaxed,
+        );
     }
 }
 
