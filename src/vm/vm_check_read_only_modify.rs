@@ -34,10 +34,11 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Result<(), RuntimeError> {
-        self.exec_check_read_only_op_gated(code, name_idx).map_err(|err| {
-            self.immutable_binding_modify_error(code, name_idx)
-                .unwrap_or(err)
-        })
+        self.exec_check_read_only_op_gated(code, name_idx)
+            .map_err(|err| {
+                self.immutable_binding_modify_error(code, name_idx)
+                    .unwrap_or(err)
+            })
     }
 
     /// The error a modification of `name_idx` raises when it is bound to an

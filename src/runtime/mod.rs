@@ -7,12 +7,12 @@ pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 mod complex_real;
 mod module_check_restart;
-mod readonly_set;
 #[cfg(test)]
 #[path = "our_writeback_tests.rs"]
 mod our_writeback_tests;
 mod package_keyed;
 mod published_outer_package;
+mod readonly_set;
 mod rw_writeback_slots;
 mod supply_interval;
 mod synth_closure;

@@ -326,12 +326,19 @@ mod readonly_set_cache_tests {
         let mut set = ReadonlySet::default();
         set.insert(a, ReadonlyKind::Alias);
         set.insert(a, ReadonlyKind::Immutable);
-        assert_eq!(set.counts[ReadonlySet::slot(a)], 1, "a re-mark is not a new key");
+        assert_eq!(
+            set.counts[ReadonlySet::slot(a)],
+            1,
+            "a re-mark is not a new key"
+        );
         assert_eq!(set.remove(&b), None, "removing an absent name is a no-op");
         assert_eq!(set.counts[ReadonlySet::slot(a)], 1);
         set.insert(b, ReadonlyKind::Alias);
         assert_eq!(set.remove(&a), Some(ReadonlyKind::Immutable));
-        assert!(set.contains_key(&b), "the colliding name survives its neighbour's removal");
+        assert!(
+            set.contains_key(&b),
+            "the colliding name survives its neighbour's removal"
+        );
         assert_eq!(set.get(&b), Some(&ReadonlyKind::Alias));
         assert_eq!(set.remove(&b), Some(ReadonlyKind::Alias));
         assert_eq!(set.counts[ReadonlySet::slot(a)], 0);

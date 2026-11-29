@@ -2,8 +2,8 @@
 //! before its store. One implementation, shared by the interpreter's dispatch
 //! arm and the JIT's dedicated shim (#10955).
 
-use super::*;
 pub(super) use super::vm_check_read_only_binding::FreeVarBinding;
+use super::*;
 
 impl Interpreter {
     /// The `X::Assignment::RO` a whole assignment to the `%` variable `name`

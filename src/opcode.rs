@@ -9863,7 +9863,8 @@ impl CompiledCode {
                     .or_default()
                     .push(*slot);
             }
-            index.any_readonly_term = (0..self.locals.len()).any(|idx| self.readonly_term_slot(idx));
+            index.any_readonly_term =
+                (0..self.locals.len()).any(|idx| self.readonly_term_slot(idx));
             index
         })
     }
