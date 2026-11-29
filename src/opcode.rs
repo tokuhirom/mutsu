@@ -8445,10 +8445,9 @@ pub(crate) struct CompiledCode {
     /// Lazily-built static half of the env-free declaration predicate per
     /// local slot (see [`CompiledCode::env_free_decl_static`]).
     pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
-    /// Lazily-built bitset over `ops`: the `GetLocal`s that start a
-    /// borrowable method-call shape (see [`CompiledCode::borrow_call_site`],
-    /// ADR-19599 D1).
-    pub(crate) borrow_call_sites: std::sync::OnceLock<Box<[u64]>>,
+    /// Lazily-built borrowable method-call shapes, sorted by the `GetLocal`
+    /// each starts at (see [`CompiledCode::borrow_call_site`], ADR-19599 D1).
+    pub(crate) borrow_call_sites: std::sync::OnceLock<Box<[borrow_call_sites::BorrowCallShape]>>,
     /// Raw slots that a *statement- or expression-level* `:=` REBINDS after
     /// their declaration (`$a := 2`, `if $a := f() {}`), recorded by
     /// [`Self::note_rebound_slot`]. It holds no declaration binds and no

@@ -19,68 +19,77 @@
 //! native compiler has to know about it.
 
 use super::{CompiledCode, OpCode};
+use crate::symbol::Symbol;
 
 /// The most operands (the receiver and its arguments) a borrowed call moves.
 pub(crate) const MAX_BORROWED_OPERANDS: usize = 5;
 
-/// A borrowable call shape: the operand slots in stack order (the receiver
-/// first) and the index of its `CallMethodMut`.
+/// A borrowable call shape: where it starts, the operand slots in stack order
+/// (the receiver first), its `CallMethodMut` and the method that op calls.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BorrowCallShape {
-    pub(crate) slots: [u32; MAX_BORROWED_OPERANDS],
-    pub(crate) len: usize,
-    pub(crate) call_ip: usize,
+    /// The receiver's `GetLocal`.
+    pub(crate) ip: u32,
+    /// The `CallMethodMut`.
+    pub(crate) call_ip: u32,
+    /// The called method's name (`CallMethodMut::name_idx`).
+    pub(crate) method: Symbol,
+    slots: [u32; MAX_BORROWED_OPERANDS],
+    len: u8,
 }
 
 impl BorrowCallShape {
     /// The operand slots, the receiver's first.
     // Cost: O(1).
+    #[inline]
     pub(crate) fn slots(&self) -> &[u32] {
-        &self.slots[..self.len]
+        &self.slots[..self.len as usize]
+    }
+
+    /// The call's arity (the operands after the receiver).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn arity(&self) -> usize {
+        self.len as usize - 1
     }
 }
 
 impl CompiledCode {
-    /// Whether the `GetLocal` at `ip` starts a [`BorrowCallShape`].
-    // Cost: O(1) after the first call per chunk; O(n) once, n = ops.
+    /// The [`BorrowCallShape`] starting at the `GetLocal` at `ip`, if any:
+    /// only operand reads between it and a `CallMethodMut` on its slot whose
+    /// arity is the number of those reads, with no modifier, no quoted name,
+    /// no out-of-band named arguments and a receiver slot that is not an
+    /// attribute (the site cache's own `site_shape` conditions).
+    // Cost: O(log s), s = the chunk's shapes, after the first call per chunk;
+    // O(n) once, n = ops.
     #[inline]
-    pub(crate) fn borrow_call_site(&self, ip: usize) -> bool {
-        let bits = self.borrow_call_sites.get_or_init(|| {
-            let mut bits = vec![0u64; self.ops.len().div_ceil(64)];
-            for i in 0..self.ops.len() {
-                if self.borrow_call_shape(i).is_some() {
-                    bits[i >> 6] |= 1 << (i & 63);
-                }
-            }
-            bits.into()
+    pub(crate) fn borrow_call_site(&self, ip: usize) -> Option<&BorrowCallShape> {
+        let shapes = self.borrow_call_sites.get_or_init(|| {
+            (0..self.ops.len())
+                .filter_map(|i| self.scan_borrow_call_shape(i))
+                .collect()
         });
-        bits.get(ip >> 6).is_some_and(|w| (w >> (ip & 63)) & 1 != 0)
+        let i = shapes.binary_search_by_key(&(ip as u32), |s| s.ip).ok()?;
+        shapes.get(i)
     }
 
-    /// The borrowable call shape starting at the `GetLocal` at `ip`, if any:
-    /// only operand reads between it and a `CallMethodMut` on its slot whose
-    /// arity is the number of those reads, with no modifier, no quoted name
-    /// and no out-of-band named arguments.
     // Cost: O(a), a = operands (at most `MAX_BORROWED_OPERANDS`).
-    pub(crate) fn borrow_call_shape(&self, ip: usize) -> Option<BorrowCallShape> {
+    fn scan_borrow_call_shape(&self, ip: usize) -> Option<BorrowCallShape> {
         let OpCode::GetLocal(receiver) = *self.ops.get(ip)? else {
             return None;
         };
-        let mut shape = BorrowCallShape {
-            slots: [0; MAX_BORROWED_OPERANDS],
-            len: 1,
-            call_ip: 0,
-        };
-        shape.slots[0] = receiver;
+        let mut slots = [0; MAX_BORROWED_OPERANDS];
+        slots[0] = receiver;
+        let mut len = 1usize;
         let mut j = ip + 1;
         loop {
             match *self.ops.get(j)? {
                 OpCode::GetLocal(arg) => {
-                    if shape.len == MAX_BORROWED_OPERANDS {
+                    if len == MAX_BORROWED_OPERANDS {
                         return None;
                     }
-                    shape.slots[shape.len] = arg;
-                    shape.len += 1;
+                    slots[len] = arg;
+                    len += 1;
                     j += 1;
                     // `ContainerizePair` is the identity on a non-Pair, and
                     // every borrowing lane takes instance arguments only.
@@ -89,15 +98,24 @@ impl CompiledCode {
                     }
                 }
                 OpCode::CallMethodMut {
+                    name_idx,
                     arity,
                     target_slot: Some(target),
                     modifier_idx: None,
                     quoted: false,
                     named_spec_idx: None,
                     ..
-                } if target == receiver && arity as usize + 1 == shape.len => {
-                    shape.call_ip = j;
-                    return Some(shape);
+                } if target == receiver
+                    && arity as usize + 1 == len
+                    && self.local_attr_key(receiver as usize).is_none() =>
+                {
+                    return Some(BorrowCallShape {
+                        ip: u32::try_from(ip).ok()?,
+                        call_ip: u32::try_from(j).ok()?,
+                        method: self.const_sym(name_idx),
+                        slots,
+                        len: len as u8,
+                    });
                 }
                 _ => return None,
             }

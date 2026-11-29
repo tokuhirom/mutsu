@@ -205,12 +205,9 @@ pub(super) fn compile_range(
 /// The op after the `CallMethodMut` of the borrowable call shape whose
 /// receiver `GetLocal` is at `i` (ADR-19599 D1), when that op lies inside the
 /// range `[.., end]` being compiled: the shim's SKIP target.
-// Cost: O(a), a = the shape's operands.
+// Cost: O(log s), s = the chunk's borrowable shapes.
 fn borrow_call_skip(code: &CompiledCode, i: usize, end: usize) -> Option<usize> {
-    if !code.borrow_call_site(i) {
-        return None;
-    }
-    let skip = code.borrow_call_shape(i)?.call_ip + 1;
+    let skip = code.borrow_call_site(i)?.call_ip as usize + 1;
     (skip <= end).then_some(skip)
 }
 

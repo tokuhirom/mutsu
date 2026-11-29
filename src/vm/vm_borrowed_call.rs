@@ -76,21 +76,21 @@ impl Interpreter {
     // Cost: O(a) plus the lane, a = operands.
     #[inline(never)]
     pub(super) fn borrowed_call(&mut self, code: &CompiledCode, ip: usize) -> Option<usize> {
-        if self.caches.method_site_ic.is_empty() || !code.borrow_call_site(ip) {
+        if self.caches.method_site_ic.is_empty() {
             return None;
         }
-        let shape = code.borrow_call_shape(ip)?;
+        let shape = code.borrow_call_site(ip)?;
         let slots = shape.slots();
+        let (method, arity) = (shape.method, shape.arity());
         // A call with arguments borrows only through a kernel: with kernels
         // off (the JIT off, a profiler armed) it cannot borrow at all.
-        if slots.len() > 1 && !super::vm_method_kernel_run::kernels_on() {
+        if arity > 0 && !super::vm_method_kernel_run::kernels_on() {
             return None;
         }
-        let call_ip = shape.call_ip;
+        let call_ip = shape.call_ip as usize;
         // Decide the lane before anything moves: a site whose answer does not
         // borrow (no kernel to run, a plan replay, an unplanned call) must
         // cost the sequence only these probes.
-        let (method, arity, _) = super::vm_method_site_ic::site_shape(code, call_ip)?;
         let class_name = self.locals[slots[0] as usize].as_instance()?.class_name;
         let key = super::vm_method_site_ic::site_key(code, call_ip);
         let (action, write_generation) =
@@ -119,21 +119,24 @@ impl Interpreter {
             );
             self.locals[slot as usize] = std::mem::replace(operand, Value::NIL);
         }
+        // Every element is `Nil` again (a tag constant that owns nothing), so
+        // the array needs no element drops.
+        std::mem::forget(operands);
         let answer = answer?;
         self.caches.method_site_ic_site = None;
-        // The stack lanes' order: the value, the exit bookkeeping, then the
-        // method call's HLL-ization (`exec_one_dispatch`'s `CallMethodMut` arm).
+        // The value, HLL-ized as the `CallMethodMut` arm does after the site
+        // (a method kernel's or an accessor's answer is a plain value, which
+        // no exit step reads), then the stack lane's exit bookkeeping.
         match answer {
             BorrowedAnswer::Accessor(value) => {
-                self.stack.push(value);
+                self.stack.push(Self::hllize_value(value));
                 self.method_site_ic_accessor_exit(true);
             }
             BorrowedAnswer::Kernel(value) => {
-                self.stack.push(value);
+                self.stack.push(Self::hllize_value(value));
                 self.method_site_ic_kernel_exit(code);
             }
         }
-        self.hllize_method_return();
         Some(call_ip + 1)
     }
 
