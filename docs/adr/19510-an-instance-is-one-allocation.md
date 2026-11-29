@@ -1,6 +1,6 @@
 # ADR-19510: An instance is one allocation: the attribute cell and its slots live in the object's GC node
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-11-29)
 - **Deciders**: tokuhirom, Claude
 - **Context**: [#19510](https://github.com/tokuhirom/mutsu/issues/19510) (carrier and
   measurements), [#19293](https://github.com/tokuhirom/mutsu/issues/19293) and
@@ -184,10 +184,17 @@ the map, exactly as before. An `Alias` node never queues one.
   every object, so laziness saves nothing on the hot path.
 - **Per-slot locks or atomics now.** See *Concurrency*: a separate decision.
 
-## 5. Open questions
+## 5. Maintainer decisions (2026-11-29)
 
-- The value of `N`. The measurement in the PR picks it; a later change of `N` is not a new
-  decision.
+1. **Alias nodes delegate to their owner** (D1), rather than reblessing the shared node in
+   place for every `instance_sharing_cell` with a new class tag.
+2. **DESTROY fires once per id, at the death of its last node** (D4), and its `self` carries the
+   owner node's class, not an alias's tag.
+3. **`N` (`INLINE_SLOTS`) is 8.** No dynamically sized node and no `unsafe` layout code; a class
+   wider than `N` keeps one slot block.
+
+## 6. Open questions
+
 - Whether the remaining per-read thread-local bookkeeping of `AttrReadGuard`
   (`HELD_READ_CELLS`) can go once every legacy write-back runs outside a read guard. Out of scope
   here.

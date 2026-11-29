@@ -8,7 +8,7 @@ class tag, made by `instance_sharing_cell` -- could share it. Every object also
 locked a shard of the DESTROY dedup table at construction and again at death,
 although only a rebuilt node ever shares an id.
 
-ADR-19510 (Proposed) keeps the lock and the map inline in the node, holds up to
+ADR-19510 keeps the lock and the map inline in the node, holds up to
 eight declared slots inline in a fixed-length `SlotBuf`, allocates the side
 state on first use, and makes an alias node hold a strong `Gc` to the owning
 node and forward to it. A node built with a freshly minted id stays out of the
