@@ -418,7 +418,7 @@ itself. Callgrind (profiling build, `main` `3f3eae13`) on `for ^N { $s ~= 'x' }`
 | the append itself | ~94 |
 
 A rope or strand representation would remove none of these rows. ADR-19288's loop kernels skip
-all of them, but carried only `Int`/`Num` slots. The Proposed
+all of them, but carried only `Int`/`Num` slots. The accepted
 [ADR-19681](adr/19681-loop-kernels-carry-append-only-str-slots.md) lets a kernel carry a `Str`
 slot the body only appends non-composing literals to: the string stays in its slot, the kernel's
 word is its byte length, and a bail truncates the bailed iteration's appends off.
