@@ -716,25 +716,7 @@ impl<T: Trace + 'static> Drop for Gc<T> {
         // `Arc` frees the allocation once its own count reaches zero.
         if gc_enabled() {
             if prev > 1 {
-                // Already-buffered fast path (Bacon-Rajan's Decrement does this
-                // same test): a hot loop cloning and dropping the same handle —
-                // a recursive sub's `Sub` node, a reused instance — hits this on
-                // every call, so it must cost one relaxed load, not the Arc
-                // round-trip (clone + unsize + swap + drop) that
-                // `buffer_candidate`'s authoritative dedup would spend. The swap
-                // inside `buffer_candidate` still decides races (two threads
-                // both loading `false` here is fine); a load that reads `true`
-                // just as a concurrent drain clears the flag skips one
-                // re-buffering, which the next survivor-drop (or the program-end
-                // collect) re-offers — deferral, never unsoundness. This load
-                // was the bulk of the measured GC-on overhead on bench-fib
-                // (+30%) / bench-class (+61%): 0.4M-16.5M dedup hits each
-                // paying the round-trip.
-                if self.inner.header.buffered.load(Ordering::Relaxed) {
-                    record_gc_candidate_dedup_hit();
-                } else if !self.inner.val().currently_acyclic() {
-                    buffer_candidate(self.inner.clone());
-                }
+                survivor_drop_bookkeeping(&self.inner);
             } else {
                 // Last live handle. The candidate buffer holds only a `Weak`
                 // entry, so the value's Rust `Drop` normally follows right
@@ -746,6 +728,80 @@ impl<T: Trace + 'static> Drop for Gc<T> {
                 self.inner.val().finalize();
             }
         }
+    }
+}
+
+/// What a drop that leaves the node with live handles owes the collector: the
+/// node may now be reachable only through a cycle, so it is offered as a
+/// candidate.
+///
+/// Already-buffered fast path (Bacon-Rajan's Decrement does this same test):
+/// a hot loop cloning and dropping the same handle — a recursive sub's `Sub`
+/// node, a reused instance — hits this on every call, so it must cost one
+/// relaxed load, not the Arc round-trip (clone + unsize + swap + drop) that
+/// `buffer_candidate`'s authoritative dedup would spend. The swap inside
+/// `buffer_candidate` still decides races (two threads both loading `false`
+/// here is fine); a load that reads `true` just as a concurrent drain clears
+/// the flag skips one re-buffering, which the next survivor-drop (or the
+/// program-end collect) re-offers — deferral, never unsoundness. This load
+/// was the bulk of the measured GC-on overhead on bench-fib (+30%) /
+/// bench-class (+61%): 0.4M-16.5M dedup hits each paying the round-trip.
+// Cost: O(1).
+#[inline]
+fn survivor_drop_bookkeeping<T: Trace + 'static>(inner: &Arc<GcBox<T>>) {
+    if inner.header.buffered.load(Ordering::Relaxed) {
+        record_gc_candidate_dedup_hit();
+    } else if !inner.val().currently_acyclic() {
+        buffer_candidate(inner.clone());
+    }
+}
+
+impl<T: Trace + 'static> Gc<T> {
+    /// Release the handle `ptr` owns if it is NOT the node's last live handle,
+    /// exactly as dropping it would; return `false`, consuming nothing, when it
+    /// is the last one (or a collect is reclaiming), so the caller drops it
+    /// the ordinary way.
+    ///
+    /// A survivor drop never frees the node and so never drops anything
+    /// nested in it. The NaN-box drop uses this to skip the bounded-depth
+    /// release bookkeeping (`deep_drop`) for the common case: a handle cloned
+    /// onto the operand stack for a call and dropped after it while the
+    /// object lives on in its variable. Exactly one dropper can see the count
+    /// at 1, because the count only moves down here by a compare-and-swap
+    /// from a value above 1.
+    ///
+    /// # Safety
+    ///
+    /// `ptr` must come from [`Gc::into_raw`] and own one live handle. On
+    /// `true` that ownership has been released; on `false` it is untouched.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) unsafe fn release_raw_if_survivor(ptr: *const GcBox<T>) -> bool {
+        if collecting() {
+            return false;
+        }
+        // SAFETY: `ptr` owns a live handle, so the box is allocated and its
+        // value is alive; only shared access is taken.
+        let inner = std::mem::ManuallyDrop::new(unsafe { Arc::from_raw(ptr) });
+        let strong = &inner.header.strong;
+        let mut cur = strong.load(Ordering::Relaxed);
+        loop {
+            if cur <= 1 {
+                return false;
+            }
+            match strong.compare_exchange_weak(cur, cur - 1, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(seen) => cur = seen,
+            }
+        }
+        if gc_enabled() {
+            survivor_drop_bookkeeping(&inner);
+        }
+        // SAFETY: this handle's `Arc` reference is released exactly once.
+        // Another live handle still holds a reference of its own (the count
+        // was above 1), so this never frees the box.
+        drop(std::mem::ManuallyDrop::into_inner(inner));
+        true
     }
 }
 

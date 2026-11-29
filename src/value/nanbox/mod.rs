@@ -428,6 +428,50 @@ unsafe fn weak_op<T: Trace + 'static>(bits: u64, op: PayloadOp) {
     }
 }
 
+/// Release the `Gc` handle `bits` owns when it is not the node's last live
+/// handle ([`Gc::release_raw_if_survivor`]); `false`, consuming nothing, for
+/// a last handle and for every kind that is not `Gc`-backed.
+///
+/// # Safety
+/// `bits` must be a live kind word whose ownership the caller is consuming;
+/// on `false` it still owns it.
+// Cost: O(1).
+#[inline]
+unsafe fn release_gc_survivor(kind: Kind, bits: u64) -> bool {
+    #[inline(always)]
+    unsafe fn survivor<T: Trace + 'static>(bits: u64) -> bool {
+        // SAFETY: forwarded from the caller; the word's payload is a
+        // `pack_gc`'d `GcBox<T>` for its kind.
+        unsafe {
+            Gc::<T>::release_raw_if_survivor(std::ptr::with_exposed_provenance::<GcBox<T>>(
+                addr_of_payload(bits),
+            ))
+        }
+    }
+    // SAFETY: each arm names the payload type `payload_op` uses for the kind.
+    unsafe {
+        match kind {
+            Kind::Instance => survivor::<InstanceAttrs>(bits),
+            Kind::ArrayList
+            | Kind::ArrayArray
+            | Kind::ArrayItemList
+            | Kind::ArrayItemArray
+            | Kind::ArrayShaped
+            | Kind::ArrayLazy
+            | Kind::VmArray
+            | Kind::VmIterBuf => survivor::<ArrayData>(bits),
+            Kind::HashPlain | Kind::HashItemized | Kind::VmHash => survivor::<HashData>(bits),
+            Kind::ContainerRef
+            | Kind::ContainerRefItemized
+            | Kind::ContainerRefBoundItemized
+            | Kind::ContainerView => survivor::<crate::value::ContainerCell>(bits),
+            Kind::Pair | Kind::ValuePair => survivor::<PairData>(bits),
+            Kind::Sub => survivor::<SubData>(bits),
+            _ => false,
+        }
+    }
+}
+
 /// Apply `op` to the payload reference owned by `bits`. The single
 /// kind -> payload-type map for `Clone`/`Drop`; `decode` has its own exhaustive
 /// match because it also moves the payload into `ValueRepr` fields.
@@ -709,6 +753,13 @@ impl Drop for NanBox {
             && kind_owns_payload(kind)
         {
             if deep_drop::kind_may_nest(kind) {
+                // A drop that leaves a `Gc` node other live handles frees
+                // nothing and so nests nothing: release it directly.
+                // SAFETY: dropping consumes this word's payload ownership
+                // exactly once; on `false` nothing was consumed.
+                if unsafe { release_gc_survivor(kind, bits) } {
+                    return;
+                }
                 // A container's release drops its elements: bound the native
                 // depth that recursion can reach (#11217).
                 // SAFETY: dropping consumes this word's payload ownership
