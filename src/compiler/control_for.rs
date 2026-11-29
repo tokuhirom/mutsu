@@ -524,7 +524,9 @@ impl Compiler {
             && !has_copy
             && !has_raw
             && super::for_topic_mirror::iterable_is_range_literal(iterable)
-            && super::for_topic_mirror::topic_mirror_coherent(&loop_body);
+            // The written body, phasers included: a `LAST`/`NEXT` runs where
+            // the mirror slot is not the topic.
+            && super::for_topic_mirror::topic_mirror_coherent(body);
         if topic_slot_only || topic_mirror {
             let slot = self.alloc_fresh_local(crate::symbol::wk::loop_topic().as_str());
             self.local_map.insert("_".to_string(), slot);

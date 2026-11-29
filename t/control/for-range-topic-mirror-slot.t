@@ -4,7 +4,7 @@ use Test;
 # env's `_` stays bound per item (#19293). Every way the body can see the
 # topic must agree.
 
-plan 10;
+plan 12;
 
 class P { has $.x; method twice() { $!x * 2 } }
 
@@ -63,3 +63,15 @@ class P { has $.x; method twice() { $!x * 2 } }
 }
 
 dies-ok { for ^2 { $_ = 1 } }, 'a range item stays readonly';
+
+{
+    my $r = 0;
+    for 1..3 { LAST $r = $_; }
+    is $r, 3, 'a LAST phaser reads the final item';
+}
+
+{
+    my @seen;
+    for 1..3 { NEXT @seen.push($_); }
+    is-deeply @seen, [1, 2, 3], 'a NEXT phaser reads each item';
+}
