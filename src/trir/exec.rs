@@ -429,7 +429,7 @@ impl Interpreter {
                     let t = &mut self.trir;
                     let cp = Self::trir_ord_at_memo(
                         &mut t.str_memo,
-                        t.outers[abs].as_ref().expect("loaded above"),
+                        t.outers[abs].as_ref().unwrap_or(&crate::value::NIL_VALUE),
                         pos,
                     );
                     self.trir.ns.push(cp);

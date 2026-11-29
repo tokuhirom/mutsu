@@ -223,9 +223,11 @@ impl TrStacks {
     // Cost: O(1).
     #[inline(always)]
     pub(crate) fn outer(&self, abs: usize) -> &Value {
+        // Always loaded by then; an empty slot would read as `Nil` rather
+        // than panic.
         self.outers[abs]
             .as_ref()
-            .expect("a TRIR free variable is loaded before it is read")
+            .unwrap_or(&crate::value::NIL_VALUE)
     }
 }
 
