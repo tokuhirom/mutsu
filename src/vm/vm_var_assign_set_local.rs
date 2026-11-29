@@ -1801,38 +1801,38 @@ impl Interpreter {
             None
         };
         let inplace_source = attr_cell_container.as_ref().unwrap_or(&self.locals[idx]);
-        let inplace_old_array: Option<crate::gc::Gc<crate::value::ArrayData>> =
-            if name.starts_with('@')
-                && !is_bind
-                && !is_rebind
-                && !is_vardecl
-                && !is_anon_container
-                && !attr_store_detaches
-            {
-                if let ValueView::Array(gc, _) = inplace_source.view() {
-                    Some(gc.clone())
-                } else {
-                    None
-                }
+        let inplace_old_array: Option<crate::gc::Gc<crate::value::ArrayData>> = if name
+            .starts_with('@')
+            && !is_bind
+            && !is_rebind
+            && !is_vardecl
+            && !is_anon_container
+            && !attr_store_detaches
+        {
+            if let ValueView::Array(gc, _) = inplace_source.view() {
+                Some(gc.clone())
             } else {
                 None
-            };
-        let inplace_old_hash: Option<crate::gc::Gc<crate::value::HashData>> =
-            if name.starts_with('%')
-                && !is_bind
-                && !is_rebind
-                && !is_vardecl
-                && !is_anon_container
-                && !attr_store_detaches
-            {
-                if let ValueView::Hash(gc) = inplace_source.view() {
-                    Some(gc.clone())
-                } else {
-                    None
-                }
+            }
+        } else {
+            None
+        };
+        let inplace_old_hash: Option<crate::gc::Gc<crate::value::HashData>> = if name
+            .starts_with('%')
+            && !is_bind
+            && !is_rebind
+            && !is_vardecl
+            && !is_anon_container
+            && !attr_store_detaches
+        {
+            if let ValueView::Hash(gc) = inplace_source.view() {
+                Some(gc.clone())
             } else {
                 None
-            };
+            }
+        } else {
+            None
+        };
         let mut val = if name.starts_with('%') {
             if has_explicit_initializer
                 && !is_constant
