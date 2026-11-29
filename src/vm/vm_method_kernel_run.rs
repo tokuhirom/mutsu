@@ -132,7 +132,9 @@ impl Interpreter {
                 KOp::SelfMethod(name, memo) => {
                     stack[sp] = match self.kernel_accessor_read(kernel, memo, receiver, name) {
                         AccessorRead::Value(v) => v,
-                        AccessorRead::NotHeld => self.kernel_self_call(name, receiver, depth, folded)?,
+                        AccessorRead::NotHeld => {
+                            self.kernel_self_call(name, receiver, depth, folded)?
+                        }
                         AccessorRead::Bail => return None,
                     };
                     sp += 1;

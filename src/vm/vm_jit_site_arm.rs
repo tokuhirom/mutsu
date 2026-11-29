@@ -293,7 +293,11 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        let entry = &arm.entries.iter().find(|e| e.site.class == class_name)?.site;
+        let entry = &arm
+            .entries
+            .iter()
+            .find(|e| e.site.class == class_name)?
+            .site;
         if !self.method_site_ic_gates_clear() {
             return None;
         }
