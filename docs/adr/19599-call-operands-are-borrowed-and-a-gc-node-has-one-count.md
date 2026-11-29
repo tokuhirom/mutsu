@@ -1,6 +1,7 @@
 # ADR-19599: A method call borrows its local operands, and a GC node keeps one reference count
 
-- **Status**: Accepted (maintainer approval on PR #19620, 2026-11-29; proposed 2026-11-29)
+- **Status**: Accepted (maintainer approval on PR #19620, 2026-11-29; proposed 2026-11-29).
+  §7 (D3 as implemented: std's `Arc` kept) is Proposed, 2026-11-30.
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#19599](https://github.com/tokuhirom/mutsu/issues/19599) (carrier and
   measurements). Bench rows: `bench-class@section+jit` (1.89x rakudo, the last OO row behind)
@@ -283,3 +284,90 @@ ADR-19510 and their successors), not in this ADR.
   too: they read operands built by expressions, not slots, so D1 does not apply; D2/D3 do.
 - Whether the plan replay can bind a borrowed receiver as `self` when the callee's slot frame
   provably never stores `self` (a stage-2 refinement of D2).
+
+## 7. Amendment (2026-11-30, Proposed): D3 keeps std's `Arc`
+
+Stage 3 was measured before it was built, and it is built differently from §D3's sketch.
+
+### 7.1 Measurement
+
+R3's estimate (#19599) put D3 at 0.2-0.6% by Ir, but at ~2-6% by cycles, because an atomic
+RMW is one instruction but ~20 cycles. A wall-clock A/B settled which. The branch
+`perf/19599-d3-ab` built a probe and its base (`main` @ `dd784256`) on one runner and ran them
+interleaved (JIT on, each binary with its own module cache). The probe was D3's mutator side
+with the collector seeding the scratch count, i.e. this design minus the stop-the-world move.
+Medians of `bench-section-seconds` (the `@section+jit` metric):
+
+| CPU | runs per side | `bench-class` | `bench-json-fast-encode` | `bench-json-fast` |
+|---|---:|---:|---:|---:|
+| Intel Xeon 6975P-C | 31 | −1.79% | −2.80% | −2.88% |
+| AMD EPYC 9V45 | 61 | −1.55% | −3.87% | −3.66% |
+| AMD EPYC 9V74 | 61 | −0.30% | −1.23% | −1.17% |
+
+So the gain is real but CPU-dependent: about half the cycle estimate, and far more than the Ir
+estimate. It clears the 2% bar on the two JSON rows on two of the three CPUs. Run links are on
+#19599.
+
+### 7.2 Decision: no node of mutsu's own
+
+§D3 assumed the `Arc` has to go, because std's `Arc` neither returns the previous count from a
+drop nor lets the collector read a count net of its own handles. Neither assumption holds:
+
+- **The drop's verdict.** `Gc::drop` needs two answers.
+  - *Is this the last handle?* It decides whether the finalizer runs. `Arc::into_inner`
+    gives exactly this from the decrement itself (`Some` iff this was the last strong
+    handle).
+  - *Did handles survive?* It decides whether the node is buffered as a candidate root.
+    This answer is a heuristic: buffering a node that then dies costs a dead `Weak` entry,
+    which fails to upgrade at the next drain.
+
+  So a drop first loads the count:
+  - **1**: exact, because this thread holds the only handle and no other can appear
+    (cloning needs a handle; the collector takes handles only under a stop-the-world, which
+    waits for this thread). The drop finalizes and releases the `Arc`.
+  - **more than 1**: the drop buffers (if not already buffered), then releases through
+    `Arc::into_inner`, and finalizes on `Some` (a concurrent drop made this the last
+    handle).
+
+  That is one RMW per drop and one per clone, as §D3 wanted, plus a relaxed load.
+- **The collector's own handles.** The scratch count is seeded per collect by
+  `seed_scratch_counts`. With the world stopped, it walks the subgraph reachable from the
+  roots, holding exactly one handle per node in a list (marking a node `White` when first
+  seen, so no hash set is needed). It drops the walk's transient handles, then writes each
+  node's scratch count as its `Arc` count minus one, or minus two for a root, which `roots`
+  also holds. Reading a count net of known holdings needs no extra field.
+
+Keeping the `Arc` keeps `GcBox`'s layout. `header.strong` stays, as the scratch count, so the
+allocator work on `GcBox` (#19198) is unaffected. And no new `unsafe` allocation code needs a
+Miri re-proof. The one new `unsafe` is `ManuallyDrop::take` in `Gc::drop` (the field is
+`ManuallyDrop` so `drop` can hand the `Arc` to `Arc::into_inner`).
+
+### 7.3 Prerequisite 1, as implemented
+
+`collect_cycles_at` now:
+
+1. takes the candidate entries as `Weak`s (`take_candidate_entries`). Their `buffered` flags
+   stay set, so no mutator buffers them again.
+2. stops the world when other mutators are active. If it cannot, it puts the entries back
+   (`requeue_candidate_entries`) and defers.
+3. only then upgrades them (`upgrade_candidates`).
+
+So the collector never holds a strong handle while another mutator runs. Consequences:
+
+- `Gc::make_mut` and `get_mut` judge uniqueness by the `Arc` count.
+- The pre-STW "dead" partition is gone. An entry that upgrades with the world stopped has a
+  live program handle, and a node whose last handle dropped fails to upgrade.
+- `Gc::verify_unique_for_aliased_mut` is gone: there is no second count to desync.
+
+Tracing still clones `ErasedGc` handles. That is harmless now, because every trace runs under
+the stop-the-world and the seed accounts for the handles it holds. Tracing by reference is no
+longer a prerequisite.
+
+### 7.4 What does not change
+
+- The clone no longer stores `Black`, as §D3 said. A stale `Purple` costs one wasted trial
+  deletion.
+- The candidate buffer holds `Weak`s.
+- The JIT emits no inline refcount operations.
+- ADR-12814's guarantees are unchanged: a count is still one atomic per handle operation, and
+  the collector still runs under the cooperative stop-the-world.

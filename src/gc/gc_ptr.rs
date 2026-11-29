@@ -8,9 +8,9 @@
 //!
 //! - [`Gc<T>`] — an `Arc`-backed managed pointer. `Arc` supplies allocation,
 //!   `Send + Sync`, and the unsizing coercion to the type-erased [`ErasedGc`];
-//!   the added [`GcHeader`] carries the Bacon-Rajan node state (a GC-visible
-//!   strong count distinct from the `Arc`'s own count, a color, and a
-//!   `buffered` flag).
+//!   the added [`GcHeader`] carries the Bacon-Rajan node state (the trial
+//!   deletion's scratch count, a color, and a `buffered` flag). The `Arc`'s
+//!   strong count is the node's only reference count (ADR-19599 D3).
 //! - [`Trace`] — a node's ability to hand its direct `Gc` children to the
 //!   collector. Object-safe so `GcBox<dyn Trace>` can be buffered type-erased.
 //! - the process-global candidate buffer — where a drop that leaves the node
@@ -37,6 +37,7 @@
 //!   just an atomic refcount op per container clone/drop.
 
 use std::cell::UnsafeCell;
+use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -168,11 +169,12 @@ pub(crate) trait Trace: Send + Sync {
 
 /// Bacon-Rajan node header stored alongside the value inside a [`GcBox`].
 struct GcHeader {
-    /// GC-visible strong count: the number of live `Gc<T>` handles. This is
-    /// *distinct* from the backing `Arc`'s own reference count (which also
-    /// counts the candidate buffer's retained handle). Trial-deletion mutates
-    /// this count while scanning and restores it afterward, without touching
-    /// the `Arc` — so scanning never frees live memory.
+    /// Trial deletion's scratch count, meaningful only inside a collect's
+    /// stop-the-world (ADR-19599 D3). The mutators never touch it: the node's
+    /// one reference count is the backing `Arc`'s strong count. A collect
+    /// seeds it for every node it reaches as that count net of the collector's
+    /// own handles (`gc::collect::seed_scratch_counts`), then decrements and
+    /// restores it while scanning — so scanning never frees live memory.
     strong: AtomicUsize,
     /// Current [`Color`], stored as its `u8` discriminant.
     color: AtomicU8,
@@ -183,12 +185,12 @@ struct GcHeader {
 }
 
 impl GcHeader {
-    /// Header for a brand-new single-handle live node (strong 1, `Black`,
-    /// unbuffered). Shared by `Gc::new` and the copy-on-write clone in
+    /// Header for a brand-new live node (`Black`, unbuffered; the scratch
+    /// count is written by the next collect that reaches it). Shared by `Gc::new` and the copy-on-write clone in
     /// `Gc::make_mut`.
     fn fresh() -> GcHeader {
         GcHeader {
-            strong: AtomicUsize::new(1),
+            strong: AtomicUsize::new(0),
             color: AtomicU8::new(Color::Black as u8),
             buffered: AtomicBool::new(false),
         }
@@ -261,12 +263,17 @@ pub(crate) type ErasedWeakGc = std::sync::Weak<GcBox<dyn Trace>>;
 
 /// A garbage-collected managed pointer (Bacon-Rajan level-1, ADR-0001).
 ///
-/// Cloneable and `Send + Sync` (both inherited from the backing `Arc`). Cloning
-/// bumps the GC-visible strong count and marks the node live (`Black`); the
-/// last-handle drop lets the `Arc` free the allocation, while a
+/// Cloneable and `Send + Sync` (both inherited from the backing `Arc`). The
+/// `Arc`'s strong count is the node's only reference count (ADR-19599 D3):
+/// cloning is one increment, and dropping is one decrement. The last-handle
+/// drop finalizes the value and lets the `Arc` free the allocation, while a
 /// drop-with-survivors flags the node as a possible cycle root.
+///
+/// `ManuallyDrop` so that `Drop` can take the `Arc` by value and release it
+/// with `Arc::into_inner`, whose answer (was this the last handle?) is the
+/// atomic decrement's own.
 pub(crate) struct Gc<T: Trace + 'static> {
-    inner: Arc<GcBox<T>>,
+    inner: ManuallyDrop<Arc<GcBox<T>>>,
 }
 
 /// A non-owning handle to a `Gc` node — the `Gc` analogue of `std::sync::Weak`,
@@ -336,16 +343,10 @@ impl<T: Trace + 'static> WeakGc<T> {
         }
     }
 
-    /// Reconstitute a strong [`Gc`] handle if the node is still alive. Bumps the
-    /// GC-visible strong count and marks the node live (`Black`) — upgrading a
-    /// weak reference *is* taking a new temporary strong reference.
+    /// Reconstitute a strong [`Gc`] handle if the node is still alive.
     pub(crate) fn upgrade(&self) -> Option<Gc<T>> {
-        self.inner.upgrade().map(|arc| {
-            arc.header.strong.fetch_add(1, Ordering::Relaxed);
-            arc.header
-                .color
-                .store(Color::Black as u8, Ordering::Relaxed);
-            Gc { inner: arc }
+        self.inner.upgrade().map(|arc| Gc {
+            inner: ManuallyDrop::new(arc),
         })
     }
 }
@@ -373,10 +374,10 @@ impl<T: Trace + 'static> Gc<T> {
     /// Allocate a new managed node holding `value`, with one live handle.
     pub(crate) fn new(value: T) -> Gc<T> {
         Gc {
-            inner: Arc::new(GcBox {
+            inner: ManuallyDrop::new(Arc::new(GcBox {
                 header: GcHeader::fresh(),
                 value: UnsafeCell::new(value),
-            }),
+            })),
         }
     }
 
@@ -407,12 +408,9 @@ impl<T: Trace + 'static> Gc<T> {
     }
 
     /// Mutable access to the pointee IFF this is the only *live* handle to the
-    /// node. Uniqueness is judged by the GC-visible strong count (live `Gc`
-    /// handles), NOT the backing `Arc`'s count: with `MUTSU_GC` on, the candidate
-    /// buffer retains an extra `Arc` clone of a possibly-cyclic node, which would
-    /// make an `Arc::get_mut` check return `None` spuriously and, via
-    /// [`Gc::make_mut`], sever container identity (Raku aliasing). Returns `None`
-    /// when genuinely shared.
+    /// node, judged by the node's one count. The collector holds no strong
+    /// handle outside its stop-the-world (ADR-19599 D3), so a count of 1 is
+    /// this handle. Returns `None` when shared.
     ///
     /// Production container mutation goes through [`gc_contents_mut`] /
     /// [`Gc::make_mut`]; this `Arc::get_mut` mirror is exercised by unit tests
@@ -423,9 +421,7 @@ impl<T: Trace + 'static> Gc<T> {
         // collector runs at a safepoint (no interpreter frame is mid-mutation)
         // and only its own `drop_gc_edges` runs under `CollectGuard`.
         debug_assert!(!collecting(), "Gc::get_mut during a collect reclaim window");
-        if self.inner.header.strong.load(Ordering::Relaxed) == 1 {
-            // The uniqueness claim — machine-check the backing `Arc` agrees (Step 4).
-            self.verify_unique_for_aliased_mut("Gc::get_mut");
+        if Arc::strong_count(&self.inner) == 1 {
             // SAFETY: sole live handle, so no other live-handle borrow into the
             // value exists. The `&mut` is derived from the payload's `UnsafeCell`
             // (`raw_value_ptr`), so it has valid provenance (ADR-0013).
@@ -436,60 +432,9 @@ impl<T: Trace + 'static> Gc<T> {
         }
     }
 
-    /// The GC-visible strong count (live `Gc` handles to this node).
+    /// The node's strong count (live `Gc` handles to it).
     pub(crate) fn strong_count(&self) -> usize {
-        self.inner.header.strong.load(Ordering::Relaxed)
-    }
-
-    /// Machine-check (GC-soundness-tail Step 4, PLAN §2.1) the
-    /// `strong == 1 ⟹ unique` argument that [`Gc::make_mut`] / `Gc::get_mut`
-    /// and the three bucket-(a) [`gc_contents_mut`] sites
-    /// (`docs/gc-contents-mut-inventory.md`) rely on before handing out an
-    /// aliased `&mut` into the node.
-    ///
-    /// Every *live* `Gc` handle bumps the backing `Arc`'s strong count and the
-    /// GC-visible `header.strong` in lockstep (`clone` / `Drop` / `make_mut`-COW
-    /// keep them paired), and the candidate buffer holds only `Weak` entries — so
-    /// outside a collect the two counts are exactly equal, and
-    /// `header.strong == 1` then genuinely implies a unique `Arc`. The one benign
-    /// way `Arc::strong_count` can exceed `header.strong` is a transient
-    /// [`Gc::erased`] strong clone the collector holds while it drains/scans.
-    /// That transient can only be observed by a mutator running on a DIFFERENT
-    /// thread than the collector (a collect and an aliased `&mut` never overlap
-    /// on one call stack), and the collector's pre-STW drain window
-    /// (`collect_cycles_at` holds the drained strong handles before the STW
-    /// engages) sits outside `collecting()`. So the check is a sound hard signal
-    /// only when NO other mutator thread is active — exactly the SINGLE-threaded
-    /// gc-stress CI (`MUTSU_GC_VERIFY=1`). It therefore skips both when
-    /// `collecting()` and when [`other_mutators_active`](crate::gc::stw::other_mutators_active),
-    /// so a multithreaded verify run (`threaded_cycle_churn`, S17) never trips it
-    /// on a benign transient.
-    ///
-    /// Compiled out in release (`cfg!(debug_assertions)`), verify-gated, and
-    /// skipped whenever a concurrent collector could hold a transient clone, so
-    /// the default `test` / roast / bench builds pay nothing and cannot go flaky.
-    /// A violation reports via the same non-fatal `VERIFY FAIL` stderr line the
-    /// collector uses (gc-stress CI greps for it); it never panics.
-    #[inline]
-    pub(crate) fn verify_unique_for_aliased_mut(&self, site: &str) {
-        if !cfg!(debug_assertions) {
-            return;
-        }
-        if !crate::gc::collect::verify_enabled()
-            || collecting()
-            || crate::gc::stw::other_mutators_active()
-        {
-            return;
-        }
-        let header = self.inner.header.strong.load(Ordering::Relaxed);
-        let arc = Arc::strong_count(&self.inner);
-        if arc != header {
-            eprintln!(
-                "[mutsu gc] VERIFY FAIL site={site} Gc uniqueness: Arc strong={arc} \
-                 != GC-visible strong={header} (a live handle desynced the two counts; \
-                 the strong==1 => unique argument is unsound at this aliased &mut)"
-            );
-        }
+        Arc::strong_count(&self.inner)
     }
 
     /// Raw `*const T` to the pointee, mirroring `Arc::as_ptr`. Used by
@@ -522,11 +467,12 @@ impl<T: Trace + 'static> Gc<T> {
     /// A type-erased [`ErasedGc`] handle to this node (a fresh `Arc` clone
     /// coerced to `dyn Trace`). This is how a parent node exposes a `Gc` child
     /// to the collector's tracer, and how a drained candidate is held during a
-    /// collect. Bumps the backing `Arc`'s count but NOT the GC-visible
-    /// `header.strong`, so an erased handle held by the collector does not read
-    /// as a live program reference.
+    /// collect. It counts as a handle like any other; the collector takes
+    /// erased handles only under its stop-the-world and subtracts its own when
+    /// it seeds the scratch counts (ADR-19599 D3).
     pub(crate) fn erased(&self) -> ErasedGc {
-        self.inner.clone()
+        let node: Arc<GcBox<T>> = Arc::clone(&self.inner);
+        node
     }
 
     // ---- `Arc<T>` drop-in API (supplements the `ptr_eq`/`get_mut`/`make_mut`
@@ -540,7 +486,7 @@ impl<T: Trace + 'static> Gc<T> {
     /// `Arc::strong_count` analog in associated-fn form (the method
     /// [`Gc::strong_count`] returns the same value). Live GC handles only.
     pub(crate) fn strong_count_of(this: &Gc<T>) -> usize {
-        this.inner.header.strong.load(Ordering::Relaxed)
+        Arc::strong_count(&this.inner)
     }
 
     // (`as_ptr` is defined once above, in raw-`addr_of` form — the earlier
@@ -552,7 +498,7 @@ impl<T: Trace + 'static> Gc<T> {
     /// bypassing the `MUTSU_GC` gate, so tests can seed a collect directly.
     #[cfg(test)]
     pub(crate) fn buffer_as_candidate(&self) {
-        buffer_candidate(self.inner.clone());
+        buffer_candidate(Arc::clone(&self.inner));
     }
 
     // ---- raw-pointer round-trip (NaN-boxing, layer 3b-1) --------------------
@@ -574,7 +520,7 @@ impl<T: Trace + 'static> Gc<T> {
         // SAFETY: `this` is never dropped, so the inner `Arc`'s ownership
         // transfers uniquely to the returned pointer.
         let inner = unsafe { std::ptr::read(&this.inner) };
-        Arc::into_raw(inner)
+        Arc::into_raw(ManuallyDrop::into_inner(inner))
     }
 
     /// Reconstitute a handle from [`Gc::into_raw`] output.
@@ -585,7 +531,7 @@ impl<T: Trace + 'static> Gc<T> {
     /// ownership (each `into_raw` result may be passed here at most once).
     pub(crate) unsafe fn from_raw(ptr: *const GcBox<T>) -> Gc<T> {
         Gc {
-            inner: unsafe { Arc::from_raw(ptr) },
+            inner: ManuallyDrop::new(unsafe { Arc::from_raw(ptr) }),
         }
     }
 }
@@ -600,57 +546,39 @@ impl<T: Trace + Clone + 'static> Gc<T> {
     /// handle is retargeted to it — so the write is private to this handle and
     /// the previously-shared node is untouched.
     ///
-    /// GC-strong accounting: the fresh node starts at 1, and the old node loses
-    /// this handle's contribution (it stays alive for the other handles). This
-    /// keeps the GC-visible strong count consistent with the actual handle
-    /// distribution even though the retarget goes through the backing `Arc`
-    /// directly rather than `Gc::clone`/`Gc::drop`.
+    /// The old node simply loses this handle (a plain `Arc` release: it stays
+    /// alive for the other handles, so there is nothing to finalize or buffer
+    /// beyond what their own drops do).
     pub(crate) fn make_mut(&mut self) -> &mut T {
         // See `Gc::get_mut`: no `&mut` inside a collect's reclaim window.
         debug_assert!(
             !collecting(),
             "Gc::make_mut during a collect reclaim window"
         );
-        // Uniqueness by GC-visible strong count, NOT the `Arc` count: the
-        // candidate buffer (MUTSU_GC on) holds an extra `Arc` clone of a
-        // possibly-cyclic node, so an `Arc::get_mut` check would COW spuriously
-        // and sever container identity (Raku aliasing broke on e.g. slice-
-        // assignment lvalues). `header.strong` excludes the buffer's ref.
+        // Uniqueness by the node's one count. The candidate buffer holds only
+        // `Weak` entries, and the collector takes strong handles only under its
+        // stop-the-world (ADR-19599 D3), so no collector handle can make a
+        // unique container read as shared and sever its identity.
         //
-        // Ordering: `Relaxed` everywhere on `header.strong` is sound because
-        // the count can only DECREASE concurrently. When the `== 1` uniqueness
-        // test reads 1, this thread holds the sole live handle (`&mut self`),
-        // so no other thread can clone (cloning needs a handle) — the in-place
-        // write is private. When it reads != 1, other threads may still be
-        // dropping THEIR handles to this node concurrently (e.g. a shared-store
-        // republish); that only makes the COW below occasionally unnecessary,
-        // never unsound. The collector — the only cross-thread reader of
-        // `header.strong` — runs under the cooperative STW whose SeqCst
-        // handshake (`gc::stw`) orders every mutator's prior relaxed writes
-        // before the scan. The one theoretical gap is a cross-thread
-        // `WeakGc::upgrade` racing the `== 1` fast path (a check-then-act window
-        // `Arc::get_mut` closes with its weak-lock protocol); mutsu's only
-        // `WeakGc` user is `WeakSub`, whose upgrades happen on the thread that
-        // owns the sub's env, so the race is not reachable today. If `WeakGc`
-        // grows a cross-thread consumer, port the weak-lock (see ADR-0001 §3-8).
-        if self.inner.header.strong.load(Ordering::Relaxed) != 1 {
-            // Shared: this handle is moving off the old node onto a fresh copy.
-            // `prev == 1` is legal (not underflow): a concurrent drop of the
-            // other handle can land between the `!= 1` load above and this
-            // fetch_sub, making us the last holder after all — the COW is then
-            // merely unnecessary. Only `prev == 0` (a drop with no handle on
-            // the books) is corruption.
-            let prev = self.inner.header.strong.fetch_sub(1, Ordering::Relaxed);
-            debug_assert!(prev >= 1, "Gc::make_mut strong-count underflow");
+        // When the count reads 1, this thread holds the sole handle (`&mut
+        // self`), so no other thread can clone it (cloning needs a handle) —
+        // the in-place write is private. When it reads more, other threads may
+        // be dropping their handles concurrently; that only makes the copy
+        // below occasionally unnecessary, never unsound. The one theoretical
+        // gap is a cross-thread `WeakGc::upgrade` racing the `== 1` fast path
+        // (a check-then-act window `Arc::get_mut` closes with its weak-lock
+        // protocol); mutsu's only `WeakGc` user is `WeakSub`, whose upgrades
+        // happen on the thread that owns the sub's env, so the race is not
+        // reachable today. If `WeakGc` grows a cross-thread consumer, port
+        // the weak-lock (see ADR-0001 §3-8).
+        if Arc::strong_count(&self.inner) != 1 {
             let cloned = self.inner.val().clone();
-            self.inner = Arc::new(GcBox {
+            let fresh = Arc::new(GcBox {
                 header: GcHeader::fresh(),
                 value: UnsafeCell::new(cloned),
             });
+            drop(std::mem::replace(&mut *self.inner, fresh));
         } else {
-            // Fast path: reusing the existing node IS the `strong == 1 ⟹ unique`
-            // claim — machine-check the backing `Arc` agrees (Step 4).
-            self.verify_unique_for_aliased_mut("Gc::make_mut");
             self.inner.val().note_mutable_access();
         }
         // Sole live handle. SAFETY: `&mut` from the payload `UnsafeCell` (valid
@@ -681,70 +609,64 @@ impl<T: Trace + std::hash::Hash + 'static> std::hash::Hash for Gc<T> {
 
 impl<T: Trace + 'static> Clone for Gc<T> {
     fn clone(&self) -> Self {
-        // A fresh handle means the node is live: bump the GC-visible count and
-        // (re)mark it Black. Bacon-Rajan clears any stale Purple candidacy on a
-        // new reference; the collector re-buffers on the next survivor-drop.
-        self.inner.header.strong.fetch_add(1, Ordering::Relaxed);
-        self.inner
-            .header
-            .color
-            .store(Color::Black as u8, Ordering::Relaxed);
+        // One increment of the node's one count (ADR-19599 D3). No recolor: a
+        // stale `Purple` on a node that gained a handle costs one wasted trial
+        // deletion (the scan finds the external count and restores it), never
+        // a wrong reclaim.
         Gc {
-            inner: self.inner.clone(),
+            inner: ManuallyDrop::new(Arc::clone(&self.inner)),
         }
     }
 }
 
 impl<T: Trace + 'static> Drop for Gc<T> {
     fn drop(&mut self) {
+        // SAFETY: `self.inner` is taken exactly once, here, and `self` is not
+        // used again: `drop` is the handle's last use.
+        let inner = unsafe { ManuallyDrop::take(&mut self.inner) };
         // During a collect's reclaim phase, the collector is deliberately
         // dropping a garbage node's internal `Gc` edges. Those drops must NOT
-        // touch `header.strong` or re-buffer (the collector owns that
-        // bookkeeping and the counts are mid-scan scratch) — just let the
-        // backing `Arc` drop. See `gc::collect`.
-        if collecting() {
+        // re-buffer (the collector owns that bookkeeping and the scratch counts
+        // are mid-scan) — just let the `Arc` drop. See `gc::collect`. With the
+        // collector off there is nothing to buffer or finalize either.
+        if collecting() || !gc_enabled() {
+            drop(inner);
             return;
         }
-        let prev = self.inner.header.strong.fetch_sub(1, Ordering::Relaxed);
-        // Underflow here (a drop with no live handle on the books) is the
-        // corruption signature MUTSU_GC_VERIFY reports as a survivor-invariant
-        // violation; catch it at the source in debug builds.
-        debug_assert!(prev >= 1, "Gc::drop strong-count underflow");
-        // `prev > 1`: after this drop the node still has live handles, so it may
-        // be reachable only through a cycle that outlives every stack root —
-        // record it as a candidate. `prev == 1`: this was the last handle; the
-        // `Arc` frees the allocation once its own count reaches zero.
-        if gc_enabled() {
-            if prev > 1 {
-                // Already-buffered fast path (Bacon-Rajan's Decrement does this
-                // same test): a hot loop cloning and dropping the same handle —
-                // a recursive sub's `Sub` node, a reused instance — hits this on
-                // every call, so it must cost one relaxed load, not the Arc
-                // round-trip (clone + unsize + swap + drop) that
-                // `buffer_candidate`'s authoritative dedup would spend. The swap
-                // inside `buffer_candidate` still decides races (two threads
-                // both loading `false` here is fine); a load that reads `true`
-                // just as a concurrent drain clears the flag skips one
-                // re-buffering, which the next survivor-drop (or the program-end
-                // collect) re-offers — deferral, never unsoundness. This load
-                // was the bulk of the measured GC-on overhead on bench-fib
-                // (+30%) / bench-class (+61%): 0.4M-16.5M dedup hits each
-                // paying the round-trip.
-                if self.inner.header.buffered.load(Ordering::Relaxed) {
-                    record_gc_candidate_dedup_hit();
-                } else if !self.inner.val().currently_acyclic() {
-                    buffer_candidate(self.inner.clone());
-                }
-            } else {
-                // Last live handle. The candidate buffer holds only a `Weak`
-                // entry, so the value's Rust `Drop` normally follows right
-                // after this — but a collector that upgraded the entry
-                // mid-collect can still defer it onto its own thread (where
-                // `Drop`-coupled work would run inert under `CollectGuard`).
-                // Run the value-level finalizer NOW, on the dropping
-                // (interpreter) thread, exactly when refcount death occurs.
-                self.inner.val().finalize();
-            }
+        // A count of 1 is exact: this handle is the only one, and no other can
+        // appear (cloning needs a handle; the collector takes handles only
+        // under its stop-the-world, which waits for this thread). The value's
+        // finalizer runs now, on the dropping (interpreter) thread, exactly
+        // when refcount death occurs, then the `Arc` frees the node.
+        if Arc::strong_count(&inner) == 1 {
+            inner.val().finalize();
+            drop(inner);
+            return;
+        }
+        // Other handles were live a moment ago, so after this drop the node
+        // may be reachable only through a cycle that outlives every stack
+        // root: record it as a candidate. A concurrent drop can still make
+        // this the last handle, which `Arc::into_inner` below answers from the
+        // decrement itself; buffering a node that then dies is harmless (the
+        // buffer holds a `Weak` that fails to upgrade).
+        //
+        // Already-buffered fast path (Bacon-Rajan's Decrement does this same
+        // test): a hot loop cloning and dropping the same handle — a recursive
+        // sub's `Sub` node, a reused instance — hits this on every call, so it
+        // must cost one relaxed load, not the `Arc` round-trip that
+        // `buffer_candidate`'s authoritative dedup would spend. The swap inside
+        // `buffer_candidate` still decides races; a load that reads `true` just
+        // as a concurrent drain clears the flag skips one re-buffering, which
+        // the next survivor-drop (or the program-end collect) re-offers —
+        // deferral, never unsoundness.
+        if inner.header.buffered.load(Ordering::Relaxed) {
+            record_gc_candidate_dedup_hit();
+        } else if !inner.val().currently_acyclic() {
+            let node: Arc<GcBox<T>> = Arc::clone(&inner);
+            buffer_candidate(node);
+        }
+        if let Some(last) = Arc::into_inner(inner) {
+            last.val().finalize();
         }
     }
 }
@@ -959,13 +881,17 @@ pub(crate) fn mutator_worker_count() -> usize {
     MUTATOR_WORKER_THREADS.load(Ordering::Acquire)
 }
 
-/// Drain the candidate buffer and return the still-live nodes as strong
-/// handles, clearing each one's `buffered` flag. A `Weak` entry whose node
-/// already died a refcount death fails to upgrade and is silently discarded —
-/// its memory was freed at that drop, so it was never a cycle suspect (there
-/// is no header left to clear; the flag died with the node). The synchronous
-/// collector consumes this to run trial-deletion.
-pub(crate) fn drain_candidates() -> Vec<ErasedGc> {
+/// Take every entry out of the candidate buffer without upgrading it. The
+/// entries' nodes keep their `buffered` flag set, so a mutator does not buffer
+/// them a second time while the collector holds them; [`upgrade_candidates`]
+/// clears it once the world is stopped.
+///
+/// The upgrade waits for the stop-the-world because a strong handle held by
+/// the collector is an ordinary count on the node's one count (ADR-19599 D3):
+/// held while another mutator runs, it would make a unique container read as
+/// shared to that mutator's `Gc::make_mut`, which would copy it and sever its
+/// identity.
+pub(crate) fn take_candidate_entries() -> Vec<ErasedWeakGc> {
     let mut entries: Vec<ErasedWeakGc> = Vec::new();
     for shard in candidate_shards() {
         if let Ok(mut buf) = shard.lock() {
@@ -981,7 +907,17 @@ pub(crate) fn drain_candidates() -> Vec<ErasedGc> {
     let _ = APPROX_BUFFERED.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
         Some(v.saturating_sub(removed))
     });
-    let mut drained = Vec::new();
+    entries
+}
+
+/// Upgrade taken entries to strong handles, clearing each live node's
+/// `buffered` flag. A `Weak` entry whose node already died a refcount death
+/// fails to upgrade and is silently discarded — its memory was freed at that
+/// drop, so it was never a cycle suspect (there is no header left to clear;
+/// the flag died with the node). Called with the world stopped (or with no
+/// other mutator running), see [`take_candidate_entries`].
+pub(crate) fn upgrade_candidates(entries: Vec<ErasedWeakGc>) -> Vec<ErasedGc> {
+    let mut drained = Vec::with_capacity(entries.len());
     for weak in entries {
         if let Some(node) = weak.upgrade() {
             node.header.buffered.store(false, Ordering::Relaxed);
@@ -991,20 +927,27 @@ pub(crate) fn drain_candidates() -> Vec<ErasedGc> {
     drained
 }
 
-/// Put still-suspect candidates back into the buffer (the collector drained
-/// them but declined trial deletion — e.g. worker threads were active). Skips
-/// any node a concurrent `Gc::drop` re-buffered since the drain (its `buffered`
-/// flag is already set), so the buffer never holds duplicates.
-pub(crate) fn requeue_candidates(nodes: Vec<ErasedGc>) {
-    for node in nodes {
-        if node.header.buffered.swap(true, Ordering::Relaxed) {
+/// Drain the candidate buffer and return the still-live nodes as strong
+/// handles ([`take_candidate_entries`] then [`upgrade_candidates`]), for
+/// tests that run on one thread.
+#[cfg(test)]
+pub(crate) fn drain_candidates() -> Vec<ErasedGc> {
+    upgrade_candidates(take_candidate_entries())
+}
+
+/// Put taken, not yet upgraded entries back (the collector could not stop the
+/// world). Their nodes' `buffered` flags were never cleared, so no mutator
+/// buffered them again meanwhile and the buffer holds no duplicates.
+pub(crate) fn requeue_candidate_entries(entries: Vec<ErasedWeakGc>) {
+    for weak in entries {
+        if weak.strong_count() == 0 {
             continue;
         }
-        // Count-before-push, mirroring `buffer_candidate` (see the comment
-        // there for the underflow race this ordering prevents).
         APPROX_BUFFERED.fetch_add(1, Ordering::Relaxed);
-        if let Ok(mut buf) = candidate_shard_for(&node).lock() {
-            buf.push(Arc::downgrade(&node));
+        // The same shard `candidate_shard_for` picks for the node.
+        let id = (weak.as_ptr() as *const () as usize) >> 6;
+        if let Ok(mut buf) = candidate_shards()[id & (CANDIDATE_SHARDS - 1)].lock() {
+            buf.push(weak);
         }
     }
 }
@@ -1074,6 +1017,10 @@ impl GcBox<dyn Trace> {
         // reported a phantom edge (e.g. the shared-Arc-wrapper over-trace
         // fixed in #4135) — the earliest observable point of that bug class.
         debug_assert!(prev >= 1, "trial-deletion strong-count underflow");
+    }
+    /// Seed the scratch count (see `gc::collect::seed_scratch_counts`).
+    pub(crate) fn gc_set_strong(&self, n: usize) {
+        self.header.strong.store(n, Ordering::Relaxed);
     }
     pub(crate) fn gc_strong_inc(&self) {
         self.header.strong.fetch_add(1, Ordering::Relaxed);
@@ -1305,76 +1252,37 @@ mod tests {
     }
 
     #[test]
-    fn arc_and_gc_strong_counts_stay_in_lockstep() {
+    fn a_buffered_node_stays_unique_to_make_mut() {
         let _serial = lock_buffer_tests();
-        // The invariant that `verify_unique_for_aliased_mut` (Step 4) machine-
-        // checks: every live `Gc` handle moves the backing `Arc`'s strong count
-        // and the GC-visible `header.strong` together, so `header.strong == 1`
-        // genuinely implies a unique `Arc`. Observed between operations, with no
-        // transient `erased()`/buffer clone outstanding, they are always equal.
-        let a = Gc::new(Cell(1));
-        assert_eq!(Arc::strong_count(&a.inner), a.strong_count());
-        assert_eq!(a.strong_count(), 1);
-
-        let alias = a.clone();
-        assert_eq!(Arc::strong_count(&a.inner), a.strong_count());
-        assert_eq!(a.strong_count(), 2, "clone bumps both counts in lockstep");
-
-        // COW on the aliased handle: `a` retargets to a fresh unique node, and
-        // the old node (held by `alias`) drops back to a paired (Arc, header).
-        let mut a = a;
-        *Gc::make_mut(&mut a) = Cell(3);
-        assert_eq!(
-            Arc::strong_count(&a.inner),
-            a.strong_count(),
-            "the fresh post-COW node is paired"
-        );
-        assert_eq!(a.strong_count(), 1);
-        assert_eq!(
-            Arc::strong_count(&alias.inner),
-            alias.strong_count(),
-            "the old shared node stays paired after the COW retarget"
-        );
-        assert_eq!(alias.strong_count(), 1);
-
-        drop(alias);
-        assert_eq!(Arc::strong_count(&a.inner), a.strong_count());
-
-        // The verify hook itself never panics on a genuinely-unique node (it is
-        // a no-op unless `MUTSU_GC_VERIFY=1`, but calling it must always be safe).
-        a.verify_unique_for_aliased_mut("unit-test");
+        // The node's one count is the `Arc`'s (ADR-19599 D3). The candidate
+        // buffer holds a `Weak`, and a collector that took the entries but has
+        // not stopped the world holds `Weak`s too, so neither makes a unique
+        // node read as shared: `make_mut` writes in place and keeps identity.
+        drain_candidates();
+        let mut a = Gc::new(Cell(1));
+        a.buffer_as_candidate();
+        assert_eq!(a.strong_count(), 1, "the buffer entry is not a handle");
+        let entries = take_candidate_entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(a.strong_count(), 1, "taken entries are not handles");
+        let before = Gc::as_ptr(&a);
+        *Gc::make_mut(&mut a) = Cell(2);
+        assert_eq!(Gc::as_ptr(&a), before, "written in place, not copied");
+        requeue_candidate_entries(entries);
+        assert_eq!(drain_candidates().len(), 1, "the requeued entry is back");
     }
 
     #[test]
-    fn erased_clone_makes_arc_exceed_gc_strong() {
+    fn an_erased_handle_counts_like_any_other() {
         let _serial = lock_buffer_tests();
-        // The exact divergence `verify_unique_for_aliased_mut` flags: an
-        // `erased()` strong clone bumps the backing `Arc` but NOT the GC-visible
-        // `header.strong`, so while it is held Arc > GC-visible. In production
-        // this only happens transiently inside the collector (drain/scan), which
-        // is why the verify hook skips when a collector could be active; here we
-        // exhibit the divergence directly so the check's comparison is proven
-        // meaningful (not a dead no-op).
+        // With one count, an erased handle is an ordinary handle; the
+        // collector takes them only with the world stopped and subtracts its
+        // own when it seeds the scratch counts.
         let a = Gc::new(Cell(1));
-        assert_eq!(Arc::strong_count(&a.inner), a.strong_count());
         let erased = a.erased();
-        assert_eq!(
-            a.strong_count(),
-            1,
-            "GC-visible count unchanged by erased()"
-        );
-        assert_eq!(Arc::strong_count(&a.inner), 2, "backing Arc bumped");
-        assert_ne!(
-            Arc::strong_count(&a.inner),
-            a.strong_count(),
-            "this is the desync the verify hook detects"
-        );
+        assert_eq!(a.strong_count(), 2);
         drop(erased);
-        assert_eq!(
-            Arc::strong_count(&a.inner),
-            a.strong_count(),
-            "paired again once the transient clone drops"
-        );
+        assert_eq!(a.strong_count(), 1);
     }
 
     #[test]
