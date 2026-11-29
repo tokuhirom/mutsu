@@ -1081,6 +1081,14 @@ impl Interpreter {
         if self.try_nil_absorb_lane(name, arity, modifier_idx, quoted, arg_sources_idx)? {
             return Ok(());
         }
+        // `.Str` on a plain Str / Int (`vm_str_coercion_lane`).
+        if arg_sources_idx.is_none()
+            && let Some(result) =
+                self.try_str_coercion_lane(name.sym, arity, modifier_idx, quoted, None)
+        {
+            self.stack.push(result?);
+            return Ok(());
+        }
         // ADR-15829: an unquoted `.WHAT` / `.HOW` on a plain value or type
         // object is answered without the probe chain below. Ahead of the
         // accessor-ref marker take, which the lane requires to be unset.
