@@ -61,6 +61,7 @@ pub(crate) fn set_global_base(map: HashMap<Symbol, Value>) {
     // the flag from here too so the invariant does not depend on that.
     if map.contains_key(&crate::symbol::wk::rebound_return()) {
         RETURN_REBOUND_SEEN.store(true, Ordering::Relaxed);
+        crate::spec_gate::note_change();
     }
     // A base-tier key is answerable by `get_sym`, so it has to be latched like
     // any overlay key or the early-out would prove it absent.
@@ -3244,6 +3245,7 @@ impl Env {
         // passes through, so no creation site can slip past it.
         if key == crate::symbol::wk::rebound_return() {
             RETURN_REBOUND_SEEN.store(true, Ordering::Relaxed);
+            crate::spec_gate::note_change();
         }
         self.untombstone(key);
         self.note_frame_write(key);
