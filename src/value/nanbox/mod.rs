@@ -451,7 +451,7 @@ unsafe fn payload_op(kind: Kind, bits: u64, op: PayloadOp) {
             Kind::Mixin => arc_op::<MixinBox>(bits, op),
             Kind::Scalar => arc_op::<Value>(bits, op),
             Kind::LazyThunk => arc_op::<LazyThunkData>(bits, op),
-            Kind::Uni => arc_op::<UniData>(bits, op),
+            Kind::Uni => gc_op::<UniData>(bits, op),
             Kind::RakuAst => arc_op::<crate::rakuast::RakuAstNode>(bits, op),
             Kind::RegexWithAdverbs => arc_op::<RegexAdverbs>(bits, op),
             Kind::RegexCaptured => arc_op::<crate::value::RegexClosure>(bits, op),

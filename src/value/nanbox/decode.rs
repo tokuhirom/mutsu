@@ -88,10 +88,7 @@ unsafe fn decode_kind(kind: Kind, bits: u64) -> ValueRepr {
             let n = Arc::unwrap_or_clone(unsafe { take_arc::<crate::rakuast::RakuAstNode>(bits) });
             ValueRepr::RakuAst(Box::new(n))
         }
-        Kind::Uni => {
-            let u = Arc::unwrap_or_clone(unsafe { take_arc::<UniData>(bits) });
-            ValueRepr::Uni(Box::new(u))
-        }
+        Kind::Uni => ValueRepr::Uni(unsafe { take_gc::<UniData>(bits) }),
         Kind::RegexWithAdverbs => {
             let a = Arc::unwrap_or_clone(unsafe { take_arc::<RegexAdverbs>(bits) });
             ValueRepr::RegexWithAdverbs(Box::new(a))

@@ -199,6 +199,7 @@ pub(crate) mod vm_attr_param_slots;
 mod vm_attr_site;
 mod vm_attr_store_lane;
 mod vm_attr_type_constraint;
+mod vm_bareword_memo_hit;
 mod vm_bareword_site;
 mod vm_call_method_site_lane;
 mod vm_call_nqp_list;
@@ -239,6 +240,7 @@ mod vm_coerce_concat_ops;
 mod vm_comparison_container_ops;
 mod vm_comparison_ops;
 mod vm_comparison_order_ops;
+mod vm_ctor_arg_scan;
 mod vm_ctor_early_lane;
 mod vm_ctor_lane;
 mod vm_ctor_site_front;
@@ -253,6 +255,7 @@ mod vm_operator_values;
 pub(crate) mod vm_phase_step_lean;
 mod vm_pseudo_method_lane;
 mod vm_role_default_pun;
+mod vm_scalar_row_front;
 mod vm_seq_count_only;
 mod vm_str_coercion_lane;
 mod vm_str_eq_local_const;
@@ -336,6 +339,8 @@ mod vm_infix_fallback_core;
 mod vm_infix_shape;
 pub(crate) mod vm_jit;
 #[cfg(feature = "jit")]
+mod vm_jit_bareword_step;
+#[cfg(feature = "jit")]
 mod vm_jit_compile;
 #[cfg(feature = "jit")]
 mod vm_jit_concat_step;
@@ -349,6 +354,10 @@ mod vm_jit_helpers;
 mod vm_jit_layout;
 #[cfg(feature = "jit")]
 mod vm_jit_native_int_step;
+#[cfg(feature = "jit")]
+mod vm_jit_set_var_dynamic_step;
+#[cfg(feature = "jit")]
+mod vm_jit_site_arm;
 #[cfg(feature = "jit")]
 mod vm_jit_support;
 #[cfg(feature = "jit")]

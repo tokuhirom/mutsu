@@ -114,34 +114,28 @@ fn with_uni_codes_viewed<R>(v: &Value, f: impl FnOnce(&UniCodes) -> R) -> Option
 }
 
 /// A `Uni`'s codepoint store, handed to `f` for an in-place edit, visible to
-/// every holder of the `Uni` (they share the store's `Gc` node). `None` for
-/// anything else.
+/// every holder of the `Uni` (they share its `Gc` node). `None` for anything
+/// else.
 // Cost: O(1) plus f.
 // The bare-`Uni` test is inlined into every caller; anything else takes
 // the out-of-line `view()` decode.
 #[inline(always)]
 pub(crate) fn with_uni_codes_mut<R>(v: &Value, f: impl FnOnce(&mut UniCodes) -> R) -> Option<R> {
-    // SAFETY: as for the `ValueView::Uni` arm of `with_uni_codes_mut_viewed`,
-    // which this is the tag-only form of.
-    if let Some(uni) = v.as_uni() {
-        return Some(f(unsafe { crate::value::gc_contents_mut(&uni.codes) }));
+    // `with_uni_inplace` answers a bare `Uni` by its tag alone, and carries
+    // the audited aliased-write SAFETY argument. The closure is moved in only
+    // once, so a non-Uni falls through by testing the tag first.
+    if v.as_uni().is_some() {
+        return v.with_uni_inplace(|uni| f(&mut uni.codes));
     }
     with_uni_codes_mut_viewed(v, f)
 }
 
-/// [`with_uni_codes_mut`] for anything but a bare `Uni`.
+/// [`with_uni_codes_mut`] for anything but a bare `Uni`: a `Uni` bound into
+/// a container (`my $codes := ...`) is edited through it.
 // Cost: O(1) plus f.
 #[inline(never)]
 fn with_uni_codes_mut_viewed<R>(v: &Value, f: impl FnOnce(&mut UniCodes) -> R) -> Option<R> {
     match v.view() {
-        // SAFETY: audited aliased in-place container write (see
-        // value::aliased_mut and docs/gc-contents-mut-inventory.md) -- every
-        // caller's `f` is a pure codepoint edit (push/shift/set/splice) that
-        // never re-enters the interpreter, so no other borrow into the node is
-        // live across it. A program racing two threads on one `Uni` without
-        // synchronization may corrupt that `Uni`, as on rakudo; the store holds
-        // plain integers, so no `Value` can be torn.
-        ValueView::Uni(uni) => Some(f(unsafe { crate::value::gc_contents_mut(&uni.codes) })),
         ValueView::ContainerRef(..) => with_uni_codes_mut(&v.deref_container(), f),
         _ => None,
     }
