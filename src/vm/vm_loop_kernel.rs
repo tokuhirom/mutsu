@@ -225,6 +225,12 @@ impl Interpreter {
         if info.str_keys && crate::runtime::find_method_intercept::any_user_find_method() {
             return Ok(LoopOutcome::Declined);
         }
+        // A captured array's element read answers through the core subscript
+        // only while these hold; each changes only when code runs, and a
+        // kernel runs none, so they are asked once here (`vm_kernel_upvalue`).
+        if info.upvalue_index_reads && !super::vm_kernel_upvalue::upvalue_index_entry_ok(self) {
+            return Ok(LoopOutcome::Declined);
+        }
         // Each `.Num` site must reach the built-in method: the method lane
         // answers it (no augment, wrap or user `find_method`), with a Num.
         for &(site_ip, kind) in info.num_sites.iter() {
@@ -403,6 +409,7 @@ impl Interpreter {
                     num_sites: typed.num_sites.clone().into_boxed_slice(),
                     calls: typed.calls.clone().into_boxed_slice(),
                     str_keys: typed.str_keys,
+                    upvalue_index_reads: typed.upvalue_index_reads,
                 }))
             });
         if compiled.is_some() {
