@@ -6,12 +6,13 @@
 //! its first read, which takes the whole snapshot at once (a `HashMap` has no
 //! stable index to resume a live cursor from); later pulls hand it out.
 //!
-//! The handle is a second reference to the hash node, so a store made while
-//! the Seq is still unread copies the node (`Gc::make_mut`) and the Seq keeps
-//! the hash as it was at the call: the same snapshot semantics the eager
-//! `.keys` had. Rakudo's iterator walks the live hash instead (a store before
-//! the first read shows up), which no test may rely on either way; `.elems`
-//! and a read of the same Seq always agree.
+//! The handle is a second reference to the hash node. A store made while the
+//! Seq is still unread either writes the node in place (the lean element
+//! store), so the first read sees it, as Rakudo's live iterator does, or
+//! copies the node first (`Gc::make_mut`), so the Seq keeps the hash as it
+//! was at the call, as the eager `.keys` did. Which one is not specified
+//! either way; what holds is that `.elems` and a read of the same Seq agree,
+//! since both look at the node the Seq holds.
 
 use crate::value::{Value, ValueView};
 
