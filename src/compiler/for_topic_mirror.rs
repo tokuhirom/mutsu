@@ -28,17 +28,20 @@ use crate::token_kind::TokenKind;
 /// `a^..^b`), whose items are values rather than containers.
 // Cost: O(1).
 pub(crate) fn iterable_is_range_literal(iterable: &Expr) -> bool {
-    match iterable {
-        Expr::Binary { op, .. } => matches!(
-            op,
-            TokenKind::DotDot
+    let mut expr = iterable;
+    while let Expr::Grouped(inner) = expr {
+        expr = inner;
+    }
+    matches!(
+        expr,
+        Expr::Binary {
+            op: TokenKind::DotDot
                 | TokenKind::DotDotCaret
                 | TokenKind::CaretDotDot
-                | TokenKind::CaretDotDotCaret
-        ),
-        Expr::Grouped(inner) => iterable_is_range_literal(inner),
-        _ => false,
-    }
+                | TokenKind::CaretDotDotCaret,
+            ..
+        }
+    )
 }
 
 /// Whether `body`, the statements of a topic `for` block, leaves its topic
