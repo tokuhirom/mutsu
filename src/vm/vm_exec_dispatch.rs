@@ -4180,8 +4180,9 @@ impl Interpreter {
             // Cost: O(1), or O(k) for a Seq of k elements (copied into a List).
             OpCode::SeqToList => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                let out = match val.view() {
-                    ValueView::Seq(items) => Value::array(items.to_vec()),
+                // Tag probe first: only a Seq is copied, anything else passes.
+                let out = match val.is_seq_value().then(|| val.view()) {
+                    Some(ValueView::Seq(items)) => Value::array(items.to_vec()),
                     _ => val,
                 };
                 self.stack.push(out);
@@ -4190,10 +4191,8 @@ impl Interpreter {
             // Cost: O(k), k = elements (copied into a Seq); O(1) for a non-List.
             OpCode::ListToSeq => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                let out = match val.view() {
-                    ValueView::Array(items, kind) if !kind.is_real_array() => {
-                        Value::seq(items.to_vec())
-                    }
+                let out = match val.as_array() {
+                    Some((items, kind)) if !kind.is_real_array() => Value::seq(items.to_vec()),
                     _ => val,
                 };
                 self.stack.push(out);

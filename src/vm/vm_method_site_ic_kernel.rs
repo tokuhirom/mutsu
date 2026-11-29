@@ -106,9 +106,7 @@ impl Interpreter {
         {
             return None;
         }
-        let Some(crate::value::InstancePeek { attributes, .. }) = target.as_instance() else {
-            return None;
-        };
+        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
         if super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
             || !self.slot_frame_entry_ok()
             || !self.lean_args_ok(&plan.def, args)

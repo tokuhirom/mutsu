@@ -339,11 +339,7 @@ impl Interpreter {
         (method, arity, mutating): (Symbol, usize, bool),
     ) -> Option<Result<(), RuntimeError>> {
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
-        let Some(crate::value::InstancePeek { class_name, .. }) =
-            self.stack[target_idx].as_instance()
-        else {
-            return None;
-        };
+        let crate::value::InstancePeek { class_name, .. } = self.stack[target_idx].as_instance()?;
         let key = (key.0, key.1, class_name);
         let entry = self.caches.method_site_ic.get(&key)?;
         if entry.class != class_name || entry.method != method {
