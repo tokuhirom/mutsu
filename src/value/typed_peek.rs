@@ -65,7 +65,8 @@ impl Value {
     }
 
     /// Whether this is an `Int`, `Num`, `Str`, `Bool`, `Rat`, `FatRat` or
-    /// `Complex`: [`Self::builtin_scalar_type`] is `Some`, from the tag alone.
+    /// `Complex` — [`Self::builtin_scalar_type`] answering `Some` — from the
+    /// tag alone.
     // Cost: O(1).
     #[inline]
     pub(crate) fn is_builtin_scalar(&self) -> bool {

@@ -197,8 +197,8 @@ impl NanBox {
         })
     }
 
-    /// Whether [`Self::builtin_scalar_type`] is `Some`, without building the
-    /// type's symbol.
+    /// Whether [`Self::builtin_scalar_type`] answers `Some`, without naming
+    /// the type.
     // Cost: O(1).
     #[inline]
     pub(in crate::value) fn is_builtin_scalar(&self) -> bool {
