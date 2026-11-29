@@ -1,7 +1,7 @@
 # ADR-19198: jemalloc is the global allocator for Rust allocations
 
-- **Status**: Proposed
-- **Deciders**: tokuhirom, Claude
+- **Status**: Accepted (maintainer decision 2026-11-29, recorded on [#19677](https://github.com/tokuhirom/mutsu/pull/19677#issuecomment-7263710008))
+- **Deciders**: maintainer (via orchestrator chat, 2026-11-29), Claude
 - **Context**: [#19198](https://github.com/tokuhirom/mutsu/issues/19198) (carrier, the jemalloc
   preload measurements and the close condition), [#15235](https://github.com/tokuhirom/mutsu/issues/15235)
   (the earlier negative mimalloc result), `docs/rakupp-gap-survey.md` (cross-cutting cause 3:
@@ -109,7 +109,8 @@ seen with the preload came from replacing the dynamic loader's and libc's own al
   lists are not stored inside freed blocks, so that corruption shape differs. A heap-corrupting
   bug in mutsu's `unsafe` code is somewhat less likely to abort. `docs/security.md` requires memory safety
   without depending on the allocator to catch violations, so this is a loss of defence in depth,
-  not of a guarantee. That is why this ADR is Proposed and its PR waits for the maintainer.
+  not of a guarantee. The maintainer approved this trade-off before the change landed (AGENTS.md's
+  security rule).
 - **Supply chain.** `tikv-jemallocator` and `tikv-jemalloc-sys` are maintained by the TiKV
   project. `tikv-jemalloc-sys` vendors jemalloc 5.3.1's C source and builds it with `cc` and
   `make` from a build script. Their only other dependency is `libc` (`cc` at build time); both
@@ -120,7 +121,7 @@ seen with the preload came from replacing the dynamic loader's and libc's own al
   clean build and is cached after that.
 - **Targets.** x86_64 and aarch64 Linux and aarch64 macOS build natively. x86_64 macOS is
   cross-built on an arm64 runner; `tikv-jemalloc-sys` passes `--host` to configure for that.
-  The release workflow builds all four, and they are verified there before this is Accepted.
+  A `release.yml` dispatch built all four before this was Accepted (#19677).
 - **RSS.** About +0.3 MB at startup and +4% on encode. That is well within #19198's budget
   (+15%).
 - **Sanitizers.** ASan and Valgrind's memcheck see only allocations that go through `malloc`.
