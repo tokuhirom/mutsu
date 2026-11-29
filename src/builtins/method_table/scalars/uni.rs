@@ -52,10 +52,11 @@ pub(super) static ROWS: &[MethodRow] = &[
     ),
 ];
 
-/// The `Uni` a handler was resolved for.
-fn uni_of(target: &Value) -> Result<crate::value::UniData, RuntimeError> {
+/// The `Uni` a handler was resolved for, borrowed in place.
+// Cost: O(1).
+fn uni_of(target: &Value) -> Result<&crate::value::UniData, RuntimeError> {
     match target.view() {
-        ValueView::Uni(u) => Ok(u.clone()),
+        ValueView::Uni(u) => Ok(u),
         _ => Err(RuntimeError::new("Uni: receiver is not a Uni")),
     }
 }
