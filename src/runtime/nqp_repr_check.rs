@@ -76,10 +76,16 @@ fn refused_type(v: &Value, positional: bool) -> Option<&'static str> {
     // The name is only needed for a refusal; computing it up front cost every
     // accepted operand a type-name lookup.
     let name = || crate::value::type_name::value_type_name(v);
+    // The raw VM collections the positional ops exist for answer from the
+    // tag, without the `view()` decode.
+    if v.is_vm_array() || v.is_iteration_buffer_view() || v.is_vm_hash() || v.as_uni().is_some()
+    {
+        return None;
+    }
+    if v.as_array_data().is_some() {
+        return (!crate::runtime::boot_collection::repr_is_vm_array(v)).then(name);
+    }
     match v.view() {
-        ValueView::Array(..) => {
-            (!crate::runtime::boot_collection::repr_is_vm_array(v)).then(name)
-        }
         // A lexical pad (`BOOTContext`) is iterable and keyed by name.
         ValueView::Hash(h) if h.declared_type.as_deref() == Some("BOOTContext") => None,
         ValueView::Hash(_) => (positional && !v.is_vm_hash()).then(name),
@@ -141,11 +147,13 @@ fn check_opaque_iteration_buffer(
     if matches!(need, Need::None | Need::Iterate) {
         return Ok(());
     }
-    let Some(ValueView::Instance {
+    // Tag probe first: the operand is almost always a raw list, not an
+    // Instance, and `view()` would decode it.
+    let Some(crate::value::InstancePeek {
         class_name,
         attributes,
         ..
-    }) = args.first().map(Value::view)
+    }) = args.first().and_then(Value::as_instance)
     else {
         return Ok(());
     };

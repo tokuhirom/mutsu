@@ -306,7 +306,7 @@ impl Interpreter {
         {
             return;
         }
-        let ValueView::Instance { class_name, .. } = target.view() else {
+        let Some(crate::value::InstancePeek { class_name, .. }) = target.as_instance() else {
             return;
         };
         if !self.plain_method_lane_class_eligible(class_name)
@@ -339,9 +339,7 @@ impl Interpreter {
         (method, arity, mutating): (Symbol, usize, bool),
     ) -> Option<Result<(), RuntimeError>> {
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
-        let ValueView::Instance { class_name, .. } = self.stack[target_idx].view() else {
-            return None;
-        };
+        let crate::value::InstancePeek { class_name, .. } = self.stack[target_idx].as_instance()?;
         let key = (key.0, key.1, class_name);
         let entry = self.caches.method_site_ic.get(&key)?;
         if entry.class != class_name || entry.method != method {
@@ -440,9 +438,10 @@ impl Interpreter {
         let mut decoded = None;
         let mut args = Vec::new();
         if arity > 0 {
-            if self.stack[target_idx + 1..].iter().any(|a| {
-                matches!(a.view(), ValueView::VarRef { .. }) || a.needs_hllize_for_binding()
-            }) {
+            if self.stack[target_idx + 1..]
+                .iter()
+                .any(|a| a.is_varref() || a.needs_hllize_for_binding())
+            {
                 return None;
             }
             decoded = self.decode_arg_sources_shared(code, arg_sources_idx);
@@ -455,10 +454,11 @@ impl Interpreter {
             // definedness marker applies to one), so a call whose arguments
             // are all such instances compares the classes directly.
             let same = if arg_keys.len() == args.len()
-                && args.iter().zip(arg_keys).all(|(arg, key)| {
-                    arg.is_instance_value()
-                        && matches!(arg.view(), ValueView::Instance { class_name, .. } if class_name == *key)
-                }) {
+                && args
+                    .iter()
+                    .zip(arg_keys)
+                    .all(|(arg, key)| arg.plain_instance_class() == Some(*key))
+            {
                 true
             } else {
                 let mut keys = std::mem::take(&mut self.caches.plain_method_lane_scratch);

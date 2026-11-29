@@ -33,8 +33,16 @@ impl Interpreter {
                 let v = top.deref_container();
                 self.nqp_istype_site_answer(&v, site)
             } else {
-                let v = top.clone();
-                self.nqp_istype_site_answer(&v, site)
+                // Moved off the stack rather than cloned: the answer replaces
+                // it anyway, so a heap operand costs no refcount bump and drop.
+                match self.stack.pop() {
+                    Some(v) => {
+                        let answer = self.nqp_istype_site_answer(&v, site);
+                        self.stack.push(v);
+                        answer
+                    }
+                    None => None,
+                }
             };
             if let Some(answer) = answer {
                 loan_env!(self, set_pending_callsite_line(None));

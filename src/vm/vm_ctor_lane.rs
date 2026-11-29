@@ -191,11 +191,9 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if keys.is_empty()
             || keys.len() != values.len()
-            || values.iter().any(|v| {
-                matches!(v.view(), ValueView::VarRef { .. })
-                    || v.needs_hllize_for_binding()
-                    || v.is_junction_value()
-            })
+            || values
+                .iter()
+                .any(|v| v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
         {
             return None;
         }
