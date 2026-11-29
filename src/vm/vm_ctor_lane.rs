@@ -239,7 +239,9 @@ impl Interpreter {
                 // Neither the lookups above nor the kernel build write the
                 // registry or set a folded latch; if one did, the memo is
                 // simply never hit.
+                let direct = kernel.direct_slots(&plan, &order, keys.len());
                 let memo = std::sync::Arc::new(crate::runtime::CtorKvSiteMemo {
+                    direct,
                     class: class_sym,
                     keys: keys.into(),
                     write_generation,
@@ -254,6 +256,17 @@ impl Interpreter {
                 memo
             }
         };
+        if let Some(slots) = memo.direct.as_deref()
+            && let Some(inv) =
+                Self::run_ctor_kernel_direct(class_sym, &memo.plan, &memo.kernel, slots, values)
+        {
+            // What the gate a skipped `CallMethodMut` would have run clears.
+            self.caches.ctor_lane_candidate = None;
+            self.caches.plain_method_lane_candidate = None;
+            self.dispatch.method_dispatch_pure = true;
+            crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "ctor-lane-kv");
+            return Some(Ok(inv));
+        }
         if !Self::ctor_kv_values_plain(values) {
             return None;
         }

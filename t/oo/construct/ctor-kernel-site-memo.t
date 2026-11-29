@@ -7,7 +7,7 @@ use Test;
 # per-call answers (the receiver class, the keys' order, each value) are
 # still asked on every replay.
 
-plan 9;
+plan 13;
 
 class Animal { has $.name; has $.legs }
 class Dog is Animal { has $.breed }
@@ -74,3 +74,22 @@ class Late { has $.q }
 for ^3 { @late.push: Dog.new(name => "e", legs => 5, breed => "c").legs }
 is @late.join(','), '3,3,3,5,5,5', 'a later class declaration keeps constructions right';
 is Late.new(q => 7).q, 7, 'the later class constructs too';
+
+# A site whose values are usually plain scalars stores them directly; any
+# other value still takes the general store on the same site.
+my @raw;
+for ^6 -> $i {
+    @raw.push: S.new(v => $i %% 3 ?? [$i, 1] !! $i).raw.raku;
+}
+is @raw.join(' '), '$[0, 1] 1 2 $[3, 1] 4 5',
+    'an Array value between plain ones is still itemized';
+
+# Attributes no argument provides keep their defaults and fresh containers.
+class F { has $.a; has $.d = 5; has @.list; has %.map }
+my @f;
+for ^4 -> $i { @f.push: F.new(a => $i) }
+@f[0].list.push: 1;
+@f[1].map<k> = 2;
+is @f.map(*.d).join(','), '5,5,5,5', 'an unprovided attribute keeps its default';
+is @f.map(*.list.elems).join(','), '1,0,0,0', 'each instance gets its own Array';
+is @f.map(*.map.elems).join(','), '0,1,0,0', 'each instance gets its own Hash';
