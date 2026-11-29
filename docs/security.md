@@ -159,7 +159,7 @@ this document:
 | Undocumented `unsafe` | `cargo clippy -- -W clippy::undocumented_unsafe_blocks -W clippy::multiple_unsafe_ops_per_block` | stable |
 | GitHub Actions | `zizmor .github/workflows` (`pip install zizmor`; `--offline` works) | n/a |
 | Data races in the VM | `RUSTFLAGS=-Zsanitizer=thread cargo +nightly build -Zbuild-std --target x86_64-unknown-linux-gnu` then run thread scripts | nightly |
-| Heap errors | the same with `-Zsanitizer=address` | nightly |
+| Heap errors | the same with `-Zsanitizer=address`, plus `--no-default-features --features native,jit`: ASan sees only `malloc`, not the jemalloc that serves the default binary's Rust allocations (ADR-19198) | nightly |
 | UB in pure helpers (GC, NaN-box) | `cargo +nightly miri test <filter>` (no JIT, no FFI) | nightly |
 | Parser / decoder robustness | `cargo +nightly fuzz` targets over `parse_source` and `json.rs` | nightly |
 | Binary hardening | `checksec --file target/release/mutsu` (PIE, RELRO, NX, canary) | n/a |

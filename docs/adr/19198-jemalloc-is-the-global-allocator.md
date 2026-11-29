@@ -59,9 +59,10 @@ seen with the preload came from replacing the dynamic loader's and libc's own al
 
 ## 3. Decision
 
-1. **The default native build installs jemalloc as `#[global_allocator]`** through the
-   `tikv-jemallocator` crate, behind a `jemalloc` cargo feature that is on by default and is
-   separate from `native`:
+1. **The `mutsu` binary installs jemalloc as `#[global_allocator]`** (in `src/main.rs`, not the
+   library: the allocator is the program's choice, the crate's own tests install their own, and
+   an embedder keeps its allocator). It comes from the `tikv-jemallocator` crate, behind a
+   `jemalloc` cargo feature that is on by default and is separate from `native`:
    - `--no-default-features --features native,jit` builds a glibc-malloc binary for an A/B;
    - the Miri job (`--no-default-features --features native`) never compiles C;
    - the dependency is target-specific (`cfg(not(target_arch = "wasm32"))`), and the wasm32
@@ -110,6 +111,9 @@ seen with the preload came from replacing the dynamic loader's and libc's own al
   The release workflow builds all four, and they are verified there before this is Accepted.
 - **RSS.** About +0.3 MB at startup and +4% on encode. That is well within #19198's budget
   (+15%).
+- **Sanitizers.** ASan and Valgrind's memcheck see only allocations that go through `malloc`.
+  An ASan or memcheck investigation builds the glibc binary
+  (`--no-default-features --features native,jit`); `docs/security.md`'s tooling table says so.
 - **A/B is still possible.** `--no-default-features --features native,jit` builds a glibc binary,
   so a later regression can be bisected to the allocator.
 
