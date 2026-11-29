@@ -114,75 +114,9 @@ pub(super) fn process_latches_clear(interp: &Interpreter, positional: bool) -> b
         || interp.user_subscript_routine_may_answer(positional))
 }
 
-/// Whether the lane serves an array node: an ordinary `Array` with no native
-/// backing, element type, `is default` or shape.
-// Cost: O(1).
-#[inline(always)]
-pub(super) fn array_node_served(items: &ArrayData) -> bool {
-    !(items.has_native_backing()
-        || items.has_type_meta()
-        || items.default.is_some()
-        || items.shape.is_some())
-}
-
-/// Run `f` on the array node the slot holds, in its own word or inside its
-/// binding cell, when the lane serves it ([`array_node_served`]). The node is
-/// borrowed, not cloned: a cell's lock is held for the duration of `f`, and
-/// `f` must neither run code nor touch the interpreter.
-// Cost: O(1) plus `f` (one uncontended cell lock for a cell).
-#[inline(always)]
-pub(super) fn with_plain_array_node<R>(
-    interp: &Interpreter,
-    slot: u32,
-    f: impl FnOnce(&ArrayData) -> Option<R>,
-) -> Option<R> {
-    let word = interp.locals.get(slot as usize)?;
-    match word.view() {
-        ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray) => {
-            array_node_served(&items).then_some(())?;
-            f(&items)
-        }
-        ValueView::ContainerRef(cell) => {
-            if word.container_ref_is_itemized() {
-                return None;
-            }
-            let inner = cell.lock().ok()?;
-            match inner.view() {
-                ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray) => {
-                    array_node_served(&items).then_some(())?;
-                    f(&items)
-                }
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
-/// The array node the slot holds, in its own word or inside its binding cell,
-/// when the node is one the lane serves ([`array_node_served`]).
-// Cost: O(1) (one refcount bump; one uncontended cell lock for a cell).
-#[inline(always)]
-pub(super) fn plain_array_node(
-    interp: &Interpreter,
-    slot: u32,
-) -> Option<crate::gc::Gc<ArrayData>> {
-    let word = interp.locals.get(slot as usize)?;
-    let items = match word.view() {
-        ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray) => items.clone(),
-        ValueView::ContainerRef(cell) => {
-            if word.container_ref_is_itemized() {
-                return None;
-            }
-            match cell.lock().ok()?.view() {
-                ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray) => items.clone(),
-                _ => return None,
-            }
-        }
-        _ => return None,
-    };
-    array_node_served(&items).then_some(items)
-}
+pub(super) use super::vm_kernel_elem_node::{
+    array_node_served, plain_array_node, with_plain_array_gc, with_plain_array_node,
+};
 
 /// The identity of the array node the slot holds, when the lane serves it:
 /// the kernel entry compares a stored array against every other element
@@ -328,22 +262,26 @@ fn store_element(interp: &Interpreter, slot: u32, index: i64, value: Value) -> u
     let Ok(i) = usize::try_from(index) else {
         return KERNEL_ELEM_DECLINE;
     };
-    let Some(items) = plain_array_node(interp, slot) else {
-        return KERNEL_ELEM_DECLINE;
-    };
-    if !Interpreter::element_slot_takes_plain_store(&items, i) {
-        return KERNEL_ELEM_DECLINE;
-    }
-    // SAFETY: audited aliased in-place container write (see
-    // `value::aliased_mut`), the one the lean `IndexAssignLocal` store makes.
-    // No borrow into this node is live across the write: `items` is a `Gc`
-    // handle and the view and cell guard it came from are dropped; no second
-    // mutator thread exists (`kernel_elem_entry_ok` checked
-    // `multi_mutator_threads_live`, and only code the kernel does not run
-    // could start one), so this thread is the only writer of the node.
-    let data: &mut ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
-    data.store_element(i, value);
-    KERNEL_ELEM_OK
+    // The node is borrowed, not cloned: a refcount bump and drop per store
+    // was a sizable share of the store's cost.
+    with_plain_array_gc(interp, slot, |items| {
+        if !Interpreter::element_slot_takes_plain_store(items, i) {
+            return None;
+        }
+        // SAFETY: audited aliased in-place container write (see
+        // `value::aliased_mut`), the one the lean `IndexAssignLocal` store
+        // makes. No borrow into this node's contents is live across the
+        // write: `items` is the handle in the slot's word (or in its cell,
+        // whose lock is held for the closure), and the checks above have
+        // ended their borrows; no second mutator thread exists
+        // (`kernel_elem_entry_ok` checked `multi_mutator_threads_live`, and
+        // only code the kernel does not run could start one), so this thread
+        // is the only writer of the node.
+        let data: &mut ArrayData = unsafe { crate::value::gc_contents_mut(items) };
+        data.store_element(i, value);
+        Some(())
+    })
+    .map_or(KERNEL_ELEM_DECLINE, |()| KERNEL_ELEM_OK)
 }
 
 /// `@a[$i] = $v` for an `Int` value.
