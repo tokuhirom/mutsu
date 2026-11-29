@@ -315,6 +315,9 @@ pub(crate) struct AttrMap {
     /// and that nothing has stored into or read since (`nqp::attrinited`,
     /// ADR-0121 D4). See [`PristineSlots`].
     pristine: PristineSlots,
+    /// The `@`/`%` slots a twiddled `clone` left sharing a container with
+    /// another object; see `src/value/attr_detach.rs`.
+    detach: super::attr_detach::DetachBits,
 }
 
 /// One bit per declared slot: set while the slot holds only the value
@@ -457,6 +460,7 @@ impl AttrMap {
             layout: Some(layout),
             extra: FxHashMap::default(),
             pristine: PristineSlots::default(),
+            detach: Default::default(),
         }
     }
 
@@ -700,6 +704,26 @@ impl AttrMap {
         self.slots.iter_mut().for_each(|v| *v = None);
         self.extra.clear();
         self.pristine.clear_all();
+        self.detach.clear_all();
+    }
+
+    /// Mark the declared slot `key` as sharing its container with another
+    /// object after a twiddled `clone` (#19617). A no-op for an undeclared key.
+    // Cost: O(1).
+    pub(crate) fn mark_detach_on_store<K: AttrKey>(&self, key: K) {
+        if let Some(slot) = key.lookup_symbol().and_then(|s| self.slot_index(s)) {
+            self.detach.set(slot);
+        }
+    }
+
+    /// Clear `key`'s detach mark and say whether it was set: when it was, a
+    /// whole assignment stores a fresh container instead of refilling the
+    /// shared one.
+    // Cost: O(1).
+    pub(crate) fn take_detach_on_store<K: AttrKey>(&self, key: K) -> bool {
+        key.lookup_symbol()
+            .and_then(|s| self.slot_index(s))
+            .is_some_and(|slot| self.detach.take(slot))
     }
 
     /// The present attributes: declared slots in layout order, then the

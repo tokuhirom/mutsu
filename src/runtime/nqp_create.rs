@@ -44,6 +44,11 @@ pub(crate) enum CreateKind {
     /// Everything else: the REPR-level `CREATE` (never a user `CREATE`
     /// method -- rakudo runs none).
     Create,
+    /// A `BOOT*` type object: an empty raw collection or a zero scalar box
+    /// (`Interpreter::create_boot_collection`). Only the per-type memo
+    /// answers it (`create_kind_memo`), so a type object's whole decision is
+    /// one memo probe.
+    Boot,
 }
 
 impl CreateKind {
@@ -120,10 +125,17 @@ impl Interpreter {
     // Cost: O(a), a = attributes of the class (the cached slot template is copied); a
     // `New` type costs its `.new`.
     pub(crate) fn nqp_create(&mut self, ty: Value) -> Result<Value, RuntimeError> {
-        if let ValueView::Package(sym) = ty.view()
-            && let Some(err) = self.uninstantiable_error_sym(sym)
-        {
-            return Err(err);
+        // A type object, the common operand (`nqp::create(NFD)`): its kind,
+        // the BOOT test included, is one memo probe. The checks below exist
+        // for the other operand shapes (a raw collection, a mixin, an
+        // instance) and would answer the same for a type object, in the same
+        // order: uninstantiable first, then BOOT, then the kind.
+        if let ValueView::Package(sym) = ty.view() {
+            if let Some(err) = self.uninstantiable_error_sym(sym) {
+                return Err(err);
+            }
+            let kind = self.create_kind_memo(sym);
+            return self.create_of_kind(sym.as_str(), kind, ty);
         }
         // A `BOOT*` collection type (or a raw collection): an empty raw one.
         if let Some(raw) = Self::create_boot_collection(&ty) {
@@ -153,7 +165,21 @@ impl Interpreter {
                 )
             }
         };
+        self.create_of_kind(name, kind, ty)
+    }
+
+    /// Allocate an instance of the type named `name`, of kind `kind`; `ty` is
+    /// the type operand.
+    // Cost: as `nqp_create`.
+    fn create_of_kind(
+        &mut self,
+        name: &'static str,
+        kind: CreateKind,
+        ty: Value,
+    ) -> Result<Value, RuntimeError> {
         match kind {
+            CreateKind::Boot => Self::create_boot_collection(&ty)
+                .ok_or_else(|| RuntimeError::new(format!("nqp::create: {name} is not a BOOT type"))),
             CreateKind::Uni => {
                 // `name` is interned, so a named form is borrowed: no `String`.
                 let form: &'static str = if name == "Uni" { "" } else { name };
@@ -281,8 +307,12 @@ impl Interpreter {
         if let Some(kind) = self.caches.create_memo.kinds.get(&sym) {
             return *kind;
         }
-        let short = crate::qualified::unqualified_part(sym);
-        let kind = self.create_kind(sym.as_str(), short.as_str());
+        let kind = if crate::runtime::boot_collection::is_boot_type_name(sym.as_str()) {
+            CreateKind::Boot
+        } else {
+            let short = crate::qualified::unqualified_part(sym);
+            self.create_kind(sym.as_str(), short.as_str())
+        };
         // Reading the registry writes nothing, but keep the rule every memo
         // here follows: an answer computed across a write is not recorded.
         if self.registry_write_generation() == generation {

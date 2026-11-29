@@ -213,7 +213,7 @@ function renderOp(op) {
   links.appendChild(srcLink(DATA.sources.opcodes, op.def_line, l.defined));
   if (op.dispatch_line) {
     links.appendChild(document.createTextNode(' · '));
-    links.appendChild(srcLink(DATA.sources.dispatch, op.dispatch_line, l.dispatch));
+    links.appendChild(srcLink(op.dispatch_file || DATA.sources.dispatch, op.dispatch_line, l.dispatch));
   }
   meta.appendChild(links);
   card.appendChild(meta);

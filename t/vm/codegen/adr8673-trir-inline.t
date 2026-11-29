@@ -10,7 +10,9 @@
 # - an exception;
 # - `callframe` from inside;
 # - a `.wrap` installed after linking;
-# - an early `return` from a loop.
+# - an early `return` from a loop;
+# - a mid-size callee (JSON::Fast's `parse-string` shape) with a generic call
+#   of its own.
 # The transcript must be the same with inlining on, off
 # (`MUTSU_TRIR_INLINE=0`) and with TRIR off, and is pinned against rakudo's.
 use Test;
@@ -53,6 +55,7 @@ is $on-out, q:to/END/, 'the transcript';
     before-wrap=2,3
     after-wrap=20,30
     early-return=2,-1,0
+    mid-size=abc@5 slow@4
     END
 
 # Not vacuous: regions were entered with inlining on, none with it off.
