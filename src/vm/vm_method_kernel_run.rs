@@ -81,6 +81,7 @@ impl Interpreter {
         }
     }
 
+    /// Run `kernel` on a stack sized to its [`MethodKernel::stack_need`].
     // Cost: see `try_method_kernel`.
     fn run_method_kernel(
         &mut self,
@@ -91,10 +92,36 @@ impl Interpreter {
         depth: u8,
         folded: bool,
     ) -> Option<KV> {
+        if kernel.numeric {
+            return self
+                .run_numeric_kernel(kernel, body, receiver, args, depth, folded)
+                .map(super::vm_method_kernel_value::Num::kv);
+        }
         if kernel.concats && !folded && !self.kernel_concat_ok() {
             return None;
         }
-        let mut stack: [KV; KERNEL_STACK] = std::array::from_fn(|_| KV::I(0));
+        match kernel.stack_need {
+            0..=4 => self.run_method_kernel_on::<4>(kernel, body, receiver, args, depth, folded),
+            5..=8 => self.run_method_kernel_on::<8>(kernel, body, receiver, args, depth, folded),
+            _ => self
+                .run_method_kernel_on::<KERNEL_STACK>(kernel, body, receiver, args, depth, folded),
+        }
+    }
+
+    /// The evaluation itself, on an `N`-slot stack; `N` is at least the
+    /// kernel's `stack_need`, which `MethodKernel::compile` computed from
+    /// these very ops.
+    // Cost: see `try_method_kernel`.
+    fn run_method_kernel_on<const N: usize>(
+        &mut self,
+        kernel: &MethodKernel,
+        body: &CompiledCode,
+        receiver: &Value,
+        args: &[Value],
+        depth: u8,
+        folded: bool,
+    ) -> Option<KV> {
+        let mut stack: [KV; N] = std::array::from_fn(|_| KV::I(0));
         let mut sp = 0usize;
         for op in kernel.ops.iter() {
             match *op {
@@ -181,7 +208,7 @@ impl Interpreter {
     /// plan has no kernel or takes a frame per-call checks a kernel skips, the
     /// method was ever wrapped, or the leaf chain is too deep.
     // Cost: O(1) for the plan-table probe, plus the callee kernel's ops.
-    fn kernel_self_call(
+    pub(super) fn kernel_self_call(
         &mut self,
         name: Symbol,
         receiver: &Value,
@@ -194,7 +221,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = receiver.view() else {
             return None;
         };
-        if self.registry().method_name_ever_wrapped(name.as_str()) {
+        if self.registry().method_sym_ever_wrapped(name) {
             return None;
         }
         let plan = self.method_call_plan_lookup(&(class_name, name, Vec::new()))??;
@@ -220,7 +247,12 @@ impl Interpreter {
     /// reads); `None` when the site is cold, holds another layout or the
     /// attribute is not a plain `Int`/`Num`/`Str`.
     // Cost: O(1).
-    fn kernel_attr_read(&self, body: &CompiledCode, idx: usize, receiver: &Value) -> Option<KV> {
+    pub(super) fn kernel_attr_read(
+        &self,
+        body: &CompiledCode,
+        idx: usize,
+        receiver: &Value,
+    ) -> Option<KV> {
         let (layout_id, slot) = body.attr_sites.cached(body.attr_site_words(), idx)?;
         let ValueView::Instance { attributes, .. } = receiver.view() else {
             return None;
@@ -240,7 +272,7 @@ impl Interpreter {
     /// accessor lane holds for `target`'s layout. The lane entry is memoized
     /// in the kernel's accessor-slot `memo`.
     // Cost: O(1); a memo miss costs one lane probe.
-    fn kernel_accessor_read(
+    pub(super) fn kernel_accessor_read(
         &mut self,
         kernel: &MethodKernel,
         memo: u16,
@@ -291,7 +323,7 @@ impl Interpreter {
 }
 
 /// The outcome of a kernel's accessor read.
-enum AccessorRead {
+pub(super) enum AccessorRead {
     /// The generated accessor's value.
     Value(KV),
     /// The accessor lane holds no generated accessor of that name for the

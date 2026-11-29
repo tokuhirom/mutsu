@@ -25,6 +25,17 @@ impl LoopItemSink {
         if spec.multi_param_names.is_empty() {
             match spec.topic_local {
                 Some(slot) if spec.topic_slot_only => LoopItemSink::TopicSlot(slot as usize),
+                // A slot-closed body (ADR-19613 D1) mirrors its topic into the
+                // env only while a run-time name could reach it (`CALLERS::`,
+                // `EVAL`, `::('$_')`). Both latches are monotonic and
+                // program-wide, so an ordinary program never pays for this.
+                Some(slot)
+                    if spec.topic_slot_alias
+                        && !(crate::opcode::reflective_name_access_possible()
+                            || crate::opcode::caller_frame_read_possible()) =>
+                {
+                    LoopItemSink::TopicSlot(slot as usize)
+                }
                 _ => LoopItemSink::Topic,
             }
         } else if let Some(slot) = spec.chunk_local {
@@ -47,7 +58,17 @@ impl Interpreter {
         &mut self,
         saved: Option<Value>,
         saved_local: Option<(usize, Value)>,
+        sink: LoopItemSink,
     ) {
+        if let Some((slot, v)) = saved_local {
+            self.locals[slot] = v;
+        }
+        // A loop that bound its topic only in its own slot never touched the
+        // env's `_`: restoring it would be a write, which in a light call
+        // frame allocates the env overlay.
+        if matches!(sink, LoopItemSink::TopicSlot(_)) {
+            return;
+        }
         // Symbol-keyed: this runs on every `for` body execution, and the
         // `String`-keyed `insert`/`remove` would allocate the key and re-intern
         // `"_"` each time (the thread-local intern cache is a string-keyed hash
@@ -61,9 +82,6 @@ impl Interpreter {
             None => {
                 self.env_mut().remove_sym(crate::symbol::wk::topic());
             }
-        }
-        if let Some((slot, v)) = saved_local {
-            self.locals[slot] = v;
         }
     }
 
@@ -157,7 +175,7 @@ impl Interpreter {
     /// cell, so the chunk carrying one anywhere is equally a reason to retire
     /// the writeback: writing a cell back over the source element would replace
     /// the element with a container instead of assigning into it.
-    fn binding_carries_element_cell(item: &Value) -> bool {
+    pub(super) fn binding_carries_element_cell(item: &Value) -> bool {
         if item.is_container_ref() {
             return true;
         }
@@ -369,7 +387,6 @@ impl Interpreter {
         // `save_loop_topic_local`): the loop must mirror each item into it.
         let saved_topic_local = self.save_loop_topic_local(spec);
         let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
-        let chunk_mode = LoopItemSink::of(spec);
         let saved_topic_source = self.topic_state.topic_source_var.take();
         let saved_quanthash_bind = std::mem::take(&mut self.topic_state.quanthash_bind_params);
         // The tagged source name plus its compile-time-baked local slot (§1.5):
@@ -379,6 +396,18 @@ impl Interpreter {
         let container_binding_full = self.take_container_ref_for(code);
         let container_source_slot = container_binding_full.as_ref().and_then(|(_, s)| *s);
         let container_binding = container_binding_full.map(|(n, _)| n);
+        let mut chunk_mode = LoopItemSink::of(spec);
+        // A slot-closed topic (ADR-19613 D1) over a tagged source or a
+        // `($a, $b)` list keeps the env `_` too: an item the loop could not
+        // promote to its own cell is written back to the source by name, and
+        // those writebacks read the env's `_` (synced from the slot after each
+        // body run, below).
+        if spec.topic_slot_alias
+            && matches!(chunk_mode, LoopItemSink::TopicSlot(_))
+            && (container_binding.is_some() || !spec.source_var_names.is_empty())
+        {
+            chunk_mode = LoopItemSink::Topic;
+        }
         // A sigilless/`is rw` for-param aliases the source element, but an
         // *immutable* Mix/Set/Bag yields immutable weights — assigning to the
         // alias must throw X::Assignment::RO, and no writeback may run (it would
@@ -802,6 +831,17 @@ impl Interpreter {
         // died) ends the loop between iterations, like its natural end, and
         // is raised once the loop has restored what it bound.
         let mut pull_error: Option<RuntimeError> = None;
+        // One slot-only named parameter with nothing else to do per item
+        // binds through `bind_slot_only_param` (#19625).
+        let slot_only_bind = super::vm_for_loop_slot_bind::SlotOnlyBind::for_loop(
+            spec,
+            param_name.as_deref(),
+            element_alias.is_active(),
+            rw_writeback_base || topic_writeback_base || writes_back_topic,
+            container_binding.as_deref(),
+            topic_readonly,
+            &quanthash_bind_params,
+        );
         'for_loop: loop {
             let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
                 Ok(Some(next)) => next,
@@ -811,426 +851,441 @@ impl Interpreter {
                     break;
                 }
             };
-            // Only an `@`/`%` copy parameter owns a fresh aggregate; `-> $t is
-            // copy` copies the Scalar and keeps the same Array/Hash object
-            // (`$t === $outer`, `$t.push` reaching the caller), as in rakudo.
-            let copies_aggregate = param_name
-                .as_deref()
-                .is_none_or(|name| name.starts_with(['@', '%']));
-            let mut item = if param_is_copy && copies_aggregate {
-                item.deref_container().detach_shared_container()
-            } else if param_is_copy {
-                item.deref_container()
+            let item = if let Some(bind) = &slot_only_bind {
+                rw_writeback = false;
+                writes_back_loop_var = false;
+                self.bind_slot_only_param(bind, item)?
             } else {
-                item
-            };
-            // An `@` loop parameter with `is copy` has the same mutable-Array
-            // semantics as an ordinary `@` sub parameter. The loop source may
-            // be a List (notably a `%hash.kv` pair), but detaching preserves
-            // that immutable kind; reify it before binding so `shift` and
-            // element assignment work on the copy.
-            if param_is_copy
-                && param_name
+                // Only an `@`/`%` copy parameter owns a fresh aggregate; `-> $t is
+                // copy` copies the Scalar and keeps the same Array/Hash object
+                // (`$t === $outer`, `$t.push` reaching the caller), as in rakudo.
+                let copies_aggregate = param_name
                     .as_deref()
-                    .is_some_and(|name| name.starts_with('@'))
-                && let ValueView::Array(
-                    gc,
-                    crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
-                ) = item.view()
-            {
-                item = Value::array_with_kind(
-                    crate::gc::Gc::new((**gc).clone()),
-                    crate::value::ArrayKind::Array,
-                );
-            }
-            if param_is_copy
-                && !spec.multi_param_names.is_empty()
-                && let ValueView::Array(gc, kind) = item.view()
-            {
-                let mut data = (**gc).clone();
-                let mut changed = false;
-                for (index, is_copy) in spec.multi_param_is_copy.iter().enumerate() {
-                    if !*is_copy {
-                        continue;
-                    }
-                    let Some(value) = data.live_mut().get(index).cloned() else {
-                        continue;
-                    };
-                    if let ValueView::Array(
-                        inner,
+                    .is_none_or(|name| name.starts_with(['@', '%']));
+                let mut item = if param_is_copy && copies_aggregate {
+                    item.deref_container().detach_shared_container()
+                } else if param_is_copy {
+                    item.deref_container()
+                } else {
+                    item
+                };
+                // An `@` loop parameter with `is copy` has the same mutable-Array
+                // semantics as an ordinary `@` sub parameter. The loop source may
+                // be a List (notably a `%hash.kv` pair), but detaching preserves
+                // that immutable kind; reify it before binding so `shift` and
+                // element assignment work on the copy.
+                if param_is_copy
+                    && param_name
+                        .as_deref()
+                        .is_some_and(|name| name.starts_with('@'))
+                    && let ValueView::Array(
+                        gc,
                         crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
-                    ) = value.view()
-                    {
-                        data.live_mut()[index] = Value::array_with_kind(
-                            crate::gc::Gc::new((**inner).clone()),
-                            crate::value::ArrayKind::Array,
-                        );
-                        changed = true;
-                    }
-                }
-                if changed {
-                    item = Value::array_with_kind(crate::gc::Gc::new(data), kind);
-                }
-            }
-            // A Proxy element FETCHes on iteration in value context (raku:
-            // `for $proxy-list.list { }` yields the values). An rw loop
-            // (`<->`) keeps the Proxy so writes go through STORE, and so does
-            // the implicit topic: `$_` is an rw alias of the element
-            // (`$_ = "x" for @proxies` calls each STORE).
-            let item = if !spec.is_rw
-                && !binds_implicit_topic
-                && matches!(item.view(), ValueView::Proxy { .. })
-            {
-                loan_env!(self, auto_fetch_proxy(&item))?
-            } else {
-                item
-            };
-            // Enforce declared loop-parameter types at BIND time, not via the
-            // bind-prefix `Stmt::Assign`'s plain, untyped `SetLocal` (which
-            // would check nothing at all for a multi-param loop, and would
-            // raise an "assignment" error with the wrong exception class for
-            // a single-param one). Raku raises
-            // `X::TypeCheck::Binding::Parameter` here, so build that directly
-            // from the per-iteration `item` before it's ever bound.
-            // (todo/tickets/for-loop-multi-param-types-unenforced.md)
-            let mut item = item;
-            if let Some(ref name) = param_name {
-                // A coercion type (`-> Int() $o`) coerces the item as a
-                // signature parameter does, rather than only checking it.
-                if let Some(tc) = spec.param_type_constraint.as_deref()
-                    && let Some((target, source)) = crate::runtime::types::parse_coercion_type(tc)
+                    ) = item.view()
                 {
-                    let display = Self::for_param_display_name(name);
-                    match self.bind_coercion_param_value(&display, tc, target, source, item) {
-                        Ok(coerced) => item = coerced,
-                        Err(
-                            crate::runtime::types::CoercionBindError::TypeCheck(e)
-                            | crate::runtime::types::CoercionBindError::Coerce(e)
-                            | crate::runtime::types::CoercionBindError::Impossible(e),
-                        ) => {
-                            return Err(e);
+                    item = Value::array_with_kind(
+                        crate::gc::Gc::new((**gc).clone()),
+                        crate::value::ArrayKind::Array,
+                    );
+                }
+                if param_is_copy
+                    && !spec.multi_param_names.is_empty()
+                    && let ValueView::Array(gc, kind) = item.view()
+                {
+                    let mut data = (**gc).clone();
+                    let mut changed = false;
+                    for (index, is_copy) in spec.multi_param_is_copy.iter().enumerate() {
+                        if !*is_copy {
+                            continue;
+                        }
+                        let Some(value) = data.live_mut().get(index).cloned() else {
+                            continue;
+                        };
+                        if let ValueView::Array(
+                            inner,
+                            crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
+                        ) = value.view()
+                        {
+                            data.live_mut()[index] = Value::array_with_kind(
+                                crate::gc::Gc::new((**inner).clone()),
+                                crate::value::ArrayKind::Array,
+                            );
+                            changed = true;
                         }
                     }
-                } else if let Some(tc) = spec.param_type_constraint.as_deref()
-                    && !self.type_matches_value(tc, &item)
+                    if changed {
+                        item = Value::array_with_kind(crate::gc::Gc::new(data), kind);
+                    }
+                }
+                // A Proxy element FETCHes on iteration in value context (raku:
+                // `for $proxy-list.list { }` yields the values). An rw loop
+                // (`<->`) keeps the Proxy so writes go through STORE, and so does
+                // the implicit topic: `$_` is an rw alias of the element
+                // (`$_ = "x" for @proxies` calls each STORE).
+                let item = if !spec.is_rw
+                    && !binds_implicit_topic
+                    && matches!(item.view(), ValueView::Proxy { .. })
+                {
+                    loan_env!(self, auto_fetch_proxy(&item))?
+                } else {
+                    item
+                };
+                // Enforce declared loop-parameter types at BIND time, not via the
+                // bind-prefix `Stmt::Assign`'s plain, untyped `SetLocal` (which
+                // would check nothing at all for a multi-param loop, and would
+                // raise an "assignment" error with the wrong exception class for
+                // a single-param one). Raku raises
+                // `X::TypeCheck::Binding::Parameter` here, so build that directly
+                // from the per-iteration `item` before it's ever bound.
+                // (todo/tickets/for-loop-multi-param-types-unenforced.md)
+                let mut item = item;
+                if let Some(ref name) = param_name {
+                    // A coercion type (`-> Int() $o`) coerces the item as a
+                    // signature parameter does, rather than only checking it.
+                    if let Some(tc) = spec.param_type_constraint.as_deref()
+                        && let Some((target, source)) =
+                            crate::runtime::types::parse_coercion_type(tc)
+                    {
+                        let display = Self::for_param_display_name(name);
+                        match self.bind_coercion_param_value(&display, tc, target, source, item) {
+                            Ok(coerced) => item = coerced,
+                            Err(
+                                crate::runtime::types::CoercionBindError::TypeCheck(e)
+                                | crate::runtime::types::CoercionBindError::Coerce(e)
+                                | crate::runtime::types::CoercionBindError::Impossible(e),
+                            ) => {
+                                return Err(e);
+                            }
+                        }
+                    } else if let Some(tc) = spec.param_type_constraint.as_deref()
+                        && !self.type_matches_value(tc, &item)
+                    {
+                        let display = Self::for_param_display_name(name);
+                        return Err(self.typecheck_binding_parameter_failure(&display, tc, &item));
+                    }
+                } else if !spec.multi_param_type_constraints.is_empty()
+                    && let ValueView::Array(chunk, ..) = item.view()
+                {
+                    for (i, tc) in spec.multi_param_type_constraints.iter().enumerate() {
+                        let Some(tc) = tc else { continue };
+                        let Some(v) = chunk.items().get(i) else {
+                            continue;
+                        };
+                        if !self.type_matches_value(tc, v) {
+                            let display = spec
+                                .multi_param_names
+                                .get(i)
+                                .map(|n| Self::for_param_display_name(n))
+                                .unwrap_or_default();
+                            return Err(self.typecheck_binding_parameter_failure(&display, tc, v));
+                        }
+                    }
+                }
+                // ADR-0045 slice 5: an `is rw` / `<->` parameter binds the item the
+                // iterator YIELDS. When the source can only ever yield bare values
+                // -- a literal list (`for 1, 2`, `for <a b>`), a `Range`, `%h.keys`
+                // -- there is no container to alias and raku fails the BIND, before
+                // the body runs and independently of whether the body ever assigns
+                // (rows 19/30). mutsu used to bind a value clone and silently drop
+                // the write instead.
+                //
+                // Gated on the compiler's conservative `source_items_are_bare`, not
+                // on "promotion did not happen": a producer this ADR has not routed
+                // yet (`flat(@a)`, `@a[0,1]`) also fails to promote, but raku
+                // aliases through it -- dying there would trade a lost write for a
+                // spurious death. A sigilless `\v` parameter is excluded: raku
+                // binds it and dies later, at the assignment ("Cannot modify an
+                // immutable Int"), not here.
+                if spec.do_writeback
+                    && spec.source_items_are_bare
+                    && !spec.param_sigilless
+                    && let Some(ref name) = param_name
+                    && !name.starts_with(['@', '%', '&'])
                 {
                     let display = Self::for_param_display_name(name);
-                    return Err(self.typecheck_binding_parameter_failure(&display, tc, &item));
-                }
-            } else if !spec.multi_param_type_constraints.is_empty()
-                && let ValueView::Array(chunk, ..) = item.view()
-            {
-                for (i, tc) in spec.multi_param_type_constraints.iter().enumerate() {
-                    let Some(tc) = tc else { continue };
-                    let Some(v) = chunk.items().get(i) else {
-                        continue;
-                    };
-                    if !self.type_matches_value(tc, v) {
-                        let display = spec
-                            .multi_param_names
-                            .get(i)
-                            .map(|n| Self::for_param_display_name(n))
-                            .unwrap_or_default();
-                        return Err(self.typecheck_binding_parameter_failure(&display, tc, v));
-                    }
-                }
-            }
-            // ADR-0045 slice 5: an `is rw` / `<->` parameter binds the item the
-            // iterator YIELDS. When the source can only ever yield bare values
-            // -- a literal list (`for 1, 2`, `for <a b>`), a `Range`, `%h.keys`
-            // -- there is no container to alias and raku fails the BIND, before
-            // the body runs and independently of whether the body ever assigns
-            // (rows 19/30). mutsu used to bind a value clone and silently drop
-            // the write instead.
-            //
-            // Gated on the compiler's conservative `source_items_are_bare`, not
-            // on "promotion did not happen": a producer this ADR has not routed
-            // yet (`flat(@a)`, `@a[0,1]`) also fails to promote, but raku
-            // aliases through it -- dying there would trade a lost write for a
-            // spurious death. A sigilless `\v` parameter is excluded: raku
-            // binds it and dies later, at the assignment ("Cannot modify an
-            // immutable Int"), not here.
-            if spec.do_writeback
-                && spec.source_items_are_bare
-                && !spec.param_sigilless
-                && let Some(ref name) = param_name
-                && !name.starts_with(['@', '%', '&'])
-            {
-                let display = Self::for_param_display_name(name);
-                return Err(crate::runtime::utils::parameter_rw_not_container(
-                    &display, &item,
-                ));
-            }
-            // The multi-parameter form of the same rejection, decided per chunk
-            // slot: a slot holding a container (`($a, $b)`, a producer's cell)
-            // binds fine, a bare one fails the bind of the `is rw` / `<->`
-            // parameter that would have to alias it. Gated on the source being
-            // known to hold values, for the reason the compile-time rejection
-            // above is (an unrouted producer also yields no cell, and raku
-            // aliases through it).
-            if !spec.multi_param_names.is_empty()
-                && (spec.source_items_are_bare
-                    || source_value_buffer
-                    || source_immutable_quant
-                    || source_immutable_map)
-                && let ValueView::Array(chunk, ..) = item.view()
-            {
-                for (i, declared) in spec.multi_param_declared_rw.iter().enumerate() {
-                    let name = &spec.multi_param_names[i];
-                    if !*declared || name.starts_with(['@', '%', '&']) {
-                        continue;
-                    }
-                    let Some(slot) = chunk.items().get(i) else {
-                        continue;
-                    };
-                    if Self::binding_carries_element_cell(slot)
-                        || matches!(slot.view(), ValueView::Proxy { .. })
-                    {
-                        continue;
-                    }
-                    let display = Self::for_param_display_name(name);
                     return Err(crate::runtime::utils::parameter_rw_not_container(
-                        &display, slot,
+                        &display, &item,
                     ));
                 }
-            }
-            // ADR-0045 slices 1-3: promote this element to its own container
-            // and bind THAT, so the binding is a real alias for the lifetime of
-            // the binding.
-            //
-            // A `Proxy` element is left alone (ADR-0045 §5 Q6): it mediates its
-            // own STORE, and a cell bound *around* one would take a plain write
-            // instead of calling it (`t/proxy-list-transparency.t`).
-            let promoted =
-                if element_alias.is_active() && !matches!(item.view(), ValueView::Proxy { .. }) {
+                // The multi-parameter form of the same rejection, decided per chunk
+                // slot: a slot holding a container (`($a, $b)`, a producer's cell)
+                // binds fine, a bare one fails the bind of the `is rw` / `<->`
+                // parameter that would have to alias it. Gated on the source being
+                // known to hold values, for the reason the compile-time rejection
+                // above is (an unrouted producer also yields no cell, and raku
+                // aliases through it).
+                if !spec.multi_param_names.is_empty()
+                    && (spec.source_items_are_bare
+                        || source_value_buffer
+                        || source_immutable_quant
+                        || source_immutable_map)
+                    && let ValueView::Array(chunk, ..) = item.view()
+                {
+                    for (i, declared) in spec.multi_param_declared_rw.iter().enumerate() {
+                        let name = &spec.multi_param_names[i];
+                        if !*declared || name.starts_with(['@', '%', '&']) {
+                            continue;
+                        }
+                        let Some(slot) = chunk.items().get(i) else {
+                            continue;
+                        };
+                        if Self::binding_carries_element_cell(slot)
+                            || matches!(slot.view(), ValueView::Proxy { .. })
+                        {
+                            continue;
+                        }
+                        let display = Self::for_param_display_name(name);
+                        return Err(crate::runtime::utils::parameter_rw_not_container(
+                            &display, slot,
+                        ));
+                    }
+                }
+                // ADR-0045 slices 1-3: promote this element to its own container
+                // and bind THAT, so the binding is a real alias for the lifetime of
+                // the binding.
+                //
+                // A `Proxy` element is left alone (ADR-0045 §5 Q6): it mediates its
+                // own STORE, and a cell bound *around* one would take a plain write
+                // instead of calling it (`t/proxy-list-transparency.t`).
+                let promoted = if element_alias.is_active()
+                    && !matches!(item.view(), ValueView::Proxy { .. })
+                {
                     self.for_element_alias(code, &element_alias, idx)
                 } else {
                     None
                 };
-            // ADR-0036 slice 3 / ADR-0045 slice 4: the item may ALREADY be an
-            // element container, because a container-aware producer handed it
-            // out (`for @a.reverse`, `for @a.sort`, `for @a.values`, and the
-            // `.kv` chunk's value slot). That is the whole point of routing at
-            // the producer: the item carries its own identity, so the loop needs
-            // no index reconstruction — and there is nothing to write back,
-            // whatever order the producer chose. This is what makes
-            // `container_reversed` correct-by-construction for `.reverse`
-            // instead of a mirror-image index to compute, and what gives `.sort`
-            // an alias at all when it has no index to reconstruct.
-            let item_carries_cell = Self::binding_carries_element_cell(&item);
-            // Both writebacks are retired for exactly the iterations whose
-            // element was promoted (here or at the producer). An iteration that
-            // fell back to a plain value bind — a `Proxy` element, or a body
-            // that removed the index/key out from under the loop — keeps the
-            // writeback that bind depends on. Retiring per LOOP instead of per
-            // ITERATION silently drops such an iteration's write.
-            // A mutable QuantHash `.values` cell is a *weight* carrier, not an
-            // ordinary element cell: its store has zero-removal semantics and
-            // the dedicated QuantHash writeback still owns the operation.
-            // Keep that writeback active while generic consumers can retain
-            // the cell as an lvalue.
-            let item_is_quanthash_weight = match item.view() {
-                ValueView::ContainerRef(cell) => {
-                    crate::value::quanthash_weight_ref(&cell).is_some()
-                }
-                _ => false,
-            };
-            let aliased = promoted.is_some() || (item_carries_cell && !item_is_quanthash_weight);
-            let bare_buffer_item =
-                source_value_buffer && !aliased && !matches!(item.view(), ValueView::Proxy { .. });
-            // The per-item sibling of the compile-time `source_items_are_bare`
-            // rejection above: an `is rw` parameter cannot bind an item that
-            // has no container behind it, and raku fails the bind rather than
-            // the later assignment (`for $l.list -> $x is rw { }`, #10349).
-            if spec.do_writeback
-                && bare_buffer_item
-                && !spec.param_sigilless
-                && let Some(ref name) = param_name
-                && !name.starts_with(['@', '%', '&'])
-            {
-                let display = Self::for_param_display_name(name);
-                return Err(crate::runtime::utils::parameter_rw_not_container(
-                    &display, &item,
-                ));
-            }
-            // A cell handed out by a container-aware producer (`.values`,
-            // `.reverse`, `.sort`) carries its container's element constraint
-            // but not the container's NAME -- `vm_element_producers.rs` sees a
-            // receiver value, not a variable. The loop resolved that name for
-            // its own routing, so tell the cell, and an element type-check
-            // failure blames `@a` the way a direct store does instead of the
-            // bare `@` the promotion primitive seeds.
-            if item_carries_cell
-                && let Some(ref source) = container_binding
-                && let ValueView::ContainerRef(cell) = item.view()
-            {
-                crate::value::retag_element_owner(&cell, source);
-            }
-            rw_writeback = rw_writeback_base && !aliased;
-            writes_back_loop_var = topic_writeback_base && !aliased;
-            let item = promoted.unwrap_or(item);
-            // `topic_source_var` drives the whole-topic writeback for a scalar
-            // source (`for $x { $_[1] = ... }` writes the mutated `$_` back to
-            // `$x`). For a `.values` loop over a mutable QuantHash the topic is a
-            // *weight*, not the container — wholesale-overwriting `$b` with the
-            // weight would clobber the MixHash/BagHash. The per-element
-            // `write_back_quanthash_value_item` handles that source, so suppress
-            // the whole-topic writeback here.
-            //
-            // A bare (scalar) source names the topic's container only while it
-            // holds this item: `for $m<list> { ... }` stages the subscript in
-            // a `__for_scalar_elem_src_*` scalar that holds the whole flattening
-            // list, and a `$_` captured as an argument there (`f($p, $_) = v`)
-            // must stay the element, not box the list (TOML::Thumb, #19609).
-            self.topic_state.topic_source_var =
-                if writes_back_topic && !(spec.values_mode && source_mutable_quant) {
-                    container_binding
-                        .clone()
-                        .filter(|src| self.scalar_loop_source_holds_item(code, src, &item))
-                } else {
-                    None
+                // ADR-0036 slice 3 / ADR-0045 slice 4: the item may ALREADY be an
+                // element container, because a container-aware producer handed it
+                // out (`for @a.reverse`, `for @a.sort`, `for @a.values`, and the
+                // `.kv` chunk's value slot). That is the whole point of routing at
+                // the producer: the item carries its own identity, so the loop needs
+                // no index reconstruction — and there is nothing to write back,
+                // whatever order the producer chose. This is what makes
+                // `container_reversed` correct-by-construction for `.reverse`
+                // instead of a mirror-image index to compute, and what gives `.sort`
+                // an alias at all when it has no index to reconstruct.
+                let item_carries_cell = Self::binding_carries_element_cell(&item);
+                // Both writebacks are retired for exactly the iterations whose
+                // element was promoted (here or at the producer). An iteration that
+                // fell back to a plain value bind — a `Proxy` element, or a body
+                // that removed the index/key out from under the loop — keeps the
+                // writeback that bind depends on. Retiring per LOOP instead of per
+                // ITERATION silently drops such an iteration's write.
+                // A mutable QuantHash `.values` cell is a *weight* carrier, not an
+                // ordinary element cell: its store has zero-removal semantics and
+                // the dedicated QuantHash writeback still owns the operation.
+                // Keep that writeback active while generic consumers can retain
+                // the cell as an lvalue.
+                let item_is_quanthash_weight = match item.view() {
+                    ValueView::ContainerRef(cell) => {
+                        crate::value::quanthash_weight_ref(&cell).is_some()
+                    }
+                    _ => false,
                 };
-            // Only set $_ when no named parameter is given (for @list { ... })
-            // When -> $k is used, $_ should remain from the enclosing scope
-            if param_name.is_none() {
-                self.set_loop_topic(topic_local, chunk_mode, item.clone());
-            }
-            // A plain `$`-sigiled loop parameter is an item binding: the bound
-            // element behaves as ONE value in list context (a row Array fed to
-            // a sprintf slurpy stays one argument; `.raku` shows `$[...]`),
-            // matching Raku's `-> $v` signature binding. Sigilless (`\v`) and
-            // `<->` rw params bind raw; `@`/`%`/`&` params bind the container
-            // itself; the implicit topic (param_name None) also stays raw.
-            // Itemizing keeps the SAME backing Gc (only the kind flips), so
-            // `loop_var_unchanged`'s ptr_eq still sees in-place mutations and
-            // the source-element writeback stays a no-op for read-only loops.
-            let item = match param_name.as_deref() {
-                Some(name) if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback => {
-                    Self::itemize_scalar_store(name, item)
+                let aliased =
+                    promoted.is_some() || (item_carries_cell && !item_is_quanthash_weight);
+                let bare_buffer_item = source_value_buffer
+                    && !aliased
+                    && !matches!(item.view(), ValueView::Proxy { .. });
+                // The per-item sibling of the compile-time `source_items_are_bare`
+                // rejection above: an `is rw` parameter cannot bind an item that
+                // has no container behind it, and raku fails the bind rather than
+                // the later assignment (`for $l.list -> $x is rw { }`, #10349).
+                if spec.do_writeback
+                    && bare_buffer_item
+                    && !spec.param_sigilless
+                    && let Some(ref name) = param_name
+                    && !name.starts_with(['@', '%', '&'])
+                {
+                    let display = Self::for_param_display_name(name);
+                    return Err(crate::runtime::utils::parameter_rw_not_container(
+                        &display, &item,
+                    ));
                 }
-                // An `@`/`%`-sigil parameter binds a Positional/Associative, so
-                // when the element it binds is a shared `ContainerRef` cell —
-                // the rw-alias cell `.grep` leaves in its source array, or a
-                // `:=`-bound element — it must bind the container INSIDE the
-                // cell, not the cell itself. Otherwise `@row.push(8)` pushes
-                // onto a cell rather than the row (`t/for-loop-cell-elements.t`).
-                // A shared `Gc` is what makes the mutation propagate, and the
-                // deref keeps it: the cell holds the very same `Gc`.
+                // A cell handed out by a container-aware producer (`.values`,
+                // `.reverse`, `.sort`) carries its container's element constraint
+                // but not the container's NAME -- `vm_element_producers.rs` sees a
+                // receiver value, not a variable. The loop resolved that name for
+                // its own routing, so tell the cell, and an element type-check
+                // failure blames `@a` the way a direct store does instead of the
+                // bare `@` the promotion primitive seeds.
+                if item_carries_cell
+                    && let Some(ref source) = container_binding
+                    && let ValueView::ContainerRef(cell) = item.view()
+                {
+                    crate::value::retag_element_owner(&cell, source);
+                }
+                rw_writeback = rw_writeback_base && !aliased;
+                writes_back_loop_var = topic_writeback_base && !aliased;
+                let item = promoted.unwrap_or(item);
+                // `topic_source_var` drives the whole-topic writeback for a scalar
+                // source (`for $x { $_[1] = ... }` writes the mutated `$_` back to
+                // `$x`). For a `.values` loop over a mutable QuantHash the topic is a
+                // *weight*, not the container — wholesale-overwriting `$b` with the
+                // weight would clobber the MixHash/BagHash. The per-element
+                // `write_back_quanthash_value_item` handles that source, so suppress
+                // the whole-topic writeback here.
                 //
-                // This used to be masked by the plain named parameter's
-                // writeback, which ADR-0045 slice 3 deletes — the writeback
-                // re-stored the mutated binding over the element, hiding the
-                // fact that the binding was never the container to begin with.
-                // The bind additionally drops the ELEMENT's own itemization —
-                // a stored `@`/`%` element reads back as `$[…]`/`${…}`, and a
-                // container-sigil parameter binds the aggregate itself.
-                // Without it `for @hash_list -> %v { for %v { $_.key } }`
-                // treats the whole hash as one item and dies on `.key`
-                // (#9006). Identity-preserving, so the deref's whole point —
-                // mutation through the binding reaching the source — survives
-                // it.
-                Some(name) if name.starts_with(['@', '%']) => {
-                    let bound = item.deref_container().deitemize_for_sigil_bind();
-                    self.check_loop_sigil_param(name, &bound)?;
-                    bound
+                // A bare (scalar) source names the topic's container only while it
+                // holds this item: `for $m<list> { ... }` stages the subscript in
+                // a `__for_scalar_elem_src_*` scalar that holds the whole flattening
+                // list, and a `$_` captured as an argument there (`f($p, $_) = v`)
+                // must stay the element, not box the list (TOML::Thumb, #19609).
+                self.topic_state.topic_source_var =
+                    if writes_back_topic && !(spec.values_mode && source_mutable_quant) {
+                        container_binding
+                            .clone()
+                            .filter(|src| self.scalar_loop_source_holds_item(code, src, &item))
+                    } else {
+                        None
+                    };
+                // Only set $_ when no named parameter is given (for @list { ... })
+                // When -> $k is used, $_ should remain from the enclosing scope
+                if param_name.is_none() {
+                    self.set_loop_topic(topic_local, chunk_mode, item.clone());
                 }
-                _ => item,
-            };
-            if let Some(ref name) = param_name
-                && !spec.param_slot_only
-            {
-                // Interned once per loop, not a `String` key per iteration:
-                // `Env::insert` only interns its key (#19201).
-                let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
-                self.env_mut().insert_sym_noting(sym, item.clone());
-                // Create non-twigil alias for placeholder params: $^a → $a
-                if let Some(bare) = name.strip_prefix("&^") {
-                    self.env_mut().insert(format!("&{}", bare), item.clone());
-                } else if let Some(bare) = name.strip_prefix('^') {
-                    self.env_mut().insert(bare.to_string(), item.clone());
-                }
-            }
-            if let Some(slot) = spec.param_local {
-                self.locals[slot as usize] = item.clone();
-            }
-            // Mark implicit $_ readonly when source is immutable. An
-            // IMMUTABLE QuantHash source (`topic_deep_readonly`) additionally
-            // blocks method-based mutation (`.value = ...`) — carried as
-            // `ReadonlyKind::ImmutableDeep` rather than a second, independent
-            // marker, so the two facts can never drift out of sync (see
-            // `restore_topic_readonly`, which now restores this mark in full).
-            // A `Proxy` item is a container of its own (it mediates its STORE), so
-            // it is never a bare value whatever the source's static shape says
-            // (`for %tied.keys` over a tie whose `keys` yields Proxies).
-            let topic_is_proxy_item = matches!(item.view(), ValueView::Proxy { .. });
-            if (topic_readonly || (binds_implicit_topic && bare_buffer_item))
-                && !topic_is_proxy_item
-            {
-                // The topic aliases an immutable item directly, with no
-                // container of its own: rakudo throws X::AdHoc "Cannot assign
-                // to an immutable value" (not the readonly-*variable* wording
-                // a named `-> $v` alias gets).
-                let kind = if topic_deep_readonly {
-                    crate::ast::ReadonlyKind::ImmutableDeep
-                } else {
-                    crate::ast::ReadonlyKind::Immutable
+                // A plain `$`-sigiled loop parameter is an item binding: the bound
+                // element behaves as ONE value in list context (a row Array fed to
+                // a sprintf slurpy stays one argument; `.raku` shows `$[...]`),
+                // matching Raku's `-> $v` signature binding. Sigilless (`\v`) and
+                // `<->` rw params bind raw; `@`/`%`/`&` params bind the container
+                // itself; the implicit topic (param_name None) also stays raw.
+                // Itemizing keeps the SAME backing Gc (only the kind flips), so
+                // `loop_var_unchanged`'s ptr_eq still sees in-place mutations and
+                // the source-element writeback stays a no-op for read-only loops.
+                let item = match param_name.as_deref() {
+                    Some(name)
+                        if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback =>
+                    {
+                        Self::itemize_scalar_store(name, item)
+                    }
+                    // An `@`/`%`-sigil parameter binds a Positional/Associative, so
+                    // when the element it binds is a shared `ContainerRef` cell —
+                    // the rw-alias cell `.grep` leaves in its source array, or a
+                    // `:=`-bound element — it must bind the container INSIDE the
+                    // cell, not the cell itself. Otherwise `@row.push(8)` pushes
+                    // onto a cell rather than the row (`t/for-loop-cell-elements.t`).
+                    // A shared `Gc` is what makes the mutation propagate, and the
+                    // deref keeps it: the cell holds the very same `Gc`.
+                    //
+                    // This used to be masked by the plain named parameter's
+                    // writeback, which ADR-0045 slice 3 deletes — the writeback
+                    // re-stored the mutated binding over the element, hiding the
+                    // fact that the binding was never the container to begin with.
+                    // The bind additionally drops the ELEMENT's own itemization —
+                    // a stored `@`/`%` element reads back as `$[…]`/`${…}`, and a
+                    // container-sigil parameter binds the aggregate itself.
+                    // Without it `for @hash_list -> %v { for %v { $_.key } }`
+                    // treats the whole hash as one item and dies on `.key`
+                    // (#9006). Identity-preserving, so the deref's whole point —
+                    // mutation through the binding reaching the source — survives
+                    // it.
+                    Some(name) if name.starts_with(['@', '%']) => {
+                        let bound = item.deref_container().deitemize_for_sigil_bind();
+                        self.check_loop_sigil_param(name, &bound)?;
+                        bound
+                    }
+                    _ => item,
                 };
-                self.mark_readonly_with("_", kind);
-            } else if binds_implicit_topic {
-                // See `saved_topic_readonly`: this loop's topic is writable, so
-                // an enclosing construct's mark must not carry into the body.
-                self.unmark_readonly("_");
-            }
-            // Mark named params readonly when not in rw mode.
-            // Skip @-sigil and %-sigil params: they bind to a mutable
-            // Array/Hash container, so assignments like `@a = values` must
-            // be allowed (matching Raku semantics).
-            // So is an `is rw` / sigilless one bound to a bare slot value of a
-            // List or VM-array object: there is no container behind it to
-            // write. An `is copy` one owns a fresh container of its own. A
-            // sigilless `\v` names the bare value itself, so assigning to it is
-            // the value-level `X::Assignment::RO` rather than a readonly
-            // variable.
-            let bare_sigilless_source = spec.source_items_are_bare && spec.param_sigilless;
-            if (!spec.is_rw || ((bare_buffer_item || bare_sigilless_source) && !param_is_copy))
-                && !spec.param_slot_only
-                && let Some(ref name) = param_name
-                && !name.starts_with('@')
-                && !name.starts_with('%')
-            {
-                let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
-                if (bare_buffer_item || bare_sigilless_source) && spec.param_sigilless {
-                    self.mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::ImmutableValue);
-                } else {
-                    self.mark_readonly_sym(sym);
+                if let Some(ref name) = param_name
+                    && !spec.param_slot_only
+                {
+                    // Interned once per loop, not a `String` key per iteration:
+                    // `Env::insert` only interns its key (#19201).
+                    let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
+                    self.env_mut().insert_sym_noting(sym, item.clone());
+                    // Create non-twigil alias for placeholder params: $^a → $a
+                    if let Some(bare) = name.strip_prefix("&^") {
+                        self.env_mut().insert(format!("&{}", bare), item.clone());
+                    } else if let Some(bare) = name.strip_prefix('^') {
+                        self.env_mut().insert(bare.to_string(), item.clone());
+                    }
                 }
-            }
-            // `%`-sigil for-loop bindings preserve a QuantHash value (and keep
-            // its type across a `%a = ...pairs` reset) instead of coercing it to
-            // a plain Hash — Raku binds params, it does not assign-coerce them.
-            if self.topic_state.quanthash_bind_params != quanthash_bind_params {
-                self.topic_state
-                    .quanthash_bind_params
-                    .clone_from(&quanthash_bind_params);
-            }
-            // Re-sever before THIS iteration binds (see the loop-entry call).
-            // A closure created in the body captures the parameter's local by
-            // boxing that slot into a shared cell, so iteration 1's closure
-            // leaves a cell behind that iteration 2's bind would write through
-            // — and every closure would then observe the last iteration's
-            // value. Severing per iteration is what makes each iteration's
-            // binding actually fresh.
-            self.sever_multi_param_cells(spec, &severable_multi_params);
-            // Temporarily clear readonly flags for multi-param names
-            // so the bind stmts (Stmt::Assign) at the start of the body can
-            // re-bind variables that may be readonly from an outer scope.
-            for mp_name in &spec.multi_param_names {
-                // Clear regular readonly flag
-                self.unmark_readonly(mp_name);
-                // Clear sigilless readonly flag
-                let key = crate::runtime::sigilless_readonly_key(mp_name);
-                self.env_mut().insert_sym_noting(key, Value::FALSE);
-            }
+                if let Some(slot) = spec.param_local {
+                    self.locals[slot as usize] = item.clone();
+                }
+                // Mark implicit $_ readonly when source is immutable. An
+                // IMMUTABLE QuantHash source (`topic_deep_readonly`) additionally
+                // blocks method-based mutation (`.value = ...`) — carried as
+                // `ReadonlyKind::ImmutableDeep` rather than a second, independent
+                // marker, so the two facts can never drift out of sync (see
+                // `restore_topic_readonly`, which now restores this mark in full).
+                // A `Proxy` item is a container of its own (it mediates its STORE), so
+                // it is never a bare value whatever the source's static shape says
+                // (`for %tied.keys` over a tie whose `keys` yields Proxies).
+                let topic_is_proxy_item = matches!(item.view(), ValueView::Proxy { .. });
+                if (topic_readonly || (binds_implicit_topic && bare_buffer_item))
+                    && !topic_is_proxy_item
+                {
+                    // The topic aliases an immutable item directly, with no
+                    // container of its own: rakudo throws X::AdHoc "Cannot assign
+                    // to an immutable value" (not the readonly-*variable* wording
+                    // a named `-> $v` alias gets).
+                    let kind = if topic_deep_readonly {
+                        crate::ast::ReadonlyKind::ImmutableDeep
+                    } else {
+                        crate::ast::ReadonlyKind::Immutable
+                    };
+                    self.mark_readonly_with("_", kind);
+                } else if binds_implicit_topic {
+                    // See `saved_topic_readonly`: this loop's topic is writable, so
+                    // an enclosing construct's mark must not carry into the body.
+                    self.unmark_readonly("_");
+                }
+                // Mark named params readonly when not in rw mode.
+                // Skip @-sigil and %-sigil params: they bind to a mutable
+                // Array/Hash container, so assignments like `@a = values` must
+                // be allowed (matching Raku semantics).
+                // So is an `is rw` / sigilless one bound to a bare slot value of a
+                // List or VM-array object: there is no container behind it to
+                // write. An `is copy` one owns a fresh container of its own. A
+                // sigilless `\v` names the bare value itself, so assigning to it is
+                // the value-level `X::Assignment::RO` rather than a readonly
+                // variable.
+                let bare_sigilless_source = spec.source_items_are_bare && spec.param_sigilless;
+                if (!spec.is_rw || ((bare_buffer_item || bare_sigilless_source) && !param_is_copy))
+                    && !spec.param_slot_only
+                    && let Some(ref name) = param_name
+                    && !name.starts_with('@')
+                    && !name.starts_with('%')
+                {
+                    let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
+                    if (bare_buffer_item || bare_sigilless_source) && spec.param_sigilless {
+                        self.mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::ImmutableValue);
+                    } else {
+                        self.mark_readonly_sym(sym);
+                    }
+                }
+                // `%`-sigil for-loop bindings preserve a QuantHash value (and keep
+                // its type across a `%a = ...pairs` reset) instead of coercing it to
+                // a plain Hash — Raku binds params, it does not assign-coerce them.
+                if self.topic_state.quanthash_bind_params != quanthash_bind_params {
+                    self.topic_state
+                        .quanthash_bind_params
+                        .clone_from(&quanthash_bind_params);
+                }
+                // Re-sever before THIS iteration binds (see the loop-entry call).
+                // A closure created in the body captures the parameter's local by
+                // boxing that slot into a shared cell, so iteration 1's closure
+                // leaves a cell behind that iteration 2's bind would write through
+                // — and every closure would then observe the last iteration's
+                // value. Severing per iteration is what makes each iteration's
+                // binding actually fresh.
+                if !severable_multi_params.is_empty() {
+                    self.sever_multi_param_cells(spec, &severable_multi_params);
+                }
+                // Temporarily clear readonly flags for multi-param names
+                // so the bind stmts (Stmt::Assign) at the start of the body can
+                // re-bind variables that may be readonly from an outer scope.
+                for mp_name in &spec.multi_param_names {
+                    // Clear regular readonly flag
+                    self.unmark_readonly(mp_name);
+                    // Clear sigilless readonly flag
+                    let key = crate::runtime::sigilless_readonly_key(mp_name);
+                    self.env_mut().insert_sym_noting(key, Value::FALSE);
+                }
+                item
+            };
             'body_redo: loop {
                 let run_start = nested_entry.take().unwrap_or(body_start);
                 // An immutable Mix/Set/Bag yields immutable weights, and the
@@ -1278,6 +1333,16 @@ impl Interpreter {
                 let mut body_result = self.run_range(code, run_start, loop_end, compiled_fns);
                 if spec.block_callable_local.is_some() {
                     self.pop_block();
+                }
+                // A slot-closed topic mirrored into the env (above): a callee's
+                // write through a sigilless parameter lands in the slot, and the
+                // by-name writebacks below read the env's `_`.
+                if spec.topic_slot_alias
+                    && matches!(chunk_mode, LoopItemSink::Topic)
+                    && let Some(slot) = topic_local
+                {
+                    let now = self.locals[slot].clone();
+                    self.env_mut().insert_sym(crate::symbol::wk::topic(), now);
                 }
                 // An immutable Mix/Set/Bag source yields immutable weights: if the
                 // body modified a sigilless/rw alias, Raku throws X::Assignment::RO.
@@ -1387,8 +1452,11 @@ impl Interpreter {
                                 coll[coll_start_len] = container;
                             }
                         }
-                        // Drain anything else this iteration left behind.
-                        self.stack.truncate(stack_base);
+                        // Drain anything else this iteration left behind
+                        // (usually nothing: skip the out-of-line truncate).
+                        if self.stack.len() > stack_base {
+                            self.stack.truncate(stack_base);
+                        }
                         break 'body_redo;
                     }
                     Err(e) if e.is_succeed() => {
@@ -1438,7 +1506,9 @@ impl Interpreter {
                         if param_name.is_none() {
                             self.set_loop_topic(topic_local, chunk_mode, item.clone());
                         }
-                        if let Some(ref name) = param_name {
+                        if let Some(ref name) = param_name
+                            && !spec.param_slot_only
+                        {
                             self.env_mut().insert(name.clone(), item.clone());
                         }
                         if let Some(slot) = spec.param_local {
@@ -1640,7 +1710,7 @@ impl Interpreter {
                         }
                         self.topic_state.topic_source_var = saved_topic_source;
                         self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-                        self.restore_loop_topic(saved_topic, saved_topic_local);
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         self.suspend_loop_local_scope(code);
                         return Err(e);
                     }
@@ -1666,7 +1736,7 @@ impl Interpreter {
                         if let Some(entry) = saved_param {
                             self.restore_saved_for_param(entry);
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local);
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         self.pop_loop_local_scope(code);
                         return Err(e);
                     }
@@ -1785,7 +1855,7 @@ impl Interpreter {
         }
         self.topic_state.topic_source_var = saved_topic_source;
         self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-        self.restore_loop_topic(saved_topic, saved_topic_local);
+        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
         if let Some(e) = pull_error {
             return Err(e);
         }

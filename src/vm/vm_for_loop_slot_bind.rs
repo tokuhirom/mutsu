@@ -1,0 +1,123 @@
+//! The per-item bind of a `for` loop whose one named parameter lives only in
+//! its own slot (`ForLoopSpec::param_slot_only`, #19625).
+//!
+//! The general driver (`exec_for_loop_body_from`) decides a dozen things per
+//! item: copies, coercions, `is rw` rejections, element promotion, the
+//! writebacks, the readonly marks, multi-parameter severing. For a plain
+//! `-> $p` that the body reads only through its slot, every one of those
+//! decisions is fixed before the loop starts, and what is left per item is
+//! the bind itself. This module is that bind, in the same order the general
+//! path performs it, so the two cannot disagree about a loop they both
+//! accept.
+
+use super::*;
+use crate::opcode::ForLoopSpec;
+
+/// What a slot-only parameter's per-item bind needs, settled once per loop
+/// (`SlotOnlyBind::for_loop`).
+pub(super) struct SlotOnlyBind<'a> {
+    name: &'a str,
+    slot: usize,
+    /// The source array's name, which a promoted element cell learns.
+    container_binding: Option<&'a str>,
+    /// The source is immutable: the enclosing topic stays readonly.
+    topic_readonly: bool,
+    /// The loop's `%`-parameter names (`quanthash_bind_params`).
+    quanthash_params: &'a [String],
+}
+
+impl<'a> SlotOnlyBind<'a> {
+    /// The bind for `spec` when its per-item work is only the slot store: one
+    /// named, slot-only, readonly, untyped scalar parameter of a
+    /// one-item-per-iteration loop, with no element promotion and no
+    /// writeback. `promotes` is whether the loop promotes elements to their
+    /// own containers (`ForElementAlias::is_active`), `writes_back` whether
+    /// any writeback is on.
+    // Cost: O(1).
+    pub(super) fn for_loop(
+        spec: &ForLoopSpec,
+        param_name: Option<&'a str>,
+        promotes: bool,
+        writes_back: bool,
+        container_binding: Option<&'a str>,
+        topic_readonly: bool,
+        quanthash_params: &'a [String],
+    ) -> Option<Self> {
+        let name = param_name?;
+        let slot = spec.param_local?;
+        let plain = spec.param_slot_only
+            && !promotes
+            && !writes_back
+            && !(spec.collect
+                || spec.threaded
+                || spec.is_rw
+                || spec.do_writeback
+                || spec.kv_mode
+                || spec.arity > 1
+                || spec.chunk_local.is_some()
+                || spec.param_type_constraint.is_some()
+                || !spec.multi_param_names.is_empty()
+                || spec.param_sigilless
+                || spec.param_raw
+                || spec.loop_var_wraps_element)
+            && !name.starts_with(['@', '%', '&', '\\']);
+        plain.then_some(SlotOnlyBind {
+            name,
+            slot: slot as usize,
+            container_binding,
+            topic_readonly,
+            quanthash_params,
+        })
+    }
+}
+
+impl Interpreter {
+    /// Bind one item to a slot-only parameter (`SlotOnlyBind::for_loop`) and
+    /// return the bound value, which a `redo` binds again. The steps are the
+    /// general driver's for this shape: a `Proxy` item is fetched (a readonly
+    /// parameter binds its value), a promoted element cell learns its source
+    /// array's name, the item is itemized into the slot, an immutable source
+    /// keeps the enclosing topic readonly, and the QuantHash bind list is the
+    /// loop's.
+    // Cost: O(1) plus a Proxy item's FETCH.
+    #[inline]
+    pub(super) fn bind_slot_only_param(
+        &mut self,
+        bind: &SlotOnlyBind<'_>,
+        item: Value,
+    ) -> Result<Value, RuntimeError> {
+        let item = if matches!(item.view(), ValueView::Proxy { .. }) {
+            self.auto_fetch_proxy(&item)?
+        } else {
+            item
+        };
+        if let Some(source) = bind.container_binding
+            && Self::binding_carries_element_cell(&item)
+            && let ValueView::ContainerRef(cell) = item.view()
+        {
+            crate::value::retag_element_owner(&cell, source);
+        }
+        self.topic_state.topic_source_var = None;
+        let item = Self::itemize_scalar_store(bind.name, item);
+        self.locals[bind.slot] = item.clone();
+        if bind.topic_readonly && !matches!(item.view(), ValueView::Proxy { .. }) {
+            self.mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
+        }
+        Self::set_quanthash_bind_params(&mut self.topic_state, bind.quanthash_params);
+        Ok(item)
+    }
+
+    /// Set the `%`-parameter names a bind preserves a QuantHash for, without
+    /// reallocating when both the old and the new list are empty (the common
+    /// case, every iteration of a loop with no `%` parameter).
+    // Cost: O(k), k = `%` parameters (0 in the common case).
+    #[inline(always)]
+    pub(super) fn set_quanthash_bind_params(
+        state: &mut crate::runtime::topic_state::TopicState,
+        quanthash_params: &[String],
+    ) {
+        if !(quanthash_params.is_empty() && state.quanthash_bind_params.is_empty()) {
+            state.quanthash_bind_params = quanthash_params.to_vec();
+        }
+    }
+}

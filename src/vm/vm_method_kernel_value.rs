@@ -56,22 +56,87 @@ impl KV {
     }
 }
 
+/// A kernel number: the numeric half of [`KV`], `Copy`, for the numeric
+/// lane (`vm_method_kernel_num`) and the operators both lanes share.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Num {
+    /// A plain `Int` that fits a machine word.
+    I(i64),
+    /// A `Num`.
+    F(f64),
+}
+
+impl Num {
+    /// A plain `Int` (one that fits a machine word) or `Num`, through one
+    /// container; `None` for anything else, a `Str` included.
+    // Cost: O(1).
+    pub(super) fn of(v: &Value) -> Option<Num> {
+        match v.as_container_ref() {
+            Some(cell) => Self::of_plain(&cell.load()),
+            None => Self::of_plain(v),
+        }
+    }
+
+    // Cost: O(1).
+    fn of_plain(v: &Value) -> Option<Num> {
+        if let Some(n) = v.as_int() {
+            Some(Num::I(n))
+        } else {
+            v.as_num().map(Num::F)
+        }
+    }
+
+    // Cost: O(1).
+    pub(super) fn kv(self) -> KV {
+        match self {
+            Num::I(v) => KV::I(v),
+            Num::F(f) => KV::F(f),
+        }
+    }
+
+    // Cost: O(1).
+    fn as_f64(self) -> f64 {
+        match self {
+            Num::I(v) => v as f64,
+            Num::F(f) => f,
+        }
+    }
+}
+
+impl KV {
+    /// The numeric half, or `None` for a `Str`.
+    // Cost: O(1).
+    pub(super) fn as_num(&self) -> Option<Num> {
+        match self {
+            KV::I(v) => Some(Num::I(*v)),
+            KV::F(f) => Some(Num::F(*f)),
+            KV::S(_) => None,
+        }
+    }
+}
+
 /// `a op b` (`+ - *`) as the built-in operator answers it on plain numbers;
 /// `None` for a `Str` operand (the generic path coerces it) or when an `Int`
 /// result would overflow (the generic path widens it).
 // Cost: O(1).
 pub(super) fn arith(op: u8, a: &KV, b: &KV) -> Option<KV> {
+    num_arith(op, a.as_num()?, b.as_num()?).map(Num::kv)
+}
+
+/// [`arith`] on two numbers: the one implementation both kernel lanes use.
+// Cost: O(1).
+#[inline]
+pub(super) fn num_arith(op: u8, a: Num, b: Num) -> Option<Num> {
     Some(match (a, b) {
-        (KV::I(x), KV::I(y)) => KV::I(match op {
-            b'+' => x.checked_add(*y)?,
-            b'-' => x.checked_sub(*y)?,
-            b'*' => x.checked_mul(*y)?,
+        (Num::I(x), Num::I(y)) => Num::I(match op {
+            b'+' => x.checked_add(y)?,
+            b'-' => x.checked_sub(y)?,
+            b'*' => x.checked_mul(y)?,
             _ => return None,
         }),
-        (KV::S(_), _) | (_, KV::S(_)) => return None,
         (x, y) => {
-            let (x, y) = (as_f64(x)?, as_f64(y)?);
-            KV::F(match op {
+            let (x, y) = (x.as_f64(), y.as_f64());
+            Num::F(match op {
                 b'+' => x + y,
                 b'-' => x - y,
                 b'*' => x * y,
@@ -84,31 +149,31 @@ pub(super) fn arith(op: u8, a: &KV, b: &KV) -> Option<KV> {
 /// `a ** k` for a constant `k`: an `Int` base only, `None` on overflow.
 // Cost: O(log k).
 pub(super) fn pow_const(a: &KV, k: i64) -> Option<KV> {
-    match a {
-        KV::I(v) => Some(KV::I(v.checked_pow(u32::try_from(k).ok()?)?)),
-        _ => None,
-    }
+    num_pow_const(a.as_num()?, k).map(Num::kv)
 }
 
-// Cost: O(1).
-fn as_f64(n: &KV) -> Option<f64> {
-    match n {
-        KV::I(v) => Some(*v as f64),
-        KV::F(f) => Some(*f),
-        KV::S(_) => None,
+/// [`pow_const`] on a number.
+// Cost: O(log k).
+#[inline]
+pub(super) fn num_pow_const(a: Num, k: i64) -> Option<Num> {
+    match a {
+        Num::I(v) => Some(Num::I(v.checked_pow(u32::try_from(k).ok()?)?)),
+        Num::F(_) => None,
     }
 }
 
 /// `.sqrt` of a number through the shared numeric routine.
 // Cost: O(1).
 pub(super) fn sqrt(n: &KV) -> Option<KV> {
-    if matches!(n, KV::S(_)) {
-        return None;
-    }
-    match crate::builtins::arith::sqrt_numeric(&n.clone().into_value())?.view() {
-        ValueView::Num(f) => Some(KV::F(f)),
-        _ => None,
-    }
+    Some(num_sqrt(n.as_num()?).kv())
+}
+
+/// [`sqrt`] on a number: `arith::sqrt_real`, the routine `sqrt_numeric`
+/// answers an `Int` or a `Num` with.
+// Cost: O(1).
+#[inline]
+pub(super) fn num_sqrt(n: Num) -> Num {
+    Num::F(crate::builtins::arith::sqrt_real(n.as_f64()))
 }
 
 /// `a ~ b ~ ...` over `pieces` (at least two plain operands, left to right):

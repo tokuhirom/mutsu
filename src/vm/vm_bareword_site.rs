@@ -389,19 +389,36 @@ impl Interpreter {
     /// the type object `resolved`: `name` itself, or the storage name of the
     /// lexical type of that spelling. A binding of `name` to `resolved` (the
     /// declaration's own) leaves it; any other binding does not.
-    // Cost: O(1), two `env` probes.
+    // Cost: O(1), at most two `env` probes; none for a name no env ever bound
+    // to anything but its own type object (ADR-19638).
     pub(crate) fn env_leaves_type_name_as(&self, name: Symbol, resolved: Symbol) -> bool {
-        let leaves = match self.env().get_sym(name) {
-            None => true,
-            Some(v) => {
-                matches!(v.view(), ValueView::Package(p) if p == name || p == resolved)
+        // ADR-19638: while no env tier or base tier has ever held `name`
+        // bound to anything but `Package(name)`, every lookup answers that or
+        // nothing, both of which leave the name to its type.
+        let leaves = if !crate::symbol::may_bind_foreign(name) {
+            debug_assert!(
+                self.env()
+                    .get_sym(name)
+                    .is_none_or(|v| matches!(v.view(), ValueView::Package(p) if p == name)),
+                "`{}` is bound to a foreign value although FOREIGN_BINDING is clear: \
+                 an env value writer has escaped `env_tier::note_entry`",
+                name.as_str()
+            );
+            true
+        } else {
+            match self.env().get_sym(name) {
+                None => true,
+                Some(v) => {
+                    matches!(v.view(), ValueView::Package(p) if p == name || p == resolved)
+                }
             }
         };
-        leaves
-            && self
-                .env()
-                .get_sym(crate::runtime::term_names::term_key_sym(name))
-                .is_none()
+        leaves && {
+            let term_key = crate::runtime::term_names::term_key_sym(name);
+            // `get_sym` asks the never-an-env-key filter itself, but only after
+            // probing the running frame's overlay.
+            !crate::symbol::maybe_env_key(term_key) || self.env().get_sym(term_key).is_none()
+        }
     }
 
     /// Whether `env` binds `name` to exactly the type object `sym`.

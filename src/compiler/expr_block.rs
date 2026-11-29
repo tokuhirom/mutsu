@@ -127,6 +127,7 @@ impl Compiler {
                         .map(|c| (c, index, *is_positional)),
                     _ => None,
                 };
+                let has_element_source = element_source.is_some();
                 if let Some((container, index, is_positional)) = element_source {
                     if let Expr::Index { target, .. } = topic {
                         self.compile_expr(target);
@@ -173,10 +174,20 @@ impl Compiler {
                     }),
                     _ => false,
                 });
+                // ADR-19613, as the statement `Given` arm. Only a bare
+                // variable topic is writable; anything else is read-only for
+                // the scan's bare-`$_`-argument rule.
+                let topic_slot = if restore_outer_topic || has_element_source {
+                    None
+                } else {
+                    self.alloc_topic_slot(body, !matches!(topic, Expr::Var(_)))
+                };
                 let given_idx = self.code.emit(OpCode::DoGivenExpr {
                     body_end: 0,
                     restore_outer_topic,
+                    topic_slot,
                 });
+                let topic_scope = self.enter_topic_slot_scope(topic_slot);
                 let is_statement_modifier = *is_statement_modifier;
                 self.compile_if_value_branch(body, |c| {
                     if is_statement_modifier {
@@ -185,6 +196,7 @@ impl Compiler {
                         c.compile_block_inline(body)
                     }
                 });
+                self.leave_topic_slot_scope(topic_scope);
                 self.code.patch_body_end(given_idx);
             }
             // A sigil-less target is a term (ADR-12441): the statement

@@ -141,11 +141,13 @@ impl Interpreter {
         // resolved here too, so the loop body is one or two `insert_sym`s.
         // A loop that owns its topic slot (`ForLoopSpec::topic_slot_only`)
         // binds only the slot: its body never reads `_` by name.
-        let topic_sym =
-            (!use_local_only && param_name.is_none() && !spec.topic_slot_only).then(|| {
-                crate::env::note_env_key("_");
-                crate::symbol::Symbol::intern("_")
-            });
+        let topic_sym = (!use_local_only
+            && param_name.is_none()
+            && !matches!(chunk_mode, LoopItemSink::TopicSlot(_)))
+        .then(|| {
+            crate::env::note_env_key("_");
+            crate::symbol::Symbol::intern("_")
+        });
         let param_sym = param_name.as_ref().map(|name| {
             crate::env::note_env_key(name);
             crate::symbol::Symbol::intern(name)
@@ -225,7 +227,7 @@ impl Interpreter {
                         if !was_topic_readonly {
                             self.unmark_readonly("_");
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local);
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         self.pop_loop_local_scope(code);
                         return Err(e);
                     }
@@ -291,7 +293,9 @@ impl Interpreter {
                         if param_name.is_none() {
                             self.set_loop_topic(topic_local, chunk_mode, item.clone());
                         }
-                        if let Some(ref name) = param_name {
+                        if let Some(ref name) = param_name
+                            && !spec.param_slot_only
+                        {
                             self.env_mut().insert(name.clone(), item.clone());
                         }
                         if let Some(slot) = spec.param_local {
@@ -372,7 +376,7 @@ impl Interpreter {
                             self.unmark_readonly("_");
                         }
                         self.topic_state.topic_source_var = saved_topic_source;
-                        self.restore_loop_topic(saved_topic, saved_topic_local);
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         // Gather suspend: pop (body resumes and re-pushes).
                         self.suspend_loop_local_scope(code);
                         return Err(e);
@@ -386,7 +390,7 @@ impl Interpreter {
                         if !was_topic_readonly {
                             self.unmark_readonly("_");
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local);
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         self.pop_loop_local_scope(code);
                         return Err(e);
                     }
@@ -412,7 +416,7 @@ impl Interpreter {
             self.unmark_readonly("_");
         }
         self.topic_state.topic_source_var = saved_topic_source;
-        self.restore_loop_topic(saved_topic, saved_topic_local);
+        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
         // Defer restoring the named loop param's prior binding to the paired
         // `RestoreForParam` opcode (after the post/LAST phasers), matching
         // `exec_for_loop_body`. Only reached on normal completion / `last` /

@@ -51,7 +51,8 @@ impl Interpreter {
             OpCode::NqpIsTypeC(site) => self.exec_nqp_istype_c_at(code, site, ip),
             // Cost: O(1) (a user `Bool` method costs its call).
             OpCode::JumpIfFalse(target) => self.exec_jump_if_false_at(*target, ip),
-            // Cost: O(1).
+            // Cost: O(1); at a borrowable call shape holding an instance,
+            // O(a) plus the borrowed call's lane, a = operands (ADR-19599 D1).
             OpCode::GetLocal(idx) => self.exec_get_local_at(code, *idx, ip),
             // Cost: O(1).
             OpCode::LoadConst(idx) => self.exec_load_const_at(code, *idx, ip),
@@ -141,6 +142,12 @@ impl Interpreter {
         idx: u32,
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
+        // The receiver read of a borrowable method call holding an instance
+        // runs the call on the borrowed slots (ADR-19599 D1).
+        if let Some(next) = self.try_borrowed_call(code, *ip, idx) {
+            *ip = next;
+            return Ok(());
+        }
         self.exec_get_local_op(code, idx)?;
         *ip += 1;
         Ok(())
