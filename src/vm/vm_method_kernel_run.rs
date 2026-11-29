@@ -182,13 +182,15 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = receiver.view() else {
             return None;
         };
-        let map = attributes.as_map();
-        if map.layout()?.id() != layout_id || map.has_undeclared() {
-            return None;
-        }
-        // Read in place: `KV::of` looks through the one container a scalar
-        // attribute holds, as `deref_container` would.
-        KV::of(map.slot_vivify(slot)?)
+        // A leaf read (`peek`): nothing here can write through the object.
+        attributes.peek(|map| {
+            if map.layout()?.id() != layout_id || map.has_undeclared() {
+                return None;
+            }
+            // Read in place: `KV::of` looks through the one container a
+            // scalar attribute holds, as `deref_container` would.
+            KV::of(map.slot_vivify(slot)?)
+        })
     }
 
     /// `target.name` when that is the generated accessor's plain read the
@@ -208,19 +210,27 @@ impl Interpreter {
         let Some(cell) = kernel.accessor_slots.get(memo as usize) else {
             return AccessorRead::Bail;
         };
-        let map = attributes.as_map();
-        let Some(layout_id) = map.layout().map(|l| l.id()) else {
-            return AccessorRead::Bail;
-        };
+        // The memo hit is a leaf read (`peek`): nothing in it can write
+        // through the object. A miss hands back the layout id.
         let word = cell.load(Relaxed);
-        if word != 0 && (word >> 32) as u32 == layout_id {
-            if map.has_undeclared() {
-                return AccessorRead::Bail;
+        let hit = attributes.peek(|map| {
+            let layout_id = map.layout().map(|l| l.id())?;
+            if word != 0 && (word >> 32) as u32 == layout_id {
+                if map.has_undeclared() {
+                    return Some(Err(AccessorRead::Bail));
+                }
+                let slot = super::vm_accessor_lane::accessor_lane_slot_index(word as u32);
+                return Some(Err(AccessorRead::of(
+                    map.slot_vivify(slot).and_then(KV::of),
+                )));
             }
-            let slot = super::vm_accessor_lane::accessor_lane_slot_index(word as u32);
-            return AccessorRead::of(map.slot_vivify(slot).and_then(KV::of));
-        }
-        drop(map);
+            Some(Ok(layout_id))
+        });
+        let layout_id = match hit {
+            None => return AccessorRead::Bail,
+            Some(Err(read)) => return read,
+            Some(Ok(layout_id)) => layout_id,
+        };
         if self.caches.accessor_lane.is_empty() {
             return AccessorRead::NotHeld;
         }
