@@ -169,6 +169,13 @@ pub fn dump_vm_stats() {
 /// report exact per-scope allocation counts. Only compiled in under the
 /// measurement-only `alloc-stats` feature; a default build uses the system
 /// allocator unwrapped. See `src/alloc_stats.rs`.
+#[cfg(feature = "mimalloc")]
+#[global_allocator]
+static MI: mimalloc::MiMalloc = mimalloc::MiMalloc;
+#[cfg(feature = "jemalloc")]
+#[global_allocator]
+static JE: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 #[cfg(feature = "alloc-stats")]
 #[global_allocator]
 static ALLOC: alloc_stats::CountingAllocator = alloc_stats::CountingAllocator;
