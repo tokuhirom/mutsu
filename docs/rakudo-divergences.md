@@ -453,7 +453,7 @@ lists 30 and 25 (2026-10-21). The names mutsu does not list are:
   they stay unlisted by design.
 - Refs: [#13494](https://github.com/tokuhirom/mutsu/issues/13494).
 
-### C13. Proposed: a late `DESTROY` reaches instances built after any `DESTROY` existed
+### C13. A late `DESTROY` reaches instances built after any `DESTROY` existed
 
 Whether an instance gets a `DESTROY` is decided when it is built. rakudo decides
 per type (an instance built before its class gained a `DESTROY` never runs it);
@@ -478,9 +478,10 @@ say $count;
 
 - Reason: the instance store (`src/value/`) cannot ask the class registry, which
   lives in the runtime layer, whether a class's MRO has a `DESTROY`, so the
-  per-construction decision is the latch. Pending the maintainer's decision on
-  the PR that introduced it.
-- Refs: the PR adding `destroy_applies_at_birth` (`src/value/value_instance.rs`),
+  per-construction decision is the latch. Accepted as a deliberate divergence
+  (maintainer decision 2026-11-29, option (a) on #19516).
+- Refs: [#19516](https://github.com/tokuhirom/mutsu/pull/19516)
+  (`destroy_applies_at_birth`, `src/value/value_instance.rs`),
   [#19513](https://github.com/tokuhirom/mutsu/issues/19513) (a role's `DESTROY`
   never runs, a separate bug).
 
