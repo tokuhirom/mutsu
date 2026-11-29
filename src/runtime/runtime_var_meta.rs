@@ -697,6 +697,7 @@ impl Interpreter {
     /// [`Self::mark_atomic_var_seen`], which also records the name.
     pub(super) fn note_atomic_var_seen_anywhere() {
         ATOMIC_VAR_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
+        crate::spec_gate::note_change();
     }
 
     /// Whether any variable type constraint has ever been registered in this

@@ -70,6 +70,21 @@ impl Interpreter {
             self.method_site_ic_kernel_on(kernel, body, plan, &stack[target_idx..], arg_keys);
         self.stack = stack;
         let value = value?;
+        self.finish_method_site_ic_kernel(code, ip, target_idx, value);
+        Some(())
+    }
+
+    /// A kernel answered the call at `code.ops[ip]` whose receiver is at
+    /// `target_idx`: replace the receiver and the arguments with `value`, and
+    /// make the exit bookkeeping of the replay the kernel stands for.
+    // Cost: O(a), a = arguments dropped.
+    pub(super) fn finish_method_site_ic_kernel(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        target_idx: usize,
+        value: Value,
+    ) {
         self.sync_source_line(code, ip);
         self.stack.truncate(target_idx);
         self.stack.push(value);
@@ -83,7 +98,6 @@ impl Interpreter {
         self.pending_rw_writeback_sources.clear();
         self.apply_pending_rw_writeback(code);
         self.drain_pending_local_updates_after_call(code);
-        Some(())
     }
 
     /// The kernel attempt on `operands` (the receiver, then the arguments):

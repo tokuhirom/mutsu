@@ -224,7 +224,9 @@ pub(crate) struct DispatchState {
     pub(crate) metamodel_dispatch_stack: Vec<(usize, String, String, Vec<Value>)>,
     /// The routine `.wrap` tables: a world table shared live by every thread
     /// (ADR-17216 slice 3), so a wrap made on any thread is seen by a call on
-    /// every other. Read with `wraps.read()`, write with `wraps.write(|w| ..)`.
+    /// every other. Read with `wraps.read()`, write with
+    /// [`DispatchState::write_wraps`] (which records the write in the
+    /// specialization gate epoch, `crate::spec_gate`).
     pub(crate) wraps: super::world_cell::WorldCell<WrapTables>,
     /// Package-owned grammar rule declarations, published for every thread
     /// (`runtime::world_tokens`).
@@ -356,6 +358,16 @@ pub(crate) struct DispatchState {
 }
 
 impl DispatchState {
+    /// Apply `f` to the `.wrap` tables and publish the result. Any write may
+    /// install the first wrap, so it counts in the specialization gate epoch
+    /// (`crate::spec_gate`), after the write.
+    // Cost: as `WorldCell::write`.
+    pub(crate) fn write_wraps<R>(&self, f: impl FnOnce(&mut WrapTables) -> R) -> R {
+        let result = self.wraps.write(f);
+        crate::spec_gate::note_change();
+        result
+    }
+
     /// The state a spawned thread starts with: no dispatch in progress, but
     /// the program's operator tables carried over and its `.wrap` tables
     /// shared (a wrap made on any thread is seen on every thread).
