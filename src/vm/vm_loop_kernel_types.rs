@@ -124,7 +124,12 @@ pub(super) type ElemRead = (u32, ElemShape, SlotKind);
 
 /// The variant-key code of a carried slot's kind.
 pub(super) fn carried_code(k: SlotKind) -> u8 {
-    k as u8
+    match k {
+        SlotKind::Int | SlotKind::Num => k as u8,
+        // Clear of the element codes (2..) and the list markers (`u8::MAX`,
+        // `u8::MAX - 1`).
+        SlotKind::StrLen => u8::MAX - 2,
+    }
 }
 
 /// The variant-key code of a read element slot's shape and kind.
@@ -137,6 +142,9 @@ impl K {
         match kind {
             SlotKind::Int => K::Int,
             SlotKind::Num => K::Num,
+            // Never read as a value: the typing pass declines every read of an
+            // append-only `Str` slot (`Walk::readable`).
+            SlotKind::StrLen => K::Sunk,
         }
     }
 
@@ -169,6 +177,24 @@ pub(super) fn k_is_pending(k: &K) -> bool {
         k,
         K::Arr(_) | K::Row(_) | K::StrConst(_) | K::IntKey(_) | K::StrItem | K::Sunk
     )
+}
+
+/// The byte length of constant `idx` when it is a `Str` that a kernel may
+/// append to an append-only `Str` slot: one whose append is a plain push
+/// ([`StrAppendPlan::Direct`] with the text unchanged), so the join cannot
+/// compose and truncating to the earlier length undoes it exactly.
+///
+/// [`StrAppendPlan::Direct`]: crate::value::StrAppendPlan::Direct
+// Cost: O(m), m = the constant's length; once per kernel compile.
+pub(super) fn str_append_const(code: &CompiledCode, idx: u32) -> Option<usize> {
+    let ValueView::Str(s) = code.constants.get(idx as usize)?.view() else {
+        return None;
+    };
+    let text: &str = s;
+    match crate::value::StrAppendPlan::for_suffix(text) {
+        crate::value::StrAppendPlan::Direct(std::borrow::Cow::Borrowed(_)) => Some(text.len()),
+        _ => None,
+    }
 }
 
 /// Whether constant `idx` is a `Str` (the prefix of a `"key-$i"` key).
@@ -420,6 +446,12 @@ pub(super) fn carried_slots(
                     written.push(*s);
                 }
                 OpCode::GetLocalMetaAssign { slot, .. } => {
+                    used.push(*slot);
+                    written.push(*slot);
+                }
+                // `$s ~= "lit"`: an append-only `Str` slot when it holds a
+                // `Str` at entry (`SlotKind::StrLen`), declined otherwise.
+                OpCode::ConcatAssignLocal(slot, _) => {
                     used.push(*slot);
                     written.push(*slot);
                 }

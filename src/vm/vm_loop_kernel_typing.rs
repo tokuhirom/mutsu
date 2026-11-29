@@ -68,7 +68,7 @@ struct Walk<'c> {
 impl Walk<'_> {
     fn readable(&self, s: u32) -> Option<SlotKind> {
         let k = *self.t.slot_kind.get(&s)?;
-        if self.declared.contains(&s) && !self.live.contains(&s) {
+        if k == SlotKind::StrLen || (self.declared.contains(&s) && !self.live.contains(&s)) {
             return None;
         }
         Some(k)
@@ -368,6 +368,20 @@ impl Walk<'_> {
                 OpCode::Jump(t) => {
                     edge(&mut incoming, *t as usize, &stack)?;
                     open = false;
+                }
+                // `$s ~= "lit"` on an append-only `Str` slot: a helper call
+                // that pushes the literal (`vm_kernel_str`). Only a literal
+                // whose join cannot compose, so a bail undoes it by truncation.
+                OpCode::ConcatAssignLocal(s, _) => {
+                    let K::StrConst(c) = stack.pop()? else {
+                        return None;
+                    };
+                    if self.t.slot_kind.get(s) != Some(&SlotKind::StrLen)
+                        || self.loop_vars.contains(s)
+                        || super::vm_loop_kernel_types::str_append_const(self.code, c).is_none()
+                    {
+                        return None;
+                    }
                 }
                 OpCode::CheckReadOnly(n) => self.t.readonly_checks.push((false, *n)),
                 OpCode::CheckReadOnlyModify(n) => self.t.readonly_checks.push((true, *n)),
