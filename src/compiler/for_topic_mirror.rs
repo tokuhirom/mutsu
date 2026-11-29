@@ -118,17 +118,14 @@ impl<'ast> Visit<'ast> for MirrorScan {
             | Expr::AnonSubParams { .. }
             | Expr::Lambda { .. } => self.ok = false,
             // Forms that topicalize their right side or rewrite `$_`.
-            Expr::Binary { op, .. }
-                if matches!(
-                    op,
+            Expr::Binary {
+                op:
                     TokenKind::SmartMatch
-                        | TokenKind::AndThen
-                        | TokenKind::OrElse
-                        | TokenKind::NotAndThen
-                ) =>
-            {
-                self.ok = false
-            }
+                    | TokenKind::AndThen
+                    | TokenKind::OrElse
+                    | TokenKind::NotAndThen,
+                ..
+            } => self.ok = false,
             Expr::Subst { .. } | Expr::Transliterate { .. } => self.ok = false,
             _ => walk_expr(self, expr),
         }
