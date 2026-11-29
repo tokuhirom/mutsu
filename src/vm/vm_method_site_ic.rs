@@ -352,8 +352,7 @@ impl Interpreter {
                         ip,
                         (key, class_name),
                         slot,
-                        method,
-                        arity,
+                        (method, arity),
                         receiver,
                     )
                 });

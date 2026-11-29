@@ -54,15 +54,13 @@ impl Interpreter {
     /// `None`: the lane declines, and only the entry's lane slot may have
     /// been filled in.
     // Cost: O(1): at most one lane probe and one slot read.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn method_site_ic_accessor_value(
         &mut self,
         code: &CompiledCode,
         ip: usize,
         entry_key: ((usize, u32), Symbol),
         slot: Option<(u32, u32)>,
-        method: Symbol,
-        arity: usize,
+        (method, arity): (Symbol, usize),
         receiver: &Value,
     ) -> Option<Value> {
         if arity != 0 || self.has_any_wrap_chains() {

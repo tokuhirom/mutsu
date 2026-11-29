@@ -198,8 +198,7 @@ impl Interpreter {
                     call_ip,
                     (key, class_name),
                     slot,
-                    method,
-                    arity,
+                    (method, arity),
                     receiver,
                 )
                 .map(BorrowedAnswer::Accessor),
