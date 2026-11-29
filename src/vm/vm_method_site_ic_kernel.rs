@@ -49,6 +49,32 @@ impl Interpreter {
         arg_keys: &[Symbol],
         plan: &super::vm_method_call_plan::MethodCallPlan,
     ) -> Option<()> {
+        let target_idx = self.stack.len().checked_sub(arity + 1)?;
+        // The kernel reads the receiver and the arguments where they lie on
+        // the operand stack. The stack is lent out for the attempt (a kernel
+        // op neither pushes nor pops: it reads attribute cells and the
+        // accessor lane) and put back before anything else runs.
+        let stack = std::mem::take(&mut self.stack);
+        let value = self.method_site_ic_kernel_value(arity, arg_keys, plan, &stack[target_idx..]);
+        self.stack = stack;
+        let value = value?;
+        self.finish_method_site_ic_kernel(code, ip, target_idx, value);
+        Some(())
+    }
+
+    /// The kernel lane's answer for the call of arity `arity` on `operands`
+    /// (the receiver, then the arguments), wherever the caller keeps them:
+    /// the operand stack here, the local slots in the borrowed call
+    /// (`vm_borrowed_call`, ADR-19599 D1). `None`: the lane does not apply
+    /// or the kernel bailed, and nothing changed.
+    // Cost: O(a + k), a = arguments, k = kernel ops.
+    pub(super) fn method_site_ic_kernel_value(
+        &mut self,
+        arity: usize,
+        arg_keys: &[Symbol],
+        plan: &super::vm_method_call_plan::MethodCallPlan,
+        operands: &[Value],
+    ) -> Option<Value> {
         let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
             return None;
         };
@@ -57,24 +83,36 @@ impl Interpreter {
             || plan.container_params
             || plan.named_slurpy
             || arg_keys.len() != arity
+            || operands.len() != arity + 1
         {
             return None;
         }
-        let target_idx = self.stack.len().checked_sub(arity + 1)?;
-        // The kernel reads the receiver and the arguments where they lie on
-        // the operand stack. The stack is lent out for the attempt (a kernel
-        // op neither pushes nor pops: it reads attribute cells and the
-        // accessor lane) and put back before anything else runs.
-        let stack = std::mem::take(&mut self.stack);
-        let value =
-            self.method_site_ic_kernel_on(kernel, body, plan, &stack[target_idx..], arg_keys);
-        self.stack = stack;
-        let value = value?;
+        self.method_site_ic_kernel_on(kernel, body, plan, operands, arg_keys)
+    }
+
+    /// A kernel answered the call at `code.ops[ip]` whose receiver is at
+    /// `target_idx`: replace the receiver and the arguments with `value`, and
+    /// make the exit bookkeeping of the replay the kernel stands for.
+    // Cost: O(a), a = arguments dropped.
+    pub(super) fn finish_method_site_ic_kernel(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        target_idx: usize,
+        value: Value,
+    ) {
         self.sync_source_line(code, ip);
         self.stack.truncate(target_idx);
         self.stack.push(value);
-        // The site's entry effects (`run_method_site_ic_plan`), the kernel
-        // arm's (`run_method_call_plan`) and the site's exit.
+        self.method_site_ic_kernel_exit(code);
+    }
+
+    /// The exit effects of an answered kernel call in `code`: the site's
+    /// entry effects (`run_method_site_ic_plan`), the kernel arm's
+    /// (`run_method_call_plan`) and the site's exit. Runs once the call's
+    /// value is on the stack and every operand is back where it lives.
+    // Cost: O(1) unless a writeback or a pending local update is recorded.
+    pub(super) fn method_site_ic_kernel_exit(&mut self, code: &CompiledCode) {
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
         self.discard_pending_call_arg_sources();
@@ -83,7 +121,6 @@ impl Interpreter {
         self.pending_rw_writeback_sources.clear();
         self.apply_pending_rw_writeback(code);
         self.drain_pending_local_updates_after_call(code);
-        Some(())
     }
 
     /// The kernel attempt on `operands` (the receiver, then the arguments):

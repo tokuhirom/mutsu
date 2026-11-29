@@ -133,6 +133,19 @@ impl TrirCompiler<'_> {
             TrOp::OrdAtLocal(s) => TrOp::OrdAtLocal(m.o(*s)?),
             TrOp::AtPosILocal(s) => TrOp::AtPosILocal(m.o(*s)?),
             TrOp::CharsLocal(s) => TrOp::CharsLocal(m.o(*s)?),
+            TrOp::EqAtLocalC { text, needle } => TrOp::EqAtLocalC {
+                text: m.o(*text)?,
+                needle: needle + m.consts,
+            },
+            TrOp::IndexLocalC { text, needle } => TrOp::IndexLocalC {
+                text: m.o(*text)?,
+                needle: needle + m.consts,
+            },
+            TrOp::SubstrLocal(s) => TrOp::SubstrLocal(m.o(*s)?),
+            TrOp::FindCClassLocal { want, text } => TrOp::FindCClassLocal {
+                want: *want,
+                text: m.o(*text)?,
+            },
             TrOp::ElemsLocal(s) => TrOp::ElemsLocal(m.o(*s)?),
             TrOp::ShiftILocal(s) => TrOp::ShiftILocal(m.o(*s)?),
             TrOp::PushILocal(s) => TrOp::PushILocal(m.o(*s)?),

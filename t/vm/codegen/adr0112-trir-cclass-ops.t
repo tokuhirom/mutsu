@@ -49,7 +49,8 @@ my @accepted = $on-err.lines.map({ m/^ 'trir: ' (\S+) ' accepted'/ ?? ~$0 !! Emp
 is-deeply @accepted.sort.List, @routines.sort.List, 'every routine is accepted into TRIR'
     or diag $on-err;
 
-my $finds = +$on-err.lines.grep(/ 'FindCClassS' /);
+# A `str` slot operand takes the operand-direct `FindCClassLocal` (#8673).
+my $finds = +$on-err.lines.grep(/ 'FindCClassS' | 'FindCClassLocal' /);
 my $tests = +$on-err.lines.grep(/ 'IsCClassS' /);
 ok $finds == 3 && $tests == 2, 'the class ops take their typed forms'
-    or diag "FindCClassS: $finds, IsCClassS: $tests\n$on-err";
+    or diag "FindCClassS/FindCClassLocal: $finds, IsCClassS: $tests\n$on-err";

@@ -345,6 +345,21 @@ impl Interpreter {
         p: &crate::trir::TrParam,
         val: &Value,
     ) -> Option<()> {
+        self.bind_ro_param_known(frame, p, val, false)
+    }
+
+    /// [`Self::bind_ro_param`], told whether the value is already known to
+    /// satisfy the constraint's base type (`uni_accepts_by_own_type` said
+    /// so), in which case the type tables are not asked a second time. The
+    /// definedness smiley is still checked.
+    // Cost: O(1) plus the type check when `base_known` is false.
+    pub(super) fn bind_ro_param_known(
+        &mut self,
+        frame: TrFrame,
+        p: &crate::trir::TrParam,
+        val: &Value,
+        base_known: bool,
+    ) -> Option<()> {
         match p.kind {
             TrKind::Int => {
                 let n = match val.view() {
@@ -379,7 +394,7 @@ impl Interpreter {
                     {
                         return None;
                     }
-                    if !self.type_matches_value(&check.base, val) {
+                    if !base_known && !self.type_matches_value(&check.base, val) {
                         return None;
                     }
                 }

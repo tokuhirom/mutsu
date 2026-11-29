@@ -275,9 +275,11 @@ mod vm_array_share_mark;
 mod vm_attr_share;
 mod vm_backtrace;
 pub(crate) use vm_backtrace::setting_frame;
+mod vm_attr_detach;
 mod vm_backtrace_lazy;
 pub(crate) mod vm_bareword_store;
 mod vm_check_read_only;
+mod vm_check_read_only_binding;
 mod vm_check_read_only_modify;
 pub(crate) mod vm_class_body_static_types;
 mod vm_client_code;
@@ -307,6 +309,8 @@ mod vm_for_loop_lazy;
 #[cfg(feature = "jit")]
 mod vm_for_loop_list_kernel;
 mod vm_for_loop_map_grep;
+mod vm_for_loop_param_restore;
+mod vm_for_loop_slot_bind;
 mod vm_for_loop_topic_source;
 mod vm_gather_seq;
 mod vm_given_topic_alias;
@@ -353,6 +357,8 @@ mod vm_jit_dump;
 #[cfg(feature = "jit")]
 mod vm_jit_element_step;
 #[cfg(feature = "jit")]
+mod vm_jit_engine;
+#[cfg(feature = "jit")]
 mod vm_jit_helpers;
 #[cfg(feature = "jit")]
 mod vm_jit_layout;
@@ -362,6 +368,8 @@ mod vm_jit_native_int_step;
 mod vm_jit_set_var_dynamic_step;
 #[cfg(feature = "jit")]
 mod vm_jit_site_arm;
+#[cfg(feature = "jit")]
+mod vm_jit_step_run;
 #[cfg(feature = "jit")]
 mod vm_jit_support;
 #[cfg(feature = "jit")]
@@ -428,6 +436,7 @@ mod vm_var_delete_lean;
 mod vm_var_incdec_lean;
 pub(crate) use vm_map_grep_pull::callback_positionals;
 pub(crate) mod vm_begin_replay;
+mod vm_borrowed_call;
 pub(crate) mod vm_indirect_symbol_bind;
 mod vm_map_grep_pure;
 pub(crate) mod vm_meta_ops;
@@ -449,6 +458,7 @@ mod vm_method_named_slurpy;
 mod vm_method_return_spec;
 mod vm_method_role_bindings;
 pub(crate) mod vm_method_site_ic;
+mod vm_method_site_ic_answer;
 pub(crate) mod vm_method_site_ic_kernel;
 pub(crate) mod vm_method_slot_frame;
 mod vm_method_straight;
@@ -521,6 +531,7 @@ mod vm_bind_decl_lane;
 mod vm_chained_slice_bind;
 mod vm_code_var_infix_lane;
 mod vm_decl_lane;
+mod vm_exec_front;
 mod vm_hash_element_cell;
 mod vm_hash_key_user_str;
 mod vm_incdec_index_cells;
@@ -531,6 +542,7 @@ mod vm_mixin_type_new;
 mod vm_multidim_level_read;
 mod vm_named_root_guard;
 mod vm_object_hash_keys;
+pub(crate) mod vm_op_diag;
 mod vm_proto_winner_light;
 mod vm_proxy_subclass_method;
 mod vm_range_int_bounds;
@@ -563,6 +575,7 @@ mod vm_set_ops;
 mod vm_sigilless_aggregate_store;
 mod vm_sink_call;
 mod vm_sink_lazy_pipe;
+mod vm_sink_pop_op;
 pub(crate) mod vm_smart_match;
 mod vm_smartmatch_numeric_literal;
 mod vm_smartmatch_ops;

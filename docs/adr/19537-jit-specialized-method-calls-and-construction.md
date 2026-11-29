@@ -1,6 +1,7 @@
 # ADR-19537: JIT code specializes method calls, accessors and `new` behind call-boundary guards; deoptimization is weighed per stage
 
-- **Status**: Accepted (maintainer decision 2026-11-29)
+- **Status**: Accepted (maintainer decision 2026-11-29). Amendment §D2a (the spec gate epoch):
+  Accepted (maintainer decision 2026-11-29, on #19629).
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#19537](https://github.com/tokuhirom/mutsu/issues/19537) (sub-issue of
   [#19293](https://github.com/tokuhirom/mutsu/issues/19293), the OO bench rows)
@@ -175,6 +176,62 @@ workload, a later stage introduces a per-class dispatch epoch:
 
 That later stage must show the epoch covers every source the global generation covers. Until then
 the global counter, which is already relied on, is the guard.
+
+### D2a. Amendment: the process gates fold into one epoch word (Accepted 2026-11-29)
+
+**Context.** After #19589 and #19608 an S2/S3 arm call cost about 2.6k Ir on bench-class, and
+about 0.9k of it was guards and bookkeeping around a ~1.7k kernel. The arm re-asked D2 item 4 one
+latch at a time, and the layers under it re-asked several of them again: a user `^find_method`
+twice, a wrapped routine three times (once behind the wrap table's lock), the shared-variable
+dirty set behind its lock, plus the slot frame's own latches. None of these changes between two
+calls unless the program does something rare.
+
+**Decision.** The process-wide latches of D2 item 4 and of the kernel lane are folded into one
+process-wide, monotonic word, the **spec gate epoch** (`src/spec_gate.rs`):
+
+1. Every clear-to-set transition of a folded latch increments the word, after the latch is set
+   (`Release`). The folded latches are: a user `^find_method`, a user infix operator
+   (`USER_INFIX_DECLS`), a lexical operator scope, any `.wrap` table write, a local-read spoiler
+   (`LOCAL_READ_SPOILERS`), a rebound `&return`, an atomic variable, and a dirty shared variable.
+   A latch that can clear again (a wrap removed, the dirty set drained) is not decremented: only
+   the set direction matters.
+2. When an arm is built it reads the word (`Acquire`) **before** it asks every folded latch. If
+   all are clear it keeps the value; otherwise the arm has no direct path.
+3. Facts that are functions of the plan or of the registry are decided at build time too: the
+   kernel lane's static admission (lean, not private, no container parameter, no `*%h`, the
+   arity) and whether the method was ever wrapped. The registry facts stay valid exactly as long
+   as both registry generations are the entry's, and those are still checked per call (item 2 of
+   D2, unchanged).
+4. Per call, the **direct path** checks: the receiver's class, `epoch == kept`, this
+   interpreter's own flags (an accessor-ref request, `use fatal`, `rw` return context, `CALLER::`
+   variable bindings), kernels on, both registry generations, and the per-call argument checks.
+   It then runs the kernel without re-asking its process gates.
+
+Equal epochs prove no folded latch was set in between, so the answer is the one the per-latch
+checks would give. A stale arm is never wrong, only off its direct path; it falls back to the
+per-latch arm and then to the generic helper, as before.
+
+**Why it is safe to miss nothing.** The set of folded latches is closed and enumerated in
+`folded_gates_clear` (`vm_jit_site_arm.rs`). Debug builds re-ask every folded latch on each
+direct call (`debug_assert!`), so a latch that moves without recording the change fails any test
+run on a debug binary (the gate's focused runs, `cargo test`). The word only grows, so a missed
+*clear* costs speed only.
+
+**Threads (ADR-12814).** The increment is `Release` and the build-time read `Acquire`, so an arm
+that reads an epoch also sees every latch set before it. The per-call comparison is `Relaxed`, as
+the latches' own per-call loads were. A program that races a declaration against a call on
+another thread without synchronization gets either answer, as before.
+
+**This is the guard-hoisting precursor.** A loop-level guard (ADR-19540 stages) can check one word
+for all process gates at loop entry and again after any call that may run user code, instead of
+re-asking a dozen latches per operation. The registry generations are not folded in this
+amendment: they move on ordinary declarations, and the IC's own invalidation contract is built on
+them. Folding them is a later decision.
+
+**Alternatives.** Keeping the per-latch checks and only removing the duplicates saves part of the
+cost, but gives a loop-level guard nothing to hoist. A per-latch bit mask instead of a counter
+would let a cleared latch re-enable arms, but it needs every latch's clear transition to be exact,
+which several are not (the wrap table, the dirty set).
 
 ### D3. Inlining policy
 

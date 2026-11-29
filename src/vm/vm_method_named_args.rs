@@ -119,6 +119,11 @@ impl Interpreter {
             return None;
         }
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
+        // A tag probe first: an instance receiver (`$obj.new(...)`) is not
+        // decoded at all.
+        if !self.stack[target_idx].is_package_value() {
+            return None;
+        }
         let ValueView::Package(class_sym) = self.stack[target_idx].view() else {
             return None;
         };
@@ -151,13 +156,7 @@ impl Interpreter {
         };
         self.stack.truncate(target_idx);
         self.stack.push(value);
-        // The site's exit, as the kernel lane leaves it.
-        self.discard_pending_call_arg_sources();
-        self.pending_call_arg_source_slots.clear();
-        self.pending_skip_constraint_recheck = false;
-        self.pending_rw_writeback_sources.clear();
-        self.apply_pending_rw_writeback(code);
-        self.drain_pending_local_updates_after_call(code);
+        self.finish_named_ctor_site(code);
         Some(Ok(()))
     }
 
@@ -205,5 +204,31 @@ impl Interpreter {
             &spec.keys,
             &values[..spec.entries.len()],
         )
+    }
+
+    /// The site's exit after the construction lane answered it, as the
+    /// kernel lane leaves it: no pending argument sources, rw writebacks or
+    /// local updates survive the call. The construction ran no user code,
+    /// so each is normally already empty; the emptiness tests are inline so
+    /// that common case costs no calls.
+    // Cost: O(1) when nothing is pending; otherwise the drains' own cost.
+    #[inline]
+    fn finish_named_ctor_site(&mut self, code: &CompiledCode) {
+        if self.pending_call_arg_sources().is_some() {
+            self.discard_pending_call_arg_sources();
+        }
+        if !self.pending_call_arg_source_slots.is_empty() {
+            self.pending_call_arg_source_slots.clear();
+        }
+        self.pending_skip_constraint_recheck = false;
+        if !self.pending_rw_writeback_sources.is_empty() {
+            self.pending_rw_writeback_sources.clear();
+        }
+        if !self.pending_caller_var_writeback.is_empty() {
+            self.apply_pending_rw_writeback(code);
+        }
+        if !self.pending_local_updates.is_empty() {
+            self.drain_pending_local_updates_after_call(code);
+        }
     }
 }

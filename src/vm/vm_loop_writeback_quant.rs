@@ -279,7 +279,9 @@ impl Interpreter {
     /// left `$a` holding `(9, 8)` and `$b` untouched.
     /// Route a `for ($a, $b, ...)` per-iteration source writeback to the
     /// single- or multi-parameter form. A multi-parameter loop chunks the
-    /// source, so it needs the per-slot form.
+    /// source, so it needs the per-slot form. Inline so the per-iteration call
+    /// of a loop with no source variables costs its one test, not a call.
+    #[inline]
     pub(super) fn write_back_to_source_vars(
         &mut self,
         code: &CompiledCode,
@@ -291,7 +293,10 @@ impl Interpreter {
         // A loop that owns its topic slot cannot write `$_`
         // (`ForLoopSpec::topic_slot_only`), so there is nothing to write back,
         // and the env's `_` it would read is the enclosing topic.
-        if spec.source_var_names.is_empty() || spec.topic_slot_only {
+        // Nor can a named parameter bound only in its slot
+        // (`param_slot_only`): it is readonly, and the env's name it would read
+        // is an enclosing binding's.
+        if spec.source_var_names.is_empty() || spec.topic_slot_only || spec.param_slot_only {
             return;
         }
         if spec.chunks_items() {

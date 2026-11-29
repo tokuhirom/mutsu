@@ -377,6 +377,24 @@ impl Interpreter {
         }
     }
 
+    /// [`Self::collect_smiley_rules`] for the registered class `class_name`,
+    /// memoized on its `plan`.
+    // Cost: O(1) once memoized.
+    pub(crate) fn plan_smiley_rules(
+        &mut self,
+        class_name: &str,
+        plan: &crate::runtime::NativeCtorPlan,
+    ) -> std::sync::Arc<crate::runtime::SmileyRules> {
+        match plan.smiley_rules.get() {
+            Some(rules) => rules.clone(),
+            None => {
+                let rules = std::sync::Arc::new(self.collect_smiley_rules(class_name));
+                let _ = plan.smiley_rules.set(rules.clone());
+                rules
+            }
+        }
+    }
+
     /// The smileys and `is required` names of `class_name`'s MRO: the most
     /// derived declaration of a name wins. Pure class shape, memoized on the
     /// class's `NativeCtorPlan`.
@@ -417,14 +435,7 @@ impl Interpreter {
         let (rules, class_attrs, attr_type_constraints) =
             if self.registry().classes.contains_key(class_name) {
                 let plan = self.native_ctor_plan(crate::symbol::Symbol::intern(class_name));
-                let rules = match plan.smiley_rules.get() {
-                    Some(rules) => rules.clone(),
-                    None => {
-                        let rules = std::sync::Arc::new(self.collect_smiley_rules(class_name));
-                        let _ = plan.smiley_rules.set(rules.clone());
-                        rules
-                    }
-                };
+                let rules = self.plan_smiley_rules(class_name, &plan);
                 (rules, plan.class_attrs.clone(), plan.type_constraints.clone())
             } else {
                 let rules = std::sync::Arc::new(self.collect_smiley_rules(class_name));

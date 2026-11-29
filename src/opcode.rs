@@ -1,4 +1,6 @@
 mod attribute_decl;
+mod borrow_call_sites;
+pub(crate) use borrow_call_sites::MAX_BORROWED_OPERANDS;
 mod class_body_free_vars;
 mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
@@ -8450,6 +8452,9 @@ pub(crate) struct CompiledCode {
     /// Lazily-built static half of the env-free declaration predicate per
     /// local slot (see [`CompiledCode::env_free_decl_static`]).
     pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
+    /// Lazily-built borrowable method-call shapes, sorted by the `GetLocal`
+    /// each starts at (see [`CompiledCode::borrow_call_site`], ADR-19599 D1).
+    pub(crate) borrow_call_sites: std::sync::OnceLock<Box<[borrow_call_sites::BorrowCallShape]>>,
     /// Raw slots that a *statement- or expression-level* `:=` REBINDS after
     /// their declaration (`$a := 2`, `if $a := f() {}`), recorded by
     /// [`Self::note_rebound_slot`]. It holds no declaration binds and no
@@ -8577,6 +8582,9 @@ pub(crate) struct LocalSlotIndex {
     our_slots: rustc_hash::FxHashMap<String, Vec<usize>>,
     /// Slots by their `:=` alias env key ([`CompiledCode::alias_sym`]).
     by_alias: rustc_hash::FxHashMap<Symbol, Vec<u32>>,
+    /// Whether any slot is a [`CompiledCode::readonly_term_slot`]: `false`
+    /// answers [`CompiledCode::names_readonly_term`] without a name probe.
+    any_readonly_term: bool,
 }
 
 /// A plain user variable name (as opposed to an internal `__mutsu_*` key, a
@@ -9197,6 +9205,7 @@ impl CompiledCode {
             local_read_plain: std::sync::OnceLock::new(),
             native_int_step_slots: std::sync::OnceLock::new(),
             env_free_decl_slots: std::sync::OnceLock::new(),
+            borrow_call_sites: std::sync::OnceLock::new(),
             rebound_slots: Vec::new(),
             rebound_free_names: Vec::new(),
             outer_captures: Vec::new(),
@@ -9867,8 +9876,33 @@ impl CompiledCode {
                     .or_default()
                     .push(*slot);
             }
+            index.any_readonly_term =
+                (0..self.locals.len()).any(|idx| self.readonly_term_slot(idx));
             index
         })
+    }
+
+    /// Whether `sym` names exactly one local slot and that slot is a
+    /// [`Self::readonly_term_slot`] (ADR-17376). A chunk with no readonly term
+    /// at all answers without probing the name, which every whole-variable
+    /// assignment's readonly check asks.
+    // Cost: O(1) amortized (no probe for a chunk without readonly terms, else
+    // one hash probe).
+    #[inline]
+    pub(crate) fn names_readonly_term(&self, sym: Symbol) -> bool {
+        let index = self.local_slot_index();
+        let named = index.any_readonly_term
+            && matches!(
+                index.by_sym.get(&sym).map(Vec::as_slice),
+                Some([slot]) if self.readonly_term_slot(*slot as usize)
+            );
+        debug_assert_eq!(
+            named,
+            matches!(self.local_slots_of(sym), [slot] if self.readonly_term_slot(*slot as usize)),
+            "LocalSlotIndex::any_readonly_term is stale: a readonly term slot was flagged \
+             after the index was built"
+        );
+        named
     }
 
     /// Every local slot named `sym`, in slot order (a name can own several
