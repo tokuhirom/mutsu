@@ -17,13 +17,15 @@ it keeps alive, queues it once.
 
 `P.new(x => .., y => .., z => ..)` now makes one allocation for the object
 instead of four (13 to 10 `malloc` calls per loop iteration, the rest being
-the named-argument pairs). Callgrind, `BENCH_DET=1`, before and after:
+the named-argument pairs), about 440 instructions less per construction (20,802
+to 20,366 per loop iteration); an attribute read costs the same as before.
+Callgrind, `BENCH_DET=1`, against the `main` the branch is based on:
 
 | benchmark | Ir | mallocs |
 |---|---:|---:|
-| bench-class | 415.0M -> 405.3M (-2.4%) | 121,401 -> 93,848 (-23%) |
-| method-call | 230.4M -> 223.4M (-3.0%) | 113,621 -> 83,386 (-27%) |
-| bench-ctor | 346.2M -> 346.8M (+0.2%) | 223,748 -> 219,950 (-1.7%) |
+| bench-class | 370.1M -> 363.1M (-1.9%) | 116,929 -> 89,759 (-23%) |
+| method-call | 212.5M -> 208.4M (-1.9%) | 113,565 -> 83,394 (-27%) |
+| bench-ctor | 280.1M -> 280.7M (+0.2%) | 211,057 -> 207,291 (-1.8%) |
 
 bench-ctor's class declares 21 attributes, past the inline capacity, so its
 slots still take one block of their own.
