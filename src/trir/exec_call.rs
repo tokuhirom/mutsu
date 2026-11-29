@@ -391,6 +391,23 @@ impl Interpreter {
             self.trir.os.push(Value::str(rendered));
             return Ok(());
         }
+        // `.NFC` / `.NFD` / `.NFKC` / `.NFKD` on a `Str` (JSON::Fast's
+        // `str-escape` takes `.NFD` of every key and string value it
+        // encodes): the handler the method table's `Str` row names, past the
+        // guards of the pure-scalar lane below (an augmented `Str` method, a
+        // user `^find_method`), without the general native lookup.
+        if n == 0
+            && let Some(handler) =
+                crate::builtins::method_table::scalars::unicode::normalization_handler(&name)
+            && matches!(target.view(), ValueView::Str(_))
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.native_lever_a_user_override_sym(&target, m.name)
+            && let Some(result) = handler(&target, &[])
+        {
+            self.dispatch.method_dispatch_pure = true;
+            self.trir.os.push(Self::hllize_value(result?));
+            return Ok(());
+        }
         // A pure native method on an immutable scalar (`$str.Numeric` in
         // JSON::Fast's `parse-numeric`) takes the lane the VM's `CallMethod`
         // takes for the same receiver, with the same guards (an augmented
