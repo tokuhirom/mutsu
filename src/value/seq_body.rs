@@ -36,6 +36,7 @@ pub(crate) struct PullOut {
     pub(crate) consumed: usize,
 }
 
+mod count_only;
 mod gather_source;
 mod generations;
 mod map_grep_stream;

@@ -252,6 +252,14 @@ impl Interpreter {
         {
             return Some(Ok(count));
         }
+        // An unread Seq whose source knows its count (`%h.keys`, `@a.keys`)
+        // answers without reifying (#19499).
+        if args.is_empty()
+            && let ValueView::Seq(body) = target.view()
+            && let Some(n) = body.unread_known_count()
+        {
+            return Some(Ok(Value::int(n as i64)));
+        }
         // .elems on a Seq caches it (makes it available for multiple calls)
         if let ValueView::Seq(items) = target.view() {
             items.mark_cache_requested();

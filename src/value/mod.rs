@@ -752,6 +752,7 @@ pub(crate) use str_iter::{
 };
 pub(crate) use vm_collection::BOOT_SCALAR_VALUE_ATTR;
 pub(crate) mod list_gen;
+pub(crate) mod list_gen_mappy;
 pub(crate) mod list_gen_rotor;
 mod map_grep_items;
 pub(crate) use map_grep_items::{MapGrepChain, MapGrepItems};
