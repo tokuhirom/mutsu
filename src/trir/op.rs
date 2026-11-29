@@ -209,6 +209,11 @@ pub(crate) enum TrOp {
     /// `nqp::p6scalarwithvalue($descriptor, $value)`: pop both, push the
     /// value as an element holds it (`nqp_ops_list::nqp_p6scalarwithvalue`).
     P6ScalarWithValueS,
+    /// `nqp::create($type)`: pop the type, push a fresh instance
+    /// (`Interpreter::nqp_create`). A core collection or codepoint type is
+    /// allocated directly, which observes nothing; any other type first
+    /// pushes the deferred routine entries, as the generic op does.
+    CreateO,
     /// `nqp::iscclass`: pop the position and the class off the native bank
     /// and the string off the boxed one; push 0/1 (`cclass::nqp_iscclass`).
     IsCClassS,

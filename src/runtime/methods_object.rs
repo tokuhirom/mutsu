@@ -539,6 +539,12 @@ impl Interpreter {
                 .map(|a| super::attribute_storage_key(class_attrs.as_ref(), &a.name, a.sigil))
                 .collect::<Vec<_>>(),
         );
+        let attr_descriptor_names = std::sync::Arc::new(
+            class_attrs
+                .iter()
+                .map(|a| matches!(a.sigil, '@' | '%').then(|| format!("{}!{}", a.sigil, a.name)))
+                .collect::<Vec<_>>(),
+        );
         // MRO-resolved `is Type` container traits for every declared attribute
         // (usually empty — the registry map is keyed by declaring class).
         let attr_is_types = std::sync::Arc::new(
@@ -717,6 +723,7 @@ impl Interpreter {
             quanthash_base: std::sync::OnceLock::new(),
             class_attrs,
             attr_syms,
+            attr_descriptor_names,
             type_constraints,
             has_build,
             has_tweak,

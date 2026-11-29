@@ -14829,6 +14829,17 @@ pub(crate) const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 pub(crate) struct NamedArgsSpec {
     /// In argument (stack) order.
     pub(crate) entries: Vec<NamedArgEntry>,
+    /// The entries' keys, in the same order, for a lane that binds the
+    /// values by key straight off the stack (`try_ctor_lane_kv`).
+    pub(crate) keys: Vec<Symbol>,
+}
+
+impl NamedArgsSpec {
+    /// The spec of `entries` (in stack order).
+    pub(crate) fn new(entries: Vec<NamedArgEntry>) -> Self {
+        let keys = entries.iter().map(|e| e.sym).collect();
+        NamedArgsSpec { entries, keys }
+    }
 }
 
 /// One named argument of a [`NamedArgsSpec`].
@@ -14849,6 +14860,10 @@ pub(crate) struct NamedArgEntry {
     /// built (`materialize_named_args`): a lane that binds the value by key
     /// takes it bare, without the `VarRef` allocation.
     pub(crate) wrap: Option<(u32, u32)>,
+    /// The value is a readonly parameter's (`-> $i { C.new(k => $i) }`):
+    /// the Pair-building route wraps it in the readonly binding container a
+    /// `MakeNamedArg { readonly: true }` would have built.
+    pub(crate) readonly: bool,
 }
 
 /// Precomputed bind plan for the light named-call path: what

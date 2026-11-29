@@ -94,6 +94,9 @@ impl Interpreter {
     // Cost: one cycle collect (see `gc::collect_on_request`) plus the pending
     // DESTROYs.
     pub(crate) fn request_garbage_collection(&mut self) -> Result<(), RuntimeError> {
+        // A pool task that already finished may still hold the last handles
+        // on what its awaiter released: let those drops land first (#19546).
+        crate::runtime::worker_pool::wait_for_task_teardowns();
         crate::gc::collect_on_request();
         // Process pending DESTROY submethods for objects whose refcount
         // dropped to 0 (possibly including items the collect just freed).

@@ -6,6 +6,15 @@ impl NanBox {
     /// Pack a `ValueRepr` into one word, taking ownership of its payloads.
     /// Lossless: `into_repr` returns an equivalent `ValueRepr` (pointer
     /// payloads identical, multi-field payloads moved through one heap box).
+    /// A `Uni` word built straight from its data: one `Arc` allocation,
+    /// where `from_repr(ValueRepr::Uni(Box))` allocated the box first and
+    /// then moved it into the `Arc` (#8673).
+    // Cost: O(1) (one allocation).
+    #[inline]
+    pub(in crate::value) fn from_uni(u: UniData) -> NanBox {
+        NanBox(pack_arc(Kind::Uni, Arc::new(u)))
+    }
+
     pub(in crate::value) fn from_repr(repr: ValueRepr) -> NanBox {
         let word = match repr {
             ValueRepr::Int(v) => {
@@ -267,4 +276,31 @@ pub(crate) static CONTAINER_CELLS: std::sync::atomic::AtomicU32 =
 #[inline]
 pub(crate) fn note_container_cell() {
     CONTAINER_CELLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod from_uni_tests {
+    use super::*;
+
+    /// A Uni built straight into its `Arc` reads back exactly as one built
+    /// through the boxed repr: the same form, the same codepoints, and a
+    /// shared store between clones.
+    #[test]
+    fn from_uni_matches_the_boxed_repr() {
+        for form in ["", "NFD", "NFC", "NFKD", "NFKC"] {
+            let direct = Value(NanBox::from_uni(UniData::new(form, vec![104, 233])));
+            let boxed =
+                Value::from_repr(ValueRepr::Uni(Box::new(UniData::new(form, vec![104, 233]))));
+            let (ValueView::Uni(a), ValueView::Uni(b)) = (direct.view(), boxed.view()) else {
+                panic!("both are Uni values");
+            };
+            assert_eq!(&*a.form, &*b.form);
+            assert_eq!(a.codepoints(), b.codepoints());
+            let copy = direct.clone();
+            let ValueView::Uni(c) = copy.view() else {
+                panic!("a clone is a Uni");
+            };
+            assert!(crate::gc::Gc::ptr_eq(&a.codes, &c.codes));
+        }
+    }
 }

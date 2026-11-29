@@ -108,7 +108,7 @@ pub(crate) fn gist(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
     let form = if uni.form.is_empty() {
         "Uni"
     } else {
-        uni.form.as_str()
+        &*uni.form
     };
     Ok(Value::str(format!("{}:0x<{}>", form, codepoints.join(" "))))
 }

@@ -240,6 +240,7 @@ mod vm_comparison_ops;
 mod vm_comparison_order_ops;
 mod vm_ctor_early_lane;
 mod vm_ctor_lane;
+mod vm_ctor_site_front;
 mod vm_eqv_instances;
 mod vm_instance_method_front;
 mod vm_lazy_named_args;
@@ -367,6 +368,8 @@ mod vm_kernel_compile;
 #[cfg(feature = "jit")]
 mod vm_kernel_elem;
 #[cfg(feature = "jit")]
+mod vm_kernel_elem_node;
+#[cfg(feature = "jit")]
 mod vm_kernel_hash;
 #[cfg(feature = "jit")]
 mod vm_kernel_upvalue;
@@ -376,6 +379,7 @@ mod vm_lazy_slip;
 mod vm_lazy_strict_force;
 mod vm_let_save_elem;
 mod vm_local_cell_adoption;
+mod vm_loop_body_release;
 mod vm_loop_cstyle_repeat;
 mod vm_loop_exit_guard;
 #[cfg(feature = "jit")]

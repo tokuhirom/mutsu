@@ -48,6 +48,18 @@ impl Interpreter {
     }
 }
 
+/// Whether a kernel about to run may serve captured arrays' element reads:
+/// the core subscript answers them (no `rw` return context, no core-subscript
+/// re-entry, no user `postcircumfix:<[ ]>` candidate). Each answer changes
+/// only when code runs -- a declaration, an `EVAL`, a call returning `is rw`
+/// -- and a kernel runs none, so the kernel asks once per entry.
+// Cost: O(1) expected (a function-table probe).
+pub(super) fn upvalue_index_entry_ok(interp: &Interpreter) -> bool {
+    !(interp.rw_return_context
+        || interp.dispatch.skip_postcircumfix_overload
+        || interp.user_subscript_routine_may_answer(true))
+}
+
 /// `GetUpvalue { index }` (`slot` = the upvalue index) for a captured value
 /// that is a plain `Int`; `_key` is unused.
 ///
@@ -92,12 +104,8 @@ pub(super) unsafe extern "C" fn kernel_upvalue_index_read_int(
 ) -> u32 {
     // SAFETY: see the function's safety contract.
     let vm = unsafe { &*interp };
-    if vm.rw_return_context
-        || vm.dispatch.skip_postcircumfix_overload
-        || vm.user_subscript_routine_may_answer(true)
-    {
-        return KERNEL_ELEM_DECLINE;
-    }
+    // The subscript-dispatch conditions were checked at the kernel's entry
+    // (`upvalue_index_entry_ok`), and nothing the kernel runs changes them.
     let elem = match vm.with_shared_upvalue_cell(slot, |cell| cell.snapshot_element(key)) {
         Some(elem) => elem,
         None => {
@@ -124,5 +132,41 @@ pub(super) unsafe extern "C" fn kernel_upvalue_index_read_int(
             KERNEL_ELEM_OK
         }
         _ => KERNEL_ELEM_DECLINE,
+    }
+}
+
+/// `@name[$index] = $value` (`IndexAssignExprNamed`, `slot` = the name
+/// constant) for a plain `Int` value, through the shared in-range store the
+/// op itself tries first (`try_shared_in_range_store`, ADR-18752): a celled
+/// `@name` that several threads share, an in-range index. That store either
+/// writes or leaves everything as it was, so a decline here mutates nothing.
+///
+/// # Safety
+/// `interp` and `code` are the live interpreter and chunk the kernel entry
+/// received. No other borrow of the interpreter is live during the call.
+// Cost: O(1), one stripe pair and one word store.
+pub(super) unsafe extern "C" fn kernel_named_shared_store_int(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    slot: u32,
+    index: i64,
+    value: i64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    let (vm, code) = unsafe { (&mut *interp, &*code) };
+    // A package-qualified `@Pkg::name` persists through the package store,
+    // which this store is blind to.
+    if crate::qualified::is_package_array(code.const_sym(slot)) {
+        return KERNEL_ELEM_DECLINE;
+    }
+    vm.stack.push(Value::int(value));
+    vm.stack.push(Value::int(index));
+    if vm.try_shared_in_range_store(code, slot, None) {
+        vm.stack.pop();
+        KERNEL_ELEM_OK
+    } else {
+        vm.stack.pop();
+        vm.stack.pop();
+        KERNEL_ELEM_DECLINE
     }
 }

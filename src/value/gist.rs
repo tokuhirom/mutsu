@@ -425,11 +425,7 @@ fn gist_value_node(value: &Value) -> String {
                 .into_iter()
                 .map(|c| format!("{c:04X}"))
                 .collect();
-            let form = if u.form.is_empty() {
-                "Uni"
-            } else {
-                u.form.as_str()
-            };
+            let form = if u.form.is_empty() { "Uni" } else { &*u.form };
             format!("{}:0x<{}>", form, cps.join(" "))
         }
         // A `:=`-bound element holds a `ContainerRef` cell; render the held

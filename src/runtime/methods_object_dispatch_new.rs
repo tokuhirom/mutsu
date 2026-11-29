@@ -1864,6 +1864,10 @@ impl Interpreter {
                     } = attr;
                     let storage_key =
                         super::attribute_storage_key(&class_attrs_info, &attr_name, sigil);
+                    let descriptor_name = ctor_plan
+                        .layout
+                        .slot_of(storage_key)
+                        .and_then(|slot| ctor_plan.attr_descriptor_names[slot].as_deref());
                     if attrs.contains_key(storage_key) {
                         continue;
                     }
@@ -1880,12 +1884,15 @@ impl Interpreter {
                         && !(default_is_trait && build_override.is_none())
                         && (build_override.is_some() || default.is_some())
                     {
-                        let seed = self.seed_attr_value(
+                        let mut seed = self.seed_attr_value(
                             class_key,
                             &attr_name,
                             sigil,
                             &attr_type_constraints,
                         );
+                        if let Some(name) = descriptor_name {
+                            seed.stamp_descriptor_name(name);
+                        }
                         deferred_defaults.push(super::attr_build_defaults::DeferredAttrDefault {
                             name: attr_name.clone(),
                             sigil,
@@ -1980,7 +1987,10 @@ impl Interpreter {
                     } else {
                         val
                     };
-                    let val = Self::itemize_attr_store_value(sigil, val);
+                    let mut val = Self::itemize_attr_store_value(sigil, val);
+                    if let Some(name) = descriptor_name {
+                        val.stamp_descriptor_name(name);
+                    }
                     if seeds {
                         attrs.insert_seed(storage_key, val);
                     } else {

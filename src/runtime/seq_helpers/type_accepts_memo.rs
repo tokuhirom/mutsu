@@ -401,6 +401,12 @@ impl Interpreter {
     /// typed list, a typed or defaulted element or key, a declared type (a
     /// `Map`, an `is`-declared container), an object hash, a bound slice or
     /// row view.
+    ///
+    /// A container's descriptor name (`.VAR.name`, which a `my %doc`
+    /// declaration stamps as `"%doc"`) is only reflected by `.VAR.name` and
+    /// error messages; no type check reads it, so a named container keys
+    /// like an unnamed one. `to-json(%doc)` hands `jsonify` the declared
+    /// hash itself, and refusing it cost ~19k instructions per check.
     // Cost: O(1).
     fn builtin_container_kind(left: &Value) -> Option<Symbol> {
         match left.view() {
@@ -414,7 +420,6 @@ impl Interpreter {
                     && data.declared_type.is_none()
                     && data.default.is_none()
                     && data.shape.is_none()
-                    && data.descriptor_name.is_none()
                     && data.native_storage_address().is_none()
                     && matches!(data.nqp_elem, crate::value::NqpElemKind::Object)
                     && !data.bound_slice
@@ -432,8 +437,7 @@ impl Interpreter {
                 && data.key_type.is_none()
                 && data.declared_type.is_none()
                 && data.original_keys.is_none()
-                && data.default.is_none()
-                && data.descriptor_name.is_none())
+                && data.default.is_none())
             .then(|| {
                 if left.hash_is_itemized() {
                     crate::sym!("\u{0}item:Hash")

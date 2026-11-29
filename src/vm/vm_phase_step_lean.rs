@@ -102,7 +102,7 @@ impl Interpreter {
     /// module doc); `cell_has_alias` is whether the object's attribute cell
     /// carries sigilless-alias metadata.
     // Cost: O(a), a = arguments.
-    fn phase_step_lean_args_ok(
+    pub(crate) fn phase_step_lean_args_ok(
         &mut self,
         def: &crate::runtime::MethodDef,
         args: &[Value],
