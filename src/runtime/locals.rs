@@ -108,6 +108,15 @@ impl Locals {
         self.slots.get(index)
     }
 
+    /// Slot `index` of the executing frame, if it exists. The `Deref` route's
+    /// read, forced inline for the `GetLocal` arm's per-read probe
+    /// (`Interpreter::try_borrowed_call`).
+    // Cost: O(1).
+    #[inline(always)]
+    pub(crate) fn frame_slot(&self, index: usize) -> Option<&Value> {
+        self.slots.get(self.base + index)
+    }
+
     /// Open a frame of `num_locals` `Nil` slots on top of the stack and return
     /// the **caller's base**, to be handed back to [`Self::pop_frame`]. This
     /// replaces both `mem::take(&mut self.locals)` (`push_frame(0)`) and the

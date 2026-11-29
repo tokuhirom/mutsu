@@ -1,0 +1,261 @@
+//! A method call that borrows its local operands (ADR-19599 D1).
+//!
+//! `$p1.distance-to($p2)` reads `$p1` and `$p2` onto the operand stack as
+//! clones, and the call drops both clones once it has its answer. For an
+//! object each clone and drop is ~150 instructions and four atomic
+//! read-modify-writes, and when the answer comes from a method kernel or a
+//! generated accessor nothing keeps the operand: the clone exists only because
+//! the stack owns its values.
+//!
+//! At a `GetLocal` that starts a borrowable call shape
+//! ([`CompiledCode::borrow_call_site`]) and reads an instance, the
+//! interpreter asks the call site's inline cache for the answer first, with
+//! the operands moved out of their slots and lent to the lane as `&[Value]`,
+//! then moved back. No count is touched and no reference into the slots is
+//! held across the lane. When any condition fails, the `GetLocal` runs as
+//! itself and so does the rest of the sequence.
+//!
+//! # Why the borrowed call answers what the sequence would
+//!
+//! * **The values.** Every operand slot passes the `GetLocal` fast path's own
+//!   test ([`Interpreter::get_local_reads_plain_clone`]), so the sequence
+//!   would have pushed exactly a clone of each slot word; `ContainerizePair`
+//!   is the identity on the instances both lanes require. No slot repeats, so
+//!   moving one operand out never empties another.
+//! * **The order.** Nothing but the operand reads lies between the receiver's
+//!   `GetLocal` and the call, so the call sees the slots as the sequence would.
+//! * **The layers in front of the site cache.** `CallMethodMut`'s scalar row
+//!   front, out-of-band named arguments and lazy named arguments all decline
+//!   an instance receiver whose arguments are instances and that has no named
+//!   argument specs: the only calls that get here.
+//! * **The lanes.** Only two answers lend the operands: the method kernel
+//!   (`method_site_ic_kernel_value`) and the generated-accessor read
+//!   (`method_site_ic_accessor_value`), the same functions the stack-based
+//!   site cache runs, with the same gates. Neither runs user code, resolves a
+//!   name or writes a caller slot, so nothing can observe a slot while its
+//!   value is lent out (it reads `Nil` meanwhile). Their exit bookkeeping is
+//!   the stack lanes', and it runs after the operands are back.
+//!
+//! Memory safety does not depend on the lane list: the lane gets `&Value`, so
+//! keeping an operand would mean cloning it, which counts the new handle.
+
+use super::vm_method_site_ic::MethodSiteIcAction;
+use super::*;
+use crate::opcode::MAX_BORROWED_OPERANDS;
+
+/// Which lane answered a borrowed call: their exit bookkeeping differs.
+enum BorrowedAnswer {
+    Accessor(Value),
+    Kernel(Value),
+}
+
+impl Interpreter {
+    /// The borrowed call at the `GetLocal(idx)` at `code.ops[ip]`: `Some(next)`
+    /// when the call ran here and its value is on the stack (execution
+    /// continues at `next`, past the `CallMethodMut`); `None` when nothing
+    /// changed and the `GetLocal` runs as itself.
+    // Cost: O(1) to refuse a non-instance slot; otherwise O(a) plus the lane,
+    // a = operands.
+    #[inline(always)]
+    pub(super) fn try_borrowed_call(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        idx: u32,
+    ) -> Option<usize> {
+        if !self
+            .locals
+            .frame_slot(idx as usize)
+            .is_some_and(Value::is_instance_value)
+        {
+            return None;
+        }
+        self.borrowed_call(code, ip)
+    }
+
+    // Cost: O(a) plus the lane, a = operands.
+    #[inline(never)]
+    pub(super) fn borrowed_call(&mut self, code: &CompiledCode, ip: usize) -> Option<usize> {
+        if self.caches.method_site_ic.is_empty() {
+            return None;
+        }
+        let shape = code.borrow_call_site(ip)?;
+        let slots = shape.slots();
+        let (method, arity) = (shape.method, shape.arity());
+        // A call with arguments borrows only through a kernel: with kernels
+        // off (the JIT off, a profiler armed) it cannot borrow at all.
+        if arity > 0 && !super::vm_method_kernel_run::kernels_on() {
+            return None;
+        }
+        let call_ip = shape.call_ip as usize;
+        // Decide the lane before anything moves: a site whose answer does not
+        // borrow (no kernel to run, a plan replay, an unplanned call) must
+        // cost the sequence only these probes.
+        let class_name = self.locals[slots[0] as usize].as_instance()?.class_name;
+        let key = super::vm_method_site_ic::site_key(code, call_ip);
+        let (action, write_generation) =
+            self.method_site_ic_borrowing_entry(key, class_name, method, arity)?;
+        for (k, &slot) in slots.iter().enumerate() {
+            if slots[..k].contains(&slot) || !self.get_local_reads_plain_clone(code, slot as usize)
+            {
+                return None;
+            }
+        }
+        let mut operands: [Value; MAX_BORROWED_OPERANDS] = std::array::from_fn(|_| Value::NIL);
+        for (operand, &slot) in operands.iter_mut().zip(slots) {
+            *operand = std::mem::replace(&mut self.locals[slot as usize], Value::NIL);
+        }
+        let answer = self.borrowed_call_answer(
+            code,
+            call_ip,
+            (key, class_name, method, arity),
+            (action, write_generation),
+            &operands[..slots.len()],
+        );
+        for (operand, &slot) in operands.iter_mut().zip(slots) {
+            debug_assert!(
+                self.locals[slot as usize].is_nil(),
+                "a borrowing lane wrote operand slot {slot} while it was lent out"
+            );
+            self.locals[slot as usize] = std::mem::replace(operand, Value::NIL);
+        }
+        // Every element is `Nil` again (a tag constant that owns nothing), so
+        // the array needs no element drops.
+        std::mem::forget(operands);
+        let answer = answer?;
+        self.caches.method_site_ic_site = None;
+        // The value, HLL-ized as the `CallMethodMut` arm does after the site
+        // (a method kernel's or an accessor's answer is a plain value, which
+        // no exit step reads), then the stack lane's exit bookkeeping.
+        match answer {
+            BorrowedAnswer::Accessor(value) => {
+                self.stack.push(Self::hllize_value(value));
+                self.method_site_ic_accessor_exit(true);
+            }
+            BorrowedAnswer::Kernel(value) => {
+                self.stack.push(Self::hllize_value(value));
+                self.method_site_ic_kernel_exit(code);
+            }
+        }
+        Some(call_ip + 1)
+    }
+
+    /// The entry the site `key` holds for a receiver of class `class_name`,
+    /// when its answer is one that borrows: an accessor read of an arity-0
+    /// call, or a plan whose kernel may run now. Read in place, so a site
+    /// that does not borrow clones nothing. Otherwise as
+    /// `method_site_ic_entry`.
+    // Cost: O(1): one hash probe and the generation and gate reads.
+    fn method_site_ic_borrowing_entry(
+        &self,
+        key: (usize, u32),
+        class_name: Symbol,
+        method: Symbol,
+        arity: usize,
+    ) -> Option<(MethodSiteIcAction, u64)> {
+        let entry = self
+            .caches
+            .method_site_ic
+            .get(&(key.0, key.1, class_name))?;
+        let borrows = match &entry.action {
+            MethodSiteIcAction::Accessor(_) => arity == 0,
+            MethodSiteIcAction::Plan { plan, .. } => {
+                plan.kernel
+                    .as_ref()
+                    .is_some_and(|k| !k.disabled.load(std::sync::atomic::Ordering::Relaxed))
+                    && super::vm_method_kernel_run::kernels_on()
+            }
+            MethodSiteIcAction::Unplanned => false,
+        };
+        if !borrows
+            || entry.class != class_name
+            || entry.method != method
+            || !self.method_site_ic_gates_clear()
+            || self.registry().method_generation != entry.method_generation
+        {
+            return None;
+        }
+        Some((entry.action.clone(), entry.write_generation))
+    }
+
+    /// The borrowing lane's answer for the call at `code.ops[call_ip]` on
+    /// `operands` (the receiver, then the arguments), given the site entry
+    /// `method_site_ic_borrowing_entry` found. `None`: the lane declined, and
+    /// nothing the sequence depends on changed.
+    // Cost: O(a) plus the lane, a = arguments.
+    fn borrowed_call_answer(
+        &mut self,
+        code: &CompiledCode,
+        call_ip: usize,
+        (key, class_name, method, arity): ((usize, u32), Symbol, Symbol, usize),
+        (action, write_generation): (MethodSiteIcAction, u64),
+        operands: &[Value],
+    ) -> Option<BorrowedAnswer> {
+        let receiver = operands.first()?;
+        match action {
+            MethodSiteIcAction::Accessor(slot) => self
+                .method_site_ic_accessor_value(
+                    code,
+                    call_ip,
+                    (key, class_name),
+                    slot,
+                    (method, arity),
+                    receiver,
+                )
+                .map(BorrowedAnswer::Accessor),
+            MethodSiteIcAction::Plan { arg_keys, plan } => {
+                if !self.method_site_ic_plan_current(method, write_generation) {
+                    return None;
+                }
+                self.method_site_ic_kernel_value(arity, &arg_keys, &plan, operands)
+                    .map(BorrowedAnswer::Kernel)
+            }
+            MethodSiteIcAction::Unplanned => None,
+        }
+    }
+
+    /// The name-decided half of the `GetLocal` fast path's condition (#8332,
+    /// `exec_get_local_op_inner`): the process latches, the chunk's static
+    /// `local_read_plain` verdict and, once an atomic variable exists, the
+    /// slot's own name. `unspoiled` is `vm_jit::local_read_unspoiled()`,
+    /// which the caller has already loaded.
+    // Cost: O(1) (an atomic-name probe only once an atomic exists).
+    #[inline(always)]
+    pub(super) fn local_fast_read_name_ok(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+        unspoiled: bool,
+    ) -> bool {
+        (unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
+            && code.local_read_plain(idx)
+            && (unspoiled
+                || code
+                    .locals
+                    .get(idx)
+                    .is_some_and(|name| !Self::atomic_name_possible(name)))
+    }
+
+    /// Whether `GetLocal(idx)` in `code` would push exactly a clone of the
+    /// slot's word: none of the arms in front of its fast path applies (a
+    /// slot frame's attribute read, an rw-return context, a sigilless
+    /// parameter shadowing a captured name), the fast path's condition holds,
+    /// and the word is not a cell (which the fast path reads through).
+    // Cost: O(1).
+    fn get_local_reads_plain_clone(&self, code: &CompiledCode, idx: usize) -> bool {
+        if (code.slot_frame_body && super::vm_method_slot_frame::slot_attr_read(code, idx))
+            || self.rw_return_context
+            || code.local_sym(idx).is_some_and(|sym| {
+                code.forced_free_var_syms.contains(&sym) && code.param_locals.contains(&sym)
+            })
+        {
+            return false;
+        }
+        let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
+        self.local_fast_read_name_ok(code, idx, unspoiled)
+            && self
+                .locals
+                .get(idx)
+                .is_some_and(|val| val.is_plain_local_read())
+    }
+}
