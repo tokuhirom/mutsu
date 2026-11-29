@@ -162,6 +162,15 @@ pub(crate) fn nqp_index(v: &Value, needle: &str, from: i64, fold: Fold) -> i64 {
     })
 }
 
+/// [`nqp_index`] with the needle still a `Value`: a `Str` is read where it
+/// lies, anything else is stringified (`nqp::index`'s operand coercion).
+/// Shared by the `nqp::` table and TRIR's typed form.
+///
+/// Cost: O((n - from) * m), n = graphemes of the haystack, m = chars of the needle.
+pub(crate) fn nqp_index_value(v: &Value, needle: &Value, from: i64, fold: Fold) -> i64 {
+    crate::builtins::grapheme_index::with_str(needle, |needle| nqp_index(v, needle, from, fold))
+}
+
 /// `nqp::rindex($s, $needle, $from?)`: -1 when absent. A negative (or absent)
 /// `$from` searches from the end; one past the end dies, as in MoarVM --
 /// except for an empty needle, which just answers -1.

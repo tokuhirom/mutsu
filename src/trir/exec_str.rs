@@ -160,6 +160,49 @@ impl Interpreter {
         self.trir.ns.push(found);
     }
 
+    /// [`super::TrOp::IndexS`], [`super::TrOp::StrToCodesS`],
+    /// [`super::TrOp::StrFromCodesS`] and [`super::TrOp::P6ScalarWithValueS`]:
+    /// each op's own body on its operands.
+    // Cost: as each body states: O((n - from) * m) for `index`, O(n + k) for
+    // `strtocodes`, O(e) for `strfromcodes`, O(1) for `p6scalarwithvalue`.
+    pub(super) fn trir_str_value_op(&mut self, op: &super::TrOp) -> Result<(), RuntimeError> {
+        use super::TrOp;
+        match op {
+            TrOp::IndexS => {
+                let from = self.ipop();
+                let needle = self.opop();
+                let haystack = self.opop();
+                let at = crate::builtins::str_prim::nqp_index_value(
+                    &haystack,
+                    &needle,
+                    from,
+                    crate::builtins::str_prim::Fold::Exact,
+                );
+                self.trir.ns.push(at);
+            }
+            TrOp::StrToCodesS => {
+                let target = self.opop();
+                let mode = self.ipop();
+                let src = self.opop();
+                let v = crate::runtime::nqp_ops_text::nqp_strtocodes(&src, mode, target)?;
+                self.trir.os.push(v);
+            }
+            TrOp::StrFromCodesS => {
+                let codes = self.opop();
+                let v = crate::runtime::nqp_ops_text::nqp_strfromcodes(&codes)?;
+                self.trir.os.push(v);
+            }
+            TrOp::P6ScalarWithValueS => {
+                let value = self.opop();
+                let _descriptor = self.opop();
+                let v = crate::runtime::nqp_ops_list::nqp_p6scalarwithvalue(value);
+                self.trir.os.push(v);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// [`super::TrOp::IsCClassS`]: the op's own body
     /// (`cclass::nqp_iscclass`) on its operands.
     // Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.

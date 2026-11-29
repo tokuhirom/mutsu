@@ -73,45 +73,15 @@ impl Interpreter {
             // silently compared every word after the first against the wrong
             // offsets (`root <abcd abce abde>` answered "abc", not "ab").
             // Cost: O(n + k), n = chars of $str (copied, normalized), k = old elems of $target.
-            "strtocodes" => {
-                let target = args.get(2).cloned().unwrap_or(Value::NIL);
-                // A plain Str is decomposed where it lies: copying its text
-                // into a fresh `String` first was a third of the op for the
-                // short strings JSON::Fast's string scanner hands it.
-                let view = args.first().map(Value::view);
-                let owned;
-                let text: &str = match &view {
-                    Some(ValueView::Str(s)) => s.as_str(),
-                    _ => {
-                        owned = sarg(args, 0);
-                        &owned
-                    }
-                };
-                super::nqp_ops_string::refill_codes(op, text, iarg(args, 1), &target)
-                    .map(|()| target)
-            }
-            // nqp::strfromcodes($codes) -> the string those codepoints spell.
-            // MoarVM strings are NFG, so building one from codepoints
-            // normalizes: rakudo's `nqp::strfromcodes("bå".NFD)` is two
-            // graphemes spelling `bå` precomposed, not the decomposed
-            // sequence it was handed. Without this, `JSON::Fast`'s escaper
-            // — which round-trips every string through `.NFD` and back —
-            // emitted decomposed text for any composed input.
+            "strtocodes" => nqp_strtocodes(
+                args.first().unwrap_or(&Value::NIL),
+                iarg(args, 1),
+                args.get(2).cloned().unwrap_or(Value::NIL),
+            ),
+            // nqp::strfromcodes($codes) -> the string those codepoints spell
+            // (`nqp_strfromcodes`).
             // Cost: O(e), e = elems of $codes (array copied, string built, NFC-normalized).
-            "strfromcodes" => {
-                let codes = args.first().cloned().unwrap_or(Value::NIL);
-                super::nqp_ops_string::codes_to_string(op, &codes).map(|out| {
-                    Value::str(
-                        match crate::builtins::str_prim::normalize(
-                            &out,
-                            crate::builtins::str_prim::Normal::Nfc,
-                        ) {
-                            std::borrow::Cow::Borrowed(_) => out,
-                            std::borrow::Cow::Owned(nfc) => nfc,
-                        },
-                    )
-                })
-            }
+            "strfromcodes" => nqp_strfromcodes(args.first().unwrap_or(&Value::NIL)),
 
             // -- string primitives --
             // nqp::eqat / nqp::eqatic($haystack, $needle, $pos) -> 1 when the
@@ -262,4 +232,42 @@ pub(crate) fn nqp_push_typed(op: &str, target: &Value, val: &Value) -> Result<Va
         _ => Value::int(crate::runtime::to_int(val)),
     };
     push_elem(op, target, val)
+}
+
+/// `nqp::strtocodes($str, $normalization, $target)`: decompose or compose
+/// `src` per the `NORMALIZE_*` mode, put the codepoints in `target`, and
+/// answer it. The target is REPLACED, not appended to (measured against
+/// rakudo), and mutated in place because nqp callers keep their own
+/// reference to it: `String::Utils`'s `root` allocates one buffer and
+/// re-fills it once per word. The one body of the op, for the `nqp::` table
+/// and TRIR's typed form alike.
+// Cost: O(n + k), n = chars of $str (normalized), k = old elems of $target.
+pub(crate) fn nqp_strtocodes(src: &Value, mode: i64, target: Value) -> Result<Value, RuntimeError> {
+    // A plain Str is decomposed where it lies: copying its text into a fresh
+    // `String` first was a third of the op for the short strings JSON::Fast's
+    // string scanner hands it.
+    crate::builtins::grapheme_index::with_str(src, |text| {
+        super::nqp_ops_string::refill_codes("strtocodes", text, mode, &target)
+    })
+    .map(|()| target)
+}
+
+/// `nqp::strfromcodes($codes)`: the string those codepoints spell. MoarVM
+/// strings are NFG, so building one from codepoints normalizes: rakudo's
+/// `nqp::strfromcodes("bå".NFD)` is two graphemes spelling `bå` precomposed,
+/// not the decomposed sequence it was handed. Without this, `JSON::Fast`'s
+/// escaper, which round-trips every string through `.NFD` and back, emitted
+/// decomposed text for any composed input. The one body of the op, for the
+/// `nqp::` table and TRIR's typed form alike.
+// Cost: O(e), e = elems of $codes (string built, NFC-normalized).
+pub(crate) fn nqp_strfromcodes(codes: &Value) -> Result<Value, RuntimeError> {
+    super::nqp_ops_string::codes_to_string("strfromcodes", codes).map(|out| {
+        Value::str(
+            match crate::builtins::str_prim::normalize(&out, crate::builtins::str_prim::Normal::Nfc)
+            {
+                std::borrow::Cow::Borrowed(_) => out,
+                std::borrow::Cow::Owned(nfc) => nfc,
+            },
+        )
+    })
 }
