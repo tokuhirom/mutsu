@@ -695,7 +695,7 @@ impl Interpreter {
     /// routine of a sibling package (`class A { sub nc ... }` next to
     /// `class B { sub nc ... }`) is a different declaration and keeps its own.
     pub(crate) fn clear_wrap_chains_for_name(&mut self, package: Symbol, name: &str) {
-        let cleared = self.dispatch.wraps.write(|wraps| {
+        let cleared = self.dispatch.write_wraps(|wraps| {
             let sub_ids: Vec<u64> = wraps
                 .sub_names
                 .iter()

@@ -32,7 +32,41 @@ impl Interpreter {
         {
             return None;
         }
-        match self.run_method_kernel(kernel, body, receiver, args, 0) {
+        self.run_method_kernel_counted(kernel, body, receiver, args, false)
+    }
+
+    /// [`Self::try_method_kernel`] for a caller that has already proved the
+    /// process-wide gates clear through the specialization gate epoch
+    /// (`crate::spec_gate`; the direct arms of `vm_jit_site_arm`) and checked
+    /// `kernels_on`: no user infix operator (so no `infix:<~>` override, in a
+    /// lexical scope or not), no user `^find_method`, no wrapped routine.
+    /// Only the kernel's own disable latch is left to ask.
+    // Cost: as `try_method_kernel`.
+    pub(super) fn try_method_kernel_folded(
+        &mut self,
+        kernel: &MethodKernel,
+        body: &CompiledCode,
+        receiver: &Value,
+        args: &[Value],
+    ) -> Option<Value> {
+        if kernel.disabled.load(Relaxed) {
+            return None;
+        }
+        self.run_method_kernel_counted(kernel, body, receiver, args, true)
+    }
+
+    /// Run `kernel` and keep its bail streak. `folded`: the process gates
+    /// (`kernel_concat_ok` among them) are already proved clear.
+    // Cost: see `try_method_kernel`.
+    fn run_method_kernel_counted(
+        &mut self,
+        kernel: &MethodKernel,
+        body: &CompiledCode,
+        receiver: &Value,
+        args: &[Value],
+        folded: bool,
+    ) -> Option<Value> {
+        match self.run_method_kernel(kernel, body, receiver, args, 0, folded) {
             Some(value) => {
                 kernel.bail_streak.store(0, Relaxed);
                 Some(value.into_value())
@@ -54,8 +88,9 @@ impl Interpreter {
         receiver: &Value,
         args: &[Value],
         depth: u8,
+        folded: bool,
     ) -> Option<KV> {
-        if kernel.concats && !self.kernel_concat_ok() {
+        if kernel.concats && !folded && !self.kernel_concat_ok() {
             return None;
         }
         let mut stack: [KV; KERNEL_STACK] = std::array::from_fn(|_| KV::I(0));
@@ -97,7 +132,7 @@ impl Interpreter {
                 KOp::SelfMethod(name, memo) => {
                     stack[sp] = match self.kernel_accessor_read(kernel, memo, receiver, name) {
                         AccessorRead::Value(v) => v,
-                        AccessorRead::NotHeld => self.kernel_self_call(name, receiver, depth)?,
+                        AccessorRead::NotHeld => self.kernel_self_call(name, receiver, depth, folded)?,
                         AccessorRead::Bail => return None,
                     };
                     sp += 1;
@@ -143,7 +178,13 @@ impl Interpreter {
     /// plan has no kernel or takes a frame per-call checks a kernel skips, the
     /// method was ever wrapped, or the leaf chain is too deep.
     // Cost: O(1) for the plan-table probe, plus the callee kernel's ops.
-    fn kernel_self_call(&mut self, name: Symbol, receiver: &Value, depth: u8) -> Option<KV> {
+    fn kernel_self_call(
+        &mut self,
+        name: Symbol,
+        receiver: &Value,
+        depth: u8,
+        folded: bool,
+    ) -> Option<KV> {
         if depth >= MAX_SELF_CALL_DEPTH {
             return None;
         }
@@ -168,7 +209,7 @@ impl Interpreter {
         {
             return None;
         }
-        self.run_method_kernel(kernel, body, receiver, &[], depth + 1)
+        self.run_method_kernel(kernel, body, receiver, &[], depth + 1, folded)
     }
 
     /// The receiver's scalar attribute behind local slot `idx` of `body`,
@@ -267,7 +308,7 @@ impl AccessorRead {
 /// Whether kernels may run at all (`vm_kernel::kernels_enabled`).
 // Cost: O(1).
 #[inline]
-fn kernels_on() -> bool {
+pub(super) fn kernels_on() -> bool {
     #[cfg(feature = "jit")]
     {
         super::vm_kernel::kernels_enabled()

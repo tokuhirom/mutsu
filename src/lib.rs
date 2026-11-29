@@ -79,6 +79,7 @@ pub(crate) mod source_comments;
 mod state_scope;
 pub(crate) mod static_str;
 mod static_str_set;
+pub(crate) mod spec_gate;
 mod stats_gate;
 mod str_scan;
 pub mod symbol;

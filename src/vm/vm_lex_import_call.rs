@@ -198,6 +198,7 @@ impl Interpreter {
                     depth: self.routine_stack().len(),
                 },
             );
+            crate::spec_gate::note_change();
             let mut next_ip = ip + 1;
             let result = self.exec_one(
                 code,
