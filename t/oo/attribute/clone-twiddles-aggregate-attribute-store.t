@@ -1,11 +1,12 @@
 use Test;
 
 # `Mu.clone` with twiddles gives the clone its own `@`/`%` attribute
-# objects, so a whole assignment in the clone leaves the original (and
-# sibling clones) alone. Without twiddles the attribute stays shared
-# (Data::Dump::Tree's `self.clone(|%opts)` + `@!renderings = ()`).
+# objects over the original's element buffer: a `push` or an element write
+# shows through (JSON::RPC's `self.clone(:is_batch)`), a whole assignment
+# detaches (Data::Dump::Tree's `self.clone(|%opts)` + `@!renderings = ()`).
+# Without twiddles the attribute is simply shared.
 
-plan 9;
+plan 14;
 
 class C {
     has @!r;
@@ -68,4 +69,22 @@ class C {
         (<a b>.map: -> $v { $d.lines($v) }).map(*.join).join(',');
     };
     is $lines, 'a,b', 'lazy Seqs over twiddled clones keep their own lines';
+}
+
+{
+    class Q { has @.r; has %.h; has $.x }
+    my $c = Q.new(r => [1, 2], h => { a => 1 });
+    my $t = $c.clone(x => 1);
+    $t.r.push: 3;
+    $t.r[0] = 9;
+    $t.h<b> = 2;
+    is-deeply $c.r, [9, 2, 3], 'push and element writes through a twiddled clone show through';
+    is-deeply $c.h, { a => 1, b => 2 }, 'hash element writes show through';
+    $t.r = (7,);
+    is-deeply ($c.r, $t.r), ([9, 2, 3], [7]), 'a whole assignment then detaches the clone';
+    $t.r.push: 8;
+    is-deeply $c.r, [9, 2, 3], 'after detaching, the clone keeps its own array';
+    my $u = $c.clone(x => 2);
+    $c.r = (0,);
+    is-deeply ($c.r, $u.r), ([0], [9, 2, 3]), 'a whole assignment in the original detaches it too';
 }

@@ -42,27 +42,27 @@ impl Interpreter {
         // rakudo's `Mu.clone` takes two paths. Without twiddles only Scalar
         // containers are cloned, so an `@`/`%` attribute stays the very same
         // Array/Hash in both objects. With twiddles EVERY attribute is
-        // `nqp::clone`d: the clone holds its own Array/Hash object, so a
-        // whole assignment (`@!r = ()`, a STORE) in one leaves the other
-        // alone. Data::Dump::Tree relies on it: each `self.clone(|%opts)`
-        // resets `@!renderings` and must not wipe the lines a sibling clone
-        // already returned (#19617).
-        //
-        // TODO: rakudo's cloned Array still shares its reified element
-        // buffer with the original until a STORE replaces it, so a `push` or
-        // element write through a twiddled clone is visible in the original
-        // there; mutsu's Array has no separate buffer level, so this copy
-        // keeps the elements (and their element containers) but not that
-        // sharing.
-        if args.iter().any(|a| matches!(a.view(), ValueView::Pair(..))) {
+        // `nqp::clone`d: two Array/Hash objects over one element buffer, so a
+        // `push` shows through (JSON::RPC's `self.clone(:is_batch)`) while a
+        // whole assignment detaches (Data::Dump::Tree's `self.clone(|%opts)`
+        // + `@!renderings = ()`, #19617). Both objects keep the shared
+        // container and get their slot marked: the next STORE through either
+        // one gives that slot a container of its own (`attr_store_detaches`).
+        let twiddled = args.iter().any(|a| matches!(a.view(), ValueView::Pair(..)));
+        if twiddled {
             for (name, sigil) in &sigil_map {
-                if !matches!(sigil, '@' | '%') {
-                    continue;
-                }
-                if let Some(v) = attrs.get_mut(name.as_str())
-                    && let Some(own) = v.detached_container_copy()
+                // A twiddled attribute gets the twiddle's value: nothing shared.
+                let twiddled_here = args.iter().any(
+                    |a| matches!(a.view(), ValueView::Pair(k, _) if k.as_str() == name.as_str()),
+                );
+                if matches!(sigil, '@' | '%')
+                    && !twiddled_here
+                    && attrs.get(name.as_str()).is_some_and(|v| {
+                        matches!(v.view(), ValueView::Array(..) | ValueView::Hash(_))
+                    })
                 {
-                    *v = own;
+                    attrs.mark_detach_on_store(name.as_str());
+                    attributes.peek(|orig| orig.mark_detach_on_store(name.as_str()));
                 }
             }
         }

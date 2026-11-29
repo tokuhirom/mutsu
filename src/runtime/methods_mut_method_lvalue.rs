@@ -1632,7 +1632,12 @@ impl Interpreter {
                 // `Mu.clone` deliberately shares between original and clone
                 // ("Hash and Array attribute modifications in clone appear in
                 // original as well"). Keep the container, replace its contents.
+                // After a twiddled `clone` the slot shares its container
+                // with the other object; this store detaches it (#19617).
+                let detaches = matches!(attr_sigil, '@' | '%')
+                    && attributes.peek(|map| map.take_detach_on_store(attr_key.as_str()));
                 if matches!(attr_sigil, '@' | '%')
+                    && !detaches
                     && let Some(existing) = updated.get(&attr_key).map(|v| v.deref_container())
                 {
                     // A custom constructor can leave a typed aggregate attribute

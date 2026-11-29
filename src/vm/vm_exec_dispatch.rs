@@ -1511,6 +1511,9 @@ impl Interpreter {
                     && !is_bind_ctx
                     && !is_rebind
                     && (name.starts_with("@!") || name.starts_with("%!"))
+                    // After a twiddled `clone` the slot shares its container
+                    // with the other object: this store detaches it (#19617).
+                    && !self.self_attr_store_detaches(&name)
                     && let Some(current) = self.read_self_attr_cell(&name)
                     && let Some(stored) = Self::container_rebuild_in_place(&current, &val)
                 {

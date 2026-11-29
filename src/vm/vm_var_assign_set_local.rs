@@ -1781,15 +1781,33 @@ impl Interpreter {
         // attribute's container, so a holder of it (`my $y = @!x`, an
         // accessor's result, a `:=` alias) kept the old contents -- rakudo's
         // `Array.STORE` keeps the container (#19399).
-        let attr_cell_container =
-            if code.is_private_aggregate_attr_slot(idx) && !is_bind && !is_rebind && !is_vardecl {
-                self.read_self_attr_cell_slot(code, idx)
-            } else {
-                None
-            };
+        //
+        // After a twiddled `clone` the attribute shares its container with
+        // the other object, and this store gives it one of its own instead
+        // (`attr_store_detaches`, #19617): no in-place refill at all.
+        let attr_store_detaches = code.is_private_aggregate_attr_slot(idx)
+            && !is_bind
+            && !is_rebind
+            && !is_vardecl
+            && self.self_attr_slot_store_detaches(code, idx);
+        let attr_cell_container = if code.is_private_aggregate_attr_slot(idx)
+            && !is_bind
+            && !is_rebind
+            && !is_vardecl
+            && !attr_store_detaches
+        {
+            self.read_self_attr_cell_slot(code, idx)
+        } else {
+            None
+        };
         let inplace_source = attr_cell_container.as_ref().unwrap_or(&self.locals[idx]);
         let inplace_old_array: Option<crate::gc::Gc<crate::value::ArrayData>> =
-            if name.starts_with('@') && !is_bind && !is_rebind && !is_vardecl && !is_anon_container
+            if name.starts_with('@')
+                && !is_bind
+                && !is_rebind
+                && !is_vardecl
+                && !is_anon_container
+                && !attr_store_detaches
             {
                 if let ValueView::Array(gc, _) = inplace_source.view() {
                     Some(gc.clone())
@@ -1800,7 +1818,12 @@ impl Interpreter {
                 None
             };
         let inplace_old_hash: Option<crate::gc::Gc<crate::value::HashData>> =
-            if name.starts_with('%') && !is_bind && !is_rebind && !is_vardecl && !is_anon_container
+            if name.starts_with('%')
+                && !is_bind
+                && !is_rebind
+                && !is_vardecl
+                && !is_anon_container
+                && !attr_store_detaches
             {
                 if let ValueView::Hash(gc) = inplace_source.view() {
                     Some(gc.clone())

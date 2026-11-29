@@ -1,17 +1,22 @@
-# A twiddled clone owns its `@` and `%` attributes
+# A twiddled clone's `@`/`%` attribute detaches on its next whole assignment
 
-`$obj.clone(:attr(v))` now gives the clone its own `Array`/`Hash` for every
-`@`/`%` attribute. A whole assignment such as `@!lines = ()` in the clone no
-longer clears the original's or a sibling clone's array. rakudo behaves the same
-way, because with twiddles `Mu.clone` runs `nqp::clone` on every attribute. A
-clone without twiddles still shares the attribute with the original, as in
-rakudo.
+`$obj.clone(:attr(v))` now matches rakudo for `@`/`%` attributes. A `push` or an
+element write through either object still shows in the other. A whole
+assignment (`@!lines = ()`, `$obj.lines = ...`) gives the assigned object an
+attribute container of its own.
 
-Data::Dump::Tree depends on this. Each dump does `self.clone(|%opts)` and then
-resets `@!renderings`. With `:flat`, the nested horizontal renderer used to lose
-every block except the last, and `t/04_flat.rakutest` passed only 5 of its 23
-tests. It now passes all 23, as on rakudo.
+rakudo gets this because a twiddled `Mu.clone` runs `nqp::clone` on every
+attribute, which leaves two container objects over one element buffer. In mutsu
+an `Array`/`Hash` value is its own storage, so both objects keep the same
+container. A twiddled clone marks the slot in both objects
+(`src/value/attr_detach.rs`), and the next whole assignment through a marked slot
+stores a fresh container instead of refilling the shared one. A clone without
+twiddles shares the attribute outright, as before.
 
-mutsu copies the elements, while rakudo shares the element buffer until the next
-STORE. So a `push` through a twiddled clone stays in the clone. That difference
-is recorded as a pending divergence (`docs/rakudo-divergences.md`, C14).
+Data::Dump::Tree depends on the detaching half. Each dump runs
+`self.clone(|%opts)` and then resets `@!renderings`. Since main started refilling
+an attribute's container in place on a whole assignment, that reset wiped the
+blocks a sibling clone had already returned, and `t/04_flat.rakutest` passed 5
+of its 23 tests. It passes all 23 again, as on rakudo. JSON::RPC's
+`self.clone(:is_batch)`, which pushes onto the shared `@!stack`, depends on the
+sharing half.
