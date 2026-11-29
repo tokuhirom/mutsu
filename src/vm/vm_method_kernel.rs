@@ -233,10 +233,7 @@ impl MethodKernel {
                 k,
                 KOp::Add | KOp::Sub | KOp::Mul | KOp::PowConst(_) | KOp::Sqrt | KOp::Concat
             )
-        }) || matches!(
-            ops.as_slice(),
-            [KOp::Int(_) | KOp::Num(_) | KOp::Str(_)]
-        );
+        }) || matches!(ops.as_slice(), [KOp::Int(_) | KOp::Num(_) | KOp::Str(_)]);
         let concats = ops.iter().any(|k| matches!(k, KOp::Concat));
         (depth == 1 && worth && max_depth <= KERNEL_STACK).then(|| MethodKernel {
             ops: ops.into_boxed_slice(),
