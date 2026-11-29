@@ -88,15 +88,26 @@ impl Value {
     /// Whether this value (seen through a container cell) is an array marked
     /// by [`Value::bound_slice_array`] or [`Value::with_bound_slice_flag`].
     // Cost: O(1).
+    //
+    // Every scalar store asks it of the slot it overwrites, so the two tag
+    // probes are inline here and only a container's walk is a call (the
+    // recursion kept the whole function out of line).
     #[inline]
     pub fn is_bound_slice(&self) -> bool {
         if let Some(data) = self.as_array_data() {
             data.bound_slice
         } else if self.is_container_ref() {
-            self.deref_container().is_bound_slice()
+            self.container_holds_bound_slice()
         } else {
             false
         }
+    }
+
+    /// [`Self::is_bound_slice`] of a `ContainerRef`'s content.
+    // Cost: O(d), d = nesting depth of container cells.
+    #[inline(never)]
+    fn container_holds_bound_slice(&self) -> bool {
+        self.deref_container().is_bound_slice()
     }
 
     /// A copy of this `Array`/`Hash` that shares nothing with the original: a
