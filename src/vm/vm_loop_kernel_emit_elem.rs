@@ -182,7 +182,10 @@ impl Em<'_, '_> {
                     (w::NUM_PAGE_MAX - w::NUM_PAGE_MIN) as i64,
                 );
                 self.guard(ok);
-                let bits = self.b.ins().iadd_imm_s(word, (w::DOUBLE_OFFSET as i64).wrapping_neg());
+                let bits = self
+                    .b
+                    .ins()
+                    .iadd_imm_s(word, (w::DOUBLE_OFFSET as i64).wrapping_neg());
                 self.b.ins().bitcast(types::F64, MemFlagsData::new(), bits)
             }
         }
