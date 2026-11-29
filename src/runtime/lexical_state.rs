@@ -42,6 +42,81 @@ impl MainlineLexicalOwner {
     }
 }
 
+/// The readonly state of the sigilless parameters a positional-light call
+/// bound into slots only the routine's own ops can name (#19455).
+///
+/// The general binder records a sigilless parameter's verdict as the env key
+/// `__mutsu_sigilless_readonly::<name>`, and the light binder used to as well.
+/// That write was the light frame's first by-name write, so it made the
+/// frame's born-empty env overlay allocate on every call. A slot that no
+/// closure captures and no by-name or reflective read reaches
+/// ([`CompiledCode::lean_sigilless_param_slot`](crate::opcode::CompiledCode::lean_sigilless_param_slot))
+/// can only be asked about by the routine's own ops, so the light binder
+/// records the verdict here instead and those ops' readers ask
+/// `Interpreter::light_sigilless_slot_mark` first.
+///
+/// One record, for the innermost light frame that set it: the call saves the
+/// previous record and puts it back when its frame closes, so the record
+/// always names a live frame or none. `base` and `code` say which frame and
+/// which body it describes; a reader running any other frame or body falls
+/// back to the env key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LightSigillessMarks {
+    /// `Locals::base` of the light frame the record describes
+    /// (`usize::MAX`: no frame).
+    pub(crate) base: usize,
+    /// The address of the routine body (`CompiledCode`) that frame runs.
+    pub(crate) code: usize,
+    /// The storage names (`\v`, as [`Symbol::raw`]) of the parameters whose
+    /// verdict lives here; the first `len` entries are used.
+    pub(crate) names: [u32; LightSigillessMarks::CAPACITY],
+    /// How many entries of `names` are used.
+    pub(crate) len: u8,
+    /// Bit `i` set: `names[i]` is bound readonly.
+    pub(crate) readonly: u8,
+}
+
+impl LightSigillessMarks {
+    /// How many parameters one record holds; a routine with more lean
+    /// sigilless parameters keeps env markers for the rest.
+    pub(crate) const CAPACITY: usize = 4;
+
+    /// No frame.
+    pub(crate) const NONE: Self = Self {
+        base: usize::MAX,
+        code: 0,
+        names: [0; Self::CAPACITY],
+        len: 0,
+        readonly: 0,
+    };
+
+    /// The verdict recorded for `name` (`Some(true)` readonly), if any.
+    // Cost: O(CAPACITY).
+    #[inline]
+    pub(crate) fn verdict(&self, name: Symbol) -> Option<bool> {
+        self.names[..self.len as usize]
+            .iter()
+            .position(|&n| n == name.raw())
+            .map(|i| self.readonly & (1 << i) != 0)
+    }
+
+    /// Record `name`'s verdict, or `false` when the record is full.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn push(&mut self, name: Symbol, readonly: bool) -> bool {
+        let i = self.len as usize;
+        if i >= Self::CAPACITY {
+            return false;
+        }
+        self.names[i] = name.raw();
+        if readonly {
+            self.readonly |= 1 << i;
+        }
+        self.len += 1;
+        true
+    }
+}
+
 pub(crate) struct LexicalState {
     /// The class or role whose package body (or role body, re-run at a
     /// composition) is running, innermost last. A block's
@@ -326,6 +401,9 @@ pub(crate) struct LexicalState {
     /// walk (and its key construction) is skipped. Set at every alias-insert site (see
     /// `sigilless_alias_key`). Never cleared, so removing an alias still resolves.
     pub(crate) sigilless_alias_seen: bool,
+    /// The innermost positional-light frame's sigilless parameter verdicts
+    /// (#19455). See [`LightSigillessMarks`].
+    pub(crate) light_sigilless_marks: LightSigillessMarks,
     /// Set of variable names that are readonly (default parameter binding).
     /// Copy-on-write and `Symbol`-keyed — see [`ReadonlySet`]. Boxed (its own
     /// heap allocation, separate from `Interpreter`'s) so
@@ -453,6 +531,7 @@ impl LexicalState {
             var_bindings: HashMap::new(),
             atomic_var_seen: false,
             sigilless_alias_seen: false,
+            light_sigilless_marks: LightSigillessMarks::NONE,
             readonly_vars: Box::new(std::cell::RefCell::new(
                 crate::runtime::ReadonlySet::default(),
             )),
@@ -526,6 +605,8 @@ impl LexicalState {
             // copied into the child env, so the child must keep walking the chain.
             atomic_var_seen: self.atomic_var_seen,
             sigilless_alias_seen: self.sigilless_alias_seen,
+            // A thread starts with no light frame of its own.
+            light_sigilless_marks: LightSigillessMarks::NONE,
             readonly_vars: Box::new(std::cell::RefCell::new(
                 crate::runtime::ReadonlySet::default(),
             )),

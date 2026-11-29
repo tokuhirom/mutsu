@@ -72,6 +72,7 @@ impl Interpreter {
             && !crate::env::sigilless_readonly_key_possible_for(sym)
             && !Self::lean_readonly_term_named(code, sym)
             && !self.is_readonly_sym(sym)
+            && !self.light_sigilless_readonly_live()
     }
 
     /// [`Self::exec_check_read_only_op`] once its gates did not all clear.
@@ -86,6 +87,15 @@ impl Interpreter {
         // the marker branch below would.
         if Self::lean_readonly_term_named(code, code.const_sym(name_idx)) {
             return self.lean_readonly_term_assign(code, name_idx);
+        }
+        // A light-bound sigilless parameter whose verdict the frame's record
+        // keeps (#19455): readonly decides as the marker branch below would,
+        // writable lets the store through (it shadows any same-named marker
+        // an outer frame left visible).
+        match self.light_sigilless_sym_mark(code.const_sym(name_idx)) {
+            Some(true) => return self.lean_readonly_term_assign(code, name_idx),
+            Some(false) => return Ok(()),
+            None => {}
         }
         // A free variable (not a local of this code) resolves to a binding in
         // another frame. When that binding is a readonly binding cell, the
@@ -189,15 +199,22 @@ impl Interpreter {
     /// Whether local `slot` is a readonly sigilless term holding a plain value
     /// (not a container a call result handed back): the term IS that value, so
     /// it passes the value where a variable would pass its container, and its
-    /// `.VAR` is the value (ADR-17376).
+    /// `.VAR` is the value (ADR-17376). A sigilless parameter the light frame's
+    /// record keeps as readonly is one too (#19455).
     // Cost: O(1).
     #[inline]
     pub(super) fn readonly_term_holds_value(&self, code: &CompiledCode, slot: u32) -> bool {
-        code.readonly_term_slot(slot as usize)
-            && self
-                .locals
-                .get(slot as usize)
-                .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
+        let plain = |v: &Value| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref();
+        if code.readonly_term_slot(slot as usize) {
+            return self.locals.get(slot as usize).is_some_and(plain);
+        }
+        // A readonly parameter bound to an itemized Array (`f($[1, 2])`)
+        // still has that item's Scalar for its `.VAR`, as the by-name
+        // `.VAR` path decides for a marked parameter.
+        self.light_sigilless_slot_mark(code, slot as usize) == Some(true)
+            && self.locals.get(slot as usize).is_some_and(|v| {
+                plain(v) && !matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized())
+            })
     }
 
     /// Whether local `slot` is a slot-closed `for` topic (ADR-19613 D1)
@@ -230,7 +247,8 @@ impl Interpreter {
         sym: crate::symbol::Symbol,
     ) -> bool {
         slot != u32::MAX
-            && crate::env::sigilless_readonly_keys_possible()
+            && (crate::env::sigilless_readonly_keys_possible()
+                || self.light_sigilless_readonly_live())
             && crate::runtime::term_names::term_spelling(sym.as_str()).is_some()
             // The slot holds the value itself: a term bound to a container,
             // a Proxy (a sigilless `\SELF` parameter) or a variable keeps
@@ -239,12 +257,15 @@ impl Interpreter {
                 .locals
                 .get(slot as usize)
                 .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
-            && code.readonly_sym(slot as usize).is_some_and(|key| {
-                matches!(
-                    self.env().get_sym(key).map(Value::view),
-                    Some(ValueView::Bool(true))
-                )
-            })
+            && match self.light_sigilless_slot_mark(code, slot as usize) {
+                Some(readonly) => readonly,
+                None => code.readonly_sym(slot as usize).is_some_and(|key| {
+                    matches!(
+                        self.env().get_sym(key).map(Value::view),
+                        Some(ValueView::Bool(true))
+                    )
+                }),
+            }
     }
 
     /// An assignment to a lean readonly term: what the env-marker branch of
@@ -319,6 +340,12 @@ impl Interpreter {
         if Self::lean_readonly_term_named(code, name_sym) {
             return Err(self.incdec_readonly_error(code, op, name));
         }
+        // A light-bound sigilless parameter's verdict (#19455).
+        match self.light_sigilless_sym_mark(name_sym) {
+            Some(true) => return Err(self.incdec_readonly_error(code, op, name)),
+            Some(false) => return Ok(()),
+            None => {}
+        }
         let decision = if crate::value::readonly_binding_cells_possible() {
             self.free_var_binding_decision(code, name, name_sym)
                 .or_else(|| self.own_slot_rebind_decision(code, name_sym))
@@ -361,6 +388,12 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         if Self::lean_readonly_term_named(code, name_sym) {
             return Err(self.readonly_term_error(code, name_sym, name));
+        }
+        // A light-bound sigilless parameter's verdict (#19455).
+        match self.light_sigilless_sym_mark(name_sym) {
+            Some(true) => return Err(self.readonly_term_error(code, name_sym, name)),
+            Some(false) => return Ok(()),
+            None => {}
         }
         if self
             .check_named_incdec_readonly(code, name, name_sym, "postfix:<++>")
