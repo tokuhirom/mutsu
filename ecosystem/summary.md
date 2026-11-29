@@ -7,9 +7,9 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.4%** (1332/1340) |
-| file parity | 99.8% (5162/5173) |
-| assertion parity | 99.9% |
+| **dist parity** (published headline) | **99.7%** (1336/1340) |
+| file parity | 99.9% (5169/5173) |
+| assertion parity | 100.0% |
 | accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 14 |
 
@@ -17,10 +17,9 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 3 |
-| `green` | 1332 |
+| `green` | 1336 |
 | `no_baseline` | 330 |
-| `partial` | 7 |
-| `red` | 1 |
+| `partial` | 4 |
 | out of scope (`exclude.txt`, any status) | 14 |
 
 ## Regressed since the previous ledger
@@ -29,12 +28,7 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-- `Data::Dump::Tree` 2.9.4: green → partial (1 file lost parity: `t/04_flat.rakutest`)
-- `Net::protoent` 0.0.3: green → partial (2 files lost parity: `t/getprotobyname.t`, `t/getprotobynamevar.t`)
-- `Net::servent` 0.0.3: green → partial (2 files lost parity: `t/getservbyname.t`, `t/getservbynamevar.t`)
-- `TOML::Thumb` 0.2: green → partial (1 file lost parity: `t/valid.t`)
-- `User::grent` 0.0.4: green → partial (2 files lost parity: `t/getgrnam.t`, `t/getgrnamvar.t`)
-- `ValueClass` 0.0.10: green → red (1 file lost parity: `t/01-basic.rakutest`)
+_None._
 
 ## Distributions
 
@@ -1104,8 +1098,8 @@ lost parity (a file rakudo now fails is not counted).
 | `Net::NetRC` | 0.0.7 | green | 2/2 |
 | `Net::Postgres` | 0.0.4 | green | 1/1 |
 | `Net::Postgres::Abstract` | 0.0.2 | no_baseline | — |
-| `Net::protoent` | 0.0.3 | partial | 1/3 |
-| `Net::servent` | 0.0.3 | partial | 1/3 |
+| `Net::protoent` | 0.0.3 | green | 3/3 |
+| `Net::servent` | 0.0.3 | green | 3/3 |
 | `Net::SMTP` | 1.2.3 | no_baseline | — |
 | `Net::Snapcast` | 0.0.6 | green | 1/1 |
 | `Net::Whois` | 0.0.3 | green | 4/4 |
@@ -1634,7 +1628,7 @@ lost parity (a file rakudo now fails is not counted).
 | `URI::Template` | 0.0.11 | green | 8/8 |
 | `URL::Find` | 0.2.3 | green | 6/6 |
 | `Usage::Utils` | 0.1.9 | green | 1/1 |
-| `User::grent` | 0.0.4 | partial | 1/3 |
+| `User::grent` | 0.0.4 | green | 3/3 |
 | `User::Language` | 0.5.2 | green | 1/1 |
 | `User::pwent` | 0.0.4 | green | 3/3 |
 | `User::Timezone` | 0.3.3 | green | 3/3 |
@@ -1643,7 +1637,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Util::Uuencode` | 0.0.3 | green | 2/2 |
 | `UUID::V4` | 1.0.0 | green | 1/1 |
 | `Uxmal` | 1 | green | 3/3 |
-| `ValueClass` | 0.0.10 | red | 0/1 |
+| `ValueClass` | 0.0.10 | green | 1/1 |
 | `ValueList` | 0.0.5 | green | 1/1 |
 | `ValueMap` | 0.0.3 | green | 1/1 |
 | `ValuePair` | 0.0.3 | green | 1/1 |
