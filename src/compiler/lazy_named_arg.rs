@@ -27,7 +27,9 @@ impl Compiler {
             return 0;
         };
         match (left.as_ref(), right.as_ref()) {
-            (Expr::Literal(_), Expr::Var(name)) if Self::is_plain_lexical_name(name) => {
+            (Expr::Literal(_), Expr::Var(name))
+                if Self::is_plain_lexical_name(name) || name == "_" =>
+            {
                 right.as_ref() as *const Expr as usize
             }
             _ => 0,
