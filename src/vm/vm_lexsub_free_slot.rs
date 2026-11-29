@@ -243,6 +243,11 @@ impl Interpreter {
 
     /// Debug builds: the by-name read of a first `GetLexFree` read answers
     /// exactly what the alias taken directly does.
+    ///
+    /// Only while no other thread can be writing: the two reads are not
+    /// atomic together, so a concurrent writer replacing the value between
+    /// them (`$cache = ...` under a `Lock` in another thread) makes them
+    /// differ although both are right.
     #[cfg(debug_assertions)]
     fn debug_assert_lex_free_agrees(
         &mut self,
@@ -252,6 +257,12 @@ impl Interpreter {
         ip: usize,
         direct: &Value,
     ) -> Result<(), RuntimeError> {
+        if self.is_thread_clone()
+            || crate::value::container_lock::multi_mutator_threads_live()
+            || self.threads.shared_vars_active
+        {
+            return Ok(());
+        }
         let mut probe_ip = ip;
         self.exec_lex_free_by_name(code, name_idx, kind, &mut probe_ip)?;
         let by_name = self.stack.pop().unwrap_or(Value::NIL);
