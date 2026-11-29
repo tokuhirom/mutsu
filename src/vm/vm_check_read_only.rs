@@ -204,12 +204,17 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(super) fn readonly_term_holds_value(&self, code: &CompiledCode, slot: u32) -> bool {
-        (code.readonly_term_slot(slot as usize)
-            || self.light_sigilless_slot_mark(code, slot as usize) == Some(true))
-            && self
-                .locals
-                .get(slot as usize)
-                .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
+        let plain = |v: &Value| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref();
+        if code.readonly_term_slot(slot as usize) {
+            return self.locals.get(slot as usize).is_some_and(plain);
+        }
+        // A readonly parameter bound to an itemized Array (`f($[1, 2])`)
+        // still has that item's Scalar for its `.VAR`, as the by-name
+        // `.VAR` path decides for a marked parameter.
+        self.light_sigilless_slot_mark(code, slot as usize) == Some(true)
+            && self.locals.get(slot as usize).is_some_and(|v| {
+                plain(v) && !matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized())
+            })
     }
 
     /// Whether local `slot`, a sigilless term named `sym`, carries the
