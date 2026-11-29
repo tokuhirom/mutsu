@@ -37,6 +37,22 @@ pub(crate) use compiled::{decode_compiled, encode_compiled};
 /// shared with every nested decode of the same entry.
 pub(crate) struct DecodeCtx {
     symbols: std::sync::Arc<[Symbol]>,
+    /// The TRIR chunks this decode has produced for statically linked
+    /// callees, by `(CompiledFns key, fingerprint)`: every link to the same
+    /// callee shares one chunk again, as it did when compiled (an encoded
+    /// link carries its callee's chunk inline).
+    pub(crate) linked_chunks:
+        rustc_hash::FxHashMap<(Symbol, u64), std::sync::Arc<crate::trir::TrChunk>>,
+}
+
+impl DecodeCtx {
+    // Cost: O(1).
+    fn new(symbols: std::sync::Arc<[Symbol]>) -> Self {
+        DecodeCtx {
+            symbols,
+            linked_chunks: Default::default(),
+        }
+    }
 }
 
 /// The string table an [`encode`] call is building.
@@ -73,7 +89,7 @@ pub(crate) fn encode_nested<T: Encode>(value: &T) -> Result<Vec<u8>, EncodeError
 // Cost: O(n), n = size of the value.
 pub(crate) fn decode_nested<T: Decode<DecodeCtx>>(bytes: &[u8]) -> Option<T> {
     let symbols = DECODE_SYMBOLS.with(|s| s.borrow().clone())?;
-    let ctx = DecodeCtx { symbols };
+    let ctx = DecodeCtx::new(symbols);
     bincode::decode_from_slice_with_context(bytes, config(), ctx)
         .ok()
         .map(|(value, _)| value)
@@ -129,7 +145,7 @@ pub(crate) fn decode<T: Decode<DecodeCtx>>(bytes: &[u8]) -> Result<T, DecodeErro
     }
     let outer = DECODE_SYMBOLS.with(|s| s.borrow_mut().replace(symbols.clone()));
     let _restore = Restore(outer);
-    let ctx = DecodeCtx { symbols };
+    let ctx = DecodeCtx::new(symbols);
     let (value, _) = bincode::decode_from_slice_with_context(&bytes[used..], config(), ctx)?;
     Ok(value)
 }
@@ -151,9 +167,7 @@ pub(crate) fn decode_body<T: Decode<DecodeCtx>>(
     }
     let outer = DECODE_SYMBOLS.with(|s| s.borrow_mut().replace(symbols.clone()));
     let _restore = Restore(outer);
-    let ctx = DecodeCtx {
-        symbols: symbols.clone(),
-    };
+    let ctx = DecodeCtx::new(symbols.clone());
     let (value, _) = bincode::decode_from_slice_with_context(bytes, config(), ctx)?;
     Ok(value)
 }

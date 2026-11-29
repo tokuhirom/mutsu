@@ -17,8 +17,7 @@ use crate::symbol::Symbol;
 /// Linking only ever points at a routine declared EARLIER in the same
 /// compile (a forward or self reference is a generic call), so these `Arc`s
 /// cannot form a cycle.
-#[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
-#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+#[derive(Debug, Clone, bincode::Encode)]
 pub(crate) struct TrLink {
     /// The callee's `CompiledFns` key, as its declaration produced it.
     pub(crate) key: Symbol,
@@ -56,3 +55,33 @@ impl TrLink {
             .is_none_or(|cf| cf.fingerprint == self.fingerprint)
     }
 }
+
+impl bincode::Decode<crate::precomp_codec::DecodeCtx> for TrLink {
+    /// The derived field order, with the callee's chunk shared with every
+    /// other link to the same callee in this decode
+    /// (`DecodeCtx::linked_chunks`): a per-chunk memo keyed by its identity
+    /// (the free-variable cache, an inlined callee's remembered bindings)
+    /// then sees one callee, not one copy per call site.
+    // Cost: O(n), n = size of the encoded chunk.
+    fn decode<D: bincode::de::Decoder<Context = crate::precomp_codec::DecodeCtx>>(
+        decoder: &mut D,
+    ) -> Result<Self, bincode::error::DecodeError> {
+        let key: Symbol = bincode::Decode::decode(decoder)?;
+        let fingerprint: u64 = bincode::Decode::decode(decoder)?;
+        let chunk: std::sync::Arc<TrChunk> = bincode::Decode::decode(decoder)?;
+        let pkg: Option<Symbol> = bincode::Decode::decode(decoder)?;
+        let chunk = decoder
+            .context()
+            .linked_chunks
+            .entry((key, fingerprint))
+            .or_insert(chunk)
+            .clone();
+        Ok(TrLink {
+            key,
+            fingerprint,
+            chunk,
+            pkg,
+        })
+    }
+}
+bincode::impl_borrow_decode_with_context!(TrLink, crate::precomp_codec::DecodeCtx);
