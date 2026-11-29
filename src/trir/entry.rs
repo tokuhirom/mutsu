@@ -526,8 +526,8 @@ impl Interpreter {
 /// look inside it.
 #[inline]
 pub(super) fn deref_cell(v: &Value) -> Value {
-    match v.view() {
-        ValueView::ContainerRef(cell) => cell.load(),
-        _ => v.clone(),
+    match v.as_container_ref() {
+        Some(cell) => cell.load(),
+        None => v.clone(),
     }
 }

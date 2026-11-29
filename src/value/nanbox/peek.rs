@@ -34,7 +34,7 @@ unsafe fn clone_arc<T>(bits: u64) -> Arc<T> {
 /// # Safety
 /// `bits` must be a live word packed with a `Gc<T>` payload, borrowed for `'a`.
 #[inline]
-unsafe fn peek_gc<'a, T: Trace + 'static>(bits: u64) -> &'a T {
+pub(super) unsafe fn peek_gc<'a, T: Trace + 'static>(bits: u64) -> &'a T {
     let g = ManuallyDrop::new(unsafe { take_gc::<T>(bits) });
     // SAFETY: the pointee outlives 'a because the word owns a strong Gc
     // reference for at least that long; `g` is only a borrow-shaped handle.
@@ -51,7 +51,7 @@ unsafe fn arc_guard<'a, T>(bits: u64) -> ArcRef<'a, T> {
 /// # Safety
 /// `bits` must be a live word packed with a `Gc<T>` payload, borrowed for `'a`.
 #[inline]
-unsafe fn gc_guard<'a, T: Trace + 'static>(bits: u64) -> GcRef<'a, T> {
+pub(super) unsafe fn gc_guard<'a, T: Trace + 'static>(bits: u64) -> GcRef<'a, T> {
     RefGuard::from_reconstructed(unsafe { take_gc::<T>(bits) })
 }
 

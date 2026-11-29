@@ -6,7 +6,14 @@ impl Interpreter {
         // A lazy Match can be tested for truthiness without materializing its
         // capture map. Do not inspect it as an Instance just to determine
         // whether it is a Failure.
-        if stack.last().is_some_and(Value::is_lazy_match_value) {
+        // The class is read by a tag probe first: the operand is almost never
+        // a Failure, and `view()` would decode whatever it is.
+        // `is_some_and`: the symbol is looked up only for an Instance.
+        if !stack
+            .last()
+            .and_then(Value::plain_instance_class)
+            .is_some_and(|c| c == crate::sym!("Failure"))
+        {
             return;
         }
         if let Some(ValueView::Instance {
@@ -4179,8 +4186,9 @@ impl Interpreter {
             // Cost: O(1), or O(k) for a Seq of k elements (copied into a List).
             OpCode::SeqToList => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                let out = match val.view() {
-                    ValueView::Seq(items) => Value::array(items.to_vec()),
+                // Tag probe first: only a Seq is copied, anything else passes.
+                let out = match val.is_seq_value().then(|| val.view()) {
+                    Some(ValueView::Seq(items)) => Value::array(items.to_vec()),
                     _ => val,
                 };
                 self.stack.push(out);
@@ -4189,10 +4197,8 @@ impl Interpreter {
             // Cost: O(k), k = elements (copied into a Seq); O(1) for a non-List.
             OpCode::ListToSeq => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                let out = match val.view() {
-                    ValueView::Array(items, kind) if !kind.is_real_array() => {
-                        Value::seq(items.to_vec())
-                    }
+                let out = match val.as_array() {
+                    Some((items, kind)) if !kind.is_real_array() => Value::seq(items.to_vec()),
                     _ => val,
                 };
                 self.stack.push(out);
@@ -4345,6 +4351,7 @@ impl Interpreter {
             // Cost: O(1); O(k) when a lazy list is sunk here, k = elements forced.
             OpCode::Pop => {
                 if let Some(popped) = self.stack.pop()
+                    && popped.is_lazy_list_value()
                     && let ValueView::LazyList(list) = popped.view()
                     // A lazy `@`-array, an itemized Seq and a `.cache`d view are
                     // not drained by `sink` (the `SinkPop` rule): a module whose
@@ -4420,7 +4427,13 @@ impl Interpreter {
                 // A promise its worker already broke is fatal right here: it
                 // is being sunk, so nothing can observe it any more (#9767).
                 // A user `uncaught_handler` replaces that default.
-                let unhandled = match self.stack.last().map(Value::view) {
+                // A tag probe first: the sunk value is almost never a Promise.
+                let unhandled = match self
+                    .stack
+                    .last()
+                    .filter(|v| v.is_promise_value())
+                    .map(Value::view)
+                {
                     Some(ValueView::Promise(shared)) => shared.mark_unhandled(),
                     _ => None,
                 };
@@ -4437,7 +4450,10 @@ impl Interpreter {
             OpCode::SinkPopAssign => {
                 self.sync_source_line(code, *ip);
                 if let Some(val) = self.stack.pop() {
-                    match val.view() {
+                    // As in `SinkPop`: only a LazyList or a Seq needs the
+                    // payload, so anything else skips the `view()` decode.
+                    let lazy_payload = val.is_lazy_list_value() || val.is_seq_value();
+                    match lazy_payload.then(|| val.view()) {
                         // Keep SinkPop's lazy handling: mutsu's lazy closures do
                         // not yet track later mutations of captured outer
                         // lexicals, so leaving `@a[$i] = gather ... for ...;`
@@ -4447,9 +4463,9 @@ impl Interpreter {
                         // `@`-array is an Array, whose `sink` is a no-op, the
                         // same exemption `SinkPop` makes: sinking `%h<f> :=
                         // @fib` must not force an infinite sequence (#10861).
-                        ValueView::LazyList(list)
+                        Some(ValueView::LazyList(list))
                             if list.is_cached_no_sink() || list.in_array_context() => {}
-                        ValueView::LazyList(list) => {
+                        Some(ValueView::LazyList(list)) => {
                             self.force_lazy_list_vm(&list)?;
                         }
                         // ADR-0058: a `.map`/`.grep` Seq assigned into a
@@ -4461,7 +4477,7 @@ impl Interpreter {
                         // exemption through `SeqBody::mark_itemized`; an
                         // ELEMENT store has no equivalent hook, so recognise
                         // the source kind here instead.
-                        ValueView::Seq(body)
+                        Some(ValueView::Seq(body))
                             if body.needs_touch() && !body.is_map_grep_source() =>
                         {
                             let body = std::sync::Arc::clone(&body);
@@ -4565,10 +4581,9 @@ impl Interpreter {
                         None
                     } else if val.is_lazy_match_value() {
                         Some(val.match_dispatch_class().to_string())
-                    } else if let ValueView::Instance { class_name, .. } = val.view() {
-                        Some(class_name.resolve())
                     } else {
-                        None
+                        val.plain_instance_class()
+                            .map(|class_name| class_name.resolve())
                     };
                     let sink_class = instance_class.filter(|cn| {
                         self.has_user_method(cn, "sink") && !self.has_user_method(cn, "STORE")
@@ -4625,7 +4640,11 @@ impl Interpreter {
                         *ip += 1;
                         return Ok(());
                     }
-                    match val.view() {
+                    // Only a LazyList or a Seq takes the arms below that need
+                    // the payload, so anything else skips the `view()` decode
+                    // (two tag probes) and goes straight to the Failure/Proc tail.
+                    let lazy_payload = val.is_lazy_list_value() || val.is_seq_value();
+                    match lazy_payload.then(|| val.view()) {
                         // A `.cache`-returned view is a cached, re-iterable list;
                         // sinking it is a no-op and must NOT drain the underlying
                         // source (e.g. `(my $l = $cat.lines).cache;` keeps the cat
@@ -4637,11 +4656,11 @@ impl Interpreter {
                         // Array, whose `sink` is a no-op too: sinking
                         // `my @a = 1..*; @a.unshift(0);` must not force the
                         // infinite list (#10846).
-                        ValueView::LazyList(list)
+                        Some(ValueView::LazyList(list))
                             if list.is_cached_no_sink()
                                 || list.is_itemized()
                                 || list.in_array_context() => {}
-                        ValueView::LazyList(list) => {
+                        Some(ValueView::LazyList(list)) => {
                             if !self.sink_lazy_pipe_in_gather(
                                 &list,
                                 &val,
@@ -4650,7 +4669,7 @@ impl Interpreter {
                                 self.force_lazy_list_vm(&list)?;
                             }
                         }
-                        ValueView::Seq(body) if body.needs_touch() => {
+                        Some(ValueView::Seq(body)) if body.needs_touch() => {
                             // Sinking a not-yet-read Seq source must drain it
                             // so that side effects (read position, .eof for
                             // an IO::Handle.lines source) are observable.

@@ -490,6 +490,17 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
+        // `.Str` on a plain Str / Int (`vm_str_coercion_lane`).
+        if let Some(result) = self.try_str_coercion_lane(
+            name.sym,
+            arity,
+            modifier_idx,
+            quoted,
+            Some(Self::const_str(code, target_name_idx)),
+        ) {
+            self.stack.push(result?);
+            return Ok(());
+        }
         // A reading metamethod of a plain `Attribute` (`vm_attribute_meta_lane`).
         if let Some(result) = self.try_attribute_meta_lane(
             code,
