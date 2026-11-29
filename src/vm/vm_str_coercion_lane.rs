@@ -19,9 +19,14 @@
 //!   probes look for;
 //! * nothing replaces the built-in row: no declaration of the program shadows
 //!   it (`user_shadows_builtin`), no augment (`native_lever_a_user_override_sym`),
-//!   no wrap chain, no user `^find_method`, no accessor-ref request, and (at
+//!   no wrap chain, no user `^find_method`, and (at
 //!   a `CallMethodMut` site) the variable is not a binding several threads
 //!   share.
+//!
+//! A pending accessor-ref request (an argument bound to a sigilless
+//! parameter, as `str-escape(.key.Str)` is) only matters to an instance's
+//! accessor or a wrapped one, which the receiver test and the wrap test rule
+//! out; the lane consumes it as the chain does.
 //!
 //! A row that declines (`None`) leaves everything as it was and the chain
 //! runs.
@@ -46,7 +51,6 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || name != crate::sym!("Str")
-            || self.accessor_ref_pending
             || self.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
@@ -71,6 +75,10 @@ impl Interpreter {
         }
         let value = self.try_native_method(&target, name, &[])?;
         self.stack.pop();
+        // A pending accessor-ref request (`f(.key.Str)` into a sigilless
+        // parameter) asks an accessor for its container; a Str or Int has
+        // none, so the chain only consumes it here, and so does the lane.
+        self.accessor_ref_pending = false;
         self.pending_call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = true;

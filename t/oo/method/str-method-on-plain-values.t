@@ -6,10 +6,14 @@ use Test;
 # and at a `CallMethodMut` site (`.Str` on a variable or the topic). Values
 # the lane leaves to the dispatch chain must still answer as before.
 
-plan 15;
+plan 16;
 
 my %h = alpha => 1, beta => 2;
 is %h.pairs.sort.map({ .key.Str }).join(','), 'alpha,beta', '.key.Str on hash pairs';
+
+sub takes-raw(\x) { x }
+is %h.pairs.sort.map({ takes-raw(.key.Str) }).join(','), 'alpha,beta',
+    '.key.Str as an argument to a sigilless parameter';
 
 my $s = 'abc';
 is $s.Str, 'abc', '.Str on a Str variable';

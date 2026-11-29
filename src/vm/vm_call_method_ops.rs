@@ -1082,9 +1082,8 @@ impl Interpreter {
             return Ok(());
         }
         // `.Str` on a plain Str / Int (`vm_str_coercion_lane`).
-        if arg_sources_idx.is_none()
-            && let Some(result) =
-                self.try_str_coercion_lane(name.sym, arity, modifier_idx, quoted, None)
+        if let Some(result) =
+            self.try_str_coercion_lane(name.sym, arity, modifier_idx, quoted, None)
         {
             self.stack.push(result?);
             return Ok(());
