@@ -291,7 +291,9 @@ impl Interpreter {
                         if param_name.is_none() {
                             self.set_loop_topic(topic_local, chunk_mode, item.clone());
                         }
-                        if let Some(ref name) = param_name {
+                        if let Some(ref name) = param_name
+                            && !spec.param_slot_only
+                        {
                             self.env_mut().insert(name.clone(), item.clone());
                         }
                         if let Some(slot) = spec.param_local {

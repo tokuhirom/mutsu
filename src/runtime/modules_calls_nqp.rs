@@ -32,6 +32,7 @@ mod find_method_fallback;
 mod capture_storage;
 mod container_role_of;
 mod ctor_kernel;
+mod ctor_kernel_args;
 mod ctor_kernel_eligibility;
 mod ctor_phase_plan;
 mod ctor_phase_bind_only;

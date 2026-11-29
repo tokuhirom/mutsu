@@ -39,6 +39,33 @@ impl Interpreter {
             .map(|attr| attr.name.as_str())
             .collect();
         let cn = class_name.resolve();
+        // rakudo's `Mu.clone` takes two paths. Without twiddles only Scalar
+        // containers are cloned, so an `@`/`%` attribute stays the very same
+        // Array/Hash in both objects. With twiddles EVERY attribute is
+        // `nqp::clone`d: two Array/Hash objects over one element buffer, so a
+        // `push` shows through (JSON::RPC's `self.clone(:is_batch)`) while a
+        // whole assignment detaches (Data::Dump::Tree's `self.clone(|%opts)`
+        // + `@!renderings = ()`, #19617). Both objects keep the shared
+        // container and get their slot marked: the next STORE through either
+        // one gives that slot a container of its own (`src/vm/vm_attr_detach.rs`).
+        let twiddled = args.iter().any(|a| matches!(a.view(), ValueView::Pair(..)));
+        if twiddled {
+            for (name, sigil) in &sigil_map {
+                // A twiddled attribute gets the twiddle's value: nothing shared.
+                let twiddled_here = args.iter().any(
+                    |a| matches!(a.view(), ValueView::Pair(k, _) if k.as_str() == name.as_str()),
+                );
+                if matches!(sigil, '@' | '%')
+                    && !twiddled_here
+                    && attrs.get(name.as_str()).is_some_and(|v| {
+                        matches!(v.view(), ValueView::Array(..) | ValueView::Hash(_))
+                    })
+                {
+                    attrs.mark_detach_on_store(name.as_str());
+                    attributes.peek(|orig| orig.mark_detach_on_store(name.as_str()));
+                }
+            }
+        }
         for arg in args {
             if let ValueView::Pair(key, boxed) = arg.view()
                 && (self.is_attribute_buildable(&cn, key) || public_attrs.contains(key.as_str()))

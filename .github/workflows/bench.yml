@@ -347,6 +347,11 @@ jobs:
           DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           RUNNER_INFO="$(nproc)c-$(uname -m)-${ImageOS:-unknown}"
           RUSTC_VER=$(rustc --version 2>/dev/null | tr '\t' ' ' || echo unknown)
+          # The CPU this job ran on (bench-runners.tsv, below). Read here, in
+          # the same job (so on the same VM) as the measurements above.
+          CPU_HEADER=$(scripts/bench-cpu-info.sh --header)
+          CPU_ROW=$(scripts/bench-cpu-info.sh)
+          echo "runner CPU: $CPU_ROW"
           REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           # Retry loop: re-clone fresh each attempt so a concurrent writer's
           # push (from another repo clone / manual run) only costs a retry.
@@ -397,7 +402,21 @@ jobs:
               printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
                 "$DATE" "$SHA" "$name" "$ir" "$RUSTC_VER" "${allocs:-NA}" >> bench-det-history.tsv
             done < "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv"
-            git add bench-history.tsv bench-det-history.tsv
+            # The runner's CPU, one row per run, in its own file rather than
+            # as more bench-history.tsv columns: the hosted pool behind one
+            # `runner` class mixes CPU generations, and some benchmarks move
+            # ~50% between them while rakudo does not, so the wall series has
+            # to be splittable by host CPU. A separate file keeps every
+            # existing history column and row as it is; join on date+commit.
+            # `series` says which history file(s) the run appended to.
+            series=""
+            [ -s "$GITHUB_WORKSPACE/tmp/bench-results.tsv" ] && series="wall"
+            [ -s "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv" ] && series="${series:+$series+}det"
+            if [ ! -f bench-runners.tsv ]; then
+              printf 'date\tcommit\tseries\trunner\t%s\n' "$CPU_HEADER" > bench-runners.tsv
+            fi
+            printf '%s\t%s\t%s\t%s\t%s\n' "$DATE" "$SHA" "${series:-none}" "$RUNNER_INFO" "$CPU_ROW" >> bench-runners.tsv
+            git add bench-history.tsv bench-det-history.tsv bench-runners.tsv
             git commit -q -m "bench: ${SHA} (${DATE})"
             if git push -q origin bench-data; then
               echo "Appended $(wc -l < "$GITHUB_WORKSPACE/tmp/bench-results.tsv") rows for $SHA"

@@ -312,15 +312,9 @@ impl Interpreter {
         // (`Interpreter::atomic_name_possible`, #12120): a loop around one
         // `my atomicint` reads every OTHER local at full speed.
         let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
-        if (unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
-            && code.local_read_plain(idx)
+        if self.local_fast_read_name_ok(code, idx, unspoiled)
             && let Some(val) = self.locals.get(idx)
             && (val.is_plain_local_read() || val.is_container_ref())
-            && (unspoiled
-                || code
-                    .locals
-                    .get(idx)
-                    .is_some_and(|name| !Self::atomic_name_possible(name)))
         {
             // The latch is one counter shared by three sources, so a NEW spoiler
             // mechanism added without bumping it would silently break this path
