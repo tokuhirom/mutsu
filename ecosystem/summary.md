@@ -7,8 +7,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.8%** (1336/1339) |
-| file parity | 99.9% (5160/5165) |
+| **dist parity** (published headline) | **99.9%** (1337/1339) |
+| file parity | 100.0% (5163/5165) |
 | assertion parity | 100.0% |
 | accepted divergences (out of the KPI, ADR-0130) | 16 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 14 |
@@ -17,9 +17,9 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 3 |
-| `green` | 1336 |
+| `green` | 1337 |
 | `no_baseline` | 331 |
-| `partial` | 3 |
+| `partial` | 2 |
 | out of scope (`exclude.txt`, any status) | 14 |
 
 ## Regressed since the previous ledger
@@ -28,8 +28,7 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-- `EEL` 0.3: green → partial (1 file lost parity: `t/10-examples.t`)
-- `Log::Async` 0.0.17: green → partial (1 file lost parity: `t/04-filter.rakutest`)
+_None._
 
 ## Distributions
 
@@ -1197,7 +1196,7 @@ lost parity (a file rakudo now fails is not counted).
 | `paths` | 10.3 | green | 1/1 |
 | `PatternMatching` | 0.1.2 | green | 2/2 |
 | `PB-Lottery` | 0.0.1 | green | 8/8 |
-| `PDF` | 0.6.17 | partial | 28/31 |
+| `PDF` | 0.6.17 | green | 31/31 |
 | `PDF::API6` | 0.2.12 | no_baseline | — |
 | `PDF::Class` | 0.6.0 | green | 2/2 |
 | `PDF::Combiner` | 0.0.1 | no_baseline | — |
