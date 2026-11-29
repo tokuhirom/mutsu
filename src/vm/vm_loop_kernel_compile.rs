@@ -370,7 +370,9 @@ fn build(
     let (start, end) = shape
         .segments()
         .into_iter()
-        .fold((usize::MAX, 0), |(lo, hi), (s, e, _)| (lo.min(s), hi.max(e)));
+        .fold((usize::MAX, 0), |(lo, hi), (s, e, _)| {
+            (lo.min(s), hi.max(e))
+        });
     super::vm_jit_dump::before_define(dump, &name, code, start.min(end), end, &mut ctx);
     super::vm_jit_verify::define_function_checked(module, id, &mut ctx, "loop kernel")?;
     let code_len = super::vm_jit_dump::after_define(dump, &name, &ctx);
