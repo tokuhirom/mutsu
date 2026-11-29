@@ -70,3 +70,8 @@ without its subject size says nothing.
   `bench-fib`/`bench-tak` **cannot resolve anything smaller than ~30%**, and an apparent move on
   one of them is usually a change in host-class composition between the two windows compared.
   Always quote the benchmark name *and its noise class* alongside any number.
+- **The host CPU of each run is in `bench-runners.tsv`** on the bench-data branch (one row per
+  bench run: `date`, `commit`, `series`, `runner`, then the CPU model, family/model/stepping,
+  MHz, cache sizes, ISA level, microcode and kernel, written by `scripts/bench-cpu-info.sh`).
+  Join it to `bench-history.tsv` on `date` + `commit` to split a series by host CPU instead of
+  inferring the host class from the timings. Rows before it was added have no CPU record.
