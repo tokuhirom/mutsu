@@ -4045,9 +4045,10 @@ impl Interpreter {
                 };
             }
             // Cost: O(1); for an instance, the `defined`-override probe
-            // (has_user_method) is memoized per class, a miss O(d), d = MRO depth.
+            // (has_user_method) is memoized per class, a miss O(d), d = MRO depth;
+            // a Proxy operand adds its FETCH.
             OpCode::JumpIfNotNil(target) => {
-                *ip = if self.jump_if_not_nil_taken() {
+                *ip = if self.jump_if_not_nil_taken()? {
                     *target as usize
                 } else {
                     *ip + 1
@@ -4064,12 +4065,7 @@ impl Interpreter {
                 // the invocant of `.defined`: a `with` temp keeps the Proxy raw
                 // (so `with lv() { $_ = 'a' }` reaches its STORE), and a NULL
                 // `CArray[Str]` slot is a Proxy whose FETCH gives `(Str)`.
-                if self.stack.last().is_some_and(Value::is_proxy_value)
-                    && let Some(proxy) = self.stack.pop()
-                {
-                    let fetched = self.fetch_proxy_operand(proxy)?;
-                    self.stack.push(fetched);
-                }
+                self.fetch_proxy_on_top()?;
                 // `.defined` on a Failure marks it handled (`Failure.defined`),
                 // whichever construct asks: `with`, `andthen`, `orelse`.
                 Self::mark_failure_handled_on_stack(&mut self.stack);
