@@ -198,8 +198,7 @@ impl Interpreter {
                 // name, and holds `$_` all the same.
                 let slot_name = code.locals.get(slot).map(String::as_str);
                 if slot_name != Some(name)
-                    && !(name == "_"
-                        && slot_name == Some(crate::symbol::wk::loop_topic().as_str()))
+                    && !(name == "_" && slot_name == Some(crate::symbol::wk::loop_topic().as_str()))
                 {
                     return None;
                 }
