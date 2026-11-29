@@ -41,6 +41,7 @@ pub(crate) fn topic_alias_unobservable(body: &[Stmt]) -> bool {
     let mut scan = AliasScan {
         ok: true,
         index_target: std::ptr::null(),
+        element_stores: false,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -61,6 +62,7 @@ pub(crate) fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
     let mut scan = AliasScan {
         ok: true,
         index_target: std::ptr::null(),
+        element_stores: true,
     };
     let mut writes = ParamWrites {
         param,
@@ -115,6 +117,12 @@ struct AliasScan {
     /// The `@a` of the `@a[...]` read being walked: that one `ArrayVar` is
     /// admitted, as the element read's target. Compared by address only.
     index_target: *const Expr,
+    /// Whether `@a[$i] = $v` is admitted. Only for a named parameter: a
+    /// topic aliases the source's element, which a store through another
+    /// name of the source would change (the reason `@o[$_]++` is refused),
+    /// whereas binding a named parameter in its slot only skips the env
+    /// binding and the readonly mark, which an element store cannot see.
+    element_stores: bool,
 }
 
 /// A plain scalar variable name that is not the topic: the only assignment
@@ -248,6 +256,17 @@ impl<'ast> Visit<'ast> for AliasScan {
                 is_positional: false,
                 ..
             } => matches!(**target, Expr::HashVar(_)),
+            // `@a[$i] = $v` under a named parameter: like `%h{$k} = $v`, the
+            // store hands on the operands' values and writes an element, never
+            // the parameter's binding. Only its own `@a` target is admitted.
+            Expr::IndexAssign {
+                target,
+                is_positional: true,
+                ..
+            } if self.element_stores && matches!(**target, Expr::ArrayVar(_)) => {
+                self.index_target = &**target;
+                true
+            }
             Expr::Ternary { .. } => true,
             // Reading `%h{$k}` (and the element a `%h{$k}++` writes): a hash
             // element is never an element of the source array.
@@ -341,7 +360,14 @@ mod tests {
             "my $s = 0; for ^9 -> $i { $s += @a[$i +& 255] + $r }",
             "i"
         ));
-        assert!(!param_unobservable("for ^9 -> $i { @a[$i] = 1 }", "i"));
+        assert!(param_unobservable("for ^9 -> $i { @a[$i] = 1 }", "i"));
+        assert!(param_unobservable(
+            "for ^9 -> $i { @s[$i +& 15] = $t * 1000 + $i }",
+            "i"
+        ));
+        assert!(!unobservable("my @o; for @a { @o[$_] = 1 }"));
+        assert!(!param_unobservable("for ^9 -> $i { @a[$i] = f($i) }", "i"));
+        assert!(!param_unobservable("for ^9 -> $i { $a[$i] = 1 }", "i"));
         assert!(!param_unobservable("for ^9 -> $i { @a[$i]++ }", "i"));
         assert!(!param_unobservable("for ^9 -> $i { $s += @a[f($i)] }", "i"));
         assert!(!param_unobservable("for ^9 -> $i { $s += $a[$i] }", "i"));
