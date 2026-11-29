@@ -88,6 +88,7 @@ impl Interpreter {
                 EntryState::Interpreted => {}
             }
         }
+        debug_assert!((entry.start..entry.end).contains(&run_start));
         self.run_range(code, run_start, entry.end, compiled_fns)
     }
 }
