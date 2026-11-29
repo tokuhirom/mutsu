@@ -35,7 +35,7 @@ impl Interpreter {
             || source == "_"
             || source.starts_with("__")
             || source.starts_with(['@', '%', '&', '!', '.', '*', '?', '^', '='])
-            || source.contains("::")
+            || crate::qualified::is_qualified_str(source)
         {
             return None;
         }
