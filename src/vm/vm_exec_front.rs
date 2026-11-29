@@ -9,13 +9,13 @@
 //!
 //! Most of those ops are thin: their whole arm is one call to an out-of-line
 //! handler. [`Interpreter::exec_one_front`] answers them first, each as a tail
-//! call to a handler that decodes its own operands from `code.ops[*ip]`, so
-//! the front needs no frame and the handler returns straight to `exec_one`.
+//! call to its handler with every argument in a register, so the front needs
+//! no frame and the handler returns straight to `exec_one`.
 //! Every other op continues into the full dispatcher.
 //!
 //! These arms are the opcodes' only implementation: the groups behind the
 //! router have none for them (`scripts/gen-exec-route.py` reads this file and
-//! routes them to `unreachable!`). Keep the front thin -- an arm that needs a
+//! routes them to an internal-error arm that is never reached). Keep the front thin -- an arm that needs a
 //! frame of its own would give one to every op that passes through.
 
 use super::*;
@@ -48,13 +48,13 @@ impl Interpreter {
             OpCode::GetLexFree { .. } => self.exec_get_lex_free_at(code, ip),
             // Cost: O(1) on a site hit; otherwise the general `nqp::istype` op's cost
             // (src/vm/vm_nqp_istype_site.rs).
-            OpCode::NqpIsTypeC(_) => self.exec_nqp_istype_c_at(code, ip),
+            OpCode::NqpIsTypeC(site) => self.exec_nqp_istype_c_at(code, site, ip),
             // Cost: O(1) (a user `Bool` method costs its call).
-            OpCode::JumpIfFalse(_) => self.exec_jump_if_false_at(code, ip),
+            OpCode::JumpIfFalse(target) => self.exec_jump_if_false_at(*target, ip),
             // Cost: O(1).
-            OpCode::GetLocal(_) => self.exec_get_local_at(code, ip),
+            OpCode::GetLocal(idx) => self.exec_get_local_at(code, *idx, ip),
             // Cost: O(1).
-            OpCode::LoadConst(_) => self.exec_load_const_at(code, ip),
+            OpCode::LoadConst(idx) => self.exec_load_const_at(code, *idx, ip),
             // Cost: O(1) for a payload-free word or a built-in scalar; otherwise as
             // [`Interpreter::exec_sink_pop_op`] (O(k) for a drained lazy list or
             // Seq, k = elements; O(d) for a `user_sink` instance, d = MRO depth,
@@ -83,7 +83,9 @@ impl Interpreter {
         self.route_op(code, ip, compiled_fns)
     }
 
-    /// `GetLexFree`, its operands read from `code.ops[*ip]`.
+    /// `GetLexFree`, its operands read back from `code.ops[*ip]`: passed
+    /// from the front they would be a seventh argument, which travels on the
+    /// stack and would give the front a frame.
     // Cost: as `GetLexFree`'s arm in `exec_one_front`.
     #[inline(never)]
     fn exec_get_lex_free_at(
@@ -91,44 +93,37 @@ impl Interpreter {
         code: &CompiledCode,
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
-        let OpCode::GetLexFree {
+        let &OpCode::GetLexFree {
             slot,
             name_idx,
             kind,
         } = &code.ops[*ip]
         else {
-            unreachable!("exec_get_lex_free_at on another opcode")
+            return Err(RuntimeError::new(
+                "internal: exec_get_lex_free_at reached on another opcode",
+            ));
         };
-        self.exec_get_lex_free_op(code, *slot, *name_idx, *kind, ip)
+        self.exec_get_lex_free_op(code, slot, name_idx, kind, ip)
     }
 
-    /// `NqpIsTypeC`, its site read from `code.ops[*ip]`.
+    /// `NqpIsTypeC`, then the step past it.
     // Cost: as `NqpIsTypeC`'s arm in `exec_one_front`.
     #[inline(never)]
     fn exec_nqp_istype_c_at(
         &mut self,
         code: &CompiledCode,
+        site: &crate::nqp_istype_site::NqpIsTypeSite,
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
-        let OpCode::NqpIsTypeC(site) = &code.ops[*ip] else {
-            unreachable!("exec_nqp_istype_c_at on another opcode")
-        };
         self.exec_nqp_istype_site(code, *ip, site)?;
         *ip += 1;
         Ok(())
     }
 
-    /// `JumpIfFalse`, its target read from `code.ops[*ip]`.
+    /// `JumpIfFalse` to `target`.
     // Cost: as `JumpIfFalse`'s arm in `exec_one_front`.
     #[inline(never)]
-    fn exec_jump_if_false_at(
-        &mut self,
-        code: &CompiledCode,
-        ip: &mut usize,
-    ) -> Result<(), RuntimeError> {
-        let OpCode::JumpIfFalse(target) = code.ops[*ip] else {
-            unreachable!("exec_jump_if_false_at on another opcode")
-        };
+    fn exec_jump_if_false_at(&mut self, target: i32, ip: &mut usize) -> Result<(), RuntimeError> {
         *ip = if self.try_jump_if_false_taken()? {
             target as usize
         } else {
@@ -137,33 +132,29 @@ impl Interpreter {
         Ok(())
     }
 
-    /// `GetLocal`, its slot read from `code.ops[*ip]`.
+    /// `GetLocal` of slot `idx`, then the step past it.
     // Cost: as `GetLocal`'s arm in `exec_one_front`.
     #[inline(never)]
     fn exec_get_local_at(
         &mut self,
         code: &CompiledCode,
+        idx: u32,
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
-        let OpCode::GetLocal(idx) = code.ops[*ip] else {
-            unreachable!("exec_get_local_at on another opcode")
-        };
         self.exec_get_local_op(code, idx)?;
         *ip += 1;
         Ok(())
     }
 
-    /// `LoadConst`, its constant index read from `code.ops[*ip]`.
+    /// `LoadConst` of constant `idx`, then the step past it.
     // Cost: as `LoadConst`'s arm in `exec_one_front`.
     #[inline(never)]
     fn exec_load_const_at(
         &mut self,
         code: &CompiledCode,
+        idx: u32,
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
-        let OpCode::LoadConst(idx) = code.ops[*ip] else {
-            unreachable!("exec_load_const_at on another opcode")
-        };
         self.stack.push(code.constants[idx as usize].clone());
         *ip += 1;
         Ok(())

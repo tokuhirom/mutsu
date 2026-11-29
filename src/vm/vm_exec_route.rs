@@ -452,7 +452,9 @@ impl Interpreter {
             | OpCode::NqpIsTypeC(..)
             | OpCode::SinkPop(..)
             | OpCode::SinkPopCall(..)
-            | OpCode::SinkPopKeepProxy(..) => unreachable!("answered by exec_one_front"),
+            | OpCode::SinkPopKeepProxy(..) => Err(RuntimeError::new(
+                "internal: opcode routed past exec_one_front, which answers it",
+            )),
         }
     }
 }

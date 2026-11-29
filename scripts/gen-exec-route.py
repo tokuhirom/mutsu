@@ -16,7 +16,8 @@ then run this script.
 
 `exec_one_front` (src/vm/vm_exec_front.rs) answers a few thin opcodes before
 the full dispatcher is entered; those have no group arm, and the router names
-them in one `unreachable!` arm so its match stays exhaustive.
+them in one arm (an internal-error `Err`, never reached) so its match stays
+exhaustive.
 """
 import re
 import subprocess
@@ -119,7 +120,11 @@ def main() -> int:
         pats = " | ".join(f"OpCode::{v}{shapes[v]}" for v in names)
         out += f"            {pats} => self.{g}(code, ip, compiled_fns),\n"
     pats = " | ".join(f"OpCode::{v}{shapes[v]}" for v in sorted(set(front)))
-    out += f'            {pats} => unreachable!("answered by {FRONT_FN}"),\n'
+    out += (
+        f"            {pats} => Err(RuntimeError::new(\n"
+        f'                "internal: opcode routed past {FRONT_FN}, which answers it",\n'
+        "            )),\n"
+    )
     out += "        }\n    }\n}\n"
     # Same layout `cargo fmt` gives the file, so the committed copy compares equal.
     out = subprocess.run(
