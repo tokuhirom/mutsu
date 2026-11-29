@@ -1630,6 +1630,9 @@ impl Interpreter {
                 if resolved.is_container_ref()
                     || (!resolved.is_nil()
                         && (code.readonly_code_params.contains(sym)
+                            // A readonly loop parameter is fixed for the
+                            // iteration creating this closure (#19406).
+                            || code.readonly_loop_params.contains(sym)
                             || (code.free_var_syms.contains(sym)
                                 && self.lexsub_alias_is_readonly_snapshot(*sym, &resolved))))
                 {

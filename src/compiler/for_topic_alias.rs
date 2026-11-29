@@ -76,6 +76,55 @@ pub(crate) fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
     true
 }
 
+/// Whether `body` binds the scalar name `param` (`$param := ...`, as a
+/// statement or an expression) anywhere, nested closures included. A loop
+/// parameter that is never rebound keeps one binding for its iteration, which
+/// is what lets a closure created in that iteration capture its value
+/// (`CompiledCode::readonly_loop_params`).
+// Cost: O(n), n = AST nodes of the body.
+pub(crate) fn param_rebound(body: &[Stmt], param: &str) -> bool {
+    let mut scan = ParamBinds {
+        param,
+        found: false,
+    };
+    for stmt in body {
+        scan.visit_stmt(stmt);
+        if scan.found {
+            return true;
+        }
+    }
+    false
+}
+
+struct ParamBinds<'p> {
+    param: &'p str,
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for ParamBinds<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::Assign {
+                name,
+                op: AssignOp::Bind,
+                ..
+            } if name == self.param => self.found = true,
+            _ => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        match expr {
+            Expr::AssignExpr {
+                name,
+                is_bind: true,
+                ..
+            } if name == self.param => self.found = true,
+            _ => walk_expr(self, expr),
+        }
+    }
+}
+
 /// Finds a write to one scalar name among the forms the allow-list admits:
 /// `=`, a compound assignment, `++`/`--`, or a `my` of the same name (which
 /// would shadow it with a slot of its own).
@@ -332,6 +381,20 @@ mod tests {
         assert!(unobservable("my %h; for @a { --%h{$_} }"));
         assert!(unobservable("my %h; my $n = 0; for @a { $n += %h{$_} }"));
         assert!(!unobservable("my @o; for @a { @o[$_]++ }"));
+    }
+
+    #[test]
+    fn param_rebinds_are_found() {
+        assert!(param_rebound(&body_of("for ^3 -> $t { $t := 5 }"), "t"));
+        assert!(param_rebound(
+            &body_of("for ^3 -> $t { my $f = { $t := 5 } }"),
+            "t"
+        ));
+        assert!(!param_rebound(
+            &body_of("for ^3 -> $t { my $x := $t }"),
+            "t"
+        ));
+        assert!(!param_rebound(&body_of("for ^3 -> $t { say $t }"), "t"));
     }
 
     #[test]

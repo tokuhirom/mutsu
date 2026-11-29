@@ -417,6 +417,25 @@ impl Compiler {
         let param_local = param
             .as_ref()
             .and_then(|p| self.local_map.get(p.as_str()).copied());
+        // A readonly scalar loop parameter that nothing rebinds keeps one
+        // binding per iteration: a closure created in the iteration may freeze
+        // its value (`CompiledCode::readonly_loop_params`, filtered once the
+        // chunk is final).
+        if let (Some(p), Some(slot)) = (param.as_ref(), param_local)
+            && !has_rw
+            && !has_copy
+            && !has_raw
+            && !threaded
+            && p.chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+            && !p.contains("::")
+            && !super::for_topic_alias::param_rebound(&loop_body, p)
+        {
+            self.code
+                .readonly_loop_param_candidates
+                .push((crate::symbol::Symbol::intern(p), slot));
+        }
         // The loop parameter rebinds the name's slot, so a call argument
         // naming it is no longer the routine's readonly parameter (#13782).
         for name in param.iter().chain(params.iter()) {
