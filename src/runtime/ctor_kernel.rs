@@ -85,6 +85,67 @@ const MAX_ARGS: usize = 32;
 /// For each argument of a call, the index of its key in a kernel's key set.
 type ArgOrder = [u8; MAX_ARGS];
 
+/// A construction's named arguments: the call's `Pair`s, or (for a call
+/// site that passes them without building Pairs) parallel key and value
+/// slices.
+#[derive(Clone, Copy)]
+pub(crate) enum KernelArgs<'a> {
+    Pairs(&'a [Value]),
+    Kv(&'a [Symbol], &'a [Value]),
+}
+
+impl KernelArgs<'_> {
+    // Cost: O(1).
+    fn len(&self) -> usize {
+        match self {
+            Self::Pairs(args) => args.len(),
+            Self::Kv(keys, _) => keys.len(),
+        }
+    }
+
+    /// The index in `keys` of argument `pos`'s key.
+    // Cost: O(k), k = keys (short string compares).
+    fn key_index(&self, pos: usize, keys: &[Box<str>]) -> Option<usize> {
+        match self {
+            Self::Pairs(args) => {
+                let ValueView::Pair(key, _) = args.get(pos)?.view() else {
+                    return None;
+                };
+                let key = key.as_str();
+                keys.iter().position(|k| &**k == key)
+            }
+            Self::Kv(names, _) => {
+                let key = names.get(pos)?.as_str();
+                keys.iter().position(|k| &**k == key)
+            }
+        }
+    }
+
+    /// Argument `pos`'s key, owned.
+    // Cost: O(l), l = the key's length.
+    fn key_owned(&self, pos: usize) -> Option<Box<str>> {
+        match self {
+            Self::Pairs(args) => match args.get(pos)?.view() {
+                ValueView::Pair(key, _) => Some(Box::from(key.as_str())),
+                _ => None,
+            },
+            Self::Kv(names, _) => Some(Box::from(names.get(pos)?.as_str())),
+        }
+    }
+
+    /// Argument `pos`'s value (the Pair's value half).
+    // Cost: O(1), a refcount bump.
+    fn value(&self, pos: usize) -> Option<Value> {
+        match self {
+            Self::Pairs(args) => match args.get(pos)?.view() {
+                ValueView::Pair(_, value) => Some(value.clone()),
+                _ => None,
+            },
+            Self::Kv(_, values) => values.get(pos).cloned(),
+        }
+    }
+}
+
 impl CtorKernel {
     /// Whether `args` carry exactly the key set `keys` (in any order: a
     /// `|%_` spread hands them over in hash order, which differs per call),
@@ -92,17 +153,13 @@ impl CtorKernel {
     /// key never matches.
     // Cost: O(a * k), a = arguments, k = keys (short string compares; both
     // are a constructor call's handful).
-    fn match_keys(keys: &[Box<str>], args: &[Value], order: &mut ArgOrder) -> bool {
+    fn match_keys(keys: &[Box<str>], args: KernelArgs<'_>, order: &mut ArgOrder) -> bool {
         if keys.len() != args.len() || args.len() > MAX_ARGS {
             return false;
         }
         let mut seen: u32 = 0;
-        for (pos, arg) in args.iter().enumerate() {
-            let ValueView::Pair(key, _) = arg.view() else {
-                return false;
-            };
-            let key = key.as_str();
-            let Some(k) = keys.iter().position(|k| &**k == key) else {
+        for pos in 0..args.len() {
+            let Some(k) = args.key_index(pos, keys) else {
                 return false;
             };
             if seen & (1 << k) != 0 {
@@ -128,7 +185,34 @@ impl Interpreter {
         plan: &Arc<NativeCtorPlan>,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if args.is_empty() || !self.ctor_kernel_class_ok(class_name, plan) {
+        self.try_ctor_kernel_args(class_name, plan, KernelArgs::Pairs(args))
+    }
+
+    /// [`Self::try_ctor_kernel`] for named arguments passed as parallel key
+    /// and value slices, with no Pairs built. A BUILD or TWEAK binds from the
+    /// Pairs, so a class with either declines.
+    // Cost: as `try_ctor_kernel`.
+    pub(crate) fn try_ctor_kernel_kv(
+        &mut self,
+        class_name: Symbol,
+        plan: &Arc<NativeCtorPlan>,
+        keys: &[Symbol],
+        values: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if plan.has_build || plan.has_tweak || keys.len() != values.len() {
+            return None;
+        }
+        self.try_ctor_kernel_args(class_name, plan, KernelArgs::Kv(keys, values))
+    }
+
+    // Cost: as `try_ctor_kernel`.
+    fn try_ctor_kernel_args(
+        &mut self,
+        class_name: Symbol,
+        plan: &Arc<NativeCtorPlan>,
+        args: KernelArgs<'_>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if args.len() == 0 || !self.ctor_kernel_class_ok(class_name, plan) {
             return None;
         }
         // An attribute `does`/container mixin is applied by the constructors
@@ -156,11 +240,11 @@ impl Interpreter {
             };
             attrs.insert_seed(sym, empty);
         }
-        for (pos, arg) in args.iter().enumerate() {
+        for pos in 0..args.len() {
             let ArgStep::Store { sym, sigil, .. } = kernel.steps[order[pos] as usize] else {
                 continue;
             };
-            let ValueView::Pair(_, value) = arg.view() else {
+            let Some(value) = args.value(pos) else {
                 continue;
             };
             let value = value.deref_container();
@@ -172,8 +256,10 @@ impl Interpreter {
             attrs.insert(sym, stored);
         }
         let inv = Value::make_instance(class_name, attrs);
-        if plan.has_tweak {
-            match self.run_tweak_phase(class_name, &inv, args) {
+        if plan.has_tweak
+            && let KernelArgs::Pairs(pairs) = args
+        {
+            match self.run_tweak_phase(class_name, &inv, pairs) {
                 Ok(Ok(())) => {}
                 // `fail` inside TWEAK: the Failure is the construction's result.
                 Ok(Err(failure)) => return Some(Ok(failure)),
@@ -190,10 +276,10 @@ impl Interpreter {
         &mut self,
         kernel: &CtorKernel,
         plan: &NativeCtorPlan,
-        args: &[Value],
+        args: KernelArgs<'_>,
         order: &ArgOrder,
     ) -> bool {
-        for (pos, arg) in args.iter().enumerate() {
+        for pos in 0..args.len() {
             let ArgStep::Store {
                 attr_idx,
                 sigil,
@@ -203,10 +289,10 @@ impl Interpreter {
             else {
                 continue;
             };
-            let ValueView::Pair(_, value) = arg.view() else {
+            let Some(value) = args.value(pos) else {
                 return false;
             };
-            if Self::arg_carries_store_proxy(arg) {
+            if value.is_proxy_value() {
                 return false;
             }
             let value = value.deref_container();
@@ -246,7 +332,7 @@ impl Interpreter {
         &mut self,
         class_name: Symbol,
         plan: &Arc<NativeCtorPlan>,
-        args: &[Value],
+        args: KernelArgs<'_>,
         order: &mut ArgOrder,
     ) -> Option<Arc<CtorKernel>> {
         {
@@ -261,12 +347,8 @@ impl Interpreter {
                 return None;
             }
         }
-        let keys: Box<[Box<str>]> = args
-            .iter()
-            .map(|a| match a.view() {
-                ValueView::Pair(key, _) => Some(Box::<str>::from(key.as_str())),
-                _ => None,
-            })
+        let keys: Box<[Box<str>]> = (0..args.len())
+            .map(|pos| args.key_owned(pos))
             .collect::<Option<_>>()?;
         // A repeated key, or more than the kernel covers, never matches.
         if !CtorKernel::match_keys(&keys, args, order) {
