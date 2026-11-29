@@ -498,7 +498,7 @@ impl<T: Trace + 'static> Gc<T> {
     /// bypassing the `MUTSU_GC` gate, so tests can seed a collect directly.
     #[cfg(test)]
     pub(crate) fn buffer_as_candidate(&self) {
-        buffer_candidate(Arc::clone(&self.inner));
+        buffer_candidate(self.erased());
     }
 
     // ---- raw-pointer round-trip (NaN-boxing, layer 3b-1) --------------------
