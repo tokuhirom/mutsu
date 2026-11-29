@@ -1,4 +1,6 @@
 mod attribute_decl;
+mod borrow_call_sites;
+pub(crate) use borrow_call_sites::MAX_BORROWED_OPERANDS;
 mod class_body_free_vars;
 mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
@@ -8443,6 +8445,10 @@ pub(crate) struct CompiledCode {
     /// Lazily-built static half of the env-free declaration predicate per
     /// local slot (see [`CompiledCode::env_free_decl_static`]).
     pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
+    /// Lazily-built bitset over `ops`: the `GetLocal`s that start a
+    /// borrowable method-call shape (see [`CompiledCode::borrow_call_site`],
+    /// ADR-19599 D1).
+    pub(crate) borrow_call_sites: std::sync::OnceLock<Box<[u64]>>,
     /// Raw slots that a *statement- or expression-level* `:=` REBINDS after
     /// their declaration (`$a := 2`, `if $a := f() {}`), recorded by
     /// [`Self::note_rebound_slot`]. It holds no declaration binds and no
@@ -9193,6 +9199,7 @@ impl CompiledCode {
             local_read_plain: std::sync::OnceLock::new(),
             native_int_step_slots: std::sync::OnceLock::new(),
             env_free_decl_slots: std::sync::OnceLock::new(),
+            borrow_call_sites: std::sync::OnceLock::new(),
             rebound_slots: Vec::new(),
             rebound_free_names: Vec::new(),
             outer_captures: Vec::new(),

@@ -151,6 +151,12 @@ pub(super) fn compile_range(
             {
                 targets.insert(i + 2);
             }
+            // The receiver read of a borrowable call shape (ADR-19599 D1):
+            // when the shim runs the call there, execution continues after
+            // the `CallMethodMut`, so that op is a branch target.
+            OpCode::GetLocal(_) if let Some(skip) = borrow_call_skip(code, i, end) => {
+                targets.insert(skip);
+            }
             OpCode::LoadConst(_)
             | OpCode::GetLocal(_)
             | OpCode::SetLocal(_)
@@ -194,6 +200,18 @@ pub(super) fn compile_range(
         }
     }
     build(code, start, end, &targets, arms)
+}
+
+/// The op after the `CallMethodMut` of the borrowable call shape whose
+/// receiver `GetLocal` is at `i` (ADR-19599 D1), when that op lies inside the
+/// range `[.., end]` being compiled: the shim's SKIP target.
+// Cost: O(a), a = the shape's operands.
+fn borrow_call_skip(code: &CompiledCode, i: usize, end: usize) -> Option<usize> {
+    if !code.borrow_call_site(i) {
+        return None;
+    }
+    let skip = code.borrow_call_shape(i)?.call_ip + 1;
+    (skip <= end).then_some(skip)
 }
 
 /// Static half of the Tier B `GetLocal` fast-path eligibility (ADR-0004
@@ -515,6 +533,29 @@ fn build(
                 } else {
                     tb.emit_pop(&mut b, &fb);
                 }
+            }
+            OpCode::GetLocal(_) if let Some(skip) = borrow_call_skip(code, i, end) => {
+                // A borrowable call shape's receiver (ADR-19599 D1): the shim
+                // either runs the call on the borrowed slots (SKIP: continue
+                // after the `CallMethodMut`) or performs this `GetLocal`. The
+                // receiver it borrows is an instance, which Tier B never
+                // reads inline, so the read went through a shim before too.
+                let opidx = b.ins().iconst(types::I32, i as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_code_u32,
+                    helpers::get_local_or_borrowed_call as *const () as usize,
+                    &[interp, codep, opidx],
+                )?;
+                let is_skip = b.ins().icmp_imm_u(
+                    cranelift_codegen::ir::condcodes::IntCC::Equal,
+                    status,
+                    super::vm_jit::JIT_STATUS_SKIP as i64,
+                );
+                let next = b.create_block();
+                b.ins().brif(is_skip, block_at[&skip], &[], next, &[]);
+                b.switch_to_block(next);
+                check_status(&mut b, status);
             }
             OpCode::GetLocal(idx) => {
                 if let Some(tb) = &tier_b
