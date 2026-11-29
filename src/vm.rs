@@ -306,6 +306,7 @@ mod vm_for_loop_lazy;
 #[cfg(feature = "jit")]
 mod vm_for_loop_list_kernel;
 mod vm_for_loop_map_grep;
+mod vm_for_loop_topic_source;
 mod vm_gather_seq;
 mod vm_given_when_ops;
 pub(crate) mod vm_handler_snapshot;

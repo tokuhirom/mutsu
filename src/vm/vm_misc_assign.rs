@@ -1078,29 +1078,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Does `topic_source_var`'s variable still hold the topic `value`?
-    ///
-    /// [`Self::exec_wrap_var_ref_op`] shares a `given $scalar` topic's source
-    /// container only then. A `for` loop names its source in
-    /// `topic_source_var` too, and the source of `for $m<list> { f($_) = v }`
-    /// (the `__for_scalar_elem_src_*` staging scalar) holds the whole list,
-    /// not the element in `$_`: boxing it handed the callee the list
-    /// (TOML::Thumb, #19609). The name also outlives a routine call, so a
-    /// callee's unrelated local of the same name must not be taken for it.
-    // Cost: O(l) for the by-name slot lookup, l = frame locals; O(1) identity check.
-    fn topic_source_holds_topic(&self, code: &CompiledCode, source: &str, value: &Value) -> bool {
-        let current = match self.find_local_slot(code, source) {
-            Some(slot) => self.locals.get(slot).map(Value::deref_container),
-            None => self
-                .get_env_with_main_alias(source)
-                .map(|v| v.deref_container()),
-        };
-        let topic = value.deref_container();
-        current.is_some_and(|v| {
-            v.same_binding(&topic) || crate::value::identity::values_identical(&v, &topic)
-        })
-    }
-
     /// `named_arg`: the VarRef is the value of a named argument, which the
     /// next op (`MakeNamedArg`) captures as the variable's cell, so the
     /// declared type no binder will read is left unresolved.
@@ -1154,7 +1131,6 @@ impl Interpreter {
             && !crate::with_desugar::is_tmp_name(&source)
             && !source.starts_with(['@', '%', '&', '!', '.', '*', '?'])
             && !crate::qualified::is_qualified_str(&source)
-            && self.topic_source_holds_topic(code, &source, &value)
         {
             // A writable `given $scalar` topic shares its source's Scalar only
             // when an argument or Pair captures it. Ordinary `when` and
