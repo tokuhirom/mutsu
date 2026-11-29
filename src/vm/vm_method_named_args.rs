@@ -199,6 +199,11 @@ impl Interpreter {
                 None => on_stack.clone(),
             };
         }
-        self.try_ctor_lane_kv_with(class_sym, &installed, &spec.keys, &values[..spec.entries.len()])
+        self.try_ctor_lane_kv_with(
+            class_sym,
+            &installed,
+            &spec.keys,
+            &values[..spec.entries.len()],
+        )
     }
 }
