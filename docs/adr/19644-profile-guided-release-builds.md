@@ -1,6 +1,6 @@
 # ADR-19644: Profile-guided release and bench builds
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer, via orchestrator chat, 2026-11-29; condition: verify the macOS release legs with a `workflow_dispatch` of release.yml before the next `v*` tag)
 
 ## Context
 
@@ -126,7 +126,7 @@ The switch steps every bench series once. It is recorded as data:
 - **Fat LTO / `codegen-units=1`**: measured −4% L1i misses for a ~35 min
   single-threaded link; not worth it here.
 
-## Open questions (for the maintainer)
+## Open questions (accepted with these open; to settle from the bench CI and the first release)
 
 1. Which artifacts: release tarballs **and** bench, or only one of them?
 2. Training corpus: a sample of `t/` (unit-test-shaped, broad, many
