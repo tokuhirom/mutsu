@@ -1333,7 +1333,7 @@ impl Interpreter {
                     self.push_block(self.locals[slot as usize].clone());
                 }
                 let mut body_result =
-                    self.run_loop_body(code, &mut body_entry, run_start, compiled_fns);
+                    self.run_for_body(code, &mut body_entry, run_start, compiled_fns);
                 if spec.block_callable_local.is_some() {
                     self.pop_block();
                 }

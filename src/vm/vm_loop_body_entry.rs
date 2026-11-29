@@ -50,7 +50,7 @@ impl Interpreter {
     /// start, or an op inside it when a resumed iteration re-enters a nested
     /// loop): the same outcome as `run_range(code, run_start, end, ..)`.
     // Cost: O(1) plus the body.
-    pub(super) fn run_loop_body(
+    pub(super) fn run_for_body(
         &mut self,
         code: &CompiledCode,
         entry: &mut LoopBodyEntry,

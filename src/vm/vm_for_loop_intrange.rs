@@ -268,7 +268,7 @@ impl Interpreter {
             'body_redo: loop {
                 let run_start = nested_entry.take().unwrap_or(body_start);
                 crate::alloc_scope_named!(_sc_for_body, "op:ForLoop:iter-body");
-                let body_res = self.run_loop_body(code, &mut body_entry, run_start, compiled_fns);
+                let body_res = self.run_for_body(code, &mut body_entry, run_start, compiled_fns);
                 crate::alloc_scope_end!(_sc_for_body);
                 // State mutations persist on every exit path (`next`/`redo`/
                 // `last`/exception), not just normal completion.
