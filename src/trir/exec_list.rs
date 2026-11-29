@@ -157,8 +157,7 @@ impl Interpreter {
                 signed,
                 push,
             } => self.trir_shift_copy_run(
-                ops,
-                copy_masks.get(plan as usize).copied().unwrap_or(0),
+                (ops, copy_masks.get(plan as usize).copied().unwrap_or(0)),
                 ip,
                 (obase + list as usize, obase + dst as usize),
                 nbase + slot as usize,
@@ -196,8 +195,7 @@ impl Interpreter {
     // t = tests between the shift and the push.
     fn trir_shift_copy_run(
         &mut self,
-        ops: &[TrOp],
-        ascii: u128,
+        (ops, ascii): (&[TrOp], u128),
         ip: usize,
         (src, dst): (usize, usize),
         slot_abs: usize,
