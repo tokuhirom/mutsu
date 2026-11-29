@@ -69,14 +69,13 @@ fn leak_c_string(bytes: &[u8]) -> usize {
 // Cost: O(n), n = bytes.
 #[cfg(feature = "libc")]
 pub(crate) fn c_heap_string(bytes: &[u8]) -> *mut std::ffi::c_char {
+    // A slice is at most `isize::MAX` bytes, so `len + 1` cannot overflow.
     let len = bytes.len();
-    let size = len.checked_add(1).expect("C string length overflows usize");
     // SAFETY: `malloc` has no preconditions; a null result is handled below.
-    let ptr = unsafe { libc::malloc(size) }.cast::<u8>();
+    let ptr = unsafe { libc::malloc(len + 1) }.cast::<u8>();
     if ptr.is_null() {
-        std::alloc::handle_alloc_error(
-            std::alloc::Layout::from_size_align(size, 1).expect("size checked above"),
-        );
+        // Out of memory: abort as a failed Rust allocation does.
+        std::alloc::handle_alloc_error(std::alloc::Layout::new::<u8>());
     }
     // SAFETY: `ptr` is a fresh, non-null allocation of `len + 1` bytes, and
     // `bytes` cannot overlap it.
