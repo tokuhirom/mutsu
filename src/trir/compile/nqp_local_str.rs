@@ -44,7 +44,9 @@ impl TrirCompiler<'_> {
         let (slot, emit, ints, result): (u16, TrOp, Vec<&Expr>, TrKind) = match (op, args) {
             ("eqat" | "index", [text, needle, pos]) => {
                 let slot = self.local_str_slot(text)?;
-                let Expr::Literal(_) = needle else { return None };
+                let Expr::Literal(_) = needle else {
+                    return None;
+                };
                 let needle = self.str_literal_const(needle)?;
                 let emit = if op == "eqat" {
                     TrOp::EqAtLocalC { text: slot, needle }

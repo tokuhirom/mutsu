@@ -193,9 +193,10 @@ impl Interpreter {
                 let want = self.ipop();
                 let from = self.ipop();
                 let t = &self.trir;
-                let v = Self::trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
-                    str_prim::nqp_substr_in(s, idx, from, Some(want))
-                })?;
+                let v =
+                    Self::trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
+                        str_prim::nqp_substr_in(s, idx, from, Some(want))
+                    })?;
                 self.trir.os.push(v);
             }
             TrOp::FindCClassLocal { want, text } => {
