@@ -1784,7 +1784,7 @@ impl Interpreter {
         //
         // After a twiddled `clone` the attribute shares its container with
         // the other object, and this store gives it one of its own instead
-        // (`attr_store_detaches`, #19617): no in-place refill at all.
+        // (`src/vm/vm_attr_detach.rs`, #19617): no in-place refill at all.
         let attr_store_detaches = code.is_private_aggregate_attr_slot(idx)
             && !is_bind
             && !is_rebind

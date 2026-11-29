@@ -14,7 +14,7 @@
 //! is this bit: a twiddled clone sets it on the slot in both objects, and the
 //! next whole assignment through that slot stores a fresh container into the
 //! slot instead of refilling the shared one in place
-//! (`Interpreter::attr_store_detaches`).
+//! (`src/vm/vm_attr_detach.rs`).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 

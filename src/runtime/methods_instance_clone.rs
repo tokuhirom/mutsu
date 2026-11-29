@@ -47,7 +47,7 @@ impl Interpreter {
         // whole assignment detaches (Data::Dump::Tree's `self.clone(|%opts)`
         // + `@!renderings = ()`, #19617). Both objects keep the shared
         // container and get their slot marked: the next STORE through either
-        // one gives that slot a container of its own (`attr_store_detaches`).
+        // one gives that slot a container of its own (`src/vm/vm_attr_detach.rs`).
         let twiddled = args.iter().any(|a| matches!(a.view(), ValueView::Pair(..)));
         if twiddled {
             for (name, sigil) in &sigil_map {

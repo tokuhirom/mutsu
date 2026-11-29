@@ -316,7 +316,7 @@ pub(crate) struct AttrMap {
     /// ADR-0121 D4). See [`PristineSlots`].
     pristine: PristineSlots,
     /// The `@`/`%` slots a twiddled `clone` left sharing a container with
-    /// another object; see [`super::attr_detach`].
+    /// another object; see `src/value/attr_detach.rs`.
     detach: super::attr_detach::DetachBits,
 }
 
