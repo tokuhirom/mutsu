@@ -39,6 +39,33 @@ impl Interpreter {
             .map(|attr| attr.name.as_str())
             .collect();
         let cn = class_name.resolve();
+        // rakudo's `Mu.clone` takes two paths. Without twiddles only Scalar
+        // containers are cloned, so an `@`/`%` attribute stays the very same
+        // Array/Hash in both objects. With twiddles EVERY attribute is
+        // `nqp::clone`d: the clone holds its own Array/Hash object, so a
+        // whole assignment (`@!r = ()`, a STORE) in one leaves the other
+        // alone. Data::Dump::Tree relies on it: each `self.clone(|%opts)`
+        // resets `@!renderings` and must not wipe the lines a sibling clone
+        // already returned (#19617).
+        //
+        // TODO: rakudo's cloned Array still shares its reified element
+        // buffer with the original until a STORE replaces it, so a `push` or
+        // element write through a twiddled clone is visible in the original
+        // there; mutsu's Array has no separate buffer level, so this copy
+        // keeps the elements (and their element containers) but not that
+        // sharing.
+        if args.iter().any(|a| matches!(a.view(), ValueView::Pair(..))) {
+            for (name, sigil) in &sigil_map {
+                if !matches!(sigil, '@' | '%') {
+                    continue;
+                }
+                if let Some(v) = attrs.get_mut(name.as_str())
+                    && let Some(own) = v.detached_container_copy()
+                {
+                    *v = own;
+                }
+            }
+        }
         for arg in args {
             if let ValueView::Pair(key, boxed) = arg.view()
                 && (self.is_attribute_buildable(&cn, key) || public_attrs.contains(key.as_str()))
