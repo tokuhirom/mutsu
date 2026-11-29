@@ -43,6 +43,19 @@ impl Interpreter {
             None => topic,
         };
         let slot = slot as usize;
+        // A program that reads a frame's lexicals by a run-time name
+        // (`CALLERS::('$_')`, `EVAL`, `::('$_')`) may name this `$_` from a
+        // callee the compiler could not see: mirror it into the env as the
+        // env path binds it. Both latches are monotonic and program-wide, so
+        // an ordinary program never pays for this.
+        let mirror = (crate::opcode::reflective_name_access_possible()
+            || crate::opcode::caller_frame_read_possible())
+        .then(|| {
+            let saved = self.env().get_sym(crate::symbol::wk::topic()).cloned();
+            self.env_mut()
+                .insert_sym(crate::symbol::wk::topic(), topic.clone());
+            saved
+        });
         self.locals[slot] = topic;
         // An enclosing topicalizer's source must not be the target of a
         // `$_` argument capture in this body: its `$_` is this slot.
@@ -68,6 +81,16 @@ impl Interpreter {
         };
         self.stack.truncate(stack_base);
         self.locals[slot] = Value::NIL;
+        if let Some(saved) = mirror {
+            match saved {
+                Some(v) => {
+                    self.env_mut().insert_sym(crate::symbol::wk::topic(), v);
+                }
+                None => {
+                    self.env_mut().remove_sym(crate::symbol::wk::topic());
+                }
+            }
+        }
         self.topic_state.topic_source_var = saved_topic_source;
         self.topic_state.topic_container_source = saved_container_source;
         if self.when_matched() != saved_when {
