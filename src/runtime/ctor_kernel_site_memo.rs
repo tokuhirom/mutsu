@@ -53,6 +53,9 @@ pub(crate) struct CtorKvSiteMemo {
     pub(crate) plan: Arc<NativeCtorPlan>,
     pub(crate) kernel: Arc<CtorKernel>,
     pub(crate) order: ArgOrder,
+    /// Each argument's slot when the kernel stores every argument as it is
+    /// for a built-in scalar (`CtorKernel::direct_slots`).
+    pub(crate) direct: Option<Box<[u32]>>,
 }
 
 impl CtorKvSiteMemo {

@@ -320,7 +320,8 @@ fn encode_word_result(ret: CType, v: &Value) -> u64 {
             // NativeCall does not free strings handed to it, so the buffer is
             // leaked for the process unless the C side frees it — the same
             // contract Rakudo documents for callback string returns. It lives
-            // in the C heap so that a C `free()` of it is valid (ADR-19198).
+            // in the C heap so that a C `free()` of it is valid
+            // whatever Rust's global allocator is.
             let s = v.to_string_value();
             if s.as_bytes().contains(&0) {
                 0

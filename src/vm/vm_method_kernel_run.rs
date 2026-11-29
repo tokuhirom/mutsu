@@ -221,7 +221,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = receiver.view() else {
             return None;
         };
-        if self.registry().method_name_ever_wrapped(name.as_str()) {
+        if self.registry().method_sym_ever_wrapped(name) {
             return None;
         }
         let plan = self.method_call_plan_lookup(&(class_name, name, Vec::new()))??;

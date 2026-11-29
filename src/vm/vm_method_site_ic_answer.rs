@@ -46,7 +46,7 @@ impl Interpreter {
         write_generation: u64,
     ) -> bool {
         self.registry_write_generation() == write_generation
-            && !self.registry().method_name_ever_wrapped(method.as_str())
+            && !self.registry().method_sym_ever_wrapped(method)
     }
 
     /// The value an `Accessor` entry answers for `receiver` at the call at

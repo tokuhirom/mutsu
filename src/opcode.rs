@@ -1,6 +1,6 @@
 mod attribute_decl;
 mod borrow_call_sites;
-pub(crate) use borrow_call_sites::MAX_BORROWED_OPERANDS;
+pub(crate) use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 mod class_body_free_vars;
 mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
@@ -397,6 +397,15 @@ pub(crate) struct ForLoopSpec {
     /// nothing in the body reads the topic by name, and the env keeps the
     /// enclosing topic, which is what a `$_` after the loop reads anyway.
     pub(crate) topic_slot_only: bool,
+    /// `topic_local` is the loop's own topic slot (`__mutsu_for_topic`) for a
+    /// body the `given` slice's allow-list proves reads `$_` only through
+    /// the compiler (ADR-19613 D1, `given_topic_slot::topic_slot_closed`).
+    /// Unlike [`Self::topic_slot_only`] the body may hand `$_` to a callee
+    /// that writes through it, so the slot holds the element's own cell when
+    /// the loop has one. The VM binds the item in the slot alone, and also in
+    /// the env's `_` only while the program may read lexicals by a run-time
+    /// name (`reflective_name_access_possible` / `caller_frame_read_possible`).
+    pub(crate) topic_slot_alias: bool,
     /// The single named parameter (`-> $w`) is read only through its fresh
     /// slot `param_local`: the body cannot observe how it is bound
     /// (`for_topic_alias::param_alias_unobservable`), so the VM may skip its
@@ -8453,7 +8462,7 @@ pub(crate) struct CompiledCode {
     pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
     /// Lazily-built borrowable method-call shapes, sorted by the `GetLocal`
     /// each starts at (see [`CompiledCode::borrow_call_site`], ADR-19599 D1).
-    pub(crate) borrow_call_sites: std::sync::OnceLock<Box<[borrow_call_sites::BorrowCallShape]>>,
+    pub(crate) borrow_call_sites: std::sync::OnceLock<borrow_call_sites::BorrowCallSites>,
     /// Raw slots that a *statement- or expression-level* `:=` REBINDS after
     /// their declaration (`$a := 2`, `if $a := f() {}`), recorded by
     /// [`Self::note_rebound_slot`]. It holds no declaration binds and no

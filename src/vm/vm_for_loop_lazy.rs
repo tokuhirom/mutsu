@@ -317,7 +317,7 @@ impl Interpreter {
                         }
                         self.restore_topic_readonly(saved_topic_readonly);
                         self.topic_state.topic_source_var = saved_topic_source;
-                        self.restore_loop_topic(saved_topic, saved_topic_local);
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         if let Some(entry) = saved_param {
                             self.restore_saved_for_param(entry);
                         }
@@ -330,7 +330,7 @@ impl Interpreter {
                             self.unmark_readonly(name);
                         }
                         self.restore_topic_readonly(saved_topic_readonly);
-                        self.restore_loop_topic(saved_topic, saved_topic_local);
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         if let Some(entry) = saved_param {
                             self.restore_saved_for_param(entry);
                         }
@@ -350,7 +350,7 @@ impl Interpreter {
         }
         self.restore_topic_readonly(saved_topic_readonly);
         self.topic_state.topic_source_var = saved_topic_source;
-        self.restore_loop_topic(saved_topic, saved_topic_local);
+        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
         if let Some(entry) = saved_param {
             self.topic_state.for_param_restore_stack.push(entry);
         }
@@ -531,7 +531,7 @@ impl Interpreter {
                         {
                             self.unmark_readonly(name);
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local);
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         return Err(e);
                     }
                 }
@@ -548,7 +548,7 @@ impl Interpreter {
             self.unmark_readonly(name);
         }
         self.topic_state.topic_source_var = saved_topic_source;
-        self.restore_loop_topic(saved_topic, saved_topic_local);
+        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
         if let Some(coll) = collected {
             self.stack.push(Value::array(coll));
         }

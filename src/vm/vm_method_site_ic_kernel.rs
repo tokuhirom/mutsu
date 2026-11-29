@@ -49,6 +49,14 @@ impl Interpreter {
         arg_keys: &[Symbol],
         plan: &super::vm_method_call_plan::MethodCallPlan,
     ) -> Option<()> {
+        // Refuse before lending the stack out: a site whose plan has no kernel
+        // to run, or a process with kernels off, costs only these reads.
+        let (kernel, _) = Self::method_site_ic_kernel_of(arity, arg_keys, plan)?;
+        if kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
+            || !super::vm_method_kernel_run::kernels_on()
+        {
+            return None;
+        }
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
         // The kernel reads the receiver and the arguments where they lie on
         // the operand stack. The stack is lent out for the attempt (a kernel
@@ -60,6 +68,30 @@ impl Interpreter {
         let value = value?;
         self.finish_method_site_ic_kernel(code, ip, target_idx, value);
         Some(())
+    }
+
+    /// `plan`'s kernel and its slot body, when the kernel lane may try them
+    /// for a call of arity `arity` with argument keys `arg_keys` (the plan's
+    /// own conditions; `try_method_kernel` asks whether kernels may run).
+    // Cost: O(1).
+    #[inline]
+    fn method_site_ic_kernel_of<'p>(
+        arity: usize,
+        arg_keys: &[Symbol],
+        plan: &'p super::vm_method_call_plan::MethodCallPlan,
+    ) -> Option<(&'p super::vm_method_kernel::MethodKernel, &'p CompiledCode)> {
+        let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
+            return None;
+        };
+        if !plan.lean
+            || plan.private
+            || plan.container_params
+            || plan.named_slurpy
+            || arg_keys.len() != arity
+        {
+            return None;
+        }
+        Some((kernel, body))
     }
 
     /// The kernel lane's answer for the call of arity `arity` on `operands`
@@ -75,16 +107,8 @@ impl Interpreter {
         plan: &super::vm_method_call_plan::MethodCallPlan,
         operands: &[Value],
     ) -> Option<Value> {
-        let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
-            return None;
-        };
-        if !plan.lean
-            || plan.private
-            || plan.container_params
-            || plan.named_slurpy
-            || arg_keys.len() != arity
-            || operands.len() != arity + 1
-        {
+        let (kernel, body) = Self::method_site_ic_kernel_of(arity, arg_keys, plan)?;
+        if operands.len() != arity + 1 {
             return None;
         }
         self.method_site_ic_kernel_on(kernel, body, plan, operands, arg_keys)

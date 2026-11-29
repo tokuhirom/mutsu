@@ -62,20 +62,20 @@ fn leak_c_string(bytes: &[u8]) -> usize {
 /// A NUL-terminated copy of `bytes` in the C library's heap (`libc::malloc`),
 /// for a buffer whose ownership passes to C: an explicitly-managed string, or
 /// a `Str` a callback returns. C may `free()` it, as on Rakudo, whose MoarVM
-/// allocates these with the C `malloc` too. Rust's global allocator is not
-/// the C one (ADR-19198: jemalloc, `_rjem_`-prefixed), so a buffer from it
-/// would corrupt the C heap when freed there.
+/// allocates these with the C `malloc` too. A buffer from Rust's global
+/// allocator is a C-heap block only while that allocator happens to be
+/// `System`; under any other (#19198 measures jemalloc) a C `free()` of it
+/// corrupts the C heap.
 // Cost: O(n), n = bytes.
 #[cfg(feature = "libc")]
 pub(crate) fn c_heap_string(bytes: &[u8]) -> *mut std::ffi::c_char {
+    // A slice is at most `isize::MAX` bytes, so `len + 1` cannot overflow.
     let len = bytes.len();
-    let size = len.checked_add(1).expect("C string length overflows usize");
     // SAFETY: `malloc` has no preconditions; a null result is handled below.
-    let ptr = unsafe { libc::malloc(size) }.cast::<u8>();
+    let ptr = unsafe { libc::malloc(len + 1) }.cast::<u8>();
     if ptr.is_null() {
-        std::alloc::handle_alloc_error(
-            std::alloc::Layout::from_size_align(size, 1).expect("size checked above"),
-        );
+        // Out of memory: abort as a failed Rust allocation does.
+        std::alloc::handle_alloc_error(std::alloc::Layout::new::<u8>());
     }
     // SAFETY: `ptr` is a fresh, non-null allocation of `len + 1` bytes, and
     // `bytes` cannot overlap it.
