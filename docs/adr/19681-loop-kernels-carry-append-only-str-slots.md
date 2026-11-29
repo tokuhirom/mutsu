@@ -1,6 +1,6 @@
 # ADR-19681: Loop kernels carry append-only `Str` slots, rolled back by truncation on a bail
 
-- **Status**: Proposed (2026-11-29)
+- **Status**: Accepted (maintainer (via orchestrator chat, 2026-11-29); recorded in [#19687](https://github.com/tokuhirom/mutsu/pull/19687#issuecomment-7264817526); proposed 2026-11-29)
 - **Issue**: [#19681](https://github.com/tokuhirom/mutsu/issues/19681)
 - **Related**:
   - [ADR-19288](19288-native-int-num-kernels.md): native kernels. This ADR answers its §6 open

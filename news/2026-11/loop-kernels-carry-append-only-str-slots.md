@@ -6,7 +6,7 @@ the fused `~=` opcode's gates — about 1,090 instructions for a one-byte append
 `string-concat@section+jit` sat at 10.4x Raku++ (#19681).
 
 A loop kernel now carries a local `Str` slot that the body only appends literals to (`$s ~= 'x'`
-and `$s = $s ~ 'x'`; Proposed ADR-19681). The string stays in its slot and is grown in place
+and `$s = $s ~ 'x'`; ADR-19681). The string stays in its slot and is grown in place
 through the same append primitive the opcode uses; the kernel's machine word for it is the
 buffer's byte length. The opcode's per-append gates are asked once at kernel entry, through one
 function shared with the opcode. A bail truncates the bailed iteration's appends off before the
