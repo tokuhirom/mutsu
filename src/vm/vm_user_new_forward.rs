@@ -59,9 +59,6 @@ enum ExtraValue {
 pub(crate) struct BlessForward {
     /// The extra named arguments, in order: (key constant index, value).
     extras: Box<[(u32, ExtraValue)]>,
-    /// The `bless` call's arity and argument sources (its `|` spread).
-    arity: u32,
-    arg_sources_idx: Option<u32>,
 }
 
 impl BlessForward {
@@ -130,7 +127,6 @@ impl BlessForward {
                     target_slot: Some(t),
                     modifier_idx: None,
                     quoted: false,
-                    arg_sources_idx,
                     ..
                 } if str_const(*name_idx) == Some("bless")
                     && *t == self_slot
@@ -140,8 +136,6 @@ impl BlessForward {
                         && ops.len() == pc + 2;
                     return tail_ok.then(|| BlessForward {
                         extras: extras.into_boxed_slice(),
-                        arity: *arity,
-                        arg_sources_idx: *arg_sources_idx,
                     });
                 }
                 _ => return None,
