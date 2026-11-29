@@ -16,6 +16,7 @@ name, and each by-name probe is a thread-local string-hash lookup of roughly
   call spec already holds interned.
 
 On the YAMLish `load-yaml` workload of #19644 (callgrind, 13 iterations minus
-3, per iteration) this removes a third of the string interns and lookups
-(25.8k to 17.1k), cuts instructions by 3.6% (62.3M to 60.1M) and L1i misses
-by 1.8% (4.46M to 4.38M). `method-call` is unchanged.
+3, per iteration, precompilation cache warm on both sides) this removes a third
+of the string interns and lookups (25.8k to 17.1k), cuts instructions by 2.3%
+(96.3M to 94.1M) and L1i misses by 1.6% (5.33M to 5.25M). `method-call` is
+unchanged.
