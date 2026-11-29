@@ -1197,7 +1197,7 @@ pub struct ContainerCell {
     /// When to publish a snapshot of the array this cell holds (ADR-18637 S3,
     /// `cell_snapshot`).
     snapshot_counters: cell_snapshot::SnapshotCounters,
-    constraint: Mutex<Option<Box<CellConstraint>>>,
+    constraint: Mutex<Option<Arc<CellConstraint>>>,
     /// A mutable QuantHash weight is lvalue-like but not an ordinary stored
     /// element: zero removes its key.  Views such as `.values` use this marker
     /// so generic consumers can retain the lvalue without flattening that
@@ -1556,7 +1556,7 @@ pub fn register_container_constraint(
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Box::new(CellConstraint {
+    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
         ty: type_name.to_string(),
         element_of: None,
         assign_to: None,
@@ -1574,7 +1574,7 @@ pub fn register_container_where(
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Box::new(CellConstraint {
+    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
         ty: type_name.to_string(),
         element_of: None,
         assign_to: None,
@@ -1591,7 +1591,7 @@ pub fn register_container_constraint_named(
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Box::new(CellConstraint {
+    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
         ty: type_name.to_string(),
         element_of: None,
         assign_to: Some(name.to_string()),
@@ -1609,7 +1609,7 @@ pub fn register_element_constraint(
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Box::new(CellConstraint {
+    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
         ty: type_name.to_string(),
         element_of: Some(owner.to_string()),
         assign_to: None,
@@ -1623,7 +1623,7 @@ pub fn retag_element_owner(cell: &crate::gc::Gc<crate::value::ContainerCell>, ow
     if let Some(c) = cell.constraint.lock().unwrap().as_mut()
         && c.element_of.is_some()
     {
-        c.element_of = Some(owner.to_string());
+        Arc::make_mut(c).element_of = Some(owner.to_string());
     }
 }
 
@@ -1656,6 +1656,23 @@ pub fn lookup_cell_constraint(
     cell: &crate::gc::Gc<crate::value::ContainerCell>,
 ) -> Option<CellConstraint> {
     cell.constraint.lock().unwrap().as_deref().cloned()
+}
+
+/// [`lookup_cell_constraint`] for a store, shared rather than copied: the
+/// constraint's two `String`s were cloned out of the lock (an allocation
+/// pair) on every store through the cell. `None` both when the cell has no
+/// constraint and when its constraint checks nothing -- an `Any` or `Mu` type
+/// with no `where` clause, which accepts every value unchanged.
+// Cost: O(1): one lock and a reference-count bump.
+pub fn lookup_cell_constraint_unless_trivial(
+    cell: &crate::gc::Gc<crate::value::ContainerCell>,
+) -> Option<Arc<CellConstraint>> {
+    let guard = cell.constraint.lock().unwrap_or_else(|e| e.into_inner());
+    let c = guard.as_ref()?;
+    if matches!(c.ty.as_str(), "Any" | "Mu") && c.where_check.is_none() {
+        return None;
+    }
+    Some(Arc::clone(c))
 }
 
 /// Cells that have been made read-only via `Pair.freeze`. A frozen `ContainerRef`
