@@ -2418,7 +2418,9 @@ impl Compiler {
                         static_arg_types,
                     });
                 } else {
-                    let spec_idx = self.code.add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries));
+                    let spec_idx = self
+                        .code
+                        .add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries));
                     let static_arg_types = self.static_arg_types(args);
                     self.code.emit(OpCode::CallFuncNamed {
                         name_idx,

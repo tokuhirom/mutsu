@@ -110,7 +110,10 @@ impl Interpreter {
         // it runs no user code) and put back before anything else runs.
         let stack = std::mem::take(&mut self.stack);
         let answer = self.try_ctor_lane_kv(class_sym, &spec.keys, &stack[target_idx + 1..]);
-        debug_assert!(self.stack.is_empty(), "the construction lane touched the stack");
+        debug_assert!(
+            self.stack.is_empty(),
+            "the construction lane touched the stack"
+        );
         self.stack = stack;
         let value = match answer? {
             Ok(value) => value,
