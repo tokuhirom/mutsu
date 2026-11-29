@@ -40,10 +40,21 @@ pub(super) fn compile_chunk(code: &CompiledCode, arms: &SiteArms) -> Option<JitE
 }
 
 /// How many ops of `[start, end)` a compilation would emit: the size that
-/// decides its compile cost (`vm_jit_engine::hot_threshold`).
-// Cost: O(1).
-pub(super) fn compiled_op_count(_code: &CompiledCode, start: usize, end: usize) -> usize {
-    end - start
+/// decides its compile cost (`vm_jit_engine::hot_threshold`). A compound
+/// op's body region is not emitted (`vm_jit_compound_step`), so it does not
+/// count: `jsonify`'s chunk is small even though its `with` body is not.
+// Cost: O(n), n = end - start.
+pub(super) fn compiled_op_count(code: &CompiledCode, start: usize, end: usize) -> usize {
+    let mut count = 0;
+    let mut i = start;
+    while i < end {
+        count += 1;
+        i = match compound_resume(&code.ops[i]) {
+            Some(resume) if resume > i => resume,
+            _ => i + 1,
+        };
+    }
+    count
 }
 
 /// The method-site arms of a compilation, by op index
