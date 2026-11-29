@@ -418,7 +418,13 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
                 modifier: None,
                 quoted: false,
                 ..
-            } if self.calls_for.is_some() && !binding_observing_name(name.as_str()) => {
+            } if self.calls_for.is_some()
+                && !binding_observing_name(name.as_str())
+                && !(self.passes_param(target)
+                    && crate::builtins::method_table::writes_undefined_receiver_binding(
+                        name.as_str(),
+                    )) =>
+            {
                 if matches!(**target, Expr::ArrayVar(_) | Expr::BareWord(_)) {
                     self.index_target = &**target;
                 }
@@ -580,6 +586,14 @@ mod tests {
         assert!(!param_unobservable("for @a -> $w { $w.\"$m\"() }", "w"));
         assert!(!param_unobservable("for @a -> $w { $w.&f }", "w"));
         assert!(!param_unobservable("for @a -> $w { $w.?m }", "w"));
+        // `Any`'s binding-vivifying rows (an undefined receiver) need the
+        // by-name binding's readonly refusal.
+        assert!(!param_unobservable("for @a -> $w { $w.push(1) }", "w"));
+        assert!(!param_unobservable(
+            "for @a -> $w { $w.ASSIGN-KEY('k', 1) }",
+            "w"
+        ));
+        assert!(param_unobservable("for @a -> $w { @o.push($w.uc) }", "w"));
         assert!(!param_unobservable("for @a -> $w { $o.m({ $w }) }", "w"));
         // A topic keeps refusing every call.
         assert!(!unobservable("my $c = 0; for @a { $c += .chars }"));

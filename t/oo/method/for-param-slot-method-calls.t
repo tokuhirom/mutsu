@@ -4,7 +4,7 @@ use Test;
 # slot (#19625): the parameter's readonly-ness is a fact of that slot, not of
 # a per-iteration env mark. Every expected value here is rakudo 2026.11's.
 
-plan 18;
+plan 19;
 
 # A mutating method with an `is rw` invocant is refused on the readonly
 # parameter, as on any other readonly value.
@@ -126,3 +126,9 @@ throws-like {
     for %hs.values -> $h { my $r = $h; $r<y> = $h.elems }
     is-deeply %hs, {a => {x => 1, y => 1}}, 'a hash held by the parameter, through a copy';
 }
+
+# An undefined parameter cannot be vivified by `Any`'s growing rows: the
+# parameter is readonly.
+throws-like { for (Array,) -> $t { $t.push(1) } }, X::AdHoc,
+    message => 'Cannot assign to a readonly variable or a value',
+    'push on a type object held by the parameter';
