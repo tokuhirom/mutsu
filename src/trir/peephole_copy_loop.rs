@@ -40,9 +40,13 @@ const MAX_TESTS: usize = 16;
 
 /// Replace each codepoint copy loop's shift by [`TrOp::ShiftCopyRun`], and
 /// each character-class scan loop's read by [`TrOp::ScanAtPosIRef`].
-/// In place; no op moves, so no target changes.
-// Cost: O(n * MAX_TESTS), n = ops in the chunk.
-pub(crate) fn fuse_copy_loops(ops: &mut [TrOp]) {
+/// In place; no op moves, so no target changes. Answers the copy loops'
+/// ASCII masks, indexed by each `ShiftCopyRun`'s `plan`: bit `c` is set when
+/// codepoint `c` walks the tests to the push.
+// Cost: O(n * MAX_TESTS + r * 128 * MAX_TESTS), n = ops in the chunk, r = copy
+// loops fused.
+pub(crate) fn fuse_copy_loops(ops: &mut [TrOp]) -> Vec<u128> {
+    let mut masks = Vec::new();
     for h in 0..ops.len() {
         if let Some(scan) = scan_loop(ops, h) {
             ops[h] = scan;
@@ -60,15 +64,50 @@ pub(crate) fn fuse_copy_loops(ops: &mut [TrOp]) {
         let Some((push, dst)) = copy_path(ops, h, list, slot) else {
             continue;
         };
+        let Ok(plan) = u16::try_from(masks.len()) else {
+            continue;
+        };
+        masks.push(
+            (0..128u32)
+                .filter(|&c| copy_run_walk(ops, h, slot, i64::from(c)) == push)
+                .fold(0u128, |m, c| m | 1 << c),
+        );
         ops[h] = TrOp::ShiftCopyRun {
             list,
             slot,
             dst,
+            plan,
             bits,
             signed,
             push: push as u32,
         };
     }
+    masks
+}
+
+/// Where codepoint `v` leaves the tests that follow the copy loop headed at
+/// `h`: each is a [`TrOp::JumpCmpLC`] of `slot`, and all jump forward
+/// ([`copy_path`] checked both), so the walk ends.
+// Cost: O(t), t = tests walked.
+#[inline]
+pub(crate) fn copy_run_walk(ops: &[TrOp], h: usize, slot: u16, v: i64) -> usize {
+    let mut j = h + 1;
+    while let Some(TrOp::JumpCmpLC {
+        cmp,
+        on,
+        slot: s,
+        c,
+        target,
+    }) = ops.get(j)
+        && *s == slot
+    {
+        j = if cmp.eval(v, *c as i64) == *on {
+            *target as usize
+        } else {
+            j + 1
+        };
+    }
+    j
 }
 
 /// The [`TrOp::ScanAtPosIRef`] for a character-class scan loop headed at
@@ -186,7 +225,7 @@ mod tests {
             TrOp::JumpIfNonEmptyLocal { slot: 0, target: 0 },
             TrOp::ReturnNil, // 8
         ];
-        fuse_copy_loops(&mut ops);
+        let masks = fuse_copy_loops(&mut ops);
         assert!(matches!(
             ops[0],
             TrOp::ShiftCopyRun {
@@ -197,6 +236,11 @@ mod tests {
                 ..
             }
         ));
+        // Every ASCII codepoint but `\`, tab and newline copies.
+        let want = (0..128u32)
+            .filter(|c| ![92, 9, 10].contains(c))
+            .fold(0u128, |m, c| m | 1 << c);
+        assert_eq!(masks, vec![want]);
         // The ops it stands for stay where they were.
         assert!(matches!(ops[1], TrOp::JumpCmpLC { c: 92, .. }));
         assert!(matches!(ops[6], TrOp::PushISlotLocalVoid { .. }));

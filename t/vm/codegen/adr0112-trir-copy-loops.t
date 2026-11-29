@@ -6,7 +6,8 @@
 #
 # The fixture covers a `Uni` source copied in whole runs, escapes and an
 # error arm that leave the loop and come back, an empty source, a source
-# longer than one batch, a native int list source and a sized signed slot
+# longer than one batch, non-ASCII codepoints (which the loop's ASCII mask
+# does not answer), a native int list source and a sized signed slot
 # (both copied one codepoint at a time), and a scan that stops at a word, at
 # the end of the text, or never starts.
 #
@@ -43,6 +44,7 @@ is $on-out, q:to/END/ x 2, 'the transcript carries the expected answers';
     tabs => "abc" tabs=3 left=0
     empty => "" tabs=0 left=0
     long => 238
+    non-ascii => "élan\\nüñ" tabs=1 left=0
     list => 1,2,1003,4,1005,32,108,101,102,116,61,48
     wrap => 1,44,2
     words => foo|bar|baz end=16

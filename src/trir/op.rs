@@ -475,6 +475,9 @@ pub(crate) enum TrOp {
         list: u16,
         slot: u16,
         dst: u16,
+        /// Index of the loop's ASCII mask in
+        /// [`TrChunk::copy_masks`](super::TrChunk::copy_masks).
+        plan: u16,
         bits: u8,
         signed: bool,
         push: u32,

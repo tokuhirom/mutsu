@@ -107,6 +107,7 @@ for ^2 {
     say 'tabs => ', unescape(codes-of("a\tb\x[7]c\t"));
     say 'empty => ', unescape(codes-of(''));
     say 'long => ', unescape(codes-of($long)).chars;
+    say 'non-ascii => ', unescape(codes-of("élan\\nü\tñ"));
     say 'list => ', unescape-list().ords.join(',');
     say 'wrap => ', wrap-copy().ords.join(',');
     say 'words => ', words("  foo\tbar\n baz  ");
