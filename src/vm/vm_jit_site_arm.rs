@@ -113,7 +113,7 @@ impl Interpreter {
         code: &CompiledCode,
         start: usize,
         end: usize,
-    ) -> rustc_hash::FxHashMap<usize, usize> {
+    ) -> super::vm_jit_compile::SiteArms {
         let mut arms = rustc_hash::FxHashMap::default();
         if !spec_enabled() {
             return arms;
