@@ -80,8 +80,11 @@ pub(super) unsafe extern "C" fn kernel_upvalue_read_int(
     // The common read: a captured cell whose value is a published
     // payload-free word, read with one atomic load and no lock, as
     // `deref_clone` reads it first (ADR-8069 §2 D1). An `Int` is the same
-    // value itemized or not.
-    if vm.lexicals.escaping_our_lexical_names.is_empty()
+    // value itemized or not. Cells publish their word only once a second
+    // mutator thread exists (`cell_publish`), so before that the general read
+    // below is the one that answers.
+    if crate::value::container_lock::multi_mutator_threads_live()
+        && vm.lexicals.escaping_our_lexical_names.is_empty()
         && let Some(Some(v)) = vm.upvalues.get(slot as usize)
         && let ValueView::ContainerRef(cell) = v.view()
         && let Some(published) = cell.published_value()
