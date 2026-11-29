@@ -65,7 +65,7 @@ impl Interpreter {
     ) -> Option<usize> {
         if !self
             .locals
-            .get(idx as usize)
+            .frame_slot(idx as usize)
             .is_some_and(Value::is_instance_value)
         {
             return None;
@@ -81,11 +81,10 @@ impl Interpreter {
         }
         let shape = code.borrow_call_shape(ip)?;
         let slots = shape.slots();
-        for (k, &slot) in slots.iter().enumerate() {
-            if slots[..k].contains(&slot) || !self.get_local_reads_plain_clone(code, slot as usize)
-            {
-                return None;
-            }
+        // A call with arguments borrows only through a kernel: with kernels
+        // off (the JIT off, a profiler armed) it cannot borrow at all.
+        if slots.len() > 1 && !super::vm_method_kernel_run::kernels_on() {
+            return None;
         }
         let call_ip = shape.call_ip;
         // Decide the lane before anything moves: a site whose answer does not
@@ -98,6 +97,12 @@ impl Interpreter {
         let key = super::vm_method_site_ic::site_key(code, call_ip);
         let (action, write_generation) =
             self.method_site_ic_borrowing_entry(key, class_name, method, arity)?;
+        for (k, &slot) in slots.iter().enumerate() {
+            if slots[..k].contains(&slot) || !self.get_local_reads_plain_clone(code, slot as usize)
+            {
+                return None;
+            }
+        }
         let mut operands: [Value; MAX_BORROWED_OPERANDS] = std::array::from_fn(|_| Value::NIL);
         for (operand, &slot) in operands.iter_mut().zip(slots) {
             *operand = std::mem::replace(&mut self.locals[slot as usize], Value::NIL);
@@ -215,7 +220,7 @@ impl Interpreter {
     /// slot's own name. `unspoiled` is `vm_jit::local_read_unspoiled()`,
     /// which the caller has already loaded.
     // Cost: O(1) (an atomic-name probe only once an atomic exists).
-    #[inline]
+    #[inline(always)]
     pub(super) fn local_fast_read_name_ok(
         &self,
         code: &CompiledCode,
