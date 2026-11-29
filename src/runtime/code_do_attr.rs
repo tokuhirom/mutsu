@@ -178,7 +178,7 @@ impl Interpreter {
         let ledger_name = wrap_ledger_name(data.package, &func_name);
         // One write: the lookup of the routine's existing chain and the update
         // that follows it must not interleave with another thread's wrap.
-        let sub_id = self.dispatch.wraps.write(|wraps| {
+        let sub_id = self.dispatch.write_wraps(|wraps| {
             let mut sub_id = data.id;
             if let Some((&old_id, _)) = wraps
                 .sub_names
@@ -222,7 +222,7 @@ impl Interpreter {
                 ValueView::Sub(d) => d.package,
                 _ => crate::symbol::wk::global_package(),
             };
-            self.dispatch.wraps.write(|wraps| {
+            self.dispatch.write_wraps(|wraps| {
                 wraps.sub_names.insert(sub_id, func_name.clone());
                 wraps.sub_packages.insert(sub_id, package);
                 // The first Sub value for a bare name is the one kept under
@@ -364,7 +364,7 @@ impl Interpreter {
             return Ok(());
         }
         let (sub_id, func_name) = self.routine_wrap_key(data);
-        self.dispatch.wraps.write(|wraps| {
+        self.dispatch.write_wraps(|wraps| {
             let chain = wraps.chains.entry(sub_id).or_default();
             chain.retain(|(h, _)| *h != DO_BODY_HANDLE);
             chain.insert(0, (DO_BODY_HANDLE, body));

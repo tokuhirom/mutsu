@@ -76,6 +76,7 @@ pub(crate) mod sigilless_alias_index;
 pub(crate) mod signal_table;
 pub(crate) mod slang_link;
 pub(crate) mod source_comments;
+pub(crate) mod spec_gate;
 mod state_scope;
 pub(crate) mod static_str;
 mod static_str_set;

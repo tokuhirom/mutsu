@@ -599,7 +599,7 @@ impl Interpreter {
         {
             return;
         }
-        self.dispatch.wraps.write(|wraps| {
+        self.dispatch.write_wraps(|wraps| {
             for chain in wraps.chains.values_mut() {
                 for (_handle_id, wrapper) in chain.iter_mut() {
                     Self::update_mixin_in_sub(old_mixins, new_mixin, wrapper);

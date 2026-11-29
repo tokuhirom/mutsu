@@ -29,6 +29,7 @@ pub(crate) const USER_FIND_METHOD: &str = "^find_method";
 /// `^find_method` row is installed.
 pub(crate) fn note_user_find_method() {
     ANY_USER_FIND_METHOD.store(true, Ordering::Relaxed);
+    crate::spec_gate::note_change();
 }
 
 /// Whether any type declares `^find_method` (the cheap pre-gate; see

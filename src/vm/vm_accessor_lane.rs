@@ -75,7 +75,32 @@ impl Interpreter {
             return None;
         }
         self.refresh_method_caches_for_generation();
-        let ValueView::Instance { attributes, .. } = self.stack.last()?.view() else {
+        self.accessor_lane_lookup(method_sym, self.stack.last()?)
+    }
+
+    /// [`Self::accessor_lane_entry`] for the receiver `target`, wherever the
+    /// caller keeps it (the borrowed call lends it from a local slot,
+    /// ADR-19599 D1).
+    // Cost: O(1): a generation compare and one probe of the lane.
+    pub(super) fn accessor_lane_entry_of(
+        &mut self,
+        method_sym: crate::symbol::Symbol,
+        target: &Value,
+    ) -> Option<(u32, u32)> {
+        if self.caches.accessor_lane.is_empty() {
+            return None;
+        }
+        self.refresh_method_caches_for_generation();
+        self.accessor_lane_lookup(method_sym, target)
+    }
+
+    // Cost: O(1): one probe of the lane.
+    fn accessor_lane_lookup(
+        &self,
+        method_sym: crate::symbol::Symbol,
+        target: &Value,
+    ) -> Option<(u32, u32)> {
+        let ValueView::Instance { attributes, .. } = target.view() else {
             return None;
         };
         let layout_id = attributes.as_map().layout()?.id();

@@ -238,7 +238,7 @@ impl Interpreter {
         check: StoreCheck,
     ) -> Option<Value> {
         let value = args.value(pos)?;
-        if sigil == '$' && value.builtin_scalar_type().is_some() {
+        if sigil == '$' && value.is_builtin_scalar() {
             if check.definite == Some(false) {
                 return None;
             }

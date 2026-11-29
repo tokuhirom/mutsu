@@ -30,6 +30,30 @@
 //! is never wrong, only slower. No code is patched and no deoptimization is
 //! needed: the guard comes before any effect of the call (ADR-19537 §3).
 //!
+//! # The direct path (ADR-19537 §D2a)
+//!
+//! Most of what the lane re-asks per call cannot change between two calls
+//! unless something rare happens:
+//!
+//! * the plan's static admission (lean, not private, no container
+//!   parameter, no `*%h`, the arity) is a function of the plan;
+//! * whether the method was ever wrapped is a function of the registry, so
+//!   it holds as long as both registry generations are the entry's;
+//! * the process-wide latches (a user `^find_method`, a user infix
+//!   operator, a wrapped routine, a spoiled local read, a rebound
+//!   `&return`, an atomic or dirty shared variable, a lexical operator
+//!   scope) only move through `crate::spec_gate::note_change`.
+//!
+//! So the arm decides the first two when it is built, and reads the spec
+//! gate epoch before it finds the latches clear ([`Interpreter::folded_gates_clear`]). A
+//! call whose entry passed and whose epoch is unchanged checks only the
+//! per-interpreter flags, the two generations and the per-call argument
+//! checks, then runs the kernel with its process gates already proved
+//! ([`Interpreter::try_method_kernel_folded`]). Its result is a plain
+//! `Int`/`Num`/`Str`, which HLL-izing leaves alone. Debug builds re-ask the
+//! folded latches on every direct call, so a latch that moves without
+//! recording the change fails the test suite.
+//!
 //! # Threads (ADR-12814)
 //!
 //! An arm is immutable once built and leaked, so every thread running the
@@ -48,7 +72,21 @@ const MAX_ARM_CLASSES: usize = 4;
 pub(super) struct JitSiteArm {
     method: Symbol,
     arity: usize,
-    entries: Vec<KernelSiteEntry>,
+    entries: Vec<ArmEntry>,
+    /// The spec gate epoch read before the folded latches were found clear
+    /// when the arm was built; `None` when one of them was set, so no entry
+    /// takes the direct path.
+    gate_epoch: Option<u64>,
+}
+
+/// A site-table entry an arm replays.
+#[derive(Debug)]
+struct ArmEntry {
+    site: KernelSiteEntry,
+    /// The entry's plan passes the kernel lane's static admission and the
+    /// method was not wrapped under the entry's registry generations: the
+    /// direct path may run it.
+    direct: bool,
 }
 
 const _: fn() = || {
@@ -79,6 +117,9 @@ impl Interpreter {
         if !spec_enabled() {
             return arms;
         }
+        // Read before the latches are asked (`crate::spec_gate`'s contract).
+        let epoch = crate::spec_gate::snapshot_epoch();
+        let gate_epoch = self.folded_gates_clear().then_some(epoch);
         let mut by_ip: rustc_hash::FxHashMap<u32, Vec<KernelSiteEntry>> =
             rustc_hash::FxHashMap::default();
         for entry in self.method_site_ic_kernel_entries(code, start, end) {
@@ -103,30 +144,160 @@ impl Interpreter {
             ) {
                 continue;
             }
+            let entries = entries
+                .into_iter()
+                .map(|site| ArmEntry {
+                    direct: self.direct_entry_ok(&site, method, arity),
+                    site,
+                })
+                .collect();
             let arm: &'static JitSiteArm = Box::leak(Box::new(JitSiteArm {
                 method,
                 arity,
                 entries,
+                gate_epoch,
             }));
             arms.insert(ip, arm as *const JitSiteArm as usize);
         }
         arms
     }
 
-    /// Replay `arm` for the call at `code.ops[ip]`. `None`: no entry applies
-    /// or the kernel declined, and nothing was changed.
+    /// The process-wide latches the direct path folds into the spec gate
+    /// epoch, asked one by one: every per-call check of the lane, the slot
+    /// frame entry and the kernel that reads process state rather than this
+    /// interpreter's own flags. Each one's clear-to-set transition records
+    /// `crate::spec_gate::note_change`.
+    // Cost: O(1), two of them a lock-free snapshot read.
+    fn folded_gates_clear(&self) -> bool {
+        !crate::runtime::find_method_intercept::any_user_find_method()
+            && super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0
+            && super::vm_jit::local_read_unspoiled()
+            && !crate::env::return_rebound_possible()
+            && !Interpreter::atomic_var_seen_anywhere()
+            && !self.atomic_var_seen()
+            && !self.shared_vars_dirty_any()
+            && !self.any_routine_wrapped()
+            && self.dispatch.lexical_operator_scopes.is_empty()
+    }
+
+    /// Whether `site`, an entry for a call of `method` with `arity`
+    /// arguments, may take the direct path: its plan passes the kernel
+    /// lane's static checks (`try_method_site_ic_kernel`), and the method is
+    /// not wrapped under the registry the entry is current for (the site
+    /// tables only hand out current entries, and a wrap moves a generation).
+    // Cost: O(1).
+    fn direct_entry_ok(&self, site: &KernelSiteEntry, method: Symbol, arity: usize) -> bool {
+        let plan = &site.plan;
+        plan.kernel.is_some()
+            && plan.slot_body.is_some()
+            && plan.lean
+            && !plan.private
+            && !plan.container_params
+            && !plan.named_slurpy
+            && site.arg_keys.len() == arity
+            && !self.registry().method_name_ever_wrapped(method.as_str())
+    }
+
+    /// The per-call half of the direct path's guard for `site`: this
+    /// interpreter's own flags the lane and the slot frame ask, kernels on,
+    /// and both registry generations the entry's.
+    // Cost: O(1).
+    #[inline]
+    fn direct_entry_current(&self, site: &KernelSiteEntry) -> bool {
+        !self.accessor_ref_pending
+            && !self.module.fatal_mode
+            && !self.rw_return_context
+            && self.lexicals.var_bindings.is_empty()
+            && super::vm_method_kernel_run::kernels_on()
+            && self.registry().method_generation == site.method_generation
+            && self.registry_write_generation() == site.write_generation
+    }
+
+    /// Run `site`'s kernel for the call at `code.ops[ip]` on the direct path:
+    /// the per-call argument checks of the lane, then the kernel with its
+    /// process gates proved. `None`: an argument check failed or the kernel
+    /// bailed, and nothing was changed.
+    // Cost: O(a + k), a = arguments, k = kernel ops.
+    fn run_direct_arm(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        target_idx: usize,
+        site: &KernelSiteEntry,
+    ) -> Option<()> {
+        debug_assert!(
+            self.folded_gates_clear(),
+            "a latch folded into the spec gate epoch was set without crate::spec_gate::note_change"
+        );
+        let plan = &site.plan;
+        let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
+            return None;
+        };
+        // Lent out for the attempt, as in `try_method_site_ic_kernel`.
+        let stack = std::mem::take(&mut self.stack);
+        let value = (|| {
+            let (target, args) = stack[target_idx..].split_first()?;
+            if !args
+                .iter()
+                .zip(site.arg_keys.iter())
+                .all(|(arg, key)| arg.plain_instance_class() == Some(*key))
+            {
+                return None;
+            }
+            let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
+            if super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
+                || (!args.is_empty() && !self.lean_args_ok(&plan.def, args))
+            {
+                return None;
+            }
+            self.try_method_kernel_folded(kernel, body, target, args)
+        })();
+        self.stack = stack;
+        let value = value?;
+        // As a site-cache hit does: no armed site outlives this call.
+        self.caches.method_site_ic_site = None;
+        self.finish_method_site_ic_kernel(code, ip, target_idx, value);
+        Some(())
+    }
+
+    /// Replay `arm` for the call at `code.ops[ip]`. `Some(hllize)`: the call
+    /// was answered, and `hllize` says whether its result still needs the
+    /// call site's HLL-izing (the direct path's never does). `None`: no
+    /// entry applies or the kernel declined, and nothing was changed.
     // Cost: O(c + a + k), c = arm classes (at most MAX_ARM_CLASSES), a =
     // arguments, k = kernel ops.
-    fn try_jit_site_arm(&mut self, code: &CompiledCode, ip: usize, arm: &JitSiteArm) -> Option<()> {
+    fn try_jit_site_arm(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        arm: &JitSiteArm,
+    ) -> Option<bool> {
         let target_idx = self.stack.len().checked_sub(arm.arity + 1)?;
         let target = &self.stack[target_idx];
+        if let Some(class) = target.plain_instance_class()
+            && let Some(entry) = arm.entries.iter().find(|e| e.site.class == class)
+            && entry.direct
+            && arm.gate_epoch == Some(crate::spec_gate::epoch())
+            && self.direct_entry_current(&entry.site)
+        {
+            // A declined direct attempt changed nothing; the generic path
+            // runs the kernel lane again, which costs a retry, never a
+            // different answer.
+            return self
+                .run_direct_arm(code, ip, target_idx, &entry.site)
+                .map(|()| false);
+        }
         if !target.is_instance_value() {
             return None;
         }
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        let entry = arm.entries.iter().find(|e| e.class == class_name)?;
+        let entry = &arm
+            .entries
+            .iter()
+            .find(|e| e.site.class == class_name)?
+            .site;
         if !self.method_site_ic_gates_clear() {
             return None;
         }
@@ -144,6 +315,7 @@ impl Interpreter {
         // As a site-cache hit does: no armed site outlives this call.
         self.caches.method_site_ic_site = None;
         self.try_method_site_ic_kernel(code, ip, arm.arity, &entry.arg_keys, &entry.plan)
+            .map(|()| true)
     }
 }
 
@@ -161,15 +333,16 @@ pub(super) unsafe extern "C" fn call_method_arm(
     let (interp, code, arm) = unsafe { (&mut *interp, &*code, &*arm) };
     super::vm_jit_helpers::panic_boundary(|| {
         let ip = op_idx as usize;
-        let r = if interp.try_jit_site_arm(code, ip, arm).is_some() {
-            Ok(())
-        } else if matches!(code.ops[ip], OpCode::CallMethod { .. }) {
-            interp.exec_call_method_site(code, ip)
-        } else {
-            interp.exec_call_method_mut_site(code, ip)
+        let (r, hllize) = match interp.try_jit_site_arm(code, ip, arm) {
+            Some(hllize) => (Ok(()), hllize),
+            None if matches!(code.ops[ip], OpCode::CallMethod { .. }) => {
+                (interp.exec_call_method_site(code, ip), true)
+            }
+            None => (interp.exec_call_method_mut_site(code, ip), true),
         };
-        // As the generic helpers do: method call sites HLL-ize the result.
-        if r.is_ok() {
+        // As the generic helpers do: method call sites HLL-ize the result
+        // (a kernel's plain `Int`/`Num`/`Str` is left as it is).
+        if r.is_ok() && hllize {
             interp.hllize_method_return();
         }
         super::vm_jit_helpers::call_site_status(interp, code, r)

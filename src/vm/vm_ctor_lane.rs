@@ -192,7 +192,7 @@ impl Interpreter {
             || keys.len() != values.len()
             || values.iter().any(|v| {
                 // A built-in scalar (from the tag alone) is none of these.
-                v.builtin_scalar_type().is_none()
+                !v.is_builtin_scalar()
                     && (v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
             })
         {

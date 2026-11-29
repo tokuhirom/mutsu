@@ -409,6 +409,11 @@ impl Compiler {
                 let hidden = format!("__mutsu_for_param_{}", self.tmp_counter);
                 self.tmp_counter += 1;
                 let slot = self.alloc_fresh_local(&hidden);
+                // Its readonly-ness is a fact of the slot (#19625): a method
+                // call on the parameter takes a value receiver.
+                if let Some(desc) = self.code.binding_descs.get_mut(slot as usize) {
+                    desc.flags.note_readonly_loop_param();
+                }
                 self.local_map.insert(p.clone(), slot);
             } else {
                 self.alloc_local(p);

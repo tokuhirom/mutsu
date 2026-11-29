@@ -8,73 +8,27 @@
 //! left to the interpreter.
 
 use super::vm_jit::JitEntryFn;
+use super::vm_jit_engine::{Engine, Tier, tier_for, with_tier};
 use super::vm_jit_helpers as helpers;
 use super::vm_jit_support::{noarg_shim, step_supported};
 use super::vm_jit_tier_b::{IntArith, IntDivMod, NqpIntOp, NumCmp, TierB};
 use super::*;
 
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, SigRef, Type, types};
-use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_jit::{JITBuilder, JITModule};
+use cranelift_jit::JITModule;
 use cranelift_module::{Linkage, Module};
-use std::sync::Mutex;
-
-/// The one process-wide JIT module. Compiled code lives for the process
-/// lifetime (entries are cached in `CompiledCode::jit.entry` as raw function
-/// pointers), so the module is created once and never dropped.
-struct Engine {
-    module: JITModule,
-    fn_counter: u64,
-}
-
-// SAFETY: `JITModule` is only manipulated under the `ENGINE` mutex; the
-// finalized code memory it owns is immutable after `finalize_definitions`
-// and is executed (not mutated) from any thread, which is sound regardless
-// of which thread performed the compilation.
-unsafe impl Send for Engine {}
-
-static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
-
-/// The engine behind `guard`, created on first use.
-fn engine_in(guard: &mut Option<Engine>) -> Option<&mut Engine> {
-    if guard.is_none() {
-        let mut flags = settings::builder();
-        flags.set("opt_level", "speed").ok()?;
-        // ADR-19368: Cranelift's verifier is a development aid; it runs in
-        // debug builds and under `MUTSU_JIT_VERIFY=1`, not in release builds.
-        flags
-            .set(
-                "enable_verifier",
-                if super::vm_jit_verify::verifier_enabled() {
-                    "true"
-                } else {
-                    "false"
-                },
-            )
-            .ok()?;
-        let isa = cranelift_native::builder()
-            .ok()?
-            .finish(settings::Flags::new(flags))
-            .ok()?;
-        let builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
-        *guard = Some(Engine {
-            module: JITModule::new(builder),
-            fn_counter: 0,
-        });
-    }
-    guard.as_mut()
-}
 
 /// Run `f` with the process-wide JIT module and a fresh function-name number,
 /// for a compiler other than this file's (the native kernels, ADR-19288).
 /// `None` when the engine cannot be created on this host.
+/// Kernels always compile in the speed tier (`vm_jit_engine`).
 pub(super) fn with_engine<R>(f: impl FnOnce(&mut JITModule, u64) -> Option<R>) -> Option<R> {
-    let mut guard = ENGINE.lock().ok()?;
-    let engine = engine_in(&mut guard)?;
-    engine.fn_counter += 1;
-    let n = engine.fn_counter;
-    f(&mut engine.module, n)
+    with_tier(Tier::Speed, |engine| {
+        engine.fn_counter += 1;
+        let n = engine.fn_counter;
+        f(&mut engine.module, n)
+    })
 }
 
 /// Compile `code` to a native Tier A body. `None` = bailout (unsupported
@@ -151,6 +105,12 @@ pub(super) fn compile_range(
             {
                 targets.insert(i + 2);
             }
+            // The receiver read of a borrowable call shape (ADR-19599 D1):
+            // when the shim runs the call there, execution continues after
+            // the `CallMethodMut`, so that op is a branch target.
+            OpCode::GetLocal(_) if let Some(skip) = borrow_call_skip(code, i, end) => {
+                targets.insert(skip);
+            }
             OpCode::LoadConst(_)
             | OpCode::GetLocal(_)
             | OpCode::SetLocal(_)
@@ -196,6 +156,15 @@ pub(super) fn compile_range(
     build(code, start, end, &targets, arms)
 }
 
+/// The op after the `CallMethodMut` of the borrowable call shape whose
+/// receiver `GetLocal` is at `i` (ADR-19599 D1), when that op lies inside the
+/// range `[.., end]` being compiled: the shim's SKIP target.
+// Cost: O(log s), s = the chunk's borrowable shapes.
+fn borrow_call_skip(code: &CompiledCode, i: usize, end: usize) -> Option<usize> {
+    let skip = code.borrow_call_site(i)?.call_ip as usize + 1;
+    (skip <= end).then_some(skip)
+}
+
 /// Static half of the Tier B `GetLocal` fast-path eligibility (ADR-0004
 /// J4d): [`CompiledCode::local_read_plain`], which the interpreter's own
 /// `GetLocal` fast path (#8332) shares — the two must agree on which slots
@@ -231,6 +200,8 @@ struct Sigs {
     s_code_u32_u32: SigRef,
     /// `(interp, code, u32, fns) -> i32`
     s_call: SigRef,
+    /// `(interp, code, u32, u32, fns) -> i32`
+    s_run: SigRef,
 }
 
 fn make_sigs(module: &JITModule, b: &mut FunctionBuilder, ptr: Type) -> Sigs {
@@ -251,10 +222,26 @@ fn make_sigs(module: &JITModule, b: &mut FunctionBuilder, ptr: Type) -> Sigs {
         s_code_u32: sig(&[ptr, ptr, types::I32], Some(types::I32)),
         s_code_u32_u32: sig(&[ptr, ptr, types::I32, types::I32], Some(types::I32)),
         s_call: sig(&[ptr, ptr, types::I32, ptr], Some(types::I32)),
+        s_run: sig(&[ptr, ptr, types::I32, types::I32, ptr], Some(types::I32)),
     }
 }
 
 fn build(
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+    targets: &std::collections::HashSet<usize>,
+    arms: &SiteArms,
+) -> Option<JitEntryFn> {
+    let tier = tier_for(end - start);
+    with_tier(tier, |engine| {
+        build_in(engine, tier, code, start, end, targets, arms)
+    })
+}
+
+fn build_in(
+    engine: &mut Engine,
+    tier: Tier,
     code: &CompiledCode,
     start: usize,
     end: usize,
@@ -266,8 +253,6 @@ fn build(
     // range (and a profiler a per-opcode cost). Off by default; the only cost
     // then is this `OnceLock` read.
     let dump = super::vm_jit_dump::mode();
-    let mut guard = ENGINE.lock().unwrap();
-    let engine = engine_in(&mut guard)?;
     let module = &mut engine.module;
 
     let frontend_config = module.target_config();
@@ -364,11 +349,19 @@ fn build(
     // The op just emitted together with the one before it (a fused
     // element store and its sink): skip it.
     let mut fused_next = false;
+    // The fast tier batches straight-line runs into one `step_run` call
+    // (`vm_jit_step_run`); the ops before this index were part of one. Not
+    // under an armed profiler, whose per-line hooks sit between ops.
+    let batch_runs = tier == Tier::Fast && !poll_with_code;
+    let mut run_until = start;
     for (i, op) in code.ops[start..end]
         .iter()
         .enumerate()
         .map(|(k, op)| (start + k, op))
     {
+        if i < run_until {
+            continue;
+        }
         if std::mem::take(&mut fused_next) {
             continue;
         }
@@ -398,6 +391,22 @@ fn build(
         }
         if dump.on() {
             b.set_srcloc(cranelift_codegen::ir::SourceLoc::new(i as u32));
+        }
+        if batch_runs {
+            let j = super::vm_jit_step_run::run_end(code, i, end, |t| block_at.contains_key(&t));
+            if j >= i + 2 {
+                let from = b.ins().iconst(types::I32, i as i64);
+                let to = b.ins().iconst(types::I32, j as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_run,
+                    super::vm_jit_step_run::step_run as *const () as usize,
+                    &[interp, codep, from, to, fnsp],
+                )?;
+                check_status(&mut b, status);
+                run_until = j;
+                continue;
+            }
         }
         match op {
             OpCode::LoadConst(idx) => {
@@ -515,6 +524,29 @@ fn build(
                 } else {
                     tb.emit_pop(&mut b, &fb);
                 }
+            }
+            OpCode::GetLocal(_) if let Some(skip) = borrow_call_skip(code, i, end) => {
+                // A borrowable call shape's receiver (ADR-19599 D1): the shim
+                // either runs the call on the borrowed slots (SKIP: continue
+                // after the `CallMethodMut`) or performs this `GetLocal`. The
+                // receiver it borrows is an instance, which Tier B never
+                // reads inline, so the read went through a shim before too.
+                let opidx = b.ins().iconst(types::I32, i as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_code_u32,
+                    helpers::get_local_or_borrowed_call as *const () as usize,
+                    &[interp, codep, opidx],
+                )?;
+                let is_skip = b.ins().icmp_imm_u(
+                    cranelift_codegen::ir::condcodes::IntCC::Equal,
+                    status,
+                    super::vm_jit::JIT_STATUS_SKIP as i64,
+                );
+                let next = b.create_block();
+                b.ins().brif(is_skip, block_at[&skip], &[], next, &[]);
+                b.switch_to_block(next);
+                check_status(&mut b, status);
             }
             OpCode::GetLocal(idx) => {
                 if let Some(tb) = &tier_b
@@ -1029,7 +1061,10 @@ fn build(
     b.finalize(frontend_config);
 
     engine.fn_counter += 1;
-    let name = format!("mutsu_jit_{}", engine.fn_counter);
+    let name = match tier {
+        Tier::Speed => format!("mutsu_jit_{}", engine.fn_counter),
+        Tier::Fast => format!("mutsu_jit_fast_{}", engine.fn_counter),
+    };
     let module = &mut engine.module;
     let id = module
         .declare_function(&name, Linkage::Local, &ctx.func.signature)

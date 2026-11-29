@@ -90,6 +90,7 @@ impl Interpreter {
             && let Ok(mut dirty) = self.threads.shared_vars_dirty.write()
         {
             dirty.insert(name);
+            crate::spec_gate::note_change();
         }
         Ok(result)
     }

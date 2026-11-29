@@ -252,6 +252,16 @@ pub(crate) fn vivifies_undefined_receiver(name: &str) -> bool {
     )
 }
 
+/// Whether a method of this name may write its receiver's *binding*: one of
+/// `Any`'s rows above, which on an undefined receiver vivifies the binding
+/// (or refuses a read-only one with the assignment's error). A receiver whose
+/// binding is a `for` parameter's slot only (#19625) takes such a call through
+/// the by-name binding instead (`for_topic_alias::param_alias_unobservable`).
+// Cost: O(1), a short name compare.
+pub(crate) fn writes_undefined_receiver_binding(name: &str) -> bool {
+    vivifies_undefined_receiver(name) || name == "ASSIGN-POS"
+}
+
 /// The type a name holds when it is bound straight to a type object, with no
 /// container to vivify: a sigilless name (`my \s = Any`), the bare type word
 /// of `Hash.ASSIGN-KEY(...)`, or a sigiled one bound to it (`my $x := Any`). A parameter or `for` alias is read-only for the

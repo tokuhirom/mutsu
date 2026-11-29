@@ -91,6 +91,7 @@ pub(crate) static USER_INFIX_DECLS: std::sync::atomic::AtomicU32 =
 #[inline]
 pub(crate) fn note_user_infix_decl() {
     USER_INFIX_DECLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::spec_gate::note_change();
 }
 
 /// Process-wide, monotonic count of `$CALLER::x := ...` variable-binding
@@ -154,6 +155,7 @@ pub(crate) static NAME_INDEPENDENT_LOCAL_READ_SPOILERS: std::sync::atomic::Atomi
 pub(crate) fn note_local_read_spoiler() {
     LOCAL_READ_SPOILERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     NAME_INDEPENDENT_LOCAL_READ_SPOILERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::spec_gate::note_change();
 }
 
 /// Record that an atomic variable was registered: a Tier B spoiler for the
@@ -162,6 +164,7 @@ pub(crate) fn note_local_read_spoiler() {
 #[inline]
 pub(crate) fn note_atomic_local_read_spoiler() {
     LOCAL_READ_SPOILERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::spec_gate::note_change();
 }
 
 /// Whether no local-read spoiler has ever been recorded (see

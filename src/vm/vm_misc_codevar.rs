@@ -18,14 +18,14 @@ impl Interpreter {
         // `method foo($/)`) reads the captures through it: the env's `<x>`
         // entry is whatever match ran last anywhere.
         if let Some(key) = name.strip_prefix('<').and_then(|s| s.strip_suffix('>'))
-            && let Some(local) = self.locals_get_by_name(code, "/")
+            && let Some(local) = self.frame_local_match_var(code)
             && local.is_match_instance()
         {
             let val = self.match_capture_at_key(local, key);
             self.stack.push(val);
             return;
         }
-        let val = if let Some(v) = self.env().get(name).cloned() {
+        let val = if let Some(v) = self.env().get_sym(code.const_sym(name_idx)).cloned() {
             v
         } else if let Some(key) = name.strip_prefix('<').and_then(|s| s.strip_suffix('>'))
             // `$<name>` is sugar for `$/<name>`, so it must read `$/` the same way

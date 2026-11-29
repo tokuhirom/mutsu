@@ -406,6 +406,7 @@ impl Interpreter {
         }
         if let Ok(mut dirty) = self.threads.shared_vars_dirty.write() {
             dirty.insert(key.to_string());
+            crate::spec_gate::note_change();
         }
     }
 

@@ -316,6 +316,14 @@ impl Interpreter {
         // Check for user-defined prefix:<~> multi sub first (operator overloading).
         // This must come before .Stringy()/.Str() to avoid infinite recursion when
         // .Stringy() is defined as `{ ~self }` which delegates to prefix:<~>.
+        //
+        // The negative gate first: with no registry key for `prefix:<~>`
+        // (and no empty-signature proto, which the resolver reports as an
+        // error), the resolution below answers `None` without reading the
+        // arguments, and asking it by name costs several string lookups per
+        // `~$x` (#19644).
+        if !self.dispatch.empty_sig_proto_names.is_empty()
+            || self.fn_base_name_registered_sym("prefix:<~>", crate::symbol::wk::prefix_tilde())
         {
             let args = vec![val.clone()];
             if let Some(def) = loan_env!(self, resolve_function_with_types("prefix:<~>", &args))
@@ -345,10 +353,12 @@ impl Interpreter {
         // Stringy-then-Str method-dispatch ceremony below. Only a user augment
         // of `Match.Stringy`/`Match.Str` (or a `prefix:<~>` overload, already
         // checked above) could observe the difference — gate on those.
-        let match_owner = val.match_dispatch_class();
+        // Symbol-keyed: the cursor holds its class interned, so the probes
+        // look no text up (#19644).
+        let match_owner = val.match_dispatch_class_sym();
         if val.is_match_instance()
-            && !self.has_user_method(match_owner, "Stringy")
-            && !self.has_user_method(match_owner, "Str")
+            && !self.has_user_method_of(match_owner, crate::symbol::wk::stringy_method())
+            && !self.has_user_method_of(match_owner, crate::symbol::wk::str_method())
         {
             let s = val
                 .match_str_value()

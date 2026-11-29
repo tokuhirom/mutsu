@@ -42,7 +42,7 @@ impl Interpreter {
             .get("sub-id")
             .and_then(|v| v.as_int().map(|i| i as u64));
         if let (Some(sub_id), Some(handle_id)) = (sub_id, handle_id) {
-            let removed = self.dispatch.wraps.write(|wraps| {
+            let removed = self.dispatch.write_wraps(|wraps| {
                 let Some(chain) = wraps.chains.get_mut(&sub_id) else {
                     return false;
                 };

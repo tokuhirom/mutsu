@@ -163,7 +163,7 @@ impl Interpreter {
             // `&foo` creates a fresh Sub, so the chain is keyed by name once a
             // routine is wrapped (see `routine_wrap_key`).
             let (sub_id, func_name) = self.routine_wrap_key(data);
-            self.dispatch.wraps.write(|wraps| {
+            self.dispatch.write_wraps(|wraps| {
                 wraps
                     .chains
                     .entry(sub_id)
@@ -226,7 +226,7 @@ impl Interpreter {
             if args.is_empty() {
                 // Pop the outermost wrapper; unwrap with no args on a
                 // never-wrapped sub errors.
-                let popped = self.dispatch.wraps.write(|wraps| {
+                let popped = self.dispatch.write_wraps(|wraps| {
                     let chain = wraps.chains.get_mut(&sub_id)?;
                     chain.pop()?;
                     if chain.is_empty() {
@@ -252,7 +252,7 @@ impl Interpreter {
                 )));
             };
             // `None`: not wrapped; `Some(false)`: no such handle.
-            let removed = self.dispatch.wraps.write(|wraps| {
+            let removed = self.dispatch.write_wraps(|wraps| {
                 let chain = wraps.chains.get_mut(&sub_id)?;
                 let before_len = chain.len();
                 chain.retain(|(hid, _)| *hid != handle_id);
