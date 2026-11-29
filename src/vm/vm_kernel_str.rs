@@ -79,7 +79,7 @@ pub(super) unsafe extern "C" fn kernel_str_append(
     // Admitted literals append unchanged (`str_append_const`), which is the
     // plan `StrAppendPlan::for_suffix` gives them; built directly, the
     // per-append classification is skipped.
-    let plan = StrAppendPlan::Direct(Cow::Borrowed(suffix));
+    let plan = StrAppendPlan::Direct(Cow::Borrowed(&suffix));
     if !v.try_append_str_nfc_in_place(&plan) {
         let lhs = std::mem::replace(v, Value::NIL);
         *v = lhs.str_appended_nfc(&plan);

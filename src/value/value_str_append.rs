@@ -113,7 +113,7 @@ impl Value {
     pub(crate) fn truncate_str_to(&mut self, len: usize) -> bool {
         let current = match self.view() {
             super::ValueView::Str(s) => {
-                let text: &str = s;
+                let text: &str = &s;
                 if len > text.len() || !text.is_char_boundary(len) {
                     return false;
                 }

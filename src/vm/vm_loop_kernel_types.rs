@@ -190,7 +190,7 @@ pub(super) fn str_append_const(code: &CompiledCode, idx: u32) -> Option<usize> {
     let ValueView::Str(s) = code.constants.get(idx as usize)?.view() else {
         return None;
     };
-    let text: &str = s;
+    let text: &str = &s;
     match crate::value::StrAppendPlan::for_suffix(text) {
         crate::value::StrAppendPlan::Direct(std::borrow::Cow::Borrowed(_)) => Some(text.len()),
         _ => None,
