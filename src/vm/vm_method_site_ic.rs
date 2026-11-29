@@ -68,11 +68,11 @@ pub(crate) enum MethodSiteIcAction {
 /// One site's recorded answer.
 #[derive(Debug, Clone)]
 pub(crate) struct MethodSiteIcEntry {
-    class: Symbol,
-    method: Symbol,
-    method_generation: u64,
-    write_generation: u64,
-    action: MethodSiteIcAction,
+    pub(super) class: Symbol,
+    pub(super) method: Symbol,
+    pub(super) method_generation: u64,
+    pub(super) write_generation: u64,
+    pub(super) action: MethodSiteIcAction,
 }
 
 /// A site entry a JIT arm may replay (`vm_jit_site_arm`): a planned call at
@@ -102,7 +102,7 @@ pub(crate) struct MethodSiteIcArm {
 /// The key of the site at `code.ops[ip]`.
 // Cost: O(1).
 #[inline]
-fn site_key(code: &CompiledCode, ip: usize) -> (usize, u32) {
+pub(super) fn site_key(code: &CompiledCode, ip: usize) -> (usize, u32) {
     (code as *const CompiledCode as usize, ip as u32)
 }
 
@@ -311,7 +311,7 @@ impl Interpreter {
         };
         if !self.plain_method_lane_class_eligible(class_name)
             || !self.method_site_ic_gates_clear()
-            || self.registry().method_name_ever_wrapped(method.as_str())
+            || self.registry().method_sym_ever_wrapped(method)
         {
             self.caches.method_site_ic_site = None;
             return;
@@ -340,44 +340,31 @@ impl Interpreter {
     ) -> Option<Result<(), RuntimeError>> {
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
         let crate::value::InstancePeek { class_name, .. } = self.stack[target_idx].as_instance()?;
-        let key = (key.0, key.1, class_name);
-        let entry = self.caches.method_site_ic.get(&key)?;
-        if entry.class != class_name || entry.method != method {
-            return None;
-        }
-        let action = entry.action.clone();
-        let (method_generation, write_generation) =
-            (entry.method_generation, entry.write_generation);
-        if !self.method_site_ic_gates_clear()
-            || self.registry().method_generation != method_generation
-        {
-            return None;
-        }
+        let (action, write_generation) = self.method_site_ic_entry(key, class_name, method)?;
         match action {
             MethodSiteIcAction::Accessor(slot) => {
-                if arity != 0 || self.has_any_wrap_chains() {
+                // The receiver is moved off the stack for the read (no count
+                // changes) and put back if the lane declines; an answer
+                // replaces it, as the call would. Only an arity-0 call reads
+                // an accessor, so the receiver is the top of the stack.
+                if arity != 0 {
                     return None;
                 }
-                self.sync_source_line(code, ip);
-                let (layout_id, lane_entry) = match slot {
-                    Some(slot) => slot,
-                    None => {
-                        // First hit: keep the lane's entry with the site.
-                        let slot = self.accessor_lane_entry(method)?;
-                        if let Some(entry) = self.caches.method_site_ic.get_mut(&key) {
-                            entry.action = MethodSiteIcAction::Accessor(Some(slot));
-                        }
-                        slot
-                    }
+                let receiver = self.stack.pop()?;
+                let Some(value) = self.method_site_ic_accessor_value(
+                    code,
+                    ip,
+                    (key, class_name),
+                    slot,
+                    (method, arity),
+                    &receiver,
+                ) else {
+                    self.stack.push(receiver);
+                    return None;
                 };
-                let value = self.accessor_lane_read(self.stack.last()?, layout_id, lane_entry)?;
-                self.stack.pop();
+                drop(receiver);
                 self.stack.push(value);
-                self.set_pending_call_arg_sources(None);
-                if mutating {
-                    self.pending_call_arg_source_slots.clear();
-                }
-                self.caches.ctor_lane_candidate = None;
+                self.method_site_ic_accessor_exit(mutating);
                 Some(Ok(()))
             }
             MethodSiteIcAction::Unplanned => {
@@ -386,9 +373,7 @@ impl Interpreter {
                 None
             }
             MethodSiteIcAction::Plan { arg_keys, plan } => {
-                if self.registry_write_generation() != write_generation
-                    || self.registry().method_name_ever_wrapped(method.as_str())
-                {
+                if !self.method_site_ic_plan_current(method, write_generation) {
                     return None;
                 }
                 if self

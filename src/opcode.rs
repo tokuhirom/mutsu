@@ -1,4 +1,6 @@
 mod attribute_decl;
+mod borrow_call_sites;
+pub(crate) use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 mod class_body_free_vars;
 mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
@@ -395,6 +397,15 @@ pub(crate) struct ForLoopSpec {
     /// nothing in the body reads the topic by name, and the env keeps the
     /// enclosing topic, which is what a `$_` after the loop reads anyway.
     pub(crate) topic_slot_only: bool,
+    /// `topic_local` is the loop's own topic slot (`__mutsu_for_topic`) for a
+    /// body the `given` slice's allow-list proves reads `$_` only through
+    /// the compiler (ADR-19613 D1, `given_topic_slot::topic_slot_closed`).
+    /// Unlike [`Self::topic_slot_only`] the body may hand `$_` to a callee
+    /// that writes through it, so the slot holds the element's own cell when
+    /// the loop has one. The VM binds the item in the slot alone, and also in
+    /// the env's `_` only while the program may read lexicals by a run-time
+    /// name (`reflective_name_access_possible` / `caller_frame_read_possible`).
+    pub(crate) topic_slot_alias: bool,
     /// The single named parameter (`-> $w`) is read only through its fresh
     /// slot `param_local`: the body cannot observe how it is bound
     /// (`for_topic_alias::param_alias_unobservable`), so the VM may skip its
@@ -3193,6 +3204,8 @@ pub(crate) enum OpCode {
     DoGivenExpr {
         body_end: u32,
         restore_outer_topic: bool,
+        /// As [`Self::Given`]'s `topic_slot` (ADR-19613).
+        topic_slot: Option<u32>,
     },
     /// Create a lazy gather list from `stmt_pool[.0]`. `.1` indexes the
     /// analysis-only escaping closure compiled from the same body
@@ -4059,6 +4072,10 @@ pub(crate) enum OpCode {
         /// lowers to `while ($x = foo())`), which would make a pointy body's
         /// final parameter value write back into that unrelated variable.
         tagged_source: bool,
+        /// The local slot of a slot-closed body's `$_` (ADR-19613): the body
+        /// reads its topic from this slot only, so the op stores the topic
+        /// there and binds nothing by name. `None`: the env-held `$_`.
+        topic_slot: Option<u32>,
     },
     /// `when MATCHER { ... }` as one compound op. Stack: `[matcher] → [v]`
     /// on the non-matching and `proceed` paths; a matching clause exits by
@@ -8443,6 +8460,9 @@ pub(crate) struct CompiledCode {
     /// Lazily-built static half of the env-free declaration predicate per
     /// local slot (see [`CompiledCode::env_free_decl_static`]).
     pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
+    /// Lazily-built borrowable method-call shapes, sorted by the `GetLocal`
+    /// each starts at (see [`CompiledCode::borrow_call_site`], ADR-19599 D1).
+    pub(crate) borrow_call_sites: std::sync::OnceLock<borrow_call_sites::BorrowCallSites>,
     /// Raw slots that a *statement- or expression-level* `:=` REBINDS after
     /// their declaration (`$a := 2`, `if $a := f() {}`), recorded by
     /// [`Self::note_rebound_slot`]. It holds no declaration binds and no
@@ -9193,6 +9213,7 @@ impl CompiledCode {
             local_read_plain: std::sync::OnceLock::new(),
             native_int_step_slots: std::sync::OnceLock::new(),
             env_free_decl_slots: std::sync::OnceLock::new(),
+            borrow_call_sites: std::sync::OnceLock::new(),
             rebound_slots: Vec::new(),
             rebound_free_names: Vec::new(),
             outer_captures: Vec::new(),
@@ -14865,7 +14886,7 @@ pub(crate) struct NamedArgsSpec {
     /// In argument (stack) order.
     pub(crate) entries: Vec<NamedArgEntry>,
     /// The entries' keys, in the same order, for a lane that binds the
-    /// values by key straight off the stack (`try_ctor_lane_kv`).
+    /// values by key straight off the stack (`try_ctor_lane_kv_at_site`).
     pub(crate) keys: Vec<Symbol>,
 }
 

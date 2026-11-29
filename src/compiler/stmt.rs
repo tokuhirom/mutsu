@@ -231,6 +231,12 @@ impl Compiler {
         if crate::with_desugar::is_tmp_name(&source) {
             return false;
         }
+        // A slot-only loop parameter (#19625) is readonly and has no env
+        // binding of its own name, so there is no source binding to promote:
+        // the target takes the value, whose aggregate is the element's own.
+        if self.is_readonly_loop_param_var(&Expr::Var(source.clone())) {
+            return false;
+        }
         self.with_escape(true, |c| c.compile_expr(expr));
         let name_idx = self.code.add_constant(Value::str(source));
         self.code.emit(OpCode::MarkArrayShareSource(name_idx));
@@ -3505,6 +3511,7 @@ impl Compiler {
                     }
                     _ => None,
                 };
+                let has_element_source = element_source.is_some();
                 let topic_readonly;
                 let tagged_source;
                 if let Some((container, root, path)) = element_source {
@@ -3686,6 +3693,19 @@ impl Compiler {
                     pointy_param_name.is_some() || is_copy_topic || restore_outer_topic;
                 let pointy_param_idx =
                     pointy_param_name.map(|name| self.code.add_constant(Value::str(name)));
+                // ADR-19613: a body that reads `$_` only through the compiler
+                // gets a slot of its own, and the op binds nothing by name.
+                // The element, pointy and `is copy` topics, and the tail
+                // `given` of an `is rw` routine, keep their by-name machinery.
+                let topic_slot = if has_element_source
+                    || has_pointy_topic_binding
+                    || pointy_param_idx.is_some()
+                    || rw_branch
+                {
+                    None
+                } else {
+                    self.alloc_topic_slot(body, topic_readonly)
+                };
                 let given_idx = self.code.emit(OpCode::Given {
                     body_end: 0,
                     topic_readonly,
@@ -3693,7 +3713,9 @@ impl Compiler {
                     restore_outer_topic,
                     has_pointy_topic_binding,
                     tagged_source,
+                    topic_slot,
                 });
+                let topic_scope = self.enter_topic_slot_scope(topic_slot);
                 let block_local_idx = (!*is_statement_modifier
                     && Self::branch_declares_block_local(body))
                 .then(|| {
@@ -3784,6 +3806,7 @@ impl Compiler {
                 if let Some(idx) = block_local_idx {
                     self.code.patch_block_local_body_end(idx);
                 }
+                self.leave_topic_slot_scope(topic_scope);
                 self.code.patch_body_end(given_idx);
             }
             Stmt::When {

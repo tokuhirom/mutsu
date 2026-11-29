@@ -49,6 +49,37 @@ impl Interpreter {
         arg_keys: &[Symbol],
         plan: &super::vm_method_call_plan::MethodCallPlan,
     ) -> Option<()> {
+        // Refuse before lending the stack out: a site whose plan has no kernel
+        // to run, or a process with kernels off, costs only these reads.
+        let (kernel, _) = Self::method_site_ic_kernel_of(arity, arg_keys, plan)?;
+        if kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
+            || !super::vm_method_kernel_run::kernels_on()
+        {
+            return None;
+        }
+        let target_idx = self.stack.len().checked_sub(arity + 1)?;
+        // The kernel reads the receiver and the arguments where they lie on
+        // the operand stack. The stack is lent out for the attempt (a kernel
+        // op neither pushes nor pops: it reads attribute cells and the
+        // accessor lane) and put back before anything else runs.
+        let stack = std::mem::take(&mut self.stack);
+        let value = self.method_site_ic_kernel_value(arity, arg_keys, plan, &stack[target_idx..]);
+        self.stack = stack;
+        let value = value?;
+        self.finish_method_site_ic_kernel(code, ip, target_idx, value);
+        Some(())
+    }
+
+    /// `plan`'s kernel and its slot body, when the kernel lane may try them
+    /// for a call of arity `arity` with argument keys `arg_keys` (the plan's
+    /// own conditions; `try_method_kernel` asks whether kernels may run).
+    // Cost: O(1).
+    #[inline]
+    fn method_site_ic_kernel_of<'p>(
+        arity: usize,
+        arg_keys: &[Symbol],
+        plan: &'p super::vm_method_call_plan::MethodCallPlan,
+    ) -> Option<(&'p super::vm_method_kernel::MethodKernel, &'p CompiledCode)> {
         let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
             return None;
         };
@@ -60,18 +91,27 @@ impl Interpreter {
         {
             return None;
         }
-        let target_idx = self.stack.len().checked_sub(arity + 1)?;
-        // The kernel reads the receiver and the arguments where they lie on
-        // the operand stack. The stack is lent out for the attempt (a kernel
-        // op neither pushes nor pops: it reads attribute cells and the
-        // accessor lane) and put back before anything else runs.
-        let stack = std::mem::take(&mut self.stack);
-        let value =
-            self.method_site_ic_kernel_on(kernel, body, plan, &stack[target_idx..], arg_keys);
-        self.stack = stack;
-        let value = value?;
-        self.finish_method_site_ic_kernel(code, ip, target_idx, value);
-        Some(())
+        Some((kernel, body))
+    }
+
+    /// The kernel lane's answer for the call of arity `arity` on `operands`
+    /// (the receiver, then the arguments), wherever the caller keeps them:
+    /// the operand stack here, the local slots in the borrowed call
+    /// (`vm_borrowed_call`, ADR-19599 D1). `None`: the lane does not apply
+    /// or the kernel bailed, and nothing changed.
+    // Cost: O(a + k), a = arguments, k = kernel ops.
+    pub(super) fn method_site_ic_kernel_value(
+        &mut self,
+        arity: usize,
+        arg_keys: &[Symbol],
+        plan: &super::vm_method_call_plan::MethodCallPlan,
+        operands: &[Value],
+    ) -> Option<Value> {
+        let (kernel, body) = Self::method_site_ic_kernel_of(arity, arg_keys, plan)?;
+        if operands.len() != arity + 1 {
+            return None;
+        }
+        self.method_site_ic_kernel_on(kernel, body, plan, operands, arg_keys)
     }
 
     /// A kernel answered the call at `code.ops[ip]` whose receiver is at
@@ -88,8 +128,15 @@ impl Interpreter {
         self.sync_source_line(code, ip);
         self.stack.truncate(target_idx);
         self.stack.push(value);
-        // The site's entry effects (`run_method_site_ic_plan`), the kernel
-        // arm's (`run_method_call_plan`) and the site's exit.
+        self.method_site_ic_kernel_exit(code);
+    }
+
+    /// The exit effects of an answered kernel call in `code`: the site's
+    /// entry effects (`run_method_site_ic_plan`), the kernel arm's
+    /// (`run_method_call_plan`) and the site's exit. Runs once the call's
+    /// value is on the stack and every operand is back where it lives.
+    // Cost: O(1) unless a writeback or a pending local update is recorded.
+    pub(super) fn method_site_ic_kernel_exit(&mut self, code: &CompiledCode) {
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
         self.discard_pending_call_arg_sources();

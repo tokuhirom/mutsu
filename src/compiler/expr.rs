@@ -1141,14 +1141,15 @@ impl Compiler {
                 modifier,
                 quoted,
                 ..
-            } if matches!(
+            } if (matches!(
                 target.as_ref(),
                 Expr::Var(_)
                     | Expr::ArrayVar(_)
                     | Expr::HashVar(_)
                     | Expr::CodeVar(_)
                     | Expr::BareWord(_)
-            ) || Self::is_dostmt_vardecl(target)
+            ) && !self.is_readonly_loop_param_var(target))
+                || Self::is_dostmt_vardecl(target)
                 || Self::assigned_scalar_name(target).is_some()
                 || Self::is_any_type_literal(target) =>
             {

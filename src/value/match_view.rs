@@ -176,6 +176,17 @@ impl Value {
         }
     }
 
+    /// [`Self::match_dispatch_class`] as a symbol: the cursor already holds
+    /// its class interned, so a symbol-keyed probe need not look the text up
+    /// again.
+    // Cost: O(1).
+    pub(crate) fn match_dispatch_class_sym(&self) -> crate::symbol::Symbol {
+        match self.0.as_match_node() {
+            Some(node) => node.cursor_class(),
+            None => crate::symbol::wk::match_class(),
+        }
+    }
+
     /// Read one attribute of a `Match` instance. `None` when `self` is not a
     /// Match or the attribute is absent. The internal funnel every public
     /// accessor below goes through. On an unmaterialized lazy Match, scalar

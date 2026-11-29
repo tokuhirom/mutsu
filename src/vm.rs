@@ -310,9 +310,11 @@ mod vm_for_loop_lazy;
 mod vm_for_loop_list_kernel;
 mod vm_for_loop_map_grep;
 mod vm_for_loop_param_restore;
+mod vm_for_loop_slot_bind;
 mod vm_for_loop_topic_source;
 mod vm_gather_seq;
 mod vm_given_topic_alias;
+mod vm_given_topic_slot;
 mod vm_given_when_ops;
 pub(crate) mod vm_handler_snapshot;
 mod vm_hash_key_bind_assign;
@@ -354,15 +356,21 @@ mod vm_jit_dump;
 #[cfg(feature = "jit")]
 mod vm_jit_element_step;
 #[cfg(feature = "jit")]
+mod vm_jit_engine;
+#[cfg(feature = "jit")]
 mod vm_jit_helpers;
 #[cfg(feature = "jit")]
 mod vm_jit_layout;
 #[cfg(feature = "jit")]
 mod vm_jit_native_int_step;
 #[cfg(feature = "jit")]
+mod vm_jit_scalar_row_arm;
+#[cfg(feature = "jit")]
 mod vm_jit_set_var_dynamic_step;
 #[cfg(feature = "jit")]
 mod vm_jit_site_arm;
+#[cfg(feature = "jit")]
+mod vm_jit_step_run;
 #[cfg(feature = "jit")]
 mod vm_jit_support;
 #[cfg(feature = "jit")]
@@ -429,6 +437,7 @@ mod vm_var_delete_lean;
 mod vm_var_incdec_lean;
 pub(crate) use vm_map_grep_pull::callback_positionals;
 pub(crate) mod vm_begin_replay;
+mod vm_borrowed_call;
 pub(crate) mod vm_indirect_symbol_bind;
 mod vm_map_grep_pure;
 pub(crate) mod vm_meta_ops;
@@ -443,6 +452,7 @@ pub(crate) mod vm_method_fast_gate;
 mod vm_method_finalize;
 pub(crate) mod vm_method_frame_plan;
 pub(crate) mod vm_method_kernel;
+mod vm_method_kernel_num;
 mod vm_method_kernel_run;
 mod vm_method_kernel_value;
 pub(crate) mod vm_method_lean_frame;
@@ -450,6 +460,7 @@ mod vm_method_named_slurpy;
 mod vm_method_return_spec;
 mod vm_method_role_bindings;
 pub(crate) mod vm_method_site_ic;
+mod vm_method_site_ic_answer;
 pub(crate) mod vm_method_site_ic_kernel;
 pub(crate) mod vm_method_slot_frame;
 mod vm_method_straight;

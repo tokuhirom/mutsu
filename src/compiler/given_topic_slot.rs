@@ -1,0 +1,271 @@
+//! Whether a `given` / `with` body reads its `$_` only through the compiler's
+//! own slot (ADR-19613 D2).
+//!
+//! A topicalizer's `$_` used to live only in the frame's `Env`: the `Given`
+//! op inserted it by name, every `$_` read probed the env by name, and the
+//! exit restored the outer binding. In a light call frame that insert is what
+//! allocates the env overlay. A body is *slot-closed* when nothing in it can
+//! read `$_` by name, so the compiler can give the topic a local slot of its
+//! own and the VM can skip the env insert, the save/restore and the by-name
+//! writeback.
+//!
+//! The proof is an allow-list, as `for_topic_alias.rs`'s is. Every statement
+//! and expression must be one of the forms below; anything else keeps the env
+//! path. The forms are the ones whose `$_` reads compile to the slot and which
+//! cannot rebind or reach `$_` by name:
+//!
+//! - literals, variable reads (not a pseudo-package or qualified name), string
+//!   interpolation, grouping, ternaries, subscripts and element stores;
+//! - operators other than the ones that topicalize or match against `$_`
+//!   (`~~`, `!~~`, `andthen`, `orelse`, `notandthen`) and metaoperators;
+//! - method calls and named calls with at least one argument, other than
+//!   `EVAL` and the routines that act on the enclosing topicalizer
+//!   (`succeed`, `proceed`, `callframe`). A callee cannot see the caller's
+//!   `$_`: it is not dynamic (`CALLER::<$_>` dies in rakudo);
+//! - `say` / `put` / `print` / `note`, `die`, `return`, `take`, `if` /
+//!   `unless` without a pointy binding, `next` / `last`, a plain `my $x`;
+//! - a nested `given` / `with`, which binds its own slot (its body is held to
+//!   the same rules).
+//!
+//! A write to `$_` itself (`$_ = ...`, `.=`, `++`, `:=`) is refused, and so is
+//! a bare `$_` argument while the topic is read-only: the read-only mark lives
+//! on the env name, which a slot-closed body does not bind.
+
+use crate::ast::{AssignOp, CallArg, Expr, Stmt};
+use crate::ast_visit::{Visit, walk_expr, walk_stmt};
+use crate::token_kind::TokenKind;
+
+/// Whether `body` (a `given`/`with` body) can read its topic from a slot alone.
+/// `topic_readonly` is the topic's compile-time read-only verdict.
+// Cost: O(n), n = AST nodes of the body.
+pub(crate) fn topic_slot_closed(body: &[Stmt], topic_readonly: bool) -> bool {
+    let mut scan = SlotScan {
+        ok: true,
+        topic_readonly,
+    };
+    for stmt in body {
+        scan.visit_stmt(stmt);
+        if !scan.ok {
+            return false;
+        }
+    }
+    true
+}
+
+struct SlotScan {
+    ok: bool,
+    topic_readonly: bool,
+}
+
+fn is_topic(expr: &Expr) -> bool {
+    matches!(expr, Expr::Var(name) if name == "_")
+}
+
+/// A variable name a slot-closed body may read: not a pseudo-package
+/// (`CALLER::`, `OUTER::`), not qualified, not a compile-time `?` variable
+/// such as `&?BLOCK`.
+fn plain_name(name: &str) -> bool {
+    !name.contains("::") && !name.starts_with('?') && !name.contains("?BLOCK")
+}
+
+/// Calls that act on the enclosing topicalizer or compile code at run time.
+fn refused_call(name: &str) -> bool {
+    matches!(
+        name,
+        "EVAL" | "EVALFILE" | "succeed" | "proceed" | "callframe" | "callsame" | "nextsame"
+    )
+}
+
+fn refused_binary(op: &TokenKind) -> bool {
+    matches!(
+        op,
+        TokenKind::SmartMatch
+            | TokenKind::BangTilde
+            | TokenKind::AndThen
+            | TokenKind::OrElse
+            | TokenKind::NotAndThen
+    )
+}
+
+impl SlotScan {
+    fn args_ok<'a>(&self, args: impl IntoIterator<Item = &'a Expr>) -> bool {
+        !self.topic_readonly || !args.into_iter().any(is_topic)
+    }
+
+    fn call_args_ok(&self, args: &[CallArg]) -> bool {
+        !self.topic_readonly
+            || !args.iter().any(|a| match a {
+                CallArg::Positional(e) | CallArg::Slip(e) => is_topic(e),
+                CallArg::Named { value, .. } => value.as_ref().is_some_and(is_topic),
+                _ => true,
+            })
+    }
+}
+
+impl<'ast> Visit<'ast> for SlotScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if !self.ok {
+            return;
+        }
+        let allowed = match stmt {
+            Stmt::SetLine(..)
+            | Stmt::Expr(_)
+            | Stmt::Say(_)
+            | Stmt::Put(_)
+            | Stmt::Print(_)
+            | Stmt::Note(_)
+            | Stmt::Die(_)
+            | Stmt::Return(_)
+            | Stmt::Take(..)
+            | Stmt::Next(_)
+            | Stmt::Last(_)
+            | Stmt::SyntheticBlock(_)
+            // A bare block runs at once, and its `$_` is the enclosing one
+            // (`"{.uc}"` interpolates through `DoStmt(Block)`).
+            | Stmt::Block(_) => true,
+            Stmt::Call { name, args, .. } => {
+                !args.is_empty() && !refused_call(name.as_str()) && self.call_args_ok(args)
+            }
+            Stmt::If {
+                binding_var: None, ..
+            } => true,
+            Stmt::Given { .. } => true,
+            Stmt::Assign {
+                name,
+                op: AssignOp::Assign,
+                target_is_sigilless: false,
+                ..
+            } => name != "_" && plain_name(name),
+            Stmt::VarDecl {
+                name,
+                is_state: false,
+                is_our: false,
+                is_dynamic: false,
+                is_export: false,
+                constant: None,
+                bind: None,
+                custom_traits,
+                ..
+            } => {
+                name != "_"
+                    && plain_name(name)
+                    && custom_traits.is_empty()
+                    // A compiler-synthesized declaration (`__subsig__` of a
+                    // destructuring pointy) feeds a by-name bind; a `with`
+                    // temp is an ordinary local.
+                    && (!name.starts_with("__") || crate::with_desugar::is_tmp_name(name))
+            }
+            _ => false,
+        };
+        if allowed {
+            walk_stmt(self, stmt);
+        } else {
+            self.ok = false;
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !self.ok {
+            return;
+        }
+        let allowed = match expr {
+            Expr::Literal(_)
+            | Expr::Grouped(_)
+            | Expr::StringInterpolation(_)
+            | Expr::Ternary { .. }
+            | Expr::ChainedCompare { .. }
+            | Expr::ArrayLiteral(..)
+            | Expr::Index { .. }
+            | Expr::Exists { .. }
+            | Expr::Itemize(..)
+            | Expr::Eager(..)
+            | Expr::CaptureVar(..)
+            | Expr::DoStmt(_) => true,
+            // A type name, or a call of a routine with no arguments.
+            Expr::BareWord(name) => !refused_call(name),
+            Expr::Var(name) | Expr::ArrayVar(name) | Expr::HashVar(name) | Expr::CodeVar(name) => {
+                plain_name(name)
+            }
+            Expr::IndexAssign { target, .. } => !is_topic(target),
+            Expr::Binary { op, .. } => !refused_binary(op),
+            Expr::Unary { op, expr, .. } | Expr::PostfixOp { op, expr } => {
+                !(matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus) && is_topic(expr))
+            }
+            Expr::AssignExpr { name, is_bind, .. } => !*is_bind && name != "_" && plain_name(name),
+            Expr::CompoundAssign { target, .. } => !is_topic(target),
+            // `.EVAL` runs code that reads `$_` by name (a RakuAST
+            // `TopicCall`, a string).
+            Expr::MethodCall { name, args, .. } => {
+                !refused_call(name.as_str()) && self.args_ok(args)
+            }
+            Expr::Call { name, args, .. } | Expr::UserRoutineCall { name, args, .. } => {
+                !args.is_empty() && !refused_call(name.as_str()) && self.args_ok(args)
+            }
+            _ => false,
+        };
+        if allowed {
+            walk_expr(self, expr);
+        } else {
+            self.ok = false;
+        }
+    }
+}
+
+impl super::Compiler {
+    /// Point `$_` at a fresh slot for a slot-closed topicalizer body, or, for
+    /// a body that keeps the env-held topic, hide an enclosing topicalizer's
+    /// slot so the body's `$_` reads go by name (ADR-19613). Returns what
+    /// [`Self::leave_topic_slot_scope`] restores.
+    // Cost: O(1).
+    pub(super) fn enter_topic_slot_scope(&mut self, topic_slot: Option<u32>) -> TopicSlotScope {
+        let saved = self.local_map.get("_").copied();
+        match topic_slot {
+            Some(slot) => {
+                self.local_map.insert("_".to_string(), slot);
+            }
+            None => {
+                // A slot-closed `given` or implicit-topic `for` (the two
+                // topicalizers that map `$_` to a hidden slot of their own).
+                let hides = saved.is_some_and(|s| {
+                    self.code
+                        .locals
+                        .get(s as usize)
+                        .is_some_and(|name| crate::symbol::is_topic_slot_name(name))
+                });
+                if !hides {
+                    // Nothing to hide: leave `local_map` as the body's own
+                    // declarations make it (a `-> $_ is copy` keeps its slot).
+                    return TopicSlotScope(None);
+                }
+                self.local_map.remove("_");
+            }
+        }
+        TopicSlotScope(Some(saved))
+    }
+
+    /// Undo [`Self::enter_topic_slot_scope`].
+    // Cost: O(1).
+    pub(super) fn leave_topic_slot_scope(&mut self, scope: TopicSlotScope) {
+        match scope.0 {
+            None => {}
+            Some(Some(slot)) => {
+                self.local_map.insert("_".to_string(), slot);
+            }
+            Some(None) => {
+                self.local_map.remove("_");
+            }
+        }
+    }
+
+    /// The fresh `$_` slot of a slot-closed topicalizer body, or `None` when
+    /// `body` keeps the env-held topic.
+    // Cost: O(n), n = AST nodes of the body.
+    pub(super) fn alloc_topic_slot(&mut self, body: &[Stmt], topic_readonly: bool) -> Option<u32> {
+        topic_slot_closed(body, topic_readonly)
+            .then(|| self.alloc_fresh_local(crate::symbol::wk::given_topic().as_str()))
+    }
+}
+
+/// The `$_` mapping an enclosing scope had, restored on leaving a body;
+/// `None` when entering the body changed nothing.
+pub(super) struct TopicSlotScope(Option<Option<u32>>);

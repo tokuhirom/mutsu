@@ -271,6 +271,9 @@ impl Interpreter {
         }
         loan_env!(self, set_pending_callsite_line(None));
         crate::vm::vm_stats::record_function_dispatch();
+        if which == 0 && self.push_s_onto_list_store() {
+            return Ok(true);
+        }
         crate::runtime::nqp_repr_check::check_operand(self, id, &self.stack[n - 2..])?;
         let op = ["push_s", "push_i", "push_n"][which];
         let pushed = crate::runtime::nqp_ops_text::nqp_push_typed(
@@ -281,6 +284,48 @@ impl Interpreter {
         self.stack.truncate(n - 2);
         self.stack.push(pushed);
         Ok(true)
+    }
+
+    /// The common `nqp::push_s`: a `Str` onto a native `str` array (`my str
+    /// @out`, JSON::Fast's output buffer). For exactly these operands the
+    /// general body is a no-op except for the append itself:
+    ///
+    /// * the REPR check passes (an `array[...]` store is `VMArray`, and only
+    ///   an `Instance` can be an opaque `IterationBuffer` subclass);
+    /// * `push_s` of a `Str` pushes the `Str` itself (`nqp_push_typed`);
+    /// * `push_elem`'s Buf and `Uni` probes miss on a list store, which it
+    ///   then appends to through `with_list_data_mut`.
+    ///
+    /// What changes is only the stack traffic around the append: the value
+    /// moves off the stack and into the target's slot as the op's result,
+    /// instead of both operands being dropped and a clone of the value pushed.
+    /// `false` (stack untouched) for any other operands.
+    // Cost: O(1) amortized.
+    fn push_s_onto_list_store(&mut self) -> bool {
+        let n = self.stack.len();
+        let (target, val) = (&self.stack[n - 2], &self.stack[n - 1]);
+        if !val.is_str_value()
+            || !target.as_array_data().is_some_and(|data| {
+                !data.has_native_backing() && data.declared_type.as_deref() == Some("array[str]")
+            })
+        {
+            return false;
+        }
+        let Some(val) = self.stack.pop() else {
+            return false;
+        };
+        let target = &self.stack[n - 2];
+        match crate::runtime::nqp_backing::with_list_data_mut(target, |data| data.push(val.clone()))
+        {
+            Some(()) => {
+                self.stack[n - 2] = val;
+                true
+            }
+            None => {
+                self.stack.push(val);
+                false
+            }
+        }
     }
 
     /// `nqp::null` and `nqp::eqaddr` on operands that need no normalization
