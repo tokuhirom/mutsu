@@ -83,7 +83,11 @@ impl BlessForward {
         let is_slurpy = |idx: u32| str_const(idx) == Some("%_");
         let ops = &cc.ops;
         let self_slot = match ops.first()? {
-            OpCode::GetLocal(s) if cc.locals.get(*s as usize).map(String::as_str) == Some("self") => *s,
+            OpCode::GetLocal(s)
+                if cc.locals.get(*s as usize).map(String::as_str) == Some("self") =>
+            {
+                *s
+            }
             _ => return None,
         };
         match (ops.get(1)?, ops.get(2)?) {
@@ -161,9 +165,7 @@ impl Interpreter {
         };
         // The bless lane's proof that `Class.bless` reaches the native
         // `bless` (`vm_bless_lane`), and the guards its early form asks.
-        if !self.bless_lane_hit(class_sym)
-            || self.registry().method_name_ever_wrapped("bless")
-        {
+        if !self.bless_lane_hit(class_sym) || self.registry().method_name_ever_wrapped("bless") {
             return None;
         }
         let cc = def.compiled_code.as_deref()?;
