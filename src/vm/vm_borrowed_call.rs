@@ -8,7 +8,7 @@
 //! the stack owns its values.
 //!
 //! At a `GetLocal` that starts a borrowable call shape
-//! ([`CompiledCode::borrow_call_shape`]) and reads an instance, the
+//! ([`CompiledCode::borrow_call_site`]) and reads an instance, the
 //! interpreter asks the call site's inline cache for the answer first, with
 //! the operands moved out of their slots and lent to the lane as `&[Value]`,
 //! then moved back. No count is touched and no reference into the slots is
