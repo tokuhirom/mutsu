@@ -96,9 +96,10 @@ impl Interpreter {
             return None;
         }
         match kernel.stack_need {
-            0..=4 => self.run_method_kernel_on::<4>(kernel, body, receiver, args, depth),
-            5..=8 => self.run_method_kernel_on::<8>(kernel, body, receiver, args, depth),
-            _ => self.run_method_kernel_on::<KERNEL_STACK>(kernel, body, receiver, args, depth),
+            0..=4 => self.run_method_kernel_on::<4>(kernel, body, receiver, args, depth, folded),
+            5..=8 => self.run_method_kernel_on::<8>(kernel, body, receiver, args, depth, folded),
+            _ => self
+                .run_method_kernel_on::<KERNEL_STACK>(kernel, body, receiver, args, depth, folded),
         }
     }
 
@@ -113,6 +114,7 @@ impl Interpreter {
         receiver: &Value,
         args: &[Value],
         depth: u8,
+        folded: bool,
     ) -> Option<KV> {
         let mut stack: [KV; N] = std::array::from_fn(|_| KV::I(0));
         let mut sp = 0usize;
