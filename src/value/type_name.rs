@@ -162,7 +162,7 @@ pub(crate) fn value_type_name(value: &Value) -> &'static str {
         ValueView::Whatever => "Whatever",
         ValueView::HyperWhatever => "HyperWhatever",
         ValueView::Capture { .. } => "Capture",
-        ValueView::Uni(u) => match &*u.form {
+        ValueView::Uni(u) => match u.form.as_str() {
             "NFC" => "NFC",
             "NFD" => "NFD",
             "NFKC" => "NFKC",

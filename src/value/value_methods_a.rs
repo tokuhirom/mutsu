@@ -661,10 +661,7 @@ impl Value {
         Value::uni_from_codepoints(form, text.chars().map(|c| c as u32))
     }
     /// Create a Uni value directly from its codepoints — the stored form.
-    pub fn uni_from_codepoints(
-        form: impl Into<std::borrow::Cow<'static, str>>,
-        codes: impl IntoIterator<Item = u32>,
-    ) -> Self {
+    pub fn uni_from_codepoints(form: String, codes: impl IntoIterator<Item = u32>) -> Self {
         Value::Uni(Box::new(UniData::new(form, codes.into_iter().collect())))
     }
     /// Create a CustomTypeInstance value (boxed payload).

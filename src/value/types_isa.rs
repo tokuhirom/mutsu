@@ -143,7 +143,7 @@ impl Value {
             ValueView::Whatever => "Whatever",
             ValueView::HyperWhatever => "HyperWhatever",
             ValueView::Capture { .. } => "Capture",
-            ValueView::Uni(u) => &*u.form,
+            ValueView::Uni(u) => u.form.as_str(),
             ValueView::Mixin(inner, mixins) => {
                 // Check allomorphic type names (IntStr, NumStr, RatStr, ComplexStr, Allomorph)
                 if matches!(

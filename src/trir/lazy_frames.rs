@@ -140,7 +140,10 @@ pub(crate) fn nqp_op_never_observes(id: u16, args: &[crate::value::Value]) -> bo
     {
         Class::Observer => false,
         Class::Wrap => true,
-        Class::Create => matches!(args, [v] if create_never_observes(v)),
+        Class::Create => matches!(args, [v] if matches!(
+            v.view(),
+            ValueView::Package(name) if CORE_CREATE_TYPES.contains(&name.as_str())
+        )),
         Class::Data => args.iter().all(|v| {
             // The common operands by their tag alone: `view()` decodes every
             // kind through an out-of-line match.
@@ -160,20 +163,6 @@ pub(crate) fn nqp_op_never_observes(id: u16, args: &[crate::value::Value]) -> bo
                         | ValueView::Uni(_)
                 )
         }),
-    }
-}
-
-/// Whether `nqp::create` of `ty` can neither read the routine stack nor run
-/// code that does: `ty` is one of [`CORE_CREATE_TYPES`], which are allocated
-/// directly. Asked per create, so the name test is memoized per symbol.
-// Cost: O(1) (one atomic load once the symbol has been classified).
-pub(crate) fn create_never_observes(ty: &crate::value::Value) -> bool {
-    static CORE: crate::symbol::SymbolMemo = crate::symbol::SymbolMemo::new();
-    match ty.view() {
-        crate::value::ValueView::Package(name) => {
-            CORE.get(name, |text| u16::from(CORE_CREATE_TYPES.contains(&text))) != 0
-        }
-        _ => false,
     }
 }
 

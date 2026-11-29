@@ -502,7 +502,6 @@ fn nqp_form(op: &str) -> Option<NqpForm> {
         "strtocodes" => (OIO, Obj, &[TrOp::StrToCodesS]),
         "strfromcodes" => (O1, Obj, &[TrOp::StrFromCodesS]),
         "p6scalarwithvalue" => (O2, Obj, &[TrOp::P6ScalarWithValueS]),
-        "create" => (O1, Obj, &[TrOp::CreateO]),
         "findcclass" => (IOII, Int, &[TrOp::FindCClassS { want: true }]),
         "findnotcclass" => (IOII, Int, &[TrOp::FindCClassS { want: false }]),
         _ => return None,

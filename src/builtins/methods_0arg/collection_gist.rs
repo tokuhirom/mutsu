@@ -22,7 +22,11 @@ fn leaf_gist(v: &Value) -> String {
             .into_iter()
             .map(|c| format!("{c:04X}"))
             .collect();
-        let form = if u.form.is_empty() { "Uni" } else { &*u.form };
+        let form = if u.form.is_empty() {
+            "Uni"
+        } else {
+            u.form.as_str()
+        };
         return format!("{}:0x<{}>", form, cps.join(" "));
     }
     if let ValueView::Sub(data) = v.view()

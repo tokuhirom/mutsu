@@ -292,7 +292,7 @@ pub(crate) fn what_type_name(val: &Value) -> String {
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => "Regex".to_string(),
         ValueView::Junction { .. } => "Junction".to_string(),
         ValueView::Slip(_) => "Slip".to_string(),
-        ValueView::Uni(u) if !u.form.is_empty() => u.form.to_string(),
+        ValueView::Uni(u) if !u.form.is_empty() => u.form.clone(),
         ValueView::Uni(_) => "Uni".to_string(),
         ValueView::Mixin(inner, mixins) => {
             if let Some(name) = allomorph_type_name(inner, mixins) {
