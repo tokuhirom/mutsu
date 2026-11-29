@@ -224,21 +224,22 @@ emits no barrier and no stack map, it only calls a cheaper inc/dec.
 
 | stage | what | touches | expected |
 |---|---|---|---|
-| 1 | D1: borrowed operands for kernel and accessor lanes | the per-chunk site memo, `GetLocal`'s interpreter arm and JIT lowering, the site cache's lane entry points | measured below: −4.5% Ir on `method-call`, −3.6% on `bench-class` (JIT on) |
+| 1 | D1: borrowed operands for kernel and accessor lanes | the per-chunk site memo, `GetLocal`'s interpreter arm and JIT lowering, the site cache's lane entry points | measured below: −4.0% Ir on `method-call`, −2.8% on `bench-class` (JIT on) |
 | 2 | D2: last-use move into a callee frame | a liveness analysis, `GetLocal`'s move form | estimate: the plan-replay calls stage 1 leaves (frames), one receiver clone/drop each, ~1-2% on `bench-class`; to be measured before it is decided |
 | 3 | D3: one count per node | `src/gc/gc_ptr.rs`, `src/gc/collect.rs`, the drain under STW | estimate: two of the four RMWs and the color store per handle, on every container handle; mostly cycles, few Ir (an RMW is one instruction but ~20 cycles uncontended) |
 
 Stage 1, measured with callgrind on a profiling build, `BENCH_DET=1`, second run after the build
-(the module cache warm), both sides built from `main` @ `c1e786a0`:
+(the module cache warm), both sides built from `main` @ `17f94758a` (which already has the JIT's
+native kernel-site arms, ADR-19537 S2/S3):
 
 | benchmark | JIT | base Ir | stage 1 Ir | change |
 |---|---|---:|---:|---:|
-| `method-call` | on | 130,896,621 | 125,026,445 | −4.5% |
-| `bench-class` | on | 197,453,736 | 190,295,147 | −3.6% |
-| `bench-ctor` | on | 227,616,669 | 225,897,474 | −0.8% |
-| `method-call` | off | 242,555,063 | 245,947,997 | +1.4% |
-| `bench-class` | off | 319,971,651 | 325,795,012 | +1.8% |
-| `bench-ctor` | off | 224,182,014 | 223,495,035 | −0.3% |
+| `method-call` | on | 123,548,653 | 118,637,003 | −4.0% |
+| `bench-class` | on | 176,394,244 | 171,468,201 | −2.8% |
+| `bench-ctor` | on | 218,409,460 | 215,435,881 | −1.4% |
+| `method-call` | off | 240,259,890 | 244,317,029 | +1.7% |
+| `bench-class` | off | 301,590,669 | 306,266,479 | +1.6% |
+| `bench-ctor` | off | 214,810,190 | 213,013,027 | −0.8% |
 
 With the JIT off the method kernels do not run, so a call with arguments never borrows (it is
 refused before any probe), but an arity-0 call still probes the site entry before finding a plan
@@ -247,7 +248,7 @@ perf target (perf-tuning skill §6); a per-site memo of "this site's answer does
 remove the probe and is a follow-up.
 
 On the rakudo ratio (perf-tuning §5a): `bench-class@section+jit` is 1.89x rakudo, so reaching
-parity needs a 1.89x cut. Stage 1 is worth ~1.04x. The stages are about the refcount layer's
+parity needs a 1.89x cut. Stage 1 is worth ~1.03x. The stages are about the refcount layer's
 share, which `payload_op` + `release_nested` put at ~11% of `bench-class` inclusive: even all of
 it is ~1.12x. The rest of the ratio is in the call and construction paths (ADR-18393,
 ADR-19510 and their successors), not in this ADR.
