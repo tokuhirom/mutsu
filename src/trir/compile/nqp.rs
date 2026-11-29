@@ -214,6 +214,9 @@ impl TrirCompiler<'_> {
             self.ops.push(TrOp::CharsLocal(slot));
             return Some(TrKind::Int);
         }
+        if let Some(kind) = self.try_local_str_op(op, args) {
+            return kind;
+        }
         if let Some((want, result, emit)) = nqp_form(op)
             && args.len() == want.len()
         {

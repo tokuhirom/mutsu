@@ -515,6 +515,7 @@ pub(crate) use inline_call::inlining_enabled;
 mod inline_remap;
 mod method;
 mod nqp;
+mod nqp_local_str;
 mod params;
 mod ret;
 mod sigilless;

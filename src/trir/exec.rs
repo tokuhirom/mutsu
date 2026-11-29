@@ -483,6 +483,12 @@ impl Interpreter {
                     self.trir.os.push(v);
                 }
                 TrOp::FindCClassS { want } => self.trir_find_cclass(*want),
+                op @ (TrOp::EqAtLocalC { .. }
+                | TrOp::IndexLocalC { .. }
+                | TrOp::SubstrLocal(_)
+                | TrOp::FindCClassLocal { .. }) => {
+                    self.trir_local_str_op(op, obase, &chunk.constants)?;
+                }
                 TrOp::IsCClassS => self.trir_iscclass(),
                 TrOp::IndexS
                 | TrOp::StrToCodesS
