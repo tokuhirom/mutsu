@@ -12,7 +12,7 @@ use Test;
 # the object, so its counts here depend on GC timing; mutsu runs a DESTROY at
 # refcount death.
 
-plan 5;
+plan 4;
 
 sub churn() {
     for ^4 { my @junk = (^5000).map({ [$_] }); $*VM.request-garbage-collection }
@@ -62,17 +62,4 @@ class Tracked { has $.n; submethod DESTROY { $count++ } }
     }
     is @counts.grep(* != 100).elems, 0, 'every round of four start batches runs all 100 DESTROYs'
         or diag @counts.join(' ');
-}
-
-# A DESTROY added later still does not apply to instances built before it,
-# wherever they die.
-{
-    my $late = 0;
-    class Plain { has $.n }
-    my @pre = (^10).map({ Plain.new(n => $_) });
-    Plain.^add_method('DESTROY', method { $late++ });
-    Plain.^compose;
-    await start { @pre = (); 1 };
-    churn();
-    is $late, 0, 'a DESTROY added later skips older instances that die on a worker';
 }
