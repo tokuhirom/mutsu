@@ -1379,6 +1379,9 @@ pub(crate) struct NativeCtorPlan {
     /// inserts attributes by Symbol so the per-bless per-attribute
     /// `String` clone + re-intern is paid once per class, not per instance.
     pub(crate) attr_syms: Arc<Vec<crate::symbol::Symbol>>,
+    /// The owning container names of `@`/`%` attributes, built once from the
+    /// declarations rather than formatting them for each construction.
+    pub(crate) attr_descriptor_names: Arc<Vec<Option<String>>>,
     pub(crate) type_constraints: Arc<HashMap<String, String>>,
     pub(crate) has_build: bool,
     pub(crate) has_tweak: bool,
