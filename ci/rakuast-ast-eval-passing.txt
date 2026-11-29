@@ -206,6 +206,7 @@ t/collections/hash/hash-composer-term-end.t
 t/collections/hash/hash-container-exists-key.t
 t/collections/hash/hash-default-nil-list-init.t
 t/collections/hash/hash-delete-adverb.t
+t/collections/hash/hash-delete-lean-local.t
 t/collections/hash/hash-elem-array-copies.t
 t/collections/hash/hash-element-bind-of-constraint.t
 t/collections/hash/hash-element-incdec-plain-lane.t
@@ -262,6 +263,7 @@ t/collections/hash/hash-set-numeric-equality.t
 t/collections/hash/hash-shaped-keys.t
 t/collections/hash/hash-spread-slip.t
 t/collections/hash/hash-store-checks-value-type.t
+t/collections/hash/hash-store-str-key-move.t
 t/collections/hash/hash-subclass-bind-key-variable-scalar.t
 t/collections/hash/hash-subclass-bind-key.t
 t/collections/hash/hash-subclass-computed-target-assign.t
@@ -2024,6 +2026,7 @@ t/control/for-topic-given-array.t
 t/control/for-topic-hash-store-alias.t
 t/control/for-topic-index-mutate.t
 t/control/for-topic-restore.t
+t/control/for-topic-slot-only.t
 t/control/given-expr-succeed-no-double-push.t
 t/control/given-lexical-scope.t
 t/control/given-pointy-ignores-earlier-assignment.t
@@ -3464,6 +3467,7 @@ t/lang/quoting/interp-call-as-sub.t
 t/lang/quoting/interp-unicode-var-name.t
 t/lang/quoting/interpolate-code-call-postfix.t
 t/lang/quoting/interpolation-corner-bracket-nested.t
+t/lang/quoting/interpolation-int-decimal.t
 t/lang/quoting/interpolation-plain-pieces-presized.t
 t/lang/quoting/interpolation-plain-pieces.t
 t/lang/quoting/interpolation-uninit-warning-names.t
@@ -3521,6 +3525,7 @@ t/lang/term-name-with-double-colon.t
 t/lang/term-order-setting-name.t
 t/lang/tight-and-ternary-precedence.t
 t/lang/tolerance-dynamic.t
+t/lang/trir-sigilless-value-at-entry.t
 t/lang/uri-query-misc-fixes.t
 t/lang/user-defined-infix-precedence-equiv.t
 t/lang/user-op-precedence.t
@@ -5271,6 +5276,7 @@ t/oo/construct/bless-default-order.t
 t/oo/construct/bless-enforces-is-required.t
 t/oo/construct/bless-hash-attr-coercion.t
 t/oo/construct/bless-is-type-container-attr.t
+t/oo/construct/bless-named-arg-last-wins.t
 t/oo/construct/bless-passes-args-to-build.t
 t/oo/construct/build-attr-default-order.t
 t/oo/construct/build-callsame-nil.t
@@ -7077,6 +7083,7 @@ t/rakuast/rakuast-eval-default-param.t
 t/rakuast/rakuast-eval-die.t
 t/rakuast/rakuast-eval-do.t
 t/rakuast/rakuast-eval-dynamic-class-name.t
+t/rakuast/rakuast-eval-end-phaser-unit-imports.t
 t/rakuast/rakuast-eval-finish-content.t
 t/rakuast/rakuast-eval-for-elsif.t
 t/rakuast/rakuast-eval-gather.t
@@ -7874,6 +7881,7 @@ t/regex/match/match-global-orig.t
 t/regex/match/match-global-positional-vars.t
 t/regex/match/match-hash-map.t
 t/regex/match/match-join-captures.t
+t/regex/match/match-lazy-method-call-no-force.t
 t/regex/match/match-method-rows.t
 t/regex/match/match-multidim-assoc-subscript.t
 t/regex/match/match-multidim-whatever-slice.t
@@ -11009,6 +11017,7 @@ t/vm/nqp-const-nfa-edges.t
 t/vm/nqp-container-descriptor.t
 t/vm/nqp-container-kind-tests.t
 t/vm/nqp-control-ops.t
+t/vm/nqp-core-type-operand-fold-istype-chain.t
 t/vm/nqp-core-type-operand-fold.t
 t/vm/nqp-create-class-site.t
 t/vm/nqp-create-skips-user-create.t
