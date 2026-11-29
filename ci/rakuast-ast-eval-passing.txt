@@ -62,6 +62,7 @@ t/collections/array/array-nil-store-default.t
 t/collections/array/array-oob-any.t
 t/collections/array/array-pos-methods-store-in-place.t
 t/collections/array/array-push-byref-coherence.t
+t/collections/array/array-push-free-variable.t
 t/collections/array/array-push-instance-lean.t
 t/collections/array/array-push-lean-local.t
 t/collections/array/array-push-sub-form-named-arg.t
@@ -1207,6 +1208,8 @@ t/collections/transform/map-list-writeback.t
 t/collections/transform/map-listop-container-alias.t
 t/collections/transform/map-loop-phasers-repeated.t
 t/collections/transform/map-missing-key-nil.t
+t/collections/transform/map-named-array-lane-augment.t
+t/collections/transform/map-named-array-lane.t
 t/collections/transform/map-nested-call-rw-writeback-slot.t
 t/collections/transform/map-new-odd-number.t
 t/collections/transform/map-next-phaser.t
@@ -2095,6 +2098,7 @@ t/control/loop-keep-trailing-say.t
 t/control/loop-kernel-array-push.t
 t/control/loop-kernel-elem-read-celled.t
 t/control/loop-kernel-elem-read-view.t
+t/control/loop-kernel-hash-prefixed-read-delete.t
 t/control/loop-kernel-nested-outer-read.t
 t/control/loop-label-in-expression-control.t
 t/control/loop-phaser-value-position-result.t
@@ -9429,6 +9433,7 @@ t/routines/signature/closure-captured-amp-param-in-map-gather.t
 t/routines/signature/closure-captured-bang-var-through-code-param.t
 t/routines/signature/closure-captured-readonly-param-rw-arg.t
 t/routines/signature/closure-captured-var-ignores-callers-readonly-param.t
+t/routines/signature/closure-captures-loop-param-per-iteration.t
 t/routines/signature/closure-captures-param-var-source-name.t
 t/routines/signature/closure-parameter-signature.t
 t/routines/signature/closure-rw-param-writeback.t
