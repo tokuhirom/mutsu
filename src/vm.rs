@@ -355,6 +355,8 @@ mod vm_jit_dump;
 #[cfg(feature = "jit")]
 mod vm_jit_element_step;
 #[cfg(feature = "jit")]
+mod vm_jit_engine;
+#[cfg(feature = "jit")]
 mod vm_jit_helpers;
 #[cfg(feature = "jit")]
 mod vm_jit_layout;
@@ -364,6 +366,8 @@ mod vm_jit_native_int_step;
 mod vm_jit_set_var_dynamic_step;
 #[cfg(feature = "jit")]
 mod vm_jit_site_arm;
+#[cfg(feature = "jit")]
+mod vm_jit_step_run;
 #[cfg(feature = "jit")]
 mod vm_jit_support;
 #[cfg(feature = "jit")]
