@@ -478,6 +478,18 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
+        // `$p.key` / `$p.value` on a plain Pair (`vm_pair_accessor_lane`).
+        if let Some(result) = self.try_pair_accessor_lane(
+            code,
+            name.sym,
+            arity,
+            target_name_idx,
+            modifier_idx,
+            quoted,
+        ) {
+            self.stack.push(result?);
+            return Ok(());
+        }
         // A reading metamethod of a plain `Attribute` (`vm_attribute_meta_lane`).
         if let Some(result) = self.try_attribute_meta_lane(
             code,
@@ -933,6 +945,10 @@ impl Interpreter {
         let target = if matches!(target.view(), ValueView::Instance { .. }) {
             target
         } else {
+            if let Some(n) = Self::unread_seq_elems(&target, method, &args) {
+                self.stack.push(n);
+                return Ok(());
+            }
             let target = Self::lazy_slip_receiver(target, method);
             let target = Self::shaped_iteration_receiver(target, method);
             // A named Seq receiver takes this mutable opcode even for the

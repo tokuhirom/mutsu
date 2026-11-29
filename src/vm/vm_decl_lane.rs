@@ -75,51 +75,41 @@ impl Interpreter {
         local_slot: Option<u32>,
     ) -> Option<usize> {
         let idx = local_slot? as usize;
+        if dynamic || idx >= self.locals.len() {
+            return None;
+        }
+        // The chunk-static checks, memoized per slot (`env_free_decl_slots`)
+        // for every declaration but a `$` scalar's own `:=` (`scalar_bind_ok`),
+        // which keeps asking them here.
+        let (lean_term, lean_bound) = if scalar_bind_ok {
+            self.env_free_scalar_bind_static(code, idx)?
+        } else {
+            let bits = code.env_free_decl_static(idx);
+            if bits & crate::opcode::ENV_FREE_DECL_OK == 0 {
+                return None;
+            }
+            (
+                bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0,
+                bits & crate::opcode::ENV_FREE_DECL_LEAN_BOUND != 0,
+            )
+        };
         // A sigilless term bound to a subscript's or a call's result is a
         // bind declaration; its slot is as much its only home as a readonly
         // term's (ADR-17376, "bound terms"). So is a `$` scalar's own `:=`
         // declaration (`scalar_bind_ok`), whose store decides its binding
         // from the value alone.
-        let lean_bound = code.lean_bound_term_slot(idx);
-        if dynamic
-            || (bind_declaration && !lean_bound && !scalar_bind_ok)
-            || idx >= self.locals.len()
-        {
-            return None;
-        }
-        // A `$` scalar with a plain name (no `@`/`%`/`&`, no attribute twigil),
-        // or a sigilless term whose slot is its only home (ADR-17376).
-        let lean_term = !scalar_bind_ok && (code.lean_readonly_term_slot(idx) || lean_bound);
-        if !lean_term {
-            code.simple_scalar_local_desc(idx)?;
-        }
-        // Nothing reads the slot by name, and no sibling slot shares the name.
-        if code.needs_env_sync.get(idx).copied().unwrap_or(true)
-            || code.dup_named_locals.get(idx).copied().unwrap_or(true)
-        {
+        if bind_declaration && !lean_bound && !scalar_bind_ok {
             return None;
         }
         // A lean term has no env presence at all, so no thread-shared cell
         // can name it either, and its own predicate already refused every
-        // by-name reader `mirrors_all_params` stands for.
-        if (code.mirrors_all_params() && !lean_term)
+        // by-name reader `mirrors_all_params` stands for. (The chunk-static
+        // half of `mirrors_all_params` is in the static checks.)
+        if (crate::opcode::non_eval_reflective_possible() && !lean_term)
             || (self.threads.shared_vars_active && !lean_term)
             || !self.lexicals.hoist_pending_cells.is_empty()
-            || !code.our_locals.is_empty()
-            || !code.state_locals.is_empty()
             || self.module.lexical_fatal_mode
             || Self::atomic_name_possible(name)
-        {
-            return None;
-        }
-        // Boxing decisions the declaration would otherwise take
-        // (`exec_set_local_op_body`'s `box_decl*`).
-        let sym = code.locals_sym.get(idx).copied()?;
-        if code.needs_cell_named_sub.contains(&sym)
-            || code.needs_cell_ref_capture_slots.contains(&(idx as u32))
-            || code.needs_cell_captured_containers.contains(&sym)
-            || code.needs_cell_escaping_our_sub.contains(&sym)
-            || code.self_capture_decl_locals.contains(&sym)
         {
             return None;
         }
@@ -167,6 +157,34 @@ impl Interpreter {
             return None;
         }
         Some(idx)
+    }
+
+    /// The chunk-static checks of [`Self::env_free_slot`] for a `$` scalar's
+    /// own `:=` declaration, asked per execution (the memo covers the other
+    /// declarations). `None` = declined; else `(lean_term, lean_bound)`.
+    // Cost: O(1) expected (hash-set probes).
+    fn env_free_scalar_bind_static(&self, code: &CompiledCode, idx: usize) -> Option<(bool, bool)> {
+        let lean_bound = code.lean_bound_term_slot(idx);
+        code.simple_scalar_local_desc(idx)?;
+        if code.needs_env_sync.get(idx).copied().unwrap_or(true)
+            || code.dup_named_locals.get(idx).copied().unwrap_or(true)
+            || code.needs_reflective_capture
+            || !code.stmt_pool.is_empty()
+            || !code.our_locals.is_empty()
+            || !code.state_locals.is_empty()
+        {
+            return None;
+        }
+        let sym = code.locals_sym.get(idx).copied()?;
+        if code.needs_cell_named_sub.contains(&sym)
+            || code.needs_cell_ref_capture_slots.contains(&(idx as u32))
+            || code.needs_cell_captured_containers.contains(&sym)
+            || code.needs_cell_escaping_our_sub.contains(&sym)
+            || code.self_capture_decl_locals.contains(&sym)
+        {
+            return None;
+        }
+        Some((false, lean_bound))
     }
 
     /// The `SetLocalDecl` store of an env-free declaration whose value is an

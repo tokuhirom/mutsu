@@ -164,18 +164,20 @@ impl Interpreter {
         frame: TrFrame,
         compiled_fns: &CompiledFns,
     ) -> Result<GenOutcome, RuntimeError> {
-        if !self.trir.gen_links.links.contains_key(&(chunk.id, site)) {
-            return Ok(GenOutcome::NotLinked);
-        }
-        let ctx = self.trir_gen_context();
-        let Some(link) = self.trir.gen_links.links.get(&(chunk.id, site)) else {
+        // One probe: the link's fields are copied out before the state the
+        // link was observed in is computed (that reads `self`).
+        let Some((link_ctx, callee, callee_pkg)) = self
+            .trir
+            .gen_links
+            .links
+            .get(&(chunk.id, site))
+            .map(|link| (link.ctx, link.chunk.clone(), link.pkg))
+        else {
             return Ok(GenOutcome::NotLinked);
         };
-        if link.ctx != ctx {
+        if link_ctx != self.trir_gen_context() {
             return Ok(GenOutcome::NotLinked);
         }
-        let callee = link.chunk.clone();
-        let callee_pkg = link.pkg;
         if callee.params.len() != call.args.len()
             || (self.any_routine_wrapped() && self.routine_is_wrapped(&call.name.resolve()))
         {

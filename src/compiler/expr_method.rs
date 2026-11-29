@@ -312,6 +312,7 @@ impl Compiler {
                     sym: crate::symbol::Symbol::intern(&key),
                     key,
                     key_idx,
+                    wrap: None,
                 });
                 continue;
             }

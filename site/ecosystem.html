@@ -87,7 +87,7 @@
 <footer class="site-footer"></footer>
 
 <script type="module">
-import { renderChrome, currentLang } from './assets/i18n.js';
+import { renderChrome, currentLang, formatInstant } from './assets/i18n.js';
 import { fetchData } from './assets/data.js';
 
 renderChrome('ecosystem');
@@ -213,7 +213,7 @@ function paintChrome() {
             : corpus ? l.coverageAll(corpus) : '';
   els.provenance.textContent =
     (cov ? cov + '  ·  ' : '') +
-    `${l.measured}: ${m.date ?? '?'} · mutsu ${m.mutsu_version ?? '?'} (${m.mutsu_commit ?? '?'})` +
+    `${l.measured}: ${formatInstant(m.at, currentLang()) ?? m.date ?? '?'} · mutsu ${m.mutsu_version ?? '?'} (${m.mutsu_commit ?? '?'})` +
     ` · rakudo ${m.raku_version ?? '?'}`;
 
   const seen = [...new Set(DATA.distributions.map(d => d.status))];

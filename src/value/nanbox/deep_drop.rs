@@ -33,6 +33,13 @@ const MAX_NESTED_RELEASES: u32 = 256;
 thread_local! {
     /// Releases of nesting kinds currently on this thread's stack.
     static DEPTH: Cell<u32> = const { Cell::new(0) };
+    /// How many words sit in [`DEFERRED`]. A plain `Cell` with a const
+    /// initializer and no destructor, so reading it is a bare thread-local
+    /// load; `DEFERRED` owns a `Vec` and is registered for teardown, so every
+    /// access to it pays the registration check. The outermost release asks
+    /// this counter, and touches `DEFERRED` only when something is parked --
+    /// which is never below [`MAX_NESTED_RELEASES`] levels of nesting.
+    static PARKED: Cell<usize> = const { Cell::new(0) };
     /// Words whose release was deferred because [`DEPTH`] hit the limit.
     static DEFERRED: RefCell<Vec<NanBox>> = const { RefCell::new(Vec::new()) };
 }
@@ -86,13 +93,16 @@ pub(super) unsafe fn release_nested(kind: Kind, bits: u64) {
         // If the work list is already torn down the closure is dropped
         // uncalled, which drops (releases) `word` there: never a leak or a
         // double release.
-        let _ = DEFERRED.try_with(|q| q.borrow_mut().push(word));
+        let parked = DEFERRED.try_with(|q| q.borrow_mut().push(word)).is_ok();
+        if parked {
+            let _ = PARKED.try_with(|n| n.set(n.get() + 1));
+        }
         return;
     }
     let _ = DEPTH.try_with(|d| d.set(depth + 1));
     // SAFETY: forwarded from the caller.
     unsafe { payload_op(kind, bits, PayloadOp::Release) };
-    if depth == 0 {
+    if depth == 0 && PARKED.try_with(Cell::get).is_ok_and(|n| n != 0) {
         drain_deferred();
     }
     let _ = DEPTH.try_with(|d| d.set(depth));
@@ -105,6 +115,9 @@ fn drain_deferred() {
     // `try_with`: a thread-local `Value` dropped during thread teardown runs
     // here after the work list itself may be gone (nothing is parked then).
     while let Some(word) = DEFERRED.try_with(|q| q.borrow_mut().pop()).ok().flatten() {
+        // Counted down before the drop: releasing `word` may park more words,
+        // which count themselves up.
+        let _ = PARKED.try_with(|n| n.set(n.get().saturating_sub(1)));
         drop(word);
     }
 }
@@ -129,6 +142,7 @@ mod tests {
         drop(nested_array(200_000));
         super::DEFERRED.with(|q| assert!(q.borrow().is_empty()));
         super::DEPTH.with(|d| assert_eq!(d.get(), 0));
+        super::PARKED.with(|n| assert_eq!(n.get(), 0));
     }
 
     #[test]

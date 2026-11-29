@@ -60,7 +60,7 @@ Of the PR run's ~40 runner-minutes, the two largest jobs that do not decide whet
    attributable to one merge. The wall-clock series (16-33% commit-to-commit noise) runs hourly and
    skips a commit it already has. Each has its own concurrency group so merge traffic cannot starve
    the hourly run.
-6. **Pages deploys every two hours**, plus after a tagged Release and after the daily Ecosystem
+6. **Pages deploys every two hours** (every thirty minutes since the 2026-11-29 amendment), plus after a tagged Release and after the daily Ecosystem
    sweep, and on `workflow_dispatch`.
 
 ## Consequences
@@ -116,3 +116,14 @@ consumers.
   fired once. The existing three-hourly `claim-label` cron shows the same 4-6 h spacing. In
   practice, the post-merge cadence is best-effort, roughly every 4-5 hours. The run that did fire
   worked as designed: diff base resolved, `wasm-e2e`, `debug-tap` and Miri green, caches saved.
+
+## Amendment (2026-11-29): Pages deploys every thirty minutes
+
+User decision, 2026-11-29: the two-hour Pages cadence (Decision 6) made the site feel stale, so
+the schedule is now `17,47 * * * *` (twice an hour). The cost stays small next to what this ADR
+saved: a deploy is two short jobs (`build` downloads the published npm package and runs a few
+generator scripts; nothing is compiled, the playground still runs the last released package), so
+48 scheduled deploys a day occupy runners for minutes, against the ~200 per-push deploys this ADR
+removed. The `pages-build` job concurrency group still cancels an in-progress build when a newer
+one starts. As the Outcome section observed, GitHub's `schedule` trigger is best-effort and may fire
+less often than asked; `workflow_dispatch` remains the way to deploy at once.
