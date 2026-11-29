@@ -351,8 +351,9 @@ impl Interpreter {
     /// The bound values of the `topic` parameters (bits as
     /// [`LightSigillessBits::topic`]), read from the callee frame at its
     /// exit, paired with what they were bound to: `(bound, final)`.
-    // Cost: O(p * l) over the topic parameters only, p = parameters, l =
-    // the callee's local slots; nothing for a call without one.
+    // Cost: O(p) over the topic parameters only, p = parameters (O(p * l),
+    // l = the callee's local slots, when no precomputed slot applies);
+    // nothing for a call without one.
     pub(super) fn light_sigilless_topic_finals(
         &self,
         cf: &CompiledFunction,
@@ -364,8 +365,18 @@ impl Interpreter {
             if topic & (1 << param_idx) == 0 {
                 continue;
             }
-            let storage = pd.storage_name();
-            let Some(slot) = cf.code.locals.iter().position(|n| *n == storage) else {
+            // The precomputed parameter slot when it is indexed like
+            // `param_defs`; else the by-name search of the frame's locals.
+            let slot = cf
+                .param_local_slots
+                .as_ref()
+                .filter(|slots| slots.len() == cf.param_defs.len())
+                .and_then(|slots| slots.get(param_idx).copied())
+                .or_else(|| {
+                    let storage = pd.storage_name();
+                    cf.code.locals.iter().position(|n| *n == storage)
+                });
+            let Some(slot) = slot else {
                 continue;
             };
             if let (Some(orig), Some(now)) = (bound.get(param_idx), self.locals.get(slot)) {
@@ -387,7 +398,10 @@ impl Interpreter {
             } else {
                 now
             };
-            if crate::value::identity::values_identical(&orig, &now) {
+            // The same immediate or the same allocation is identical without
+            // the structural comparison `values_identical` falls back to for
+            // a value type (`Int`, `Str`, ...).
+            if orig.same_binding(&now) || crate::value::identity::values_identical(&orig, &now) {
                 continue;
             }
             self.set_env_with_main_alias("_", now);
@@ -412,7 +426,10 @@ impl Interpreter {
         if !writable {
             self.lexicals.sigilless_alias_seen = true;
             let readonly_key = Self::sigilless_readonly_key_for_sym(storage_sym);
-            self.env_mut().insert_sym_noting(readonly_key, Value::TRUE);
+            // The key's latches, from the name's symbol in hand
+            // (`insert_sym_noting` would re-intern the name from the key).
+            crate::env::note_sigilless_readonly_name(storage_sym);
+            self.env_mut().insert_sym(readonly_key, Value::TRUE);
         } else if crate::env::sigilless_readonly_key_possible_for(storage_sym) {
             let readonly_key = Self::sigilless_readonly_key_for_sym(storage_sym);
             if self
@@ -420,7 +437,8 @@ impl Interpreter {
                 .get_sym(readonly_key)
                 .is_some_and(|mark| mark.truthy())
             {
-                self.env_mut().insert_sym_noting(readonly_key, Value::FALSE);
+                // A mark was found, so its latches are already raised.
+                self.env_mut().insert_sym(readonly_key, Value::FALSE);
             }
         }
     }
