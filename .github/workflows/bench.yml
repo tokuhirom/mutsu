@@ -1,429 +1,52 @@
 name: Bench
 
-# Measure the benchmarks/ suite on `main` and append the results to the
-# `bench-data` branch, so performance changes become visible as a trend. Two
-# series, on two cadences (ADR-11581):
-#
-#   * deterministic (callgrind instruction + heap-allocation counts,
-#     bench-det-history.tsv) on every push to main: reproducible to ~0.1%, so
-#     a per-merge row localizes a change to the PR that made it;
-#   * wall clock (bench-history.tsv, with the rakudo / rakupp ratios) hourly:
-#     its 16-33% commit-to-commit noise means a per-merge row says little a
-#     row an hour later would not, and it was ~half of a job that held one of
-#     the free plan's 20 concurrent runners around the clock. An hourly run
-#     at a commit the series already has is skipped.
-#
-# `workflow_dispatch` measures both.
-#
-# Non-blocking by design (PLAN §1 B1 precedent: report-only, never gates main):
-# shared runners are noisy, so a single red delta is not proof of a regression.
-# Both absolute medians and the mutsu/raku ratio are recorded — raku runs on
-# the same runner in the same job, so the ratio normalizes runner speed.
-# Raku++ (rakupp, https://github.com/ash/rakupp — an independent C++
-# implementation) is measured the same way as a second reference point.
-# A >1.5x slowdown vs the previous recorded run emits a warning annotation.
+# Measurement-only branch (ADR-19599 D3 ceiling probe; never merged): a
+# same-VM interleaved A/B of the probe against its base commit. Writes nothing
+# to bench-data; the result is in the job summary and log.
 
 on:
-  push:
-    branches:
-      - main
-    # A documentation-only merge cannot move a benchmark, so measuring it just
-    # burns ~25 min of runner and appends a row that differs from its
-    # predecessor only by runner noise — which actively hurts, because reading
-    # the history already requires normalizing that noise away. Unlike ci.yml,
-    # `paths-ignore` is safe here: no bench check is required by the `main`
-    # ruleset, so a run that never happens blocks nothing. Keep this list in
-    # sync with the allowlist in scripts/ci-docs-only.sh — with two deliberate
-    # differences, both in the direction of ignoring more. `.github/**` is
-    # listed whole, ci.yml included: that file gates which CI jobs run, which
-    # is a real reason to run the test suite but no reason at all to re-measure
-    # a benchmark. And `scripts/*.py` is listed whole, migrate-t-layout.py
-    # included, for the same reason: `make check-t-layout` is not a benchmark.
-    paths-ignore:
-      - 'docs/**'
-      - 'news/**'
-      - 'old-design-docs/**'
-      - 'raku-doc/**'
-      - '.claude/**'
-      - '.agents/**'
-      - 'ecosystem/**'
-      - 'scripts/*.py'
-      - '.github/**'
-      - '*.md'
-      - '*.tsv'
-      - '*.svg'
-      - 'LICENSE'
-  schedule:
-    - cron: '47 * * * *'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
-# Serialize runs so two quick merges don't race their pushes to bench-data (the
-# append step also retries on a push conflict). One group per series: in a
-# shared group a merge's pending push run would replace the pending hourly
-# wall-clock run, and under steady merge traffic the wall series would starve.
-# A manual dispatch gets its own group for the same reason: in the `det` group
-# the next merge's push run replaced it while it was still pending, so a
-# requested measurement never ran under merge traffic.
 concurrency:
-  group: bench-${{ github.event_name == 'schedule' && 'wall' || github.event_name == 'workflow_dispatch' && 'manual' || 'det' }}
+  group: bench-r4-d3-ab
   cancel-in-progress: false
 
 jobs:
-  plan:
+  ab:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      wall: ${{ steps.plan.outputs.wall }}
-      det: ${{ steps.plan.outputs.det }}
-    steps:
-      - name: Read the wall-clock history's last commit
-        if: github.event_name == 'schedule'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: bench-data
-          sparse-checkout: bench-history.tsv
-          sparse-checkout-cone-mode: false
-
-      - name: Decide which series to measure
-        id: plan
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          wall=true det=true
-          case "$EVENT" in
-            push) wall=false ;;
-            schedule)
-              det=false
-              last=$(tail -n 1 bench-history.tsv 2>/dev/null | cut -f2 || true)
-              if [ "$last" = "$GITHUB_SHA" ]; then
-                echo "wall clock already measured at $GITHUB_SHA; nothing to do"
-                wall=false
-              fi
-              ;;
-          esac
-          echo "wall=$wall" >> "$GITHUB_OUTPUT"
-          echo "det=$det" >> "$GITHUB_OUTPUT"
-          echo "wall=$wall det=$det"
-
-  bench:
-    needs: plan
-    if: needs.plan.outputs.wall == 'true' || needs.plan.outputs.det == 'true'
-    runs-on: ubuntu-24.04
-    # Raised from 30 when the deterministic instruction-count pass was added
-    # (#8085): callgrind is ~90x native, which costs roughly 12 more minutes
-    # for the two configurations of the whole suite.
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
 
-      # rust-cache restores the registry + built dependencies (small, reliable)
-      # instead of the whole multi-GB target/. Deliberately NOT mold-linked: this
-      # job produces the numbers recorded in the perf trend, and switching the
-      # linker would shift the binary layout, injecting a one-time step into that
-      # trend. Keep the default linker so the recorded series stays continuous.
       - name: Cache cargo (rust-cache)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: "ci-bench"
+          save-if: false
 
-      # See .github/workflows/ci.yml's "Use canonical apt mirror" step for why:
-      # the default runner apt-mirrors.txt (azure.archive.ubuntu.com first) has
-      # been observed hanging indefinitely.
-      - name: Use canonical apt mirror
-        run: |
-          if [ -f /etc/apt/apt-mirrors.txt ]; then
-            echo 'http://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt
-          fi
-          sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g' /etc/apt/sources.list 2>/dev/null || true
-
-      - name: Install rakudo (for the ratio baseline)
-        if: needs.plan.outputs.wall == 'true'
-        # Best-effort: if the download is unavailable the script records NA
-        # ratios and the absolute mutsu numbers are still appended.
-        #
-        # NOT `apt-get install rakudo`: Ubuntu noble's universe repo is
-        # pinned to the ancient v2022.12 and is never updated, which made the
-        # ratio baseline compare mutsu against a ~4-year-old Rakudo instead of
-        # a current one. Install the rakudo.org prebuilt of the release pinned
-        # in `.rakudo-version` instead: the same pin the agents' oracle
-        # (install-raku.sh, the session-start hook) and the ecosystem sweep
-        # use, so the ratio baseline cannot drift from them. To move to a new
-        # Rakudo release, bump that file, not this step. install-raku.sh
-        # verifies the archive's SHA256 against rakudo.org's checksum file.
-        run: |
-          if .agents/skills/install-raku/install-raku.sh \
-              --prefix "$HOME/rakudo" --bindir "$HOME/rakudo/bin"; then
-            echo "$HOME/rakudo/bin" >> "$GITHUB_PATH"
-          else
-            echo "::warning title=rakudo unavailable::could not install rakudo $(.agents/skills/install-raku/install-raku.sh --print-pin); rakudo columns will be NA"
-          fi
-
-      - name: Install rakupp (second reference implementation)
-        if: needs.plan.outputs.wall == 'true'
-        # Best-effort, like rakudo above: a failed download leaves `rakupp`
-        # off PATH, bench-ci.sh then records NA in the two rakupp columns, and
-        # every other number is unaffected. Pinned to a release (and its
-        # published SHA-256 checked) rather than /releases/latest/ so the
-        # comparison baseline only moves when this is bumped by hand — an
-        # unannounced engine upgrade would otherwise read as a mutsu change in
-        # the ratio series. See https://github.com/ash/rakupp/releases.
-        env:
-          RAKUPP_VERSION: "v5.9.0"
-          RAKUPP_ARCHIVE: "rakupp-linux-x86_64.tar.gz"
-          # The archive's sha256, pinned here rather than only read from the
-          # release's own `.sha256` asset next to it: a checksum fetched from
-          # the same place as the archive proves the download is intact, not
-          # that it is the archive this workflow was reviewed against. Bump it
-          # together with RAKUPP_VERSION (sha256sum of the downloaded archive,
-          # which must also match the release's `.sha256`).
-          RAKUPP_SHA256: "809f11bb17e3baec3dc3a0c63b7887557a98d29efdd849a8537bf0b98839c239"
-        run: |
-          set +e
-          url="https://github.com/ash/rakupp/releases/download/${RAKUPP_VERSION}/${RAKUPP_ARCHIVE}"
-          dl=$(mktemp -d)
-          if curl -fsSL -o "$dl/$RAKUPP_ARCHIVE" "$url" \
-              && curl -fsSL -o "$dl/sum" "$url.sha256" \
-              && got=$(sha256sum "$dl/$RAKUPP_ARCHIVE" | cut -d' ' -f1) \
-              && [ "$got" = "$RAKUPP_SHA256" ] \
-              && [ "$(grep -o '[0-9a-f]\{64\}' "$dl/sum" | head -1)" = "$got" ]; then
-            mkdir -p "$HOME/rakupp"
-            tar -xzf "$dl/$RAKUPP_ARCHIVE" -C "$HOME/rakupp" --strip-components 1 \
-              && "$HOME/rakupp/bin/rakupp" --version \
-              && echo "$HOME/rakupp/bin" >> "$GITHUB_PATH"
-          else
-            echo "::warning title=rakupp unavailable::could not download or verify $url; rakupp columns will be NA"
-          fi
-          exit 0
-
-      - name: Build (release)
-        run: cargo build --release
+      - name: Build probe and base (release)
         env:
           CARGO_PROFILE_RELEASE_DEBUG: "false"
-
-      # Both result files exist from here on, empty for a series this run does
-      # not measure, so the summary and append steps below need no per-series
-      # branches: an empty file contributes no rows.
-      - name: Prepare result files
-        run: |
-          mkdir -p tmp
-          : > tmp/bench-results.tsv
-          : > tmp/bench-det-results.tsv
-
-      - name: Run benchmarks
-        if: needs.plan.outputs.wall == 'true'
-        run: scripts/bench-ci.sh | tee tmp/bench-results.tsv
-
-      - name: Install valgrind (deterministic metric)
-        if: needs.plan.outputs.det == 'true'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind
-
-      - name: Run deterministic benchmarks (instruction + allocation counts)
-        if: needs.plan.outputs.det == 'true'
-        # The wall-clock series above has a 16-33% median commit-to-commit noise
-        # floor, so its own 1.5x alarm is inside its p90 and cannot see an
-        # ordinary regression (#8085). This pass simulates instruction counts,
-        # which do not depend on the runner at all and reproduce to ~0.1%, and
-        # reads the heap allocation count out of the same profile (#8959) --
-        # callgrind already records a call count per edge, so the allocator's is
-        # free. Complementary, not a replacement: neither number sees cache
-        # behaviour, memory boundness, lock contention or real thread
-        # parallelism, and instruction counts step whenever the toolchain
-        # changes. See the header of scripts/bench-det.sh.
-        # The --self-test first: it is milliseconds, and it is the difference
-        # between failing here and appending twelve minutes of silently
-        # undercounted allocations to the history.
-        run: |
-          scripts/bench-det.sh --self-test
-          scripts/bench-det.sh | tee tmp/bench-det-results.tsv
-
-      - name: Compare with previous run and render summary
-        # Read-only look at the existing history BEFORE appending: warn when a
-        # benchmark's mutsu median slowed >1.5x vs its most recent recorded
-        # run. Warning only — noise happens; the trend is the signal.
         run: |
           set -euo pipefail
-          rm -rf /tmp/bench-prev
-          git fetch --depth 1 origin bench-data 2>/dev/null \
-            && git worktree add /tmp/bench-prev FETCH_HEAD 2>/dev/null \
-            || true
-          HIST=/tmp/bench-prev/bench-history.tsv
-          {
-            echo "## Benchmark results ($(git rev-parse --short HEAD))"
-            echo ""
-            echo "| benchmark | mutsu median (s) | mutsu min (s) | rakudo median (s) | ratio vs rakudo | rakupp median (s) | ratio vs rakupp | prev mutsu (s) | change |"
-            echo "|---|---|---|---|---|---|---|---|---|"
-          } >> "$GITHUB_STEP_SUMMARY"
-          # bench-ci.sh's last two columns are the reference versions; the
-          # summary names them once, from the first row.
-          IFS=$'\t' read -r _ _ _ _ _ _ _ _ rk_ver pp_ver < tmp/bench-results.tsv || true
-          if [ -s tmp/bench-results.tsv ]; then
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "Measured against: ${rk_ver:-NA} / ${pp_ver:-NA}" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          while IFS=$'\t' read -r name m_med m_min r_med ratio runs p_med p_ratio _; do
-            prev="NA"; change="—"
-            if [ -f "$HIST" ]; then
-              prev=$(awk -F'\t' -v b="$name" '$3==b {v=$4} END {print (v=="" ? "NA" : v)}' "$HIST")
-            fi
-            if [ "$prev" != "NA" ] && [ "$m_med" != "NA" ]; then
-              change=$(awk -v n="$m_med" -v p="$prev" 'BEGIN{
-                if (p > 0) printf "%+.1f%%", (n/p - 1) * 100; else print "—"
-              }')
-              slow=$(awk -v n="$m_med" -v p="$prev" 'BEGIN{print (p > 0 && n > p * 1.5) ? 1 : 0}')
-              if [ "$slow" = 1 ]; then
-                echo "::warning title=bench regression?::$name mutsu median ${prev}s -> ${m_med}s ($change) vs previous recorded run"
-              fi
-            fi
-            echo "| $name | $m_med | $m_min | $r_med | $ratio | ${p_med:-NA} | ${p_ratio:-NA} | $prev | $change |" >> "$GITHUB_STEP_SUMMARY"
-          done < tmp/bench-results.tsv
+          cargo build --release --bin mutsu
+          cp target/release/mutsu "$RUNNER_TEMP/mutsu-probe"
+          git worktree add -q "$RUNNER_TEMP/base" dd784256489ede784a987dcf7a5a3e5cc22c45b1
+          (cd "$RUNNER_TEMP/base" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --release --bin mutsu)
+          cp target/release/mutsu "$RUNNER_TEMP/mutsu-base"
 
-          # The deterministic series (#8085). Its alarm is 2%, not 1.5x: the
-          # measured run-to-run spread is ~0.1%, so 2% is still 20x the noise
-          # while being 25x tighter than anything wall clock can support. A
-          # toolchain bump steps every row at once and is not a regression --
-          # that is the one shape to read past here.
-          DHIST=/tmp/bench-prev/bench-det-history.tsv
-          {
-            echo ""
-            echo "### Deterministic (simulated instruction counts, heap allocations)"
-            echo ""
-            echo "| benchmark | instructions | prev | change | allocations | prev | change |"
-            echo "|---|---|---|---|---|---|---|"
-          } >> "$GITHUB_STEP_SUMMARY"
-          # pct(new, prev) -> "+1.23%" | "—", and over(new, prev, factor) -> 1
-          # when the new value exceeds the old one by that factor. Both metrics
-          # use the same 2% alarm: the measured run-to-run spread is ~0.1% for
-          # instructions and 0-0.01% for allocation counts, so 2% is still 20x
-          # the noisier of the two while being 25x tighter than anything wall
-          # clock can support. A toolchain bump steps every instruction row at
-          # once and is not a regression -- that is the one shape to read past
-          # here, and it barely touches the allocation counts, which is exactly
-          # why having both columns is worth the zero extra runtime.
-          pct() { awk -v n="$1" -v p="$2" 'BEGIN{
-            if (p > 0) printf "%+.2f%%", (n/p - 1) * 100; else print "—"
-          }'; }
-          over() { awk -v n="$1" -v p="$2" -v f="$3" 'BEGIN{print (p > 0 && n > p * f) ? 1 : 0}'; }
-          while IFS=$'\t' read -r name ir allocs; do
-            dprev="NA"; dchange="—"; aprev="NA"; achange="—"
-            allocs=${allocs:-NA}
-            if [ -f "$DHIST" ]; then
-              dprev=$(awk -F'\t' -v b="$name" '$3==b {v=$4} END {print (v=="" ? "NA" : v)}' "$DHIST")
-              # Allocations are column 6: appended after `toolchain` so every
-              # row written before this column existed still parses, and reads
-              # as NA here rather than as a change from zero.
-              aprev=$(awk -F'\t' -v b="$name" '$3==b && $6 ~ /^[0-9]+$/ {v=$6} END {print (v=="" ? "NA" : v)}' "$DHIST")
-            fi
-            if [ "$dprev" != "NA" ] && [ "$ir" != "NA" ]; then
-              dchange=$(pct "$ir" "$dprev")
-              if [ "$(over "$ir" "$dprev" 1.02)" = 1 ]; then
-                echo "::warning title=deterministic regression::$name executed ${dprev} -> ${ir} instructions ($dchange) vs previous recorded run"
-              fi
-            fi
-            if [ "$aprev" != "NA" ] && [ "$allocs" != "NA" ]; then
-              achange=$(pct "$allocs" "$aprev")
-              if [ "$(over "$allocs" "$aprev" 1.02)" = 1 ]; then
-                echo "::warning title=allocation regression::$name made ${aprev} -> ${allocs} heap allocations ($achange) vs previous recorded run"
-              fi
-            fi
-            echo "| $name | $ir | $dprev | $dchange | $allocs | $aprev | $achange |" >> "$GITHUB_STEP_SUMMARY"
-          done < tmp/bench-det-results.tsv
-          git worktree remove --force /tmp/bench-prev 2>/dev/null || true
-
-      - name: Append to bench-data branch
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: A/B
         run: |
           set -euo pipefail
-          SHA=$(git rev-parse HEAD)
-          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          RUNNER_INFO="$(nproc)c-$(uname -m)-${ImageOS:-unknown}"
-          RUSTC_VER=$(rustc --version 2>/dev/null | tr '\t' ' ' || echo unknown)
-          # The CPU this job ran on (bench-runners.tsv, below). Read here, in
-          # the same job (so on the same VM) as the measurements above.
-          CPU_HEADER=$(scripts/bench-cpu-info.sh --header)
-          CPU_ROW=$(scripts/bench-cpu-info.sh)
-          echo "runner CPU: $CPU_ROW"
-          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          # Retry loop: re-clone fresh each attempt so a concurrent writer's
-          # push (from another repo clone / manual run) only costs a retry.
-          for attempt in 1 2 3 4 5; do
-            cd "$GITHUB_WORKSPACE"
-            rm -rf /tmp/bench-data
-            if ! git clone -q --depth 1 --branch bench-data "$REPO_URL" /tmp/bench-data 2>/dev/null; then
-              mkdir -p /tmp/bench-data
-              git -C /tmp/bench-data init -q -b bench-data
-              git -C /tmp/bench-data remote add origin "$REPO_URL"
-            fi
-            cd /tmp/bench-data
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            if [ ! -f bench-history.tsv ]; then
-              printf 'date\tcommit\tbenchmark\tmutsu_median_s\tmutsu_min_s\traku_median_s\tratio_mutsu_over_raku\truns\trunner\trakudo\trakupp_median_s\tratio_mutsu_over_rakupp\trakupp\n' > bench-history.tsv
-            elif ! head -1 bench-history.tsv | grep -q 'rakupp'; then
-              # One-time header migration. The rakupp columns are appended
-              # AFTER `rakudo` rather than next to the raku ones precisely so
-              # that no existing row has to be rewritten: every earlier row
-              # keeps its ten fields and simply has no eleventh.
-              sed -i '1s/$/\trakupp_median_s\tratio_mutsu_over_rakupp\trakupp/' bench-history.tsv
-            fi
-            # The `rakudo` / `rakupp` columns are the versions bench-ci.sh
-            # read off the very binaries it measured (its last two columns),
-            # not a second `--version` of whatever is on PATH here.
-            while IFS=$'\t' read -r name m_med m_min r_med ratio runs p_med p_ratio rk_ver pp_ver; do
-              printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-                "$DATE" "$SHA" "$name" "$m_med" "$m_min" "$r_med" "$ratio" "$runs" "$RUNNER_INFO" "${rk_ver:-NA}" \
-                "${p_med:-NA}" "${p_ratio:-NA}" "${pp_ver:-NA}" \
-                >> bench-history.tsv
-            done < "$GITHUB_WORKSPACE/tmp/bench-results.tsv"
-            # The deterministic series lives in its own file (#8085): it has no
-            # raku counterpart, no median/min, and a different runner column
-            # (the instruction count does not depend on the runner's CPU, but
-            # the toolchain that produced the binary is what steps it, so that
-            # is what is recorded instead).
-            if [ ! -f bench-det-history.tsv ]; then
-              printf 'date\tcommit\tbenchmark\tinstructions\ttoolchain\tallocations\n' > bench-det-history.tsv
-            elif ! head -1 bench-det-history.tsv | grep -q 'allocations'; then
-              # One-time header migration (#8959). `allocations` is appended
-              # AFTER `toolchain` rather than inserted next to `instructions`
-              # precisely so that no existing row has to be rewritten: every
-              # pre-#8959 row keeps its four fields and simply has no sixth.
-              sed -i '1s/$/\tallocations/' bench-det-history.tsv
-            fi
-            while IFS=$'\t' read -r name ir allocs; do
-              printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-                "$DATE" "$SHA" "$name" "$ir" "$RUSTC_VER" "${allocs:-NA}" >> bench-det-history.tsv
-            done < "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv"
-            # The runner's CPU, one row per run, in its own file rather than
-            # as more bench-history.tsv columns: the hosted pool behind one
-            # `runner` class mixes CPU generations, and some benchmarks move
-            # ~50% between them while rakudo does not, so the wall series has
-            # to be splittable by host CPU. A separate file keeps every
-            # existing history column and row as it is; join on date+commit.
-            # `series` says which history file(s) the run appended to.
-            series=""
-            [ -s "$GITHUB_WORKSPACE/tmp/bench-results.tsv" ] && series="wall"
-            [ -s "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv" ] && series="${series:+$series+}det"
-            if [ ! -f bench-runners.tsv ]; then
-              printf 'date\tcommit\tseries\trunner\t%s\n' "$CPU_HEADER" > bench-runners.tsv
-            fi
-            printf '%s\t%s\t%s\t%s\t%s\n' "$DATE" "$SHA" "${series:-none}" "$RUNNER_INFO" "$CPU_ROW" >> bench-runners.tsv
-            git add bench-history.tsv bench-det-history.tsv bench-runners.tsv
-            git commit -q -m "bench: ${SHA} (${DATE})"
-            if git push -q origin bench-data; then
-              echo "Appended $(wc -l < "$GITHUB_WORKSPACE/tmp/bench-results.tsv") rows for $SHA"
-              exit 0
-            fi
-            echo "push conflict, retrying ($attempt)"
-            sleep $((attempt * 5))
-          done
-          echo "::error::failed to push bench-data after 5 attempts"
-          exit 1
+          scripts/bench-cpu-info.sh --header
+          scripts/bench-cpu-info.sh
+          scripts/r4-d3-ab.sh "$RUNNER_TEMP/mutsu-base" "$RUNNER_TEMP/mutsu-probe" | tee -a "$GITHUB_STEP_SUMMARY"
+          scripts/bench-cpu-info.sh >> "$GITHUB_STEP_SUMMARY"
