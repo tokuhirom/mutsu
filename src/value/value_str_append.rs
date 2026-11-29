@@ -41,12 +41,7 @@ impl Value {
         self,
         plan: &StrAppendPlan<'_>,
     ) -> Result<Value, Value> {
-        if !self.is_str_value() {
-            return Err(self);
-        }
-        let ValueRepr::Str(mut arc) = self.into_repr() else {
-            unreachable!("is_str_value");
-        };
+        let mut arc = self.into_str_arc()?;
         match Arc::get_mut(&mut arc) {
             Some(super::StrBody::Flat(buf)) => {
                 append_nfc(buf, plan);
