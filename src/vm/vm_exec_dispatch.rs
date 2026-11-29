@@ -4339,6 +4339,7 @@ impl Interpreter {
             // Cost: O(1); O(k) when a lazy list is sunk here, k = elements forced.
             OpCode::Pop => {
                 if let Some(popped) = self.stack.pop()
+                    && popped.is_lazy_list_value()
                     && let ValueView::LazyList(list) = popped.view()
                     // A lazy `@`-array, an itemized Seq and a `.cache`d view are
                     // not drained by `sink` (the `SinkPop` rule): a module whose
@@ -4619,7 +4620,11 @@ impl Interpreter {
                         *ip += 1;
                         return Ok(());
                     }
-                    match val.view() {
+                    // Only a LazyList or a Seq takes the arms below that need
+                    // the payload, so anything else skips the `view()` decode
+                    // (two tag probes) and goes straight to the Failure/Proc tail.
+                    let lazy_payload = val.is_lazy_list_value() || val.is_seq_value();
+                    match lazy_payload.then(|| val.view()) {
                         // A `.cache`-returned view is a cached, re-iterable list;
                         // sinking it is a no-op and must NOT drain the underlying
                         // source (e.g. `(my $l = $cat.lines).cache;` keeps the cat
@@ -4631,11 +4636,11 @@ impl Interpreter {
                         // Array, whose `sink` is a no-op too: sinking
                         // `my @a = 1..*; @a.unshift(0);` must not force the
                         // infinite list (#10846).
-                        ValueView::LazyList(list)
+                        Some(ValueView::LazyList(list))
                             if list.is_cached_no_sink()
                                 || list.is_itemized()
                                 || list.in_array_context() => {}
-                        ValueView::LazyList(list) => {
+                        Some(ValueView::LazyList(list)) => {
                             if !self.sink_lazy_pipe_in_gather(
                                 &list,
                                 &val,
@@ -4644,7 +4649,7 @@ impl Interpreter {
                                 self.force_lazy_list_vm(&list)?;
                             }
                         }
-                        ValueView::Seq(body) if body.needs_touch() => {
+                        Some(ValueView::Seq(body)) if body.needs_touch() => {
                             // Sinking a not-yet-read Seq source must drain it
                             // so that side effects (read position, .eof for
                             // an IO::Handle.lines source) are observable.

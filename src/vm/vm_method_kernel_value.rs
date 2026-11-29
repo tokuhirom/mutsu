@@ -26,19 +26,22 @@ impl KV {
     /// one container.
     // Cost: O(1).
     pub(super) fn of(v: &Value) -> Option<KV> {
-        match v.view() {
-            ValueView::ContainerRef(cell) => Self::of_plain(&cell.load()),
-            _ => Self::of_plain(v),
+        match v.as_container_ref() {
+            Some(cell) => Self::of_plain(&cell.load()),
+            None => Self::of_plain(v),
         }
     }
 
     // Cost: O(1).
     fn of_plain(v: &Value) -> Option<KV> {
-        match v.view() {
-            ValueView::Int(n) => Some(KV::I(n)),
-            ValueView::Num(f) => Some(KV::F(f)),
-            _ if v.is_str_value() => Some(KV::S(v.clone())),
-            _ => None,
+        if let Some(n) = v.as_int() {
+            Some(KV::I(n))
+        } else if let Some(f) = v.as_num() {
+            Some(KV::F(f))
+        } else if v.is_str_value() {
+            Some(KV::S(v.clone()))
+        } else {
+            None
         }
     }
 

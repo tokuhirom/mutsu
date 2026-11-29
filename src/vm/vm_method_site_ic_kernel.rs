@@ -99,13 +99,14 @@ impl Interpreter {
         arg_keys: &[Symbol],
     ) -> Option<Value> {
         let (target, args) = operands.split_first()?;
-        if !args.iter().zip(arg_keys).all(|(arg, key)| {
-            arg.is_instance_value()
-                && matches!(arg.view(), ValueView::Instance { class_name, .. } if class_name == *key)
-        }) {
+        if !args
+            .iter()
+            .zip(arg_keys)
+            .all(|(arg, key)| arg.plain_instance_class() == Some(*key))
+        {
             return None;
         }
-        let ValueView::Instance { attributes, .. } = target.view() else {
+        let Some(crate::value::InstancePeek { attributes, .. }) = target.as_instance() else {
             return None;
         };
         if super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()

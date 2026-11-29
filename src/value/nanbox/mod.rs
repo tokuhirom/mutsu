@@ -41,6 +41,8 @@ mod deep_drop;
 mod encode;
 pub(crate) use encode::CONTAINER_CELLS;
 mod peek;
+mod peek_typed;
+pub(crate) use peek_typed::InstancePeek;
 #[cfg(test)]
 mod tests;
 

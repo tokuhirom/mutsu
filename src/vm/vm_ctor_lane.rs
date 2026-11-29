@@ -151,11 +151,9 @@ impl Interpreter {
             || self.accessor_ref_pending
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.registry().method_name_ever_wrapped("new")
-            || values.iter().any(|v| {
-                matches!(v.view(), ValueView::VarRef { .. })
-                    || v.needs_hllize_for_binding()
-                    || v.is_junction_value()
-            })
+            || values
+                .iter()
+                .any(|v| v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
             || !self.ctor_lane_hit(class_sym)
         {
             return None;
