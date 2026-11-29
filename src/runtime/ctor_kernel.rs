@@ -1,5 +1,5 @@
 //! The construction kernel: one memoized construction plan per (class shape,
-//! named-argument key sequence), shared by `Class.new(named...)`'s native
+//! named-argument key set), shared by `Class.new(named...)`'s native
 //! default constructor and `self.bless(named...)` (#19399).
 //!
 //! Both constructors walk every attribute of the class on every call: per
@@ -26,7 +26,8 @@
 //! - **The class shape** is pinned by the plan: the kernels live in the
 //!   `NativeCtorPlan`, which every class-shape mutation and registry
 //!   generation bump drops.
-//! - **The argument keys** are the memo key, compared exactly per call; the
+//! - **The argument key set** is the memo key, compared exactly per call (in
+//!   any order, as a `|%_` spread passes them in hash order); the
 //!   values are not part of it, so every per-value decision is made per call
 //!   *before anything is written* ([`CtorKernel::accepts_values`]): a value
 //!   the general path treats specially (`Nil`, a Proxy, a lazy or non-list
@@ -43,7 +44,7 @@
 use super::*;
 use crate::value::AttrMap;
 
-/// Where one named argument of a kernel's key sequence goes.
+/// Where one named argument of a kernel's key set goes.
 #[derive(Clone, Copy)]
 enum ArgStep {
     /// Not a buildable attribute of the class (dropped, as BUILDALL does).
@@ -59,10 +60,10 @@ enum ArgStep {
 }
 
 /// A construction plan for one class shape and one named-argument key
-/// sequence (see the module doc).
+/// set (see the module doc).
 pub(crate) struct CtorKernel {
-    /// Per named argument, in call order (the key sequence is the memo key
-    /// it is stored under in [`CtorKernels`]).
+    /// One step per key of the key set this kernel is stored under in
+    /// [`CtorKernels`], in that set's order.
     steps: Box<[ArgStep]>,
     /// Every attribute no argument provides, seeded.
     template: AttrMap,
@@ -75,18 +76,42 @@ pub(crate) struct CtorKernel {
 pub(crate) type CtorKernels = std::sync::Mutex<Vec<(Box<[Box<str>]>, Option<Arc<CtorKernel>>)>>;
 
 /// The most shapes one class keeps kernels for; a call site passing more
-/// distinct key sequences than this takes the general path for the rest.
+/// distinct key sets than this takes the general path for the rest.
 const MAX_SHAPES: usize = 8;
 
+/// The most named arguments a kernel covers.
+const MAX_ARGS: usize = 32;
+
+/// For each argument of a call, the index of its key in a kernel's key set.
+type ArgOrder = [u8; MAX_ARGS];
+
 impl CtorKernel {
-    /// Whether `args` carry exactly this kernel's key sequence.
-    // Cost: O(a), a = arguments (one short string compare each).
-    fn matches(keys: &[Box<str>], args: &[Value]) -> bool {
-        keys.len() == args.len()
-            && keys.iter().zip(args).all(|(k, a)| match a.view() {
-                ValueView::Pair(key, _) => key.as_str() == &**k,
-                _ => false,
-            })
+    /// Whether `args` carry exactly the key set `keys` (in any order: a
+    /// `|%_` spread hands them over in hash order, which differs per call),
+    /// recording in `order` which key each argument is. A repeated argument
+    /// key never matches.
+    // Cost: O(a * k), a = arguments, k = keys (short string compares; both
+    // are a constructor call's handful).
+    fn match_keys(keys: &[Box<str>], args: &[Value], order: &mut ArgOrder) -> bool {
+        if keys.len() != args.len() || args.len() > MAX_ARGS {
+            return false;
+        }
+        let mut seen: u32 = 0;
+        for (pos, arg) in args.iter().enumerate() {
+            let ValueView::Pair(key, _) = arg.view() else {
+                return false;
+            };
+            let key = key.as_str();
+            let Some(k) = keys.iter().position(|k| &**k == key) else {
+                return false;
+            };
+            if seen & (1 << k) != 0 {
+                return false;
+            }
+            seen |= 1 << k;
+            order[pos] = k as u8;
+        }
+        true
     }
 }
 
@@ -95,7 +120,7 @@ impl Interpreter {
     /// kernel, or `None` (nothing done) when the class or this call is outside
     /// what a kernel expresses. `plan` is the class's current plan.
     // Cost: O(a + n), a = arguments, n = attributes (the template clone);
-    // building a kernel, once per class shape and key sequence, is O(a + n)
+    // building a kernel, once per class shape and key set, is O(a + n)
     // registry probes.
     pub(crate) fn try_ctor_kernel(
         &mut self,
@@ -117,8 +142,9 @@ impl Interpreter {
                 return None;
             }
         }
-        let kernel = self.ctor_kernel_for(class_name, plan, args)?;
-        if !self.ctor_kernel_accepts_values(&kernel, plan, args) {
+        let mut order: ArgOrder = [0; MAX_ARGS];
+        let kernel = self.ctor_kernel_for(class_name, plan, args, &mut order)?;
+        if !self.ctor_kernel_accepts_values(&kernel, plan, args, &order) {
             return None;
         }
         let mut attrs = kernel.template.clone();
@@ -130,8 +156,8 @@ impl Interpreter {
             };
             attrs.insert_seed(sym, empty);
         }
-        for (step, arg) in kernel.steps.iter().zip(args) {
-            let ArgStep::Store { sym, sigil, .. } = *step else {
+        for (pos, arg) in args.iter().enumerate() {
+            let ArgStep::Store { sym, sigil, .. } = kernel.steps[order[pos] as usize] else {
                 continue;
             };
             let ValueView::Pair(_, value) = arg.view() else {
@@ -165,14 +191,15 @@ impl Interpreter {
         kernel: &CtorKernel,
         plan: &NativeCtorPlan,
         args: &[Value],
+        order: &ArgOrder,
     ) -> bool {
-        for (step, arg) in kernel.steps.iter().zip(args) {
+        for (pos, arg) in args.iter().enumerate() {
             let ArgStep::Store {
                 attr_idx,
                 sigil,
                 typed,
                 ..
-            } = *step
+            } = kernel.steps[order[pos] as usize]
             else {
                 continue;
             };
@@ -210,9 +237,9 @@ impl Interpreter {
         true
     }
 
-    /// The kernel for `args`' key sequence, built on first use. `None` for a
-    /// sequence the kernel cannot express (remembered), or once the class
-    /// holds [`MAX_SHAPES`] sequences.
+    /// The kernel for `args`' key set, built on first use, with `order`
+    /// filled for it. `None` for a key set the kernel cannot express
+    /// (remembered), or once the class holds [`MAX_SHAPES`] key sets.
     // Cost: O(s * a) to find, s = shapes kept (at most `MAX_SHAPES`), a =
     // arguments; a build is once per shape.
     fn ctor_kernel_for(
@@ -220,10 +247,14 @@ impl Interpreter {
         class_name: Symbol,
         plan: &Arc<NativeCtorPlan>,
         args: &[Value],
+        order: &mut ArgOrder,
     ) -> Option<Arc<CtorKernel>> {
         {
             let kernels = plan.ctor_kernels.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((_, k)) = kernels.iter().find(|(keys, _)| CtorKernel::matches(keys, args)) {
+            if let Some((_, k)) = kernels
+                .iter()
+                .find(|(keys, _)| CtorKernel::match_keys(keys, args, order))
+            {
                 return k.clone();
             }
             if kernels.len() >= MAX_SHAPES {
@@ -237,6 +268,10 @@ impl Interpreter {
                 _ => None,
             })
             .collect::<Option<_>>()?;
+        // A repeated key, or more than the kernel covers, never matches.
+        if !CtorKernel::match_keys(&keys, args, order) {
+            return None;
+        }
         let built = self.build_ctor_kernel(class_name, plan, &keys).map(Arc::new);
         plan.ctor_kernels
             .lock()
@@ -245,7 +280,7 @@ impl Interpreter {
         built
     }
 
-    /// Build the kernel for one key sequence, or `None` when an attribute or
+    /// Build the kernel for one key set, or `None` when an attribute or
     /// argument needs something the kernel does not express.
     // Cost: O(a + n) plus a registry probe per typed attribute, once per shape.
     fn build_ctor_kernel(

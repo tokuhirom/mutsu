@@ -1,4 +1,4 @@
-# ADR-19399: A construction kernel per class shape and named-argument key sequence
+# ADR-19399: A construction kernel per class shape and named-argument key set
 
 - **Status**: Accepted (maintainer decision 2026-11-29, review delegated to the campaign orchestrator)
 - **Issue**: [#19399](https://github.com/tokuhirom/mutsu/issues/19399) (constructor lane of campaign
@@ -27,7 +27,8 @@ lazy list).
 
 `runtime/ctor_kernel.rs` adds a **construction kernel**: per class shape (the `NativeCtorPlan`,
 which every class-shape mutation and registry-generation bump already drops) and per named-argument
-key sequence, one memoized plan:
+key set (in any order: a `|%_` spread passes the keys in hash order, which differs per call),
+one memoized plan:
 
 - a **template** `AttrMap` holding every attribute no argument provides, already seeded (type
   objects, literal defaults, memoized seed defaults), with the same seed/init bits the general
@@ -36,8 +37,8 @@ key sequence, one memoized plan:
 - one **step per argument**: the slot it fills and its sigil coercion, or *skip* for a name that is
   not a buildable attribute (BUILDALL drops it).
 
-The kernels live in the plan (`NativeCtorPlan::ctor_kernels`, at most 8 key sequences per class,
-a refused sequence remembered as such), so their invalidation is the plan's.
+The kernels live in the plan (`NativeCtorPlan::ctor_kernels`, at most 8 key sets per class,
+a refused set remembered as such), so their invalidation is the plan's.
 
 Both constructors try the kernel first: the native default constructor
 (`try_native_default_construct`, after its eligibility gate) and `bless`
@@ -52,7 +53,7 @@ provided values, makes the instance and runs the class's TWEAK steps through the
   attribute, no binding attribute, no alias attribute, a fully known attribute set, a
   user-declared class whose MRO is user classes plus `Any`/`Mu` (so no payload seeder, container
   storage or REPR applies), not uninstantiable, no replaced BUILDPLAN, not a role pun.
-- **Shape level** (once per key sequence): no repeated key, no typed aggregate, no coercion or
+- **Shape level** (once per key set): no repeated key, no typed aggregate, no coercion or
   native or parameterized type on a provided attribute, every initializer absent / an inert
   literal / a memoized seed, every required attribute provided.
 - **Value level** (per call, before anything is written, `ctor_kernel_accepts_values`): no
@@ -68,7 +69,7 @@ path, which raises or computes exactly as before.
 
 ## 3. Consequences
 
-- A construction of a plain class costs a key-sequence match, a template clone and one coerced
+- A construction of a plain class costs a key-set match, a template clone and one coerced
   write per argument instead of the per-attribute walk.
 - The kernel is a memo **in front of** the constructors, not a second constructor: every shape it
   declines is the old path, unchanged.
