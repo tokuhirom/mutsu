@@ -5,7 +5,7 @@ every memo hit re-proved that no env shadowed the name, with two full `Env::get_
 one for `Dog` itself and one for its `&term:<Dog>` key. On `bench-class` that was about 300 of the
 ~690 instructions a hit cost.
 
-ADR-19638 (Proposed) adds a per-name runtime latch to the symbol flag table, `FOREIGN_BINDING`.
+ADR-19638 adds a per-name runtime latch to the symbol flag table, `FOREIGN_BINDING`.
 It is set the first time any env tier or base tier holds the name bound to something other than
 the name's own type object. Every value a tier stores passes `env_tier::note_entry`, and the
 `&mut` hand-outs (`get_mut`, `retain`, `values_mut`) latch unconditionally. While the bit is

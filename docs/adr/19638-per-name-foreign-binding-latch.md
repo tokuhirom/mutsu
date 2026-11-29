@@ -1,6 +1,6 @@
 # ADR-19638: A per-name latch records whether any env ever bound a name to something other than its own type object
 
-- **Status**: Proposed (2026-11-29; awaiting the maintainer's approval)
+- **Status**: Accepted (2026-11-29, by the maintainer)
 - **Issue**: [#19638](https://github.com/tokuhirom/mutsu/issues/19638), under
   [#19537](https://github.com/tokuhirom/mutsu/issues/19537) (`bench-class@section+jit`)
 - **Related**:
