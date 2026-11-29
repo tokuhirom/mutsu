@@ -38,7 +38,7 @@ impl Interpreter {
             // caller's frame, as the op would have.
             if let Some((name_idx, var_slot)) = e.wrap {
                 self.stack.push(val);
-                self.exec_wrap_var_ref_op(code, name_idx, var_slot, false);
+                self.exec_wrap_var_ref_op(code, name_idx, var_slot, false, false);
                 val = self.stack.pop().unwrap_or(Value::NIL);
             }
             let val = if val.is_varref() {

@@ -51,6 +51,5 @@ is @t.map(*.x).join(","), "5,6", 'a class with TWEAK takes the full path';
 my $later;
 my $u = 1;
 given $u { $later = P.new(x => $_, y => ($_ = 42)) }
-todo 'the given topic is captured by value, #19522';
 is $later.x, 42, 'a write to the topic in a later argument shows through';
 is $later.y, 42, 'the later argument itself';
