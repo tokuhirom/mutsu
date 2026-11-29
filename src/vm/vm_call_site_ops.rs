@@ -137,6 +137,12 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
+        // A pure built-in method with no arguments on an inert scalar the
+        // receiver expression produced (`$d.bark().chars`), answered from the
+        // site's memo before anything else (`vm_scalar_row_front`).
+        if let Some(result) = self.try_scalar_row_front(code, ip) {
+            return result;
+        }
         // A site whose last call the accessor lane answered replays it in
         // front of every layer below (`vm_method_site_ic`).
         if let Some(result) = self.try_method_site_ic(code, ip) {
