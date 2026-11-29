@@ -15,7 +15,7 @@ use super::Value;
 pub(crate) const INLINE_SLOTS: usize = 8;
 
 /// A fixed-length run of declared slots; derefs to `[Option<Value>]`.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) enum SlotBuf {
     /// `len` slots in the first `len` entries of `slots`; the rest stay `None`.
     Inline {
@@ -24,6 +24,28 @@ pub(crate) enum SlotBuf {
     },
     /// More than [`INLINE_SLOTS`] slots.
     Heap(Box<[Option<Value>]>),
+}
+
+impl Clone for SlotBuf {
+    /// Clones only the used inline entries: a construction template is
+    /// cloned once per object.
+    // Cost: O(len).
+    #[inline]
+    fn clone(&self) -> Self {
+        match self {
+            SlotBuf::Inline { len, slots } => {
+                let mut out: [Option<Value>; INLINE_SLOTS] = Default::default();
+                for (dst, src) in out.iter_mut().zip(&slots[..*len as usize]) {
+                    dst.clone_from(src);
+                }
+                SlotBuf::Inline {
+                    len: *len,
+                    slots: out,
+                }
+            }
+            SlotBuf::Heap(slots) => SlotBuf::Heap(slots.clone()),
+        }
+    }
 }
 
 impl Default for SlotBuf {

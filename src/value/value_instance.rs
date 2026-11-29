@@ -231,21 +231,27 @@ impl InstanceAttrs {
     /// The node that owns this object's storage: this one, or the node an
     /// alias views.
     // Cost: O(1).
-    #[inline]
+    ///
+    /// An alias always points at an owner node (`with_class` resolves an
+    /// alias of an alias to its owner), so this is one hop, never a walk --
+    /// and not recursive, so it inlines into every attribute access.
+    #[inline(always)]
     fn owner(&self) -> &InstanceAttrs {
         match &self.home {
             InstanceHome::Own(_) => self,
-            InstanceHome::Alias(owner) => owner.owner(),
+            InstanceHome::Alias(owner) => owner,
         }
     }
 
     /// The object's storage.
     // Cost: O(1).
-    #[inline]
+    #[inline(always)]
     fn core(&self) -> &ObjectCore {
-        match &self.home {
+        match &self.owner().home {
             InstanceHome::Own(core) => core,
-            InstanceHome::Alias(owner) => owner.core(),
+            // An owner is never an alias (see `owner`); a severed alias
+            // became an `Own` placeholder.
+            InstanceHome::Alias(_) => unreachable!("an alias's owner is an owner node"),
         }
     }
 
@@ -269,7 +275,7 @@ impl InstanceAttrs {
     /// attributes are indistinguishable from eagerly built ones.
     // Cost: O(1) once materialized; the first access costs the source's
     // `materialize`.
-    #[inline]
+    #[inline(always)]
     fn cell(&self) -> &AttrCell {
         let owner = self.owner();
         if owner
