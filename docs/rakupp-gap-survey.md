@@ -221,6 +221,13 @@ The same preload measured a day later, after #19201 had cut the allocation count
 Rows dominated by startup now get 7-11% *slower*, and the allocation-heavy rows gain about half
 of what they did. See [Re-measurement](#re-measurement-2026-11-26-main-5f44cb0d).
 
+**Decision (2026-11-29, ADR-19198).** #19198 measured jemalloc as a real `#[global_allocator]`
+on the JIT-on rows. It leaves startup in the noise (+1.8%, 60 runs), unlike the preload, which
+also replaced the loader's and libc's own allocations. With `--enable-opt-safety-checks` it made
+bench-class −5% wall (−1.3% Ir), bench-json-fast-encode −10% (−3.6% Ir) and bench-json-fast
+−12% (−4.2% Ir). mimalloc as `#[global_allocator]` matched the Ir gain but cost +43% startup and
++12 MB RSS. The `mutsu` binary now uses jemalloc. The numbers are in ADR-19198 §2.
+
 ## Row-specific costs
 
 ### bench-grammar-parse, bench-grammar-parse-deep
