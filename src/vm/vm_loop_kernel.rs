@@ -208,6 +208,16 @@ impl Interpreter {
         else {
             return Ok(LoopOutcome::Declined);
         };
+        // The kernel reads view `k` as `elem_reads[k]`'s, with no slot check
+        // of its own (`Em::elem_read`).
+        if !info
+            .elem_read_slots
+            .iter()
+            .copied()
+            .eq(elem_reads.iter().map(|r| r.0))
+        {
+            return Ok(LoopOutcome::Declined);
+        }
         // A readonly check that fails raises on the generic path, at its op.
         for &(modify, name_idx) in info.readonly_checks.iter() {
             let r = if modify {
@@ -409,6 +419,7 @@ impl Interpreter {
                     num_sites: typed.num_sites.clone().into_boxed_slice(),
                     calls: typed.calls.clone().into_boxed_slice(),
                     str_keys: typed.str_keys,
+                    elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
                     upvalue_index_reads: typed.upvalue_index_reads,
                 }))
             });
