@@ -25,15 +25,44 @@ pub(super) fn nfc_value(s: String) -> Value {
 // Cost: O(t), t = bytes of the result (no second pass for ASCII or for text
 // already in NFC, which `is_nfc_quick` answers in the same pass).
 pub(crate) fn join<S: AsRef<str>>(parts: &[S], sep: &str) -> String {
-    let mut out = String::with_capacity(
-        parts.iter().map(|p| p.as_ref().len()).sum::<usize>()
-            + sep.len() * parts.len().saturating_sub(1),
-    );
-    for (i, part) in parts.iter().enumerate() {
+    let bytes = parts.iter().map(|p| p.as_ref().len()).sum::<usize>();
+    join_by(parts.len(), bytes, sep, |i, out| out.push_str(parts[i].as_ref()))
+}
+
+/// [`join`] over `Str` values, read in place: no piece is copied into a
+/// `String` of its own first. `None` when a part is not a `Str` (the caller
+/// stringifies them and calls [`join`]).
+// Cost: O(t), t = bytes of the result, as `join`.
+pub(crate) fn join_str_values(parts: &[Value], sep: &str) -> Option<String> {
+    let mut bytes = 0usize;
+    for v in parts {
+        match v.view() {
+            crate::value::ValueView::Str(body) => bytes += body.byte_len(),
+            _ => return None,
+        }
+    }
+    Some(join_by(parts.len(), bytes, sep, |i, out| {
+        if let crate::value::ValueView::Str(body) = parts[i].view() {
+            out.push_str(body.as_str());
+        }
+    }))
+}
+
+/// The one body of [`join`] and [`join_str_values`]: `count` pieces of
+/// `bytes` bytes in all, each written by `push`, `sep` between them, in NFC.
+// Cost: O(t), t = bytes of the result.
+fn join_by(
+    count: usize,
+    bytes: usize,
+    sep: &str,
+    mut push: impl FnMut(usize, &mut String),
+) -> String {
+    let mut out = String::with_capacity(bytes + sep.len() * count.saturating_sub(1));
+    for i in 0..count {
         if i > 0 {
             out.push_str(sep);
         }
-        out.push_str(part.as_ref());
+        push(i, &mut out);
     }
     crate::ucd::normalize::nfc(out)
 }
