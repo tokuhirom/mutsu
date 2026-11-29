@@ -159,7 +159,7 @@ the `rx/cat/` tap to see `cat alert1` before `cat alert2`, two messages logged b
 Nothing orders two tasks' first statements; rakudo passes only while one pool worker runs them \
 in FIFO order and fails tests 9/10 in exactly this shape after a 16-task pool warm-up (2/25) or \
 with four copies running in parallel (2/40). mutsu will not serialise `start` bodies to win a \
-test-side race (ADR-15967 §3/§8; maintainer decision pending, #19523)."""
+test-side race (ADR-15967 §3/§8; maintainer decision 2026-11-29, #19523)."""
 
 [[divergence]]
 dist = "MCP::Server"
