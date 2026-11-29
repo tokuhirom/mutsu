@@ -4033,12 +4033,19 @@ impl Interpreter {
             // Seq, k = elements; O(d) for a `user_sink` instance, d = MRO depth,
             // plus a user `sink` method's call).
             //
-            // A payload-free word (`$i++;`, a sunk comparison) has nothing to
-            // sink: no case of the full sink applies to it, and `SinkPopCall`'s
-            // user-`sink` probe answers false for it. Answered here, it skips
-            // the out-of-line call (most sunk statements are one).
+            // A payload-free word (`$i++;`, a sunk comparison) or a built-in
+            // scalar (`Int`/`Num`/`Str`/`Bool`/`Rat`/`FatRat`/`Complex`: a sunk
+            // string-building call) has nothing to sink: it is no Proxy,
+            // mixin, instance, lazy list, Seq, Failure or Proc, so no case of
+            // the full sink applies, and `SinkPopCall`'s user-`sink` probe
+            // answers false for a non-instance. Answered here, it skips the
+            // out-of-line call and its probes (most sunk statements are one).
             OpCode::SinkPop(..) | OpCode::SinkPopCall(_) | OpCode::SinkPopKeepProxy(..) => {
-                if self.stack.last().is_some_and(Value::is_payload_free_word) {
+                if self
+                    .stack
+                    .last()
+                    .is_some_and(|v| v.is_payload_free_word() || v.is_builtin_scalar())
+                {
                     self.sync_source_line(code, *ip);
                     self.stack.pop();
                     *ip += 1;
@@ -7838,7 +7845,26 @@ impl Interpreter {
         // can reconcile this (caller) frame's local slots from env after a reify
         // that mutated a captured-outer lexical (Slice F). See `current_code`.
         self.current_code = code as *const CompiledCode as usize;
-        self.route_op(code, ip, compiled_fns)
+        // The frameless front (`vm_exec_front.rs`): thin ops tail-call their
+        // handler; the rest enter the full dispatcher.
+        match &code.ops[*ip] {
+            OpCode::GetGlobal(name_idx) | OpCode::GetGlobalDeferred(name_idx) => {
+                self.exec_get_global_op(code, *name_idx, ip)
+            }
+            OpCode::GetLexFree { .. } => self.exec_get_lex_free_at(code, ip),
+            OpCode::NqpIsTypeC(_) => self.exec_nqp_istype_c_at(code, ip),
+            OpCode::JumpIfFalse(_) => self.exec_jump_if_false_at(code, ip),
+            OpCode::GetLocal(_) => self.exec_get_local_at(code, ip),
+            OpCode::LoadConst(_) => self.exec_load_const_at(code, ip),
+            OpCode::SinkPop(..) | OpCode::SinkPopCall(_) | OpCode::SinkPopKeepProxy(..) => {
+                self.exec_sink_pop_at(code, ip)
+            }
+            OpCode::Jump(target) => {
+                *ip = *target as usize;
+                Ok(())
+            }
+            _ => self.exec_one_dispatch_full(code, ip, compiled_fns),
+        }
     }
 
     /// The per-op diagnostics of [`Self::exec_one_dispatch`], out of line: the

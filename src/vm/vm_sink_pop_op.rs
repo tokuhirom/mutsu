@@ -142,13 +142,8 @@ impl Interpreter {
                 // already observes, and a by-name write the return merge
                 // recorded for this frame is drained here as an ordinary
                 // method call drains it (same as CallDefined).
-                let _ = self.vm_run_instance_method(
-                    &cn,
-                    attrs,
-                    "sink",
-                    Vec::new(),
-                    Some(val.clone()),
-                );
+                let _ =
+                    self.vm_run_instance_method(&cn, attrs, "sink", Vec::new(), Some(val.clone()));
                 self.apply_pending_caller_var_writeback(code);
                 *ip += 1;
                 return Ok(());
@@ -222,8 +217,7 @@ impl Interpreter {
                     };
                     if !self.regex_state.in_regex_code_block
                         && may_explode_failure
-                        && let Some(err) =
-                            self.failure_to_runtime_error_if_unhandled(&sunk_failure)
+                        && let Some(err) = self.failure_to_runtime_error_if_unhandled(&sunk_failure)
                         && self.sink_call_may_explode(code, sink_call)
                     {
                         return Err(err);
@@ -241,9 +235,7 @@ impl Interpreter {
                     // by a signal) throws X::Proc::Unsuccessful
                     if may_explode_failure
                         && let Some(err) =
-                            crate::runtime::native_methods::proc_unsuccessful_sink_error(
-                                &val,
-                            )
+                            crate::runtime::native_methods::proc_unsuccessful_sink_error(&val)
                         && self.sink_call_may_explode(code, sink_call)
                     {
                         return Err(err);
