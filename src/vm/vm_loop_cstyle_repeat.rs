@@ -68,13 +68,16 @@ impl Interpreter {
         // Track loop-body declarations for per-iteration closure capture
         // (owned_captures). Balanced by pop on every exit path.
         self.push_loop_local_scope(Default::default(), Default::default());
+        // A DESTROY exists: the body's scalars die at each iteration end
+        // (`vm_loop_body_release`), which a native kernel would skip.
+        let release = Self::loop_body_release_slots(code, body_start, step_begin);
 
         // ADR-19288 D5: a loop of closed Int/Num arithmetic and element
         // accesses runs natively from this iteration boundary on, as a
         // `while` whose body is the body and the step; a bail reruns its
         // iteration from the condition.
         #[cfg(feature = "jit")]
-        let mut kernel_tried = false;
+        let mut kernel_tried = release.is_some();
         #[cfg(feature = "jit")]
         let mut iterations: u32 = 0;
         'c_loop: loop {
@@ -256,6 +259,7 @@ impl Interpreter {
                     }
                 }
             }
+            self.release_loop_body_slots(release.as_deref());
             if self.is_halted() {
                 break;
             }
@@ -327,6 +331,8 @@ impl Interpreter {
         // Track loop-body declarations for per-iteration closure capture
         // (owned_captures). Balanced by pop on every exit path.
         self.push_loop_local_scope(Default::default(), Default::default());
+        // See `vm_loop_body_release`.
+        let release = Self::loop_body_release_slots(code, body_start, cond_start);
 
         let mut first = true;
         'repeat_loop: loop {
@@ -390,6 +396,7 @@ impl Interpreter {
                     }
                 }
             }
+            self.release_loop_body_slots(release.as_deref());
             if self.is_halted() {
                 break;
             }

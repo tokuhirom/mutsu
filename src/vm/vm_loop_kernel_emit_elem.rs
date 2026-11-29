@@ -116,10 +116,84 @@ impl Em<'_, '_> {
         self.b.ins().stack_load(self.ptr, ty, out, 0)
     }
 
-    /// `@a[index]` for the read array in `slot`, whose elements are `kind`:
-    /// through the element views the entry resolved (`LoopCtx::elem_views`),
-    /// with the same read signature, the views taking the interpreter's place.
+    /// `@a[index]` for the read array in `slot`, whose elements are `kind`,
+    /// read inline through the element view the entry resolved for it
+    /// (`LoopCtx::elem_views`): a bounds check, one load and a page test, with
+    /// no call. An index out of range, or an element that is not an inline
+    /// `Int` (a `Num` for a `Num` read), bails, as the view helper declines.
     pub(super) fn elem_read(&mut self, slot: u32, index: ClValue, kind: SlotKind) -> ClValue {
+        // The entry fills the views in `elem_reads` order (`try_loop_kernel`).
+        let Some(k) = self.elem_reads.iter().position(|e| e.0 == slot) else {
+            return self.elem_read_call(slot, index, kind);
+        };
+        use super::vm_kernel_elem::ElemView;
+        use crate::value::jit_words as w;
+        let base = self.elem.views_offset + (k * std::mem::size_of::<ElemView>()) as i32;
+        let mf = MemFlagsData::trusted();
+        // The view must be this slot's: the same check the helper's lookup
+        // makes, so a view filled for another read can never be used.
+        let view_slot = self.b.ins().load(
+            types::I32,
+            mf,
+            self.ctxp,
+            base + std::mem::offset_of!(ElemView, slot) as i32,
+        );
+        let own = self
+            .b
+            .ins()
+            .icmp_imm_s(IntCC::Equal, view_slot, slot as i64);
+        self.guard(own);
+        let len = self.b.ins().load(
+            self.ptr,
+            mf,
+            self.ctxp,
+            base + std::mem::offset_of!(ElemView, len) as i32,
+        );
+        // Unsigned: a negative index is out of range too.
+        let in_range = self.b.ins().icmp(IntCC::UnsignedLessThan, index, len);
+        self.guard(in_range);
+        let elems = self.b.ins().load(
+            self.ptr,
+            mf,
+            self.ctxp,
+            base + std::mem::offset_of!(ElemView, ptr) as i32,
+        );
+        // A `Value` is its 8-byte NaN-boxed word, as Tier B reads it.
+        const _: () = assert!(std::mem::size_of::<crate::value::Value>() == 8);
+        let offset = self.b.ins().ishl_imm_u(index, 3);
+        let addr = self.b.ins().iadd(elems, offset);
+        let word = self.b.ins().load(types::I64, mf, addr, 0);
+        let page = self.b.ins().ushr_imm_u(word, w::PAGE_SHIFT as i64);
+        match kind {
+            SlotKind::Int => {
+                let ok = self
+                    .b
+                    .ins()
+                    .icmp_imm_s(IntCC::Equal, page, w::INT_PAGE as i64);
+                self.guard(ok);
+                let hi = self.b.ins().ishl_imm_u(word, 16);
+                self.b.ins().sshr_imm_u(hi, 16)
+            }
+            SlotKind::Num => {
+                let rel = self.b.ins().iadd_imm_s(page, -(w::NUM_PAGE_MIN as i64));
+                let ok = self.b.ins().icmp_imm_s(
+                    IntCC::UnsignedLessThanOrEqual,
+                    rel,
+                    (w::NUM_PAGE_MAX - w::NUM_PAGE_MIN) as i64,
+                );
+                self.guard(ok);
+                let bits = self
+                    .b
+                    .ins()
+                    .iadd_imm_s(word, (w::DOUBLE_OFFSET as i64).wrapping_neg());
+                self.b.ins().bitcast(types::F64, MemFlagsData::new(), bits)
+            }
+        }
+    }
+
+    /// [`Self::elem_read`] through the view helper, for a slot with no view
+    /// position (never the case for an array read the entry resolved).
+    fn elem_read_call(&mut self, slot: u32, index: ClValue, kind: SlotKind) -> ClValue {
         let f = match kind {
             SlotKind::Int => kernel_elem_read_int_view as *const () as usize,
             SlotKind::Num => kernel_elem_read_num_view as *const () as usize,
@@ -145,6 +219,21 @@ impl Em<'_, '_> {
             SlotKind::Num => types::F64,
         };
         self.b.ins().stack_load(self.ptr, ty, out, 0)
+    }
+
+    /// `GetUpvalue { index }`: the captured `Int`, read through its cell on
+    /// every iteration (`vm_kernel_upvalue`).
+    pub(super) fn upvalue_read(&mut self, index: u32) -> ClValue {
+        let f = super::vm_kernel_upvalue::kernel_upvalue_read_int as *const () as usize;
+        let unused = self.b.ins().iconst(types::I64, 0);
+        self.read_via(self.elem.read, f, index, &[unused], SlotKind::Int)
+    }
+
+    /// `IndexUpvalue { index }` with the `Int` subscript `key`: the captured
+    /// array's `Int` element, read on every iteration (`vm_kernel_upvalue`).
+    pub(super) fn upvalue_index_read(&mut self, index: u32, key: ClValue) -> ClValue {
+        let f = super::vm_kernel_upvalue::kernel_upvalue_index_read_int as *const () as usize;
+        self.read_via(self.elem.read, f, index, &[key], SlotKind::Int)
     }
 
     /// `%h{key}` for the read hash in `slot`, whose values are `kind`.

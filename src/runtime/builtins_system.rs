@@ -418,6 +418,13 @@ impl Interpreter {
                         let output = std::mem::take(&mut thread_interp.output_sink_mut().output);
                         let stderr =
                             std::mem::take(&mut thread_interp.output_sink_mut().stderr_output);
+                        // Release the worker's own references (frames,
+                        // registers, lexicals) before the awaiter can see the
+                        // result: dropped after `keep`, they could be the last
+                        // references to it, and its DESTROYs would then be
+                        // queued on this worker instead of the awaiter
+                        // (#19546).
+                        drop(thread_interp);
                         promise.keep(result, output, stderr);
                     }
                     Err(e) => {

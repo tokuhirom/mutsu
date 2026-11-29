@@ -158,7 +158,7 @@ impl CtorKernel {
             return false;
         }
         let mut seen: u32 = 0;
-        for pos in 0..args.len() {
+        for (pos, slot) in order.iter_mut().enumerate().take(args.len()) {
             let Some(k) = args.key_index(pos, keys) else {
                 return false;
             };
@@ -166,7 +166,7 @@ impl CtorKernel {
                 return false;
             }
             seen |= 1 << k;
-            order[pos] = k as u8;
+            *slot = k as u8;
         }
         true
     }

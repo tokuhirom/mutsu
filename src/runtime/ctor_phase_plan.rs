@@ -261,7 +261,6 @@ impl Interpreter {
                         && let Some(def) = pinned
                         && !self.has_any_wrap_chains()
                         && self.run_bind_only_phase_step(
-                            mro_class,
                             *mro_sym,
                             def,
                             inv,

@@ -204,7 +204,13 @@ impl Interpreter {
         let current = match slot.filter(|slot| *slot != u32::MAX) {
             Some(slot) => {
                 let slot = slot as usize;
-                if code.locals.get(slot).map(String::as_str) != Some(name) {
+                // A loop's own topic slot (`topic_slot_only` or the range
+                // mirror, `for_topic_mirror`) is registered under its hidden
+                // name, and holds `$_` all the same.
+                let slot_name = code.locals.get(slot).map(String::as_str);
+                if slot_name != Some(name)
+                    && !(name == "_" && slot_name == Some(crate::symbol::wk::loop_topic().as_str()))
+                {
                     return None;
                 }
                 self.locals.get(slot)?.clone()

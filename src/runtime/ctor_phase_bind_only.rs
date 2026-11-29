@@ -75,7 +75,6 @@ impl Interpreter {
     // and the named matches).
     pub(super) fn run_bind_only_phase_step(
         &mut self,
-        owner: &str,
         owner_sym: Symbol,
         def: &MethodDef,
         inv: &Value,
@@ -86,6 +85,7 @@ impl Interpreter {
         let Some(cc) = def.compiled_code.as_ref() else {
             return false;
         };
+        let owner = owner_sym.as_str();
         if replay_gate {
             // The step also has a lean-frame plan, so its signature is one
             // whose gate verdict the plan replays from four per-call
