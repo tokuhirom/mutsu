@@ -551,8 +551,25 @@ impl InstanceAttrs {
         self.id
     }
 
+    // Cost: O(1).
     pub(crate) fn contains_key<K: AttrKey>(&self, key: K) -> bool {
-        self.as_map().contains_key(key)
+        self.peek(|map| map.contains_key(key))
+    }
+
+    /// Run a leaf query `f` over the attribute map under a plain read lock,
+    /// without registering the guard in `HELD_READ_CELLS`.
+    ///
+    /// The registry exists so that a write this thread makes *while* holding
+    /// a read guard is deferred instead of self-deadlocking. `f` gets only a
+    /// `&AttrMap` and cannot reach the instance, so it cannot write through
+    /// it while the lock is held; nothing can need deferring, and the
+    /// registration -- two thread-local round trips per read -- is skipped.
+    /// Use [`Self::as_map`] for anything that can run user code or write.
+    // Cost: O(1) plus `f`.
+    #[inline]
+    pub(crate) fn peek<R>(&self, f: impl FnOnce(&AttrMap) -> R) -> R {
+        let guard = self.cell().read().unwrap_or_else(|e| e.into_inner());
+        f(&guard)
     }
 
     /// In-place insert through the shared cell (visible to all aliases).
