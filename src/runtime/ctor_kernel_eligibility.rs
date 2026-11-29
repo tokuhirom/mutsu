@@ -28,7 +28,6 @@ impl Interpreter {
             || plan.has_custom_bless
             || plan.has_container_defaults
             || plan.new_skips_phases
-            || plan.has_smiley
             || plan.has_subset_attr
             || plan.user_buildall.is_some()
             || !plan.attr_is_types.is_empty()

@@ -50,16 +50,27 @@ use crate::value::AttrMap;
 enum ArgStep {
     /// Not a buildable attribute of the class (dropped, as BUILDALL does).
     Skip,
-    /// Stored into attribute `sym` (declared with `sigil`). `typed` says the
-    /// value must match the attribute's nominal type, checked per call.
+    /// Stored into attribute `sym` (declared with `sigil`), once the value
+    /// passes `check`.
     Store {
         attr_idx: u32,
         sym: Symbol,
         /// `sym`'s slot in the template's layout.
         slot: Option<u32>,
         sigil: char,
-        typed: bool,
+        check: StoreCheck,
     },
+}
+
+/// What a provided value must satisfy, per call, beyond being a plain value
+/// for its sigil.
+#[derive(Clone, Copy)]
+struct StoreCheck {
+    /// Match the attribute's nominal type.
+    typed: bool,
+    /// The attribute's definedness smiley: `Some(true)` for `:D` (a defined
+    /// value), `Some(false)` for `:U` (a type object).
+    definite: Option<bool>,
 }
 
 /// An attribute no argument provides that each instance gets its own empty
@@ -246,12 +257,12 @@ impl Interpreter {
                 sym,
                 slot,
                 sigil,
-                typed,
+                check,
             } = kernel.steps[order[pos] as usize]
             else {
                 continue;
             };
-            let value = self.ctor_kernel_accept_value(plan, args, pos, attr_idx, sigil, typed)?;
+            let value = self.ctor_kernel_accept_value(plan, args, pos, attr_idx, sigil, check)?;
             let mut stored = if sigil == '$' {
                 Self::itemize_attr_store_value('$', value)
             } else {
@@ -294,10 +305,11 @@ impl Interpreter {
     }
 
     /// Argument `pos`'s value, decontainerized, when the kernel may store it
-    /// into attribute `attr_idx` (declared with `sigil`; `typed` asks the
-    /// attribute's nominal type): a value the general path treats specially
-    /// (a Proxy, `Nil`, a Seq or lazy list, a Junction, a non-container for
-    /// an `@`/`%` attribute, a type mismatch) is `None`.
+    /// into attribute `attr_idx` (declared with `sigil`; `check` asks the
+    /// attribute's nominal type and definedness smiley): a value the general
+    /// path treats specially (a Proxy, `Nil`, a Seq or lazy list, a Junction, a
+    /// non-container for an `@`/`%` attribute, a type or definedness
+    /// mismatch) is `None`.
     // Cost: O(1) plus the type check of a typed attribute.
     fn ctor_kernel_accept_value(
         &mut self,
@@ -306,7 +318,7 @@ impl Interpreter {
         pos: usize,
         attr_idx: u32,
         sigil: char,
-        typed: bool,
+        check: StoreCheck,
     ) -> Option<Value> {
         let value = args.value(pos)?;
         if value.is_proxy_value() {
@@ -328,7 +340,14 @@ impl Interpreter {
         if !plain {
             return None;
         }
-        if typed {
+        // A definedness violation is the general path's error to raise.
+        if check
+            .definite
+            .is_some_and(|want| crate::runtime::types::value_is_defined(&value) != want)
+        {
+            return None;
+        }
+        if check.typed {
             let tc = plan.attr_constraints[attr_idx as usize].as_deref()?;
             if !self.type_matches_value(tc, &value) {
                 return None;
@@ -397,6 +416,20 @@ impl Interpreter {
         let n = plan.class_attrs.len();
         let mut provided = vec![false; n];
         let mut steps = Vec::with_capacity(keys.len());
+        // Definedness smileys (`Str:D $.x`): checked per call for a provided
+        // value, and once here for an unprovided attribute's seed.
+        let smileys = self.plan_smiley_rules(cn, plan);
+        let definite_of = |attr: &crate::runtime::ClassAttributeDef| {
+            smileys
+                .smileys
+                .iter()
+                .find(|(name, _, _)| *name == attr.name)
+                .and_then(|(_, smiley, _)| match smiley.as_str() {
+                    "D" => Some(true),
+                    "U" => Some(false),
+                    _ => None,
+                })
+        };
         for (pos, key) in keys.iter().enumerate() {
             // `bless(*%attrinit)` keeps the last of a repeated name; the
             // kernel does not model that.
@@ -429,13 +462,19 @@ impl Interpreter {
             if !typed && self.attr_store_has_constraint(cn, &attr.name) {
                 return None;
             }
+            // A smiley on an `@`/`%` attribute constrains its elements: the
+            // general path's.
+            let definite = definite_of(attr);
+            if definite.is_some() && attr.sigil != '$' {
+                return None;
+            }
             provided[i] = true;
             steps.push(ArgStep::Store {
                 attr_idx: i as u32,
                 sym: plan.attr_syms[i],
                 slot: Self::kernel_slot(plan, plan.attr_syms[i]),
                 sigil: attr.sigil,
-                typed,
+                check: StoreCheck { typed, definite },
             });
         }
         let mut template = AttrMap::with_layout(plan.layout.clone());
@@ -477,6 +516,19 @@ impl Interpreter {
                     }
                     let val = Self::coerce_attr_value_by_sigil(lit, '$');
                     template.insert(sym, Self::itemize_attr_store_value('$', val));
+                }
+            }
+        }
+        // An unprovided attribute's seed that violates its smiley is the
+        // general path's error, raised on every such construction.
+        for (i, (attr, &sym)) in plan.class_attrs.iter().zip(plan.attr_syms.iter()).enumerate() {
+            if provided[i] {
+                continue;
+            }
+            if let Some(want) = definite_of(attr) {
+                let seed = template.get(sym)?;
+                if attr.sigil != '$' || crate::runtime::types::value_is_defined(seed) != want {
+                    return None;
                 }
             }
         }
