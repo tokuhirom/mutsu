@@ -25,5 +25,7 @@ Callgrind, per iteration, body `$c += $s.chars`:
 | loop | before | after |
 | --- | ---: | ---: |
 | `for 1..4000 -> $a` | 1,966 | 1,800 |
-| `for @a -> $a` | 2,749 | see PR |
-| `for @a -> $a { $c += $a.d }` (user method) | 3,987 | see PR |
+| `for @a -> $a` | 2,749 | 1,987 |
+| `for @a -> $a { $c += $a.d }` (user method) | 3,987 | 3,038 |
+
+With `BENCH_DET=1`, bench-class went from 166.7M to 161.3M instructions (-3.2%). method-call is unchanged: its loop body never named the parameter.
