@@ -5,7 +5,7 @@ use Test;
 # builds the named Pair itself. Every callee must still see exactly the named
 # arguments the in-band Pairs gave it.
 
-plan 14;
+plan 20;
 
 class Dog {
     has $.name;
@@ -49,3 +49,21 @@ is $c.rw-attempt(x => 1, x => 2 + 2), 4, 'the last of two same-keyed named argum
 my $sum = 0;
 $sum += Dog.new(name => "R", legs => $_ + 1).legs for ^100;
 is $sum, 5050, 'a site reused in a loop builds fresh named arguments';
+
+# Aggregate values: an `@`/`%` variable, an array or hash composer.
+class Agg {
+    has @.a;
+    has %.h;
+    has $.s;
+    method new(*%_) { self.bless(|%_, :s(%_)) }
+}
+my @src = 1, 2;
+my %hsrc = k => "v";
+my $agg = Agg.new(a => @src, h => %hsrc);
+is $agg.a.join(","), "1,2", 'an @ variable value';
+is $agg.h<k>, "v", 'a % variable value';
+is $agg.s.keys.sort.join(","), "a,h", 'a %_ forwarded as a named value';
+my $agg2 = Agg.new(a => [3, 4], h => { x => 1 });
+is $agg2.a.join(","), "3,4", 'an array composer value';
+is $agg2.h<x>, 1, 'a hash composer value';
+is $c.slurp(a => [1, 2], b => { z => 9 }).subst(/\s/, "", :g), "a=12,b=z9", 'composers into a named slurpy';
