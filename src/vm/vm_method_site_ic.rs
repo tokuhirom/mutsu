@@ -75,6 +75,19 @@ pub(crate) struct MethodSiteIcEntry {
     action: MethodSiteIcAction,
 }
 
+/// A site entry a JIT arm may replay (`vm_jit_site_arm`): a planned call at
+/// `ip` whose plan carries a method kernel, with what the entry is keyed on.
+#[cfg(feature = "jit")]
+#[derive(Debug, Clone)]
+pub(crate) struct KernelSiteEntry {
+    pub(crate) ip: u32,
+    pub(crate) class: Symbol,
+    pub(crate) method_generation: u64,
+    pub(crate) write_generation: u64,
+    pub(crate) arg_keys: std::sync::Arc<[Symbol]>,
+    pub(crate) plan: std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>,
+}
+
 /// The site the current method dispatch may record its answer for, with the
 /// call shape its op had when it was armed.
 #[derive(Debug, Clone, Copy)]
@@ -96,7 +109,7 @@ fn site_key(code: &CompiledCode, ip: usize) -> (usize, u32) {
 /// The call shape a site must have for an entry to answer it: the method
 /// name, the arity, and whether it is a `CallMethodMut`.
 // Cost: O(1).
-fn site_shape(code: &CompiledCode, ip: usize) -> Option<(Symbol, usize, bool)> {
+pub(super) fn site_shape(code: &CompiledCode, ip: usize) -> Option<(Symbol, usize, bool)> {
     match code.ops.get(ip)? {
         OpCode::CallMethodMut {
             name_idx,
@@ -131,10 +144,53 @@ fn site_name_excluded(method: Symbol) -> bool {
 }
 
 impl Interpreter {
+    /// The entries of the sites at `code.ops[start..end]` that answer with a
+    /// planned call whose plan carries a method kernel, current under the
+    /// registry generations now: what a JIT arm may replay.
+    // Cost: O(t), t = site-table entries (at most METHOD_SITE_IC_CAPACITY);
+    // once per JIT compilation.
+    #[cfg(feature = "jit")]
+    pub(super) fn method_site_ic_kernel_entries(
+        &self,
+        code: &CompiledCode,
+        start: usize,
+        end: usize,
+    ) -> Vec<KernelSiteEntry> {
+        let addr = code as *const CompiledCode as usize;
+        let method_generation = self.registry().method_generation;
+        let write_generation = self.registry_write_generation();
+        let mut out = Vec::new();
+        for (&(site, ip, _), entry) in &self.caches.method_site_ic {
+            let at = ip as usize;
+            if site != addr
+                || at < start
+                || at >= end
+                || entry.method_generation != method_generation
+                || entry.write_generation != write_generation
+            {
+                continue;
+            }
+            if let MethodSiteIcAction::Plan { arg_keys, plan } = &entry.action
+                && plan.kernel.is_some()
+                && site_shape(code, at).is_some_and(|(method, _, _)| method == entry.method)
+            {
+                out.push(KernelSiteEntry {
+                    ip,
+                    class: entry.class,
+                    method_generation,
+                    write_generation,
+                    arg_keys: std::sync::Arc::clone(arg_keys),
+                    plan: std::sync::Arc::clone(plan),
+                });
+            }
+        }
+        out
+    }
+
     /// The process-wide gates every skipped layer tests per call.
     // Cost: O(1).
     #[inline]
-    fn method_site_ic_gates_clear(&self) -> bool {
+    pub(super) fn method_site_ic_gates_clear(&self) -> bool {
         !self.accessor_ref_pending
             && !self.module.fatal_mode
             && !crate::runtime::find_method_intercept::any_user_find_method()
