@@ -99,11 +99,9 @@ pub(crate) fn is_flat_ascii(s: &str) -> bool {
     const HI: u64 = 0x8080_8080_8080_8080;
     const CR: u64 = 0x0d0d_0d0d_0d0d_0d0d;
     let mut any_cr = false;
-    let mut words = b.chunks_exact(8);
-    for word in &mut words {
-        let mut bytes = [0u8; 8];
-        bytes.copy_from_slice(word);
-        let w = u64::from_le_bytes(bytes);
+    let (words, rest) = b.as_chunks::<8>();
+    for word in words {
+        let w = u64::from_le_bytes(*word);
         if w & HI != 0 {
             return false;
         }
@@ -111,7 +109,7 @@ pub(crate) fn is_flat_ascii(s: &str) -> bool {
         let x = w ^ CR;
         any_cr |= x.wrapping_sub(LO) & !x & HI != 0;
     }
-    for &byte in words.remainder() {
+    for &byte in rest {
         if byte >= 0x80 {
             return false;
         }
