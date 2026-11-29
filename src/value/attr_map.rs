@@ -466,6 +466,15 @@ impl AttrMap {
     /// ([`Self::is_inited`]). A key outside the layout is stored as by
     /// [`Self::insert`].
     // Cost: O(1).
+    /// [`Self::insert_seed`] into declared slot `slot` of this map's layout.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn insert_seed_at_slot(&mut self, slot: usize, value: Value) {
+        self.slots[slot] = Some(value);
+        let len = self.slots.len();
+        self.pristine.set(slot, len);
+    }
+
     pub(crate) fn insert_seed<K: AttrKey>(&mut self, key: K, value: Value) {
         let sym = key.into_symbol();
         match self.slot_index(sym) {
@@ -629,6 +638,15 @@ impl AttrMap {
     #[inline]
     pub(crate) fn contains_key<K: AttrKey>(&self, key: K) -> bool {
         self.get(key).is_some()
+    }
+
+    /// [`Self::insert`] into declared slot `slot` of this map's layout (the
+    /// caller resolved the key against the same layout).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn insert_at_slot(&mut self, slot: usize, value: Value) -> Option<Value> {
+        self.pristine.clear(slot);
+        self.slots[slot].replace(value)
     }
 
     #[inline]
