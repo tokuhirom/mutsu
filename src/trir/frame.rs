@@ -145,7 +145,11 @@ impl TrStacks {
             base: base as u32,
             bindings: bindings.clone(),
         });
-        self.outers.resize(base + bindings.len(), None);
+        // A plain push loop: `resize` is an out-of-line generic call that
+        // costs more than the few empty words it writes.
+        for _ in 0..bindings.len() {
+            self.outers.push(None);
+        }
     }
 
     /// Point the lazy region starting at `base`, if there is one, at
@@ -171,7 +175,11 @@ impl TrStacks {
     // Cost: O(k), k = slots and regions dropped.
     #[inline]
     pub(crate) fn truncate_outers(&mut self, len: usize) {
-        drop_above(&mut self.outers, len);
+        // Popped one by one: most slots are empty or few, and
+        // `Vec::truncate` is an out-of-line call that walks the tail anyway.
+        while self.outers.len() > len {
+            self.outers.pop();
+        }
         while self.outer_srcs.last().is_some_and(|s| s.base as usize >= len) {
             self.outer_srcs.pop();
         }
