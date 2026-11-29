@@ -11,7 +11,8 @@ on: # zizmor: ignore[dangerous-triggers]
   # jobs on the free plan) is shared with the CI that gates every PR, and at
   # ~100 merges a day a deploy per push -- plus a second one per completed
   # Bench run -- queued ~200 small jobs a day in front of PR CI for a site
-  # whose readers do not need minute-level freshness. Every two hours bounds
+  # whose readers do not need minute-level freshness. Every thirty minutes
+  # (ADR-11581 amendment 2026-11-29; it was every two hours) bounds
   # how far the site can lag `main`: the landing page's roast figure (counted
   # from `roast-whitelist.txt` at deploy time), the bench trend (rendered from
   # the `bench-data` branch, which bench.yml pushes to with the default
@@ -26,7 +27,7 @@ on: # zizmor: ignore[dangerous-triggers]
   # last published npm package, not from HEAD; only a release moves it, which
   # the `Release` workflow_run below picks up.
   schedule:
-    - cron: '17 */2 * * *'
+    - cron: '17,47 * * * *'
   workflow_run:
     # Release: a successful tagged release publishes npm before the Release
     # workflow completes, so this deploy picks up the new `latest` package
