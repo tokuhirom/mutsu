@@ -1,7 +1,9 @@
 //! Method kernels (ADR-19315 §2 item 2): a planned slot-frame method whose
 //! body is closed arithmetic over its parameters, its receiver's scalar
 //! attributes and its parameters' generated accessors runs as a straight-line
-//! evaluation over machine numbers, without a frame.
+//! evaluation over machine numbers, without a frame. A body that builds a
+//! string the same way (constants, accessors, attributes, `~`) runs as a
+//! string kernel (`vm_method_kernel_str`) under the same rules.
 //!
 //! `method distance-to(Point $other) { (($!x - $other.x) ** 2 + ...).sqrt }`
 //! is the shape: attribute reads, accessor reads on a parameter, `+ - *`,
@@ -86,6 +88,8 @@ enum N {
 #[derive(Debug)]
 pub(crate) struct MethodKernel {
     ops: Box<[KOp]>,
+    /// A string kernel's ops (`vm_method_kernel_str`); `ops` is then empty.
+    str_ops: Option<Box<[super::vm_method_kernel_str::SOp]>>,
     /// Per accessor op, the accessor lane's `(layout id << 32) | entry` it
     /// last read through, or 0. The lane is cleared with the registry method
     /// generation, which a registry write moves; a write also retires the
@@ -101,6 +105,35 @@ impl MethodKernel {
     /// `def` compiled as `cc`, or `None` when an op is outside the list.
     // Cost: O(n), n = ops, once per plan.
     pub(crate) fn compile(
+        def: &crate::runtime::MethodDef,
+        cc: &CompiledCode,
+        body: &CompiledCode,
+        owner: Symbol,
+    ) -> Option<Self> {
+        Self::compile_numeric(def, cc, body, owner).or_else(|| {
+            let (str_ops, accessors) =
+                super::vm_method_kernel_str::compile_str_ops(def, cc, body, owner, MAX_KERNEL_OPS)?;
+            Some(MethodKernel {
+                ops: Box::new([]),
+                str_ops: Some(str_ops),
+                accessor_slots: (0..accessors)
+                    .map(|_| std::sync::atomic::AtomicU64::new(0))
+                    .collect(),
+                bail_streak: AtomicU32::new(0),
+                disabled: AtomicBool::new(false),
+            })
+        })
+    }
+
+    /// The accessor-slot memo cell `memo` (see [`Self::accessor_slots`]).
+    // Cost: O(1).
+    pub(super) fn accessor_slot(&self, memo: u16) -> Option<&std::sync::atomic::AtomicU64> {
+        self.accessor_slots.get(memo as usize)
+    }
+
+    /// The numeric kernel of [`Self::compile`].
+    // Cost: O(n), n = ops, once per plan.
+    fn compile_numeric(
         def: &crate::runtime::MethodDef,
         cc: &CompiledCode,
         body: &CompiledCode,
@@ -223,6 +256,7 @@ impl MethodKernel {
         });
         (depth == 1 && computes && max_depth <= KERNEL_STACK).then(|| MethodKernel {
             ops: ops.into_boxed_slice(),
+            str_ops: None,
             accessor_slots: (0..accessors)
                 .map(|_| std::sync::atomic::AtomicU64::new(0))
                 .collect(),
@@ -253,7 +287,11 @@ impl Interpreter {
         {
             return None;
         }
-        match self.run_method_kernel(kernel, body, receiver, args) {
+        let ran = match &kernel.str_ops {
+            Some(str_ops) => self.run_str_method_kernel(kernel, str_ops, body, receiver, args),
+            None => self.run_method_kernel(kernel, body, receiver, args),
+        };
+        match ran {
             Some(value) => {
                 kernel.bail_streak.store(0, Relaxed);
                 Some(value)
