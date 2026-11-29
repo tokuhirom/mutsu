@@ -436,9 +436,7 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
     };
 
     if mode != LogMode::Off {
-        eprintln!(
-            "[mutsu gc] start cycle={cycle} reason={reason} suspects={roots_scanned}"
-        );
+        eprintln!("[mutsu gc] start cycle={cycle} reason={reason} suspects={roots_scanned}");
     }
 
     // The mutators keep no scratch count (ADR-19599 D3): write it now, for
