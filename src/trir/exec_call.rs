@@ -159,7 +159,7 @@ impl Interpreter {
                 // (`compile_call_arg`); a resolved one evaluates it to a value.
                 (TrArg::Outer(o), _) => {
                     let abs = frame.outer_base as usize + *o as usize;
-                    self.trir_ensure_outer(chunk, frame, abs);
+                    self.trir.ensure_outer(abs);
                     self.trir.ol[cob + slot] = self.trir.outer(abs).clone();
                 }
                 (TrArg::Value(TrKind::Int | TrKind::Num), _) => {
@@ -295,7 +295,7 @@ impl Interpreter {
                         cell
                     } else {
                         let abs = frame.outer_base as usize + *o as usize;
-                        self.trir_ensure_outer(chunk, frame, abs);
+                        self.trir.ensure_outer(abs);
                         self.trir.outer(abs).clone()
                     }
                 }

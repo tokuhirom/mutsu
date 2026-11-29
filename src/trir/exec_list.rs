@@ -134,20 +134,19 @@ impl Interpreter {
     }
 
     /// Run the fused loop op at `ip` ([`TrOp::ShiftCopyRun`],
-    /// [`TrOp::ScanAtPosIRef`] or [`TrOp::IndexScanRun`]) of `chunk` in
-    /// `frame`, answering the op to continue at.
+    /// [`TrOp::ScanAtPosIRef`] or [`TrOp::IndexScanRun`]) in the frame at `nbase`/`obase`/`cbase`,
+    /// answering the op to continue at.
     // Cost: O(k * t) for a copy run, k = codepoints copied, t = tests per
     // codepoint; O(k) for a scan, k = codepoints scanned.
     pub(super) fn trir_loop_op(
         &mut self,
-        chunk: &super::TrChunk,
+        ops: &[TrOp],
+        copy_masks: &[u128],
         ip: usize,
-        frame: super::frame::TrFrame,
+        nbase: usize,
+        obase: usize,
+        cbase: usize,
     ) -> Result<usize, RuntimeError> {
-        let (ops, copy_masks) = (&chunk.ops[..], &chunk.copy_masks[..]);
-        let nbase = frame.nbase as usize;
-        let obase = frame.obase as usize;
-        let cbase = frame.outer_base as usize;
         match ops[ip] {
             TrOp::ShiftCopyRun {
                 list,
@@ -177,7 +176,7 @@ impl Interpreter {
                 let text = obase + text as usize;
                 // The table is read once per codepoint: load it once here.
                 let table = cbase + outer as usize;
-                self.trir_ensure_outer(chunk, frame, table);
+                self.trir.ensure_outer(table);
                 self.trir_scan_at_pos_i(text, r, table, on, c)?;
                 Ok(exit as usize)
             }

@@ -6,9 +6,11 @@
 # call leaves an empty slot empty. The fixture covers a variable read only on
 # a rare branch (JSON::Fast's `str-escape` shape), one read first after a call
 # that rebinds it, one read before and after such a call, an inlined callee's
-# variable on a rare branch, and one rebound from the mainline between calls
-# that never read it. The transcript must be the same with TRIR on, with
-# inlining off and with TRIR off, and is pinned against rakudo 2026.11.
+# variable on a rare branch, one rebound from the mainline between calls
+# that never read it, and one rebound by a call that re-enters the routine
+# (which re-resolves the cached bindings) before the outer call's first read.
+# The transcript must be the same with TRIR on, with inlining off and with
+# TRIR off, and is pinned against rakudo 2026.11.
 use Test;
 
 plan 5;
@@ -43,6 +45,7 @@ is $on-out, q:to/END/, 'the transcript';
     pick=66,71,67,71
     pick-rebound=701,2
     maybe=-1,-1,-1,-1,-1|22
+    recursive=2,2
     END
 
 # Not vacuous: the routines ran on TRIR.

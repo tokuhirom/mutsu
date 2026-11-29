@@ -250,7 +250,7 @@ impl Interpreter {
                 TrArg::Obj(s) => self.trir.ol[obase + *s as usize].clone(),
                 TrArg::Outer(i) => {
                     let abs = frame.outer_base as usize + *i as usize;
-                    self.trir_ensure_outer(chunk, frame, abs);
+                    self.trir.ensure_outer(abs);
                     self.trir.outer(abs).clone()
                 }
                 TrArg::Value(_) => {

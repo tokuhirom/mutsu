@@ -2230,8 +2230,10 @@ pub struct Interpreter {
     /// Keyed by [`crate::trir::TrChunk::id`] — a monotonic counter, not the
     /// chunk's address, which the allocator may reuse after an `EVAL`'s
     /// compiled routines are dropped.
+    /// The bindings are shared with every frame seeded from them, which
+    /// loads a slot from them on its first read (`TrStacks::outer_srcs`).
     pub(crate) trir_outer_cache:
-        rustc_hash::FxHashMap<u64, (u64, crate::symbol::Symbol, Vec<Value>)>,
+        rustc_hash::FxHashMap<u64, (u64, crate::symbol::Symbol, std::sync::Arc<[Value]>)>,
     /// Current frame's captured upvalue array, indexed by the running
     /// `CompiledCode::upvalue_syms` order. Read by `GetUpvalue(i)`. Set from
     /// `SubData::upvalues` on closure entry and saved/restored across call frames

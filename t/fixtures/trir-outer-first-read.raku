@@ -62,3 +62,16 @@ sub maybe(int $m) { nqp::if($m, nqp::atpos_i($never, 0), -1) }
 my @m = (^5).map: { maybe(0) };
 $never := nqp::list_i(22);
 say "maybe=", @m.join(","), "|", maybe(1);
+
+# A call that rebinds a package lexical and then re-enters the same routine,
+# which re-resolves the bindings; the outer call's first read after it must
+# see the new binding, not the one its own seed found.
+module Rec {
+    my $t := nqp::list_i(1);
+    our sub rebind-t() { $t := nqp::list_i(2) }
+    our sub f(int $m) {
+        nqp::if($m, nqp::stmts(rebind-t(), f(0)), 0);
+        nqp::atpos_i($t, 0)
+    }
+}
+say "recursive=", Rec::f(1), ",", Rec::f(0);

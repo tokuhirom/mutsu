@@ -58,17 +58,16 @@ impl Interpreter {
         // resolved here belongs to this activation only and is never cached.
         let activation = self.env().runs_in_activation_frame();
         // One probe on the hot path. A hit loads nothing: each slot stays
-        // empty until the body reads it (`trir_load_outer_slow`), and a
-        // routine whose free variables sit on a branch it rarely takes (as
-        // JSON::Fast's `str-escape` does) neither clones nor releases them
-        // (#19665).
+        // empty until the body reads it, from the bindings this seed found
+        // (`TrStacks::ensure_outer`), so a routine whose free variables sit
+        // on a branch it rarely takes (as JSON::Fast's `str-escape` does)
+        // neither clones nor releases them (#19665).
         if !activation
-            && let Some((g, p, _)) = self.trir_outer_cache.get(&key)
+            && let Some((g, p, bindings)) = self.trir_outer_cache.get(&key)
             && *g == cache_gen
             && *p == pkg
         {
-            let len = self.trir.outers.len() + chunk.outers.len();
-            self.trir.outers.resize(len, None);
+            self.trir.seed_lazy(bindings);
             return true;
         }
         let mut bindings = Vec::with_capacity(chunk.outers.len());
@@ -96,7 +95,7 @@ impl Interpreter {
         if all_stable && !activation && !self.lexicals.lexsub_free_aliases.contains_key(&chunk.name)
         {
             self.trir_outer_cache
-                .insert(key, (cache_gen, pkg, bindings));
+                .insert(key, (cache_gen, pkg, bindings.into()));
         }
         true
     }
@@ -135,7 +134,10 @@ impl Interpreter {
             // still holds what its binding holds: leave it, rather than clone
             // the same word again and release the copy it replaces (#19537).
             // A slot not read yet stays empty: its first read loads the
-            // binding as it is then.
+            // binding as it is then. The call may have re-resolved the
+            // bindings (a recursive seed after a rebind), so the region
+            // loads from the cache's current ones.
+            self.trir.refresh_outer_src(base, bindings);
             for (i, v) in bindings.iter().enumerate() {
                 let Some(slot) = &mut self.trir.outers[base + i] else {
                     continue;
@@ -169,72 +171,6 @@ impl Interpreter {
             self.trir.outers[base + i] = Some(v);
         }
         true
-    }
-
-    /// Make sure absolute free-variable slot `abs` of `frame` (running
-    /// `chunk`) is loaded; [`super::frame::TrStacks::outer`] then reads it.
-    // Cost: O(1) when loaded; else `trir_load_outer_slow`'s.
-    #[inline(always)]
-    pub(super) fn trir_ensure_outer(&mut self, chunk: &TrChunk, frame: TrFrame, abs: usize) {
-        if self.trir.outers[abs].is_none() {
-            self.trir_load_outer_slow(chunk, frame, abs);
-        }
-    }
-
-    /// Load an empty free-variable slot from its binding: the first read of
-    /// it since the seed (or the reseed) that left it empty.
-    ///
-    /// Only a seed or reseed that found the binding cache current leaves a
-    /// slot empty, so the cache usually still answers. When it does not (a
-    /// lexical was added or rebound since, possibly by another thread), the
-    /// binding is resolved by name as a cache miss would, and kept out of the
-    /// cache: the next seed refreshes it.
-    // Cost: O(1) on a cache hit; else O(d) as `trir_outer_binding`.
-    #[inline(never)]
-    fn trir_load_outer_slow(&mut self, chunk: &TrChunk, frame: TrFrame, abs: usize) {
-        // The slot is the running chunk's own, or one of the inlined callee
-        // whose region is active: regions never nest, and a region's free
-        // variables follow its caller's (`inline_exec.rs`).
-        let own_end = frame.outer_base as usize + chunk.outers.len();
-        let region = (abs >= own_end)
-            .then(|| self.trir.inline.last().copied())
-            .flatten()
-            .and_then(|a| {
-                let r = chunk.inline_regions.get(a.region as usize)?;
-                Some((r.link.chunk.clone(), a.outer_base as usize))
-            });
-        let (owner, base): (&TrChunk, usize) = match &region {
-            Some((callee, base)) => (callee, *base),
-            None => (chunk, frame.outer_base as usize),
-        };
-        let i = abs - base;
-        let v = self.trir_outer_value_now(owner, i);
-        self.trir.outers[abs] = Some(v);
-    }
-
-    /// The value free variable `i` of `chunk` has now.
-    // Cost: O(1) on a cache hit; else O(d) as `trir_outer_binding`.
-    fn trir_outer_value_now(&self, chunk: &TrChunk, i: usize) -> Value {
-        let cached = self.trir_outer_cache.get(&chunk.id);
-        if !self.env().runs_in_activation_frame()
-            && let Some((g, p, bindings)) = cached
-            && *g == self.trir_outer_cache_gen()
-            && *p == self.current_package_sym()
-            && let Some(b) = bindings.get(i)
-        {
-            return super::entry::deref_cell(b);
-        }
-        let name = chunk.outers.get(i).map(|o| o.name.as_str());
-        if let Some((b, _)) = name.and_then(|n| self.trir_outer_binding(chunk, n)) {
-            return super::entry::deref_cell(&b);
-        }
-        // The name no longer resolves, yet it did when the slot was left
-        // empty: read the binding that seed found, as an eager seed would
-        // have.
-        cached
-            .and_then(|(_, _, bindings)| bindings.get(i))
-            .map(super::entry::deref_cell)
-            .unwrap_or(Value::NIL)
     }
 
     /// The BINDING (the `unit_lexicals` cell, or the environment entry) a

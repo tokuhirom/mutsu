@@ -318,7 +318,7 @@ impl Interpreter {
                 }
                 TrOp::LoadOuter(n) => {
                     let abs = cbase + *n as usize;
-                    self.trir_ensure_outer(chunk, frame, abs);
+                    self.trir.ensure_outer(abs);
                     let v = self.trir.outer(abs).clone();
                     self.trir.os.push(v);
                 }
@@ -368,7 +368,7 @@ impl Interpreter {
                 TrOp::JumpAtPosIOuter { outer, on, target } => {
                     let idx = self.ipop();
                     let abs = cbase + *outer as usize;
-                    self.trir_ensure_outer(chunk, frame, abs);
+                    self.trir.ensure_outer(abs);
                     let v = Self::trir_atpos_i(self.trir.outer(abs), idx)?;
                     if (v != 0) == *on {
                         ip = *target as usize;
@@ -423,7 +423,7 @@ impl Interpreter {
                 TrOp::OrdAtOuter(n) => {
                     let pos = self.ipop();
                     let abs = cbase + *n as usize;
-                    self.trir_ensure_outer(chunk, frame, abs);
+                    self.trir.ensure_outer(abs);
                     // Read in place: the operand is not consumed, so cloning
                     // it (a refcount pair) bought nothing.
                     let t = &mut self.trir;
@@ -442,7 +442,7 @@ impl Interpreter {
                 TrOp::AtPosIOuter(n) => {
                     let idx = self.ipop();
                     let abs = cbase + *n as usize;
-                    self.trir_ensure_outer(chunk, frame, abs);
+                    self.trir.ensure_outer(abs);
                     let v = Self::trir_atpos_i(self.trir.outer(abs), idx)?;
                     self.trir.ns.push(v);
                 }
@@ -558,7 +558,7 @@ impl Interpreter {
                 TrOp::ShiftCopyRun { .. }
                 | TrOp::ScanAtPosIRef { .. }
                 | TrOp::IndexScanRun { .. } => {
-                    ip = self.trir_loop_op(chunk, ip, frame)?;
+                    ip = self.trir_loop_op(ops, &chunk.copy_masks, ip, nbase, obase, cbase)?;
                     continue;
                 }
                 TrOp::PushISlotLocalVoid { list, slot } => {
