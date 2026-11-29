@@ -535,7 +535,11 @@ impl Value {
             ValueView::Int(i) => i.to_string(),
             ValueView::BigInt(n) => n.to_string(),
             ValueView::Num(f) => format_num(f),
-            ValueView::Str(s) => s.to_string(),
+            // A plain copy of the text: `to_string()` on the body goes through
+            // the `Display` machinery (a `Formatter`, `pad`), several times
+            // the cost of the copy on a short string (#8673: JSON::Fast's
+            // `nqp::bindkey` stringifies every key it binds).
+            ValueView::Str(s) => s.as_str().to_owned(),
             ValueView::Bool(true) => "True".to_string(),
             ValueView::Bool(false) => "False".to_string(),
             ValueView::Range(a, b) => {
