@@ -532,8 +532,32 @@ impl Compiler {
             // The written body, phasers included: a `LAST`/`NEXT` runs where
             // the mirror slot is not the topic.
             && super::for_topic_mirror::topic_mirror_coherent(body);
-        if topic_slot_only || topic_mirror {
-            let slot = self.alloc_fresh_local(crate::symbol::wk::loop_topic().as_str());
+        // ADR-19613 D1: a topic loop whose body reads `$_` only through the
+        // compiler (`given_topic_slot::topic_slot_closed`, the `given` slice's
+        // allow-list) reads it from a slot of its own, which the VM fills with
+        // the element's cell when the element has one, so a callee writing
+        // through its parameter still reaches the source. The VM skips the env
+        // `_` insert unless the program reads lexicals by run-time name
+        // (`ForLoopSpec::topic_slot_alias`). The written body, phasers
+        // included: a `LAST`/`NEXT` runs where the slot is not the topic.
+        let topic_slot_alias = topic_local.is_none()
+            && !topic_slot_only
+            && !topic_mirror
+            && topic_loop
+            && !threaded
+            && !has_rw
+            && !has_copy
+            && !has_raw
+            && block_callable_local.is_none()
+            && super::given_topic_slot::topic_slot_closed(body, false)
+            && super::given_topic_slot::topic_slot_closed(&loop_body, false);
+        if topic_slot_only || topic_mirror || topic_slot_alias {
+            let name = if topic_slot_alias {
+                crate::symbol::wk::for_topic()
+            } else {
+                crate::symbol::wk::loop_topic()
+            };
+            let slot = self.alloc_fresh_local(name.as_str());
             self.local_map.insert("_".to_string(), slot);
             topic_local = Some(slot);
         }
@@ -623,6 +647,7 @@ impl Compiler {
                 param_local,
                 topic_local,
                 topic_slot_only,
+                topic_slot_alias,
                 param_slot_only,
                 chunk_local,
                 source_container_local,
@@ -881,7 +906,7 @@ impl Compiler {
         }
         // The loop's own topic slot ends with the body: a `$_` after the loop
         // is the enclosing topic, read by name again.
-        if topic_slot_only || topic_mirror {
+        if topic_slot_only || topic_mirror || topic_slot_alias {
             self.local_map.remove("_");
         }
         // Restore the single named loop param after the post (LAST) phasers ran.

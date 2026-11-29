@@ -1006,6 +1006,14 @@ fn store_subject(idx: usize, subject: Symbol) {
 /// profile. Each accessor resolves once per process and is a plain load
 /// afterwards. Interned ids are global and append-only, so caching them in a
 /// `OnceLock` is valid for the life of the process and across threads.
+/// Whether `name` (a local's name) is the hidden slot a slot-closed topicalizer reads `$_`
+/// through (ADR-19613): a `given`/`with` body's or an implicit-topic `for`
+/// body's.
+// Cost: O(1).
+pub(crate) fn is_topic_slot_name(name: &str) -> bool {
+    name == "__mutsu_given_topic" || name == "__mutsu_for_topic"
+}
+
 pub(crate) mod wk {
     use super::Symbol;
 
@@ -1018,6 +1026,13 @@ pub(crate) mod wk {
                 *CELL.get_or_init(|| Symbol::intern($s))
             }
         )*};
+    }
+
+    /// [`super::is_topic_slot_name`] by symbol: two symbol compares.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_topic_slot_sym(sym: Symbol) -> bool {
+        sym == given_topic() || sym == for_topic()
     }
 
     well_known! {
@@ -1128,6 +1143,11 @@ pub(crate) mod wk {
         /// the env's `_` keeps the enclosing topic, and by-name resolvers of
         /// `_` must not find this slot.
         given_topic => "__mutsu_given_topic";
+        /// The hidden local a slot-closed implicit-topic `for` body reads its
+        /// topic `$_` through (ADR-19613 D1, `ForLoopSpec::topic_slot_alias`).
+        /// It holds the element's own cell when the element has one, so the
+        /// alias stays observable; the env's `_` keeps the enclosing topic.
+        for_topic => "__mutsu_for_topic";
         /// The method name `new`, which the constructor lane gates every
         /// `CallMethodMut` on (see `vm_ctor_lane`).
         new_method => "new";
