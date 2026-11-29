@@ -8,6 +8,7 @@
 //! left to the interpreter.
 
 use super::vm_jit::JitEntryFn;
+use super::vm_jit_compound_step::compound_resume;
 use super::vm_jit_engine::{Engine, Tier, tier_for, with_tier};
 use super::vm_jit_helpers as helpers;
 use super::vm_jit_support::{noarg_shim, step_supported};
@@ -56,12 +57,27 @@ pub(super) fn compile_range(
     // Static support scan + jump-target collection. Any opcode outside the
     // Tier A set rejects the whole range (no partial compilation).
     let mut targets: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    // The end of a compound op's body region: the op runs it, so the ops in
+    // it are neither scanned nor emitted here (`vm_jit_compound_step`).
+    let mut body_end = start;
     for (i, op) in code.ops[start..end]
         .iter()
         .enumerate()
         .map(|(k, op)| (start + k, op))
     {
+        if i < body_end {
+            continue;
+        }
         if noarg_shim(op).is_some() || step_supported(op) {
+            continue;
+        }
+        if let Some(resume) = compound_resume(op) {
+            if resume <= i || resume > end {
+                crate::vm::vm_stats::record_jit_bailout(op);
+                return None;
+            }
+            targets.insert(resume);
+            body_end = resume;
             continue;
         }
         match op {
@@ -990,6 +1006,21 @@ fn build_in(
                         &[interp, codep, opidx, fnsp],
                     )?;
                     check_status(&mut b, status);
+                } else if let Some(resume) = compound_resume(op) {
+                    // A compound op runs whole, body included; continue at
+                    // its static resume index. The body's ops, skipped by the
+                    // support scan, are never jump targets, so the
+                    // terminator below leaves them unreachable here.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_compound_step::compound_step as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                    b.ins().jump(block_at[&resume], &[]);
+                    open = false;
                 } else if step_supported(op) {
                     // Generic straight-line step: one interpreter dispatch.
                     let opidx = b.ins().iconst(types::I32, i as i64);

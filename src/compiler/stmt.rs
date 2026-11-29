@@ -3693,6 +3693,7 @@ impl Compiler {
                     restore_outer_topic,
                     has_pointy_topic_binding,
                     tagged_source,
+                    body_ranged: false,
                 });
                 let block_local_idx = (!*is_statement_modifier
                     && Self::branch_declares_block_local(body))
@@ -3785,6 +3786,7 @@ impl Compiler {
                     self.code.patch_block_local_body_end(idx);
                 }
                 self.code.patch_body_end(given_idx);
+                self.code.mark_given_body_ranged(given_idx);
             }
             Stmt::When {
                 cond,

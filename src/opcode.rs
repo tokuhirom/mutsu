@@ -4059,6 +4059,13 @@ pub(crate) enum OpCode {
         /// lowers to `while ($x = foo())`), which would make a pointy body's
         /// final parameter value write back into that unrelated variable.
         tagged_source: bool,
+        /// Whether the body region holds no op that can end it early through
+        /// the `when_matched` flag (`When`, `Default`, `TryCatch`,
+        /// `SucceedBarrier`). Only those set the flag in this frame -- a
+        /// called routine restores it on return -- so such a body can run
+        /// through `run_range` (and become a hot JIT range) instead of the
+        /// per-op loop that re-reads the flag after every op.
+        body_ranged: bool,
     },
     /// `when MATCHER { ... }` as one compound op. Stack: `[matcher] → [v]`
     /// on the non-matching and `proceed` paths; a matching clause exits by
@@ -13819,6 +13826,28 @@ impl CompiledCode {
         match &mut self.ops[idx] {
             OpCode::RepeatLoop { cond_end, .. } => *cond_end = target,
             _ => panic!("patch_repeat_cond_end on non-RepeatLoop opcode"),
+        }
+    }
+
+    /// Set a just-patched `Given`'s `body_ranged` flag: true when its body
+    /// region holds no op that can raise `when_matched` in this frame (see
+    /// the field's doc).
+    // Cost: O(n), n = ops in the body, once per compiled `given`.
+    pub(crate) fn mark_given_body_ranged(&mut self, idx: usize) {
+        let OpCode::Given { body_end, .. } = self.ops[idx] else {
+            return;
+        };
+        let ranged = !self.ops[idx + 1..body_end as usize].iter().any(|op| {
+            matches!(
+                op,
+                OpCode::When { .. }
+                    | OpCode::Default { .. }
+                    | OpCode::TryCatch { .. }
+                    | OpCode::SucceedBarrier { .. }
+            )
+        });
+        if let OpCode::Given { body_ranged, .. } = &mut self.ops[idx] {
+            *body_ranged = ranged;
         }
     }
 
