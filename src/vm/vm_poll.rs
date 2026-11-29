@@ -320,8 +320,16 @@ impl Interpreter {
             poll_code(SafepointKind::Backedge, op_ip as u32, code, self, false);
         }
         let r = self.exec_one(code, ip, compiled_fns, polls);
-        if *ip <= op_ip && r.is_ok() && polls.due(true) {
-            poll_code(SafepointKind::Backedge, *ip as u32, code, self, true);
+        // The success path answers a fresh `Ok(())` instead of moving `r`
+        // through: returning the (large) `Result` itself made every caller
+        // copy its error payload on every op, before testing the
+        // discriminant (~11 instructions per executed op), as `exec_one`
+        // found for its own wrapper (#12151).
+        if r.is_ok() {
+            if *ip <= op_ip && polls.due(true) {
+                poll_code(SafepointKind::Backedge, *ip as u32, code, self, true);
+            }
+            return Ok(());
         }
         r
     }

@@ -16,11 +16,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         match &code.ops[*ip] {
             OpCode::CallTrir { .. }
-            | OpCode::GetGlobal(..)
-            | OpCode::GetGlobalDeferred(..)
-            | OpCode::GetLexFree { .. }
             | OpCode::GetUpvalue { .. }
-            | OpCode::LoadConst(..)
             | OpCode::LoadFalse
             | OpCode::LoadNil
             | OpCode::LoadRegexClosure { .. }
@@ -178,8 +174,6 @@ impl Interpreter {
             | OpCode::BoolBitXor
             | OpCode::CallDefined
             | OpCode::Goto
-            | OpCode::Jump(..)
-            | OpCode::JumpIfFalse(..)
             | OpCode::JumpIfNotNil(..)
             | OpCode::JumpIfTrue(..)
             | OpCode::JunctionAll
@@ -217,10 +211,7 @@ impl Interpreter {
             | OpCode::PopBlockFrame
             | OpCode::PushBlockFrame
             | OpCode::SeqToList
-            | OpCode::SinkPop(..)
             | OpCode::SinkPopAssign
-            | OpCode::SinkPopCall(..)
-            | OpCode::SinkPopKeepProxy(..)
             | OpCode::ThrowIfFailure
             | OpCode::WarnSuppressPop
             | OpCode::WarnSuppressPush => self.exec_ops_group_07(code, ip, compiled_fns),
@@ -250,7 +241,6 @@ impl Interpreter {
             | OpCode::Note(..)
             | OpCode::NqpAttrC(..)
             | OpCode::NqpCreateC(..)
-            | OpCode::NqpIsTypeC(..)
             | OpCode::NqpOp { .. }
             | OpCode::Print(..)
             | OpCode::Put(..)
@@ -424,7 +414,6 @@ impl Interpreter {
             | OpCode::GetCallerVar { .. }
             | OpCode::GetCallersVar { .. }
             | OpCode::GetDynamicVar(..)
-            | OpCode::GetLocal(..)
             | OpCode::GetLocalDeferred(..)
             | OpCode::GetLocalMetaAssign { .. }
             | OpCode::GetLocalRaw(..)
@@ -453,6 +442,19 @@ impl Interpreter {
             | OpCode::MarkSigillessBind { .. }
             | OpCode::MarkVarReadonly(..)
             | OpCode::SetTermMark { .. } => self.exec_ops_group_16(code, ip, compiled_fns),
+            OpCode::GetGlobal(..)
+            | OpCode::GetGlobalDeferred(..)
+            | OpCode::GetLexFree { .. }
+            | OpCode::GetLocal(..)
+            | OpCode::Jump(..)
+            | OpCode::JumpIfFalse(..)
+            | OpCode::LoadConst(..)
+            | OpCode::NqpIsTypeC(..)
+            | OpCode::SinkPop(..)
+            | OpCode::SinkPopCall(..)
+            | OpCode::SinkPopKeepProxy(..) => Err(RuntimeError::new(
+                "internal: opcode routed past exec_one_front, which answers it",
+            )),
         }
     }
 }
