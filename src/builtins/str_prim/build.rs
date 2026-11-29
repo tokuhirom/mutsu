@@ -26,7 +26,9 @@ pub(super) fn nfc_value(s: String) -> Value {
 // already in NFC, which `is_nfc_quick` answers in the same pass).
 pub(crate) fn join<S: AsRef<str>>(parts: &[S], sep: &str) -> String {
     let bytes = parts.iter().map(|p| p.as_ref().len()).sum::<usize>();
-    join_by(parts.len(), bytes, sep, |i, out| out.push_str(parts[i].as_ref()))
+    join_by(parts.len(), bytes, sep, |i, out| {
+        out.push_str(parts[i].as_ref())
+    })
 }
 
 /// [`join`] over `Str` values, read in place: no piece is copied into a
