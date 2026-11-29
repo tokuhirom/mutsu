@@ -5753,6 +5753,7 @@ impl Interpreter {
                 restore_outer_topic,
                 has_pointy_topic_binding,
                 tagged_source,
+                topic_slot,
             } => {
                 self.sync_source_line(code, *ip);
                 // A tag the topic did not set is a stale one from an earlier
@@ -5761,16 +5762,27 @@ impl Interpreter {
                 if !*tagged_source {
                     self.topic_state.container_ref_var = None;
                 }
-                self.exec_given_op(
-                    code,
-                    *body_end,
-                    *topic_readonly,
-                    *pointy_param_idx,
-                    *restore_outer_topic,
-                    *has_pointy_topic_binding,
-                    ip,
-                    compiled_fns,
-                )?;
+                if let Some(slot) = topic_slot {
+                    self.exec_given_slot_op(
+                        code,
+                        *body_end,
+                        *slot,
+                        *topic_readonly,
+                        ip,
+                        compiled_fns,
+                    )?;
+                } else {
+                    self.exec_given_op(
+                        code,
+                        *body_end,
+                        *topic_readonly,
+                        *pointy_param_idx,
+                        *restore_outer_topic,
+                        *has_pointy_topic_binding,
+                        ip,
+                        compiled_fns,
+                    )?;
+                }
             }
             // Cost: O(1) plus the smartmatch (its cost depends on the matcher) and the body.
             OpCode::When {
@@ -6888,15 +6900,22 @@ impl Interpreter {
             OpCode::DoGivenExpr {
                 body_end,
                 restore_outer_topic,
+                topic_slot,
             } => {
                 self.sync_source_line(code, *ip);
-                self.exec_do_given_expr_op(
-                    code,
-                    *body_end,
-                    *restore_outer_topic,
-                    ip,
-                    compiled_fns,
-                )?;
+                if let Some(slot) = topic_slot {
+                    // Read-only or not, the alias cell is only taken for a
+                    // plain writable scalar source (`given_topic_alias_cell`).
+                    self.exec_given_slot_op(code, *body_end, *slot, false, ip, compiled_fns)?;
+                } else {
+                    self.exec_do_given_expr_op(
+                        code,
+                        *body_end,
+                        *restore_outer_topic,
+                        ip,
+                        compiled_fns,
+                    )?;
+                }
             }
 
             // -- Closures and registration --
