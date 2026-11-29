@@ -7328,18 +7328,8 @@ impl Interpreter {
                 typechecked,
             } => {
                 // The fused form of `MarkExplicitInitializerContext;
-                // MarkVarDeclContext; SetLocal` (ADR-0006 §2.3): set the very
-                // flags those markers set, then run the identical SetLocal body
-                // (which reads and clears them).
-                self.explicit_initializer_context().set(*explicit_init);
-                self.vardecl_context().set(true);
-                // Only the declaration's own adjacent `TypeCheck` vouches for
-                // the value (it sets the mark when it fully matched it).
-                if !*typechecked {
-                    self.decl_typechecked_context().set(false);
-                }
-                self.exec_set_local_op(code, *slot)?;
-                self.publish_state_local(code, *slot);
+                // MarkVarDeclContext; SetLocal` (ADR-0006 §2.3).
+                self.exec_set_local_decl_op(code, *slot, *explicit_init, *typechecked)?;
                 *ip += 1;
             }
             // Cost: O(1) amortized: one env probe and one package-store probe.
@@ -7606,6 +7596,11 @@ impl Interpreter {
                         // which has no container to hand on. A sigiled source
                         // never carries this marker.
                         Some((name, _, _)) => {
+                            // A light-bound sigilless parameter answers from
+                            // its frame's record (#19455).
+                            if let Some(readonly) = self.light_sigilless_sym_mark(name) {
+                                return !readonly;
+                            }
                             return !name.with_str(|s| {
                                 crate::env::sigilless_readonly_keys_possible()
                                     && matches!(

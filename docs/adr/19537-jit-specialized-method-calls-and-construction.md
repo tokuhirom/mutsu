@@ -1,7 +1,8 @@
 # ADR-19537: JIT code specializes method calls, accessors and `new` behind call-boundary guards; deoptimization is weighed per stage
 
 - **Status**: Accepted (maintainer decision 2026-11-29). Amendment §D2a (the spec gate epoch):
-  Accepted (maintainer decision 2026-11-29, on #19629).
+  Accepted (maintainer decision 2026-11-29, on #19629). Amendment §D2b (no loop-level guard
+  hoisting yet): Accepted (maintainer decision 2026-11-29, on #19651).
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#19537](https://github.com/tokuhirom/mutsu/issues/19537) (sub-issue of
   [#19293](https://github.com/tokuhirom/mutsu/issues/19293), the OO bench rows)
@@ -233,7 +234,59 @@ cost, but gives a loop-level guard nothing to hoist. A per-latch bit mask instea
 would let a cleared latch re-enable arms, but it needs every latch's clear transition to be exact,
 which several are not (the wrap table, the dirty set).
 
-### D3. Inlining policy
+### D2b. Amendment: no loop-level guard hoisting yet; the registry generations stay unfolded (Accepted)
+
+**Context.** §D2a called the epoch word the guard-hoisting precursor: a loop would check the epoch
+and the two registry generations once at entry, and the arms inside would skip them. Before
+building that, the upper bound was measured. A profiling build of `main` (264317e2) with the direct
+path's per-call guard removed entirely (the epoch compare, this interpreter's flags, `kernels_on`
+and both registry generations; unsound, measurement only) was compared with the same build with the
+guard. Callgrind, per warm workload, `(NW=2 − NW=0) / 2`:
+
+| bench | with guard | no guard | upper bound |
+|---|---:|---:|---:|
+| bench-class | 122.66M | 121.56M | −0.89% |
+| method-call | 92.43M | 91.45M | −1.07% |
+| poly-call | 100.16M | 99.88M | −0.28% |
+
+That is about 80-100 Ir per direct arm call. Hoisting cannot recover all of it. A hoisted guard has
+to be re-checked after every operation that may run user code, because user code can declare an
+operator, wrap a routine or write the registry. In all three rows each loop iteration holds at most
+one arm call between two such operations: `Dog.new`/`Point.new`, a generic `.chars`/`.push`, or a
+`+=` that may reach a user `infix:<+>`. So a sound hoist re-checks as often as the per-call guard
+does now, and recovers close to nothing on the target rows.
+
+**Decision.**
+
+1. **No loop-level guard hoisting in this stage.** The per-call guard stays where §D2a put it. This
+   is revisited when either condition holds:
+   - an arm's call is emitted as native code (S4), so the guard becomes a large share of a call
+     that no longer pays for the helper entry;
+   - a measured row has two or more arm calls between operations that may run user code.
+2. **If hoisting is built later, a guard that fails mid-loop is re-checked, not deoptimized.** The
+   loop keeps one "guard verified" bit. The bit is set by a check at loop entry and after every
+   operation that may run user code, and it is cleared when that check fails. An arm whose bit is
+   clear takes today's per-call path: the per-latch arm, then the generic helper. This needs no
+   frame-state map and no deopt. A hoisted guard carries no speculative state across iterations,
+   since it only answers whether the next arm call may skip its own checks, and a failed guard
+   still comes before any effect of that call (§3). Deopt (ADR-19540) would only add value if the
+   loop body itself were compiled on a speculated type, which is a different stage (loop-level type
+   speculation).
+3. **The registry generations are not folded into the epoch.** The registry write generation
+   names a *content*, not a count of writes. A closure created in another interpreter context
+   (another thread's routine tables) runs on its creator's tables: they are swapped in and out
+   around the call, and the generation returns to its earlier value when nothing was written
+   during the call (`routine_context.rs`, `leave_closure_routine_context`). A monotonic word
+   would turn each such call into a permanent miss for every arm in the process. That would be a
+   speed regression on threaded code that calls such closures in a hot loop, and the per-call
+   guard it would save is the bound above. The direct path keeps comparing both generations per call.
+
+**Alternatives.**
+- Hoisting to loop entry with a static "this op cannot run user code" classification. Every
+  generic call, construction and overloadable operator is in the may-run-user-code class, so on
+  the target rows this reduces to the per-call check.
+- Folding the generations with a non-monotonic word, restored on the swap's exit. This is
+  equivalent to today's write generation plus the epoch, so it removes no load.
 
 Only **leaf** bodies are inlined. A leaf body runs no user code, cannot throw, and has no effect
 beyond its result. Admission is a closed op list over the callee's slot-frame body, extending

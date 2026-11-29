@@ -421,6 +421,22 @@ impl crate::value::ContainerCell {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
+
+    /// Whether this cell holds exactly `current` -- the same word, as
+    /// [`crate::value::Value::same_binding`] compares -- read under the same
+    /// locks as [`Self::load`]. A caller that keeps a loaded copy can skip a
+    /// reload (a clone plus a release of the copy it replaces) when the cell
+    /// still holds the value it already has.
+    // Cost: O(1).
+    pub(crate) fn holds_binding(&self, current: &crate::value::Value) -> bool {
+        if let Some(published) = self.published_value() {
+            return published.same_binding(current);
+        }
+        let _structure = ContainerStructGuard::acquire(std::ptr::from_ref(self) as usize);
+        self.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .same_binding(current)
+    }
 }
 
 /// The address of `container`'s backing GC node. This is the FALLBACK key, used

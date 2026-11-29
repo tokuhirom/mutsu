@@ -10085,6 +10085,24 @@ impl CompiledCode {
             && !self.needs_reflective_capture
     }
 
+    /// Whether slot `idx`, holding a sigilless parameter, is one only this
+    /// chunk's own ops can name, by the test of
+    /// [`Self::lean_readonly_term_slot`]: no closure captures it, no by-name or
+    /// reflective lookup and no stashed by-name body reaches it, and no other
+    /// declaration shares its name. A positional-light call keeps such a
+    /// parameter's readonly verdict in the light frame's own record instead of
+    /// an env marker (#19455).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn lean_sigilless_param_slot(&self, idx: usize) -> bool {
+        self.binding_descs
+            .get(idx)
+            .is_some_and(|d| !d.flags.named_by_stashed_body())
+            && !self.dup_named_locals.get(idx).copied().unwrap_or(true)
+            && !self.needs_env_sync.get(idx).copied().unwrap_or(true)
+            && !self.needs_reflective_capture
+    }
+
     /// Whether slot `idx` is a sigilless term bound to a subscript's or a
     /// call's result ([`BindingFlags::bound_expr_term`](crate::binding_desc::BindingFlags::bound_expr_term))
     /// that only this chunk's own ops can name, by the same test as
@@ -10425,6 +10443,7 @@ impl CompiledCode {
                 if desc.flags.readonly_term() {
                     desc.flags.note_other_term_decl();
                 }
+                desc.flags.note_named_by_stashed_body();
             }
         }
         // A dynamic `&*name` parameter is read by name from callees' frames, so

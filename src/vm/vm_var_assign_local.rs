@@ -1156,14 +1156,7 @@ impl Interpreter {
             self.sigilless_store_context().set(false);
             return true;
         }
-        if crate::env::sigilless_readonly_keys_possible()
-            && let Some(key) = code.readonly_sym(idx)
-            && crate::symbol::maybe_env_key(key)
-            && matches!(
-                self.env().get_sym(key).map(Value::view),
-                Some(ValueView::Bool(true))
-            )
-        {
+        if self.sigilless_slot_readonly_marked(code, idx) {
             return true;
         }
         !self.no_readonly_vars()

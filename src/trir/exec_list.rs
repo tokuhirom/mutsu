@@ -174,7 +174,10 @@ impl Interpreter {
             } => {
                 let r = self.trir.nl[nbase + pos_ref as usize] as usize;
                 let text = obase + text as usize;
-                self.trir_scan_at_pos_i(text, r, cbase + outer as usize, on, c)?;
+                // The table is read once per codepoint: load it once here.
+                let table = cbase + outer as usize;
+                self.trir.ensure_outer(table);
+                self.trir_scan_at_pos_i(text, r, table, on, c)?;
                 Ok(exit as usize)
             }
             TrOp::IndexScanRun {

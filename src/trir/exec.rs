@@ -317,7 +317,9 @@ impl Interpreter {
                     self.ipop();
                 }
                 TrOp::LoadOuter(n) => {
-                    let v = self.trir.outers[cbase + *n as usize].clone();
+                    let abs = cbase + *n as usize;
+                    self.trir.ensure_outer(abs);
+                    let v = self.trir.outer(abs).clone();
                     self.trir.os.push(v);
                 }
 
@@ -365,7 +367,9 @@ impl Interpreter {
                 }
                 TrOp::JumpAtPosIOuter { outer, on, target } => {
                     let idx = self.ipop();
-                    let v = Self::trir_atpos_i(&self.trir.outers[cbase + *outer as usize], idx)?;
+                    let abs = cbase + *outer as usize;
+                    self.trir.ensure_outer(abs);
+                    let v = Self::trir_atpos_i(self.trir.outer(abs), idx)?;
                     if (v != 0) == *on {
                         ip = *target as usize;
                         continue;
@@ -418,12 +422,14 @@ impl Interpreter {
                 }
                 TrOp::OrdAtOuter(n) => {
                     let pos = self.ipop();
+                    let abs = cbase + *n as usize;
+                    self.trir.ensure_outer(abs);
                     // Read in place: the operand is not consumed, so cloning
                     // it (a refcount pair) bought nothing.
                     let t = &mut self.trir;
                     let cp = Self::trir_ord_at_memo(
                         &mut t.str_memo,
-                        &t.outers[cbase + *n as usize],
+                        t.outers[abs].as_ref().unwrap_or(&crate::value::NIL_VALUE),
                         pos,
                     );
                     self.trir.ns.push(cp);
@@ -435,7 +441,9 @@ impl Interpreter {
                 }
                 TrOp::AtPosIOuter(n) => {
                     let idx = self.ipop();
-                    let v = Self::trir_atpos_i(&self.trir.outers[cbase + *n as usize], idx)?;
+                    let abs = cbase + *n as usize;
+                    self.trir.ensure_outer(abs);
+                    let v = Self::trir_atpos_i(self.trir.outer(abs), idx)?;
                     self.trir.ns.push(v);
                 }
                 TrOp::CharsLocal(n) => {
