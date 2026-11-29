@@ -157,7 +157,7 @@ impl Interpreter {
     /// cell, so the chunk carrying one anywhere is equally a reason to retire
     /// the writeback: writing a cell back over the source element would replace
     /// the element with a container instead of assigning into it.
-    fn binding_carries_element_cell(item: &Value) -> bool {
+    pub(super) fn binding_carries_element_cell(item: &Value) -> bool {
         if item.is_container_ref() {
             return true;
         }
@@ -802,6 +802,14 @@ impl Interpreter {
         // died) ends the loop between iterations, like its natural end, and
         // is raised once the loop has restored what it bound.
         let mut pull_error: Option<RuntimeError> = None;
+        // One slot-only named parameter with nothing else to do per item
+        // binds through `bind_slot_only_param` (#19625).
+        let slot_only_bind = super::vm_for_loop_slot_bind::slot_only_bind_applies(
+            spec,
+            param_name.as_deref(),
+            element_alias.is_active(),
+            rw_writeback_base || topic_writeback_base || writes_back_topic,
+        );
         'for_loop: loop {
             let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
                 Ok(Some(next)) => next,
@@ -811,6 +819,18 @@ impl Interpreter {
                     break;
                 }
             };
+            let item = if let Some((name, slot)) = slot_only_bind {
+                rw_writeback = false;
+                writes_back_loop_var = false;
+                self.bind_slot_only_param(
+                    name,
+                    slot,
+                    item,
+                    container_binding.as_deref(),
+                    topic_readonly,
+                    &quanthash_bind_params,
+                )?
+            } else {
             // Only an `@`/`%` copy parameter owns a fresh aggregate; `-> $t is
             // copy` copies the Scalar and keeps the same Array/Hash object
             // (`$t === $outer`, `$t.push` reaching the caller), as in rakudo.
@@ -1220,7 +1240,9 @@ impl Interpreter {
             // — and every closure would then observe the last iteration's
             // value. Severing per iteration is what makes each iteration's
             // binding actually fresh.
-            self.sever_multi_param_cells(spec, &severable_multi_params);
+            if !severable_multi_params.is_empty() {
+                self.sever_multi_param_cells(spec, &severable_multi_params);
+            }
             // Temporarily clear readonly flags for multi-param names
             // so the bind stmts (Stmt::Assign) at the start of the body can
             // re-bind variables that may be readonly from an outer scope.
@@ -1231,6 +1253,8 @@ impl Interpreter {
                 let key = crate::runtime::sigilless_readonly_key(mp_name);
                 self.env_mut().insert_sym_noting(key, Value::FALSE);
             }
+            item
+            };
             'body_redo: loop {
                 let run_start = nested_entry.take().unwrap_or(body_start);
                 // An immutable Mix/Set/Bag yields immutable weights, and the
@@ -1438,7 +1462,9 @@ impl Interpreter {
                         if param_name.is_none() {
                             self.set_loop_topic(topic_local, chunk_mode, item.clone());
                         }
-                        if let Some(ref name) = param_name {
+                        if let Some(ref name) = param_name
+                            && !spec.param_slot_only
+                        {
                             self.env_mut().insert(name.clone(), item.clone());
                         }
                         if let Some(slot) = spec.param_local {
