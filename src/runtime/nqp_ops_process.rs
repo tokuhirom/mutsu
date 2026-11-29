@@ -119,14 +119,27 @@ impl Interpreter {
             // splitting the empty string yields the empty list, and every
             // separator occurrence produces a field (so trailing empties are
             // kept).
-            // Cost: O(t), t = total chars of $sep and every element (all copied via to_string_value).
+            // Cost: O(t), t = total chars of $sep and every element; a `Str`
+            // element is appended from its body, not copied first.
             "join" => {
                 let sep = args
                     .first()
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
-                let parts = args.get(1).map(Self::nqp_list_strings).unwrap_or_default();
-                Ok(Value::str(crate::builtins::str_prim::join(&parts, &sep)))
+                let joined = match args.get(1).map(Value::view) {
+                    Some(ValueView::Array(items, _)) => {
+                        crate::builtins::str_prim::join_values(&items, &sep)
+                    }
+                    Some(ValueView::Slip(items)) => {
+                        crate::builtins::str_prim::join_values(&items, &sep)
+                    }
+                    Some(_) => crate::builtins::str_prim::join_values(
+                        std::slice::from_ref(&args[1]),
+                        &sep,
+                    ),
+                    None => String::new(),
+                };
+                Ok(Value::str(joined))
             }
             // Cost: O(n * m), n = chars of $str, m = chars of $sep (grapheme-boundary hits only, str_prim::split); plus O(k) values produced.
             "split" => {
@@ -429,14 +442,6 @@ impl Interpreter {
                 attrs.contains_key("lock-id").then(|| attrs.clone())
             }
             _ => None,
-        }
-    }
-
-    fn nqp_list_strings(value: &Value) -> Vec<String> {
-        match value.view() {
-            ValueView::Array(items, _) => items.iter().map(|v| v.to_string_value()).collect(),
-            ValueView::Slip(items) => items.iter().map(|v| v.to_string_value()).collect(),
-            _ => vec![value.to_string_value()],
         }
     }
 }
