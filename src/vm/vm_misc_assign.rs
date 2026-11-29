@@ -1091,7 +1091,9 @@ impl Interpreter {
     fn topic_source_holds_topic(&self, code: &CompiledCode, source: &str, value: &Value) -> bool {
         let current = match self.find_local_slot(code, source) {
             Some(slot) => self.locals.get(slot).map(Value::deref_container),
-            None => self.get_env_with_main_alias(source).map(|v| v.deref_container()),
+            None => self
+                .get_env_with_main_alias(source)
+                .map(|v| v.deref_container()),
         };
         let topic = value.deref_container();
         current.is_some_and(|v| {
