@@ -6024,6 +6024,7 @@ impl Interpreter {
                 restore_outer_topic,
                 has_pointy_topic_binding,
                 tagged_source,
+                body_ranged,
             } => {
                 self.sync_source_line(code, *ip);
                 // A tag the topic did not set is a stale one from an earlier
@@ -6039,6 +6040,7 @@ impl Interpreter {
                     *pointy_param_idx,
                     *restore_outer_topic,
                     *has_pointy_topic_binding,
+                    *body_ranged,
                     ip,
                     compiled_fns,
                 )?;
