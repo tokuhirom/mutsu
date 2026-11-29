@@ -559,6 +559,12 @@ impl Interpreter {
             .map(|slot| self.locals[slot].clone())
             .or_else(|| self.env().get_sym(crate::symbol::wk::topic()).cloned())
             .unwrap_or(Value::NIL);
+        // A `given $x` topic is `$x`'s cell (#19585); `when` matches the value.
+        let topic_snapshot = if topic_snapshot.is_container_ref() {
+            topic_snapshot.deref_container()
+        } else {
+            topic_snapshot
+        };
 
         // `when 2` numifies the topic as `~~ 2` does (#16750); `when *` arrives
         // as `Num(Inf)` and is not a literal number.
