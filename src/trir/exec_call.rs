@@ -158,8 +158,9 @@ impl Interpreter {
                 // Only a generic site passes a free variable by variable
                 // (`compile_call_arg`); a resolved one evaluates it to a value.
                 (TrArg::Outer(o), _) => {
-                    self.trir.ol[cob + slot] =
-                        self.trir.outers[frame.outer_base as usize + *o as usize].clone();
+                    let abs = frame.outer_base as usize + *o as usize;
+                    self.trir.ensure_outer(abs);
+                    self.trir.ol[cob + slot] = self.trir.outer(abs).clone();
                 }
                 (TrArg::Value(TrKind::Int | TrKind::Num), _) => {
                     self.trir.nl[cnb + slot] = self.trir.ns.get(next_nat).copied().unwrap_or(0);
@@ -299,7 +300,9 @@ impl Interpreter {
                     {
                         cell
                     } else {
-                        self.trir.outers[frame.outer_base as usize + *o as usize].clone()
+                        let abs = frame.outer_base as usize + *o as usize;
+                        self.trir.ensure_outer(abs);
+                        self.trir.outer(abs).clone()
                     }
                 }
             };

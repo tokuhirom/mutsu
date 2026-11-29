@@ -182,7 +182,7 @@ impl Interpreter {
     // Cost: O(f), f = the callee's free variables (dropped).
     pub(super) fn trir_inline_leave(&mut self) -> Option<ActiveInline> {
         let a = self.trir.inline.pop()?;
-        self.trir.outers.truncate(a.outer_base as usize);
+        self.trir.truncate_outers(a.outer_base as usize);
         self.trir_finish_deferred_routine();
         Some(a)
     }
