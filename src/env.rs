@@ -67,6 +67,9 @@ pub(crate) fn set_global_base(map: HashMap<Symbol, Value>) {
     // any overlay key or the early-out would prove it absent.
     for key in map.keys() {
         crate::symbol::mark_env_key(*key);
+        // ADR-19638: whatever the base holds counts as a foreign binding;
+        // its constants are never a type name's own declaration.
+        crate::symbol::note_foreign_binding(*key);
     }
     let _ = GLOBAL_BASE.set(DynBase::from(map.into_iter().collect::<SymMap>()));
 }
@@ -978,6 +981,8 @@ impl Env {
         // every key it holds has to be latched.
         for key in base.stored_keys() {
             crate::symbol::mark_env_key(*key);
+            // ADR-19638, as in `set_global_base`.
+            crate::symbol::note_foreign_binding(*key);
         }
         self.dyn_base = Some(Arc::new(base));
     }

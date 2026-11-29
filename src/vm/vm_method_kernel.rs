@@ -102,6 +102,10 @@ pub(crate) struct MethodKernel {
     pub(super) strs: Box<[Value]>,
     /// Whether the kernel concatenates (and so checks the `~` gates).
     pub(super) concats: bool,
+    /// The deepest the evaluation stack gets (at most [`KERNEL_STACK`]):
+    /// the runner sizes its stack to it, so a shallow kernel neither
+    /// initializes nor drops the unused slots.
+    pub(super) stack_need: u8,
     /// Per accessor op, the accessor lane's `(layout id << 32) | entry` it
     /// last read through, or 0. The lane is cleared with the registry method
     /// generation, which a registry write moves; a write also retires the
@@ -248,7 +252,12 @@ impl MethodKernel {
                 ops = fused;
             }
         }
+        let need = stack_need(&ops)?;
+        if need > KERNEL_STACK {
+            return None;
+        }
         Some(MethodKernel {
+            stack_need: need as u8,
             ops: ops.into_boxed_slice(),
             strs: strs.into_boxed_slice(),
             concats,
