@@ -1,6 +1,6 @@
 # ADR-19599: A method call borrows its local operands, and a GC node keeps one reference count
 
-- **Status**: Proposed (2026-11-29)
+- **Status**: Accepted (maintainer approval on PR #19620, 2026-11-29; proposed 2026-11-29)
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#19599](https://github.com/tokuhirom/mutsu/issues/19599) (carrier and
   measurements). Bench rows: `bench-class@section+jit` (1.89x rakudo, the last OO row behind)
