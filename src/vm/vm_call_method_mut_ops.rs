@@ -478,6 +478,18 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
+        // `$p.key` / `$p.value` on a plain Pair (`vm_pair_accessor_lane`).
+        if let Some(result) = self.try_pair_accessor_lane(
+            code,
+            name.sym,
+            arity,
+            target_name_idx,
+            modifier_idx,
+            quoted,
+        ) {
+            self.stack.push(result?);
+            return Ok(());
+        }
         // A reading metamethod of a plain `Attribute` (`vm_attribute_meta_lane`).
         if let Some(result) = self.try_attribute_meta_lane(
             code,
