@@ -89,6 +89,28 @@ impl Interpreter {
         let container_binding_full = self.take_container_ref_for(code);
         let container_source_slot = container_binding_full.as_ref().and_then(|(_, s)| *s);
         let container_binding = container_binding_full.map(|(n, _)| n);
+        // A writable `given $scalar` topic is the source scalar's container.
+        // Share it at entry, before the body can construct a Pair or named
+        // argument from `$_`: capturing a separate cell around the topic's
+        // current value would miss a later `$_ = ...` in the same block.
+        let topic = if !topic_readonly
+            && pointy_param.is_none()
+            && saved_element_source.is_none()
+            && let Some(source) = container_binding.as_deref()
+            // `with`/`without` use a once-evaluated staging slot whose raw
+            // value and slot metadata must stay paired until their own
+            // writeback; promoting that staging slot breaks the pair.
+            && !crate::with_desugar::is_tmp_name(source)
+            && !source.starts_with(['@', '%', '&', '!', '.', '*', '?'])
+            && !source.contains("::")
+        {
+            match container_source_slot {
+                Some(slot) => self.capture_rw_arg_cell(code, source, topic, Some(slot)),
+                None => self.capture_outer_scalar_cell(source).unwrap_or(topic),
+            }
+        } else {
+            topic
+        };
         // An element-source topic (`given %h<k>` / `given @a[i]`) aliases an
         // lvalue element: the final `$_` is written back to that element below,
         // so `$_ = ...` (whole reassign) AND `.push` both propagate. Don't set

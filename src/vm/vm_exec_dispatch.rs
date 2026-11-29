@@ -3185,7 +3185,25 @@ impl Interpreter {
                         ..
                     })
                 );
-                self.exec_wrap_var_ref_op_fetching(code, *name_idx, *slot, named_arg)?;
+                let captures_topic = matches!(
+                    code.ops.get(*ip + 1),
+                    Some(
+                        OpCode::MakePair
+                            | OpCode::MakeNamedArg {
+                                readonly: false,
+                                ..
+                            }
+                            | OpCode::CaptureVarCell
+                            | OpCode::CaptureRwArgCell
+                    )
+                );
+                self.exec_wrap_var_ref_op_fetching(
+                    code,
+                    *name_idx,
+                    *slot,
+                    named_arg,
+                    captures_topic,
+                )?;
                 *ip += 1;
             }
             // Cost: O(1) with the compiler's slot hint; O(L) by-name locals fallback.

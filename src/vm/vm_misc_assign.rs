@@ -1064,6 +1064,7 @@ impl Interpreter {
         name_idx: u32,
         slot: u32,
         named_arg: bool,
+        captures_topic: bool,
     ) -> Result<(), RuntimeError> {
         if code.const_sym(name_idx).as_str().starts_with('.')
             && self.stack.last().is_some_and(Value::is_proxy_value)
@@ -1073,7 +1074,7 @@ impl Interpreter {
             self.stack.push(fetched);
             return Ok(());
         }
-        self.exec_wrap_var_ref_op(code, name_idx, slot, named_arg);
+        self.exec_wrap_var_ref_op(code, name_idx, slot, named_arg, captures_topic);
         Ok(())
     }
 
@@ -1086,6 +1087,7 @@ impl Interpreter {
         name_idx: u32,
         slot: u32,
         named_arg: bool,
+        captures_topic: bool,
     ) {
         // A readonly sigilless term has no container to hand on: its value is
         // what a callee or a bind receives, and it is readonly there by
@@ -1131,7 +1133,12 @@ impl Interpreter {
             // (ADR-0045); `$x := $_` must bind that cell, not its value (#14758).
             // Only a scalar bind takes it: any other WrapVarRef (`take $_`,
             // a call argument) passes the value.
-            || (sym == crate::sym!("_") && self.scalar_bind_context().get()))
+            || (sym == crate::sym!("_")
+                && (self.scalar_bind_context().get()
+                    // A Pair or out-of-band named argument from a writable
+                    // `given $scalar` topic captures the source's cell. Plain
+                    // value consumers still get the topic's value.
+                    || (captures_topic && self.topic_state.topic_source_var.is_some()))))
             && let Some(captured) = self.env().get_sym(sym)
             && captured.is_container_ref()
         {
@@ -1187,7 +1194,7 @@ impl Interpreter {
                 self.stack.pop();
                 self.stack.push(cell);
             }
-            None => self.exec_wrap_var_ref_op(code, name_idx, u32::MAX, false),
+            None => self.exec_wrap_var_ref_op(code, name_idx, u32::MAX, false, false),
         }
     }
 
