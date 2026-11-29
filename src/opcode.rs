@@ -13875,7 +13875,7 @@ impl CompiledCode {
     // Cost: O(n), n = ops in the body, once per compiled `given`.
     pub(crate) fn mark_given_body_ranged(&mut self, idx: usize) {
         let OpCode::Given { body_end, .. } = self.ops[idx] else {
-            panic!("mark_given_body_ranged on non-Given opcode");
+            return;
         };
         let ranged = !self.ops[idx + 1..body_end as usize].iter().any(|op| {
             matches!(
