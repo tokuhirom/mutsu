@@ -642,7 +642,6 @@ pub(crate) mod exception_message;
 pub(crate) mod flat;
 pub(crate) mod frame_fixtures;
 pub(crate) mod gist;
-pub(crate) mod orphan_destroys;
 mod guards;
 /// The hash key type ([`HashKey`]): inline for short keys, `Arc<str>` beyond.
 pub mod hash_key;
@@ -655,6 +654,7 @@ pub(crate) mod label;
 pub(crate) mod lazy_attrs;
 mod lex_import_site;
 mod method_site;
+pub(crate) mod orphan_destroys;
 mod rakuast_attr;
 mod regex_source;
 mod type_decl_site;
