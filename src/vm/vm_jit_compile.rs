@@ -8,6 +8,7 @@
 //! left to the interpreter.
 
 use super::vm_jit::JitEntryFn;
+use super::vm_jit_compound_step::compound_resume;
 use super::vm_jit_engine::{Engine, Tier, tier_for, with_tier};
 use super::vm_jit_helpers as helpers;
 use super::vm_jit_support::{noarg_shim, step_supported};
@@ -968,6 +969,19 @@ fn build_in(
                         &[interp, codep, opidx, fnsp],
                     )?;
                     check_status(&mut b, status);
+                } else if let Some(resume) = compound_resume(op) {
+                    // The compound op executes its body; native code resumes
+                    // at the static end recorded by the support scan.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_compound_step::compound_step as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                    b.ins().jump(block_at[&resume], &[]);
+                    open = false;
                 } else if step_supported(op) {
                     // Generic straight-line step: one interpreter dispatch.
                     let opidx = b.ins().iconst(types::I32, i as i64);

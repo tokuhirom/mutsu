@@ -82,6 +82,9 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // a captured array in a loop (`@alias[$i +& 255]`) ran interpreted.
             | OpCode::IndexUpvalue { .. }
             | OpCode::GetLexFree { .. }
+            // The raw slot read of a `with` temp (`SetLocalRaw`'s pair): its
+            // arm pushes the slot as is and steps.
+            | OpCode::GetLocalRaw(_)
             // Variable writes / declarations
             | OpCode::SetGlobal(_)
             | OpCode::SetGlobalRaw { .. }
@@ -130,6 +133,11 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::PreDecrement(..)
             | OpCode::PreIncrementIndex(..)
             | OpCode::PreDecrementIndex(..)
+            // `with`/`andthen`'s definedness test: its arm asks `.defined`
+            // (a user override is a call, re-entrant like any other) and only
+            // ever advances `ip` by one. Unlisted, every routine holding a
+            // `with` ran interpreted.
+            | OpCode::CallDefined
             // Arith predicates
             | OpCode::DivisibleBy
             | OpCode::NotDivisibleBy

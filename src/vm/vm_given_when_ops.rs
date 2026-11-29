@@ -12,6 +12,7 @@ impl Interpreter {
         pointy_param_idx: Option<u32>,
         restore_outer_topic: bool,
         has_pointy_topic_binding: bool,
+        body_ranged: bool,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -368,7 +369,23 @@ impl Interpreter {
             this.topic_state.element_source = None;
         };
 
-        let mut inner_ip = body_start;
+        // A body that cannot set `when_matched` in this frame (the compiler's
+        // `body_ranged`) has no reason to re-read the flag after every op:
+        // run it as a range, which a hot `with`/`given` body (JSON::Fast's
+        // `jsonify`) then runs natively. Its errors -- a `succeed` raised by a
+        // called routine's `when` included -- arrive exactly as from the loop.
+        let mut inner_ip = if body_ranged { end } else { body_start };
+        if body_ranged && let Err(e) = self.run_range(code, body_start, end, compiled_fns) {
+            if e.is_succeed() {
+                self.stack.truncate(stack_base);
+                self.stack.push(e.return_value.unwrap_or(Value::NIL));
+                restore(self, true);
+                *ip = end;
+                return Ok(());
+            }
+            restore(self, false);
+            return Err(e);
+        }
         let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
         while inner_ip < end {
             if let Err(e) = self.exec_one_backedge_polled(code, &mut inner_ip, compiled_fns, polls)

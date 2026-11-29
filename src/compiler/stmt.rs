@@ -3719,6 +3719,7 @@ impl Compiler {
                     has_pointy_topic_binding,
                     tagged_source,
                     topic_slot,
+                    body_ranged: false,
                 });
                 let topic_scope = self.enter_topic_slot_scope(topic_slot);
                 let block_local_idx = (!*is_statement_modifier
@@ -3813,6 +3814,7 @@ impl Compiler {
                 }
                 self.leave_topic_slot_scope(topic_scope);
                 self.code.patch_body_end(given_idx);
+                self.code.mark_given_body_ranged(given_idx);
             }
             Stmt::When {
                 cond,

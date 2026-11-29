@@ -1,6 +1,7 @@
 //! The static support scan of a JIT range compile (`vm_jit_compile`): which
 //! opcode ranges the bytecode JIT accepts, and their branch targets.
 
+use super::vm_jit_compound_step::compound_resume;
 use super::vm_jit_support::{noarg_shim, step_supported};
 use super::*;
 
@@ -15,12 +16,25 @@ pub(super) fn scan_range(
     // Static support scan + jump-target collection. Any opcode outside the
     // Tier A set rejects the whole range (no partial compilation).
     let mut targets: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut body_end = start;
     for (i, op) in code.ops[start..end]
         .iter()
         .enumerate()
         .map(|(k, op)| (start + k, op))
     {
+        if i < body_end {
+            continue;
+        }
         if noarg_shim(op).is_some() || step_supported(op) {
+            continue;
+        }
+        if let Some(resume) = compound_resume(op) {
+            if resume <= i || resume > end {
+                crate::vm::vm_stats::record_jit_bailout(op);
+                return None;
+            }
+            targets.insert(resume);
+            body_end = resume;
             continue;
         }
         match op {
