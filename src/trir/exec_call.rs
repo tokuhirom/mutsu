@@ -213,7 +213,13 @@ impl Interpreter {
         let call = &chunk.calls[site as usize];
         self.trir_adopt_call_line(call.line);
         self.trir_explode_fatal_args(call, frame, chunk.captured_fatal_mode)?;
-        match self.try_trir_gen_link(chunk, site, call, frame, compiled_fns)? {
+        let linked = match self.try_trir_forward_link(call, frame, compiled_fns)? {
+            super::gen_link::GenOutcome::NotLinked => {
+                self.try_trir_gen_link(chunk, site, call, frame, compiled_fns)?
+            }
+            done => done,
+        };
+        match linked {
             super::gen_link::GenOutcome::Done => return Ok(Some(())),
             super::gen_link::GenOutcome::Bail => return Ok(None),
             super::gen_link::GenOutcome::NotLinked => {}

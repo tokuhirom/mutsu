@@ -1206,6 +1206,7 @@ mod subst_thunk;
 mod temp_method;
 mod term_constants;
 mod trir_call;
+mod trir_forward;
 mod whenever_scope;
 
 /// What a bare `name(...)` call reaches among the `&name` bindings in scope
@@ -1284,6 +1285,9 @@ pub(crate) struct Compiler {
     /// compile can resolve the callee without a name. Populated by the single
     /// site that attaches a chunk (`helpers_sub_body.rs`).
     trir_routines: HashMap<(String, usize), (crate::symbol::Symbol, u64)>,
+    /// ADR-19656: the current scope's routine declarations and the forward
+    /// `CallGen` sites waiting for them (`trir_forward.rs`).
+    trir_forward: trir_forward::TrirForwardScope,
     /// Lexical scope stack for local-slot allocation (§1.4 groundwork). Pushed and
     /// popped at every block boundary (`push_dynamic_scope_lexical` /
     /// `pop_dynamic_scope_lexical`); each frame records the names declared in that
@@ -2307,6 +2311,7 @@ impl Compiler {
             unit_active_sets: HashSet::new(),
             variables_pragma: None,
             trir_routines: HashMap::new(),
+            trir_forward: Default::default(),
             // Frame 0 = compilation-unit / routine top level; never popped.
             local_scopes: vec![lex_scope::ScopeFrame::new()],
             import_scope_levels: Vec::new(),
@@ -5854,6 +5859,9 @@ impl Compiler {
         // reads this unit's lexicals by name.
         self.bake_static_views_closing(0);
         self.note_routines_naming_lexicals();
+        // ADR-19656: the unit's own scope settles the forward calls of its
+        // routines.
+        self.trir_forward_finish();
         self.code.compute_needs_env_sync();
         (self.code, self.compiled_functions)
     }

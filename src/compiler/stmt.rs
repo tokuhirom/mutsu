@@ -1255,6 +1255,10 @@ impl Compiler {
                 where_constraint,
                 anonymous: _,
             } => {
+                // ADR-19656: `my &f` declares the routine name `f` too.
+                if let Some(routine) = name.strip_prefix('&') {
+                    self.trir_forward_declare(crate::symbol::Symbol::intern(routine), None);
+                }
                 self.note_nqp_fresh_hash_decl(name, bind.is_some(), expr);
                 self.next_try_decays_failure =
                     !name.starts_with(['@', '%', '&']) && matches!(expr, Expr::Try { .. });
@@ -4633,6 +4637,15 @@ impl Compiler {
                         compiled_routine_keys.push(key);
                     }
                 }
+                // ADR-19656: a later-declared routine's forward calls to this
+                // name resolve to this body when it is the scope's one plain
+                // `my sub` with a chunk.
+                if name_expr.is_none() {
+                    let plain = *scope == crate::ast::SubScope::My
+                        && !*multi
+                        && signature_alternates.is_empty();
+                    self.trir_forward_declare_sub(*name, plain, &compiled_routine_keys);
+                }
                 // Bake the DECLARING frame's compile-time slot for each free
                 // variable of the compiled bodies, resolved from `local_map`
                 // HERE — at the sub's own textual position, after the enclosing
@@ -4726,6 +4739,11 @@ impl Compiler {
                 is_our,
                 ..
             } => {
+                // ADR-19656: a method's `&name` is not a body a forward sub
+                // call links to.
+                if name_expr.is_none() {
+                    self.trir_forward_declare(*name, None);
+                }
                 // Top-level/package method declarations should still produce callable
                 // code objects (&name), so lower them through sub registration.
                 //
@@ -4836,6 +4854,10 @@ impl Compiler {
                 }
             }
             Stmt::TokenDecl { body, params, .. } | Stmt::RuleDecl { body, params, .. } => {
+                // ADR-19656: a token's `&name` is not a sub body either.
+                if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
+                    self.trir_forward_declare(*name, None);
+                }
                 let mut captures = self.token_decl_regex_captures(body);
                 let qq_thunks = self.compile_token_decl_qq_thunks(params, body);
                 if !qq_thunks.is_empty() {
@@ -4860,6 +4882,9 @@ impl Compiler {
                 ..
             } => {
                 self.note_operator_decl(&name.resolve());
+                // ADR-19656: a `proto` makes the name a dispatcher, not one
+                // body a forward call could link to.
+                self.trir_forward_declare(*name, None);
                 // A `proto` declared inside a routine/closure BODY is lexical to
                 // that body and shadows an outer routine of the same name rather
                 // than redeclaring it. The registry is keyed by `Package::name`,
