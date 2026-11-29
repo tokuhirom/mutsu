@@ -231,6 +231,12 @@ impl Compiler {
         if crate::with_desugar::is_tmp_name(&source) {
             return false;
         }
+        // A slot-only loop parameter (#19625) is readonly and has no env
+        // binding of its own name, so there is no source binding to promote:
+        // the target takes the value, whose aggregate is the element's own.
+        if self.is_readonly_loop_param_var(&Expr::Var(source.clone())) {
+            return false;
+        }
         self.with_escape(true, |c| c.compile_expr(expr));
         let name_idx = self.code.add_constant(Value::str(source));
         self.code.emit(OpCode::MarkArrayShareSource(name_idx));

@@ -140,6 +140,33 @@ pub(super) unsafe extern "C" fn get_local(
     })
 }
 
+/// `OpCode::GetLocal` at `op_idx`, the receiver read of a borrowable call
+/// shape (ADR-19599 D1): [`JIT_STATUS_SKIP`] when the call ran here on the
+/// borrowed slots (the generated code continues after its `CallMethodMut`),
+/// otherwise the `GetLocal` itself.
+pub(super) unsafe extern "C" fn get_local_or_borrowed_call(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    op_idx: u32,
+) -> u32 {
+    // SAFETY: the generated code passes the live interpreter and the chunk it
+    // was compiled from, exactly as for every other `(interp, code, u32)` shim.
+    let (interp, code) = unsafe { (&mut *interp, &*code) };
+    panic_boundary(|| {
+        let ip = op_idx as usize;
+        let Some(&OpCode::GetLocal(idx)) = code.ops.get(ip) else {
+            return JIT_STATUS_ERR;
+        };
+        if interp.try_borrowed_call(code, ip, idx).is_some() {
+            return JIT_STATUS_SKIP;
+        }
+        match interp.exec_get_local_op(code, idx) {
+            Ok(()) => JIT_STATUS_OK,
+            Err(e) => park_err(interp, e),
+        }
+    })
+}
+
 /// The METAOP_ASSIGN identity seed of `OpCode::MetaAssignIdentity` and of the
 /// fused `OpCode::GetLocalMetaAssign`, for the two *infallible* identities
 /// (`Zero` / `One`) — the overwhelmingly common ones, and the reason this is a
