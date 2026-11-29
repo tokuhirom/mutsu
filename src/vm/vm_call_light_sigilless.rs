@@ -115,6 +115,11 @@ impl Interpreter {
         arg: &Value,
         caller_code: Option<&CompiledCode>,
     ) -> Option<LightSigillessBind> {
+        // A plain value (the common argument) is told apart by tag probes,
+        // without decoding it through `view()`.
+        if !(arg.is_container_ref() || arg.is_hash_entry_ref_value() || arg.is_varref()) {
+            return Self::light_sigilless_plain_bind(arg);
+        }
         match arg.view() {
             ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } => {
                 Self::light_sigilless_cell_ok(arg).then_some(LightSigillessBind::Relay)
@@ -190,13 +195,19 @@ impl Interpreter {
                         .then_some(LightSigillessBind::RelayHeld(slot))
                 }
             }
-            _ => {
-                if Self::light_sigilless_array_is_slice(arg) {
-                    return None;
-                }
-                Some(LightSigillessBind::Readonly)
-            }
+            _ => Self::light_sigilless_plain_bind(arg),
         }
+    }
+
+    /// [`Self::light_sigilless_bind`] for an argument that is no cell, entry
+    /// token or `VarRef`: a read-only value, unless it is a slice lvalue.
+    // Cost: as `light_sigilless_array_is_slice`.
+    #[inline]
+    fn light_sigilless_plain_bind(arg: &Value) -> Option<LightSigillessBind> {
+        if Self::light_sigilless_array_is_slice(arg) {
+            return None;
+        }
+        Some(LightSigillessBind::Readonly)
     }
 
     /// [`Self::light_sigilless_bind`] for a `$_` argument whose `WrapVarRef`
@@ -261,8 +272,7 @@ impl Interpreter {
     /// lvalue (a list of element cells), which binds writable element-wise.
     // Cost: O(1) for a non-Array; O(n), n = elements, otherwise.
     fn light_sigilless_array_is_slice(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Array(..))
-            && crate::runtime::types::is_multidim_slice_cells(value)
+        value.as_array_data().is_some() && crate::runtime::types::is_multidim_slice_cells(value)
     }
 
     /// The general binder's `arg_is_source_type_object` test: the variable

@@ -18,10 +18,10 @@ impl Interpreter {
         // materialize every capture on each native call (#12917).
         let inst_class: Option<&'static str> = if target.is_lazy_match_value() {
             Some(type_name)
-        } else if let ValueView::Instance { class_name, .. } = target.view() {
-            Some(class_name.as_str())
         } else {
-            None
+            target
+                .plain_instance_class()
+                .map(|class_name| class_name.as_str())
         };
         // A `handles <clone>` forwarder is a method of the user class, and
         // the method resolver must see it before the inherited `Mu.clone` row.

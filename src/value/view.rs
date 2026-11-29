@@ -745,6 +745,15 @@ impl Value {
         self.0.as_uni()
     }
 
+    /// The `Uni` payload handed to `f` for an in-place edit, visible to every
+    /// holder of the value (they share its `Gc` node). `None` unless this is
+    /// exactly a `Uni`. `f` must not re-enter the interpreter.
+    // Cost: O(1) plus f.
+    #[inline]
+    pub(crate) fn with_uni_inplace<R>(&self, f: impl FnOnce(&mut UniData) -> R) -> Option<R> {
+        self.0.with_uni_inplace(f)
+    }
+
     /// Whether this is `Nil`.
     #[inline]
     pub fn is_nil(&self) -> bool {

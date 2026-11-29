@@ -360,6 +360,12 @@ impl Interpreter {
         // each eigenstate is substituted on its own and the results are again a
         // Junction of the same kind. `$/` is the last eigenstate's.
         let topic = self.env().get("_").cloned().unwrap_or(Value::NIL);
+        // A `given $x` topic is `$x`'s cell (#19585): autothread on its value.
+        let topic = if topic.is_container_ref() {
+            topic.deref_container()
+        } else {
+            topic
+        };
         if matches!(topic.view(), ValueView::Junction { .. }) {
             let mut last_slash = Value::NIL;
             let result = self.subst_autothread(&op, qq_thunks, &topic, &mut last_slash);

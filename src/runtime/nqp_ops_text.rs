@@ -226,7 +226,7 @@ pub(crate) fn nqp_push_typed(op: &str, target: &Value, val: &Value) -> Result<Va
     let val = match op {
         // A plain Str already is its own string form: share it rather than
         // copy its text into a fresh one.
-        "push_s" if matches!(val.view(), crate::value::ValueView::Str(_)) => val.clone(),
+        "push_s" if val.is_str_value() => val.clone(),
         "push_s" => Value::str(val.to_string_value()),
         "push_n" => Value::num(val.to_f64()),
         _ => Value::int(crate::runtime::to_int(val)),

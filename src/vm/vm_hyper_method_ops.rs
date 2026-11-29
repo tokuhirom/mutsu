@@ -186,9 +186,10 @@ pub(super) fn hyper_subscript_index_is_slice(v: &Value) -> bool {
         | ValueView::GenericRange { .. }
         | ValueView::Seq(..)
         | ValueView::Slip(..) => true,
-        // A bare list `{1,2}` is a slice; an *itemized* list `$(1,2)` is a single
-        // key (matching `exec_index_op_with_positional`'s itemization rule).
-        ValueView::Array(_, kind) => !matches!(kind, crate::value::ArrayKind::ItemList),
+        // A bare list `{1,2}` is a slice; an *itemized* list or array — `$(1,2)`,
+        // or the `['b']` a `$`-variable holds — is a single key (matching
+        // `exec_index_op_with_positional`'s itemization rule).
+        ValueView::Array(_, kind) => !kind.is_itemized(),
         _ => false,
     }
 }
