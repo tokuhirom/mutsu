@@ -23,6 +23,9 @@ pub(crate) struct MethodDefSyms {
     param_def_names: OnceLock<Box<[Symbol]>>,
     source_file: OnceLock<Option<Symbol>>,
     named_fast: OnceLock<Box<[Option<NamedFast>]>>,
+    /// Each parameter's attribute base name, interned, for an attributive
+    /// parameter (`:$!x` -> `x`); `None` for any other.
+    attr_bases: OnceLock<Box<[Option<Symbol>]>>,
     /// Memo of [`super::MethodDef::default_prologue`].
     default_prologue: OnceLock<Box<[bool]>>,
     /// Memo of [`super::MethodDef::rw_scalar_positionals`].
@@ -125,6 +128,24 @@ impl super::MethodDef {
             .get_or_init(|| self.param_defs.iter().map(NamedFast::of_param).collect())
             .get(i)
             .and_then(Option::as_ref)
+    }
+
+    /// The interned attribute base name of `param_defs[i]` when it is an
+    /// attributive parameter (`:$!x`, `:@.y`).
+    // Cost: O(1) after the first call; O(p) interns once, p = parameters.
+    #[inline]
+    pub(crate) fn param_attr_base(&self, i: usize) -> Option<Symbol> {
+        self.syms
+            .attr_bases
+            .get_or_init(|| {
+                self.param_defs
+                    .iter()
+                    .map(|pd| crate::value::attr_twigil_base(&pd.name).map(|(b, _)| Symbol::intern(b)))
+                    .collect()
+            })
+            .get(i)
+            .copied()
+            .flatten()
     }
 
     /// Whether the method fast binder may defer an omitted `param_defs[i]`'s
