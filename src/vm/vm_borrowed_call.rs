@@ -182,11 +182,13 @@ impl Interpreter {
         }
         let borrows = match &entry.action {
             MethodSiteIcAction::Accessor(_) => arity == 0,
+            // `borrowed_call` has already found kernels on for a call with
+            // arguments.
             MethodSiteIcAction::Plan { plan, .. } => {
                 plan.kernel
                     .as_ref()
                     .is_some_and(|k| !k.disabled.load(std::sync::atomic::Ordering::Relaxed))
-                    && super::vm_method_kernel_run::kernels_on()
+                    && (arity > 0 || super::vm_method_kernel_run::kernels_on())
             }
             MethodSiteIcAction::Unplanned => false,
         };

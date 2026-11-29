@@ -50,8 +50,13 @@ impl Interpreter {
         plan: &super::vm_method_call_plan::MethodCallPlan,
     ) -> Option<()> {
         // Refuse before lending the stack out: a site whose plan has no kernel
-        // to run (or kernels off) costs only these reads.
-        Self::method_site_ic_kernel_of(arity, arg_keys, plan)?;
+        // to run, or a process with kernels off, costs only these reads.
+        let (kernel, _) = Self::method_site_ic_kernel_of(arity, arg_keys, plan)?;
+        if kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
+            || !super::vm_method_kernel_run::kernels_on()
+        {
+            return None;
+        }
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
         // The kernel reads the receiver and the arguments where they lie on
         // the operand stack. The stack is lent out for the attempt (a kernel
@@ -66,8 +71,8 @@ impl Interpreter {
     }
 
     /// `plan`'s kernel and its slot body, when the kernel lane may try them
-    /// for a call of arity `arity` with argument keys `arg_keys`: the plan's
-    /// own conditions, a kernel not disabled, and kernels on.
+    /// for a call of arity `arity` with argument keys `arg_keys` (the plan's
+    /// own conditions; `try_method_kernel` asks whether kernels may run).
     // Cost: O(1).
     #[inline]
     fn method_site_ic_kernel_of<'p>(
@@ -83,8 +88,6 @@ impl Interpreter {
             || plan.container_params
             || plan.named_slurpy
             || arg_keys.len() != arity
-            || kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
-            || !super::vm_method_kernel_run::kernels_on()
         {
             return None;
         }
