@@ -57,9 +57,8 @@ impl Interpreter {
         match kernel.stack_need {
             0..=4 => self.run_numeric_kernel_on::<4>(kernel, body, receiver, args, depth, folded),
             5..=8 => self.run_numeric_kernel_on::<8>(kernel, body, receiver, args, depth, folded),
-            _ => self.run_numeric_kernel_on::<KERNEL_STACK>(
-                kernel, body, receiver, args, depth, folded,
-            ),
+            _ => self
+                .run_numeric_kernel_on::<KERNEL_STACK>(kernel, body, receiver, args, depth, folded),
         }
     }
 
@@ -92,7 +91,9 @@ impl Interpreter {
                     sp += 1;
                 }
                 KOp::Attr(idx) => {
-                    stack[sp] = self.kernel_attr_read(body, idx as usize, receiver)?.as_num()?;
+                    stack[sp] = self
+                        .kernel_attr_read(body, idx as usize, receiver)?
+                        .as_num()?;
                     sp += 1;
                 }
                 KOp::ParamAccessor(i, name, memo) => {
@@ -110,9 +111,9 @@ impl Interpreter {
                 KOp::SelfMethod(name, memo) => {
                     stack[sp] = match self.kernel_accessor_read(kernel, memo, receiver, name) {
                         AccessorRead::Value(v) => v.as_num()?,
-                        AccessorRead::NotHeld => {
-                            self.kernel_self_call(name, receiver, depth, folded)?.as_num()?
-                        }
+                        AccessorRead::NotHeld => self
+                            .kernel_self_call(name, receiver, depth, folded)?
+                            .as_num()?,
                         AccessorRead::Bail => return None,
                     };
                     sp += 1;

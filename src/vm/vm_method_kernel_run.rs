@@ -247,7 +247,12 @@ impl Interpreter {
     /// reads); `None` when the site is cold, holds another layout or the
     /// attribute is not a plain `Int`/`Num`/`Str`.
     // Cost: O(1).
-    pub(super) fn kernel_attr_read(&self, body: &CompiledCode, idx: usize, receiver: &Value) -> Option<KV> {
+    pub(super) fn kernel_attr_read(
+        &self,
+        body: &CompiledCode,
+        idx: usize,
+        receiver: &Value,
+    ) -> Option<KV> {
         let (layout_id, slot) = body.attr_sites.cached(body.attr_site_words(), idx)?;
         let ValueView::Instance { attributes, .. } = receiver.view() else {
             return None;
