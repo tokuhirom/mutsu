@@ -103,10 +103,11 @@ fn spec_enabled() -> bool {
 }
 
 impl Interpreter {
-    /// The arms for the method sites of `code.ops[start..end]`, by op index,
-    /// as the address of a leaked [`JitSiteArm`] the emitted code passes to
-    /// [`call_method_arm`].
-    // Cost: O(t), t = site-table entries; once per JIT compilation.
+    /// The arms for the method sites of `code.ops[start..end]`, by op index:
+    /// the helper the emitted code calls ([`call_method_arm`] or
+    /// `call_scalar_row_arm`) and the address of the leaked arm it passes.
+    // Cost: O(t + n), t = site-table entries, n = ops in the range; once per
+    // JIT compilation.
     pub(super) fn jit_site_arms(
         &self,
         code: &CompiledCode,
@@ -157,7 +158,22 @@ impl Interpreter {
                 entries,
                 gate_epoch,
             }));
-            arms.insert(ip, arm as *const JitSiteArm as usize);
+            arms.insert(
+                ip,
+                (call_method_arm as *const () as usize, arm as *const JitSiteArm as usize),
+            );
+        }
+        // A site the kernel arms left alone may still answer a pure scalar
+        // row (`vm_jit_scalar_row_arm`).
+        for ip in start..end.min(code.ops.len()) {
+            if !arms.contains_key(&ip)
+                && let Some(arm) = self.jit_scalar_row_arm(code, ip)
+            {
+                arms.insert(
+                    ip,
+                    (super::vm_jit_scalar_row_arm::call_scalar_row_arm as *const () as usize, arm),
+                );
+            }
         }
         arms
     }
