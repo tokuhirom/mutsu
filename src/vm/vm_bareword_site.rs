@@ -72,38 +72,12 @@ impl Interpreter {
         name_idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        if self.push_bare_word_memo_hit(code, name_idx) {
+            return Ok(());
+        }
         let generation = self.registry_write_generation();
         let sites = code.constants.len();
         let idx = name_idx as usize;
-        if let Some((value, context)) = code.bareword_sites.cached(sites, idx, generation)
-            && context.is_none_or(|context| context == self.running_package_context())
-        {
-            let name_sym = code.const_sym(name_idx);
-            let env_ok = match value.view() {
-                ValueView::Package(sym) => {
-                    self.env_leaves_type_name_as(name_sym, sym)
-                        && self.lexical_memo_still_in_scope(code, name_sym, sym)
-                }
-                ValueView::Enum { .. } if !crate::qualified::is_qualified(name_sym) => {
-                    (chunk_declares_no_types(code)
-                        || self.env_binds_name_to_value(name_sym, &value))
-                        && self.env_answers_memo(name_sym, &value)
-                }
-                _ => self.env_answers_memo(name_sym, &value),
-            };
-            if env_ok && self.smiley_base_unbound(name_sym) && self.bare_name_visible_here(name_sym)
-            {
-                // The sentinel is pushed as a fresh handle, not the shared
-                // memo's: every thread running this chunk would otherwise
-                // bump one refcount.
-                self.stack.push(if value.is_iteration_end() {
-                    Value::iteration_end()
-                } else {
-                    value
-                });
-                return Ok(());
-            }
-        }
         // A call-chain term (`callsame`, `nextcallee`, ...) this site saw
         // fall through every declaration of its name: answer the term
         // without walking them again (see `BarewordRoute`).
@@ -248,7 +222,7 @@ impl Interpreter {
     /// site is remembered, and its memo used, only while nothing else is bound
     /// there. Any other spelling answers `true`.
     // Cost: O(1), one atomic load plus two `env` probes for a smiley.
-    fn smiley_base_unbound(&self, name: Symbol) -> bool {
+    pub(super) fn smiley_base_unbound(&self, name: Symbol) -> bool {
         static BASE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
         let base = BASE.get(name, |s| {
             Symbol::intern(crate::runtime::types::strip_type_smiley(s).0)
@@ -269,7 +243,7 @@ impl Interpreter {
     /// holds for nothing, so holding for the entry is the stronger test.
     // Cost: O(1), two `env` probes (a base-only name: O(t) pointer steps, t =
     // env tiers, instead of a probe per tier).
-    fn env_answers_memo(&self, name: Symbol, value: &Value) -> bool {
+    pub(super) fn env_answers_memo(&self, name: Symbol, value: &Value) -> bool {
         let holds = |bound: Option<&Value>| match bound {
             None => true,
             Some(bound) => {
@@ -442,7 +416,7 @@ impl Interpreter {
     /// Whether `env` binds `name` to the very memoizable answer `value` (the
     /// same type object, or the same enum value by type and key).
     // Cost: O(1), one `env` probe.
-    fn env_binds_name_to_value(&self, name: Symbol, value: &Value) -> bool {
+    pub(super) fn env_binds_name_to_value(&self, name: Symbol, value: &Value) -> bool {
         self.env()
             .get_sym(name)
             .is_some_and(|bound| same_memo_value(bound, value))
@@ -549,7 +523,7 @@ fn is_lexical_storage_of(sym: Symbol, name: &str) -> bool {
 /// its methods is this shape (AttrX::Mooish's `AttrProxy`, `NO-VALUE-YET`).
 // Cost: O(1) after the first call per chunk (memoized); the first is O(o),
 // o = the chunk's ops.
-fn chunk_declares_no_types(code: &CompiledCode) -> bool {
+pub(super) fn chunk_declares_no_types(code: &CompiledCode) -> bool {
     code.bareword_sites.declares_no_types(|| {
         code.class_decl_plans.is_empty()
             && code.role_decl_plans.is_empty()
