@@ -14844,6 +14844,11 @@ pub(crate) struct NamedArgEntry {
     /// The constant-pool index of the key as a `Str` value: a Pair built
     /// from it shares the constant's body instead of copying the string.
     pub(crate) key_idx: u32,
+    /// `Some((name_idx, slot))` when the value is a plain variable read whose
+    /// `WrapVarRef { name_idx, slot }` the site applies only where a Pair is
+    /// built (`materialize_named_args`): a lane that binds the value by key
+    /// takes it bare, without the `VarRef` allocation.
+    pub(crate) wrap: Option<(u32, u32)>,
 }
 
 /// Precomputed bind plan for the light named-call path: what
