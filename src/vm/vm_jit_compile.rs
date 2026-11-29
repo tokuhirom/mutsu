@@ -787,7 +787,8 @@ fn build_in(
                 let (helper, arm) = arms[&i];
                 let opidx = b.ins().iconst(types::I32, i as i64);
                 let arm = b.ins().iconst(ptr, arm as i64);
-                let status = call_helper(&mut b, sigs.s_call, helper, &[interp, codep, opidx, arm])?;
+                let status =
+                    call_helper(&mut b, sigs.s_call, helper, &[interp, codep, opidx, arm])?;
                 check_status(&mut b, status);
             }
             OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } => {

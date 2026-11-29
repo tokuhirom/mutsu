@@ -160,7 +160,10 @@ impl Interpreter {
             }));
             arms.insert(
                 ip,
-                (call_method_arm as *const () as usize, arm as *const JitSiteArm as usize),
+                (
+                    call_method_arm as *const () as usize,
+                    arm as *const JitSiteArm as usize,
+                ),
             );
         }
         // A site the kernel arms left alone may still answer a pure scalar
@@ -171,7 +174,10 @@ impl Interpreter {
             {
                 arms.insert(
                     ip,
-                    (super::vm_jit_scalar_row_arm::call_scalar_row_arm as *const () as usize, arm),
+                    (
+                        super::vm_jit_scalar_row_arm::call_scalar_row_arm as *const () as usize,
+                        arm,
+                    ),
                 );
             }
         }
