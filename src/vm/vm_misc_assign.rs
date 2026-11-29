@@ -1148,7 +1148,20 @@ impl Interpreter {
             }
             value = cell;
         }
-        if slot == u32::MAX
+        if slot != u32::MAX
+            && code.locals_sym.get(slot as usize) == Some(&crate::symbol::wk::given_topic())
+        {
+            // A slot-closed topicalizer's `$_` (ADR-19613): the slot holds the
+            // source's shared cell for a writable `given $x`, and that cell is
+            // the container an argument names.
+            if let Some(cell) = self
+                .locals
+                .get(slot as usize)
+                .filter(|v| v.is_container_ref())
+            {
+                value = cell.clone();
+            }
+        } else if slot == u32::MAX
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
             value = cell;

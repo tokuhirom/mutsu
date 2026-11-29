@@ -378,6 +378,14 @@ pub(crate) mod flags {
     /// a symbol is also born with [`EVER_ENV_KEY`] set: a base tier answers it
     /// without anything having put it there.
     pub(crate) const BUILTIN_ENUM_CONST: u32 = 1 << 18;
+    /// Some env tier or base tier in this process has held this symbol as a
+    /// key bound to a value other than `Package(<this symbol>)`, its own type
+    /// object -- or handed out `&mut` access to such an entry. A monotonic
+    /// runtime latch like [`EVER_ENV_KEY`] (ADR-19638), set by
+    /// [`crate::env_tier::note_entry`] / [`crate::symbol::note_foreign_binding`].
+    /// A clear bit proves every env lookup of the symbol answers nothing or
+    /// the symbol's own type object. See [`crate::symbol::may_bind_foreign`].
+    pub(crate) const FOREIGN_BINDING: u32 = 1 << 19;
 }
 
 /// The `__mutsu_type::` prefix `flags::SHADOW_META` marks. Kept next to the flag
@@ -836,6 +844,49 @@ pub(crate) fn mark_tier_key(sym: Symbol) {
     }
 }
 
+/// Latch [`flags::FOREIGN_BINDING`] for `sym` (ADR-19638): an env tier or a
+/// base tier is about to hold, or hand out `&mut` access to, a value under
+/// `sym` that may not be its own type object. Called *before* the write, so a
+/// thread that sees the binding (through whatever published the env) sees the
+/// bit too.
+// Cost: O(1), one atomic load; the first latch per symbol adds a `fetch_or`.
+#[inline]
+pub(crate) fn note_foreign_binding(sym: Symbol) {
+    // `flags()` first: its cold path plain-stores the computed word, which
+    // must not clobber the bit (as in `mark_env_key`).
+    if sym.flags() & flags::FOREIGN_BINDING == 0 {
+        latch_foreign_binding(sym);
+    }
+}
+
+/// The latching half of [`note_foreign_binding`], for a caller that has
+/// already seen the bit clear in a flag word it loaded.
+#[cold]
+pub(crate) fn latch_foreign_binding(sym: Symbol) {
+    if let Some(slot) = flag_slot(sym.0 as usize) {
+        slot.fetch_or(flags::FOREIGN_BINDING, Ordering::Relaxed);
+    }
+}
+
+/// Whether some env may bind `sym` to anything other than its own type object
+/// (ADR-19638). `false` proves every env lookup of `sym`, on any chain, answers
+/// `None` or `Package(sym)`. `true` for an id beyond [`FLAG_TABLE`]'s reach, a
+/// routine-owned name (whose unset value a frame root synthesizes) and a core
+/// enum constant the base tiers build on first lookup.
+// Cost: O(1), one atomic load.
+#[inline]
+pub(crate) fn may_bind_foreign(sym: Symbol) -> bool {
+    match flag_slot(sym.0 as usize) {
+        Some(slot) => {
+            let f = slot.load(Ordering::Relaxed);
+            f & flags::COMPUTED == 0
+                || f & (flags::FOREIGN_BINDING | flags::ROUTINE_OWNED | flags::BUILTIN_ENUM_CONST)
+                    != 0
+        }
+        None => true,
+    }
+}
+
 /// Whether `sym` may be held by an env tier or a tombstone anywhere in the
 /// process. `false` proves that an env lookup of `sym` answers what the
 /// chain's base tier holds (or nothing, where a static link hides the base
@@ -1072,6 +1123,11 @@ pub(crate) mod wk {
         /// `Compiler::seed_topic_local`). Not `_`: the env's `_` keeps the
         /// caller's topic, and the slot does not mirror it.
         loop_topic => "__mutsu_loop_topic";
+        /// The hidden local a slot-closed `given`/`with` body reads its topic
+        /// `$_` through (ADR-19613, `compiler::given_topic_slot`). Not `_`:
+        /// the env's `_` keeps the enclosing topic, and by-name resolvers of
+        /// `_` must not find this slot.
+        given_topic => "__mutsu_given_topic";
         /// The method name `new`, which the constructor lane gates every
         /// `CallMethodMut` on (see `vm_ctor_lane`).
         new_method => "new";
@@ -1099,6 +1155,12 @@ pub(crate) mod wk {
         /// (`method_table::composed_roles::role_declares`).
         bool_method => "Bool";
         str_method => "Str";
+        /// The method name `Stringy`, asked of every `~$match` alongside
+        /// `Str` (`exec_str_coerce_op`'s Match fast path).
+        stringy_method => "Stringy";
+        /// The operator `prefix:<~>`: every `~$x` first asks whether the
+        /// program declared a candidate for it (`exec_str_coerce_op`).
+        prefix_tilde => "prefix:<~>";
         /// The method names `perl` and `raku`: `Mu.perl` is `self.raku`, and
         /// the call entries resolve the one to the other
         /// (`Interpreter::perl_as_raku`).
@@ -2050,7 +2112,8 @@ mod tests {
             // rather than expected from `compute_flags`.
             // A name this test uses may well have been stored in an env by an
             // earlier test in the same process.
-            let derived = |f: u32| f & !(flags::EVER_ENV_KEY | flags::EVER_TIER_KEY);
+            let derived =
+                |f: u32| f & !(flags::EVER_ENV_KEY | flags::EVER_TIER_KEY | flags::FOREIGN_BINDING);
             assert_eq!(
                 derived(sym.flags()),
                 compute_flags(name),
@@ -2077,7 +2140,7 @@ mod tests {
         assert!(maybe_env_key(sym));
         // Every string-derived bit still answers what a fresh scan would.
         assert_eq!(
-            sym.flags() & !(flags::EVER_ENV_KEY | flags::EVER_TIER_KEY),
+            sym.flags() & !(flags::EVER_ENV_KEY | flags::EVER_TIER_KEY | flags::FOREIGN_BINDING),
             compute_flags("$env_key_latch_survives_flags")
         );
         assert!(maybe_env_key(sym), "asking for flags must not clear it");

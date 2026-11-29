@@ -3195,6 +3195,8 @@ pub(crate) enum OpCode {
     DoGivenExpr {
         body_end: u32,
         restore_outer_topic: bool,
+        /// As [`Self::Given`]'s `topic_slot` (ADR-19613).
+        topic_slot: Option<u32>,
     },
     /// Create a lazy gather list from `stmt_pool[.0]`. `.1` indexes the
     /// analysis-only escaping closure compiled from the same body
@@ -4061,6 +4063,10 @@ pub(crate) enum OpCode {
         /// lowers to `while ($x = foo())`), which would make a pointy body's
         /// final parameter value write back into that unrelated variable.
         tagged_source: bool,
+        /// The local slot of a slot-closed body's `$_` (ADR-19613): the body
+        /// reads its topic from this slot only, so the op stores the topic
+        /// there and binds nothing by name. `None`: the env-held `$_`.
+        topic_slot: Option<u32>,
     },
     /// `when MATCHER { ... }` as one compound op. Stack: `[matcher] → [v]`
     /// on the non-matching and `proceed` paths; a matching clause exits by
