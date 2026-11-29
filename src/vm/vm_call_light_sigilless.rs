@@ -457,21 +457,28 @@ impl Interpreter {
         }
     }
 
-    /// Record a light-bound sigilless parameter's mutability in the callee
-    /// frame's env, as the general binder does: a read-only term gets the
-    /// `__mutsu_sigilless_readonly::` mark, a writable one shadows any mark or
-    /// by-name alias of the same name an outer frame left visible.
-    // Cost: O(1) env writes.
-    pub(super) fn mark_light_sigilless_param(&mut self, storage_sym: Symbol, writable: bool) {
-        // Only a mark or alias an outer frame left visible needs shadowing: a
-        // key nobody can see needs no write, and a write would be the only one
-        // that makes the frame's fresh overlay allocate (#19455).
+    /// Hide a by-name alias of the parameter's name an outer frame left
+    /// visible: the parameter is bound by value or cell, not by name. Only a
+    /// key someone can see needs the write, which would otherwise be the one
+    /// that makes the frame's fresh overlay allocate (#19455).
+    // Cost: O(1) env probes.
+    #[inline]
+    pub(super) fn unshadow_light_sigilless_alias(&mut self, storage_sym: Symbol) {
         if self.lexicals.sigilless_alias_seen {
             let alias_key = Self::sigilless_alias_key_for_sym(storage_sym);
             if self.env().get_sym(alias_key).is_some() {
                 self.env_mut().remove_sym(alias_key);
             }
         }
+    }
+
+    /// Record a light-bound sigilless parameter's mutability in the callee
+    /// frame's env, as the general binder does: a read-only term gets the
+    /// `__mutsu_sigilless_readonly::` mark, a writable one shadows any mark or
+    /// by-name alias of the same name an outer frame left visible.
+    // Cost: O(1) env writes.
+    pub(super) fn mark_light_sigilless_param(&mut self, storage_sym: Symbol, writable: bool) {
+        self.unshadow_light_sigilless_alias(storage_sym);
         if !writable {
             self.lexicals.sigilless_alias_seen = true;
             let readonly_key = Self::sigilless_readonly_key_for_sym(storage_sym);

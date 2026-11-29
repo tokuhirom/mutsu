@@ -42,6 +42,8 @@ impl BindingFlags {
     const BOUND_EXPR_TERM: u8 = 0b1_0000;
     /// See [`BindingFlags::readonly_loop_param`].
     const READONLY_LOOP_PARAM: u8 = 0b10_0000;
+    /// See [`BindingFlags::named_by_stashed_body`].
+    const NAMED_BY_STASHED_BODY: u8 = 0b100_0000;
 
     #[inline]
     pub(crate) fn new(plain_local: bool, simple_scalar_local: bool) -> Self {
@@ -99,6 +101,22 @@ impl BindingFlags {
     #[inline]
     pub(crate) fn readonly_loop_param(self) -> bool {
         self.0 & Self::READONLY_LOOP_PARAM != 0
+    }
+
+    /// True if the chunk stashes a body in `stmt_pool` that runs by name
+    /// against the live env (anything but a compiled closure literal), so that
+    /// body can name this slot without any op of the chunk saying so. Such a
+    /// slot keeps its name-keyed metadata: a sigilless parameter bound into it
+    /// keeps the env readonly marker (#19455).
+    #[inline]
+    pub(crate) fn named_by_stashed_body(self) -> bool {
+        self.0 & Self::NAMED_BY_STASHED_BODY != 0
+    }
+
+    /// Record that a stashed by-name body can name the slot.
+    #[inline]
+    pub(crate) fn note_named_by_stashed_body(&mut self) {
+        self.0 |= Self::NAMED_BY_STASHED_BODY;
     }
 
     /// Record that the slot is a value-bound readonly loop parameter's.
