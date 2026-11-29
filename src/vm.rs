@@ -314,6 +314,7 @@ mod vm_for_loop_slot_bind;
 mod vm_for_loop_topic_source;
 mod vm_gather_seq;
 mod vm_given_topic_alias;
+mod vm_given_topic_slot;
 mod vm_given_when_ops;
 pub(crate) mod vm_handler_snapshot;
 mod vm_hash_key_bind_assign;

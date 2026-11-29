@@ -1123,6 +1123,11 @@ pub(crate) mod wk {
         /// `Compiler::seed_topic_local`). Not `_`: the env's `_` keeps the
         /// caller's topic, and the slot does not mirror it.
         loop_topic => "__mutsu_loop_topic";
+        /// The hidden local a slot-closed `given`/`with` body reads its topic
+        /// `$_` through (ADR-19613, `compiler::given_topic_slot`). Not `_`:
+        /// the env's `_` keeps the enclosing topic, and by-name resolvers of
+        /// `_` must not find this slot.
+        given_topic => "__mutsu_given_topic";
         /// The method name `new`, which the constructor lane gates every
         /// `CallMethodMut` on (see `vm_ctor_lane`).
         new_method => "new";
