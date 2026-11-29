@@ -239,6 +239,66 @@ pub(crate) fn nil_predispatch_verdict(
     }
 }
 
+/// Whether the scalar `MethodCall` dispatch absorbs a call of `method` on a
+/// `Nil` invocant (answers `Nil`) once `Nil`'s own rows, its refused calls
+/// and the Cool-coercion verdicts (`nil_predispatch_verdict`) have declined:
+/// `false` for the names `Nil` answers through normal dispatch. Shared by that
+/// dispatch and its early lane (`try_nil_absorb_lane`), so the two cannot
+/// drift.
+// Cost: O(1).
+pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
+    match method {
+        // Any:U autovivification: `Any`'s growing rows build the
+        // fresh Array of a runtime-undefined value (an
+        // out-of-range element `@a[5]`), which the indexed-method
+        // writeback path then stores back (ADR-11276 §9.164). A
+        // *literal* `Nil.push` is rejected at compile time (see
+        // compile_expr in the compiler).
+        "push" | "append" | "unshift" | "prepend" => false,
+        "defined" | "Bool" | "so" | "not" | "gist" | "raku" | "WHAT" | "WHICH" | "WHERE"
+        | "HOW" | "WHY" | "VAR" | "DEFINITE" | "isa" | "does" | "can" | "^name" | "^mro"
+        | "^pun" | "new" | "bless" | "clone" | "item" | "self" | "sink" | "pending" | "Capture" => {
+            false
+        }
+        // List/iteration methods inherited from Any: Nil behaves
+        // like a single undefined item (e.g. `Nil.grep(*.defined)`
+        // is an empty Seq, `Nil.map(*.so)` is `(False)`), NOT a
+        // Nil-absorbing no-op. Falling through routes these to the
+        // normal dispatch, which treats Nil as a 1-element list.
+        // This matters now that `for Nil { }` runs one iteration:
+        // a Nil-returning `.grep` would otherwise iterate once over
+        // Nil instead of zero times over an empty Seq.
+        "grep" | "map" | "first" | "sort" | "reverse" | "list" | "List" | "Slip" | "flat"
+        | "Seq" | "cache" | "head" | "tail" | "elems" => false,
+        // `.hash` is `Any`'s Associative coercion: `Nil.hash` is
+        // the empty Hash `{}` (raku: `Nil.hash.WHAT` is `(Hash)`),
+        // not an absorbed Nil. Mirrors `nil_absorbs_method` above.
+        "hash" => false,
+        // Any's key/value views (`keys`, `values`, `kv`, `pairs`,
+        // `antipairs`, `invert`) on an undefined invocant are the
+        // empty List — raku: `Nil.keys` is `()` — not an absorbed
+        // Nil. Mirrors `nil_absorbs_method` above.
+        "keys" | "values" | "kv" | "pairs" | "antipairs" | "invert" if args.is_empty() => false,
+        // I/O routines print rather than absorb: `Nil.say` /
+        // `Nil.note` emit the gist "Nil" (and return True), while
+        // `Nil.put` / `Nil.print` coerce via `.Str`, warning "Use of
+        // Nil in string context" and printing the empty string.
+        // Route them to the normal dispatch (dispatch_say/note/
+        // put/print), the same as the `say Nil` sub form. (A
+        // positional arg — `Nil.say("x")` — is a separate
+        // X::Multi::NoMatch case handled by the catch-all below.)
+        "say" | "note" | "put" | "print" if args.is_empty() => false,
+        // `Nil` is `Cool`, so `.IO` is a real method: `Nil.IO`
+        // is the `IO::Path` type object (#9495). Mirrors
+        // `nil_absorbs_method` above.
+        "IO" if args.is_empty() => false,
+        // `Any:U`'s `EXISTS-POS`/`EXISTS-KEY` answer `False`
+        // (#13294). Mirrors `nil_absorbs_method` above.
+        "EXISTS-POS" | "EXISTS-KEY" => false,
+        _ => true,
+    }
+}
+
 impl Interpreter {
     /// The answer of `Nil`'s own method `method` (its rows, `nil_own.rs`), or
     /// `None` when `Nil` declares no candidate for these arguments.
@@ -1017,6 +1077,10 @@ impl Interpreter {
         {
             return Ok(());
         }
+        // A call `Nil` absorbs (`vm_nil_absorb_lane`).
+        if self.try_nil_absorb_lane(name, arity, modifier_idx, quoted, arg_sources_idx)? {
+            return Ok(());
+        }
         // ADR-15829: an unquoted `.WHAT` / `.HOW` on a plain value or type
         // object is answered without the probe chain below. Ahead of the
         // accessor-ref marker take, which the lane requires to be unset.
@@ -1128,6 +1192,10 @@ impl Interpreter {
         }
         let target = Self::lazy_slip_receiver(target, method);
         let target = Self::shaped_iteration_receiver(target, method);
+        if let Some(n) = Self::unread_seq_elems(&target, method, &args) {
+            self.stack.push(n);
+            return Ok(());
+        }
         if let Some(found) = self.first_over_map_grep_seq(&target, method, &args)? {
             self.stack.push(found);
             return Ok(());
@@ -2205,80 +2273,14 @@ impl Interpreter {
                         }
                         None => {}
                     }
-                    match method {
-                        // Any:U autovivification: `Any`'s growing rows build the
-                        // fresh Array of a runtime-undefined value (an
-                        // out-of-range element `@a[5]`), which the indexed-method
-                        // writeback path then stores back (ADR-11276 §9.164). A
-                        // *literal* `Nil.push` is rejected at compile time (see
-                        // compile_expr in the compiler).
-                        "push" | "append" | "unshift" | "prepend" => {
-                            // Fall through to the mutating rows below
-                        }
-                        "defined" | "Bool" | "so" | "not" | "gist" | "raku" | "WHAT" | "WHICH"
-                        | "WHERE" | "HOW" | "WHY" | "VAR" | "DEFINITE" | "isa" | "does" | "can"
-                        | "^name" | "^mro" | "^pun" | "new" | "bless" | "clone" | "item"
-                        | "self" | "sink" | "pending" | "Capture" => {
-                            // Fall through to normal dispatch
-                        }
-                        // List/iteration methods inherited from Any: Nil behaves
-                        // like a single undefined item (e.g. `Nil.grep(*.defined)`
-                        // is an empty Seq, `Nil.map(*.so)` is `(False)`), NOT a
-                        // Nil-absorbing no-op. Falling through routes these to the
-                        // normal dispatch, which treats Nil as a 1-element list.
-                        // This matters now that `for Nil { }` runs one iteration:
-                        // a Nil-returning `.grep` would otherwise iterate once over
-                        // Nil instead of zero times over an empty Seq.
-                        "grep" | "map" | "first" | "sort" | "reverse" | "list" | "List"
-                        | "Slip" | "flat" | "Seq" | "cache" | "head" | "tail" | "elems" => {
-                            // Fall through to normal dispatch
-                        }
-                        // `.hash` is `Any`'s Associative coercion: `Nil.hash` is
-                        // the empty Hash `{}` (raku: `Nil.hash.WHAT` is `(Hash)`),
-                        // not an absorbed Nil. Mirrors `nil_absorbs_method` above.
-                        "hash" => {
-                            // Fall through to normal dispatch
-                        }
-                        // Any's key/value views (`keys`, `values`, `kv`, `pairs`,
-                        // `antipairs`, `invert`) on an undefined invocant are the
-                        // empty List — raku: `Nil.keys` is `()` — not an absorbed
-                        // Nil. Mirrors `nil_absorbs_method` above.
-                        "keys" | "values" | "kv" | "pairs" | "antipairs" | "invert"
-                            if args.is_empty() =>
-                        {
-                            // Fall through to normal dispatch
-                        }
-                        // I/O routines print rather than absorb: `Nil.say` /
-                        // `Nil.note` emit the gist "Nil" (and return True), while
-                        // `Nil.put` / `Nil.print` coerce via `.Str`, warning "Use of
-                        // Nil in string context" and printing the empty string.
-                        // Route them to the normal dispatch (dispatch_say/note/
-                        // put/print), the same as the `say Nil` sub form. (A
-                        // positional arg — `Nil.say("x")` — is a separate
-                        // X::Multi::NoMatch case handled by the catch-all below.)
-                        "say" | "note" | "put" | "print" if args.is_empty() => {
-                            // Fall through to normal dispatch
-                        }
-                        // `Nil` is `Cool`, so `.IO` is a real method: `Nil.IO`
-                        // is the `IO::Path` type object (#9495). Mirrors
-                        // `nil_absorbs_method` above.
-                        "IO" if args.is_empty() => {
-                            // Fall through to normal dispatch
-                        }
-                        // `Any:U`'s `EXISTS-POS`/`EXISTS-KEY` answer `False`
-                        // (#13294). Mirrors `nil_absorbs_method` above.
-                        "EXISTS-POS" | "EXISTS-KEY" => {
-                            // Fall through to normal dispatch
-                        }
-                        _ => {
-                            // Nil-absorbing method returns Nil and touches no env.
-                            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                                "callmethod",
-                                "nil-absorb",
-                            );
-                            self.stack.push(Value::NIL);
-                            return Ok(());
-                        }
+                    if nil_dispatch_absorbs(method, &args) {
+                        // Nil-absorbing method returns Nil and touches no env.
+                        crate::vm::vm_stats::record_dispatch_entry_intercept(
+                            "callmethod",
+                            "nil-absorb",
+                        );
+                        self.stack.push(Value::NIL);
+                        return Ok(());
                     }
                 }
                 // If we have a pending Proxy subclass attribute reference and this

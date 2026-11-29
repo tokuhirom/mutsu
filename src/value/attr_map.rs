@@ -121,6 +121,17 @@ pub(crate) fn attr_twigil_base(name: &str) -> Option<(&str, bool)> {
     }
 }
 
+/// Whether the variable name `sym` spells an attribute twigil form, i.e.
+/// [`attr_twigil_base`] answers `Some` for its text. A store or mutating call
+/// asks this per execution, so the answer is memoized per symbol instead of
+/// re-parsing the name each time.
+// Cost: O(1): one atomic load once the symbol has been classified; the first
+// ask per symbol parses its text, O(len).
+pub(crate) fn is_attr_twigil_sym(sym: Symbol) -> bool {
+    static TABLE: crate::symbol::SymbolMemo = crate::symbol::SymbolMemo::new();
+    TABLE.get(sym, |text| u16::from(attr_twigil_base(text).is_some())) != 0
+}
+
 /// Return the variable sigil carried by an attribute twigil. A missing
 /// container sigil denotes the scalar form (`$!x`/`$.x`); `@` and `%` retain
 /// their container kind. This is separate from [`attr_twigil_base`] because

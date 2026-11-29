@@ -100,12 +100,7 @@ impl Interpreter {
                 let result = outcome.value.map(|v| v.truthy()).unwrap_or(false);
                 let pass = if *negated { !result } else { result };
                 break 'run if pass {
-                    let mut new_caps = RegexCaptures::default();
-                    new_caps.extend_regex_vars(outcome.writes);
-                    new_caps.extend_regex_vars([(
-                        super::regex_eval::CODE_RAN_VAR.to_string(),
-                        Value::TRUE,
-                    )]);
+                    let mut new_caps = code_ran_delta(outcome.writes);
                     new_caps.ast = outcome.made;
                     Some((pos, new_caps))
                 } else {
@@ -140,12 +135,7 @@ impl Interpreter {
             if super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| e.borrow().is_some()) {
                 break 'run None;
             }
-            let mut new_caps = RegexCaptures::default();
-            new_caps.extend_regex_vars(outcome.writes);
-            new_caps.extend_regex_vars([(
-                super::regex_eval::CODE_RAN_VAR.to_string(),
-                Value::TRUE,
-            )]);
+            let mut new_caps = code_ran_delta(outcome.writes);
             // The `make` belongs to the rule node being matched: it rides
             // the capture delta so the trail undoes it if this branch is
             // abandoned, and `build_named_candidates_from_inner` commits it
@@ -468,4 +458,30 @@ pub(in crate::runtime) fn code_needs_self(code: &str) -> bool {
             && matches!(w[1], b'!' | b'.')
             && (w[2].is_ascii_alphabetic() || w[2] == b'_')
     })
+}
+
+thread_local! {
+    /// The regex-variable map of a code block that wrote no lexical: just
+    /// the engine's `CODE_RAN_VAR` marker. Shared, so the common delta is a
+    /// refcount bump instead of a fresh map and key per block run (#12917).
+    static CODE_RAN_ONLY: std::sync::Arc<crate::value::regex_caps::RegexVarMap> =
+        std::sync::Arc::new(
+            [(super::regex_eval::CODE_RAN_VAR.to_string(), Value::TRUE)]
+                .into_iter()
+                .collect(),
+        );
+}
+
+/// The capture delta of a code block that ran: the in-regex lexicals it wrote
+/// plus the `CODE_RAN_VAR` marker.
+// Cost: O(w), w = the lexicals written; O(1) when none.
+fn code_ran_delta(writes: crate::value::ValueMap) -> RegexCaptures {
+    let mut caps = RegexCaptures::default();
+    if writes.is_empty() {
+        caps.set_regex_vars_shared(Some(CODE_RAN_ONLY.with(std::sync::Arc::clone)));
+    } else {
+        caps.extend_regex_vars(writes);
+        caps.extend_regex_vars([(super::regex_eval::CODE_RAN_VAR.to_string(), Value::TRUE)]);
+    }
+    caps
 }

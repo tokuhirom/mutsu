@@ -619,20 +619,9 @@ impl Interpreter {
             // `Value::itemize_for_element_store`, which also itemizes every
             // `Range` variant — right for its own call sites, wrong here.
             // Cost: O(1).
-            "p6scalarwithvalue" => {
-                let value = crate::runtime::types::unwrap_varref_value(
-                    args.get(1).cloned().unwrap_or(Value::NIL),
-                );
-                Ok(match value.view() {
-                    ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_) => value.item(),
-                    // A Bool is not itemized but it is still container-held: a
-                    // raw one in a Hash renders as the shorthand Pair
-                    // (`:a`/`:!a`), a contained one as `:a(Bool::False)`, and
-                    // rakudo's JSON::Fast object holds Scalars.
-                    ValueView::Bool(_) => Value::scalar(value),
-                    _ => value,
-                })
-            }
+            "p6scalarwithvalue" => Ok(nqp_p6scalarwithvalue(
+                args.get(1).cloned().unwrap_or(Value::NIL),
+            )),
             // nqp::p6bindattrinvres($obj, Type, '$!attr', $value): bind the
             // attribute and return the INVOCANT rather than the value, so a
             // mutating method stays chainable. The standard way nqp code
@@ -675,5 +664,21 @@ fn coerce_like(op: &str, elem: Option<Value>) -> Value {
         Some("i") => Value::int(elem.as_ref().map(crate::runtime::to_int).unwrap_or(0)),
         Some("n") => Value::num(elem.as_ref().map(|v| v.to_f64()).unwrap_or(0.0)),
         _ => elem.unwrap_or(Value::NIL),
+    }
+}
+
+/// `nqp::p6scalarwithvalue($descriptor, $value)`: `value` as an element
+/// container holds it. An aggregate is itemized; a Bool is not itemized but
+/// it is still container-held: a raw one in a Hash renders as the shorthand
+/// Pair (`:a`/`:!a`), a contained one as `:a(Bool::False)`, and rakudo's
+/// JSON::Fast object holds Scalars. The descriptor is not consulted. The one
+/// body of the op, for the `nqp::` table and TRIR's typed form alike.
+// Cost: O(1).
+pub(crate) fn nqp_p6scalarwithvalue(value: Value) -> Value {
+    let value = crate::runtime::types::unwrap_varref_value(value);
+    match value.view() {
+        ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_) => value.item(),
+        ValueView::Bool(_) => Value::scalar(value),
+        _ => value,
     }
 }

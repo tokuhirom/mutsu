@@ -148,6 +148,32 @@ impl TrirCompiler<'_> {
                 bits: *bits,
                 signed: *signed,
             },
+            // Back to the plain read: the loop it stands for is renamed op by
+            // op, and the caller's own peephole pass fuses it again.
+            TrOp::ScanAtPosIRef { text, pos_ref, .. } => {
+                return self.inline_op(
+                    &TrOp::OrdAtLocalRef {
+                        text: *text,
+                        pos_ref: *pos_ref,
+                    },
+                    m,
+                    shape,
+                );
+            }
+            // Back to the plain shift: the loop it stands for is renamed op
+            // by op, and the caller's own peephole pass fuses it again.
+            TrOp::ShiftCopyRun {
+                list,
+                slot,
+                bits,
+                signed,
+                ..
+            } => TrOp::ShiftIStoreLocal {
+                list: m.o(*list)?,
+                slot: m.n(*slot)?,
+                bits: *bits,
+                signed: *signed,
+            },
             TrOp::PushISlotLocalVoid { list, slot } => TrOp::PushISlotLocalVoid {
                 list: m.o(*list)?,
                 slot: m.n(*slot)?,
@@ -281,6 +307,12 @@ impl TrirCompiler<'_> {
             | TrOp::CharsS
             | TrOp::SubstrS
             | TrOp::EqAtS
+            | TrOp::FindCClassS { .. }
+            | TrOp::IsCClassS
+            | TrOp::IndexS
+            | TrOp::StrToCodesS
+            | TrOp::StrFromCodesS
+            | TrOp::P6ScalarWithValueS
             | TrOp::ConcatN(_)
             | TrOp::ConcatBin
             | TrOp::DupObj
@@ -313,6 +345,7 @@ pub(super) fn native_slot(op: &TrOp) -> Option<u16> {
         | TrOp::DecIVoid(s)
         | TrOp::JumpCmpLC { slot: s, .. }
         | TrOp::ShiftIStoreLocal { slot: s, .. }
+        | TrOp::ShiftCopyRun { slot: s, .. }
         | TrOp::PushISlotLocalVoid { slot: s, .. }
         | TrOp::OrdAtLocalSlot { pos: s, .. }
         | TrOp::JumpCmpOrdAtSlotC { pos: s, .. }

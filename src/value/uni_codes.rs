@@ -112,6 +112,32 @@ impl UniCodes {
         Some(code)
     }
 
+    /// Remove the first `n` codepoints (at most all of them): `n` shifts,
+    /// with the same lazy compaction.
+    // Cost: O(1) amortized, as for `n` calls of [`UniCodes::shift`].
+    pub fn advance(&mut self, n: usize) {
+        self.head = (self.head + n).min(self.buf.len());
+        let live = self.buf.len() - self.head;
+        if live == 0 {
+            self.clear();
+        } else if self.head > live {
+            self.compact();
+        }
+    }
+
+    /// Append `codes` (`codes.len()` pushes).
+    // Cost: O(c) amortized, c = codes appended.
+    pub fn extend_from_slice(&mut self, codes: &[u32]) {
+        if self.buf.capacity() - self.buf.len() < codes.len() {
+            let extra = codes
+                .len()
+                .max(self.buf.capacity())
+                .max(PUSH_START_CAPACITY);
+            self.buf.reserve(extra);
+        }
+        self.buf.extend_from_slice(codes);
+    }
+
     /// Insert one codepoint at the front (`nqp::unshift_i`). The dead prefix a
     /// shift left behind is reused as front slack.
     // Cost: O(1) when a shift left a dead slot, else O(e), e = elements.
@@ -191,6 +217,24 @@ impl Trace for UniCodes {
 #[cfg(test)]
 mod tests {
     use super::UniCodes;
+
+    #[test]
+    fn advance_is_n_shifts_and_extend_is_n_pushes() {
+        let mut a = UniCodes::from_vec((0..10).collect());
+        let mut b = a.clone();
+        a.advance(7);
+        for _ in 0..7 {
+            b.shift();
+        }
+        assert_eq!(a.as_slice(), b.as_slice());
+        a.advance(99);
+        assert!(a.is_empty());
+        a.extend_from_slice(&[5, 6]);
+        b.clear();
+        b.push(5);
+        b.push(6);
+        assert_eq!(a.as_slice(), b.as_slice());
+    }
 
     #[test]
     fn shift_advances_the_start_and_compacts_lazily() {

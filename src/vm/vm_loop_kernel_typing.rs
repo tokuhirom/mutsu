@@ -157,13 +157,28 @@ impl Walk<'_> {
                 OpCode::GetLocal(s) | OpCode::GetLocalMetaAssign { slot: s, .. } => {
                     stack.push(K::of(self.readable(*s)?));
                 }
+                // A captured variable read per iteration through its cell
+                // (`vm_kernel_upvalue`): an `Int`, or the helper declines.
+                OpCode::GetUpvalue { .. } => stack.push(K::Int),
+                OpCode::IndexUpvalue { .. } => {
+                    if stack.pop()? != K::Int {
+                        return None;
+                    }
+                    stack.push(K::Int);
+                }
                 // `@a[$i]`: an Int index into a read array; the element is
                 // the kind the entry settled (a different one declines there).
                 // `@g[$i]` of a grid is a row, which only a second subscript
                 // consumes; `%h{$i}` keys a hash by an Int.
                 OpCode::Index { is_positional } => {
-                    if stack.pop()? != K::Int {
+                    // A hash read takes a `"prefix$i"` key too.
+                    let key = stack.pop()?;
+                    let prefixed = matches!(key, K::IntKey(_));
+                    if key != K::Int && !(prefixed && !*is_positional) {
                         return None;
+                    }
+                    if prefixed {
+                        self.t.str_keys = true;
                     }
                     let (s, row) = match stack.pop()? {
                         K::Arr(s) => (s, false),
@@ -175,10 +190,23 @@ impl Walk<'_> {
                         (ElemShape::Array, false, true) | (ElemShape::Hash, false, false) => {
                             K::of(k)
                         }
-                        (ElemShape::Grid, false, true) => K::Row(s),
-                        (ElemShape::Grid, true, true) => K::of(k),
+                        (ElemShape::Grid, false, true) if !prefixed => K::Row(s),
+                        (ElemShape::Grid, true, true) if !prefixed => K::of(k),
                         _ => return None,
                     });
+                }
+                // `%h{$k}:delete` on a stored hash, its value only sunk.
+                OpCode::DeleteIndexNamed(
+                    _,
+                    Some(slot),
+                    crate::opcode::SubscriptKind::Associative,
+                ) if self.elem_stores.contains(&(*slot, true)) => {
+                    match stack.pop()? {
+                        K::Int => {}
+                        K::IntKey(_) => self.t.str_keys = true,
+                        _ => return None,
+                    }
+                    stack.push(K::Sunk);
                 }
                 // `@a[$i] = v` / `%h{$i} = v`: the value stays on the stack.
                 OpCode::IndexAssignLocal {

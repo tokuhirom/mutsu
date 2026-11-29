@@ -615,7 +615,17 @@ impl Interpreter {
             stmts.insert(prologue_len, Stmt::BeginPrologueEnd);
         }
         Self::insert_run_check_code(&mut stmts, prologue_len);
+        let end_start = self.control.end_phasers.len();
         self.preregister_eval_end_phasers(&stmts);
+        let end_indices: Vec<u32> = self
+            .control
+            .main_end_slots
+            .iter()
+            .filter_map(|(index, slot)| (*slot >= end_start).then_some(*index))
+            .collect();
+        if let Some(frame) = self.control.compunit_leave_frames.last_mut() {
+            frame.end_indices.extend(end_indices);
+        }
         self.preinstall_unit_our_symbols(&stmts);
         // An `our` routine is installed in its package when the unit is
         // compiled, wherever it is declared -- inside an uncalled routine
@@ -728,6 +738,7 @@ impl Interpreter {
         self.begin_unit_capture();
         let unit_depth = self.block_scope_depth;
         let mut outcome = self.eval_unit_value(&stmts, &mut free_var_writes);
+        self.refresh_unreached_eval_end_phasers();
         // The closures the unit created see its final values through `UNIT::`.
         self.settle_eval_unit_holders(unit_depth);
         self.end_unit_capture();

@@ -58,10 +58,13 @@ const BLOCK_SCOPE_ATTR: &str = "current-block-scope";
 /// The LEAVE phasers attached to one module body's own compunit while it
 /// loads, plus the import-scope depth its body started at: a `use` whose
 /// depth is no deeper than that is at the module's top level, with no
-/// enclosing block of its own.
+/// enclosing block of its own. A CHECK rewrite supersedes the phasers the
+/// original compunit installed and leaves only those of the replacement tree.
 pub(crate) struct CompunitLeaveFrame {
     pub(crate) import_base: usize,
     pub(crate) phasers: Vec<Value>,
+    pub(crate) end_indices: Vec<u32>,
+    pub(crate) superseded: bool,
 }
 
 /// Where an attach target handle files a phaser.
@@ -197,6 +200,8 @@ impl Interpreter {
         self.control.compunit_leave_frames.push(CompunitLeaveFrame {
             import_base: self.module.import_scope_stack.len(),
             phasers: Vec::new(),
+            end_indices: Vec::new(),
+            superseded: false,
         });
         let result = body(self);
         let frame = self
@@ -204,7 +209,11 @@ impl Interpreter {
             .compunit_leave_frames
             .pop()
             .expect("compunit leave frame pushed above");
-        let leave = self.run_attached_leave_phasers(frame.phasers);
+        let leave = if frame.superseded {
+            Ok(())
+        } else {
+            self.run_attached_leave_phasers(frame.phasers)
+        };
         let value = result?;
         leave.map(|()| value)
     }

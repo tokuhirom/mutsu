@@ -355,7 +355,11 @@ pub(super) fn carried_slots(
                 | OpCode::WhileLoop { .. }
                 | OpCode::ContainerizePair
                 | OpCode::WrapVarRef { .. }
-                | OpCode::CallFunc { .. } => {}
+                | OpCode::CallFunc { .. }
+                // A captured variable's read: a helper call per iteration
+                // (`vm_kernel_upvalue`), no slot carried.
+                | OpCode::GetUpvalue { .. }
+                | OpCode::IndexUpvalue { .. } => {}
                 OpCode::GetLocal(s) if array_slot(*s) => elem(*s, 0, false, false)?,
                 OpCode::GetLocal(s) if hash_slot(*s) => elem(*s, 0, false, true)?,
                 OpCode::IndexAssignLocal {
@@ -378,6 +382,12 @@ pub(super) fn carried_slots(
                 {
                     elem(*slot, *name_idx, true, true)?
                 }
+                // `%h{$k}:delete` on a plain declared hash: a store.
+                OpCode::DeleteIndexNamed(
+                    name_idx,
+                    Some(slot),
+                    crate::opcode::SubscriptKind::Associative,
+                ) if hash_slot(*slot) => elem(*slot, *name_idx, true, true)?,
                 // `@a.push($v)` on a plain declared array: an append, a store
                 // at the array's end.
                 OpCode::ArrayPush {

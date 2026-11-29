@@ -284,7 +284,13 @@ impl Interpreter {
         // block wrote to them). They are lexical to the regex, so they are
         // installed here and restored with the rest of the regex bindings —
         // `:my $x = 'y'; <?{ $x eq 'y' }>` must see 'y', not an outer `$x`.
+        //
+        // The engine's own `CODE_RAN_VAR` marker rides the same map but is no
+        // lexical: no source spelling can name it, so it is not installed.
         for (k, v) in caps.regex_vars() {
+            if k == CODE_RAN_VAR {
+                continue;
+            }
             env.push((Symbol::intern(k), v.clone()));
         }
         // The engine-scope subject: derives `$0…` texts from the live
@@ -420,8 +426,9 @@ impl Interpreter {
         // is shared with every other rule being matched right now, so it is
         // cleared for the body and restored afterwards; what the body left in it
         // is returned as `made` and travels on the capture delta instead.
-        let saved_made = self.env.get("made").cloned();
-        self.env.remove("made");
+        let made_key = crate::sym!("made");
+        let saved_made = self.env.get_sym(made_key).cloned();
+        self.env.remove_sym(made_key);
         // Marks the body as embedded regex code so a bare free variable's
         // auto-package-qualified write (`$x` inside `grammar G { … }` compiles to
         // `SetGlobal("G::x")`) is redirected back onto the lexical in `env` —
@@ -477,23 +484,26 @@ impl Interpreter {
         // `self.env` goes back to what the enclosing scope had.
         let mut writes: ValueMap = ValueMap::default();
         for k in caps.regex_vars().keys() {
+            if k == CODE_RAN_VAR {
+                continue;
+            }
             if let Some(now) = self.env.get(k)
                 && caps.regex_vars().get(k) != Some(now)
             {
                 writes.insert(k.clone(), now.clone());
             }
         }
-        let made = self.env.get("made").cloned().or_else(|| {
+        let made = self.env.get_sym(made_key).cloned().or_else(|| {
             block_slash
                 .match_ast()
                 .filter(|ast| caps.ast.as_ref() != Some(ast))
         });
         match saved_made {
             Some(v) => {
-                self.env.insert("made".to_string(), v);
+                self.env.insert_sym_noting(made_key, v);
             }
             None => {
-                self.env.remove("made");
+                self.env.remove_sym(made_key);
             }
         }
         for (k, orig) in saved {

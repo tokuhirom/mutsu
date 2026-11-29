@@ -752,6 +752,7 @@ pub(crate) use str_iter::{
 };
 pub(crate) use vm_collection::BOOT_SCALAR_VALUE_ATTR;
 pub(crate) mod list_gen;
+pub(crate) mod list_gen_mappy;
 pub(crate) mod list_gen_rotor;
 mod map_grep_items;
 pub(crate) use map_grep_items::{MapGrepChain, MapGrepItems};
@@ -783,7 +784,7 @@ pub(crate) use crate::gc::gc_contents_mut;
 pub(crate) use aliased_mut::gc_data_mut;
 pub(crate) use attr_map::{
     AttrBits, AttrKey, AttrMap, ClassLayout, OBJAT_STR_PAYLOAD, OBJAT_SUBCLASS_MARKER,
-    attr_twigil_base, attr_twigil_sigil,
+    attr_twigil_base, attr_twigil_sigil, is_attr_twigil_sym,
 };
 pub(crate) use attr_site::AttrSiteCaches;
 pub(crate) use attr_store_kind::AttrStoreKind;
@@ -877,9 +878,10 @@ thread_local! {
 /// looking for a `DESTROY` that cannot exist -- two `Symbol::intern`s per MRO
 /// level, per dead instance. On `bench-ctor` (a 21-attribute class) that was
 /// ~8 interns plus a 21-entry map clone per construction, all discarded.
-/// Read at DROP time, not at construction, so a `DESTROY` added later (an
-/// `.^add_method`, an `EVAL`ed class) still fires for everything that dies
-/// after it is registered.
+/// Read at CONSTRUCTION (`InstanceAttrs::new`), as rakudo decides: a `DESTROY`
+/// added later (an `.^add_method`, an `EVAL`ed class) fires for the instances
+/// built after it is registered, not for those already alive. The death-side
+/// reads below stay as a cheap guard.
 static ANY_DESTROY_DECLARED: AtomicBool = AtomicBool::new(false);
 
 /// Record that a user `DESTROY` submethod now exists (see
@@ -2091,7 +2093,15 @@ impl SubData {
                 .map(Value::view)
             {
                 Some(ValueView::Str(text)) => text.to_string(),
-                _ => "WhateverCode.new".to_string(),
+                // A closure keeps its source on its compiled body.
+                _ => match self
+                    .compiled_code
+                    .as_ref()
+                    .and_then(|cc| cc.whatever_source.as_deref())
+                {
+                    Some(text) => text.to_string(),
+                    None => "WhateverCode.new".to_string(),
+                },
             },
         )
     }

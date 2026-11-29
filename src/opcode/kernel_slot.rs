@@ -14,6 +14,9 @@ pub(crate) struct KernelInfo {
     pub(crate) arity: u8,
     /// The name every self-call in the body uses; `None` when there is none.
     pub(crate) self_name: Option<Symbol>,
+    /// The body's value is a comparison result (0 or 1), not an `Int`: only
+    /// a predicate (a `.grep` callback) may run such a kernel.
+    pub(crate) returns_bool: bool,
 }
 
 /// One routine's kernel state.

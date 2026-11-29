@@ -29,7 +29,7 @@
 //! - **The argument key set** is the memo key, compared exactly per call (in
 //!   any order, as a `|%_` spread passes them in hash order); the
 //!   values are not part of it, so every per-value decision is made per call
-//!   *before anything is written* ([`CtorKernel::accepts_values`]): a value
+//!   *before anything is written* (`ctor_kernel_accepts_values`): a value
 //!   the general path treats specially (`Nil`, a Proxy, a lazy or non-list
 //!   aggregate, a value failing its attribute's type) declines the kernel and
 //!   the general path runs on untouched arguments.

@@ -8,9 +8,12 @@
 //! that was ~3k instructions of a ~16k call.
 //!
 //! A site that has been answered by one of those memos records the answer
-//! here, keyed by the site (`(chunk address, ip)`). The next call at the site
-//! checks the receiver's class and the registry generations and goes straight
-//! to the memo's replay, in front of every layer.
+//! here, keyed by the site (`(chunk address, ip)`) and the receiver's class,
+//! so a polymorphic site (`$shape.area` over circles, rectangles and
+//! triangles) keeps one answer per class instead of overwriting a single
+//! one on every class change. The next call at the site with a receiver of a
+//! recorded class checks the registry generations and goes straight to the
+//! memo's replay, in front of every layer.
 //!
 //! # Why an entry may answer for the site
 //!
@@ -39,6 +42,11 @@
 //! lock.
 
 use super::*;
+
+/// The most entries the site table holds before it starts over: a
+/// megamorphic site adds one entry per receiver class, and the table must not
+/// grow with the number of classes a program creates.
+const METHOD_SITE_IC_CAPACITY: usize = 4096;
 
 /// What a site answered the last time.
 #[derive(Debug, Clone)]
@@ -164,12 +172,14 @@ impl Interpreter {
         }
         let method_generation = self.registry().method_generation;
         let write_generation = self.registry_write_generation();
-        if self.caches.method_site_ic_generation != method_generation {
+        if self.caches.method_site_ic_generation != method_generation
+            || self.caches.method_site_ic.len() >= METHOD_SITE_IC_CAPACITY
+        {
             self.caches.method_site_ic_generation = method_generation;
             self.caches.method_site_ic.clear();
         }
         self.caches.method_site_ic.insert(
-            key,
+            (key.0, key.1, class),
             MethodSiteIcEntry {
                 class,
                 method,
@@ -210,7 +220,7 @@ impl Interpreter {
         if !self.stack[target_idx].is_instance_value() {
             return None;
         }
-        let hit = self.method_site_ic_hit(code, ip, key);
+        let hit = self.method_site_ic_hit(code, ip, key, (method, arity, mutating));
         if hit.is_some() {
             self.caches.method_site_ic_site = None;
         }
@@ -270,13 +280,14 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
         key: (usize, u32),
+        (method, arity, mutating): (Symbol, usize, bool),
     ) -> Option<Result<(), RuntimeError>> {
-        let entry = self.caches.method_site_ic.get(&key)?;
-        let (method, arity, mutating) = site_shape(code, ip)?;
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
         let ValueView::Instance { class_name, .. } = self.stack[target_idx].view() else {
             return None;
         };
+        let key = (key.0, key.1, class_name);
+        let entry = self.caches.method_site_ic.get(&key)?;
         if entry.class != class_name || entry.method != method {
             return None;
         }
