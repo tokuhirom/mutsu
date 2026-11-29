@@ -333,12 +333,12 @@ pub(super) unsafe extern "C" fn set_local_decl(
 ) -> u32 {
     let (interp, code) = unsafe { (&mut *interp, &*code) };
     // bit 0: explicit initializer; bit 1: already type-checked.
-    panic_boundary(
-        || match interp.exec_set_local_decl_op(code, idx, flags & 1 != 0, flags & 2 != 0) {
+    panic_boundary(|| {
+        match interp.exec_set_local_decl_op(code, idx, flags & 1 != 0, flags & 2 != 0) {
             Ok(()) => JIT_STATUS_OK,
             Err(e) => park_err(interp, e),
-        },
-    )
+        }
+    })
 }
 
 /// Dedicated shims for the payload-free fallible opcodes (arith / compare /
