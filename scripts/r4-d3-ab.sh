@@ -6,14 +6,17 @@
 set -uo pipefail
 A=$1
 B=$2
-N=${AB_RUNS:-31}
+N=${AB_RUNS:-61}
 BENCHES="bench-class bench-json-fast-encode bench-json-fast"
 export MUTSU_JIT=on
 med() { sort -g "$1" | awk '{v[NR]=$1} END{print v[int((NR+1)/2)]}'; }
 one() { # bin bench -> "wall section"
-    local s e sec
+    local s e sec cache
+    # One module cache per binary: the cache is keyed by the executable, so
+    # alternating two binaries over one cache recompiles on every run.
+    cache=$PWD/tmp/ab/cache-$(echo "$1" | md5sum | cut -c1-12)
     s=$(date +%s.%N)
-    sec=$(timeout 120 "$1" "benchmarks/$2.raku" 2>/dev/null | sed -n 's/^bench-section-seconds: //p' | tail -1)
+    sec=$(XDG_CACHE_HOME=$cache timeout 120 "$1" "benchmarks/$2.raku" 2>/dev/null | sed -n 's/^bench-section-seconds: //p' | tail -1)
     e=$(date +%s.%N)
     echo "$(echo "$e - $s" | bc) ${sec:-NA}"
 }
