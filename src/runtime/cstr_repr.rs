@@ -45,11 +45,45 @@ const MANAGED_STRING_ATTR: &str = "cstr";
 /// library itself".
 // Cost: O(n), n = bytes.
 fn leak_c_string(bytes: &[u8]) -> usize {
-    let mut owned = Vec::with_capacity(bytes.len() + 1);
-    owned.extend_from_slice(bytes);
-    owned.push(0);
-    // Leaking is the whole contract; the C library owns this buffer now.
-    Box::leak(owned.into_boxed_slice()).as_ptr() as usize
+    #[cfg(feature = "libc")]
+    {
+        c_heap_string(bytes) as usize
+    }
+    #[cfg(not(feature = "libc"))]
+    {
+        // No C to hand it to (wasm32): the Rust allocator is as good as any.
+        let mut owned = Vec::with_capacity(bytes.len() + 1);
+        owned.extend_from_slice(bytes);
+        owned.push(0);
+        Box::leak(owned.into_boxed_slice()).as_ptr() as usize
+    }
+}
+
+/// A NUL-terminated copy of `bytes` in the C library's heap (`libc::malloc`),
+/// for a buffer whose ownership passes to C: an explicitly-managed string, or
+/// a `Str` a callback returns. C may `free()` it, as on Rakudo, whose MoarVM
+/// allocates these with the C `malloc` too. Rust's global allocator is not
+/// the C one (ADR-19198: jemalloc, `_rjem_`-prefixed), so a buffer from it
+/// would corrupt the C heap when freed there.
+// Cost: O(n), n = bytes.
+#[cfg(feature = "libc")]
+pub(crate) fn c_heap_string(bytes: &[u8]) -> *mut std::ffi::c_char {
+    let len = bytes.len();
+    let size = len.checked_add(1).expect("C string length overflows usize");
+    // SAFETY: `malloc` has no preconditions; a null result is handled below.
+    let ptr = unsafe { libc::malloc(size) }.cast::<u8>();
+    if ptr.is_null() {
+        std::alloc::handle_alloc_error(
+            std::alloc::Layout::from_size_align(size, 1).expect("size checked above"),
+        );
+    }
+    // SAFETY: `ptr` is a fresh, non-null allocation of `len + 1` bytes, and
+    // `bytes` cannot overlap it.
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, len);
+        *ptr.add(len) = 0;
+    }
+    ptr.cast()
 }
 
 impl Interpreter {

@@ -317,12 +317,15 @@ fn encode_word_result(ret: CType, v: &Value) -> u64 {
             .unwrap_or(0.0)
             .to_bits(),
         CType::Str => {
-            // The C side owns nothing here and NativeCall does not free strings
-            // handed to it, so the buffer is leaked for the process — the same
-            // contract Rakudo documents for callback string returns.
-            match std::ffi::CString::new(v.to_string_value()) {
-                Ok(s) => s.into_raw() as usize as u64,
-                Err(_) => 0,
+            // NativeCall does not free strings handed to it, so the buffer is
+            // leaked for the process unless the C side frees it — the same
+            // contract Rakudo documents for callback string returns. It lives
+            // in the C heap so that a C `free()` of it is valid (ADR-19198).
+            let s = v.to_string_value();
+            if s.as_bytes().contains(&0) {
+                0
+            } else {
+                crate::runtime::cstr_repr::c_heap_string(s.as_bytes()) as usize as u64
             }
         }
         CType::Pointer | CType::CArray | CType::Buf | CType::Callback => {
