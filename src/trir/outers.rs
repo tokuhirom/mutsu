@@ -57,17 +57,17 @@ impl Interpreter {
         // its free variables are that activation's cells, so a binding
         // resolved here belongs to this activation only and is never cached.
         let activation = self.env().runs_in_activation_frame();
-        // One probe on the hot path. The frame stacks borrow nothing from the
-        // cache, so the entry can stay borrowed while the values are pushed.
+        // One probe on the hot path. A hit loads nothing: each slot stays
+        // empty until the body reads it, from the bindings this seed found
+        // (`TrStacks::ensure_outer`), so a routine whose free variables sit
+        // on a branch it rarely takes (as JSON::Fast's `str-escape` does)
+        // neither clones nor releases them (#19665).
         if !activation
             && let Some((g, p, bindings)) = self.trir_outer_cache.get(&key)
             && *g == cache_gen
             && *p == pkg
         {
-            for v in bindings {
-                let v = super::entry::deref_cell(v);
-                self.trir.outers.push(v);
-            }
+            self.trir.seed_lazy(bindings);
             return true;
         }
         let mut bindings = Vec::with_capacity(chunk.outers.len());
@@ -83,7 +83,7 @@ impl Interpreter {
         }
         for v in &bindings {
             let v = super::entry::deref_cell(v);
-            self.trir.outers.push(v);
+            self.trir.outers.push(Some(v));
         }
         // Only a binding `unit_lexical_gen` covers may be cached: a shared
         // CELL, or a value read out of `package_lexicals`, whose every
@@ -95,7 +95,7 @@ impl Interpreter {
         if all_stable && !activation && !self.lexicals.lexsub_free_aliases.contains_key(&chunk.name)
         {
             self.trir_outer_cache
-                .insert(key, (cache_gen, pkg, bindings));
+                .insert(key, (cache_gen, pkg, bindings.into()));
         }
         true
     }
@@ -130,9 +130,30 @@ impl Interpreter {
             && *g == self.trir_outer_cache_gen()
             && *p == self.current_package_sym()
         {
+            // Most calls write none of the free variables, so a slot usually
+            // still holds what its binding holds: leave it, rather than clone
+            // the same word again and release the copy it replaces (#19537).
+            // A slot not read yet stays empty: its first read loads the
+            // binding as it is then. The call may have re-resolved the
+            // bindings (a recursive seed after a rebind), so the region
+            // loads from the cache's current ones.
+            self.trir.refresh_outer_src(base, bindings);
             for (i, v) in bindings.iter().enumerate() {
-                let v = super::entry::deref_cell(v);
-                self.trir.outers[base + i] = v;
+                let Some(slot) = &mut self.trir.outers[base + i] else {
+                    continue;
+                };
+                match v.as_container_ref() {
+                    Some(cell) => {
+                        if !cell.holds_binding(slot) {
+                            *slot = cell.load();
+                        }
+                    }
+                    None => {
+                        if !v.same_binding(slot) {
+                            *slot = v.clone();
+                        }
+                    }
+                }
             }
             return true;
         }
@@ -147,7 +168,7 @@ impl Interpreter {
         }
         for (i, v) in fresh.iter().enumerate() {
             let v = super::entry::deref_cell(v);
-            self.trir.outers[base + i] = v;
+            self.trir.outers[base + i] = Some(v);
         }
         true
     }

@@ -421,8 +421,31 @@ impl Interpreter {
                 has_slip: Self::decode_arg_slip_positions_at(code, idx).is_some(),
             })
         })?;
+        // A sigilless parameter its light frame's record keeps as readonly is
+        // a value, not a variable, exactly like a readonly term (filtered
+        // above, at decode time): its source entry is dropped for this call
+        // (#19455). Only a call that passes one pays for the copy.
+        let mut readonly_sources: Option<Vec<crate::symbol::Symbol>> = None;
         for &(name, slot) in &decode.slots {
+            if self.light_sigilless_slot_mark(code, slot as usize) == Some(true) {
+                readonly_sources.get_or_insert_with(Vec::new).push(name);
+                continue;
+            }
             self.pending_call_arg_source_slots.insert(name, slot);
+        }
+        if let Some(readonly_sources) = readonly_sources {
+            let names = decode
+                .names
+                .iter()
+                .map(|name| {
+                    name.clone().filter(|n| {
+                        !readonly_sources
+                            .iter()
+                            .any(|sym| sym.with_str(|s| s == n.as_str()))
+                    })
+                })
+                .collect();
+            return Some((std::sync::Arc::new(names), decode.has_slip));
         }
         Some((decode.names.clone(), decode.has_slip))
     }

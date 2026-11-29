@@ -7596,6 +7596,11 @@ impl Interpreter {
                         // which has no container to hand on. A sigiled source
                         // never carries this marker.
                         Some((name, _, _)) => {
+                            // A light-bound sigilless parameter answers from
+                            // its frame's record (#19455).
+                            if let Some(readonly) = self.light_sigilless_sym_mark(name) {
+                                return !readonly;
+                            }
                             return !name.with_str(|s| {
                                 crate::env::sigilless_readonly_keys_possible()
                                     && matches!(

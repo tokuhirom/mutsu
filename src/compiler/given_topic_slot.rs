@@ -224,10 +224,13 @@ impl super::Compiler {
                 self.local_map.insert("_".to_string(), slot);
             }
             None => {
-                let given_topic = crate::symbol::wk::given_topic();
+                // A slot-closed `given` or implicit-topic `for` (the two
+                // topicalizers that map `$_` to a hidden slot of their own).
                 let hides = saved.is_some_and(|s| {
-                    self.code.locals.get(s as usize).map(String::as_str)
-                        == Some(given_topic.as_str())
+                    self.code
+                        .locals
+                        .get(s as usize)
+                        .is_some_and(|name| crate::symbol::is_topic_slot_name(name))
                 });
                 if !hides {
                     // Nothing to hide: leave `local_map` as the body's own

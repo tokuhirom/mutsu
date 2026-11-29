@@ -125,3 +125,39 @@ value from the slot (it has no env mirror).
 Measured (callgrind slope, profiling build): `sub f(Mu \m) { my \k = m{'a'}; 1 }` in a script
 33.5k -> 18.5k Ir; a module helper of Monad's shape (`my \key = ...; my \hit = $cache{key}`)
 63.2k -> 60.2k.
+
+## Amendment (2026-11-29): light-bound sigilless parameters keep their verdict in the frame
+
+#19455. A sigilless parameter (`sub f(\v)`) bound on the positional-light call path used to
+write the same `__mutsu_sigilless_readonly::\v` marker the general binder writes. On that path
+it was the frame's first by-name write, so it made the born-empty env overlay allocate (and be
+dropped) on every call: ~7.3% of the allocated blocks of `bench-json-fast-encode`, whose
+`jsonify(\obj)`, `str-escape(\text)` and `pretty-*` helpers take one each.
+
+A parameter's verdict is a run-time fact (a value argument binds readonly, a variable or a
+cell writes through), so it cannot be a slot flag as in D1. It lives in the light frame
+instead:
+
+- `CompiledCode::lean_sigilless_param_slot` applies D2's test to a parameter slot: not
+  `needs_env_sync`, not a duplicated name, no reflective capture, and no stashed body that runs
+  by name (`BindingFlags::named_by_stashed_body`). The light binder also requires that it did
+  not mirror the parameter into the env (`needs_env`).
+- For such a slot the light binder writes no marker. It records the parameter's name and
+  verdict in `LexicalState::light_sigilless_marks` (up to four parameters per frame; more keep
+  markers), tagged with the frame's `Locals::base` and the body's address. The call saves the
+  previous record and restores it where the frame closes (both `pop_frame` sites, the
+  panic-recovery one included), so the record always describes a live frame or none.
+- The readers the body's own ops reach ask the record first: `CheckReadOnly` (and its gate),
+  the `SetLocal` refusal and its `STORE` pass-through, `++`/`--`/`OP=`, `WrapVarRef` and `.VAR`
+  (through `readonly_term_holds_value`, so a readonly parameter passes its value as D3's
+  readonly terms do), `MarkSigillessBindSource`, and `name_is_readonly_binding_for` /
+  `sigilless_name_marked_readonly` while the frame is current. A writable parameter's entry also
+  shadows a same-named marker an outer frame left visible, which the binder used to do by
+  writing `False`.
+- A callee's general binder runs with the callee's frame pushed, so it cannot see the caller's
+  record. As D3 does for readonly terms at decode time, the call site drops a readonly
+  parameter's arg-source entry for that call (`decode_arg_sources_shared`): the binder sees a
+  value with no source variable, so an `is rw` parameter refuses it and a multi candidate with
+  one does not match (which mutsu got wrong before).
+
+The method light path and the general binder still write markers.

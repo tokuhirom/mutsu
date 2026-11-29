@@ -397,6 +397,15 @@ pub(crate) struct ForLoopSpec {
     /// nothing in the body reads the topic by name, and the env keeps the
     /// enclosing topic, which is what a `$_` after the loop reads anyway.
     pub(crate) topic_slot_only: bool,
+    /// `topic_local` is the loop's own topic slot (`__mutsu_for_topic`) for a
+    /// body the `given` slice's allow-list proves reads `$_` only through
+    /// the compiler (ADR-19613 D1, `given_topic_slot::topic_slot_closed`).
+    /// Unlike [`Self::topic_slot_only`] the body may hand `$_` to a callee
+    /// that writes through it, so the slot holds the element's own cell when
+    /// the loop has one. The VM binds the item in the slot alone, and also in
+    /// the env's `_` only while the program may read lexicals by a run-time
+    /// name (`reflective_name_access_possible` / `caller_frame_read_possible`).
+    pub(crate) topic_slot_alias: bool,
     /// The single named parameter (`-> $w`) is read only through its fresh
     /// slot `param_local`: the body cannot observe how it is bound
     /// (`for_topic_alias::param_alias_unobservable`), so the VM may skip its
@@ -10076,6 +10085,24 @@ impl CompiledCode {
             && !self.needs_reflective_capture
     }
 
+    /// Whether slot `idx`, holding a sigilless parameter, is one only this
+    /// chunk's own ops can name, by the test of
+    /// [`Self::lean_readonly_term_slot`]: no closure captures it, no by-name or
+    /// reflective lookup and no stashed by-name body reaches it, and no other
+    /// declaration shares its name. A positional-light call keeps such a
+    /// parameter's readonly verdict in the light frame's own record instead of
+    /// an env marker (#19455).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn lean_sigilless_param_slot(&self, idx: usize) -> bool {
+        self.binding_descs
+            .get(idx)
+            .is_some_and(|d| !d.flags.named_by_stashed_body())
+            && !self.dup_named_locals.get(idx).copied().unwrap_or(true)
+            && !self.needs_env_sync.get(idx).copied().unwrap_or(true)
+            && !self.needs_reflective_capture
+    }
+
     /// Whether slot `idx` is a sigilless term bound to a subscript's or a
     /// call's result ([`BindingFlags::bound_expr_term`](crate::binding_desc::BindingFlags::bound_expr_term))
     /// that only this chunk's own ops can name, by the same test as
@@ -10416,6 +10443,7 @@ impl CompiledCode {
                 if desc.flags.readonly_term() {
                     desc.flags.note_other_term_decl();
                 }
+                desc.flags.note_named_by_stashed_body();
             }
         }
         // A dynamic `&*name` parameter is read by name from callees' frames, so

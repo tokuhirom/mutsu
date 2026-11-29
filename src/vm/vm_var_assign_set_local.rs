@@ -528,14 +528,7 @@ impl Interpreter {
         // (the common name, even in a program that has bound some other
         // sigilless name) is answered by one flag-word read, where `get_sym`
         // hashes the frame's own overlay before it can say so (#15981).
-        crate::env::sigilless_readonly_keys_possible()
-            && code.readonly_sym(idx).is_some_and(|sym| {
-                crate::symbol::maybe_env_key(sym)
-                    && matches!(
-                        self.env().get_sym(sym).map(Value::view),
-                        Some(ValueView::Bool(true))
-                    )
-            })
+        self.sigilless_slot_readonly_marked(code, idx)
     }
 
     /// Whether the typed branch of the full store path would be the IDENTITY
@@ -2695,14 +2688,8 @@ impl Interpreter {
         // outright when no `__mutsu_sigilless_*` key has ever been created, so a
         // program with no sigilless/`:=` binding pays no `format!` per store.
         if !is_vardecl
-            && crate::env::sigilless_readonly_keys_possible()
-            && let Some(readonly_sym) = code.readonly_sym(idx)
-            && crate::symbol::maybe_env_key(readonly_sym)
+            && self.sigilless_slot_readonly_marked(code, idx)
             && let Some(alias_sym) = code.alias_sym(idx)
-            && matches!(
-                self.env().get_sym(readonly_sym).map(Value::view),
-                Some(ValueView::Bool(true))
-            )
             && !matches!(
                 self.env().get_sym(alias_sym).map(Value::view),
                 Some(ValueView::Str(_))
