@@ -1,5 +1,5 @@
 //! `nqp::istype(EXPR, Type)` whose type operand compiles to a constant type
-//! object becomes [`OpCode::NqpIsTypeC`] (`runtime::nqp_istype_site`).
+//! object becomes [`OpCode::NqpIsTypeC`] (`crate::nqp_istype_site`).
 
 use super::*;
 
@@ -35,7 +35,7 @@ impl Compiler {
                 self.code.ops.pop();
                 self.code.op_lines.pop();
                 self.code.emit(OpCode::NqpIsTypeC(Box::new(
-                    crate::runtime::nqp_istype_site::NqpIsTypeSite::new(type_name),
+                    crate::nqp_istype_site::NqpIsTypeSite::new(type_name),
                 )));
             }
             None => {

@@ -2895,9 +2895,9 @@ pub(crate) enum OpCode {
     /// `nqp::istype(EXPR, Type)` whose type operand compiled to a lone
     /// `LoadConst` of a type object: the tested value is on the stack, the
     /// type is the site's, and the site keeps a copy of the type-check memo's
-    /// answer per built-in receiver kind (`runtime::nqp_istype_site`).
+    /// answer per built-in receiver kind (`crate::nqp_istype_site`).
     /// Otherwise the same work as [`OpCode::NqpOp`] for `nqp::istype`.
-    NqpIsTypeC(Box<crate::runtime::nqp_istype_site::NqpIsTypeSite>),
+    NqpIsTypeC(Box<crate::nqp_istype_site::NqpIsTypeSite>),
     /// Expression-level function call whose literal named args travel
     /// out-of-band: `arity` values on the stack, of which the positions
     /// listed in `CompiledCode::named_arg_specs[spec_idx]` are named-arg

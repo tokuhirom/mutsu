@@ -1,6 +1,6 @@
 //! `OpCode::NqpIsTypeC`: `nqp::istype(EXPR, Type)` whose type operand the
 //! compiler folded to a constant type object
-//! (`runtime::nqp_istype_site`).
+//! (`crate::nqp_istype_site`).
 
 use super::*;
 
@@ -18,7 +18,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         ip: usize,
-        site: &crate::runtime::nqp_istype_site::NqpIsTypeSite,
+        site: &crate::nqp_istype_site::NqpIsTypeSite,
     ) -> Result<(), RuntimeError> {
         self.sync_source_line(code, ip);
         let Some(top) = self.stack.last() else {
@@ -45,10 +45,11 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        static ISTYPE: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
-        let id = *ISTYPE.get_or_init(|| {
-            crate::runtime::nqp_op_ids::nqp_op_id("istype").expect("nqp::istype is registered")
-        });
+        static ISTYPE: std::sync::OnceLock<Option<u16>> = std::sync::OnceLock::new();
+        let Some(id) = *ISTYPE.get_or_init(|| crate::runtime::nqp_op_ids::nqp_op_id("istype"))
+        else {
+            return Err(RuntimeError::new("nqp::istype is not registered"));
+        };
         self.stack.push(site.ty.clone());
         self.explode_if_fatal_failure_in_call_args("istype", 2)?;
         if let Err(e) = self.exec_nqp_op(id, 2) {
