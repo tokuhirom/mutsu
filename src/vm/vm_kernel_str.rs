@@ -18,11 +18,11 @@
 //!   is snapshotted at each iteration start like any carried word; the entry
 //!   truncates the buffer back to it ([`Value::truncate_str_to`]). Only a
 //!   literal whose join cannot compose is admitted
-//!   (`vm_loop_kernel_types::str_append_const`), so the bytes before the join
+//!   ([`str_append_const`]), so the bytes before the join
 //!   are untouched and the prefix is exactly the earlier string.
 
-use super::*;
 use super::vm_kernel_elem::{KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK};
+use super::*;
 use crate::value::StrAppendPlan;
 use std::borrow::Cow;
 
@@ -85,4 +85,41 @@ pub(super) unsafe extern "C" fn kernel_str_append(
         *v = lhs.str_appended_nfc(&plan);
     }
     KERNEL_ELEM_OK
+}
+
+/// The byte length of constant `idx` when it is a `Str` that a kernel may
+/// append to an append-only `Str` slot: one whose append is a plain push
+/// ([`StrAppendPlan::Direct`] with the text unchanged), so the join cannot
+/// compose and truncating to the earlier length undoes it exactly.
+///
+/// [`StrAppendPlan::Direct`]: crate::value::StrAppendPlan::Direct
+// Cost: O(m), m = the constant's length; once per kernel compile.
+pub(super) fn str_append_const(code: &CompiledCode, idx: u32) -> Option<usize> {
+    let ValueView::Str(s) = code.constants.get(idx as usize)?.view() else {
+        return None;
+    };
+    let text: &str = &s;
+    match crate::value::StrAppendPlan::for_suffix(text) {
+        crate::value::StrAppendPlan::Direct(std::borrow::Cow::Borrowed(_)) => Some(text.len()),
+        _ => None,
+    }
+}
+
+/// The typing of `ConcatAssignLocal(slot, _)` with `rhs` on the stack:
+/// admitted (`Some`) when `slot` is an append-only `Str` slot of the region
+/// (`SlotKind::StrLen`; a loop variable never is one) and `rhs` is a literal
+/// [`str_append_const`] admits.
+// Cost: O(log s + m), s = slots the region touches, m = the literal's length.
+pub(super) fn append_typed(
+    code: &CompiledCode,
+    slot_kind: &std::collections::BTreeMap<u32, crate::opcode::kernel_slot::SlotKind>,
+    slot: u32,
+    rhs: super::vm_loop_kernel_types::K,
+) -> Option<()> {
+    let super::vm_loop_kernel_types::K::StrConst(c) = rhs else {
+        return None;
+    };
+    (slot_kind.get(&slot) == Some(&crate::opcode::kernel_slot::SlotKind::StrLen)
+        && str_append_const(code, c).is_some())
+    .then_some(())
 }

@@ -423,7 +423,7 @@ impl Em<'_, '_> {
     /// `c` after checking the buffer is still that long, and the length moves
     /// by the literal's bytes. A decline bails before anything is appended.
     pub(super) fn str_append(&mut self, slot: u32, c: u32) -> Option<()> {
-        let added = super::vm_loop_kernel_types::str_append_const(self.code, c)?;
+        let added = super::vm_kernel_str::str_append_const(self.code, c)?;
         let (var, _) = *self.vars.get(&slot)?;
         let len = self.b.use_var(var);
         let idx = self.b.ins().iconst(types::I64, c as i64);

@@ -369,19 +369,10 @@ impl Walk<'_> {
                     edge(&mut incoming, *t as usize, &stack)?;
                     open = false;
                 }
-                // `$s ~= "lit"` on an append-only `Str` slot: a helper call
-                // that pushes the literal (`vm_kernel_str`). Only a literal
-                // whose join cannot compose, so a bail undoes it by truncation.
+                // `$s ~= "lit"` on an append-only `Str` slot (`vm_kernel_str`).
                 OpCode::ConcatAssignLocal(s, _) => {
-                    let K::StrConst(c) = stack.pop()? else {
-                        return None;
-                    };
-                    if self.t.slot_kind.get(s) != Some(&SlotKind::StrLen)
-                        || self.loop_vars.contains(s)
-                        || super::vm_loop_kernel_types::str_append_const(self.code, c).is_none()
-                    {
-                        return None;
-                    }
+                    let rhs = stack.pop()?;
+                    super::vm_kernel_str::append_typed(self.code, &self.t.slot_kind, *s, rhs)?;
                 }
                 OpCode::CheckReadOnly(n) => self.t.readonly_checks.push((false, *n)),
                 OpCode::CheckReadOnlyModify(n) => self.t.readonly_checks.push((true, *n)),

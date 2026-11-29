@@ -258,7 +258,10 @@ mod tests {
         let mut s = Value::str("abcd".to_string());
         let alias = s.clone();
         assert!(s.truncate_str_to(1));
-        assert_eq!((s.to_string_value(), alias.to_string_value()), ("a".into(), "abcd".into()));
+        assert_eq!(
+            (s.to_string_value(), alias.to_string_value()),
+            ("a".into(), "abcd".into())
+        );
         // Past the end, or inside a char: refused.
         let mut w = Value::str("a☃".to_string());
         assert!(!w.truncate_str_to(9) && !w.truncate_str_to(2));
