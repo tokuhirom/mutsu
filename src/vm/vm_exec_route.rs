@@ -202,6 +202,9 @@ impl Interpreter {
             | OpCode::SetSuperset
             | OpCode::SetSymDiff(..)
             | OpCode::SetUnion(..)
+            | OpCode::SinkPop(..)
+            | OpCode::SinkPopCall(..)
+            | OpCode::SinkPopKeepProxy(..)
             | OpCode::StrBitAnd
             | OpCode::StrBitOr
             | OpCode::StrBitXor
@@ -217,10 +220,7 @@ impl Interpreter {
             | OpCode::PopBlockFrame
             | OpCode::PushBlockFrame
             | OpCode::SeqToList
-            | OpCode::SinkPop(..)
             | OpCode::SinkPopAssign
-            | OpCode::SinkPopCall(..)
-            | OpCode::SinkPopKeepProxy(..)
             | OpCode::ThrowIfFailure
             | OpCode::WarnSuppressPop
             | OpCode::WarnSuppressPush => self.exec_ops_group_07(code, ip, compiled_fns),
