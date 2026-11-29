@@ -35,8 +35,12 @@ pub(crate) struct TrStacks {
     pub(crate) ol: Vec<Value>,
     /// Boxed operand stack.
     pub(crate) os: Vec<Value>,
-    /// Each live frame's resolved free variables, oldest frame first.
-    pub(crate) outers: Vec<Value>,
+    /// Each live frame's free variables, oldest frame first. A slot is
+    /// `None` until the body first reads it (`outers.rs`, #19665): a seed
+    /// from the binding cache loads nothing, so a variable the call never
+    /// reads costs no clone and no release. `None` is the `Value` niche, so
+    /// a slot is still one word.
+    pub(crate) outers: Vec<Option<Value>>,
     /// A spare, empty argument vector for the generic `nqp::` op
     /// (`TrOp::NqpOpGen`). Never holds a value outside that one call.
     pub(crate) nqp_args: Vec<Value>,
@@ -115,14 +119,24 @@ impl TrStacks {
         self.ol
             .iter()
             .chain(self.os.iter())
-            .chain(self.outers.iter())
+            .chain(self.outers.iter().flatten())
+    }
+
+    /// The loaded free variable in absolute slot `abs`. A reader first makes
+    /// sure it is loaded (`Interpreter::trir_ensure_outer`).
+    // Cost: O(1).
+    #[inline(always)]
+    pub(crate) fn outer(&self, abs: usize) -> &Value {
+        self.outers[abs]
+            .as_ref()
+            .expect("a TRIR free variable is loaded before it is read")
     }
 }
 
 /// Truncate `v` to `len` when it is longer.
 // Cost: O(k), k = values dropped.
 #[inline]
-fn drop_above(v: &mut Vec<Value>, len: usize) {
+fn drop_above<T>(v: &mut Vec<T>, len: usize) {
     if v.len() > len {
         v.truncate(len);
     }
