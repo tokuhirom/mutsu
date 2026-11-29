@@ -2,7 +2,7 @@
 
 - **Status**: Accepted (maintainer decision 2026-11-29). Amendment §D2a (the spec gate epoch):
   Accepted (maintainer decision 2026-11-29, on #19629). Amendment §D2b (no loop-level guard
-  hoisting yet): Proposed.
+  hoisting yet): Accepted (maintainer decision 2026-11-29, on #19651).
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#19537](https://github.com/tokuhirom/mutsu/issues/19537) (sub-issue of
   [#19293](https://github.com/tokuhirom/mutsu/issues/19293), the OO bench rows)
@@ -234,7 +234,7 @@ cost, but gives a loop-level guard nothing to hoist. A per-latch bit mask instea
 would let a cleared latch re-enable arms, but it needs every latch's clear transition to be exact,
 which several are not (the wrap table, the dirty set).
 
-### D2b. Amendment: no loop-level guard hoisting yet; the registry generations stay unfolded (Proposed)
+### D2b. Amendment: no loop-level guard hoisting yet; the registry generations stay unfolded (Accepted)
 
 **Context.** §D2a called the epoch word the guard-hoisting precursor: a loop would check the epoch
 and the two registry generations once at entry, and the arms inside would skip them. Before
