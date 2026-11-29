@@ -95,6 +95,38 @@ pub(crate) struct CtorKernel {
     fresh: Box<[FreshAttr]>,
 }
 
+impl CtorKernel {
+    /// For a Pair-free call whose argument `pos` carries key `order[pos]`
+    /// (`n` arguments): the slot each argument goes to, when every argument
+    /// is stored as it is for a built-in scalar -- a `$` attribute with no
+    /// type, no smiley and no descriptor name, in a declared slot (see
+    /// [`Interpreter::run_ctor_kernel_direct`]). `None` otherwise.
+    // Cost: O(a), a = arguments.
+    pub(crate) fn direct_slots(
+        &self,
+        plan: &NativeCtorPlan,
+        order: &ArgOrder,
+        n: usize,
+    ) -> Option<Box<[u32]>> {
+        (0..n)
+            .map(|pos| match *self.steps.get(*order.get(pos)? as usize)? {
+                ArgStep::Store {
+                    attr_idx,
+                    slot: Some(slot),
+                    sigil: '$',
+                    check:
+                        StoreCheck {
+                            typed: false,
+                            definite: None,
+                        },
+                    ..
+                } if plan.attr_descriptor_names[attr_idx as usize].is_none() => Some(slot),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
 /// A class's kernels: the shapes seen so far, a refused shape included as
 /// `None` so it is not re-analysed per call.
 pub(crate) type CtorKernels = std::sync::Mutex<Vec<(KernelKeys, Option<Arc<CtorKernel>>)>>;
@@ -234,6 +266,55 @@ impl Interpreter {
                 None => attrs.insert(sym, stored),
             };
         }
+        Self::seed_fresh_attrs(plan, kernel, &mut attrs);
+        let inv = Value::make_instance(class_name, attrs);
+        if plan.has_tweak
+            && let KernelArgs::Pairs(pairs) = args
+        {
+            match self.run_tweak_phase(class_name, &inv, pairs) {
+                Ok(Ok(())) => {}
+                // `fail` inside TWEAK: the Failure is the construction's result.
+                Ok(Err(failure)) => return Some(Ok(failure)),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        Some(Ok(inv))
+    }
+
+    /// [`Self::run_ctor_kernel`] for a call site whose every argument the
+    /// kernel stores as it is when the value is a built-in scalar
+    /// (`direct_slots`, argument `pos` going to slot `slots[pos]`). `None`,
+    /// with nothing published, when a value is not one: the caller then runs
+    /// the general kernel on the same arguments.
+    ///
+    /// For an `Int`, `Num`, `Str`, `Bool`, `Rat`, `FatRat` or `Complex` the
+    /// general store (`ctor_kernel_store_value`) answers the value itself for
+    /// a `$` attribute with no type and no smiley, and stamps nothing on an
+    /// attribute with no descriptor name; this is that store with the
+    /// per-argument decisions taken once, when the slots were computed.
+    // Cost: O(a + n), a = arguments, n = attributes (the template clone).
+    pub(crate) fn run_ctor_kernel_direct(
+        class_name: Symbol,
+        plan: &NativeCtorPlan,
+        kernel: &CtorKernel,
+        slots: &[u32],
+        values: &[Value],
+    ) -> Option<Value> {
+        if values.len() != slots.len() || !values.iter().all(Value::is_builtin_scalar) {
+            return None;
+        }
+        let mut attrs = kernel.template.clone();
+        for (&slot, value) in slots.iter().zip(values) {
+            attrs.insert_at_slot(slot as usize, value.clone());
+        }
+        Self::seed_fresh_attrs(plan, kernel, &mut attrs);
+        Some(Value::make_instance(class_name, attrs))
+    }
+
+    /// Give a new instance's attribute map its own empty container for every
+    /// `@`/`%` attribute no argument provides.
+    // Cost: O(f), f = such attributes.
+    fn seed_fresh_attrs(plan: &NativeCtorPlan, kernel: &CtorKernel, attrs: &mut AttrMap) {
         for &(attr_idx, sym, sigil, slot) in kernel.fresh.iter() {
             let mut empty = if sigil == '@' {
                 Value::real_array(Vec::new())
@@ -248,18 +329,6 @@ impl Interpreter {
                 None => attrs.insert_seed(sym, empty),
             }
         }
-        let inv = Value::make_instance(class_name, attrs);
-        if plan.has_tweak
-            && let KernelArgs::Pairs(pairs) = args
-        {
-            match self.run_tweak_phase(class_name, &inv, pairs) {
-                Ok(Ok(())) => {}
-                // `fail` inside TWEAK: the Failure is the construction's result.
-                Ok(Err(failure)) => return Some(Ok(failure)),
-                Err(e) => return Some(Err(e)),
-            }
-        }
-        Some(Ok(inv))
     }
 
     /// What attribute `attr_idx` (declared with `sigil`; `check` asks the

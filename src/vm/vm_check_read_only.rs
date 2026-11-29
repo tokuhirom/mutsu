@@ -217,6 +217,22 @@ impl Interpreter {
             })
     }
 
+    /// Whether local `slot` is a slot-closed `for` topic (ADR-19613 D1)
+    /// holding a plain value while the loop marks `$_` read-only (a literal
+    /// list's, a range's or an immutable source's item): it has no container
+    /// to hand on, so a callee receives the value.
+    // Cost: O(1) unless the slot is a `for` topic holding a plain value; then
+    // one readonly-set probe.
+    #[inline]
+    pub(super) fn for_topic_slot_is_readonly_value(&self, code: &CompiledCode, slot: u32) -> bool {
+        code.locals_sym.get(slot as usize) == Some(&crate::symbol::wk::for_topic())
+            && self
+                .locals
+                .get(slot as usize)
+                .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
+            && self.is_readonly("_")
+    }
+
     /// Whether local `slot`, a sigilless term named `sym`, carries the
     /// `__mutsu_sigilless_readonly::` marker its bind writes when the bound
     /// source was not a writable container (`MarkSigillessBind`). Such a term

@@ -238,8 +238,13 @@ impl Interpreter {
             // A slot-closed topicalizer's `$_` (ADR-19613) holding a plain
             // value is a writable topic value, as the env-held one is; its
             // exit writeback targets the slot. A cell in the slot is relayed.
+            // (A read-only `for` topic's plain value never gets here: its
+            // `WrapVarRef` passes the bare value.)
             let code = caller_code?;
-            if code.locals_sym.get(slot as usize) != Some(&crate::symbol::wk::given_topic())
+            if !code
+                .locals_sym
+                .get(slot as usize)
+                .is_some_and(|sym| crate::symbol::wk::is_topic_slot_sym(*sym))
                 || value.is_proxy_value()
                 || matches!(value.view(), ValueView::HashEntryRef { .. })
                 || Self::light_sigilless_array_is_slice(value)

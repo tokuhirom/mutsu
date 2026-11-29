@@ -45,25 +45,7 @@ impl Interpreter {
         ip: usize,
     ) -> Option<Result<(), RuntimeError>> {
         use crate::value::DispatchShape as S;
-        let name_idx = match code.ops[ip] {
-            OpCode::CallMethodMut {
-                name_idx,
-                arity: 0,
-                modifier_idx: None,
-                quoted: false,
-                arg_sources_idx: None,
-                named_spec_idx: None,
-                ..
-            }
-            | OpCode::CallMethod {
-                name_idx,
-                arity: 0,
-                modifier_idx: None,
-                quoted: false,
-                arg_sources_idx: None,
-            } => name_idx,
-            _ => return None,
-        };
+        let name_idx = Self::scalar_row_front_name(&code.ops[ip])?;
         let receiver = self.stack.last()?;
         let shape = receiver.dispatch_shape()?;
         if !matches!(
@@ -95,6 +77,43 @@ impl Interpreter {
             // A warning settles, and an error reports, on the lane's path.
             Err(_) => return None,
         };
+        self.finish_scalar_row_front(code, value);
+        Some(Ok(()))
+    }
+
+    /// The method-name constant of a call the front may answer: a 0-arg
+    /// `CallMethodMut` or `CallMethod` with no modifier, no quoting and no
+    /// argument sources or out-of-band named arguments.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn scalar_row_front_name(op: &OpCode) -> Option<u32> {
+        match *op {
+            OpCode::CallMethodMut {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+                named_spec_idx: None,
+                ..
+            }
+            | OpCode::CallMethod {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+            } => Some(name_idx),
+            _ => None,
+        }
+    }
+
+    /// Complete a call the front (or a JIT scalar-row arm) answered with
+    /// `value`: the bookkeeping the full path performs for a native answer,
+    /// then `value` in place of the receiver.
+    // Cost: O(1) while no caller-var writeback is pending.
+    #[inline]
+    pub(super) fn finish_scalar_row_front(&mut self, code: &CompiledCode, value: Value) {
         crate::vm::vm_stats::record_method_dispatch();
         self.set_pending_call_arg_sources(None);
         self.pending_call_arg_source_slots.clear();
@@ -108,6 +127,5 @@ impl Interpreter {
         // from earlier calls are claimed here, as the full path's post-call
         // drain claims them.
         self.apply_pending_caller_var_writeback(code);
-        Some(Ok(()))
     }
 }
