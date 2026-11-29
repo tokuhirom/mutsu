@@ -499,12 +499,7 @@ pub(crate) fn note_env_key(key: &str) {
             CLOSURE_META_KEY_SEEN.store(true, Ordering::Relaxed);
             SIGILLESS_META_KEY_SEEN.store(true, Ordering::Relaxed);
             if let Some(name) = key.strip_prefix("__mutsu_sigilless_readonly::") {
-                // The name's bit first, then the general latch: a reader that
-                // sees the latch never sees an empty name set.
-                let bit = Symbol::intern(name).raw_id() as usize
-                    & (SIGILLESS_READONLY_NAME_WORDS * 64 - 1);
-                SIGILLESS_READONLY_NAME_BITS[bit >> 6].fetch_or(1 << (bit & 63), Ordering::Relaxed);
-                SIGILLESS_READONLY_KEY_SEEN.store(true, Ordering::Relaxed);
+                note_sigilless_readonly_name(Symbol::intern(name));
             }
         } else if key.starts_with("__mutsu_state_key::")
             || key.starts_with("__mutsu_predictive_seq_iter::")
@@ -512,6 +507,21 @@ pub(crate) fn note_env_key(key: &str) {
             CLOSURE_META_KEY_SEEN.store(true, Ordering::Relaxed);
         }
     }
+}
+
+/// Raise the latches a `__mutsu_sigilless_readonly::<name>` key arms, for a
+/// caller that holds the NAME's symbol: [`note_env_key`] on that key would
+/// strip the prefix and intern the name again. The name's bit is set first,
+/// then the general latch, so a reader that sees the latch never sees an
+/// empty name set.
+// Cost: O(1).
+#[inline]
+pub(crate) fn note_sigilless_readonly_name(name: Symbol) {
+    CLOSURE_META_KEY_SEEN.store(true, Ordering::Relaxed);
+    SIGILLESS_META_KEY_SEEN.store(true, Ordering::Relaxed);
+    let bit = name.raw_id() as usize & (SIGILLESS_READONLY_NAME_WORDS * 64 - 1);
+    SIGILLESS_READONLY_NAME_BITS[bit >> 6].fetch_or(1 << (bit & 63), Ordering::Relaxed);
+    SIGILLESS_READONLY_KEY_SEEN.store(true, Ordering::Relaxed);
 }
 
 /// Copy-on-write environment wrapper.
