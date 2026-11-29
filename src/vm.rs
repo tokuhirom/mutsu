@@ -405,6 +405,7 @@ mod vm_lazy_slip;
 mod vm_lazy_strict_force;
 mod vm_let_save_elem;
 mod vm_local_cell_adoption;
+mod vm_loop_body_entry;
 mod vm_loop_body_release;
 mod vm_loop_cstyle_repeat;
 mod vm_loop_exit_guard;

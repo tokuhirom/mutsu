@@ -842,6 +842,8 @@ impl Interpreter {
             topic_readonly,
             &quanthash_bind_params,
         );
+        // The body's native entry, looked up once rather than per iteration.
+        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(body_start, loop_end);
         'for_loop: loop {
             let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
                 Ok(Some(next)) => next,
@@ -1330,7 +1332,8 @@ impl Interpreter {
                 if let Some(slot) = spec.block_callable_local {
                     self.push_block(self.locals[slot as usize].clone());
                 }
-                let mut body_result = self.run_range(code, run_start, loop_end, compiled_fns);
+                let mut body_result =
+                    self.run_loop_body(code, &mut body_entry, run_start, compiled_fns);
                 if spec.block_callable_local.is_some() {
                     self.pop_block();
                 }
