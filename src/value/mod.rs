@@ -3430,16 +3430,19 @@ pub struct CustomTypeData {
 /// two references to a VMArray do.
 #[derive(Debug, Clone)]
 pub struct UniData {
-    pub form: String,
+    /// The normalization form (`NFD`, `NFC`, ...), or empty for a plain
+    /// `Uni`. Borrowed for the form names, which are interned and so live
+    /// for the process: building a Uni of a named form allocates no `String`.
+    pub form: std::borrow::Cow<'static, str>,
     pub(crate) codes: Gc<UniCodes>,
 }
 
 impl UniData {
     /// A Uni in normalization form `form` holding `codes`.
     // Cost: O(1) (the vector is moved in).
-    pub fn new(form: String, codes: Vec<u32>) -> Self {
+    pub fn new(form: impl Into<std::borrow::Cow<'static, str>>, codes: Vec<u32>) -> Self {
         UniData {
-            form,
+            form: form.into(),
             codes: Gc::new(UniCodes::from_vec(codes)),
         }
     }

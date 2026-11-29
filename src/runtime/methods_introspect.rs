@@ -190,7 +190,7 @@ impl Interpreter {
                 if u.form.is_empty() {
                     "Uni"
                 } else {
-                    u.form.as_str()
+                    &*u.form
                 }
             }
             ValueView::Mixin(inner, mixins) => {
