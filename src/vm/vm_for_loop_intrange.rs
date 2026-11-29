@@ -167,10 +167,14 @@ impl Interpreter {
         // been called, so the call cache can name its kernel). A bail hands
         // back the iteration to rerun generically; a decline changes nothing.
         #[cfg(feature = "jit")]
+        // A DESTROY exists: the body's scalars die at each iteration end
+        // (`vm_loop_body_release`), which a native kernel would skip.
+        let release = Self::loop_body_release_slots(code, body_start, loop_end);
         let kernel_shape = nested_entry
             .is_none()
             .then(|| Self::range_kernel_shape(spec, param_name.is_none(), topic_local))
             .flatten()
+            .filter(|_| release.is_none())
             .map(|shape| shape(body_start, loop_end));
         #[cfg(feature = "jit")]
         let mut kernel_try_at = Some(i);
@@ -388,6 +392,7 @@ impl Interpreter {
                     }
                 }
             }
+            self.release_loop_body_slots(release.as_deref());
             if self.is_halted() {
                 break;
             }

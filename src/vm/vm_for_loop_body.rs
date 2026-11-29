@@ -227,8 +227,15 @@ impl Interpreter {
         // A plain loop over plain `Int`s with its own topic slot runs as a
         // loop kernel before anything is bound; a bail resumes here at the
         // iteration it could not finish (`vm_for_loop_list_kernel`).
+        // A DESTROY exists: the body's scalars die at each iteration end
+        // (`vm_loop_body_release`), which a native kernel would skip.
+        let release = Self::loop_body_release_slots(code, body_start, loop_end);
         #[cfg(feature = "jit")]
-        let resume_index = if resume_index == 0 && live.is_none() && stream.is_none() {
+        let resume_index = if resume_index == 0
+            && live.is_none()
+            && stream.is_none()
+            && release.is_none()
+        {
             match self.try_list_loop_kernel(
                 code,
                 spec,
@@ -1649,6 +1656,7 @@ impl Interpreter {
                     }
                 }
             }
+            self.release_loop_body_slots(release.as_deref());
             if self.is_halted() {
                 break;
             }
