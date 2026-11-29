@@ -7,8 +7,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.7%** (1336/1340) |
-| file parity | 99.9% (5169/5173) |
+| **dist parity** (published headline) | **99.9%** (1338/1340) |
+| file parity | 100.0% (5171/5173) |
 | assertion parity | 100.0% |
 | accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 14 |
@@ -17,9 +17,9 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 3 |
-| `green` | 1336 |
+| `green` | 1338 |
 | `no_baseline` | 330 |
-| `partial` | 4 |
+| `partial` | 2 |
 | out of scope (`exclude.txt`, any status) | 14 |
 
 ## Regressed since the previous ledger
@@ -358,7 +358,7 @@ _None._
 | `Data::Cryptocurrencies` | 0.1.3 | no_baseline | — |
 | `Data::DPath` | 0.0.1 | green | 1/1 |
 | `Data::Dump` | 0.0.18 | green | 9/9 |
-| `Data::Dump::Tree` | 2.9.4 | partial | 15/16 |
+| `Data::Dump::Tree` | 2.9.4 | green | 16/16 |
 | `Data::ExampleDatasets` | 0.2.4 | green | 2/2 |
 | `Data::Generators` | 0.1.11 | green | 9/9 |
 | `Data::Geographics` | 0.1.5 | no_baseline | — |
@@ -1586,7 +1586,7 @@ _None._
 | `Today` | 0.0.8 | green | 1/1 |
 | `Tokenizers` | 0.3.0 | no_baseline | — |
 | `TOML` | 3 | green | 5/5 |
-| `TOML::Thumb` | 0.2 | partial | 1/2 |
+| `TOML::Thumb` | 0.2 | green | 2/2 |
 | `Tomtit` | 0.1.38 | green | 1/1 |
 | `Tomtit::Profile::Python` | 0.0.2 | green | 1/1 |
 | `Tomty` | 0.0.22 | green | 1/1 |
