@@ -7305,10 +7305,10 @@ impl Interpreter {
                     self.module.suppress_cross_eval_class_redeclaration_check = outer;
                     // Its LEAVE phasers too (`run_unit` reads the flag).
                     self.control.mainline_superseded |= main_unit;
-                    if !main_unit {
-                        if let Some(frame) = self.control.compunit_leave_frames.last_mut() {
-                            frame.superseded = true;
-                        }
+                    if !main_unit
+                        && let Some(frame) = self.control.compunit_leave_frames.last_mut()
+                    {
+                        frame.superseded = true;
                     }
                     result?;
                     *ip = code.ops.len();
