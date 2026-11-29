@@ -64,7 +64,12 @@ impl Interpreter {
 
     /// [`Self::trir_ord_at`], taking the grapheme index from `memo` when
     /// `src` is the string it holds, and remembering `src`'s otherwise.
+    //
+    // The identity hit is inlined into the op arms: a scanner calls this once
+    // per character, and the out-of-line call's prologue and epilogue were a
+    // third of a hit (#8673).
     // Cost: O(1) on a memo hit, plus `char_at`.
+    #[inline(always)]
     pub(super) fn trir_ord_at_memo(memo: &mut super::frame::StrMemo, src: &Value, pos: i64) -> i64 {
         // A hit by identity: `src` is the very body the memo holds. One
         // pointer compare, where reading either side's text matches on the
@@ -74,6 +79,14 @@ impl Interpreter {
         {
             return crate::builtins::str_prim::ordat_in(s.as_str(), idx, pos);
         }
+        Self::trir_ord_at_memo_miss(memo, src, pos)
+    }
+
+    /// [`Self::trir_ord_at_memo`] past its identity hit.
+    // Cost: O(1) on a text-address hit, plus `char_at`; O(n) to index a new
+    // string, n = its bytes.
+    #[inline(never)]
+    fn trir_ord_at_memo_miss(memo: &mut super::frame::StrMemo, src: &Value, pos: i64) -> i64 {
         // A hit by the text's address: the memo's string and `src` read the
         // same buffer, so the index describes it. A tag probe, where `view()`
         // decodes through the out-of-line kind match and bumps the refcount.
