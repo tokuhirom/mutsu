@@ -729,17 +729,32 @@ impl Drop for NanBox {
         } else if let Classified::Kind(kind) = classify(bits)
             && kind_owns_payload(kind)
         {
-            if deep_drop::kind_may_nest(kind) {
-                // A container's release drops its elements: bound the native
-                // depth that recursion can reach (#11217).
-                // SAFETY: dropping consumes this word's payload ownership
-                // exactly once.
-                unsafe { deep_drop::release_nested(kind, bits) };
-            } else {
-                // SAFETY: as above.
-                unsafe { payload_op(kind, bits, PayloadOp::Release) };
-            }
+            // SAFETY: dropping consumes this word's payload ownership exactly
+            // once.
+            unsafe { release_owned_payload(kind, bits) };
         }
+    }
+}
+
+/// The release of a non-`Str` heap payload, out of line: `Drop` is inlined at
+/// every site that drops a `Value`, and only the tag tests and the `Str`
+/// fast path belong there (#19644).
+///
+/// # Safety
+/// `bits` must be a live word of `kind` that owns its payload; its ownership
+/// is consumed.
+// Cost: O(1) native depth for a leaf payload; a nesting payload's release is
+// bounded by `deep_drop::release_nested`.
+#[inline(never)]
+unsafe fn release_owned_payload(kind: Kind, bits: u64) {
+    if deep_drop::kind_may_nest(kind) {
+        // A container's release drops its elements: bound the native depth
+        // that recursion can reach (#11217).
+        // SAFETY: the caller hands over this word's payload ownership.
+        unsafe { deep_drop::release_nested(kind, bits) };
+    } else {
+        // SAFETY: as above.
+        unsafe { payload_op(kind, bits, PayloadOp::Release) };
     }
 }
 
