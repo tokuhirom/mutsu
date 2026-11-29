@@ -110,6 +110,7 @@ impl Value {
     /// prefix is the earlier string itself (NFC included). A loop kernel that
     /// bails mid-iteration rolls its appends back with this (ADR-19681).
     // Cost: O(1) when unique and flat; O(len) otherwise.
+    #[cfg(feature = "jit")]
     pub(crate) fn truncate_str_to(&mut self, len: usize) -> bool {
         let current = match self.view() {
             super::ValueView::Str(s) => {
@@ -249,6 +250,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "jit")]
     fn truncate_undoes_direct_appends() {
         let mut v = Value::str("ab".to_string());
         assert!(v.try_append_str_nfc_in_place(&StrAppendPlan::for_suffix("cd☃")));
