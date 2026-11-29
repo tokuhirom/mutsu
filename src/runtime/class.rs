@@ -37,7 +37,10 @@ impl Interpreter {
     #[cold]
     #[inline(never)]
     fn run_queued_instance_destroys(&mut self) -> Result<(), RuntimeError> {
-        let pending = take_pending_instance_destroys();
+        let mut pending = take_pending_instance_destroys();
+        // DESTROYs a finished worker queued with no interpreter left to run
+        // them (#19546).
+        pending.append(&mut crate::value::orphan_destroys::take());
         if pending.is_empty() {
             return Ok(());
         }

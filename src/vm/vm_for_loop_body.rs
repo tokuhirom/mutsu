@@ -227,35 +227,39 @@ impl Interpreter {
         // A plain loop over plain `Int`s with its own topic slot runs as a
         // loop kernel before anything is bound; a bail resumes here at the
         // iteration it could not finish (`vm_for_loop_list_kernel`).
+        // A DESTROY exists: the body's scalars die at each iteration end
+        // (`vm_loop_body_release`), which a native kernel would skip.
+        let release = Self::loop_body_release_slots(code, body_start, loop_end);
         #[cfg(feature = "jit")]
-        let resume_index = if resume_index == 0 && live.is_none() && stream.is_none() {
-            match self.try_list_loop_kernel(
-                code,
-                spec,
-                items,
-                body_start,
-                loop_end,
-                compiled_fns,
-            )? {
-                Some(done) if done >= items.len() && iteration_end_at.is_none() => {
-                    // A named parameter's prior binding is restored by the
-                    // `RestoreForParam` after the loop, from the entry the
-                    // driver pushes on completion: push it here too. The
-                    // kernel wrote neither the slot nor the env.
-                    if let Some(idx) = spec.param_idx
-                        && let ValueView::Str(name) = code.constants[idx as usize].view()
-                    {
-                        let saved = self.save_for_param(name.as_str(), spec.param_local);
-                        self.topic_state.for_param_restore_stack.push(saved);
+        let resume_index =
+            if resume_index == 0 && live.is_none() && stream.is_none() && release.is_none() {
+                match self.try_list_loop_kernel(
+                    code,
+                    spec,
+                    items,
+                    body_start,
+                    loop_end,
+                    compiled_fns,
+                )? {
+                    Some(done) if done >= items.len() && iteration_end_at.is_none() => {
+                        // A named parameter's prior binding is restored by the
+                        // `RestoreForParam` after the loop, from the entry the
+                        // driver pushes on completion: push it here too. The
+                        // kernel wrote neither the slot nor the env.
+                        if let Some(idx) = spec.param_idx
+                            && let ValueView::Str(name) = code.constants[idx as usize].view()
+                        {
+                            let saved = self.save_for_param(name.as_str(), spec.param_local);
+                            self.topic_state.for_param_restore_stack.push(saved);
+                        }
+                        return Ok(true);
                     }
-                    return Ok(true);
+                    Some(done) => done,
+                    None => 0,
                 }
-                Some(done) => done,
-                None => 0,
-            }
-        } else {
-            resume_index
-        };
+            } else {
+                resume_index
+            };
         // `true`  = the loop ran every item to completion;
         // `false` = it exited early via `last` or `return` (the live-array
         // continuation in `exec_for_loop_op` must NOT pick up newly-pushed tail
@@ -1649,6 +1653,7 @@ impl Interpreter {
                     }
                 }
             }
+            self.release_loop_body_slots(release.as_deref());
             if self.is_halted() {
                 break;
             }

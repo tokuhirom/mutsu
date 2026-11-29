@@ -72,6 +72,9 @@ pub(crate) struct UserNewPlan {
     def: std::sync::Arc<crate::runtime::MethodDef>,
     can_skip_merge: bool,
     facts: Option<MethodFrameFacts>,
+    /// The body's forwarding shape, when it is nothing but
+    /// `self.bless(|%_, ...)` (`vm_user_new_forward`).
+    forward: Option<crate::vm::vm_user_new_forward::BlessForward>,
 }
 
 /// Whether `def` is a `new` the lane may replay: compiled, not a multi, not
@@ -158,6 +161,7 @@ impl Interpreter {
                 def: std::sync::Arc::clone(def),
                 can_skip_merge: gate.can_skip_merge,
                 facts,
+                forward: crate::vm::vm_user_new_forward::BlessForward::recognize(def),
             }),
         );
     }
@@ -245,6 +249,21 @@ impl Interpreter {
             && let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args)
         {
             return Some(Err(e));
+        }
+        // A body that only forwards to `bless` runs as that call.
+        if let Some(fwd) = plan.forward.as_ref()
+            && let Some(result) = self.try_user_new_forward(&plan.def, fwd, &target, &args)
+        {
+            self.dispatch.method_dispatch_pure = false;
+            crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "user-new-forward");
+            let result = self.finish_compiled_method_mut_call(
+                class_sym,
+                None,
+                None,
+                &plan.def,
+                result.map(|value| (value, None)),
+            );
+            return Some(result.map(|value| self.stack.push(value)));
         }
         // The dispatch tail's user-method arm, replayed from the plan.
         self.dispatch.method_dispatch_pure = false;

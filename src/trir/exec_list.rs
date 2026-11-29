@@ -304,6 +304,22 @@ impl Interpreter {
     /// hand-built chunk that got it wrong reads 0 rather than panicking,
     /// which keeps an internal bug from becoming a process abort (#8186).
     #[inline]
+    /// [`super::TrOp::CreateO`]: `nqp::create` without the generic op's
+    /// argument vector and id dispatch.
+    // Cost: as `Interpreter::nqp_create`; O(1) for a core collection or
+    // codepoint type.
+    pub(super) fn trir_create(&mut self) -> Result<(), RuntimeError> {
+        let ty = self.opop();
+        // A type whose creation can run program code reads the routine stack:
+        // push the deferred entries first (ADR-8673 D1), as `NqpOpGen` does.
+        if self.trir.lazy.pending() && !super::lazy_frames::create_never_observes(&ty) {
+            self.trir_observe();
+        }
+        let v = self.nqp_create(ty)?;
+        self.trir.os.push(v);
+        Ok(())
+    }
+
     pub(super) fn ipop(&mut self) -> i64 {
         self.trir.ns.pop().unwrap_or(0)
     }

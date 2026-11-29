@@ -78,7 +78,7 @@ impl Interpreter {
 
     /// Every argument a string-keyed `Pair` whose value is not a `Junction`.
     // Cost: O(a), a = arguments.
-    fn bless_lane_args_ok(args: &[Value]) -> bool {
+    pub(super) fn bless_lane_args_ok(args: &[Value]) -> bool {
         args.iter().all(|a| {
             a.is_string_pair_value()
                 && matches!(a.view(), ValueView::Pair(_, v) if !v.is_junction_value())
@@ -117,7 +117,7 @@ impl Interpreter {
     /// Whether the bless lane holds `class_sym` for the current registry
     /// generation and class shape.
     // Cost: O(1), two hash probes.
-    fn bless_lane_hit(&mut self, class_sym: Symbol) -> bool {
+    pub(super) fn bless_lane_hit(&mut self, class_sym: Symbol) -> bool {
         if self.caches.bless_lane.is_empty() {
             return false;
         }

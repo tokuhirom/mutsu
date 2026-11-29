@@ -1,0 +1,80 @@
+//! The static half of the env-free declaration predicate
+//! (`Interpreter::env_free_decl_slot`, `vm_decl_lane.rs`), memoized per chunk.
+//!
+//! A `my $x = ...` declaration asks that predicate twice, in `SetVarDynamic`
+//! and in `SetLocalDecl`'s fast store, and most of what it asks is a fact
+//! about the chunk and the slot that never changes once the chunk is built:
+//! the slot's binding descriptor, its env-sync and duplicate-name bits, the
+//! chunk's `our`/`state` locals and the boxing sets. Evaluated per
+//! declaration that was ~300 instructions; this memo answers it with one
+//! indexed load, and the predicate keeps asking only the process latches and
+//! the interpreter state that can change between executions (#18274).
+
+use super::CompiledCode;
+
+/// The slot's static checks hold (see [`CompiledCode::env_free_decl_static`]).
+pub(crate) const ENV_FREE_DECL_OK: u8 = 1;
+/// The slot is a lean term (`lean_readonly_term_slot` or
+/// `lean_bound_term_slot`): no env presence at all.
+pub(crate) const ENV_FREE_DECL_LEAN_TERM: u8 = 2;
+/// The slot is a `lean_bound_term_slot`.
+pub(crate) const ENV_FREE_DECL_LEAN_BOUND: u8 = 4;
+
+impl CompiledCode {
+    /// The memoized static facts of slot `idx` for a non-`:=`-scalar
+    /// declaration: [`ENV_FREE_DECL_OK`] when every chunk-static condition of
+    /// the env-free predicate holds, plus the lean-term bits the predicate's
+    /// dynamic half still needs. `0` = the static half already declines.
+    // Cost: O(1) after the first call per chunk; O(L * (o + s)) once, L =
+    // locals, o / s = `our` / `state` locals.
+    pub(crate) fn env_free_decl_static(&self, idx: usize) -> u8 {
+        let slots = self.env_free_decl_slots.get_or_init(|| {
+            (0..self.locals.len())
+                .map(|i| self.env_free_decl_compute(i))
+                .collect()
+        });
+        slots.get(idx).copied().unwrap_or(0)
+    }
+
+    // Cost: O(1) expected (hash-set probes).
+    fn env_free_decl_compute(&self, idx: usize) -> u8 {
+        let lean_bound = self.lean_bound_term_slot(idx);
+        let lean_term = self.lean_readonly_term_slot(idx) || lean_bound;
+        let mut bits = 0;
+        if lean_term {
+            bits |= ENV_FREE_DECL_LEAN_TERM;
+        }
+        if lean_bound {
+            bits |= ENV_FREE_DECL_LEAN_BOUND;
+        }
+        if !lean_term && self.simple_scalar_local_desc(idx).is_none() {
+            return bits;
+        }
+        // Nothing reads the slot by name, and no sibling slot shares the name.
+        if self.needs_env_sync.get(idx).copied().unwrap_or(true)
+            || self.dup_named_locals.get(idx).copied().unwrap_or(true)
+        {
+            return bits;
+        }
+        // The chunk-static half of `mirrors_all_params` (its process latch is
+        // asked at run time).
+        if !lean_term && (self.needs_reflective_capture || !self.stmt_pool.is_empty()) {
+            return bits;
+        }
+        if !self.our_locals.is_empty() || !self.state_locals.is_empty() {
+            return bits;
+        }
+        let Some(sym) = self.locals_sym.get(idx).copied() else {
+            return bits;
+        };
+        if self.needs_cell_named_sub.contains(&sym)
+            || self.needs_cell_ref_capture_slots.contains(&(idx as u32))
+            || self.needs_cell_captured_containers.contains(&sym)
+            || self.needs_cell_escaping_our_sub.contains(&sym)
+            || self.self_capture_decl_locals.contains(&sym)
+        {
+            return bits;
+        }
+        bits | ENV_FREE_DECL_OK
+    }
+}

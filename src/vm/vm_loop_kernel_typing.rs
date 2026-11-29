@@ -157,6 +157,27 @@ impl Walk<'_> {
                 OpCode::GetLocal(s) | OpCode::GetLocalMetaAssign { slot: s, .. } => {
                     stack.push(K::of(self.readable(*s)?));
                 }
+                // A captured variable read per iteration through its cell
+                // (`vm_kernel_upvalue`): an `Int`, or the helper declines.
+                OpCode::GetUpvalue { .. } => stack.push(K::Int),
+                OpCode::IndexUpvalue { .. } => {
+                    if stack.pop()? != K::Int {
+                        return None;
+                    }
+                    stack.push(K::Int);
+                }
+                OpCode::IndexAssignExprNamed {
+                    is_positional: true,
+                    index_first: true,
+                    concat_append: false,
+                    element_share: false,
+                    ..
+                } => {
+                    if stack.pop()? != K::Int || stack.pop()? != K::Int {
+                        return None;
+                    }
+                    stack.push(K::Int);
+                }
                 // `@a[$i]`: an Int index into a read array; the element is
                 // the kind the entry settled (a different one declines there).
                 // `@g[$i]` of a grid is a row, which only a second subscript

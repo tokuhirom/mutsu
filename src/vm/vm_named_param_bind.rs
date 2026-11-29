@@ -33,8 +33,9 @@ impl Interpreter {
     /// Bind the named parameter `pd` (index `idx` of `method_def`, declared by
     /// `owner_sym`) from `args`. `attrs_cell` is the invocant's attribute
     /// cell, written for an attributive parameter.
-    // Cost: O(a), a = arguments (the last-wins key scan), plus one intern and
-    // up to four attribute-map probes for an attributive parameter.
+    // Cost: O(a), a = arguments (the last-wins key scan), plus up to four
+    // attribute-map probes for an attributive parameter (its interned base
+    // name is memoized on the def).
     pub(crate) fn bind_named_param_fast(
         &mut self,
         owner_sym: Symbol,
@@ -126,7 +127,9 @@ impl Interpreter {
             // this via its exit attr-local sync through
             // `write_attr_cell_by_key`; the fast binders record it here. No-op
             // outside BUILD.
-            let bare_sym = Symbol::intern(attr_name);
+            let bare_sym = method_def
+                .param_attr_base(idx)
+                .unwrap_or_else(|| Symbol::intern(attr_name));
             // A scalar and a container attribute may share a bare name
             // (`has %!c; has $!c`); resolve the storage key by sigil so `:$!c`
             // does not overwrite the `%!c` slot.
