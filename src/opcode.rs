@@ -1,5 +1,9 @@
 mod attribute_decl;
 mod class_body_free_vars;
+mod env_free_decl_slots;
+pub(crate) use env_free_decl_slots::{
+    ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+};
 #[cfg(feature = "jit")]
 pub(crate) mod kernel_slot;
 mod lexsub_free_slots;
@@ -8430,6 +8434,9 @@ pub(crate) struct CompiledCode {
     /// bit per local slot (see [`CompiledCode::native_int_step_slot`],
     /// ADR-18357).
     pub(crate) native_int_step_slots: std::sync::OnceLock<Box<[bool]>>,
+    /// Lazily-built static half of the env-free declaration predicate per
+    /// local slot (see [`CompiledCode::env_free_decl_static`]).
+    pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
     /// Raw slots that a *statement- or expression-level* `:=` REBINDS after
     /// their declaration (`$a := 2`, `if $a := f() {}`), recorded by
     /// [`Self::note_rebound_slot`]. It holds no declaration binds and no
@@ -9176,6 +9183,7 @@ impl CompiledCode {
             type_decl_sites: Default::default(),
             local_read_plain: std::sync::OnceLock::new(),
             native_int_step_slots: std::sync::OnceLock::new(),
+            env_free_decl_slots: std::sync::OnceLock::new(),
             rebound_slots: Vec::new(),
             rebound_free_names: Vec::new(),
             outer_captures: Vec::new(),
