@@ -4,7 +4,7 @@ use Test;
 # name (ADR-0121 D3). Whether some env may shadow it is read from a per-name
 # latch (ADR-19638): these pin the answers on both sides of the latch.
 
-plan 11;
+plan 14;
 
 class Dog { method kind { 'dog' } }
 class Cat { method kind { 'cat' } }
@@ -42,6 +42,18 @@ is Cat.kind, 'cat', 'the EVAL shadow does not leak out';
     my \Dog = class { method kind { 'puppy' } };
     my &after = { Dog.kind };
     is after(), 'puppy', 'closure over the shadow';
+}
+
+# The memo is taken first, then the name is rebound lexically around the
+# same site: the site keeps answering its own lexical binding.
+sub cat-kind { Cat.kind }
+is (^3).map({ cat-kind() }).join(','), 'cat,cat,cat', 'memo taken';
+is EVAL('my \\Cat = class { method kind { "evaled" } }; cat-kind()'), 'cat',
+    'an EVAL rebinding the name after the memo does not reach the site';
+{
+    my \Cat = class { method kind { 'kitten' } };
+    is (Cat.kind, cat-kind()).join(','), 'kitten,cat',
+        'a block rebinding the name after the memo: its own site and the routine\'s';
 }
 
 # Other threads read the same memo.
