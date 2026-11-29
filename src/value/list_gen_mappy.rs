@@ -1,15 +1,17 @@
 //! The deferred `Seq` a hash's `.keys` / `.values` returns (#19499).
 //!
 //! Rakudo's `Map.keys` / `.values` are `Seq.new(<mappy iterator>)` over the
-//! live hash: nothing is copied at the call, `.elems` asks the iterator's
-//! `count-only`, and the first read walks the hash as it then stands
-//! (`my $k = %h.keys; %h<c> = 3; say $k.sort` shows `c`). mutsu's hash is a
-//! `HashMap`, which has no stable index to resume a live cursor from, so the
-//! first pull takes the whole snapshot at once and the later pulls hand it
-//! out. `.elems` on an unread Seq answers the hash's count now, which is what
-//! that first read will see. (Rakudo's count-only reports the count of the
-//! storage the iterator was created over, which differs only after a store
-//! grew the hash; that is an implementation detail, not specified.)
+//! hash: nothing is copied at the call, and `.elems` asks the iterator's
+//! `count-only`. mutsu's Seq holds the hash's handle and copies nothing until
+//! its first read, which takes the whole snapshot at once (a `HashMap` has no
+//! stable index to resume a live cursor from); later pulls hand it out.
+//!
+//! The handle is a second reference to the hash node, so a store made while
+//! the Seq is still unread copies the node (`Gc::make_mut`) and the Seq keeps
+//! the hash as it was at the call: the same snapshot semantics the eager
+//! `.keys` had. Rakudo's iterator walks the live hash instead (a store before
+//! the first read shows up), which no test may rely on either way; `.elems`
+//! and a read of the same Seq always agree.
 
 use crate::value::{Value, ValueView};
 

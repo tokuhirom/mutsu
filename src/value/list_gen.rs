@@ -149,8 +149,8 @@ impl ListGen {
 
     /// How many elements an unread cursor will yield, when that is known
     /// without pulling: an Array's `.keys` (its count at the call) or a
-    /// hash's `.keys` / `.values` (its count now, which is what the first
-    /// read will snapshot; Rakudo's `count-only`).
+    /// hash's `.keys` / `.values` (the count of the node it holds, which is
+    /// what the first read will snapshot; Rakudo's `count-only`).
     // Cost: O(1).
     pub(crate) fn known_count(&self) -> Option<usize> {
         match self {
