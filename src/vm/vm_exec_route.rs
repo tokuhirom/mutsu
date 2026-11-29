@@ -250,6 +250,7 @@ impl Interpreter {
             | OpCode::Note(..)
             | OpCode::NqpAttrC(..)
             | OpCode::NqpCreateC(..)
+            | OpCode::NqpIsTypeC(..)
             | OpCode::NqpOp { .. }
             | OpCode::Print(..)
             | OpCode::Put(..)

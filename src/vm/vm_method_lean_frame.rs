@@ -259,6 +259,9 @@ pub(super) struct LeanMethodCall<'a> {
     /// `cc`. Only the ops run from it: frame plans and facts stay keyed on
     /// `cc`, the method's own code.
     pub(super) slot_body: Option<&'a CompiledCode>,
+    /// The phase step's attributive-parameter slots
+    /// (`vm_attr_param_slots`); `None` for a method call.
+    pub(super) attr_slots: Option<&'a super::vm_attr_param_slots::AttrSlotHint>,
 }
 
 impl Interpreter {
@@ -344,6 +347,7 @@ impl Interpreter {
             can_skip_merge,
             // The lean frame runs the method's own code.
             slot_body: _,
+            attr_slots,
         } = call;
         // A non-multi winner: nothing to skip (see the general binder).
         self.pending_skip_constraint_recheck = false;
@@ -418,7 +422,12 @@ impl Interpreter {
                     idx,
                     pd,
                     &args,
-                    attrs_cell.as_ref(),
+                    attrs_cell
+                        .as_ref()
+                        .map(|cell| super::vm_named_param_bind::AttrTarget {
+                            cell,
+                            hint: attr_slots,
+                        }),
                 );
                 param_values.push((param_name.as_str(), param_syms[idx], val));
                 continue;

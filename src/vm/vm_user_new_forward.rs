@@ -22,6 +22,11 @@
 //! DerefContainer
 //! ```
 //!
+//! or, with the extra named arguments passed out-of-band
+//! (`compiler::method_named_args`), the values alone,
+//! `( GetHashVar(%_) | LoadConst(<inert value>) )*`, keyed by the call's
+//! `NamedArgsSpec`.
+//!
 //! and nothing else: no other op, no closure, no phaser, no return type, an
 //! implicit invocant and the implicit `*%_` only. Every op in that list is
 //! pure apart from the final call. `self` is the type object; `|%_` hands
@@ -95,10 +100,36 @@ impl BlessForward {
             _ => return None,
         }
         let mut extras = Vec::new();
+        // The extra values a site passing them out-of-band leaves on the
+        // stack, one op each; their keys are in the call's `NamedArgsSpec`.
+        let mut bare: Vec<ExtraValue> = Vec::new();
         let mut pc = 3;
+        let inert_value = |op: &OpCode| match op {
+            OpCode::GetHashVar(n) if is_slurpy(*n) => Some(ExtraValue::SlurpyHash),
+            OpCode::LoadConst(v)
+                if cc
+                    .constants
+                    .get(*v as usize)
+                    .is_some_and(Value::is_inert_scalar_store_payload) =>
+            {
+                Some(ExtraValue::Const(*v))
+            }
+            _ => None,
+        };
         loop {
+            // `bless(|%_, :key(v))` with `:key(v)` out-of-band
+            // (`compiler::method_named_args`): the bare value, keyed by the
+            // call's spec.
+            if extras.is_empty()
+                && let Some(value) = ops.get(pc).and_then(inert_value)
+                && !matches!(ops.get(pc + 2), Some(OpCode::MakeNamedArg { .. }))
+            {
+                bare.push(value);
+                pc += 1;
+                continue;
+            }
             match ops.get(pc)? {
-                OpCode::LoadConst(k) if str_const(*k).is_some() => {
+                OpCode::LoadConst(k) if bare.is_empty() && str_const(*k).is_some() => {
                     let value = match ops.get(pc + 1)? {
                         OpCode::GetHashVar(n) if is_slurpy(*n) => ExtraValue::SlurpyHash,
                         OpCode::LoadConst(v)
@@ -127,11 +158,31 @@ impl BlessForward {
                     target_slot: Some(t),
                     modifier_idx: None,
                     quoted: false,
+                    named_spec_idx,
                     ..
                 } if str_const(*name_idx) == Some("bless")
                     && *t == self_slot
-                    && *arity as usize == 1 + extras.len() =>
+                    && *arity as usize == 1 + extras.len() + bare.len() =>
                 {
+                    // Out-of-band extras: the spec names exactly the bare
+                    // values' positions (after the `|%_` slip), in order,
+                    // each a plain value.
+                    match named_spec_idx {
+                        None if bare.is_empty() => {}
+                        Some(si) if !bare.is_empty() => {
+                            let spec = cc.named_arg_specs.get(*si as usize)?;
+                            if spec.entries.len() != bare.len() {
+                                return None;
+                            }
+                            for (j, (e, value)) in spec.entries.iter().zip(&bare).enumerate() {
+                                if e.pos as usize != j + 1 || e.wrap.is_some() || e.readonly {
+                                    return None;
+                                }
+                                extras.push((e.key_idx, *value));
+                            }
+                        }
+                        _ => return None,
+                    }
                     let tail_ok = matches!(ops.get(pc + 1), Some(OpCode::DerefContainer))
                         && ops.len() == pc + 2;
                     return tail_ok.then(|| BlessForward {

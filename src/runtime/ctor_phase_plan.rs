@@ -126,6 +126,7 @@ impl Interpreter {
                     pinned,
                     bind_only,
                     lean,
+                    attr_slots: std::sync::OnceLock::new(),
                 });
             }
         }
@@ -227,6 +228,9 @@ impl Interpreter {
             .any(|k| k.starts_with("__mutsu_attr_alias::"));
         let mut probe_owned: Option<AttrMap> = None;
         let cn = class_name.resolve();
+        // Every step receives the same arguments: their half of the lean
+        // frame's per-call check is answered once (`vm_phase_step_lean`).
+        let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);
         for step in steps.iter() {
             crate::alloc_scope!("phase-steps:step");
             if live_has_alias {
@@ -252,7 +256,14 @@ impl Interpreter {
                     pinned,
                     bind_only,
                     lean,
+                    attr_slots,
                 } => {
+                    let attr_slots = match pinned {
+                        Some(def) => attr_slots
+                            .get_or_init(|| Self::attr_slot_hint(*mro_sym, def, &cell.as_map()))
+                            .as_ref(),
+                        None => None,
+                    };
                     // An empty-bodied step binds its attributive parameters
                     // without a frame (`ctor_phase_bind_only`), unless the
                     // fast-path gate refuses this call.
@@ -264,8 +275,11 @@ impl Interpreter {
                             *mro_sym,
                             def,
                             inv,
-                            &cell,
-                            args,
+                            crate::vm::vm_named_param_bind::AttrTarget {
+                                cell: &cell,
+                                hint: attr_slots,
+                            },
+                            &pargs,
                             lean.is_some(),
                         )
                     {
@@ -285,7 +299,13 @@ impl Interpreter {
                                 args,
                                 Some(inv.clone()),
                             );
-                            let r = self.run_phase_step_lean(*lean, def, inv, args, live_has_alias);
+                            let r = self.run_phase_step_lean(
+                                *lean,
+                                def,
+                                inv,
+                                &pargs,
+                                attr_slots,
+                            );
                             self.pop_method_samewith_context();
                             r
                         }
