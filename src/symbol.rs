@@ -1150,6 +1150,12 @@ pub(crate) mod wk {
         /// (`method_table::composed_roles::role_declares`).
         bool_method => "Bool";
         str_method => "Str";
+        /// The method name `Stringy`, asked of every `~$match` alongside
+        /// `Str` (`exec_str_coerce_op`'s Match fast path).
+        stringy_method => "Stringy";
+        /// The operator `prefix:<~>`: every `~$x` first asks whether the
+        /// program declared a candidate for it (`exec_str_coerce_op`).
+        prefix_tilde => "prefix:<~>";
         /// The method names `perl` and `raku`: `Mu.perl` is `self.raku`, and
         /// the call entries resolve the one to the other
         /// (`Interpreter::perl_as_raku`).
