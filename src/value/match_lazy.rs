@@ -105,7 +105,7 @@ impl MatchNode {
     pub(in crate::value) fn force_attrs(&self) -> &crate::gc::Gc<InstanceAttrs> {
         self.attrs.get_or_init(|| {
             crate::value::regex_caps::stats::record_regex_match_materialization();
-            crate::gc::Gc::new(InstanceAttrs::new(
+            crate::gc::Gc::new(InstanceAttrs::new_with_stable_id(
                 cursor_class_symbol(&self.target),
                 self.materialize_map(),
                 self.id,
