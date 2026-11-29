@@ -109,7 +109,26 @@ included. Nothing is reconstructed mid-iteration, so this is bail-and-rerun, not
 | A gate the opcode asks per append changes during the loop | Every gate is a latch, chunk metadata or the env binding of the name; each changes only when code runs, and a kernel runs none (the same argument as A1's element-store entry checks) |
 | The helper sees a different string than the kernel expects | It checks the byte length on every call and declines on a mismatch |
 
-## 5. Alternatives considered
+## 5. Open questions
+
+- **Non-literal appends** (`$s ~= $i`, `$s ~= $x.Str`, `$s ~= $other-str`). The rollback stays
+  the same length truncation; what changes is what the helper appends and what it must refuse.
+  An `Int` operand is the natural next step: the region already holds it as a machine word, its
+  decimal text is ASCII (so always a non-composing `Direct` append), and stringifying it is the
+  built-in `Int.Str`, which a kernel can call only while no user `Str`/`Stringy` override of `Int`
+  exists — an entry check of the same kind as the `.Num` method-site check. A `Str` operand from
+  another slot needs that slot to be carried too (as a read-only `Str` slot, a new kind whose
+  entry check is a plain `Str`), and its append is composing whenever its first character is not
+  at a normalization boundary, which can only be decided per append: the helper would decline
+  (bail) on a composing value, and the rerun handles it generically. `$x.Str` on anything but a
+  machine word is a method call, which a kernel does not run; those stay on the generic path. Each
+  of these is a separate, measured extension of D1's admission list, not part of this ADR.
+- **The helper's own cost.** About 250 instructions remain per append: two `Str` views (the
+  constant and the slot), the length check and a one-byte `memcpy`. Passing the literal's bytes
+  to the helper directly, or appending ASCII literals inline after one uniqueness check per
+  iteration, would cut it further; measure it before adding either.
+
+## 6. Alternatives considered
 
 - **Rope/strand representation for `~=`.** Rejected for this gap: copying is not the cost (§1),
   and every reader (`.chars`, `substr`, regex, `index`) would pay for it.
