@@ -157,7 +157,7 @@ impl NanBox {
                     attributes,
                     id,
                 }),
-                _ => unreachable!("a Match word views as an Instance"),
+                _ => None,
             }
         } else {
             None

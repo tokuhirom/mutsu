@@ -48,36 +48,42 @@ fn typed_peeks_agree_with_view() {
     for v in samples() {
         let what = format!("{v:?}");
         let view = v.view();
-        match (&view, v.as_container_ref()) {
-            (ValueView::ContainerRef(a), Some(b)) => assert!(Gc::ptr_eq(a, &b), "{what}"),
-            (ValueView::ContainerRef(_), None) | (_, Some(_)) => panic!("as_container_ref: {what}"),
-            _ => {}
+        assert_eq!(
+            matches!(view, ValueView::ContainerRef(_)),
+            v.as_container_ref().is_some(),
+            "as_container_ref: {what}"
+        );
+        if let (ValueView::ContainerRef(a), Some(b)) = (&view, v.as_container_ref()) {
+            assert!(Gc::ptr_eq(a, &b), "{what}");
         }
-        match (&view, v.as_container_view()) {
-            (ValueView::ContainerView(a), Some(b)) => assert!(Gc::ptr_eq(a, &b), "{what}"),
-            (ValueView::ContainerView(_), None) | (_, Some(_)) => {
-                panic!("as_container_view: {what}")
-            }
-            _ => {}
+        assert_eq!(
+            matches!(view, ValueView::ContainerView(_)),
+            v.as_container_view().is_some(),
+            "as_container_view: {what}"
+        );
+        if let (ValueView::ContainerView(a), Some(b)) = (&view, v.as_container_view()) {
+            assert!(Gc::ptr_eq(a, &b), "{what}");
         }
-        match (&view, v.as_array()) {
-            (ValueView::Array(a, ka), Some((b, kb))) => {
-                assert!(Gc::ptr_eq(a, &b) && *ka == kb, "{what}")
-            }
-            (ValueView::Array(..), None) | (_, Some(_)) => panic!("as_array: {what}"),
-            _ => {}
+        assert_eq!(
+            matches!(view, ValueView::Array(..)),
+            v.as_array().is_some(),
+            "as_array: {what}"
+        );
+        if let (ValueView::Array(a, ka), Some((b, kb))) = (&view, v.as_array()) {
+            assert!(Gc::ptr_eq(a, &b) && *ka == kb, "{what}");
         }
         assert_eq!(
             matches!(view, ValueView::Array(..)),
             v.as_array_data().is_some(),
             "as_array_data: {what}"
         );
-        match (&view, v.as_instance()) {
-            (ValueView::Instance { class_name, id, .. }, Some(p)) => {
-                assert!(*class_name == p.class_name && *id == p.id, "{what}")
-            }
-            (ValueView::Instance { .. }, None) | (_, Some(_)) => panic!("as_instance: {what}"),
-            _ => {}
+        assert_eq!(
+            matches!(view, ValueView::Instance { .. }),
+            v.as_instance().is_some(),
+            "as_instance: {what}"
+        );
+        if let (ValueView::Instance { class_name, id, .. }, Some(p)) = (&view, v.as_instance()) {
+            assert!(*class_name == p.class_name && *id == p.id, "{what}");
         }
         let plain_class = match &view {
             ValueView::Instance { class_name, .. } if !v.is_lazy_match_value() => Some(*class_name),

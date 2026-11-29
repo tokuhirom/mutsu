@@ -35,10 +35,14 @@ impl Interpreter {
             } else {
                 // Moved off the stack rather than cloned: the answer replaces
                 // it anyway, so a heap operand costs no refcount bump and drop.
-                let v = self.stack.pop().expect("checked non-empty above");
-                let answer = self.nqp_istype_site_answer(&v, site);
-                self.stack.push(v);
-                answer
+                match self.stack.pop() {
+                    Some(v) => {
+                        let answer = self.nqp_istype_site_answer(&v, site);
+                        self.stack.push(v);
+                        answer
+                    }
+                    None => None,
+                }
             };
             if let Some(answer) = answer {
                 loan_env!(self, set_pending_callsite_line(None));
