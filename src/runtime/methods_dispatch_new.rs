@@ -1119,20 +1119,25 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        self.native_bless_applies(target)
+            .then(|| self.dispatch_bless(target, args.to_vec()))
+    }
+
+    /// Whether [`Self::try_native_bless`] answers for `target`: a registered
+    /// class (or its instance) with no user or role-composed `bless`. A caller
+    /// that owns its argument list asks this, then hands the list to
+    /// [`Self::dispatch_bless`] without the copy.
+    // Cost: O(1): a registry probe and the class's cached plan flag.
+    pub(crate) fn native_bless_applies(&mut self, target: &Value) -> bool {
         let class_name = match target.view() {
             ValueView::Package(name) => name,
             ValueView::Instance { class_name, .. } => class_name,
-            _ => return None,
+            _ => return false,
         };
-        if !self.registry().classes.contains_key(class_name.as_str()) {
-            return None;
-        }
         // The user-`bless`-override probe is cached in the per-class plan (an
         // MRO + registry scan otherwise paid on every construction).
-        if self.native_ctor_plan(class_name).has_custom_bless {
-            return None;
-        }
-        Some(self.dispatch_bless(target, args.to_vec()))
+        self.registry().classes.contains_key(class_name.as_str())
+            && !self.native_ctor_plan(class_name).has_custom_bless
     }
 
     /// The BUILD phase of `bless`: invoke every BUILD submethod (own and

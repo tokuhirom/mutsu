@@ -6,7 +6,7 @@ use Test;
 # leaves it exactly as it was. Exercised from a loop inside a routine, where
 # the call takes the positional-light bind, with value types (whose identity
 # test is structural) and with containers. (`given $t { f($_) }` writing
-# back to `$t` is #19585.)
+# back to `$t` is t/control/given-topic-container-alias.t.)
 
 plan 7;
 

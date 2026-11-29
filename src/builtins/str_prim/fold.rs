@@ -177,7 +177,10 @@ pub(crate) fn eq_at(text: &str, idx: &GraphemeIndex, pos: usize, needle: &str, f
         return false;
     }
     if fold.is_exact() {
-        let count = if needle.is_ascii() && !needle.contains("\r\n") {
+        // An ASCII needle without a `\r` is one grapheme per byte. The `\r`
+        // test is a byte scan: `str::contains("\r\n")` built a substring
+        // searcher per call, most of an `nqp::eqat` (#8673).
+        let count = if needle.is_ascii() && !needle.as_bytes().contains(&b'\r') {
             needle.len()
         } else {
             Units::from(needle, 0).count()

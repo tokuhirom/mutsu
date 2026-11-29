@@ -244,20 +244,27 @@ impl Interpreter {
         {
             return Some(Err(e));
         }
-        // A body that only forwards to `bless` runs as that call.
-        if let Some(fwd) = plan.forward.as_ref()
-            && let Some(result) = self.try_user_new_forward(&plan.def, fwd, &target, &args)
-        {
-            self.dispatch.method_dispatch_pure = false;
-            crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "user-new-forward");
-            let result = self.finish_compiled_method_mut_call(
-                class_sym,
-                None,
-                None,
-                &plan.def,
-                result.map(|value| (value, None)),
-            );
-            return Some(result.map(|value| self.stack.push(value)));
+        // A body that only forwards to `bless` runs as that call, which takes
+        // the arguments over; a declined forward hands them back.
+        if let Some(fwd) = plan.forward.as_ref() {
+            match self.try_user_new_forward(&plan.def, fwd, &target, args) {
+                Ok(result) => {
+                    self.dispatch.method_dispatch_pure = false;
+                    crate::vm::vm_stats::record_dispatch_entry_outcome(
+                        "callmethodmut",
+                        "user-new-forward",
+                    );
+                    let result = self.finish_compiled_method_mut_call(
+                        class_sym,
+                        None,
+                        None,
+                        &plan.def,
+                        result.map(|value| (value, None)),
+                    );
+                    return Some(result.map(|value| self.stack.push(value)));
+                }
+                Err(returned) => args = returned,
+            }
         }
         // The dispatch tail's user-method arm, replayed from the plan.
         self.dispatch.method_dispatch_pure = false;
