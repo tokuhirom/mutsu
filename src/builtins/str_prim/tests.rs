@@ -101,20 +101,32 @@ fn find_char_on_a_flat_string_scans_bytes() {
     for text in ["abc_12 x-y", long.as_str()] {
         let v = s(text);
         let n = text.len() as i64;
+        // MoarVM's contract: the end is `from + count` cut down to the
+        // length; a start outside the string scans nothing.
         let first = |from: i64, count: i64, c: char| {
-            let expected = text
-                .char_indices()
-                .skip(from.clamp(0, n) as usize)
-                .take(count.max(0) as usize)
-                .find(|&(_, ch)| ch == c)
-                .map_or(
-                    (from.clamp(0, n) + count.max(0)).min(n) as usize,
-                    |(i, _)| i,
-                );
+            let end = (from + count).min(n);
+            let expected = if from < 0 || from >= n {
+                end
+            } else {
+                text.char_indices()
+                    .skip(from as usize)
+                    .take_while(|&(i, _)| (i as i64) < end)
+                    .find(|&(_, ch)| ch == c)
+                    .map_or(end, |(i, _)| i as i64)
+            };
             assert_eq!(find_char(&v, from, count, |ch| ch == c), expected);
         };
         for c in [' ', '#', 'y', 'b', '?'] {
-            for (from, count) in [(0, n), (2, 3), (-4, 5), (n - 1, 9), (n + 3, 2), (1, -1)] {
+            for (from, count) in [
+                (0, n),
+                (2, 3),
+                (-4, 5),
+                (-4, 2),
+                (n - 1, 9),
+                (n + 3, 2),
+                (1, -1),
+                (0, 0),
+            ] {
                 first(from, count, c);
             }
         }

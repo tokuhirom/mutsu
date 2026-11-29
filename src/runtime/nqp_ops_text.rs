@@ -16,7 +16,7 @@
 
 pub(crate) use super::nqp_backing::push_elem;
 use super::*;
-use crate::builtins::cclass::is_cclass;
+use crate::builtins::cclass::{nqp_find_cclass, nqp_iscclass};
 
 fn iarg(args: &[Value], i: usize) -> i64 {
     args.get(i).map(crate::runtime::to_int).unwrap_or(0)
@@ -41,34 +41,26 @@ impl Interpreter {
             // codepoint `nqp::ordat` reports).
             // Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
             "iscclass" => {
-                let cclass = iarg(args, 0);
                 let nil = Value::NIL;
                 let src = args.get(1).unwrap_or(&nil);
-                let yes = usize::try_from(iarg(args, 2)).is_ok_and(|g| {
-                    crate::builtins::grapheme_index::with_str_index(src, |text, idx| {
-                        crate::builtins::str_prim::char_at(text, idx, g)
-                            .is_some_and(|c| is_cclass(cclass, c))
-                    })
-                });
+                let yes = nqp_iscclass(iarg(args, 0), src, iarg(args, 2));
                 Ok(Value::int(yes as i64))
             }
             // nqp::findcclass / findnotcclass($cclass, $str, $offset, $count)
             // -> the index of the first (non-)member in the window, or the
-            // window's END when there is none. Returning the end rather than
-            // -1 is what lets `findnotcclass(...) == chars($s)` mean "the
-            // whole string is of this class", which is how String::Utils's
-            // `is-CCLASS` is written.
+            // window's END when there is none (`cclass::nqp_find_cclass`).
             // Cost: O(d), d = graphemes scanned.
             "findcclass" | "findnotcclass" => {
-                let want = op == "findcclass";
-                let cclass = iarg(args, 0);
-                let found = crate::builtins::str_prim::find_char(
-                    args.get(1).unwrap_or(&Value::NIL),
+                let nil = Value::NIL;
+                let src = args.get(1).unwrap_or(&nil);
+                let found = nqp_find_cclass(
+                    op == "findcclass",
+                    iarg(args, 0),
+                    src,
                     iarg(args, 2),
                     iarg(args, 3),
-                    |c| is_cclass(cclass, c) == want,
                 );
-                Ok(Value::int(found as i64))
+                Ok(Value::int(found))
             }
 
             // -- codepoint arrays --
