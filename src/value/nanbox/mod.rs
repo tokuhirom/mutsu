@@ -437,7 +437,7 @@ unsafe fn weak_op<T: Trace + 'static>(bits: u64, op: PayloadOp) {
 /// on `false` it still owns it.
 // Cost: O(1).
 #[inline]
-unsafe fn release_gc_survivor(kind: Kind, bits: u64) -> bool {
+pub(super) unsafe fn release_gc_survivor(kind: Kind, bits: u64) -> bool {
     #[inline(always)]
     unsafe fn survivor<T: Trace + 'static>(bits: u64) -> bool {
         // SAFETY: forwarded from the caller; the word's payload is a
@@ -753,13 +753,6 @@ impl Drop for NanBox {
             && kind_owns_payload(kind)
         {
             if deep_drop::kind_may_nest(kind) {
-                // A drop that leaves a `Gc` node other live handles frees
-                // nothing and so nests nothing: release it directly.
-                // SAFETY: dropping consumes this word's payload ownership
-                // exactly once; on `false` nothing was consumed.
-                if unsafe { release_gc_survivor(kind, bits) } {
-                    return;
-                }
                 // A container's release drops its elements: bound the native
                 // depth that recursion can reach (#11217).
                 // SAFETY: dropping consumes this word's payload ownership

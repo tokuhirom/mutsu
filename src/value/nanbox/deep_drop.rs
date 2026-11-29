@@ -79,6 +79,14 @@ pub(super) const fn kind_may_nest(kind: Kind) -> bool {
 // Cost: O(1) amortized per released word; native depth O(MAX_NESTED_RELEASES).
 #[inline(never)]
 pub(super) unsafe fn release_nested(kind: Kind, bits: u64) {
+    // A drop that leaves a `Gc` node other live handles frees nothing and so
+    // nests nothing -- the common drop of a receiver or argument cloned onto
+    // the operand stack for a call. Release it before touching the
+    // thread-local depth bookkeeping.
+    // SAFETY: forwarded from the caller; on `false` nothing was consumed.
+    if unsafe { super::release_gc_survivor(kind, bits) } {
+        return;
+    }
     // During thread teardown the thread-locals may already be gone; release
     // directly then (the recursion is what it was before this guard).
     let Ok(depth) = DEPTH.try_with(Cell::get) else {
