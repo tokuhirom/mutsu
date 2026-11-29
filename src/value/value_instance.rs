@@ -169,6 +169,7 @@ impl InstanceAttrs {
     /// no other node carries it: it stays out of the DESTROY dedup table
     /// (ADR-19510 D4).
     // Cost: O(1) plus the map move.
+    #[inline(always)]
     pub(crate) fn new_fresh(class_name: Symbol, attributes: AttrMap, id: u64) -> Self {
         Self::build(class_name, attributes, id, true, None)
     }
@@ -178,7 +179,7 @@ impl InstanceAttrs {
     /// `shared` is `Some(rebuild)` for a node whose caller-supplied id another
     /// node may carry, which then registers in the DESTROY dedup table
     /// (ADR-19510 D4), and `None` for a freshly minted id.
-    #[inline]
+    #[inline(always)]
     fn build(
         class_name: Symbol,
         attributes: AttrMap,

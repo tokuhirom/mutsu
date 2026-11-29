@@ -371,6 +371,9 @@ unsafe impl<T: Trace + 'static> Sync for WeakGc<T> {}
 
 impl<T: Trace + 'static> Gc<T> {
     /// Allocate a new managed node holding `value`, with one live handle.
+    /// Inlined so a large `value` built by the caller is moved into the
+    /// allocation once rather than copied through each call frame.
+    #[inline(always)]
     pub(crate) fn new(value: T) -> Gc<T> {
         Gc {
             inner: Arc::new(GcBox {
