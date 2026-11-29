@@ -311,7 +311,7 @@ impl Interpreter {
         };
         if !self.plain_method_lane_class_eligible(class_name)
             || !self.method_site_ic_gates_clear()
-            || self.registry().method_name_ever_wrapped(method.as_str())
+            || self.registry().method_sym_ever_wrapped(method)
         {
             self.caches.method_site_ic_site = None;
             return;
@@ -343,22 +343,26 @@ impl Interpreter {
         let (action, write_generation) = self.method_site_ic_entry(key, class_name, method)?;
         match action {
             MethodSiteIcAction::Accessor(slot) => {
-                // The receiver is read where it lies: the stack is lent out
-                // for the read, which neither pushes nor pops.
-                let stack = std::mem::take(&mut self.stack);
-                let value = stack.last().and_then(|receiver| {
-                    self.method_site_ic_accessor_value(
-                        code,
-                        ip,
-                        (key, class_name),
-                        slot,
-                        (method, arity),
-                        receiver,
-                    )
-                });
-                self.stack = stack;
-                let value = value?;
-                self.stack.pop();
+                // The receiver is moved off the stack for the read (no count
+                // changes) and put back if the lane declines; an answer
+                // replaces it, as the call would. Only an arity-0 call reads
+                // an accessor, so the receiver is the top of the stack.
+                if arity != 0 {
+                    return None;
+                }
+                let receiver = self.stack.pop()?;
+                let Some(value) = self.method_site_ic_accessor_value(
+                    code,
+                    ip,
+                    (key, class_name),
+                    slot,
+                    (method, arity),
+                    &receiver,
+                ) else {
+                    self.stack.push(receiver);
+                    return None;
+                };
+                drop(receiver);
                 self.stack.push(value);
                 self.method_site_ic_accessor_exit(mutating);
                 Some(Ok(()))

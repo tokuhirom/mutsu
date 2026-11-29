@@ -1,5 +1,6 @@
-//! The method-table lane at the very front of the `CallMethodMut` site for an
-//! inert scalar receiver (`$s.chars`, `$i.abs`; #19293).
+//! The method-table lane at the very front of the `CallMethodMut` and
+//! `CallMethod` sites for an inert scalar receiver (`$s.chars`, `$i.abs`;
+//! #19293), and for one an inline expression produced (`$d.bark().chars`).
 //!
 //! `vm_method_site_lane` answers such a call from its row, but only after the
 //! site's own preamble: the out-of-band named-argument and lazy-named-argument
@@ -8,8 +9,15 @@
 //! re-deciding what this front decides once. For a receiver that is a `Str`,
 //! `Int`, `Num`, `Rat`, `FatRat`, `Complex` or `Bool` and a call with no
 //! arguments (positional or out-of-band named), the preamble's steps all
-//! decline: there are no arguments to take Pairs for or to be lazy, the IC answers only an instance receiver, the ctor front only a type
-//! object, and `.VAR` is a name the site's static verdict excludes.
+//! decline: there are no arguments to take Pairs for or to be lazy, the IC
+//! answers only an instance receiver, the ctor front only a type object, and
+//! `.VAR` is a name the site's static verdict excludes.
+//!
+//! The plain `CallMethod` (`vm_call_method_site_lane`) reaches the same lane
+//! after the IC's arming and its own admission checks. Its full path differs
+//! by name (`.perl`, `.throw`, ...), which the static verdict already excludes
+//! for an inline receiver, and by retyping a native array's answer, which a
+//! scalar receiver never is. So the same front answers it, before the IC.
 //!
 //! The front answers only from the site's existing memo
 //! (`CompiledCode::method_sites`, filled by the lane under the current
@@ -28,7 +36,7 @@ use crate::builtins::method_table::{self, Receiver};
 
 impl Interpreter {
     /// The value the memoized pure row answers for the 0-arg `CallMethodMut`
-    /// at `code.ops[ip]` on an inert scalar receiver, written in place of the
+    /// or `CallMethod` at `code.ops[ip]` on an inert scalar receiver, written in place of the
     /// receiver; `None` with the stack untouched otherwise.
     // Cost: O(1) plus the row's handler.
     pub(super) fn try_scalar_row_front(
@@ -37,18 +45,7 @@ impl Interpreter {
         ip: usize,
     ) -> Option<Result<(), RuntimeError>> {
         use crate::value::DispatchShape as S;
-        let OpCode::CallMethodMut {
-            name_idx,
-            arity: 0,
-            modifier_idx: None,
-            quoted: false,
-            arg_sources_idx: None,
-            named_spec_idx: None,
-            ..
-        } = code.ops[ip]
-        else {
-            return None;
-        };
+        let name_idx = Self::scalar_row_front_name(&code.ops[ip])?;
         let receiver = self.stack.last()?;
         let shape = receiver.dispatch_shape()?;
         if !matches!(
@@ -80,6 +77,43 @@ impl Interpreter {
             // A warning settles, and an error reports, on the lane's path.
             Err(_) => return None,
         };
+        self.finish_scalar_row_front(code, value);
+        Some(Ok(()))
+    }
+
+    /// The method-name constant of a call the front may answer: a 0-arg
+    /// `CallMethodMut` or `CallMethod` with no modifier, no quoting and no
+    /// argument sources or out-of-band named arguments.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn scalar_row_front_name(op: &OpCode) -> Option<u32> {
+        match *op {
+            OpCode::CallMethodMut {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+                named_spec_idx: None,
+                ..
+            }
+            | OpCode::CallMethod {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+            } => Some(name_idx),
+            _ => None,
+        }
+    }
+
+    /// Complete a call the front (or a JIT scalar-row arm) answered with
+    /// `value`: the bookkeeping the full path performs for a native answer,
+    /// then `value` in place of the receiver.
+    // Cost: O(1) while no caller-var writeback is pending.
+    #[inline]
+    pub(super) fn finish_scalar_row_front(&mut self, code: &CompiledCode, value: Value) {
         crate::vm::vm_stats::record_method_dispatch();
         self.set_pending_call_arg_sources(None);
         self.pending_call_arg_source_slots.clear();
@@ -93,6 +127,5 @@ impl Interpreter {
         // from earlier calls are claimed here, as the full path's post-call
         // drain claims them.
         self.apply_pending_caller_var_writeback(code);
-        Some(Ok(()))
     }
 }

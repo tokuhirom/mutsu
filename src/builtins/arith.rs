@@ -30,12 +30,21 @@ pub(crate) use int_ops::{
 };
 pub(crate) use succ::{value_pred, value_succ};
 
+/// `.sqrt` of a real number as a machine float: the one routine every form
+/// of `sqrt` on an `Int`, `Num` or rational answers with (`sqrt_numeric`, the
+/// method kernels' `Num` lane).
+// Cost: O(1).
+#[inline]
+pub(crate) fn sqrt_real(x: f64) -> f64 {
+    x.sqrt()
+}
+
 // Cost: O(1) for fixed-width numeric inputs; O(d) for BigRat, d = numerator
 // and denominator limb count, due to the conversion to f64.
 pub(crate) fn sqrt_numeric(value: &Value) -> Option<Value> {
     match value.view() {
-        ValueView::Int(i) => Some(Value::num((i as f64).sqrt())),
-        ValueView::Num(f) => Some(Value::num(f.sqrt())),
+        ValueView::Int(i) => Some(Value::num(sqrt_real(i as f64))),
+        ValueView::Num(f) => Some(Value::num(sqrt_real(f))),
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) if d != 0 => {
             Some(Value::num((crate::value::rat_to_f64(n, d)).sqrt()))
         }

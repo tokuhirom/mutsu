@@ -43,7 +43,6 @@ pub(crate) fn note_change() {
 
 /// The epoch a snapshot keeps: read before it checks the latches.
 // Cost: O(1), one atomic load.
-#[cfg(feature = "jit")]
 #[inline]
 pub(crate) fn snapshot_epoch() -> u64 {
     SPEC_GATE_EPOCH.load(Ordering::Acquire)

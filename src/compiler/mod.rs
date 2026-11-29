@@ -1137,6 +1137,7 @@ mod for_topic_mirror;
 mod frame_lexical_ast_scan;
 pub(crate) mod frame_lexical_inherit;
 pub(crate) mod frame_lexical_routines;
+mod given_topic_slot;
 mod helpers;
 mod helpers_ast_utils;
 mod helpers_block_inline;

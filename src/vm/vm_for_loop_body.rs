@@ -25,6 +25,17 @@ impl LoopItemSink {
         if spec.multi_param_names.is_empty() {
             match spec.topic_local {
                 Some(slot) if spec.topic_slot_only => LoopItemSink::TopicSlot(slot as usize),
+                // A slot-closed body (ADR-19613 D1) mirrors its topic into the
+                // env only while a run-time name could reach it (`CALLERS::`,
+                // `EVAL`, `::('$_')`). Both latches are monotonic and
+                // program-wide, so an ordinary program never pays for this.
+                Some(slot)
+                    if spec.topic_slot_alias
+                        && !(crate::opcode::reflective_name_access_possible()
+                            || crate::opcode::caller_frame_read_possible()) =>
+                {
+                    LoopItemSink::TopicSlot(slot as usize)
+                }
                 _ => LoopItemSink::Topic,
             }
         } else if let Some(slot) = spec.chunk_local {
@@ -47,7 +58,17 @@ impl Interpreter {
         &mut self,
         saved: Option<Value>,
         saved_local: Option<(usize, Value)>,
+        sink: LoopItemSink,
     ) {
+        if let Some((slot, v)) = saved_local {
+            self.locals[slot] = v;
+        }
+        // A loop that bound its topic only in its own slot never touched the
+        // env's `_`: restoring it would be a write, which in a light call
+        // frame allocates the env overlay.
+        if matches!(sink, LoopItemSink::TopicSlot(_)) {
+            return;
+        }
         // Symbol-keyed: this runs on every `for` body execution, and the
         // `String`-keyed `insert`/`remove` would allocate the key and re-intern
         // `"_"` each time (the thread-local intern cache is a string-keyed hash
@@ -61,9 +82,6 @@ impl Interpreter {
             None => {
                 self.env_mut().remove_sym(crate::symbol::wk::topic());
             }
-        }
-        if let Some((slot, v)) = saved_local {
-            self.locals[slot] = v;
         }
     }
 
@@ -369,7 +387,6 @@ impl Interpreter {
         // `save_loop_topic_local`): the loop must mirror each item into it.
         let saved_topic_local = self.save_loop_topic_local(spec);
         let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
-        let chunk_mode = LoopItemSink::of(spec);
         let saved_topic_source = self.topic_state.topic_source_var.take();
         let saved_quanthash_bind = std::mem::take(&mut self.topic_state.quanthash_bind_params);
         // The tagged source name plus its compile-time-baked local slot (§1.5):
@@ -379,6 +396,18 @@ impl Interpreter {
         let container_binding_full = self.take_container_ref_for(code);
         let container_source_slot = container_binding_full.as_ref().and_then(|(_, s)| *s);
         let container_binding = container_binding_full.map(|(n, _)| n);
+        let mut chunk_mode = LoopItemSink::of(spec);
+        // A slot-closed topic (ADR-19613 D1) over a tagged source or a
+        // `($a, $b)` list keeps the env `_` too: an item the loop could not
+        // promote to its own cell is written back to the source by name, and
+        // those writebacks read the env's `_` (synced from the slot after each
+        // body run, below).
+        if spec.topic_slot_alias
+            && matches!(chunk_mode, LoopItemSink::TopicSlot(_))
+            && (container_binding.is_some() || !spec.source_var_names.is_empty())
+        {
+            chunk_mode = LoopItemSink::Topic;
+        }
         // A sigilless/`is rw` for-param aliases the source element, but an
         // *immutable* Mix/Set/Bag yields immutable weights — assigning to the
         // alias must throw X::Assignment::RO, and no writeback may run (it would
@@ -1305,6 +1334,16 @@ impl Interpreter {
                 if spec.block_callable_local.is_some() {
                     self.pop_block();
                 }
+                // A slot-closed topic mirrored into the env (above): a callee's
+                // write through a sigilless parameter lands in the slot, and the
+                // by-name writebacks below read the env's `_`.
+                if spec.topic_slot_alias
+                    && matches!(chunk_mode, LoopItemSink::Topic)
+                    && let Some(slot) = topic_local
+                {
+                    let now = self.locals[slot].clone();
+                    self.env_mut().insert_sym(crate::symbol::wk::topic(), now);
+                }
                 // An immutable Mix/Set/Bag source yields immutable weights: if the
                 // body modified a sigilless/rw alias, Raku throws X::Assignment::RO.
                 // Detect it here (writeback is already suppressed above) and convert
@@ -1671,7 +1710,7 @@ impl Interpreter {
                         }
                         self.topic_state.topic_source_var = saved_topic_source;
                         self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-                        self.restore_loop_topic(saved_topic, saved_topic_local);
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         self.suspend_loop_local_scope(code);
                         return Err(e);
                     }
@@ -1697,7 +1736,7 @@ impl Interpreter {
                         if let Some(entry) = saved_param {
                             self.restore_saved_for_param(entry);
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local);
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         self.pop_loop_local_scope(code);
                         return Err(e);
                     }
@@ -1816,7 +1855,7 @@ impl Interpreter {
         }
         self.topic_state.topic_source_var = saved_topic_source;
         self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-        self.restore_loop_topic(saved_topic, saved_topic_local);
+        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
         if let Some(e) = pull_error {
             return Err(e);
         }

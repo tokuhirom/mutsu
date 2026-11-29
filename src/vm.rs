@@ -314,6 +314,7 @@ mod vm_for_loop_slot_bind;
 mod vm_for_loop_topic_source;
 mod vm_gather_seq;
 mod vm_given_topic_alias;
+mod vm_given_topic_slot;
 mod vm_given_when_ops;
 pub(crate) mod vm_handler_snapshot;
 mod vm_hash_key_bind_assign;
@@ -362,6 +363,8 @@ mod vm_jit_helpers;
 mod vm_jit_layout;
 #[cfg(feature = "jit")]
 mod vm_jit_native_int_step;
+#[cfg(feature = "jit")]
+mod vm_jit_scalar_row_arm;
 #[cfg(feature = "jit")]
 mod vm_jit_set_var_dynamic_step;
 #[cfg(feature = "jit")]
@@ -449,6 +452,7 @@ pub(crate) mod vm_method_fast_gate;
 mod vm_method_finalize;
 pub(crate) mod vm_method_frame_plan;
 pub(crate) mod vm_method_kernel;
+mod vm_method_kernel_num;
 mod vm_method_kernel_run;
 mod vm_method_kernel_value;
 pub(crate) mod vm_method_lean_frame;

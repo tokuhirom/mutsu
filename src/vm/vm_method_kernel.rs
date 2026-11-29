@@ -102,6 +102,9 @@ pub(crate) struct MethodKernel {
     pub(super) strs: Box<[Value]>,
     /// Whether the kernel concatenates (and so checks the `~` gates).
     pub(super) concats: bool,
+    /// The kernel computes only on numbers and runs on the numeric lane
+    /// (`vm_method_kernel_num::numeric_ops`).
+    pub(super) numeric: bool,
     /// The deepest the evaluation stack gets (at most [`KERNEL_STACK`]):
     /// the runner sizes its stack to it, so a shallow kernel neither
     /// initializes nor drops the unused slots.
@@ -256,11 +259,13 @@ impl MethodKernel {
         if need > KERNEL_STACK {
             return None;
         }
+        let numeric = super::vm_method_kernel_num::numeric_ops(&ops);
         Some(MethodKernel {
             stack_need: need as u8,
             ops: ops.into_boxed_slice(),
             strs: strs.into_boxed_slice(),
             concats,
+            numeric,
             accessor_slots: (0..accessors)
                 .map(|_| std::sync::atomic::AtomicU64::new(0))
                 .collect(),
