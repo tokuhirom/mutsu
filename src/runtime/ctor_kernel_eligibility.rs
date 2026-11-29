@@ -6,7 +6,7 @@ impl Interpreter {
     /// once per class shape.
     // Cost: O(1) once memoized; the first answer is O(n) over the attributes
     // plus the class-level registry probes.
-    pub(super) fn ctor_kernel_class_ok(
+    pub(crate) fn ctor_kernel_class_ok(
         &mut self,
         class_name: Symbol,
         plan: &NativeCtorPlan,
