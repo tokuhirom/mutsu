@@ -45,7 +45,7 @@
 //!   scope) only move through `crate::spec_gate::note_change`.
 //!
 //! So the arm decides the first two when it is built, and reads the spec
-//! gate epoch before it finds the latches clear ([`folded_gates_clear`]). A
+//! gate epoch before it finds the latches clear ([`Interpreter::folded_gates_clear`]). A
 //! call whose entry passed and whose epoch is unchanged checks only the
 //! per-interpreter flags, the two generations and the per-call argument
 //! checks, then runs the kernel with its process gates already proved

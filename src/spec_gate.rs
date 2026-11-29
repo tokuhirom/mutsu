@@ -13,7 +13,7 @@
 //!   [`note_change`] **after** the latch is set (a latch that can clear
 //!   again -- a wrap removed, a dirty set drained -- may stay counted: only
 //!   the set direction matters);
-//! * a snapshot that wants to skip the latches reads [`epoch`] **first**,
+//! * a snapshot that wants to skip the latches reads [`snapshot_epoch`] **first**,
 //!   then checks every latch is clear, and keeps the epoch it read;
 //! * on a later call, `epoch() == kept` proves no latch was set since, so
 //!   all of them are still clear.
