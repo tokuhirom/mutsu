@@ -37,7 +37,7 @@ impl Env {
         if let Some(tier) = Arc::get_mut(&mut self.inner)
             && let Some(slot) = tier.get_mut(&key)
         {
-            crate::env_tier::note_alias_entry(key, &value);
+            crate::env_tier::note_entry(key, &value);
             *slot = value;
             return;
         }
