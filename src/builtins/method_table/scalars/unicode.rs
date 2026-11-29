@@ -415,7 +415,7 @@ macro_rules! normalization {
 // Cost: O(1).
 pub(crate) fn normalization_handler(
     name: &str,
-) -> Option<fn(&Value, &[Value]) -> Option<Result<Value, RuntimeError>>> {
+) -> Option<crate::builtins::method_table::row::NarrowFn> {
     Some(match name {
         "NFC" => nfc,
         "NFD" => nfd,
