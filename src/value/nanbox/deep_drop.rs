@@ -74,7 +74,7 @@ pub(super) const fn kind_may_nest(kind: Kind) -> bool {
 /// are already nested on this thread.
 ///
 /// The common case -- below the depth limit, nothing parked -- is a load, a
-/// store, the release and a store back. The limit's parking, the outermost
+/// store, the release, a load and a store back. The limit's parking, the outermost
 /// release's drain and the thread-teardown fallback live out of line, so this
 /// path keeps only what it needs across the release call (#19537: with them
 /// inlined, every release saved and restored six registers).
@@ -100,10 +100,16 @@ pub(super) unsafe fn release_nested(kind: Kind, bits: u64) {
     let _ = DEPTH.try_with(|d| d.set(depth + 1));
     // SAFETY: forwarded from the caller.
     unsafe { payload_op(kind, bits, PayloadOp::Release) };
-    if depth == 0 && PARKED.try_with(Cell::get).is_ok_and(|n| n != 0) {
+    // Every release nested in that one restored the depth it found, so the
+    // depth now reads `depth + 1` again. Reading it back instead of keeping
+    // `depth` live across the call leaves this path nothing to save.
+    let Ok(cur) = DEPTH.try_with(Cell::get) else {
+        return;
+    };
+    if cur == 1 && PARKED.try_with(Cell::get).is_ok_and(|n| n != 0) {
         drain_deferred();
     }
-    let _ = DEPTH.try_with(|d| d.set(depth));
+    let _ = DEPTH.try_with(|d| d.set(cur - 1));
 }
 
 /// [`release_nested`] once this thread's locals are gone: release directly.
