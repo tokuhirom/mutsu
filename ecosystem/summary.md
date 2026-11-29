@@ -7,19 +7,19 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.9%** (1338/1340) |
-| file parity | 100.0% (5171/5173) |
+| **dist parity** (published headline) | **99.8%** (1335/1338) |
+| file parity | 99.9% (5159/5162) |
 | assertion parity | 100.0% |
-| accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
+| accepted divergences (out of the KPI, ADR-0130) | 14 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 14 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 3 |
-| `green` | 1338 |
-| `no_baseline` | 330 |
-| `partial` | 2 |
+| `green` | 1335 |
+| `no_baseline` | 332 |
+| `partial` | 3 |
 | out of scope (`exclude.txt`, any status) | 14 |
 
 ## Regressed since the previous ledger
@@ -28,7 +28,9 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-_None._
+- `EEL` 0.3: partial → partial (1 file lost parity: `t/36-presence-index.t`)
+- `ParaSeq` 0.2.7: green → partial (1 file lost parity: `t/01-basic.rakutest`)
+- `Protocol::MQTT` 0.0.4: green → partial (1 file lost parity: `t/01-filter.rakutest`)
 
 ## Distributions
 
@@ -223,7 +225,7 @@ _None._
 | `Business::CreditCard` | 0.2 | green | 2/2 |
 | `BusyIndicator` | 0.6.2 | green | 1/1 |
 | `C::Parser` | 0.3.3 | green | 9/9 |
-| `Cache::Async` | 0.3.4 | green | 8/8 |
+| `Cache::Async` | 0.3.4 | green | 6/6 |
 | `caelum` | 0.1.1 | no_baseline | — |
 | `Calendar` | 0.0.4 | no_baseline | — |
 | `CBOR::Simple` | 0.1.4 | green | 7/7 |
@@ -271,7 +273,7 @@ _None._
 | `Compress::Zlib` | 2.0.0 | green | 4/4 |
 | `Compress::Zlib::Raw` | 2.0.0 | green | 2/2 |
 | `CompUnit::Util` | 0.7.0 | green | 8/8 |
-| `Concurrent::BoundedChannel` | 0.4.1 | no_baseline | — |
+| `Concurrent::BoundedChannel` | 0.4.1 | green | 1/1 |
 | `Concurrent::Iterator` | 1.1 | green | 3/3 |
 | `Concurrent::PChannel` | 0.0.4 | no_baseline | — |
 | `Concurrent::PriorityQueue` | 0.0.2 | green | 2/2 |
@@ -706,7 +708,7 @@ _None._
 | `HTTP::Roles` | 0.2.3 | green | 1/1 |
 | `HTTP::Server::Async` | 0.2 | green | 8/8 |
 | `HTTP::Server::Async::Plugins::Router::Simple` | 0.1.2 | green | 1/1 |
-| `HTTP::Server::Logger` | 0.1.4 | green | 1/1 |
+| `HTTP::Server::Logger` | 0.1.4 | green | 2/2 |
 | `HTTP::Server::Middleware::JSON` | 0.0.3 | green | 1/1 |
 | `HTTP::Server::Router` | 0.1.7 | no_baseline | — |
 | `HTTP::Server::Router::YAML` | 0.0.1 | no_baseline | — |
@@ -912,7 +914,7 @@ _None._
 | `Locale::Dates` | 0.0.7 | green | 2/2 |
 | `Locale::US` | 0.0.2 | green | 1/1 |
 | `LocalTime` | 0.0.3 | green | 7/7 |
-| `Log::Async` | 0.0.17 | partial | 14/15 |
+| `Log::Async` | 0.0.17 | green | 15/15 |
 | `Log::Dispatch` | 0.0.8 | green | 4/4 |
 | `Log::Reader` | 1 | green | 2/2 |
 | `Log::Syslog::Native` | 0.1.2 | green | 3/3 |
@@ -1001,7 +1003,7 @@ _None._
 | `Math::Regressionizer` | 0.0.4 | green | 1/1 |
 | `Math::Root` | 0.0.4 | green | 3/3 |
 | `Math::SalvoCombatModeling` | 0.0.1 | green | 1/1 |
-| `Math::Sequences` | 0.1.2 | green | 9/9 |
+| `Math::Sequences` | 0.1.2 | green | 8/8 |
 | `Math::SparseMatrix` | 0.0.17 | green | 20/20 |
 | `Math::SparseMatrix::Native` | 0.0.10 | no_baseline | — |
 | `Math::SpecialFunctions` | 0.1.1 | green | 4/4 |
@@ -1014,7 +1016,7 @@ _None._
 | `Mathematica::Serializer` | 0.2.1 | green | 3/3 |
 | `MCP` | 0.33.6 | green | 10/10 |
 | `MCP::Client` | 0.6.2 | green | 25/25 |
-| `MCP::Server` | 0.7.2 | green | 24/24 |
+| `MCP::Server` | 0.7.2 | green | 23/23 |
 | `MCP::Server::Tool::Ask` | 0.1.5 | green | 5/5 |
 | `MCP::Server::Tool::FileSystem` | 0.3.6 | no_baseline | — |
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
@@ -1072,7 +1074,7 @@ _None._
 | `MUGS::UI::CLI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::TUI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::WebSimple` | 0.1.4 | no_baseline | — |
-| `Mux` | 0.0.4 | green | 1/1 |
+| `Mux` | 0.0.4 | green | 2/2 |
 | `mv2d` | 0.1.333 | green | 1/1 |
 | `MVC::Keayl` | 0.9.2 | green | 37/37 |
 | `MVC::Keayl::Admin` | 0.9.1 | green | 3/3 |
@@ -1185,7 +1187,7 @@ _None._
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.5 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | green | 48/48 |
+| `ParaSeq` | 0.2.7 | partial | 47/48 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1204,7 +1206,7 @@ _None._
 | `PDF::Document` | 0.0.10 | no_baseline | — |
 | `PDF::Extract` | 0.0.4 | no_baseline | — |
 | `PDF::Font::Loader` | 0.8.15 | green | 4/4 |
-| `PDF::Font::Loader::CSS` | 0.0.1 | green | 1/1 |
+| `PDF::Font::Loader::CSS` | 0.0.1 | no_baseline | — |
 | `PDF::Font::Loader::HarfBuzz` | 0.0.2 | no_baseline | — |
 | `PDF::Grammar` | 0.3.6 | green | 10/10 |
 | `PDF::ISO_32000` | 0.0.13 | green | 2/2 |
@@ -1264,7 +1266,7 @@ _None._
 | `Prompt::Hidden` | 0.0.3 | green | 4/4 |
 | `Property::Text::Controls` | 1.1.0 | green | 2/2 |
 | `Protocol` | 0.0.1 | green | 2/2 |
-| `Protocol::MQTT` | 0.0.4 | green | 4/4 |
+| `Protocol::MQTT` | 0.0.4 | partial | 3/4 |
 | `Protocol::Postgres` | 0.0.13 | green | 2/2 |
 | `Proxee` | 1.001004 | no_baseline | — |
 | `PSGI` | 1.2.3 | green | 2/2 |
@@ -1476,7 +1478,7 @@ _None._
 | `Template::Mojo` | 0.2.2 | green | 5/5 |
 | `Template::Mustache` | 1.2.7 | green | 13/13 |
 | `Template::Nest::Fast` | 0.3.0 | green | 10/10 |
-| `Template::Nest::XS` | 0.1.10 | green | 8/8 |
+| `Template::Nest::XS` | 0.1.10 | no_baseline | — |
 | `Template::Protone` | 0.1.4 | green | 3/3 |
 | `Term::Choose` | 2.0.7 | green | 5/5 |
 | `Term::Choose::Util` | 1.4.8 | green | 3/3 |
@@ -1529,7 +1531,7 @@ _None._
 | `Test::Script::Output` | 0.1.0 | green | 2/2 |
 | `Test::Selector` | 0.4.3 | no_baseline | — |
 | `Test::Stream` | 0.2 | green | 5/5 |
-| `Test::Time` | 0.0.2 | green | 1/1 |
+| `Test::Time` | 0.0.2 | no_baseline | — |
 | `Test::Util::ServerPort` | 0.0.5 | green | 2/2 |
 | `Test::When` | 2.1 | green | 2/2 |
 | `Testo` | 2.0 | green | 6/6 |
