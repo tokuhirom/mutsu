@@ -1007,9 +1007,11 @@ fn build_in(
         let next = b.create_block();
         b.ins().brif(status, exit, &[], next, &[]);
         b.switch_to_block(exit);
-        let done = b
-            .ins()
-            .icmp_imm_u(IntCC::Equal, status, super::vm_jit_loop_driver::LOOP_DONE as i64);
+        let done = b.ins().icmp_imm_u(
+            IntCC::Equal,
+            status,
+            super::vm_jit_loop_driver::LOOP_DONE as i64,
+        );
         let zero = b.ins().iconst(types::I32, 0);
         let ret = b.ins().select(done, zero, status);
         b.ins().return_(&[ret]);

@@ -283,23 +283,11 @@ impl Interpreter {
                 crate::alloc_scope_named!(_sc_for_body, "op:ForLoop:iter-body");
                 #[cfg(feature = "jit")]
                 let body_res = match driver.entry(self, code, run_start, body_start, loop_end) {
-                    Some((f, slot)) => {
-                        let range_last = if inclusive { end_val } else { end_val - 1 };
-                        // Stop before a pending kernel retry, so it still runs.
-                        let last = match kernel_try_at {
-                            Some(k) if k > i => range_last.min(k - 1),
-                            _ => range_last,
-                        };
-                        let mut st = super::vm_jit_loop_driver::LoopState {
-                            next: i,
-                            last,
-                            stack_base,
-                            slot,
-                        };
-                        let r = self.run_driver_body(code, f, &mut st, (body_start, loop_end), compiled_fns);
-                        // The iteration the outcome belongs to.
-                        i = st.next;
-                        r
+                    Some(drv) => {
+                        let last = if inclusive { end_val } else { end_val - 1 };
+                        let span = (body_start, loop_end);
+                        let range = (&mut i, last, kernel_try_at);
+                        self.run_driver_body(code, drv, range, stack_base, span, compiled_fns)
                     }
                     None => self.run_for_body(code, &mut body_entry, run_start, compiled_fns),
                 };

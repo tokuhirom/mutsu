@@ -67,7 +67,9 @@ pub(super) fn scan_range(
             // The receiver read of a borrowable call shape (ADR-19599 D1):
             // when the shim runs the call there, execution continues after
             // the `CallMethodMut`, so that op is a branch target.
-            OpCode::GetLocal(_) if let Some(skip) = super::vm_jit_compile::borrow_call_skip(code, i, end) => {
+            OpCode::GetLocal(_)
+                if let Some(skip) = super::vm_jit_compile::borrow_call_skip(code, i, end) =>
+            {
                 targets.insert(skip);
             }
             OpCode::LoadConst(_)
@@ -114,4 +116,3 @@ pub(super) fn scan_range(
     }
     Some(targets)
 }
-

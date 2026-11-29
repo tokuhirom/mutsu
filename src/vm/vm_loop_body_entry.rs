@@ -73,14 +73,16 @@ impl Interpreter {
                 }
                 EntryState::Unknown(left) => {
                     let r = self.run_range(code, entry.start, entry.end, compiled_fns);
-                    entry.state =
-                        match crate::vm::vm_jit_loop_driver::settled_range_entry(code, entry.start, entry.end)
-                        {
-                            Some(Ok(f)) => EntryState::Native(f),
-                            Some(Err(())) => EntryState::Interpreted,
-                            None if left == 0 => EntryState::Interpreted,
-                            None => EntryState::Unknown(left - 1),
-                        };
+                    entry.state = match crate::vm::vm_jit_loop_driver::settled_range_entry(
+                        code,
+                        entry.start,
+                        entry.end,
+                    ) {
+                        Some(Ok(f)) => EntryState::Native(f),
+                        Some(Err(())) => EntryState::Interpreted,
+                        None if left == 0 => EntryState::Interpreted,
+                        None => EntryState::Unknown(left - 1),
+                    };
                     return r;
                 }
                 EntryState::Interpreted => {}

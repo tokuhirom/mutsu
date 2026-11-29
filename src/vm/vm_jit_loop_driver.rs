@@ -44,6 +44,29 @@ pub(crate) struct LoopState {
     pub(crate) slot: usize,
 }
 
+impl LoopState {
+    /// The state of a run from `next` (bound already) to `last`, stopping
+    /// early before a pending loop-kernel retry at `kernel_try_at`, so that
+    /// the retry still happens.
+    // Cost: O(1).
+    pub(super) fn new(
+        (next, last, kernel_try_at): (i64, i64, Option<i64>),
+        stack_base: usize,
+        slot: usize,
+    ) -> Self {
+        let last = match kernel_try_at {
+            Some(k) if k > next => last.min(k - 1),
+            _ => last,
+        };
+        LoopState {
+            next,
+            last,
+            stack_base,
+            slot,
+        }
+    }
+}
+
 /// End the current iteration and bind the next item, or report the range
 /// exhausted (`LOOP_DONE`). The driver's `Ok` arm, per iteration.
 // Cost: O(1) plus the values the iteration left on the stack.
@@ -134,7 +157,9 @@ pub(super) fn driver_entry(
         // SAFETY: the entry word only ever goes 0 -> fn pointer (or the
         // bailout mark), and the pointee is finalized code in the leaked JIT
         // module with `JitLoopFn`'s signature.
-        entry => DriverEntry::Ready(unsafe { std::mem::transmute::<usize, JitLoopFn>(entry as usize) }),
+        entry => {
+            DriverEntry::Ready(unsafe { std::mem::transmute::<usize, JitLoopFn>(entry as usize) })
+        }
     }
 }
 
@@ -311,19 +336,24 @@ impl DriverSlot {
 }
 
 impl Interpreter {
-    /// One driver run of the body `[start, end)` from `st.next`: the
-    /// driver body, then `run_range`'s goto/warn resumption of the iteration
-    /// it left on (`finish_native_range`).
+    /// One driver run of the body `[start, end)` from `*next` (bound
+    /// already) towards `last`: the driver body, then `run_range`'s
+    /// goto/warn resumption of the iteration it left on
+    /// (`finish_native_range`). `*next` becomes the item of the iteration
+    /// the outcome belongs to.
     // Cost: O(1) plus the iterations run.
     pub(super) fn run_driver_body(
         &mut self,
         code: &CompiledCode,
-        f: JitLoopFn,
-        st: &mut LoopState,
+        (f, slot): (JitLoopFn, usize),
+        (next, last, kernel_try_at): (&mut i64, i64, Option<i64>),
+        stack_base: usize,
         (start, end): (usize, usize),
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let r = run_driver(self, code, f, st, start, compiled_fns);
+        let mut st = LoopState::new((*next, last, kernel_try_at), stack_base, slot);
+        let r = run_driver(self, code, f, &mut st, start, compiled_fns);
+        *next = st.next;
         self.finish_native_range(code, start, end, compiled_fns, r)
     }
 }
