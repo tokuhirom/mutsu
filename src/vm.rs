@@ -240,6 +240,7 @@ mod vm_comparison_ops;
 mod vm_comparison_order_ops;
 mod vm_ctor_early_lane;
 mod vm_ctor_lane;
+mod vm_ctor_site_front;
 mod vm_eqv_instances;
 mod vm_instance_method_front;
 mod vm_lazy_named_args;
@@ -255,6 +256,7 @@ mod vm_str_eq_local_const;
 mod vm_string_concat_user;
 mod vm_take_method_lane;
 mod vm_trailing_sub_decl;
+pub(crate) mod vm_user_new_forward;
 pub(crate) mod vm_user_new_lane;
 pub(crate) use vm_operator_values::StrCmp;
 mod vm_compile_diagnostics;
@@ -366,13 +368,18 @@ mod vm_kernel_compile;
 #[cfg(feature = "jit")]
 mod vm_kernel_elem;
 #[cfg(feature = "jit")]
+mod vm_kernel_elem_node;
+#[cfg(feature = "jit")]
 mod vm_kernel_hash;
+#[cfg(feature = "jit")]
+mod vm_kernel_upvalue;
 mod vm_lazy_front_mutate;
 mod vm_lazy_index_prefix;
 mod vm_lazy_slip;
 mod vm_lazy_strict_force;
 mod vm_let_save_elem;
 mod vm_local_cell_adoption;
+mod vm_loop_body_release;
 mod vm_loop_cstyle_repeat;
 mod vm_loop_exit_guard;
 #[cfg(feature = "jit")]
@@ -399,6 +406,7 @@ pub(crate) mod vm_map_kernel;
 mod vm_map_rw_lane;
 mod vm_native_seq;
 mod vm_optional_miss;
+mod vm_pair_accessor_lane;
 mod vm_topic_read_gate;
 mod vm_var_delete_lean;
 mod vm_var_incdec_lean;

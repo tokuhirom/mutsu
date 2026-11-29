@@ -1219,6 +1219,10 @@ impl Interpreter {
         {
             let name = &code.locals[idx];
             if name.starts_with('@') || name.starts_with('%') {
+                // This assignment holds the only reference to the Seq and
+                // copies its values out, so a not-yet-run array `.grep` need
+                // not alias its matches to the source's slots.
+                crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
                 // A Seq over a lazy user iterator stays a lazy array.
                 let lazy_array = if name.starts_with('@') && body.needs_touch() {
                     self.lazy_array_from_seq(&body)?

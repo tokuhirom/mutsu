@@ -84,12 +84,17 @@ impl Interpreter {
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
         self.set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
-        if args.iter().any(Self::ctor_arg_may_hold_lazy)
-            && let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args)
-        {
+        let reifies = args.iter().any(Self::ctor_arg_may_hold_lazy);
+        if reifies && let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args) {
             return Some(Err(e));
         }
-        match self.try_ctor_lane(class_sym, &args) {
+        // The hit asked above still holds unless a reification ran user code.
+        let answer = if reifies {
+            self.try_ctor_lane(class_sym, &args)
+        } else {
+            self.run_ctor_lane(class_sym, &args)
+        };
+        match answer {
             Some(result) => Some(result.map(|value| self.stack.push(value))),
             None => {
                 // The constructor declined these arguments: the whole chain

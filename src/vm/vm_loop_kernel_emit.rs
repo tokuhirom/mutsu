@@ -263,6 +263,27 @@ impl Em<'_, '_> {
                     let (v, k) = *self.vars.get(s)?;
                     stack.push((self.b.use_var(v), K::of(k)));
                 }
+                OpCode::GetUpvalue { index, .. } => {
+                    let v = self.upvalue_read(*index);
+                    stack.push((v, K::Int));
+                }
+                OpCode::IndexUpvalue { index, .. } => {
+                    let (key, _) = stack.pop()?;
+                    let v = self.upvalue_index_read(*index, key);
+                    stack.push((v, K::Int));
+                }
+                OpCode::IndexAssignExprNamed {
+                    name_idx,
+                    is_positional: true,
+                    index_first: true,
+                    concat_append: false,
+                    element_share: false,
+                } => {
+                    let (v, _) = stack.pop()?;
+                    let (index, _) = stack.pop()?;
+                    self.named_shared_store(*name_idx, index, v);
+                    stack.push((v, K::Int));
+                }
                 OpCode::Index { .. } => {
                     let (index, key_kind) = stack.pop()?;
                     let (row, k) = stack.pop()?;

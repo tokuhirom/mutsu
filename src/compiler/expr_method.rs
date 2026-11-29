@@ -299,19 +299,30 @@ impl Compiler {
             if self.compile_deferred_slip(&deferred_slips, i, arg) {
                 continue;
             }
-            if out_of_band_ok && let Some((key, value)) = self.out_of_band_method_named_arg(arg) {
+            if out_of_band_ok
+                && let Some((key, value, kind)) = self.out_of_band_method_named_arg(arg)
+            {
                 let arg_esc = esc
                     && (Self::is_closure_literal_arg(value)
                         || matches!(mname.as_str(), "then" | "tap" | "act" | "start"));
                 self.with_escape(arg_esc, |s| {
                     s.with_suppress_pair_capture(false, |s| s.compile_expr(value))
                 });
+                let wrap = match (kind, value) {
+                    (super::method_named_args::MethodNamedValue::LazyVar, Expr::Var(name)) => {
+                        Some(self.named_value_wrap(name))
+                    }
+                    _ => None,
+                };
+                let readonly = kind == super::method_named_args::MethodNamedValue::Readonly;
                 let key_idx = self.code.add_constant(Value::str(key.clone()));
                 named_entries.push(crate::opcode::NamedArgEntry {
                     pos: i as u32,
                     sym: crate::symbol::Symbol::intern(&key),
                     key,
                     key_idx,
+                    wrap,
+                    readonly,
                 });
                 continue;
             }
@@ -396,9 +407,8 @@ impl Compiler {
                 .or_else(|| self.private_aggregate_attr_slot(&target_name));
             let target_name_idx = self.code.add_constant(Value::str(target_name));
             let named_spec_idx = (!named_entries.is_empty()).then(|| {
-                self.code.add_named_arg_spec(crate::opcode::NamedArgsSpec {
-                    entries: named_entries,
-                })
+                self.code
+                    .add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries))
             });
             self.code.emit(OpCode::CallMethodMut {
                 name_idx,

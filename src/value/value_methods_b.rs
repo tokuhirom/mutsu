@@ -834,7 +834,15 @@ impl Value {
     /// here, once, at construction.
     pub(crate) fn make_instance(class_name: Symbol, attributes: impl Into<AttrMap>) -> Self {
         let id = next_instance_id();
-        Self::make_instance_with_id(class_name, attributes, id)
+        Value::from_repr(ValueRepr::Instance {
+            class_name,
+            attributes: crate::gc::Gc::new(InstanceAttrs::new_fresh(
+                class_name,
+                attributes.into(),
+                id,
+            )),
+            id,
+        })
     }
 
     /// [`Self::make_instance`] for an object whose `source` attributes are
@@ -928,7 +936,7 @@ impl Value {
     ) -> Self {
         Value::from_repr(ValueRepr::Instance {
             class_name,
-            attributes: crate::gc::Gc::new(InstanceAttrs::new(
+            attributes: crate::gc::Gc::new(InstanceAttrs::new_with_stable_id(
                 class_name,
                 attributes.into(),
                 id,
@@ -970,7 +978,7 @@ impl Value {
         let attributes = if attrs.class_name() == class_name {
             crate::gc::Gc::clone(attrs)
         } else {
-            crate::gc::Gc::new(attrs.with_class(class_name))
+            crate::gc::Gc::new(InstanceAttrs::with_class(attrs, class_name))
         };
         Value::from_repr(ValueRepr::Instance {
             class_name,
@@ -1020,14 +1028,14 @@ impl Value {
         queue_destroy: bool,
     ) -> Self {
         let id = next_instance_id();
+        let attrs = if queue_destroy {
+            InstanceAttrs::new_fresh(class_name, attributes.into(), id)
+        } else {
+            InstanceAttrs::new(class_name, attributes.into(), id, false)
+        };
         Value::from_repr(ValueRepr::Instance {
             class_name,
-            attributes: crate::gc::Gc::new(InstanceAttrs::new(
-                class_name,
-                attributes.into(),
-                id,
-                queue_destroy,
-            )),
+            attributes: crate::gc::Gc::new(attrs),
             id,
         })
     }

@@ -2335,27 +2335,42 @@ impl Compiler {
                         && let crate::value::ValueView::Str(key) = lit.view()
                     {
                         let key_idx = self.code.add_constant(Value::str(key.to_string()));
+                        // A fat-arrow value naming a scalar carries its
+                        // container, even when a later argument writes to it
+                        // before the call. When a later argument can write
+                        // anything, the out-of-band named lane captures that
+                        // cell here, as MakePair does for an in-band argument;
+                        // a VarRef's inner value is only a snapshot of this
+                        // point in argument evaluation. When none can, the
+                        // value read here is the value at the call, and the
+                        // site tags it only where it builds the Pair
+                        // (`take_named_value_tail`).
+                        let later_writes = args[i + 1..]
+                            .iter()
+                            .any(|later| !Self::cannot_write_variables(later));
+                        let captured_scalar = later_writes
+                            .then(|| Self::scalar_container_alias_name(right))
+                            .flatten()
+                            .filter(|_| !self.is_readonly_param_operand(right));
+                        if let Some(source) = captured_scalar {
+                            self.register_container_ref_capture_if_free(source);
+                        }
+                        let before = self.code.ops.len();
+                        self.compile_call_arg_with_escape(right, escaping_args);
+                        let wrap = if captured_scalar.is_some() {
+                            self.code.emit(OpCode::CaptureRwArgCell);
+                            None
+                        } else {
+                            self.take_named_value_tail(before, right)
+                        };
                         named_entries.push(crate::opcode::NamedArgEntry {
                             pos: i as u32,
                             sym: Symbol::intern(&key),
                             key: key.to_string(),
                             key_idx,
+                            wrap,
+                            readonly: false,
                         });
-                        // A fat-arrow value naming a scalar carries its
-                        // container, even when a later argument writes to it
-                        // before the call. The out-of-band named lane must
-                        // capture that cell here, as MakePair does for an
-                        // in-band argument; a VarRef's inner value is only a
-                        // snapshot of this point in argument evaluation.
-                        let captured_scalar = Self::scalar_container_alias_name(right)
-                            .filter(|_| !self.is_readonly_param_operand(right));
-                        if let Some(source) = captured_scalar {
-                            self.register_container_ref_capture_if_free(source);
-                        }
-                        self.compile_call_arg_with_escape(right, escaping_args);
-                        if captured_scalar.is_some() {
-                            self.code.emit(OpCode::CaptureRwArgCell);
-                        }
                     } else {
                         self.pending_immutable_topic_block = immutable_topic_cb && i == 0;
                         // ADR-0067's argument producer for the parser-rewritten
@@ -2418,9 +2433,9 @@ impl Compiler {
                         static_arg_types,
                     });
                 } else {
-                    let spec_idx = self.code.add_named_arg_spec(crate::opcode::NamedArgsSpec {
-                        entries: named_entries,
-                    });
+                    let spec_idx = self
+                        .code
+                        .add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries));
                     let static_arg_types = self.static_arg_types(args);
                     self.code.emit(OpCode::CallFuncNamed {
                         name_idx,

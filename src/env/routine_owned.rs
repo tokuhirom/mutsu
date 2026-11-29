@@ -221,6 +221,40 @@ impl Env {
     // Cost: O(c * d), c = routine-owned names bound in `flat` (`/`, `!` plus
     // the capture-shaped symbols, a hash probe each), d = chain tiers; nothing
     // unless the chain has an owning frame.
+    /// Make a closure capture's own entries for `$/` and `$!` the bindings the
+    /// creating frame sees ([`Self::get_routine_owned_sym`]). The capture
+    /// walks keep the creating frame's tiers plus the chain's flat tail (the
+    /// program scope), and take a volatile name from the first tier that
+    /// holds it, ahead of the frame root's capture fallback. A block's `$/`
+    /// is its lexical scope's, which that fallback holds, so a `$/` the tail
+    /// happens to bind would otherwise shadow it: a block created inside a
+    /// block that a routine called would read the program scope's `$/`, not
+    /// the routine's (EEL 0.3's `[ ... ]` group patterns, #19536).
+    // Cost: O(d) per name the capture holds, d = tiers to the owning frame
+    // root; nothing unless the chain has a capture fallback or an owner.
+    pub(super) fn settle_captured_match_vars(&self, own: &mut super::SymMap) {
+        if !(self.chain_has_fallback || self.chain_has_routine_owner) {
+            return;
+        }
+        for key in [
+            crate::symbol::wk::match_var(),
+            crate::symbol::wk::error_var(),
+        ] {
+            let Some(held) = own.get(&key) else {
+                continue;
+            };
+            match self.get_routine_owned_sym(key) {
+                Some(live) if live.same_binding(held) => {}
+                Some(live) => {
+                    own.insert(key, live.clone());
+                }
+                None => {
+                    own.remove(&key);
+                }
+            }
+        }
+    }
+
     pub(super) fn settle_routine_owned(&self, flat: &mut Env) {
         if !self.chain_has_routine_owner {
             return;
