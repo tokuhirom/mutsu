@@ -397,9 +397,9 @@ impl Interpreter {
         // nothing, both of which leave the name to its type.
         let leaves = if !crate::symbol::may_bind_foreign(name) {
             debug_assert!(
-                self.env().get_sym(name).is_none_or(
-                    |v| matches!(v.view(), ValueView::Package(p) if p == name)
-                ),
+                self.env()
+                    .get_sym(name)
+                    .is_none_or(|v| matches!(v.view(), ValueView::Package(p) if p == name)),
                 "`{}` is bound to a foreign value although FOREIGN_BINDING is clear: \
                  an env value writer has escaped `env_tier::note_entry`",
                 name.as_str()

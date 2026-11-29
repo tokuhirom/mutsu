@@ -2101,9 +2101,8 @@ mod tests {
             // rather than expected from `compute_flags`.
             // A name this test uses may well have been stored in an env by an
             // earlier test in the same process.
-            let derived = |f: u32| {
-                f & !(flags::EVER_ENV_KEY | flags::EVER_TIER_KEY | flags::FOREIGN_BINDING)
-            };
+            let derived =
+                |f: u32| f & !(flags::EVER_ENV_KEY | flags::EVER_TIER_KEY | flags::FOREIGN_BINDING);
             assert_eq!(
                 derived(sym.flags()),
                 compute_flags(name),

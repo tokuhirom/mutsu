@@ -806,10 +806,16 @@ mod tests {
         tier.insert(mutated, Value::package(mutated));
         assert!(!may_bind_foreign(mutated));
         let _ = tier.get_mut(&mutated);
-        assert!(may_bind_foreign(mutated), "`&mut` access latches whatever is stored");
+        assert!(
+            may_bind_foreign(mutated),
+            "`&mut` access latches whatever is stored"
+        );
         let fresh = s("ForeignLatchNew");
         let _ = Tier::new(SymMap::from_iter([(fresh, Value::int(1))]));
-        assert!(may_bind_foreign(fresh), "a whole-map rebuild latches its values");
+        assert!(
+            may_bind_foreign(fresh),
+            "a whole-map rebuild latches its values"
+        );
     }
 
     #[test]
