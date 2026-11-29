@@ -196,6 +196,19 @@ pub(crate) enum TrOp {
     FindCClassS {
         want: bool,
     },
+    /// `nqp::index($haystack, $needle, $from)`: pop the start off the native
+    /// bank and the needle and the haystack off the boxed one; push the
+    /// grapheme index, or -1 (`str_prim::nqp_index_value`).
+    IndexS,
+    /// `nqp::strtocodes($str, $mode, $target)`: pop the target, the mode and
+    /// the string; refill the target and push it (`nqp_ops_text::nqp_strtocodes`).
+    StrToCodesS,
+    /// `nqp::strfromcodes($codes)`: pop the codes, push the string
+    /// (`nqp_ops_text::nqp_strfromcodes`).
+    StrFromCodesS,
+    /// `nqp::p6scalarwithvalue($descriptor, $value)`: pop both, push the
+    /// value as an element holds it (`nqp_ops_list::nqp_p6scalarwithvalue`).
+    P6ScalarWithValueS,
     /// `nqp::iscclass`: pop the position and the class off the native bank
     /// and the string off the boxed one; push 0/1 (`cclass::nqp_iscclass`).
     IsCClassS,

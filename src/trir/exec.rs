@@ -484,6 +484,10 @@ impl Interpreter {
                 }
                 TrOp::FindCClassS { want } => self.trir_find_cclass(*want),
                 TrOp::IsCClassS => self.trir_iscclass(),
+                TrOp::IndexS
+                | TrOp::StrToCodesS
+                | TrOp::StrFromCodesS
+                | TrOp::P6ScalarWithValueS => self.trir_str_value_op(&ops[ip])?,
                 TrOp::EqAtS => {
                     let pos = self.ipop();
                     let needle = self.opop();
