@@ -1,6 +1,6 @@
 //! The numeric lane of a method kernel (`vm_method_kernel`, ADR-19537 D3):
 //! a kernel that only computes on numbers runs on a stack of plain machine
-//! numbers instead of [`KV`]s.
+//! numbers instead of `KV`s.
 //!
 //! `method distance-to(Point $other) { (($!x - $other.x) ** 2 + ...).sqrt }`
 //! is the shape. On the general lane every slot is a `KV`, which may hold a
