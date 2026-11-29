@@ -39,8 +39,9 @@ pub(super) fn compile_chunk(code: &CompiledCode, arms: &SiteArms) -> Option<JitE
 }
 
 /// The method-site arms of a compilation, by op index
-/// (`Interpreter::jit_site_arms`).
-pub(super) type SiteArms = rustc_hash::FxHashMap<usize, usize>;
+/// (`Interpreter::jit_site_arms`): the helper the site calls, and the
+/// address of the arm it passes.
+pub(super) type SiteArms = rustc_hash::FxHashMap<usize, (usize, usize)>;
 
 /// Compile the opcode sub-range `[start, end)` of `code` to a native body
 /// (ADR-0004 J4b hot-loop entry: a compound loop's body/cond executed by
@@ -783,14 +784,11 @@ fn build_in(
                 check_status(&mut b, status);
             }
             OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } if arms.contains_key(&i) => {
+                let (helper, arm) = arms[&i];
                 let opidx = b.ins().iconst(types::I32, i as i64);
-                let arm = b.ins().iconst(ptr, arms[&i] as i64);
-                let status = call_helper(
-                    &mut b,
-                    sigs.s_call,
-                    super::vm_jit_site_arm::call_method_arm as *const () as usize,
-                    &[interp, codep, opidx, arm],
-                )?;
+                let arm = b.ins().iconst(ptr, arm as i64);
+                let status =
+                    call_helper(&mut b, sigs.s_call, helper, &[interp, codep, opidx, arm])?;
                 check_status(&mut b, status);
             }
             OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } => {
