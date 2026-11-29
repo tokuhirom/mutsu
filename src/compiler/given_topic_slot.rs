@@ -119,7 +119,10 @@ impl<'ast> Visit<'ast> for SlotScan {
             | Stmt::Take(..)
             | Stmt::Next(_)
             | Stmt::Last(_)
-            | Stmt::SyntheticBlock(_) => true,
+            | Stmt::SyntheticBlock(_)
+            // A bare block runs at once, and its `$_` is the enclosing one
+            // (`"{.uc}"` interpolates through `DoStmt(Block)`).
+            | Stmt::Block(_) => true,
             Stmt::Call { name, args, .. } => {
                 !args.is_empty() && !refused_call(name.as_str()) && self.call_args_ok(args)
             }
