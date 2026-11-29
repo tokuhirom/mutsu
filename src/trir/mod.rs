@@ -49,6 +49,7 @@ mod exec_observe;
 mod exec_str;
 pub(crate) mod frame;
 pub(crate) mod gen_link;
+mod index_scan;
 mod inline_exec;
 pub(crate) mod lazy_frames;
 mod link;

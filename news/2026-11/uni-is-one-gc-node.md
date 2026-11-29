@@ -12,11 +12,6 @@ inline. Clones of a Uni value still share one store, the way two references to
 a VMArray do, and in-place edits (`push_i`, `shift_i`, `splice`) go through the
 node. The `Uni` method handlers borrow the payload instead of cloning it.
 
-`Value::to_string_value` also copies a `Str` with `as_str().to_owned()`
-instead of `ToString`, which went through `Display` and the formatter's
-padding. That path runs for every `nqp::bindkey` key.
-
-On `bench-json-fast-decode` (callgrind, `BENCH_DET=1`, the Uni change alone),
+On `bench-json-fast-decode` (callgrind, `BENCH_DET=1`),
 allocations went from 438,178 to 370,861 (-15.4%), and the instruction count
-fell by 0.2-0.7% (run-to-run spread). The `to_string_value` copy removes about
-250 instructions from each of its 15,000 calls in that benchmark. Refs #8673.
+fell by 0.2-0.7% (run-to-run spread). Refs #8673.

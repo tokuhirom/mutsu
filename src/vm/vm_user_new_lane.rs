@@ -203,31 +203,25 @@ impl Interpreter {
             return None;
         }
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
-        let class_sym = Self::ctor_lane_key(
-            &self.stack[target_idx],
-            &self.stack[target_idx + 1..],
-            None,
-            false,
-            false,
-            method_sym,
-        )?;
-        let args = &self.stack[target_idx + 1..];
-        if args
-            .iter()
-            .any(|a| matches!(a.view(), ValueView::VarRef { .. }) || a.needs_hllize_for_binding())
-            || Self::has_builtin_seq_read(args)
-        {
+        // `ctor_lane_key`'s receiver half; the argument half, the stretch's
+        // refusals and the gate's per-call readings (see the module doc) are
+        // the one scan (`vm_ctor_arg_scan`).
+        let ValueView::Package(class_sym) = self.stack[target_idx].view() else {
             return None;
-        }
+        };
+        let scan = Self::ctor_early_args_scan(&self.stack[target_idx + 1..], true)?;
         let plan = self.user_new_lane_hit(class_sym)?;
-        // The gate's per-call readings (see the module doc).
-        for idx in target_idx + 1..self.stack.len() {
-            let (internal, value) = match self.stack[idx].view() {
-                ValueView::Pair(key, value) => (key.starts_with("__mutsu_"), value.clone()),
-                _ => return None,
-            };
-            if internal || !self.light_arg_is_any(&value) {
-                return None;
+        // The `Any` reading's rare type lookup (a type object or an object
+        // argument), which needs `&mut self`.
+        if scan.needs_any_lookup {
+            for idx in target_idx + 1..self.stack.len() {
+                let ValueView::Pair(_, value) = self.stack[idx].view() else {
+                    return None;
+                };
+                let value = value.clone();
+                if !self.light_arg_is_any(&value) {
+                    return None;
+                }
             }
         }
         if !self.method_named_slurpy_args_light(&plan.def, &self.stack[target_idx + 1..]) {
@@ -245,7 +239,7 @@ impl Interpreter {
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
         self.set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
-        if args.iter().any(Self::ctor_arg_may_hold_lazy)
+        if scan.may_hold_lazy
             && let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args)
         {
             return Some(Err(e));

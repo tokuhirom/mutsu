@@ -80,16 +80,25 @@ pub(super) fn with_engine<R>(f: impl FnOnce(&mut JITModule, u64) -> Option<R>) -
 /// Compile `code` to a native Tier A body. `None` = bailout (unsupported
 /// opcode, or an internal Cranelift failure): the caller marks the chunk so
 /// it is never scanned again.
-pub(super) fn compile_chunk(code: &CompiledCode) -> Option<JitEntryFn> {
-    compile_range(code, 0, code.ops.len())
+pub(super) fn compile_chunk(code: &CompiledCode, arms: &SiteArms) -> Option<JitEntryFn> {
+    compile_range(code, 0, code.ops.len(), arms)
 }
+
+/// The method-site arms of a compilation, by op index
+/// (`Interpreter::jit_site_arms`).
+pub(super) type SiteArms = rustc_hash::FxHashMap<usize, usize>;
 
 /// Compile the opcode sub-range `[start, end)` of `code` to a native body
 /// (ADR-0004 J4b hot-loop entry: a compound loop's body/cond executed by
 /// `run_range`). Same acceptance rules as a whole chunk, plus: every jump
 /// must stay inside the range (a target of exactly `end` is the normal
 /// fall-through exit). `None` = bailout, cached per range by the caller.
-pub(super) fn compile_range(code: &CompiledCode, start: usize, end: usize) -> Option<JitEntryFn> {
+pub(super) fn compile_range(
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+    arms: &SiteArms,
+) -> Option<JitEntryFn> {
     // Static support scan + jump-target collection. Any opcode outside the
     // Tier A set rejects the whole range (no partial compilation).
     let mut targets: std::collections::HashSet<usize> = std::collections::HashSet::new();
@@ -184,7 +193,7 @@ pub(super) fn compile_range(code: &CompiledCode, start: usize, end: usize) -> Op
             }
         }
     }
-    build(code, start, end, &targets)
+    build(code, start, end, &targets, arms)
 }
 
 /// Static half of the Tier B `GetLocal` fast-path eligibility (ADR-0004
@@ -250,6 +259,7 @@ fn build(
     start: usize,
     end: usize,
     targets: &std::collections::HashSet<usize>,
+    arms: &SiteArms,
 ) -> Option<JitEntryFn> {
     // `MUTSU_JIT_DUMP` (#7737): when on, every emitted instruction is tagged
     // with its source opcode index so the dump can report a per-opcode byte
@@ -738,6 +748,17 @@ fn build(
                 let next = b.create_block();
                 b.ins().brif(skip, block_at[&(i + 2)], &[], next, &[]);
                 b.switch_to_block(next);
+                check_status(&mut b, status);
+            }
+            OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } if arms.contains_key(&i) => {
+                let opidx = b.ins().iconst(types::I32, i as i64);
+                let arm = b.ins().iconst(ptr, arms[&i] as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_call,
+                    super::vm_jit_site_arm::call_method_arm as *const () as usize,
+                    &[interp, codep, opidx, arm],
+                )?;
                 check_status(&mut b, status);
             }
             OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } => {

@@ -535,10 +535,12 @@ impl Value {
             ValueView::Int(i) => i.to_string(),
             ValueView::BigInt(n) => n.to_string(),
             ValueView::Num(f) => format_num(f),
-            // `as_str().to_owned()`, not `to_string()`: `ToString` on the
-            // `Arc<StrBody>` goes through `Display` and the formatter's
-            // padding machinery, ~4x the copy itself (#8673).
-            ValueView::Str(s) => s.as_str().to_owned(),
+            // The body's text copied as it is: `to_string` would go through
+            // `Display`, whose formatter pads into a growing buffer.
+            ValueView::Str(s) => {
+                let text: &str = &s;
+                text.to_owned()
+            }
             ValueView::Bool(true) => "True".to_string(),
             ValueView::Bool(false) => "False".to_string(),
             ValueView::Range(a, b) => {
