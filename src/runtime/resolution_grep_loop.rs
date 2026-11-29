@@ -392,6 +392,16 @@ impl Interpreter {
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 slot.take_first_phaser(has_first);
+                // A closed integer predicate runs natively for a plain `Int`
+                // element (`vm_map_kernel`); anything else runs the body.
+                let mut kernel = topic_slot.filter(|_| topic_env_free).and_then(|slot| {
+                    crate::vm::vm_map_kernel::MapKernel::for_callback(
+                        code,
+                        slot,
+                        list_items.len(),
+                        true,
+                    )
+                });
                 let mut i = 0usize;
                 let mut stop = false;
                 loop {
@@ -432,6 +442,16 @@ impl Interpreter {
                     // dies, the Seq keeps the matches and resumes after it
                     // (#12048).
                     *consumed = consumed_base + i + arity;
+                    if let Some(k) = kernel.as_mut()
+                        && let Some(keep) = k.test(&unobservable_topic(&first))
+                    {
+                        if keep {
+                            result.push(first);
+                            matched.push(i);
+                        }
+                        i += arity;
+                        continue;
+                    }
                     'body_redo: loop {
                         vm.frame_authoritative = block_authoritative.clone();
                         vm.frame_owned = block_owned.clone();

@@ -301,6 +301,13 @@ impl Interpreter {
                 let has_next_phaser = data.body.iter().any(|s| {
                     matches!(s, crate::ast::Stmt::Phaser { kind: crate::ast::PhaserKind::Next, .. })
                 });
+                // A closed integer body runs natively for a plain `Int`
+                // element (`vm_map_kernel`); anything else runs the body.
+                let mut kernel = topic_slot
+                    .filter(|_| topic_env_free && !has_next_phaser)
+                    .and_then(|slot| {
+                        crate::vm::vm_map_kernel::MapKernel::for_callback(code, slot, src.buf.len(), false)
+                    });
                 let mut i = 0usize;
                 let mut by_last = false;
                 while !src.satisfied(result, produced_base) && src.has(i + 1) {
@@ -313,6 +320,15 @@ impl Interpreter {
                     // The elements taken, this one included: if the callback
                     // dies, the Seq resumes after it (#12401).
                     *consumed = consumed_base + i + arity;
+                    if let Some(k) = kernel.as_mut()
+                        && let Some(val) = k.call(&super::resolution_map_grep::unobservable_topic(
+                            &src.buf[i],
+                        ))
+                    {
+                        super::resolution_map_grep::push_map_value(result, val);
+                        i += arity;
+                        continue;
+                    }
                     vm.frame_authoritative = block_authoritative.clone();
                     vm.frame_owned = block_owned.clone();
                     // Set when `rw_param` is active: the transient cell this

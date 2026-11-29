@@ -124,6 +124,96 @@ impl Interpreter {
         }) as i64
     }
 
+    /// Run [`super::TrOp::ScanAtPosIRef`]: while the int list in absolute
+    /// outer slot `table` does not send the codepoint of boxed slot `text` at
+    /// native slot `pos` to the exit (`atpos_i` truthiness equal to `on`),
+    /// advance `pos` by `c`. The read, the test and the add are those of
+    /// the ops it stands for.
+    // Cost: O(k), k = codepoints scanned.
+    pub(super) fn trir_scan_at_pos_i(
+        &mut self,
+        text: usize,
+        pos: usize,
+        table: usize,
+        on: bool,
+        c: i32,
+    ) -> Result<(), RuntimeError> {
+        loop {
+            let t = &mut self.trir;
+            let cp = Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[text], t.nl[pos]);
+            if (Self::trir_atpos_i(&t.outers[table], cp)? != 0) == on {
+                return Ok(());
+            }
+            t.nl[pos] = crate::runtime::nqp_native::add_i(t.nl[pos], i64::from(c));
+        }
+    }
+
+    /// [`super::TrOp::FindCClassS`]: the op's own body
+    /// (`cclass::nqp_find_cclass`) on its operands.
+    // Cost: O(d), d = graphemes scanned.
+    pub(super) fn trir_find_cclass(&mut self, want: bool) {
+        let count = self.ipop();
+        let offset = self.ipop();
+        let cclass = self.ipop();
+        let src = self.opop();
+        let found = crate::builtins::cclass::nqp_find_cclass(want, cclass, &src, offset, count);
+        self.trir.ns.push(found);
+    }
+
+    /// [`super::TrOp::IndexS`], [`super::TrOp::StrToCodesS`],
+    /// [`super::TrOp::StrFromCodesS`] and [`super::TrOp::P6ScalarWithValueS`]:
+    /// each op's own body on its operands.
+    // Cost: as each body states: O((n - from) * m) for `index`, O(n + k) for
+    // `strtocodes`, O(e) for `strfromcodes`, O(1) for `p6scalarwithvalue`.
+    pub(super) fn trir_str_value_op(&mut self, op: &super::TrOp) -> Result<(), RuntimeError> {
+        use super::TrOp;
+        match op {
+            TrOp::IndexS => {
+                let from = self.ipop();
+                let needle = self.opop();
+                let haystack = self.opop();
+                let at = crate::builtins::str_prim::nqp_index_value(
+                    &haystack,
+                    &needle,
+                    from,
+                    crate::builtins::str_prim::Fold::Exact,
+                );
+                self.trir.ns.push(at);
+            }
+            TrOp::StrToCodesS => {
+                let target = self.opop();
+                let mode = self.ipop();
+                let src = self.opop();
+                let v = crate::runtime::nqp_ops_text::nqp_strtocodes(&src, mode, target)?;
+                self.trir.os.push(v);
+            }
+            TrOp::StrFromCodesS => {
+                let codes = self.opop();
+                let v = crate::runtime::nqp_ops_text::nqp_strfromcodes(&codes)?;
+                self.trir.os.push(v);
+            }
+            TrOp::P6ScalarWithValueS => {
+                let value = self.opop();
+                let _descriptor = self.opop();
+                let v = crate::runtime::nqp_ops_list::nqp_p6scalarwithvalue(value);
+                self.trir.os.push(v);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// [`super::TrOp::IsCClassS`]: the op's own body
+    /// (`cclass::nqp_iscclass`) on its operands.
+    // Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
+    pub(super) fn trir_iscclass(&mut self) {
+        let pos = self.ipop();
+        let cclass = self.ipop();
+        let src = self.opop();
+        let yes = crate::builtins::cclass::nqp_iscclass(cclass, &src, pos);
+        self.trir.ns.push(i64::from(yes));
+    }
+
     /// `nqp::atpos_i`'s answer: the op's own body (`nqp_backing::atpos_i`).
     pub(super) fn trir_atpos_i(v: &Value, idx: i64) -> Result<i64, RuntimeError> {
         crate::runtime::nqp_backing::atpos_i(v, idx)

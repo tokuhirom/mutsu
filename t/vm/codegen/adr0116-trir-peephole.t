@@ -76,8 +76,10 @@ my @accepted = $on-err.lines.map({ m/^ 'trir: ' (\S+) ' accepted'/ ?? ~$0 !! Emp
 is-deeply @accepted.sort.List, @routines.sort.List, 'every shape routine is accepted into TRIR'
     or diag $on-err;
 
+# The fixture's shift-and-push loops are whole copy loops, so their
+# `ShiftIStoreLocal` heads are `ShiftCopyRun`s (`peephole_copy_loop.rs`).
 my @fused = <JumpCmpLC JumpCmpC JumpCmp JumpIfEmptyLocal PushILocalVoid
-    JumpIfNonEmptyLocal ShiftIStoreLocal PushISlotLocalVoid AddRefICVoid>;
+    JumpIfNonEmptyLocal ShiftCopyRun PushISlotLocalVoid AddRefICVoid>;
 my @seen = @fused.grep(-> $op { $on-err.contains($op ~ ' {') || $on-err.contains($op ~ '(') });
 is-deeply @seen.List, @fused.List, 'the chunks carry every fused op form'
     or diag $on-err;

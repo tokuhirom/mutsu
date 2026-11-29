@@ -435,6 +435,177 @@ pub(super) unsafe extern "C" fn kernel_hash_store_num(
     store_value(vm, slot, key, Value::num(value))
 }
 
+/// The key text `"prefix$key"` -- the `Str` constant `prefix` of `code`
+/// followed by `key` in decimal, as the interpolation writes it -- passed to
+/// `f`, built on the stack when it is short (no heap `String` for a lookup).
+// Cost: O(k), k = bytes of the key.
+#[inline(always)]
+fn with_prefixed_key<R>(
+    code: &CompiledCode,
+    prefix: u32,
+    key: i64,
+    f: impl FnOnce(&str) -> Option<R>,
+) -> Option<R> {
+    let ValueView::Str(prefix) = code.constants.get(prefix as usize)?.view() else {
+        return None;
+    };
+    let digits = crate::builtins::str_prim::IntDecimal::of(key);
+    let (prefix, digits) = (prefix.as_str(), digits.as_str());
+    let len = prefix.len() + digits.len();
+    let mut buf = [0u8; 64];
+    if len <= buf.len() {
+        buf[..prefix.len()].copy_from_slice(prefix.as_bytes());
+        buf[prefix.len()..len].copy_from_slice(digits.as_bytes());
+        // Both pieces are UTF-8 and the prefix ends on a char boundary.
+        f(std::str::from_utf8(&buf[..len]).ok()?)
+    } else {
+        f(&format!("{prefix}{digits}"))
+    }
+}
+
+/// `%h{"prefix$key"}` for the read hash in `slot`: the value, when the entry
+/// is present and plain (as [`read_value`] answers).
+// Cost: O(1) expected, plus the key's text.
+fn read_value_prefixed(
+    interp: &Interpreter,
+    code: &CompiledCode,
+    slot: u32,
+    prefix: u32,
+    key: i64,
+) -> Option<Value> {
+    let hash = plain_hash_node(interp, slot, false)?;
+    with_prefixed_key(code, prefix, key, |text| {
+        let entry = hash.get(text)?;
+        match entry.view() {
+            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Nil => None,
+            _ => Some(entry.clone()),
+        }
+    })
+}
+
+/// `%h{"prefix$int"}` for a value that is a plain `Int`.
+///
+/// # Safety
+/// As [`kernel_hash_read_int`]; `code` is the live chunk.
+// Cost: O(1) expected, plus the key's text.
+pub(super) unsafe extern "C" fn kernel_hash_read_prefixed_int(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    slot: u32,
+    prefix: u32,
+    key: i64,
+    out: *mut i64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    let (vm, code) = unsafe { (&*interp, &*code) };
+    match read_value_prefixed(vm, code, slot, prefix, key)
+        .as_ref()
+        .map(Value::view)
+    {
+        Some(ValueView::Int(n)) => {
+            // SAFETY: `out` is writable (contract).
+            unsafe { *out = n };
+            KERNEL_ELEM_OK
+        }
+        _ => KERNEL_ELEM_DECLINE,
+    }
+}
+
+/// `%h{"prefix$int"}` for a value that is a plain `Num`.
+///
+/// # Safety
+/// As [`kernel_hash_read_prefixed_int`], with `out` a writable `f64`.
+// Cost: O(1) expected, plus the key's text.
+pub(super) unsafe extern "C" fn kernel_hash_read_prefixed_num(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    slot: u32,
+    prefix: u32,
+    key: i64,
+    out: *mut f64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    let (vm, code) = unsafe { (&*interp, &*code) };
+    match read_value_prefixed(vm, code, slot, prefix, key)
+        .as_ref()
+        .map(Value::view)
+    {
+        Some(ValueView::Num(f)) => {
+            // SAFETY: `out` is writable (contract).
+            unsafe { *out = f };
+            KERNEL_ELEM_OK
+        }
+        _ => KERNEL_ELEM_DECLINE,
+    }
+}
+
+/// Remove the entry `key` of the stored hash in `slot`, in sink context,
+/// under the lean delete's conditions (`vm_var_delete_lean`): the store's
+/// node checks, and an entry that is absent, plain or an element container
+/// (a bind token or a Proxy declines). An absent key is no change.
+// Cost: O(1) expected.
+fn delete_entry(interp: &Interpreter, slot: u32, key: &str) -> Option<()> {
+    let hash = plain_hash_node(interp, slot, true)?;
+    if let Some(entry) = hash.map.get(key)
+        && (entry.is_hash_entry_ref_value() || entry.is_proxy_value())
+    {
+        return None;
+    }
+    // SAFETY: audited aliased in-place container write (see
+    // `value::aliased_mut`), the removal the lean delete makes. No borrow
+    // into this node is live across the write: `hash` is a `Gc` handle and
+    // the view and cell guard it came from are dropped; no second mutator
+    // thread exists (`kernel_hash_entry_ok` checked
+    // `multi_mutator_threads_live`), so this thread is the only writer.
+    let data: &mut HashData = unsafe { crate::value::gc_contents_mut(&hash) };
+    data.map.remove(key);
+    Some(())
+}
+
+/// `%h{$int}:delete` in sink context. The last argument is unused: the
+/// helper shares the store signature.
+///
+/// # Safety
+/// As [`kernel_hash_store_int`].
+// Cost: O(1) expected.
+pub(super) unsafe extern "C" fn kernel_hash_delete_int(
+    interp: *mut Interpreter,
+    _code: *const CompiledCode,
+    slot: u32,
+    key: i64,
+    _unused: i64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    let vm = unsafe { &*interp };
+    let key = DecimalKey::of(key);
+    match delete_entry(vm, slot, key.as_str()) {
+        Some(()) => KERNEL_ELEM_OK,
+        None => KERNEL_ELEM_DECLINE,
+    }
+}
+
+/// `%h{"prefix$int"}:delete` in sink context. The last argument is unused:
+/// the helper shares the prefixed store signature.
+///
+/// # Safety
+/// As [`kernel_hash_store_prefixed_int`].
+// Cost: O(1) expected, plus the key's text.
+pub(super) unsafe extern "C" fn kernel_hash_delete_prefixed(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    slot: u32,
+    prefix: u32,
+    key: i64,
+    _unused: i64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    let (vm, code) = unsafe { (&*interp, &*code) };
+    match with_prefixed_key(code, prefix, key, |text| delete_entry(vm, slot, text)) {
+        Some(()) => KERNEL_ELEM_OK,
+        None => KERNEL_ELEM_DECLINE,
+    }
+}
+
 /// The inner element `@grid[$i][$j]`, when `@grid[$i]` is a plain `Array`
 /// held directly (itemized or not, as `[...]` elements are) and `[$j]` is a
 /// present element of it: what `ArrayData::plain_positional_read` answers for

@@ -294,7 +294,13 @@ impl Interpreter {
             && spec.param_local.is_none()
             && spec.arity <= 1
             && spec.multi_param_names.is_empty();
-        let mut rw_writeback = spec.do_writeback;
+        // `.pairs`/`.antipairs` hand each rw parameter (`\p`, `<-> $p`,
+        // `$p is rw`) a `Pair` that WRAPS the element, exactly as for the topic
+        // below: writing the parameter back would replace every source element
+        // with its own Pair (`for @a.pairs -> \p { }` left `@a` as
+        // `[0 => 1, 1 => 2]`, #19485). A write through `p.value` already reaches
+        // the element through the Pair's rw value alias.
+        let mut rw_writeback = spec.do_writeback && !spec.loop_var_wraps_element;
         // ADR-0045 slice 3: a plain (non-rw, non-copy) named loop variable used
         // to get a writeback of its own, on the theory that `for @m -> @row
         // { @row.push(9) }` and `for @m -> $row { $row.push(9) }` need one to

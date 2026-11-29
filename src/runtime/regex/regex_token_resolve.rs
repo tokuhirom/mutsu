@@ -57,8 +57,12 @@ thread_local! {
     /// `$<capture>` form — most of a real grammar's parameterized rules — while
     /// trusting the body evaluation and the argument expressions, which can
     /// read anything.
+    ///
+    /// Keyed by (pkg, name) symbols, then the rendered arguments, so a lookup
+    /// borrows its key instead of copying the package, the name and the
+    /// rendering into a fresh tuple per probe (#12917).
     static PARSED_TOKEN_ARG_CANDIDATES: std::cell::RefCell<
-        rustc_hash::FxHashMap<(String, String, String), CachedCandidates>,
+        rustc_hash::FxHashMap<(Symbol, Symbol), rustc_hash::FxHashMap<String, CachedCandidates>>,
     > = std::cell::RefCell::new(rustc_hash::FxHashMap::default());
 
     /// Memoized RAW (pre-parse) subrule resolution: (pkg, name) → each
@@ -280,7 +284,7 @@ impl Interpreter {
         let args_fp = if arg_values.is_empty() {
             None
         } else {
-            let mut fp = String::new();
+            let mut fp = String::with_capacity(8 * arg_values.len());
             for v in arg_values {
                 fp.push('\u{0}');
                 // Whether the value takes the runtime-parameter path
@@ -291,7 +295,7 @@ impl Interpreter {
                 } else {
                     'b'
                 });
-                fp.push_str(&Self::format_named_regex_arg_value(v));
+                Self::push_named_regex_arg_value(&mut fp, v);
             }
             Some(fp)
         };
@@ -300,7 +304,8 @@ impl Interpreter {
         if let Some(fp) = &args_fp
             && let Some(hit) = PARSED_TOKEN_ARG_CANDIDATES.with(|c| {
                 c.borrow()
-                    .get(&(pkg.to_string(), spec.lookup_name.clone(), fp.clone()))
+                    .get(&(pkg, spec.lookup_sym))
+                    .and_then(|by_args| by_args.get(fp.as_str()))
                     .filter(|(cached_gen, _)| *cached_gen == tok_gen)
                     .map(|(_, v)| std::sync::Arc::clone(v))
             })
@@ -340,13 +345,11 @@ impl Interpreter {
                 // `REGEX_SUBPATTERN_PARSE_CACHE` is bounded, for the same
                 // reason and at the same cost — dropping the memo buys back
                 // re-resolutions and nothing else.
-                if cache.len() >= crate::runtime::regex_parse::SUBPATTERN_PARSE_CACHE_MAX {
-                    cache.clear();
+                let by_args = cache.entry((pkg, spec.lookup_sym)).or_default();
+                if by_args.len() >= crate::runtime::regex_parse::SUBPATTERN_PARSE_CACHE_MAX {
+                    by_args.clear();
                 }
-                cache.insert(
-                    (pkg.to_string(), spec.lookup_name.clone(), fp),
-                    (tok_gen, std::sync::Arc::clone(&arc)),
-                );
+                by_args.insert(fp, (tok_gen, std::sync::Arc::clone(&arc)));
             });
         }
         (arc, raw_empty)
@@ -707,6 +710,20 @@ impl Interpreter {
             && super::regex_dynparams::token_defs_need_binding(
                 &self.resolve_token_defs_in_pkg(name, pkg),
             )
+    }
+
+    /// [`Self::format_named_regex_arg_value`] appended to `out`, without the
+    /// intermediate `String` for the common integer argument
+    /// (`<block-node($indent)>`).
+    // Cost: O(r), r = the rendering's length.
+    fn push_named_regex_arg_value(out: &mut String, value: &Value) {
+        use std::fmt::Write;
+        match value.view() {
+            ValueView::Int(i) => {
+                let _ = write!(out, "{i}");
+            }
+            _ => out.push_str(&Self::format_named_regex_arg_value(value)),
+        }
     }
 
     pub(super) fn format_named_regex_arg_value(value: &Value) -> String {

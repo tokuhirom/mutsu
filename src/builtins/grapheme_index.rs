@@ -84,7 +84,9 @@ impl<'a> Iterator for Units<'a> {
 /// grapheme is `\r\n`.
 #[inline]
 pub(crate) fn is_flat_ascii(s: &str) -> bool {
-    s.is_ascii() && !s.contains("\r\n")
+    // A string with no CR has no CRLF: one byte scan answers the common case
+    // without building a substring searcher for the two-byte needle.
+    s.is_ascii() && (!s.as_bytes().contains(&b'\r') || !s.contains("\r\n"))
 }
 
 impl GraphemeIndex {

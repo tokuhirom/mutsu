@@ -162,6 +162,15 @@ pub(crate) fn nqp_index(v: &Value, needle: &str, from: i64, fold: Fold) -> i64 {
     })
 }
 
+/// [`nqp_index`] with the needle still a `Value`: a `Str` is read where it
+/// lies, anything else is stringified (`nqp::index`'s operand coercion).
+/// Shared by the `nqp::` table and TRIR's typed form.
+///
+/// Cost: O((n - from) * m), n = graphemes of the haystack, m = chars of the needle.
+pub(crate) fn nqp_index_value(v: &Value, needle: &Value, from: i64, fold: Fold) -> i64 {
+    crate::builtins::grapheme_index::with_str(needle, |needle| nqp_index(v, needle, from, fold))
+}
+
 /// `nqp::rindex($s, $needle, $from?)`: -1 when absent. A negative (or absent)
 /// `$from` searches from the end; one past the end dies, as in MoarVM --
 /// except for an empty needle, which just answers -1.
@@ -297,9 +306,12 @@ pub(crate) fn ordat_in(text: &str, idx: &GraphemeIndex, pos: i64) -> i64 {
         .map_or(-1, |c| c as i64)
 }
 
-/// The first grapheme in `from .. from + count` (clamped) whose [`char_at`]
-/// satisfies `want`, or the window's end when none does -- the contract of
-/// `nqp::findcclass` / `nqp::findnotcclass`.
+/// The first grapheme in `from .. from + count` whose [`char_at`] satisfies
+/// `want`, or the window's end when none does -- the contract of
+/// `nqp::findcclass` / `nqp::findnotcclass`, as MoarVM keeps it: the end is
+/// `from + count` cut down to the string's length (and may be negative), and
+/// a start outside the string, or a window that ends before it starts, scans
+/// nothing and answers the end.
 ///
 /// Cost: O(d), d = graphemes scanned.
 pub(crate) fn find_char(
@@ -307,24 +319,27 @@ pub(crate) fn find_char(
     from: i64,
     count: i64,
     mut want: impl FnMut(char) -> bool,
-) -> usize {
+) -> i64 {
     with_str_index(v, |text, idx| {
-        let len = idx.len();
-        let start = (from.max(0) as usize).min(len);
-        let end = start.saturating_add(count.max(0) as usize).min(len);
+        let len = idx.len() as i64;
+        let end = from.saturating_add(count).min(len);
+        if from < 0 || from >= len || end <= from {
+            return end;
+        }
+        let (start, stop) = (from as usize, end as usize);
         // A flat string has one ASCII byte per grapheme, so the window is a
         // byte range and each byte is its own `unit_char`. Segmenting it
         // would build a UAX #29 cursor per grapheme to learn exactly that.
         if idx.is_flat() {
-            return text.as_bytes()[start..end]
+            return text.as_bytes()[start..stop]
                 .iter()
                 .position(|&b| want(b as char))
-                .map_or(end, |i| start + i);
+                .map_or(end, |i| (start + i) as i64);
         }
         let b = idx.byte_at(text, start);
-        for (g, (_, unit)) in (start..end).zip(Units::from(text, b)) {
+        for (g, (_, unit)) in (start..stop).zip(Units::from(text, b)) {
             if want(unit_char(unit)) {
-                return g;
+                return g as i64;
             }
         }
         end

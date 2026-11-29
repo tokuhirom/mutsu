@@ -482,6 +482,12 @@ impl Interpreter {
                     let v = self.trir_substr(&src, from, want)?;
                     self.trir.os.push(v);
                 }
+                TrOp::FindCClassS { want } => self.trir_find_cclass(*want),
+                TrOp::IsCClassS => self.trir_iscclass(),
+                TrOp::IndexS
+                | TrOp::StrToCodesS
+                | TrOp::StrFromCodesS
+                | TrOp::P6ScalarWithValueS => self.trir_str_value_op(&ops[ip])?,
                 TrOp::EqAtS => {
                     let pos = self.ipop();
                     let needle = self.opop();
@@ -532,6 +538,11 @@ impl Interpreter {
                     let v = self.trir_shift_int_local(obase + *list as usize)?;
                     self.trir.nl[nbase + *slot as usize] =
                         super::exec_str::wrap_sized(v, *bits, *signed);
+                }
+                // Cost: as `trir_loop_op` states (linear in the codepoints).
+                TrOp::ShiftCopyRun { .. } | TrOp::ScanAtPosIRef { .. } => {
+                    ip = self.trir_loop_op(ops, ip, nbase, obase, cbase)?;
+                    continue;
                 }
                 TrOp::PushISlotLocalVoid { list, slot } => {
                     let i = self.trir.nl[nbase + *slot as usize];

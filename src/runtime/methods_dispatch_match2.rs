@@ -325,9 +325,6 @@ impl Interpreter {
         func: Option<&Value>,
         target: &Value,
     ) -> Result<(), RuntimeError> {
-        let using = func.map_or_else(|| "''".to_string(), |func| {
-            format!("'{}'", crate::value::raku_repr::raku_value(func))
-        });
         if let Some(func) = func {
         // Look through a role-mixed callable (`&foo but R1`) the same way
         // `call_sub_value` does when actually invoking it.
@@ -345,6 +342,11 @@ impl Interpreter {
             return Ok(());
         }
         }
+        // Rendered only for the error: `raku_value` of a valid callback is
+        // a full `.raku` of a closure, built and dropped on every `.map`.
+        let using = func.map_or_else(|| "''".to_string(), |func| {
+            format!("'{}'", crate::value::raku_repr::raku_value(func))
+        });
         let mut attrs = HashMap::new();
         let what = super::value_type_name(target);
         attrs.insert("what".to_string(), Value::str(what.to_string()));

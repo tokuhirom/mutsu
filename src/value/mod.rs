@@ -783,7 +783,7 @@ pub(crate) use crate::gc::gc_contents_mut;
 pub(crate) use aliased_mut::gc_data_mut;
 pub(crate) use attr_map::{
     AttrBits, AttrKey, AttrMap, ClassLayout, OBJAT_STR_PAYLOAD, OBJAT_SUBCLASS_MARKER,
-    attr_twigil_base, attr_twigil_sigil,
+    attr_twigil_base, attr_twigil_sigil, is_attr_twigil_sym,
 };
 pub(crate) use attr_site::AttrSiteCaches;
 pub(crate) use attr_store_kind::AttrStoreKind;
@@ -2091,7 +2091,15 @@ impl SubData {
                 .map(Value::view)
             {
                 Some(ValueView::Str(text)) => text.to_string(),
-                _ => "WhateverCode.new".to_string(),
+                // A closure keeps its source on its compiled body.
+                _ => match self
+                    .compiled_code
+                    .as_ref()
+                    .and_then(|cc| cc.whatever_source.as_deref())
+                {
+                    Some(text) => text.to_string(),
+                    None => "WhateverCode.new".to_string(),
+                },
             },
         )
     }
