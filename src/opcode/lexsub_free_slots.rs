@@ -162,7 +162,10 @@ mod tests {
                 })
             })
             .collect();
-        assert!(!slots.is_empty(), "`inner` reads its free variables through GetLexFree");
+        assert!(
+            !slots.is_empty(),
+            "`inner` reads its free variables through GetLexFree"
+        );
         assert!(
             slots.iter().all(|(fresh, _)| *fresh),
             "every GetLexFree slot is fresh: {slots:?}"
