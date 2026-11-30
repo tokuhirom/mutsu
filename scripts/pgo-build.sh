@@ -22,7 +22,8 @@
 # of line. Measured locally: -20% to -43% wall time on the dispatch/parse-heavy
 # benchmarks, ±0 on the ones that were not fetch-bound.
 #
-# TRAINING CORPUS: every 8th file of the sorted `t/**/*.t` list, run through
+# TRAINING CORPUS: roughly one in eight tracked `t/**/*.t` files, chosen by a
+# stable hash of each path and run through
 # the instrumented binary with a 60 s limit per file. It deliberately does NOT
 # include benchmarks/: the bench CI measures those files, and a profile trained
 # on them would flatter exactly the numbers used to judge the change. A test
@@ -113,7 +114,7 @@ t1=$(date +%s)
 rm -rf "$PROF_DIR" "$PROFDATA_FILE"
 mkdir -p "$PROF_DIR"
 step=${PGO_SAMPLE:-8}
-corpus=$(git ls-files 't/*.t' | LC_ALL=C sort | awk -v n="$step" 'NR % n == 0')
+corpus=$(git ls-files -z 't/*.t' | python3 scripts/pgo-corpus.py "$step")
 count=$(printf '%s\n' "$corpus" | grep -c . || true)
 jobs=$(getconf _NPROCESSORS_ONLN)
 # A per-file time limit, so one hanging test cannot stall the release. GNU
@@ -126,7 +127,7 @@ elif command -v gtimeout >/dev/null 2>&1; then
 else
     LIMIT="perl -e 'alarm 60; exec @ARGV or die' --"
 fi
-note "2/3 training on $count files (every ${step}th t/ file) with $jobs jobs"
+note "2/3 training on $count files (path hash modulo $step) with $jobs jobs"
 # The instrumented binary sits in pgo-gen/, where none of its exe-relative
 # bundle locations (src/bundle_paths.rs) reach the checkout's `modules/`, so
 # `use Test` would fail in every file and the profile would cover nothing but
