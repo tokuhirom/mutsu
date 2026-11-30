@@ -181,6 +181,10 @@ pub(crate) struct ClassLayout {
     /// [`super::AttrStoreKind`]). Empty until [`Self::with_store_kinds`] sets
     /// it, which reads as "decline" for every slot.
     store_kinds: Box<[super::AttrStoreKind]>,
+    /// Whether a declared slot is the backing store of an Array/Hash
+    /// subclass (`array_storage` / `hash_storage`); see
+    /// [`Self::declares_container_storage`].
+    container_storage: bool,
 }
 
 impl ClassLayout {
@@ -225,8 +229,11 @@ impl ClassLayout {
                 }
             }
         }
+        let container_storage = index.contains_key(&crate::symbol::wk::array_storage())
+            || index.contains_key(&crate::symbol::wk::hash_storage());
         Self {
             id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            container_storage,
             keys: ordered.into_boxed_slice(),
             index,
             qualified_bares,
@@ -285,6 +292,15 @@ impl ClassLayout {
     #[inline]
     pub(crate) fn slot_of(&self, key: Symbol) -> Option<usize> {
         self.index.get(&key).map(|&i| i as usize)
+    }
+
+    /// Whether a declared slot can hold an Array/Hash subclass's backing
+    /// store. With no such slot, an instance holds one only in its
+    /// undeclared overflow ([`AttrMap::has_undeclared`]).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn declares_container_storage(&self) -> bool {
+        self.container_storage
     }
 
     /// Number of declared slots.

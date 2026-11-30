@@ -180,6 +180,23 @@ impl Interpreter {
             .map(|shape| shape(body_start, loop_end));
         #[cfg(feature = "jit")]
         let mut kernel_try_at = Some(i);
+        // The body's native entry, looked up once rather than per iteration.
+        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(body_start, loop_end);
+        // Only a loop with source variables writes its item back.
+        let writes_back = !spec.source_var_names.is_empty();
+        // A loop whose parameter lives only in its slot, with nothing else to
+        // do per iteration, runs its hot body as a native driver body
+        // (`vm_jit_loop_driver`): the loop itself runs natively.
+        #[cfg(feature = "jit")]
+        let mut driver = super::vm_jit_loop_driver::DriverSlot::new(
+            spec.param_slot_only
+                && !spec.is_rw
+                && param_name.is_some()
+                && code.state_locals.is_empty()
+                && release.is_none()
+                && !writes_back,
+            spec.param_local,
+        );
         // Use <= for inclusive ranges instead of end_val + 1 to avoid overflow
         // when end_val is i64::MAX
         'for_loop: while if inclusive { i <= end_val } else { i < end_val } {
@@ -264,7 +281,18 @@ impl Interpreter {
             'body_redo: loop {
                 let run_start = nested_entry.take().unwrap_or(body_start);
                 crate::alloc_scope_named!(_sc_for_body, "op:ForLoop:iter-body");
-                let body_res = self.run_range(code, run_start, loop_end, compiled_fns);
+                #[cfg(feature = "jit")]
+                let body_res = match driver.entry(self, code, run_start, body_start, loop_end) {
+                    Some(drv) => {
+                        let last = if inclusive { end_val } else { end_val - 1 };
+                        let span = (body_start, loop_end);
+                        let range = (&mut i, last, kernel_try_at);
+                        self.run_driver_body(code, drv, range, stack_base, span, compiled_fns)
+                    }
+                    None => self.run_for_body(code, &mut body_entry, run_start, compiled_fns),
+                };
+                #[cfg(not(feature = "jit"))]
+                let body_res = self.run_for_body(code, &mut body_entry, run_start, compiled_fns);
                 crate::alloc_scope_end!(_sc_for_body);
                 // State mutations persist on every exit path (`next`/`redo`/
                 // `last`/exception), not just normal completion.
@@ -274,14 +302,18 @@ impl Interpreter {
                 crate::alloc_scope_named!(_sc_for_post, "op:ForLoop:iter-post");
                 match body_res {
                     Ok(()) => {
-                        self.write_back_to_source_var(
-                            code,
-                            &spec.source_var_names,
-                            &spec.source_var_locals,
-                            &param_name,
-                            (i - start) as usize,
-                        );
-                        self.stack.truncate(stack_base);
+                        if writes_back {
+                            self.write_back_to_source_var(
+                                code,
+                                &spec.source_var_names,
+                                &spec.source_var_locals,
+                                &param_name,
+                                (i - start) as usize,
+                            );
+                        }
+                        if self.stack.len() > stack_base {
+                            self.stack.truncate(stack_base);
+                        }
                         break 'body_redo;
                     }
                     Err(e) if e.is_succeed() => {

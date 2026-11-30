@@ -58,6 +58,12 @@ pub(crate) struct PatternDerived {
     /// with its anchors mirrored, or `None` when it holds an atom with no
     /// direction-free meaning.
     pub(crate) flipped: std::sync::OnceLock<Option<Arc<RegexPattern>>>,
+    /// The look-behind search bound (`regex_lookbehind`): `Some(bound)` when
+    /// the pattern's grapheme bound needs no rule call to work out (so it is
+    /// a pure function of the pattern), `None` when it calls a rule, whose
+    /// body depends on the package and the token registry and is resolved
+    /// per evaluation.
+    pub(crate) max_graphemes: std::sync::OnceLock<Option<Option<usize>>>,
     /// The unanchored-scan prefilter (ADR-0099 Stage 1), for a pattern that
     /// mentions no rule name — a pure function of the pattern, so one slot.
     pub(crate) prefilter:

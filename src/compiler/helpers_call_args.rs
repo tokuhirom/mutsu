@@ -253,7 +253,7 @@ impl Compiler {
     /// read is still non-vivifying), and a `\raw` / `is rw` parameter binds that
     /// container rather than a value snapshot. Without it the recursive descent
     /// of a path-addressing routine writes into a detached copy.
-    fn compile_rw_chain_index_arg(&mut self, arg: &Expr) {
+    pub(super) fn compile_rw_chain_index_arg(&mut self, arg: &Expr) {
         let saved_av = self.scalar_bind_autovivify;
         let saved_terminal = self.bind_terminal;
         self.scalar_bind_autovivify = true;
