@@ -3,6 +3,8 @@ use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
+mod bless_arity;
+
 impl Interpreter {
     /// `Range.new($min, $max)`, with the `:excludes-min` / `:excludes-max`
     /// adverbs: the same range `$min..$max` builds, spelled as a constructor.
@@ -335,6 +337,7 @@ impl Interpreter {
     }
 
     /// Handle the "bless" method: creates a new instance with attributes from named args.
+    // Cost: O(a + c) excluding user BUILD/TWEAK, a = arguments and c = class attributes.
     pub(crate) fn dispatch_bless(
         &mut self,
         target: &Value,
@@ -373,6 +376,7 @@ impl Interpreter {
     }
 
     /// [`Self::dispatch_bless`] without the REPR storage step.
+    // Cost: O(a + c) excluding user BUILD/TWEAK, a = arguments and c = class attributes.
     fn dispatch_bless_unallocated(
         &mut self,
         target: &Value,
@@ -1120,7 +1124,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         self.native_bless_applies(target)
-            .then(|| self.dispatch_bless(target, args.to_vec()))
+            .then(|| self.dispatch_bless_call(target, args.to_vec()))
     }
 
     /// Whether [`Self::try_native_bless`] answers for `target`: a registered
