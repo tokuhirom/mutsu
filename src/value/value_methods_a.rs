@@ -1593,6 +1593,7 @@ impl Value {
     /// Tag probe (never decodes `view()`): this runs on every `GetLocal`, and
     /// a `view()` on a lazy Match would materialize it just to see it is not
     /// a `ContainerRef`.
+    #[inline]
     pub fn is_container_ref(&self) -> bool {
         self.0.is_container_ref()
     }

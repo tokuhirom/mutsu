@@ -4045,8 +4045,11 @@ impl Interpreter {
             // A cell an earlier scope (an `is rw` binding, a shared lexical)
             // left in env under this name must not outlive the fresh binding:
             // the slot no longer holds it (ADR-0097 §15 env/slot invariant).
-            // Same replacement the generic declaration store makes.
+            // Same replacement the generic declaration store makes. A name no
+            // env ever held as a key (`maybe_env_key`) has no such cell, and
+            // the bit answers without the chain walk.
             if let Some(sym) = code.locals_sym.get(slot).copied()
+                && crate::symbol::maybe_env_key(sym)
                 && matches!(
                     self.env().get_sym(sym).map(Value::view),
                     Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })

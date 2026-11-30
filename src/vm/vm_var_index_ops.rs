@@ -458,6 +458,25 @@ impl Interpreter {
         is_positional: bool,
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
+        // The raw element of an unshaped `List` at a plain non-negative `Int`
+        // (`($A[4], $A[1])` building a List from a List parameter): what the
+        // immutable-list arm below answers, without the receiver probes the
+        // other shapes need (none of them can match a bare List and an Int).
+        if terminal
+            && raw_list_elem
+            && let [.., target, index] = self.stack.as_slice()
+            && let ValueView::Int(i) = index.view()
+            && i >= 0
+            && let ValueView::Array(items, kind) = target.view()
+            && kind.is_immutable_list()
+            && !crate::value::shaped_array::is_shaped_array(target)
+        {
+            let elem = items.get(i as usize).cloned().unwrap_or(Value::NIL);
+            let n = self.stack.len();
+            self.stack.truncate(n - 2);
+            self.stack.push(elem);
+            return Ok(());
+        }
         let index = self.stack.pop().unwrap();
         let target = self.stack.pop().unwrap();
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);

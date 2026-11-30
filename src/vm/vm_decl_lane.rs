@@ -28,6 +28,48 @@ impl Interpreter {
         }
     }
 
+    /// `OpCode::SetLocalDecl`, shared by the interpreter arm and the JIT shim:
+    /// the fused `MarkExplicitInitializerContext; MarkVarDeclContext;
+    /// SetLocal` (ADR-0006 §2.3). It sets the very marks those markers set,
+    /// then stores.
+    ///
+    /// A slot that is not an attribute's (`$!x`, `@!x`) asks the env-free
+    /// declaration lane ([`Self::exec_set_local_decl_fast`]) first. The
+    /// general store would reach the same lane through `exec_set_local_op`,
+    /// and every step it takes before that lane is inert for such a slot:
+    /// - the plain-store lane declines, because a declaration mark is pending;
+    /// - a mainline capture needs the slot to hold a cell, and the lane needs
+    ///   a plain slot;
+    /// - a hoisted sub's pending cell makes the lane decline
+    ///   (`env_free_decl_slot`);
+    /// - the two attribute lanes need an attribute slot.
+    ///
+    /// A decline consumes nothing, so the general store then runs as if the
+    /// lane had not been asked.
+    // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment.
+    pub(super) fn exec_set_local_decl_op(
+        &mut self,
+        code: &CompiledCode,
+        slot: u32,
+        explicit_init: bool,
+        typechecked: bool,
+    ) -> Result<(), RuntimeError> {
+        self.explicit_initializer_context().set(explicit_init);
+        self.vardecl_context().set(true);
+        // Only the declaration's own adjacent `TypeCheck` vouches for the
+        // value (it sets the mark when it fully matched it).
+        if !typechecked {
+            self.decl_typechecked_context().set(false);
+        }
+        if !(code.local_attr_key(slot as usize).is_none()
+            && self.exec_set_local_decl_fast(code, slot))
+        {
+            self.exec_set_local_op(code, slot)?;
+        }
+        self.publish_state_local(code, slot);
+        Ok(())
+    }
+
     /// The slot a plain scalar `my` declaration owns outright, or `None` when
     /// the declaration must keep its name-keyed bookkeeping.
     ///

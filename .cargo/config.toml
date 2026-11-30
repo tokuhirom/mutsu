@@ -7,3 +7,25 @@
 # overflowed 1 MiB. 8 MiB is initial linear memory, not a limit on the heap.
 [target.wasm32-unknown-unknown]
 rustflags = ["-C", "link-arg=-zstack-size=8388608"]
+
+# jemalloc's page size is fixed when it is built (ADR-19198), and a binary
+# built for a smaller page than the running kernel's aborts at its first
+# allocation. aarch64 Linux kernels run with 4K, 16K (Asahi) or 64K pages
+# (some RHEL/Ampere servers), so the aarch64 Linux build assumes 64K, which
+# also works on the smaller ones -- rustc's own aarch64 Linux dist build does
+# the same. Apple Silicon is 16K. The variables are target-prefixed, so each
+# applies only when building for that target; x86_64 keeps the 4K default.
+[env]
+AARCH64_UNKNOWN_LINUX_GNU_JEMALLOC_SYS_WITH_LG_PAGE = "16"
+AARCH64_APPLE_DARWIN_JEMALLOC_SYS_WITH_LG_PAGE = "14"
+
+# jemalloc's "low-overhead checks, even in opt mode" (ADR-19198 §3.5): a free
+# whose size class disagrees with the allocation's (Rust always frees with its
+# `Layout`), a double free (at once for a large block, at the thread-cache
+# flush for a small one) and slab-metadata mismatches abort the process.
+# ~0.5% of instructions. Only `tikv-jemalloc-sys`'s build script reads these
+# target-prefixed names; `cc` and other build scripts do not.
+X86_64_UNKNOWN_LINUX_GNU_CPPFLAGS = "-DJEMALLOC_OPT_SAFETY_CHECKS"
+AARCH64_UNKNOWN_LINUX_GNU_CPPFLAGS = "-DJEMALLOC_OPT_SAFETY_CHECKS"
+X86_64_APPLE_DARWIN_CPPFLAGS = "-DJEMALLOC_OPT_SAFETY_CHECKS"
+AARCH64_APPLE_DARWIN_CPPFLAGS = "-DJEMALLOC_OPT_SAFETY_CHECKS"

@@ -211,12 +211,19 @@ impl Interpreter {
     /// inherited constraint on EVERY `my` and re-hashed the name to do it
     /// (#7736). `None` falls back to interning, for hand-built chunks with no
     /// pre-interned slot symbol.
+    #[inline]
     pub(crate) fn set_var_type_constraint_for(
         &mut self,
         name: &str,
         name_sym: Option<Symbol>,
         constraint: Option<String>,
     ) {
+        // Every plain `my $x` clears a constraint that was never set; with no
+        // typed lexical anywhere in the program there is nothing to clear,
+        // so that case returns here, inline, without the call.
+        if constraint.is_none() && !Self::env_type_constraint_seen() {
+            return;
+        }
         self.set_var_type_constraint_impl(name, name_sym, constraint.as_deref(), true);
     }
 

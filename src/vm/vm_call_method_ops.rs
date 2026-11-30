@@ -2283,7 +2283,7 @@ impl Interpreter {
                         }
                         None => {}
                     }
-                    if nil_dispatch_absorbs(method, &args) {
+                    if !skip_native && nil_dispatch_absorbs(method, &args) {
                         // Nil-absorbing method returns Nil and touches no env.
                         crate::vm::vm_stats::record_dispatch_entry_intercept(
                             "callmethod",

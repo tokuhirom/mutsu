@@ -221,6 +221,13 @@ The same preload measured a day later, after #19201 had cut the allocation count
 Rows dominated by startup now get 7-11% *slower*, and the allocation-heavy rows gain about half
 of what they did. See [Re-measurement](#re-measurement-2026-11-26-main-5f44cb0d).
 
+**Decision (2026-11-29, ADR-19198).** #19198 measured jemalloc as a real `#[global_allocator]`
+on the JIT-on rows. It leaves startup in the noise (+1.8%, 60 runs), unlike the preload, which
+also replaced the loader's and libc's own allocations. With `--enable-opt-safety-checks` it made
+bench-class −5% wall (−1.3% Ir), bench-json-fast-encode −10% (−3.6% Ir) and bench-json-fast
+−12% (−4.2% Ir). mimalloc as `#[global_allocator]` matched the Ir gain but cost +43% startup and
++12 MB RSS. The `mutsu` binary now uses jemalloc. The numbers are in ADR-19198 §2.
+
 ## Row-specific costs
 
 ### bench-grammar-parse, bench-grammar-parse-deep
@@ -254,6 +261,21 @@ Module load: #12026, #18012.
 `use Test` costs ~12 ms on mutsu even with a warm precomp cache. rakupp's Test is built in. The
 timed section itself is *faster* on mutsu (45 ms against 50 ms locally). Covered by #11756 and
 #12026 (load cost) and #7565 (the tax `use Test` puts on hot loops).
+
+**Update against rakupp v5.9.0 (2026-11-29).** v5.9.0 runs the timed section ~3.4x faster than
+mutsu (`@section+jit` 31.4 ms against 9.3 ms on the bench CI), so the section is now the gap,
+not the load. Callgrind (main 3f3eae13, warm cache): the 3,200 reduce steps cost ~320M Ir, about
+100k Ir per step. The JIT is not a factor (on and off time the same), and 32-bit mask, shift and
+rotate arithmetic is a small share. The step splits into:
+
+| part | Ir per step | status |
+|---|---:|---|
+| general closure entry of the reduce lambda (env overlay inserts and lookups, frames, writeback) | ~25-30k | #19686: needs a light entry for closures whose body makes calls |
+| `$A[k]` on the itemized-List parameter, 5 per step, through the general subscript path | ~11.5k | fixed: `plain_positional_read` admits `ItemList` |
+| raw `$A[k]` elements of the returned tuple, 3 per step | ~3k | fixed: `raw_list_elem` answers an Int on a List before the receiver probes |
+| `rotl` calls, the `$A[1..3]` slice and its slip, `@words[@r[$j]]` | rest | #19686 |
+
+The two fixes take the whole program from 390.4M to 360.2M Ir (the timed section ~-9.5%).
 
 ### bench-ctor
 

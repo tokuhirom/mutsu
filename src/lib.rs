@@ -167,8 +167,8 @@ pub fn dump_vm_stats() {
 
 /// Count every allocation the process makes, so `alloc_scope!` regions can
 /// report exact per-scope allocation counts. Only compiled in under the
-/// measurement-only `alloc-stats` feature; a default build uses the system
-/// allocator unwrapped. See `src/alloc_stats.rs`.
+/// measurement-only `alloc-stats` feature; a default `mutsu` binary installs
+/// jemalloc instead (`src/main.rs`). See `src/alloc_stats.rs`.
 #[cfg(feature = "alloc-stats")]
 #[global_allocator]
 static ALLOC: alloc_stats::CountingAllocator = alloc_stats::CountingAllocator;
