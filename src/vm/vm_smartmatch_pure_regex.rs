@@ -128,15 +128,7 @@ impl Interpreter {
         let lhs_is_topic = lhs_var.is_some_and(|v| v == "_");
         // A literal that names nothing and runs no user code (no code block,
         // subrule or interpolation) cannot observe the topic: leave it be.
-        let unobservable_topic = captures.is_empty()
-            && !facts.has_code
-            && right.regex_source_tree().is_some_and(|tree| {
-                let ValueView::Regex(pattern) = right.view() else {
-                    return false;
-                };
-                crate::runtime::regex::regex_value_memo::regex_value_facts(right, tree, &pattern)
-                    .runs_no_user_code
-            });
+        let unobservable_topic = captures.is_empty() && facts.runs_no_user_code;
         let topic = crate::symbol::wk::topic();
         let saved_topic = if lhs_is_topic || unobservable_topic {
             None
