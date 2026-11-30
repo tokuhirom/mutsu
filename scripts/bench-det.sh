@@ -101,6 +101,14 @@
 # and counting the internals instead would be, since they are also reached from
 # each other.
 #
+# Since ADR-19198 the default build's Rust allocations go to a statically
+# linked jemalloc whose entry points are `_rjem_`-prefixed (C libraries keep
+# glibc's malloc), so those are counted as well: `_rjem_malloc`/`_rjem_calloc`/
+# `_rjem_realloc` for the ordinary alignments and `_rjem_mallocx`/
+# `_rjem_rallocx` for an alignment above 16 or a zeroed over-aligned block.
+# None of the five calls another through its public symbol. On bench-class the
+# two builds count 101,200 (glibc) and 100,899 (jemalloc): the same series.
+#
 # The count is therefore every allocation the process makes, mutsu's and its C
 # dependencies' alike, which is what memcheck's "total heap usage: N allocs"
 # reports as well. The two agree closely but not exactly -- 237,793 here against
@@ -201,7 +209,7 @@ CG_ALLOC_AWK='
     next
 }
 BEGIN {
-    split("malloc calloc realloc aligned_alloc posix_memalign memalign", a, " ")
+    split("malloc calloc realloc aligned_alloc posix_memalign memalign _rjem_malloc _rjem_calloc _rjem_realloc _rjem_mallocx _rjem_rallocx", a, " ")
     for (i in a) want[a[i]] = 1
 }
 END { print total + 0 }
@@ -249,8 +257,14 @@ self_test() {
         '5 100' \
         'cfn=(9) posix_memalign' \
         'calls=1 0' \
+        '5 100' \
+        'cfn=(10) _rjem_malloc' \
+        'calls=4 0' \
+        '5 100' \
+        'cfn=(11) _rjem_sdallocx' \
+        'calls=4 0' \
         '5 100')
-    expected=18   # malloc 7 + calloc 3 + realloc 2 + malloc'2 5 + posix_memalign 1
+    expected=22   # malloc 7 + calloc 3 + realloc 2 + malloc'2 5 + posix_memalign 1 + _rjem_malloc 4
     got=$(printf '%s\n' "$fixture" | awk "$CG_ALLOC_AWK")
     if [ "$got" != "$expected" ]; then
         echo "bench-det --self-test: FAILED -- allocator edges summed to $got, expected $expected." >&2

@@ -2354,8 +2354,10 @@ impl Parser {
             // A hash-composer entry inside an argumented subrule contains a
             // fat arrow (`key => value`). Its `>` is not the closing angle of
             // the subrule, even though this scanner is otherwise looking for
-            // that delimiter.
+            // that delimiter. Inside an angle colonpair value, `<->` and
+            // `<=>` close that value instead of spelling an arrow.
             if *ch == '>'
+                && angle_depth == 0
                 && self.pos > start
                 && matches!(self.chars.get(self.pos - 1), Some('=') | Some('-'))
             {

@@ -177,35 +177,8 @@ impl Interpreter {
         let ValueView::Str(suffix) = rhs.view() else {
             return Ok(false);
         };
-        let Some(current) = self.locals.get(idx) else {
+        let Some(mirror_sym) = self.concat_in_place_gates(code, idx) else {
             return Ok(false);
-        };
-        if !matches!(current.view(), ValueView::Str(_)) || !current.is_plain_scalar_store_slot() {
-            return Ok(false);
-        }
-        // A user `infix:<~>` candidate must see the operands (#13791).
-        if code.mirrors_all_params() || self.user_infix_override("infix:<~>") {
-            return Ok(false);
-        }
-        let mirrored = code.needs_env_sync.get(idx).copied().unwrap_or(true);
-        if !self.set_local_scalar_fast_metadata_clear(code, idx) {
-            return Ok(false);
-        }
-        // The one probe that is not a latch: a shared cell or Proxy parked in
-        // env under this name, which an ordinary store would write *through*.
-        let name = &code.locals[idx];
-        let name_sym = code.locals_sym.get(idx).copied();
-        let env_entry = self.env().get_for(name, name_sym);
-        if env_entry.is_some_and(|v| v.is_container_ref() || v.is_proxy_value()) {
-            return Ok(false);
-        }
-        let mirror_sym = if mirrored {
-            match (name_sym, env_entry) {
-                (Some(sym), Some(v)) if v.same_binding(current) => Some(sym),
-                _ => return Ok(false),
-            }
-        } else {
-            None
         };
         // -- committed --
         let plan = crate::value::StrAppendPlan::for_suffix(suffix.as_str());
@@ -230,5 +203,45 @@ impl Interpreter {
         self.stack.push(lhs.str_appended_nfc(&plan));
         self.exec_set_local_op(code, idx as u32)?;
         Ok(true)
+    }
+
+    /// The gates of [`Self::try_concat_assign_local_in_place`] that do not
+    /// look at the suffix: `None` declines; `Some(None)` appends to a slot
+    /// with no env mirror, `Some(Some(sym))` to one mirrored under `sym`.
+    /// Shared with the loop kernels' `Str` slots (ADR-19681), which ask it
+    /// once at entry: every answer here changes only when code runs.
+    // Cost: O(1): latches, the slot's chunk metadata, and one env probe.
+    pub(super) fn concat_in_place_gates(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+    ) -> Option<Option<Symbol>> {
+        let current = self.locals.get(idx)?;
+        if !matches!(current.view(), ValueView::Str(_)) || !current.is_plain_scalar_store_slot() {
+            return None;
+        }
+        // A user `infix:<~>` candidate must see the operands (#13791).
+        if code.mirrors_all_params() || self.user_infix_override("infix:<~>") {
+            return None;
+        }
+        let mirrored = code.needs_env_sync.get(idx).copied().unwrap_or(true);
+        if !self.set_local_scalar_fast_metadata_clear(code, idx) {
+            return None;
+        }
+        // The one probe that is not a latch: a shared cell or Proxy parked in
+        // env under this name, which an ordinary store would write *through*.
+        let name = &code.locals[idx];
+        let name_sym = code.locals_sym.get(idx).copied();
+        let env_entry = self.env().get_for(name, name_sym);
+        if env_entry.is_some_and(|v| v.is_container_ref() || v.is_proxy_value()) {
+            return None;
+        }
+        if !mirrored {
+            return Some(None);
+        }
+        match (name_sym, env_entry) {
+            (Some(sym), Some(v)) if v.same_binding(current) => Some(Some(sym)),
+            _ => None,
+        }
     }
 }

@@ -6,6 +6,18 @@ use std::io::{self, Read};
 
 use mutsu::{Interpreter, RuntimeError, Value};
 
+/// jemalloc serves every Rust allocation of the `mutsu` binary (ADR-19198).
+/// It is the binary's choice, not the library's, so the crate's own tests and
+/// embedders keep their allocator (`tests/alloc_budget.rs` installs a counting
+/// one). jemalloc's symbols are `_rjem_`-prefixed, so C libraries -- and the
+/// memory NativeCall hands to C to `free()`, which goes through `libc::malloc`
+/// on purpose -- keep the platform malloc. Not under `alloc-stats`, whose
+/// counting allocator (in the library) wraps `System`: an allocation count
+/// does not depend on which allocator serves it. Never on wasm32 (no binary).
+#[cfg(all(feature = "jemalloc", not(feature = "alloc-stats")))]
+#[global_allocator]
+static JEMALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 mod cli_options;
 
 // The linker reads the startup text layout (see `build.rs`, #19197), so cargo

@@ -402,6 +402,8 @@ mod vm_kernel_elem_node;
 #[cfg(feature = "jit")]
 mod vm_kernel_hash;
 #[cfg(feature = "jit")]
+mod vm_kernel_str;
+#[cfg(feature = "jit")]
 mod vm_kernel_upvalue;
 mod vm_lazy_front_mutate;
 mod vm_lazy_index_prefix;

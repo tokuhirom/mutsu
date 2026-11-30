@@ -110,7 +110,7 @@ impl Em<'_, '_> {
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
         let ty = match kind {
-            SlotKind::Int => types::I64,
+            SlotKind::Int | SlotKind::StrLen => types::I64,
             SlotKind::Num => types::F64,
         };
         self.b.ins().stack_load(self.ptr, ty, out, 0)
@@ -154,7 +154,7 @@ impl Em<'_, '_> {
         let word = self.b.ins().load(types::I64, mf, addr, 0);
         let page = self.b.ins().ushr_imm_u(word, w::PAGE_SHIFT as i64);
         match kind {
-            SlotKind::Int => {
+            SlotKind::Int | SlotKind::StrLen => {
                 let ok = self
                     .b
                     .ins()
@@ -184,7 +184,7 @@ impl Em<'_, '_> {
     /// position (never the case for an array read the entry resolved).
     fn elem_read_call(&mut self, slot: u32, index: ClValue, kind: SlotKind) -> ClValue {
         let f = match kind {
-            SlotKind::Int => kernel_elem_read_int_view as *const () as usize,
+            SlotKind::Int | SlotKind::StrLen => kernel_elem_read_int_view as *const () as usize,
             SlotKind::Num => kernel_elem_read_num_view as *const () as usize,
         };
         let out =
@@ -204,7 +204,7 @@ impl Em<'_, '_> {
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
         let ty = match kind {
-            SlotKind::Int => types::I64,
+            SlotKind::Int | SlotKind::StrLen => types::I64,
             SlotKind::Num => types::F64,
         };
         self.b.ins().stack_load(self.ptr, ty, out, 0)
@@ -247,7 +247,7 @@ impl Em<'_, '_> {
     /// `%h{key}` for the read hash in `slot`, whose values are `kind`.
     pub(super) fn hash_read(&mut self, slot: u32, key: ClValue, kind: SlotKind) -> ClValue {
         let f = match kind {
-            SlotKind::Int => kernel_hash_read_int as *const () as usize,
+            SlotKind::Int | SlotKind::StrLen => kernel_hash_read_int as *const () as usize,
             SlotKind::Num => kernel_hash_read_num as *const () as usize,
         };
         self.read_via(self.elem.read, f, slot, &[key], kind)
@@ -263,7 +263,7 @@ impl Em<'_, '_> {
         kind: SlotKind,
     ) -> ClValue {
         let f = match kind {
-            SlotKind::Int => kernel_hash_read_prefixed_int as *const () as usize,
+            SlotKind::Int | SlotKind::StrLen => kernel_hash_read_prefixed_int as *const () as usize,
             SlotKind::Num => kernel_hash_read_prefixed_num as *const () as usize,
         };
         let prefix_v = self.b.ins().iconst(types::I32, prefix as i64);
@@ -307,7 +307,7 @@ impl Em<'_, '_> {
         kind: SlotKind,
     ) -> ClValue {
         let f = match kind {
-            SlotKind::Int => kernel_elem2_read_int as *const () as usize,
+            SlotKind::Int | SlotKind::StrLen => kernel_elem2_read_int as *const () as usize,
             SlotKind::Num => kernel_elem2_read_num as *const () as usize,
         };
         self.read_via(self.elem.read2, f, slot, &[i, j], kind)
@@ -416,6 +416,22 @@ impl Em<'_, '_> {
         };
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
+    }
+
+    /// `$s ~= "lit"` on the append-only `Str` slot `slot` (`SlotKind::StrLen`,
+    /// whose variable is the buffer's byte length): the helper pushes constant
+    /// `c` after checking the buffer is still that long, and the length moves
+    /// by the literal's bytes. A decline bails before anything is appended.
+    pub(super) fn str_append(&mut self, slot: u32, c: u32) -> Option<()> {
+        let added = super::vm_kernel_str::str_append_const(self.code, c)?;
+        let (var, _) = *self.vars.get(&slot)?;
+        let len = self.b.use_var(var);
+        let idx = self.b.ins().iconst(types::I64, c as i64);
+        let f = super::vm_kernel_str::kernel_str_append as *const () as usize;
+        self.store_via(f, slot, idx, len, K::Int);
+        let len = self.b.ins().iadd_imm_s(len, added as i64);
+        self.b.def_var(var, len);
+        Some(())
     }
 
     /// A store helper `f` on `slot`; a decline bails.

@@ -39,6 +39,11 @@ pub(crate) enum SlotKind {
     Int,
     /// A `Num` held as an `f64`.
     Num,
+    /// A plain `Str` the region only appends to (`$s ~= "lit"`), held by its
+    /// local slot as ever; the kernel's word is the buffer's byte length,
+    /// which a bail restores by truncating to it (ADR-19681). Never an
+    /// element kind.
+    StrLen,
 }
 
 /// A compiled loop kernel (ADR-19288 D5), specialized to the kinds its carried

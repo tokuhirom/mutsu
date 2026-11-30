@@ -333,17 +333,11 @@ pub(super) unsafe extern "C" fn set_local_decl(
 ) -> u32 {
     let (interp, code) = unsafe { (&mut *interp, &*code) };
     // bit 0: explicit initializer; bit 1: already type-checked.
-    interp.explicit_initializer_context().set(flags & 1 != 0);
-    interp.vardecl_context().set(true);
-    if flags & 2 == 0 {
-        interp.decl_typechecked_context().set(false);
-    }
-    panic_boundary(|| match interp.exec_set_local_op(code, idx) {
-        Ok(()) => {
-            interp.publish_state_local(code, idx);
-            JIT_STATUS_OK
+    panic_boundary(|| {
+        match interp.exec_set_local_decl_op(code, idx, flags & 1 != 0, flags & 2 != 0) {
+            Ok(()) => JIT_STATUS_OK,
+            Err(e) => park_err(interp, e),
         }
-        Err(e) => park_err(interp, e),
     })
 }
 

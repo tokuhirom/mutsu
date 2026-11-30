@@ -221,6 +221,13 @@ The same preload measured a day later, after #19201 had cut the allocation count
 Rows dominated by startup now get 7-11% *slower*, and the allocation-heavy rows gain about half
 of what they did. See [Re-measurement](#re-measurement-2026-11-26-main-5f44cb0d).
 
+**Decision (2026-11-29, ADR-19198).** #19198 measured jemalloc as a real `#[global_allocator]`
+on the JIT-on rows. It leaves startup in the noise (+1.8%, 60 runs), unlike the preload, which
+also replaced the loader's and libc's own allocations. With `--enable-opt-safety-checks` it made
+bench-class −5% wall (−1.3% Ir), bench-json-fast-encode −10% (−3.6% Ir) and bench-json-fast
+−12% (−4.2% Ir). mimalloc as `#[global_allocator]` matched the Ir gain but cost +43% startup and
++12 MB RSS. The `mutsu` binary now uses jemalloc. The numbers are in ADR-19198 §2.
+
 ## Row-specific costs
 
 ### bench-grammar-parse, bench-grammar-parse-deep
@@ -254,6 +261,21 @@ Module load: #12026, #18012.
 `use Test` costs ~12 ms on mutsu even with a warm precomp cache. rakupp's Test is built in. The
 timed section itself is *faster* on mutsu (45 ms against 50 ms locally). Covered by #11756 and
 #12026 (load cost) and #7565 (the tax `use Test` puts on hot loops).
+
+**Update against rakupp v5.9.0 (2026-11-29).** v5.9.0 runs the timed section ~3.4x faster than
+mutsu (`@section+jit` 31.4 ms against 9.3 ms on the bench CI), so the section is now the gap,
+not the load. Callgrind (main 3f3eae13, warm cache): the 3,200 reduce steps cost ~320M Ir, about
+100k Ir per step. The JIT is not a factor (on and off time the same), and 32-bit mask, shift and
+rotate arithmetic is a small share. The step splits into:
+
+| part | Ir per step | status |
+|---|---:|---|
+| general closure entry of the reduce lambda (env overlay inserts and lookups, frames, writeback) | ~25-30k | #19686: needs a light entry for closures whose body makes calls |
+| `$A[k]` on the itemized-List parameter, 5 per step, through the general subscript path | ~11.5k | fixed: `plain_positional_read` admits `ItemList` |
+| raw `$A[k]` elements of the returned tuple, 3 per step | ~3k | fixed: `raw_list_elem` answers an Int on a List before the receiver probes |
+| `rotl` calls, the `$A[1..3]` slice and its slip, `@words[@r[$j]]` | rest | #19686 |
+
+The two fixes take the whole program from 390.4M to 360.2M Ir (the timed section ~-9.5%).
 
 ### bench-ctor
 
@@ -390,6 +412,51 @@ What this says:
 - **What remains on the heavier rows does not move with these changes.** ctor (1.5x),
   yaml-parse-big, regex-capture and ripemd-rounds (~1.4x) have flat instruction counts, so they
   sit with instruction speed (#19199, #15737) and per-opcode cost (#8819).
+
+## Re-measurement (2026-11-29, JIT-on)
+
+Bench CI (Xeon 6975P, `main` `3f04da3f`, 2026-11-29 21:42Z), JIT-on rows:
+
+| row | mutsu | rakupp | ratio |
+|---|---:|---:|---:|
+| string-concat@section+jit | 0.0073 s | 0.0007 s | 10.4x |
+| string-concat+jit | | | 3.86x |
+| bench-string@section+jit | | | 1.65x |
+| bench-string+jit | | | 1.72x |
+
+### string-concat: fixed per-layer cost, not copying (#19681)
+
+The startup explanation above covers the whole-process row; the `@section` row is the loop
+itself. Callgrind (profiling build, `main` `3f3eae13`) on `for ^N { $s ~= 'x' }` in a sub, at
+150k and 300k iterations: **~1,090 instructions per iteration**. The in-place append of
+#8695/#8725 is in effect, so none of it is copying (`memcpy` is the amortized realloc, ~17 Ir):
+
+| per iteration | Ir |
+|---|---:|
+| `for` driver (`exec_for_loop_int_range`, writeback, stack truncate) | ~207 |
+| JIT body re-entry (`run_range_polled`, `try_enter_range`) | ~140 |
+| `CheckReadOnlyModify` / `LoadConst` shims | ~137 |
+| `ConcatAssignLocal` gates (scalar-store metadata lanes 169, env probe, `user_infix_override`, view tests) | ~493 |
+| the append itself | ~94 |
+
+A rope or strand representation would remove none of these rows. ADR-19288's loop kernels skip
+all of them, but carried only `Int`/`Num` slots. The accepted
+[ADR-19681](adr/19681-loop-kernels-carry-append-only-str-slots.md) lets a kernel carry a `Str`
+slot the body only appends non-composing literals to: the string stays in its slot, the kernel's
+word is its byte length, and a bail truncates the bailed iteration's appends off.
+
+On the branch, the same loop is **~253 Ir per iteration** (45.4M / 83.3M Ir at 150k / 300k).
+Local `@section` medians of 7 (4-core container, the same profiling binary with
+`MUTSU_KERNEL=off` as the baseline, rakupp v5.9.0 in a sandbox):
+
+| row | kernel off | kernel on | rakupp |
+|---|---:|---:|---:|
+| string-concat@section | 8.75 ms | 3.02 ms | 0.78 ms |
+| bench-string@section | 11.72 ms | 11.31 ms | 6.36 ms |
+
+What is left on `string-concat` is the helper call (two `Str` views and a 1-byte `memcpy` per
+append) and the buffer growth. `bench-string`'s concatenation loop is only 10k iterations of its
+workload; its split/join and regex loops (not kernel shapes) dominate the remaining gap.
 
 ## Reproducing
 

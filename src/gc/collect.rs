@@ -43,8 +43,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(test)]
+use super::gc_ptr::drain_candidates;
 use super::gc_ptr::{
-    CollectGuard, Color, ErasedGc, drain_candidates, erased_id, gc_drop_edges, gc_finalize,
+    CollectGuard, Color, ErasedGc, erased_id, gc_drop_edges, gc_finalize,
+    requeue_candidate_entries, take_candidate_entries, upgrade_candidates,
 };
 use super::stats::record_gc_collection;
 
@@ -362,28 +365,52 @@ fn verify_survivors(cycle: u64, survivors: &[(ErasedGc, usize)]) -> usize {
 /// what it reclaimed and records the same into `MUTSU_VM_STATS`.
 pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
     let start = Instant::now();
-    let drained = drain_candidates();
-    if drained.is_empty() {
+    let entries = take_candidate_entries();
+    if entries.is_empty() {
         return CollectStats::default();
     }
-    // Partition off nodes whose GC-visible strong count already hit 0. With
-    // the weak candidate buffer, a refcount death normally frees the node
-    // inline at its last `Gc::drop` (its buffer entry then fails to upgrade
-    // in `drain_candidates`), so this catches only the narrow race: a mutator
-    // dropped its last handle between our upgrade and this check, leaving the
-    // drained strong handle as the survivor. Such a node is not a cycle
-    // suspect — trial deletion needs live handles to trial-decrement — so run
-    // its value-level finalizer (idempotent; the mutator's drop path already
-    // ran it) and drop it directly. The batch is bounded by what other
-    // threads can drop in that window, so an inline release suffices (the
-    // strong-buffer era's 16k-node sweeps with an off-thread reclamation
-    // helper are gone — dead garbage no longer accumulates in the buffer).
-    let (dead, suspects): (Vec<ErasedGc>, Vec<ErasedGc>) =
-        drained.into_iter().partition(|n| n.gc_strong() == 0);
+
+    // Trial deletion is not safe against concurrent mutation: it reads and
+    // rewrites the scratch counts, so a worker thread cloning/dropping a `Gc`
+    // (or CAS-swapping a pointer) mid-collect corrupts the bookkeeping and can
+    // free a still-live node. And since a node has one count (ADR-19599 D3),
+    // the strong handles the collector takes must not be visible to a running
+    // mutator either: one would make a unique container read as shared to
+    // `Gc::make_mut`, which would copy it and sever its identity. So with
+    // worker threads live, stop the world BEFORE upgrading the candidates
+    // (cooperative — design doc §6.1): every other mutator must be parked at a
+    // safepoint or blocked in a quiescent safe region, and stays stopped until
+    // the collect finishes (`_stw` guard). If quiescence is not reached in
+    // time (an unwrapped blocking site), put the entries back and defer.
+    // Deferred, never unsound.
+    let _stw: Option<crate::gc::stw::StwGuard> = if crate::gc::stw::other_mutators_active() {
+        let stw = if crate::gc::stw::stw_cooldown_active() {
+            None
+        } else {
+            crate::gc::stw::try_stop_the_world(std::time::Duration::from_millis(50))
+        };
+        if stw.is_none() {
+            // The requeued entries went unscanned and stay in the buffer;
+            // count them as survivors for the ADR-0003 adaptive threshold so
+            // the size trigger backs off instead of re-arming a drain/requeue
+            // round-trip on every push over the (still-exceeded) threshold.
+            crate::gc::safepoint::note_collect_survivors(entries.len());
+            requeue_candidate_entries(entries);
+            return CollectStats::default();
+        }
+        stw
+    } else {
+        None
+    };
+
+    // With the world stopped, an entry that still upgrades has a live handle
+    // in the program: a node whose last handle dropped is already freed, so
+    // its entry fails to upgrade and is discarded here.
+    let drained = upgrade_candidates(entries);
     // A suspect with no outgoing edge right now cannot be on a cycle
     // (`Trace::acyclic_at_collect`): leave it out of the scan. Its `buffered`
     // flag is already clear, so its next survivor-drop offers it again.
-    let suspects: Vec<ErasedGc> = suspects
+    let suspects: Vec<ErasedGc> = drained
         .into_iter()
         .filter(|n| {
             if n.gc_acyclic_at_collect() {
@@ -395,84 +422,9 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
             }
         })
         .collect();
-    let dead_count = dead.len();
-    if log_mode() == LogMode::Trace {
-        for node in &dead {
-            eprintln!("[mutsu gc] reclaim dead id={}", erased_id(node));
-        }
-    }
-    for node in &dead {
-        gc_finalize(node);
-    }
-    drop(dead);
-
-    // Nothing left to scan: return WITHOUT entering the scan/reclaim tail.
-    // Falling through used to run `reclaim(vec![], vec![])`, whose
-    // `CollectGuard` raised the process-global `collecting()` flag with NO
-    // stop-the-world held (the STW attempt below is skipped for empty
-    // suspects) — a window in which live worker threads' `Gc::drop`s were
-    // silently skipped (missed decrements / candidate buffering) and the
-    // reclaim-window debug asserts (`Gc::make_mut` during collect) fired
-    // under gc-stress (t/lock.t test 10).
     if suspects.is_empty() {
-        if dead_count > 0 {
-            let pause_ns = start.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
-            record_gc_collection(0, dead_count as u64, 0, pause_ns);
-            if log_mode() != LogMode::Off {
-                eprintln!(
-                    "[mutsu gc] dead-sweep reason={reason} dead={dead_count} (no cycle suspects)"
-                );
-            }
-        }
-        return CollectStats {
-            roots_scanned: 0,
-            reclaimed_nodes: dead_count,
-            reclaimed_cycles: 0,
-        };
+        return CollectStats::default();
     }
-
-    // Trial deletion is not safe against concurrent mutation: it decrements and
-    // restores strong counts, so a worker thread cloning/dropping a `Gc` (or
-    // CAS-swapping a pointer) mid-collect corrupts the bookkeeping and can free
-    // a still-live node. With worker threads live, stop the world first
-    // (cooperative — design doc §6.1): every other mutator must be parked at a
-    // safepoint or blocked in a quiescent safe region before the scan starts,
-    // and stays stopped until it finishes (`_stw` guard). If quiescence is not
-    // reached in time (an unwrapped blocking site), fall back to the previous
-    // behavior: re-queue the suspects and defer the scan. Deferred, never
-    // unsound.
-    let _stw: Option<crate::gc::stw::StwGuard> = if crate::gc::stw::other_mutators_active() {
-        let stw = if crate::gc::stw::stw_cooldown_active() {
-            None
-        } else {
-            crate::gc::stw::try_stop_the_world(std::time::Duration::from_millis(50))
-        };
-        if stw.is_none() {
-            // The requeued suspects went unscanned and stay in the buffer;
-            // count them as survivors for the ADR-0003 adaptive threshold so
-            // the size trigger backs off instead of re-arming a drain/requeue
-            // round-trip on every push over the (still-exceeded) threshold.
-            crate::gc::safepoint::note_collect_survivors(suspects.len());
-            crate::gc::gc_ptr::requeue_candidates(suspects);
-            if dead_count > 0 {
-                let pause_ns = start.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
-                record_gc_collection(0, dead_count as u64, 0, pause_ns);
-                if log_mode() != LogMode::Off {
-                    eprintln!(
-                        "[mutsu gc] dead-sweep reason={reason} dead={dead_count} (cycle scan deferred: workers active)"
-                    );
-                }
-            }
-            return CollectStats {
-                roots_scanned: 0,
-                reclaimed_nodes: dead_count,
-                reclaimed_cycles: 0,
-            };
-        }
-        stw
-    } else {
-        None
-    };
     let roots = suspects;
     let roots_scanned = roots.len();
     let mode = log_mode();
@@ -484,11 +436,12 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
     };
 
     if mode != LogMode::Off {
-        eprintln!(
-            "[mutsu gc] start cycle={cycle} reason={reason} candidates={} dead={dead_count} suspects={roots_scanned}",
-            roots_scanned + dead_count
-        );
+        eprintln!("[mutsu gc] start cycle={cycle} reason={reason} suspects={roots_scanned}");
     }
+
+    // The mutators keep no scratch count (ADR-19599 D3): write it now, for
+    // every node the scan will reach.
+    seed_scratch_counts(&roots);
 
     // Pristine snapshot for verify, before trial-deletion mutates strong counts.
     let snapshot = verify.then(|| snapshot_reachable(&roots));
@@ -507,9 +460,7 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
             cycles += 1;
         }
     }
-    // Reclaimed = cycle garbage plus the already-dead candidates dropped above
-    // (both are memory the GC pass released; only the former counts as cycles).
-    let reclaimed_nodes = white.len() + dead_count;
+    let reclaimed_nodes = white.len();
 
     // Keep only survivor snapshot handles across reclaim; dropping the garbage
     // handles here lets `reclaim` actually free the white nodes.
@@ -567,6 +518,41 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
         roots_scanned,
         reclaimed_nodes,
         reclaimed_cycles: cycles,
+    }
+}
+
+/// Write the scratch count (`GcBox::gc_strong`) of every node reachable from
+/// `roots` as its strong count net of the collector's own handles: the program
+/// handles trial deletion starts from (ADR-19599 D3). Runs with the world
+/// stopped, so the counts cannot move under it.
+///
+/// The walk keeps exactly one handle per node in `seen` (and `roots` one per
+/// root), marking a node `White` when it is first seen; the transient handles
+/// of the work list are gone before any count is read. Every node it reaches is
+/// recolored `Black` afterwards, which `mark_gray` then turns `Gray`.
+// Cost: O(n + e), n = nodes, e = edges of the subgraph reachable from `roots`.
+fn seed_scratch_counts(roots: &[ErasedGc]) {
+    let mut seen: Vec<ErasedGc> = Vec::with_capacity(roots.len());
+    for root in roots {
+        root.gc_set_color(Color::White);
+        seen.push(root.clone());
+    }
+    let mut work: Vec<ErasedGc> = roots.to_vec();
+    while let Some(node) = work.pop() {
+        node.gc_visit_children(&mut |child| {
+            if child.gc_color() != Color::White {
+                child.gc_set_color(Color::White);
+                seen.push(child.clone());
+                work.push(child.clone());
+            }
+        });
+    }
+    drop(work);
+    for (i, node) in seen.iter().enumerate() {
+        // `seen` holds one handle; a root is also held by `roots`.
+        let held = if i < roots.len() { 2 } else { 1 };
+        node.gc_set_strong(std::sync::Arc::strong_count(node).saturating_sub(held));
+        node.gc_set_color(Color::Black);
     }
 }
 
@@ -998,8 +984,11 @@ mod tests {
     }
 
     /// #12306: a finalizer snapshot that keeps an inline-wrapper edge alive
-    /// past the reclaim must give that edge's trial-deleted count back, or
-    /// dropping the snapshot underflows the live leaf's strong count.
+    /// past the reclaim keeps the live leaf alive with the right count, and
+    /// dropping the snapshot releases exactly its own handle. (Before
+    /// ADR-19599 D3 the mutators kept a second, GC-visible count, which this
+    /// rebalance kept from underflowing; the scratch count is now reseeded
+    /// per collect.)
     #[test]
     fn finalizer_snapshot_of_an_inline_wrapper_edge_keeps_counts_balanced() {
         let _g = lock();
@@ -1018,8 +1007,8 @@ mod tests {
         let snapshot: Vec<_> = std::mem::take(&mut *SNAPSHOT.lock().unwrap());
         assert_eq!(snapshot.len(), 1, "the garbage node was finalized");
         // The leaf is held by `leaf` and by the snapshot's wrapper.
-        assert_eq!(leaf.erased().gc_strong(), 2);
-        drop(snapshot); // underflowed (debug assert) before the rebalance
-        assert_eq!(leaf.erased().gc_strong(), 1);
+        assert_eq!(leaf.strong_count(), 2);
+        drop(snapshot);
+        assert_eq!(leaf.strong_count(), 1);
     }
 }
