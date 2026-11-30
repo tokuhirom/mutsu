@@ -2043,6 +2043,12 @@ impl Interpreter {
                                     .insert(qualified.to_string(), container.clone());
                             }
                         }
+                        if is_rebind && name == "_" && self.topic_state.given_topic_depth > 0 {
+                            self.unmark_readonly_sym(name_sym);
+                            self.topic_state.given_topic_rebound = true;
+                            self.topic_state.topic_source_var = None;
+                            self.topic_state.topic_container_source = None;
+                        }
                         *ip += 1;
                         return Ok(());
                     }
@@ -2648,7 +2654,24 @@ impl Interpreter {
                     });
                 }
                 if name == "_" {
-                    self.write_topic_to_source_var(code, &val);
+                    if is_rebind && self.topic_state.given_topic_depth > 0 {
+                        // `$_ := value` replaces this topic's binding; later
+                        // writes must not reach its former given/with source.
+                        if val.is_container_ref() {
+                            self.unmark_readonly_sym(name_sym);
+                        } else {
+                            let kind = bind_source
+                                .as_deref()
+                                .and_then(|source| self.readonly_kind(source))
+                                .unwrap_or(crate::ast::ReadonlyKind::Immutable);
+                            self.mark_readonly_sym_with(name_sym, kind);
+                        }
+                        self.topic_state.given_topic_rebound = true;
+                        self.topic_state.topic_source_var = None;
+                        self.topic_state.topic_container_source = None;
+                    } else {
+                        self.write_topic_to_source_var(code, &val);
+                    }
                 }
                 // Reverse alias propagation: find all variables that are
                 // bound TO this variable (i.e. `my $x := $name`) and update

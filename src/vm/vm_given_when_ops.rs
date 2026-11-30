@@ -73,6 +73,9 @@ impl Interpreter {
         }
         let saved_when = self.when_matched();
         let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_rebound =
+            std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
+        self.topic_state.given_topic_depth += 1;
         let saved_container_source = self.topic_state.topic_container_source.take();
         let saved_element_source = self.topic_state.element_source.take();
         // A writable `given`/`with` topic must override an inherited readonly
@@ -103,7 +106,19 @@ impl Interpreter {
                 || element_source.is_some()
                 || (topic_readonly && !sigilless_source),
         );
-        let topic_readonly = topic_readonly && !(sigilless_source && alias_cell.is_some());
+        // A bare scalar source may itself be a read-only parameter. The
+        // compiler recognizes its variable shape, but only this binding
+        // lookup can tell whether its topic is writable (#19597).
+        let source_readonly_kind = container_binding.as_deref().and_then(|source| {
+            self.name_is_readonly_binding_for(source, crate::symbol::Symbol::lookup(source))
+                .then(|| {
+                    self.readonly_kind(source)
+                        .unwrap_or(crate::ast::ReadonlyKind::Alias)
+                })
+        });
+        let source_readonly = source_readonly_kind.is_some();
+        let topic_readonly =
+            source_readonly || (topic_readonly && !(sigilless_source && alias_cell.is_some()));
         let clears_inherited_topic_readonly = !topic_readonly && pointy_param.is_none();
         let saved_topic_readonly = clears_inherited_topic_readonly.then(|| {
             let saved = self.readonly_kind_sym(crate::symbol::wk::topic());
@@ -210,7 +225,7 @@ impl Interpreter {
             // container behind it.
             self.mark_readonly_sym_with(
                 crate::symbol::wk::topic(),
-                crate::ast::ReadonlyKind::Immutable,
+                source_readonly_kind.unwrap_or(crate::ast::ReadonlyKind::Immutable),
             );
         }
 
@@ -240,7 +255,10 @@ impl Interpreter {
         let detached_pointy_copy =
             (restore_outer_topic && pointy_param.is_none()) || bound_through_failover;
         let restore = move |this: &mut Self, write_back: bool| {
-            let write_back = write_back && !detached_pointy_copy;
+            let write_back =
+                write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
+            this.topic_state.given_topic_rebound = saved_topic_rebound;
+            this.topic_state.given_topic_depth -= 1;
             // Body execution (including any nested `BlockLocalScope`) has
             // finished, so both stacks are safe to pop — pushed above in
             // strict LIFO order with body execution, so this always matches
@@ -429,6 +447,9 @@ impl Interpreter {
         // the body and is restored afterwards.
         let saved_container_ref = self.take_container_ref_for(code);
         let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_rebound =
+            std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
+        self.topic_state.given_topic_depth += 1;
         let saved_source_for_restore = saved_topic_source.clone();
         let saved_container_source = self.topic_state.topic_container_source.take();
         if let Some((src, _)) = &saved_container_ref
@@ -521,11 +542,15 @@ impl Interpreter {
                 self.topic_state.topic_source_var = saved_topic_source;
                 self.topic_state.topic_container_source = saved_container_source;
                 self.topic_state.element_source = None;
+                self.topic_state.given_topic_rebound = saved_topic_rebound;
+                self.topic_state.given_topic_depth -= 1;
                 return Err(e);
             }
         }
 
-        if let Some(src) = &element_source {
+        if let Some(src) = &element_source
+            && !self.topic_state.given_topic_rebound
+        {
             self.write_back_element_source(
                 code,
                 src,
@@ -547,6 +572,8 @@ impl Interpreter {
         self.topic_state.topic_source_var = saved_topic_source;
         self.topic_state.topic_container_source = saved_container_source;
         self.topic_state.element_source = None;
+        self.topic_state.given_topic_rebound = saved_topic_rebound;
+        self.topic_state.given_topic_depth -= 1;
         self.stack.push(last);
         *ip = end;
         Ok(())

@@ -1250,6 +1250,14 @@ impl Interpreter {
         let marks = self.mark_ctx.consume_for_store();
         let is_bind = marks.bind() || bind_source.is_some();
         let is_rebind = marks.rebind();
+        let topic_rebind_source_kind =
+            if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {
+                bind_source
+                    .as_deref()
+                    .and_then(|source| self.readonly_kind(source))
+            } else {
+                None
+            };
         let is_constant = marks.constant();
         let has_explicit_initializer = marks.explicit_initializer();
         let is_vardecl = marks.vardecl();
@@ -4012,6 +4020,7 @@ impl Interpreter {
             self.env_mut().insert(format!(".{}", attr), val.clone());
         }
         if name == "_"
+            && !is_rebind
             && !Self::is_topic_ro_assignment(&val)
             && let Some(ref source_var) = self.topic_state.topic_source_var
             && !source_var.starts_with('@')
@@ -4027,6 +4036,19 @@ impl Interpreter {
             if Self::attr_twigil_base(&sv).is_some() && !Self::is_non_mirrorable_attr_value(&val) {
                 self.write_self_attr_cell(&sv, val.clone());
             }
+        }
+        if name == "_" && is_rebind && self.topic_state.given_topic_depth > 0 {
+            // `$_ := value` replaces the topic's binding. Later writes in
+            // this given/with body must no longer target the old source.
+            if val.is_container_ref() {
+                self.unmark_readonly(name);
+            } else {
+                let kind = topic_rebind_source_kind.unwrap_or(crate::ast::ReadonlyKind::Immutable);
+                self.mark_readonly_with(name, kind);
+            }
+            self.topic_state.given_topic_rebound = true;
+            self.topic_state.topic_source_var = None;
+            self.topic_state.topic_container_source = None;
         }
         // ADR-0022 Slice 5: a companion env marker recording that `name` is a
         // `constant` — the runtime-visible twin of the compiler's
