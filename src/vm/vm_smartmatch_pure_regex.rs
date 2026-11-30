@@ -79,13 +79,43 @@ impl Interpreter {
         let left = self.stack.pop().unwrap();
         self.pending_local_updates.clear();
         let facts = Self::regex_literal_facts(code, *const_idx);
-        let right = self.capture_regex_closure(
-            code,
-            &code.constants[*const_idx as usize],
-            None,
-            captures,
-            facts,
-        );
+        let literal = &code.constants[*const_idx as usize];
+        // A literal that captures nothing evaluates to a fresh copy of the
+        // constant (`capture_regex_closure`), whose only distinguishing mark
+        // is its identity. The match consumes the value and never exposes it
+        // (the Match does not hold its regex), so match the constant itself.
+        // One that captures only set locals has them installed straight from
+        // their slots (`pure_regex_direct_captures`).
+        let direct = if captures.is_empty() {
+            Some((None, Vec::new()))
+        } else {
+            self.pure_regex_direct_captures(code, literal, captures, facts)
+        };
+        let captured;
+        let (right, direct_saved) = match direct {
+            Some((value, installs)) => {
+                let right = match value {
+                    Some(v) => {
+                        captured = v;
+                        &captured
+                    }
+                    None => literal,
+                };
+                let saved: Vec<(Symbol, Option<Value>, Value)> = installs
+                    .into_iter()
+                    .map(|(sym, v)| {
+                        let shadowed = self.env().get_sym(sym).cloned();
+                        self.env_mut().insert_sym(sym, v.clone());
+                        (sym, shadowed, v)
+                    })
+                    .collect();
+                (right, Some(saved))
+            }
+            None => {
+                captured = self.capture_regex_closure(code, literal, None, captures, facts);
+                (&captured, None)
+            }
+        };
         // `$_ ~~ /…/` (and a bare `/…/`) already has its subject as the topic,
         // possibly through an aliasing cell that must stay bound.
         let lhs_is_topic = lhs_var.is_some_and(|v| v == "_");
@@ -97,24 +127,60 @@ impl Interpreter {
             self.env_mut().insert_sym(topic, left.clone());
             Some(saved)
         };
-        let closure_scope = self.install_regex_closure_scope(&right);
-        let matched = self.regex_single_match(&left, &right, false);
-        self.uninstall_regex_closure_scope(closure_scope);
+        let matched = match direct_saved {
+            Some(saved) => {
+                let matched = self.regex_single_match(&left, right, false);
+                // Put back what the installs shadowed, unless something
+                // rebound the name meanwhile (a closure write; see
+                // `uninstall_regex_closure_scope`).
+                for (sym, shadowed, installed) in saved {
+                    if self
+                        .env()
+                        .get_sym(sym)
+                        .is_none_or(|now| !now.same_binding(&installed))
+                    {
+                        continue;
+                    }
+                    match shadowed {
+                        Some(v) => self.env_mut().insert_sym(sym, v),
+                        None => self.env_mut().remove_sym(sym),
+                    };
+                }
+                matched
+            }
+            None => {
+                let closure_scope = self.install_regex_closure_scope(right);
+                let matched = self.regex_single_match(&left, right, false);
+                self.uninstall_regex_closure_scope(closure_scope);
+                matched
+            }
+        };
         let regex_err = crate::runtime::Interpreter::take_pending_regex_error();
         if let Some(saved) = saved_topic {
-            // A regex code block that assigned `$_` assigned the LHS.
-            let topic_after = self
-                .env()
-                .get_sym(topic)
-                .cloned()
-                .unwrap_or(Value::NIL)
-                .deref_container();
-            if regex_err.is_none()
+            // A regex code block that assigned `$_` assigned the LHS. Only
+            // the literal's own code can: a subrule's code has its own `$_`.
+            if facts.has_code
+                && regex_err.is_none()
                 && let Some(var_name) = lhs_var
-                && !(topic_after.same_binding(&left)
-                    || crate::runtime::utils::values_identical(&topic_after, &left))
             {
-                self.smartmatch_lhs_writeback(code, var_name, lhs_slot, None, topic_after, false);
+                let topic_after = self
+                    .env()
+                    .get_sym(topic)
+                    .cloned()
+                    .unwrap_or(Value::NIL)
+                    .deref_container();
+                if !(topic_after.same_binding(&left)
+                    || crate::runtime::utils::values_identical(&topic_after, &left))
+                {
+                    self.smartmatch_lhs_writeback(
+                        code,
+                        var_name,
+                        lhs_slot,
+                        None,
+                        topic_after,
+                        false,
+                    );
+                }
             }
             match saved {
                 Some(v) => self.env_mut().insert_sym(topic, v),
@@ -147,5 +213,69 @@ impl Interpreter {
         self.finish_smartmatch(code, true);
         *ip = rhs_end;
         Ok(true)
+    }
+
+    /// The bindings a capturing literal's closure would carry, read straight
+    /// from their slots, plus the value to match: the literal as
+    /// `capture_regex_closure` would build it, minus the scope map. `None`
+    /// when the closure would carry anything else (a slot-less or unset
+    /// name, a cell-shared local, the defining unit for embedded code, the
+    /// `MONKEY-SEE-NO-EVAL` pragma for an `<{ }>` block) or the pattern
+    /// interpolates an array or a Regex value (whose matchers read the
+    /// value's own scope); the general capture then runs.
+    ///
+    /// The scope map is what made a capturing literal cost a `ValueMap`, a
+    /// `String` key per name and an intern per name to install and again to
+    /// restore, on every match (#19683). The pragma a non-empty scope also
+    /// records is not needed here: the match runs in the frame that
+    /// evaluated the literal, which answers `monkey_see_no_eval` the same way.
+    // Cost: O(c), c = captured names.
+    #[allow(clippy::type_complexity)]
+    fn pure_regex_direct_captures(
+        &self,
+        code: &CompiledCode,
+        literal: &Value,
+        captures: &[(Symbol, u32)],
+        facts: crate::opcode::RegexLiteralFacts,
+    ) -> Option<(Option<Value>, Vec<(Symbol, Value)>)> {
+        if facts.has_code || facts.has_eval_block {
+            return None;
+        }
+        let ValueView::Regex(pattern) = literal.view() else {
+            return None;
+        };
+        let mut installs = Vec::with_capacity(captures.len());
+        for (sym, slot) in captures {
+            if *slot == crate::opcode::NOT_A_LOCAL
+                || *slot == crate::opcode::OUTER_STORE_ONLY
+                || code.needs_cell_regex.contains(sym)
+            {
+                return None;
+            }
+            let v = self.locals.get(*slot as usize).filter(|v| !v.is_nil())?;
+            installs.push((*sym, v.clone()));
+        }
+        // `capture_regex_closure` keeps the source tree only of a pattern
+        // that interpolates no name, or that interpolates an array or a Regex
+        // value -- the two shapes refused above.
+        let tree = literal.regex_source_tree_arc()?;
+        if tree.contains_array_interpolation()
+            || tree.contains_regex_value_interpolation()
+            || tree.interpolation_names().is_empty()
+        {
+            return None;
+        }
+        let value = Value::regex_closure(
+            std::sync::Arc::clone(&pattern),
+            None,
+            literal.regex_signature(),
+            None,
+            None,
+            literal.regex_declared_source_arc(),
+        );
+        if let Some(name) = literal.regex_name() {
+            value.set_regex_name(name);
+        }
+        Some((Some(value), installs))
     }
 }

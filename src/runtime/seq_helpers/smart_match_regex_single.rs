@@ -76,7 +76,11 @@ impl Interpreter {
                 );
             }
             // Clear any previous `made` value before executing code blocks
-            self.env.remove_sym(crate::symbol::wk::made());
+            // (Probed first: a removal writes the frame's overlay even when
+            // there is nothing to remove.)
+            if self.env.get_sym(crate::symbol::wk::made()).is_some() {
+                self.env.remove_sym(crate::symbol::wk::made());
+            }
             // Reduce-time inline actions: run each subrule's `{ make … }`
             // once (children first) and commit per-node `.made`.
             let starget = captures.target_or_new(text);
