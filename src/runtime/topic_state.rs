@@ -88,6 +88,9 @@ pub(crate) struct TopicState {
     pub(crate) container_ref_var: Option<(crate::symbol::Symbol, Option<u32>, usize)>,
     pub(crate) container_ref_reversed: bool,
     pub(crate) topic_source_var: Option<String>,
+    /// Active given/with bodies. Rebinding metadata below belongs only to
+    /// these scopes, not an unrelated block's use of `$_`.
+    pub(crate) given_topic_depth: u32,
     /// Whether the current given/with body rebound `$_` away from its entry
     /// binding. An element source must skip its deferred writeback then.
     pub(crate) given_topic_rebound: bool,

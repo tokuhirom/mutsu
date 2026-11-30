@@ -1250,13 +1250,14 @@ impl Interpreter {
         let marks = self.mark_ctx.consume_for_store();
         let is_bind = marks.bind() || bind_source.is_some();
         let is_rebind = marks.rebind();
-        let topic_rebind_source_kind = if is_rebind && local_name == "_" {
-            bind_source
-                .as_deref()
-                .and_then(|source| self.readonly_kind(source))
-        } else {
-            None
-        };
+        let topic_rebind_source_kind =
+            if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {
+                bind_source
+                    .as_deref()
+                    .and_then(|source| self.readonly_kind(source))
+            } else {
+                None
+            };
         let is_constant = marks.constant();
         let has_explicit_initializer = marks.explicit_initializer();
         let is_vardecl = marks.vardecl();
@@ -4036,7 +4037,7 @@ impl Interpreter {
                 self.write_self_attr_cell(&sv, val.clone());
             }
         }
-        if name == "_" && is_rebind {
+        if name == "_" && is_rebind && self.topic_state.given_topic_depth > 0 {
             // `$_ := value` replaces the topic's binding. Later writes in
             // this given/with body must no longer target the old source.
             if val.is_container_ref() {

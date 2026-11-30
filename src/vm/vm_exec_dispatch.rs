@@ -2043,7 +2043,7 @@ impl Interpreter {
                                     .insert(qualified.to_string(), container.clone());
                             }
                         }
-                        if is_rebind && name == "_" {
+                        if is_rebind && name == "_" && self.topic_state.given_topic_depth > 0 {
                             self.unmark_readonly_sym(name_sym);
                             self.topic_state.given_topic_rebound = true;
                             self.topic_state.topic_source_var = None;
@@ -2654,7 +2654,7 @@ impl Interpreter {
                     });
                 }
                 if name == "_" {
-                    if is_rebind {
+                    if is_rebind && self.topic_state.given_topic_depth > 0 {
                         // `$_ := value` replaces this topic's binding; later
                         // writes must not reach its former given/with source.
                         if val.is_container_ref() {

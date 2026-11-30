@@ -1,7 +1,7 @@
 use v6;
 use Test;
 
-plan 19;
+plan 21;
 
 sub given-readonly($source) { given $source { $_ = 5 }; $source }
 sub with-readonly($source) { with $source { $_ = 5 }; $source }
@@ -44,6 +44,11 @@ my $inner = 2;
 given $outer { given $inner { $_ := 9 }; $_ = 4 }
 is $outer, 4, 'a nested topic rebind does not detach the outer topic';
 is $inner, 2, 'a nested topic rebind detaches only its own source';
+
+my $expression-source = 1;
+my $expression-value = do given $expression-source { $_ := 5; $_ };
+is $expression-source, 1, 'a do given rebind leaves its source unchanged';
+is $expression-value, 5, 'a do given expression returns the rebound topic';
 
 my $given-text = 'abc';
 given $given-text { tr/a/Z/ }

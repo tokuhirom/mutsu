@@ -75,6 +75,7 @@ impl Interpreter {
         let saved_topic_source = self.topic_state.topic_source_var.take();
         let saved_topic_rebound =
             std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
+        self.topic_state.given_topic_depth += 1;
         let saved_container_source = self.topic_state.topic_container_source.take();
         let saved_element_source = self.topic_state.element_source.take();
         // A writable `given`/`with` topic must override an inherited readonly
@@ -257,6 +258,7 @@ impl Interpreter {
             let write_back =
                 write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
             this.topic_state.given_topic_rebound = saved_topic_rebound;
+            this.topic_state.given_topic_depth -= 1;
             // Body execution (including any nested `BlockLocalScope`) has
             // finished, so both stacks are safe to pop — pushed above in
             // strict LIFO order with body execution, so this always matches
@@ -445,6 +447,9 @@ impl Interpreter {
         // the body and is restored afterwards.
         let saved_container_ref = self.take_container_ref_for(code);
         let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_rebound =
+            std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
+        self.topic_state.given_topic_depth += 1;
         let saved_source_for_restore = saved_topic_source.clone();
         let saved_container_source = self.topic_state.topic_container_source.take();
         if let Some((src, _)) = &saved_container_ref
@@ -537,11 +542,15 @@ impl Interpreter {
                 self.topic_state.topic_source_var = saved_topic_source;
                 self.topic_state.topic_container_source = saved_container_source;
                 self.topic_state.element_source = None;
+                self.topic_state.given_topic_rebound = saved_topic_rebound;
+                self.topic_state.given_topic_depth -= 1;
                 return Err(e);
             }
         }
 
-        if let Some(src) = &element_source {
+        if let Some(src) = &element_source
+            && !self.topic_state.given_topic_rebound
+        {
             self.write_back_element_source(
                 code,
                 src,
@@ -563,6 +572,8 @@ impl Interpreter {
         self.topic_state.topic_source_var = saved_topic_source;
         self.topic_state.topic_container_source = saved_container_source;
         self.topic_state.element_source = None;
+        self.topic_state.given_topic_rebound = saved_topic_rebound;
+        self.topic_state.given_topic_depth -= 1;
         self.stack.push(last);
         *ip = end;
         Ok(())
