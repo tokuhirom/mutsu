@@ -88,7 +88,10 @@ impl Interpreter {
                 EntryState::Interpreted => {}
             }
         }
-        debug_assert!((entry.start..entry.end).contains(&run_start));
+        // A resumed `take` can finish the last op of the body before the
+        // caller enters it again. `run_range` handles that empty remainder
+        // and still performs the loop's entry poll.
+        debug_assert!((entry.start..=entry.end).contains(&run_start));
         self.run_range(code, run_start, entry.end, compiled_fns)
     }
 }
