@@ -458,6 +458,78 @@ What is left on `string-concat` is the helper call (two `Str` views and a 1-byte
 append) and the buffer growth. `bench-string`'s concatenation loop is only 10k iterations of its
 workload; its split/join and regex loops (not kernel shapes) dominate the remaining gap.
 
+## Regex rows vs Raku++ v5.9.0, JIT on (2026-11-29, `main` `3f3eae13`)
+
+The six regex rows on CI's `@section+jit` series (Xeon 6975P, 2026-11-29 21:42Z), with
+local warm sections for comparison. The local figures are the minimum of 5 runs on the 4-core
+container, profiling build, JIT on:
+
+| row | CI mutsu/rakupp | local mutsu | local rakupp | local ratio |
+|---|---:|---:|---:|---:|
+| bench-regex-assertion | 1.98 | 11.7 ms | 5.9 ms | 1.97 |
+| bench-regex-split-subst | 1.87 | 21.9 ms | 10.4 ms | 2.11 |
+| bench-regex-long-subject | 1.67 | 2.5 ms | 1.5 ms | 1.63 |
+| bench-regex-global | 1.51 | 19.9 ms | 12.4 ms | 1.61 |
+| bench-regex-capture | 1.39 | 30.0 ms | 21.2 ms | 1.41 |
+| bench-regex-match | 1.23 | 16.9 ms | 13.0 ms | 1.31 |
+
+The JIT does not compile the matcher, so JIT on and off agree on these rows (#19199).
+
+### Instructions against cache and branch misses
+
+`BENCH_DET=1` (startup plus one workload), `cachegrind --cache-sim=yes --branch-sim=yes`. An
+empty program is 2.6M instructions on mutsu and 9.2M on rakupp, so startup is not what separates
+them:
+
+| row | Ir mutsu / rakupp | I1 misses | D1 misses | cond. mispredicts | ind. mispredicts |
+|---|---:|---:|---:|---:|---:|
+| assertion | 144.2M / 105.5M | 4.75M / 0.48M | 0.65M / 0.26M | 0.86M / 0.55M | 0.57M / 0.16M |
+| split-subst | 218.0M / 156.7M | 0.12M / 0.04M | 1.18M / 0.95M | 0.59M / 0.33M | 0.02M / 0.07M |
+| long-subject | 55.9M / 51.3M | 0.18M / 0.03M | 0.33M / 0.25M | 0.31M / 0.21M | 0.04M / 0.03M |
+| global | 199.2M / 170.5M | 2.65M / 0.49M | 1.09M / 1.21M | 1.13M / 0.78M | 0.24M / 0.17M |
+| capture | 312.8M / 279.0M | 9.83M / 7.01M | 1.65M / 1.97M | 2.50M / 2.02M | 1.32M / 0.55M |
+| match | 199.0M / 216.1M | 7.65M / 1.27M | 1.05M / 0.40M | 1.22M / 1.14M | 0.86M / 0.50M |
+
+The rows fall into two groups:
+
+- **Short subjects, many matches** (match, capture, assertion, global). The I1 misses run at
+  1.4-10x rakupp's while the instruction counts sit within ±40%. On match mutsu runs *fewer*
+  instructions and still loses. Per match there are ~800 I1 misses, so ~50 KB of distinct code
+  is touched for each `$l ~~ /…/`. callgrind splits a match (~14k Ir) into ~6.6k inside
+  `regex_match_with_captures_value` and **~7.3k in the smartmatch wrapper around it**: topic and
+  readonly save/restore, closure-scope install, `$/` binding, `Match` construction, three dispatch
+  layers. No single function dominates. The breadth is the cost, which matches #15737's
+  description of wide Raku-level code. Filed as #19683.
+- **Long subjects, few calls** (split-subst, long-subject). Neither I-cache nor branches separate
+  them from rakupp much. On split-subst the gap is instructions (+39%), and ~25% of them are
+  glibc malloc/free for only ~130k allocations. They come from two allocations per split piece,
+  a doubling piece `Vec` that reaches 4.7 MB, and the subject's `Arc<[char]>`. Filed as #19685.
+  long-subject is 2.5 ms against 1.5 ms. Its fixed per-call setup is visible at that size, and
+  the row is small in absolute terms.
+
+Row-specific costs found along the way:
+
+- **assertion**: look-behind. Each `<?after X>` / `<!after X>` evaluation re-derived `X`'s
+  grapheme bound (~230 Ir) and reversed its window through two heap allocations and a
+  per-character cluster walk (~1.4k Ir). That was ~2.9k Ir per evaluation and ~14% of the row.
+  Fixed in this survey's PR: the bound of a rule-free pattern is memoized on the pattern, and a
+  window of at most 64 one-codepoint clusters is reversed on the stack. The row went from 143.4M
+  to 132.1M instructions (-7.9%), and the warm section fell 6-7% (median of 15 interleaved runs).
+- **match**: `/ $needle \d+ /` re-runs `parse_regex` twice per match (~4.5k + ~2.2k Ir), although
+  `$needle` never changes. The match-time-scalar rewrite runs before any parse cache is consulted.
+  Filed as #19684.
+
+### Code layout moves these rows by a few percent
+
+The look-behind change does not touch `bench-regex-match`'s path: its instruction count is
+unchanged (199.02M against 199.08M). Even so, its warm section measured +3.5% in two interleaved
+15-run A/Bs, and cachegrind shows +2.5% I1 misses (7.65M → 7.85M). The binary's layout moved.
+At ~800 misses per match these rows sit on the edge of L1i, so any change elsewhere in the binary
+can shift them by a few percent. Read a single-digit move on match, capture or global
+accordingly, and prefer instruction and I1-miss counts from cachegrind over one wall-clock A/B.
+Shrinking the per-match code footprint (#19683) is the durable fix, because it takes these rows
+off that edge.
+
 ## Reproducing
 
 ```bash
