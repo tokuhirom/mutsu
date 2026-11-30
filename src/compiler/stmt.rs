@@ -3582,6 +3582,7 @@ impl Compiler {
                     } else {
                         topic
                             .container_var_key()
+                            .or_else(|| self.sigilless_local_container_name(topic))
                             .or_else(|| topic_decl_scalar.clone())
                     };
                     if let Some(source_name) = source_name {

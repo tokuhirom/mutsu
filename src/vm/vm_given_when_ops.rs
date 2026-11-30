@@ -80,12 +80,6 @@ impl Interpreter {
         // immutable, but `with $x { $_ = ... }` aliases the mutable `$x` and
         // is writable in raku. Keep the outer mark's full kind so nested
         // scopes restore it after this topicalizer exits.
-        let clears_inherited_topic_readonly = !topic_readonly && pointy_param.is_none();
-        let saved_topic_readonly = clears_inherited_topic_readonly.then(|| {
-            let saved = self.readonly_kind_sym(crate::symbol::wk::topic());
-            self.unmark_readonly_sym(crate::symbol::wk::topic());
-            saved
-        });
         let container_binding_full = self.take_container_ref_for(code);
         let container_source_slot = container_binding_full.as_ref().and_then(|(_, s)| *s);
         let container_binding = container_binding_full.map(|(n, _)| n);
@@ -94,6 +88,28 @@ impl Interpreter {
         // so `$_ = ...` (whole reassign) AND `.push` both propagate. Don't set
         // `topic_source_var` (that is for whole-variable writeback).
         let element_source = saved_element_source;
+        // A sigilless lexical is parsed as a bareword, so the compiler cannot
+        // know whether its runtime binding is a writable container or a value.
+        // Only a successfully captured source cell makes its topic writable.
+        let sigilless_source = container_binding
+            .as_deref()
+            .is_some_and(|name| crate::runtime::term_names::term_spelling(name).is_some());
+        let alias_cell = self.given_topic_alias_cell(
+            code,
+            &topic,
+            container_binding.as_deref(),
+            container_source_slot,
+            has_pointy_topic_binding
+                || element_source.is_some()
+                || (topic_readonly && !sigilless_source),
+        );
+        let topic_readonly = topic_readonly && !(sigilless_source && alias_cell.is_some());
+        let clears_inherited_topic_readonly = !topic_readonly && pointy_param.is_none();
+        let saved_topic_readonly = clears_inherited_topic_readonly.then(|| {
+            let saved = self.readonly_kind_sym(crate::symbol::wk::topic());
+            self.unmark_readonly_sym(crate::symbol::wk::topic());
+            saved
+        });
         if element_source.is_none() {
             self.topic_state.topic_source_var = container_binding.clone();
         }
@@ -140,13 +156,7 @@ impl Interpreter {
                 Some(ValueView::ContainerRef(_))
             ) {
             saved_topic.clone().unwrap_or(topic)
-        } else if let Some(cell) = self.given_topic_alias_cell(
-            code,
-            &topic,
-            container_binding.as_deref(),
-            container_source_slot,
-            topic_readonly || has_pointy_topic_binding || element_source.is_some(),
-        ) {
+        } else if let Some(cell) = alias_cell {
             // `given $x { ... }` binds `$_` to `$x`'s container, as rakudo
             // does: every write through `$_` -- an assignment, a sigilless
             // parameter it is passed to, a closure or thread that captured
