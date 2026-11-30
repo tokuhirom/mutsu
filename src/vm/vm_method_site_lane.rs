@@ -135,14 +135,19 @@ impl Interpreter {
         if !Self::method_site_static_ok(code, ip) {
             return None;
         }
-        if self.accessor_ref_pending
-            || !self.pending_rw_writeback_sources.is_empty()
+        if !self.pending_rw_writeback_sources.is_empty()
             || !self.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
         let base = self.stack.len().checked_sub(arity + 1)?;
+        // An accessor-ref request asks an accessor for its container; an
+        // inert scalar's row has none to give (`vm_scalar_row_front`), so
+        // only another receiver keeps the full path for it.
+        if self.accessor_ref_pending && !Self::is_inert_scalar_receiver(&self.stack[base]) {
+            return None;
+        }
         // A wrapped built-in method runs its wrapper, not the row (#12506).
         if self.wrap_chains_may_reach(&self.stack[base]) {
             return None;
@@ -321,6 +326,9 @@ impl Interpreter {
         crate::vm::vm_stats::record_method_dispatch();
         self.set_pending_call_arg_sources(None);
         self.pending_call_arg_source_slots.clear();
+        // An inert scalar receiver answered under an accessor-ref request
+        // consumes it, as the full path does.
+        self.accessor_ref_pending = false;
         self.caches.ctor_lane_candidate = None;
         self.dispatch.method_dispatch_pure = true;
         if crate::vm::vm_stats::enabled() {
