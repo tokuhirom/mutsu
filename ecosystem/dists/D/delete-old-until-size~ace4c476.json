@@ -19,7 +19,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 1,
-        "secs": 1.05,
+        "secs": 0.92,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -33,7 +33,7 @@
         "nok": 3,
         "ok": 1,
         "plan": 4,
-        "secs": 13.34,
+        "secs": 13.36,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -47,7 +47,7 @@
         "nok": 3,
         "ok": 1,
         "plan": 4,
-        "secs": 4.07,
+        "secs": 3.92,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -62,7 +62,7 @@
     "date": "2026-11-30",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "83b8ab5e",
+    "mutsu_commit": "bcad3a42",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
