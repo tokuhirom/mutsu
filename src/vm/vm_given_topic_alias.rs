@@ -41,7 +41,7 @@ impl Interpreter {
         }
         // A read-only binding (`sub f($x) { given $x { ... } }`) keeps the
         // value topic, whose read-only mark makes `$_ = ...` die as it should.
-        if self.name_is_readonly_binding_for(source, None) {
+        if self.name_is_readonly_binding_for(source, crate::symbol::Symbol::lookup(source)) {
             return None;
         }
         let Some(slot) = source_slot.filter(|s| *s != u32::MAX) else {
