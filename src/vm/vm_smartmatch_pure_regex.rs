@@ -87,12 +87,17 @@ impl Interpreter {
         // One that captures only set locals has them installed straight from
         // their slots (`pure_regex_direct_captures`).
         let direct = if captures.is_empty() {
-            Some((None, Vec::new()))
+            Some((None, None))
         } else {
             self.pure_regex_direct_captures(code, literal, captures, facts)
+                .map(|(v, installs)| (Some(v), Some(installs)))
         };
         let captured;
-        let (right, direct_saved) = match direct {
+        #[allow(clippy::type_complexity)]
+        let (right, direct_saved): (
+            &Value,
+            Option<Option<Vec<(Symbol, Option<Value>, Value)>>>,
+        ) = match direct {
             Some((value, installs)) => {
                 let right = match value {
                     Some(v) => {
@@ -101,14 +106,16 @@ impl Interpreter {
                     }
                     None => literal,
                 };
-                let saved: Vec<(Symbol, Option<Value>, Value)> = installs
-                    .into_iter()
-                    .map(|(sym, v)| {
-                        let shadowed = self.env().get_sym(sym).cloned();
-                        self.env_mut().insert_sym(sym, v.clone());
-                        (sym, shadowed, v)
-                    })
-                    .collect();
+                let saved = installs.map(|installs| {
+                    installs
+                        .into_iter()
+                        .map(|(sym, v)| {
+                            let shadowed = self.env().get_sym(sym).cloned();
+                            self.env_mut().insert_sym(sym, v.clone());
+                            (sym, shadowed, v)
+                        })
+                        .collect()
+                });
                 (right, Some(saved))
             }
             None => {
@@ -119,8 +126,19 @@ impl Interpreter {
         // `$_ ~~ /…/` (and a bare `/…/`) already has its subject as the topic,
         // possibly through an aliasing cell that must stay bound.
         let lhs_is_topic = lhs_var.is_some_and(|v| v == "_");
+        // A literal that names nothing and runs no user code (no code block,
+        // subrule or interpolation) cannot observe the topic: leave it be.
+        let unobservable_topic = captures.is_empty()
+            && !facts.has_code
+            && right.regex_source_tree().is_some_and(|tree| {
+                let ValueView::Regex(pattern) = right.view() else {
+                    return false;
+                };
+                crate::runtime::regex::regex_value_memo::regex_value_facts(right, tree, &pattern)
+                    .runs_no_user_code
+            });
         let topic = crate::symbol::wk::topic();
-        let saved_topic = if lhs_is_topic {
+        let saved_topic = if lhs_is_topic || unobservable_topic {
             None
         } else {
             let saved = self.env().get_sym(topic).cloned();
@@ -133,7 +151,7 @@ impl Interpreter {
                 // Put back what the installs shadowed, unless something
                 // rebound the name meanwhile (a closure write; see
                 // `uninstall_regex_closure_scope`).
-                for (sym, shadowed, installed) in saved {
+                for (sym, shadowed, installed) in saved.into_iter().flatten() {
                     if self
                         .env()
                         .get_sym(sym)
@@ -221,8 +239,8 @@ impl Interpreter {
     /// when the closure would carry anything else (a slot-less or unset
     /// name, a cell-shared local, the defining unit for embedded code, the
     /// `MONKEY-SEE-NO-EVAL` pragma for an `<{ }>` block) or the pattern
-    /// interpolates an array or a Regex value (whose matchers read the
-    /// value's own scope); the general capture then runs.
+    /// interpolates an array (whose expansion merges the literal's scope);
+    /// the general capture then runs.
     ///
     /// The scope map is what made a capturing literal cost a `ValueMap`, a
     /// `String` key per name and an intern per name to install and again to
@@ -237,7 +255,7 @@ impl Interpreter {
         literal: &Value,
         captures: &[(Symbol, u32)],
         facts: crate::opcode::RegexLiteralFacts,
-    ) -> Option<(Option<Value>, Vec<(Symbol, Value)>)> {
+    ) -> Option<(Value, Vec<(Symbol, Value)>)> {
         if facts.has_code || facts.has_eval_block {
             return None;
         }
@@ -255,27 +273,27 @@ impl Interpreter {
             let v = self.locals.get(*slot as usize).filter(|v| !v.is_nil())?;
             installs.push((*sym, v.clone()));
         }
-        // `capture_regex_closure` keeps the source tree only of a pattern
-        // that interpolates no name, or that interpolates an array or a Regex
-        // value -- the two shapes refused above.
+        // The source tree, kept exactly when `capture_regex_closure` keeps
+        // it: for a pattern that interpolates no name, or a Regex value.
         let tree = literal.regex_source_tree_arc()?;
-        if tree.contains_array_interpolation()
-            || tree.contains_regex_value_interpolation()
-            || tree.interpolation_names().is_empty()
-        {
+        let tree_facts =
+            crate::runtime::regex::regex_value_memo::regex_value_facts(literal, &tree, &pattern);
+        if tree_facts.contains_array_interpolation {
             return None;
         }
+        let keep_tree = tree_facts.contains_regex_value_interpolation
+            || tree_facts.interpolation_names.is_empty();
         let value = Value::regex_closure(
             std::sync::Arc::clone(&pattern),
             None,
             literal.regex_signature(),
-            None,
+            keep_tree.then_some(tree),
             None,
             literal.regex_declared_source_arc(),
         );
         if let Some(name) = literal.regex_name() {
             value.set_regex_name(name);
         }
-        Some((Some(value), installs))
+        Some((value, installs))
     }
 }

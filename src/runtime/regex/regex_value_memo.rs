@@ -36,6 +36,8 @@ pub(crate) struct RegexValueFacts {
     pub(crate) contains_array_interpolation: bool,
     pub(crate) contains_regex_value_interpolation: bool,
     pub(crate) interpolation_names: Vec<String>,
+    /// Matching the tree can run no user code (`RegexTree::runs_no_user_code`).
+    pub(crate) runs_no_user_code: bool,
     /// The pattern folds case or ignores marks (`static_execution_policy`).
     pub(crate) folds: bool,
     /// The string parser's plan for this pattern depends on nothing but the
@@ -136,6 +138,7 @@ fn derive_facts(tree: &RegexTree, pattern: &str) -> RegexValueFacts {
         folds: crate::runtime::regex_parse_ltm::static_execution_policy(pattern)
             .is_some_and(|(_, ignore_case, ignore_mark, _)| ignore_case || ignore_mark),
         interpolation_names,
+        runs_no_user_code: tree.runs_no_user_code(),
         parse_plan_is_static: super::regex_late_scalars::scalars_in_pattern(pattern).0.is_empty()
             && crate::runtime::regex_parse::regex_pattern_is_static(pattern),
         plan: Mutex::new(None),
