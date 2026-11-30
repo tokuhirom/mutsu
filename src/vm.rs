@@ -363,7 +363,11 @@ mod vm_jit_helpers;
 #[cfg(feature = "jit")]
 mod vm_jit_layout;
 #[cfg(feature = "jit")]
+mod vm_jit_loop_driver;
+#[cfg(feature = "jit")]
 mod vm_jit_native_int_step;
+#[cfg(feature = "jit")]
+mod vm_jit_range_scan;
 #[cfg(feature = "jit")]
 mod vm_jit_scalar_row_arm;
 #[cfg(feature = "jit")]
@@ -398,6 +402,8 @@ mod vm_kernel_elem_node;
 #[cfg(feature = "jit")]
 mod vm_kernel_hash;
 #[cfg(feature = "jit")]
+mod vm_kernel_str;
+#[cfg(feature = "jit")]
 mod vm_kernel_upvalue;
 mod vm_lazy_front_mutate;
 mod vm_lazy_index_prefix;
@@ -405,6 +411,7 @@ mod vm_lazy_slip;
 mod vm_lazy_strict_force;
 mod vm_let_save_elem;
 mod vm_local_cell_adoption;
+mod vm_loop_body_entry;
 mod vm_loop_body_release;
 mod vm_loop_cstyle_repeat;
 mod vm_loop_exit_guard;

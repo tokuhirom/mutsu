@@ -124,7 +124,12 @@ pub(super) type ElemRead = (u32, ElemShape, SlotKind);
 
 /// The variant-key code of a carried slot's kind.
 pub(super) fn carried_code(k: SlotKind) -> u8 {
-    k as u8
+    // `StrLen` is clear of the element codes (2..) and the list markers.
+    if k == SlotKind::StrLen {
+        u8::MAX - 2
+    } else {
+        k as u8
+    }
 }
 
 /// The variant-key code of a read element slot's shape and kind.
@@ -137,6 +142,9 @@ impl K {
         match kind {
             SlotKind::Int => K::Int,
             SlotKind::Num => K::Num,
+            // Never read as a value: the typing pass declines every read of an
+            // append-only `Str` slot (`Walk::readable`).
+            SlotKind::StrLen => K::Sunk,
         }
     }
 
@@ -420,6 +428,11 @@ pub(super) fn carried_slots(
                     written.push(*s);
                 }
                 OpCode::GetLocalMetaAssign { slot, .. } => {
+                    used.push(*slot);
+                    written.push(*slot);
+                }
+                // `$s ~= "lit"`: an append-only `Str` slot (`SlotKind::StrLen`).
+                OpCode::ConcatAssignLocal(slot, _) => {
                     used.push(*slot);
                     written.push(*slot);
                 }

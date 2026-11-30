@@ -111,8 +111,13 @@ impl CompiledCode {
         }
         if self.binding_descs.len() == n {
             let flags = crate::binding_desc::BindingFlags::new(false, false);
-            self.binding_descs
-                .push(crate::binding_desc::BindingDesc::new(flags));
+            let mut desc = crate::binding_desc::BindingDesc::new(flags);
+            // A frame opens the slot empty (`vm_lexsub_free_slot.rs`): no
+            // frame entry seeds it from the env by its hidden name, which no
+            // binding ever has. Without this every light call walked the whole
+            // env chain once per hidden slot to find nothing (#8673).
+            desc.fresh_local = true;
+            self.binding_descs.push(desc);
         }
         if self.dup_named_locals.len() == n {
             self.dup_named_locals.push(false);
@@ -129,5 +134,41 @@ impl CompiledCode {
                 if matches!(self.constants.get(*idx as usize).map(Value::view),
                     Some(ValueView::Str(s)) if s.as_str() == name))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::compiler::Compiler;
+    use crate::opcode::OpCode;
+
+    /// A `GetLexFree` slot is opened empty by every frame entry: it is a
+    /// fresh local, so no call seeds it from the env by its hidden name
+    /// (#8673).
+    #[test]
+    fn hidden_lex_free_slot_is_fresh() {
+        let src = "use nqp;\nsub outer(\\obj) {\n    my str @out;\n    my $c = 1;\n    \
+                   sub inner(\\o --> Nil) { nqp::push_s(@out, o ~ $c) }\n    inner(obj);\n    @out\n}\n";
+        let (stmts, _) = crate::parse_dispatch::parse_source(src).expect("source parses");
+        let (_, fns) = Compiler::new().compile(&stmts);
+        let slots: Vec<(bool, u32)> = fns
+            .values()
+            .flat_map(|cf| {
+                cf.code.ops.iter().filter_map(|op| match op {
+                    OpCode::GetLexFree { slot, .. } => {
+                        Some((cf.code.is_fresh_local(*slot as usize), *slot))
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
+        assert!(
+            !slots.is_empty(),
+            "`inner` reads its free variables through GetLexFree"
+        );
+        assert!(
+            slots.iter().all(|(fresh, _)| *fresh),
+            "every GetLexFree slot is fresh: {slots:?}"
+        );
     }
 }

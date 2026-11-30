@@ -180,19 +180,33 @@ pub(crate) fn token_defs_need_binding(defs: &[Arc<crate::ast::FunctionDef>]) -> 
 /// state (a grammar that consults a resource object in `<?{ … }>` saw an
 /// empty one, DSL::Shared's `entity-name`). A container holding such a value
 /// inherits it. Plain data — numbers, strings, type objects, and containers
-/// of those — round-trips through its literal form and stays baked.
+/// of those — round-trips through its literal form and stay baked.
 // Cost: O(n), n = elements reachable through nested containers of the value.
 /// Does any argument (or a named argument's value) need binding for the
 /// callee's match window, because baking cannot carry it into the callee's
-/// code blocks ([`regex_param_value_is_opaque`])?
+/// code blocks ([`regex_param_value_is_opaque`]), or because it is a direct
+/// Array argument that may bind an `@` parameter read by the regex body?
 // Cost: O(a), a = the arguments.
-pub(crate) fn regex_args_have_opaque(arg_values: &[Value]) -> bool {
+pub(crate) fn regex_args_need_window(arg_values: &[Value]) -> bool {
     arg_values.iter().any(|value| match value.view() {
         ValueView::Pair(_, value) | ValueView::ValuePair(_, value) => {
-            regex_param_value_is_opaque(value)
+            regex_param_value_is_opaque(value) || is_array_argument(value)
         }
-        _ => regex_param_value_is_opaque(value),
+        _ => regex_param_value_is_opaque(value) || is_array_argument(value),
     })
+}
+
+// Cost: O(1).
+fn is_array_argument(value: &Value) -> bool {
+    matches!(
+        value.unwrap_varref().descalarize().view(),
+        ValueView::Array(..)
+    )
+}
+
+// Cost: O(1).
+fn array_param_needs_window(param: &str, value: &Value) -> bool {
+    param.starts_with('@') && is_array_argument(value)
 }
 
 pub(crate) fn regex_param_value_is_opaque(value: &Value) -> bool {
@@ -356,22 +370,19 @@ impl Interpreter {
         // The rule's `"..."` atoms' qq thunks run in the same window, so the
         // pre-pass sees their results while the rule's pattern is parsed.
         let prior = self.install_subrule_qq_thunks(name, pkg, prior);
-        let has_opaque_arg = regex_args_have_opaque(arg_values);
-        if !ANY_DYNAMIC_TOKEN_PARAM.load(Ordering::Relaxed) && !has_opaque_arg {
+        let needs_value_window = regex_args_need_window(arg_values);
+        if !ANY_DYNAMIC_TOKEN_PARAM.load(Ordering::Relaxed) && !needs_value_window {
             return prior;
         }
         let mut saved = prior.unwrap_or_default();
         // An opaque argument (a closure, an object — see
         // [`regex_param_value_is_opaque`]) must stay *that* value when the
-        // callee's code blocks run. The scratch interpreter that builds the
-        // callee's pattern has the binding, but the final code block executes
-        // in this matcher, and baking cannot carry the value there: a
-        // closure's `.raku` is not the closure, and an object's `.raku`
-        // re-parsed is a fresh object without the caller's state. Such a
-        // parameter is left unbaked (`value_to_raku_literal`), and its
-        // binding is preserved in this env for the same resolve-and-match
-        // window instead.
-        if has_opaque_arg {
+        // callee's code blocks run. A direct Array argument to an `@`
+        // parameter must also stay bound so the regex body can interpolate
+        // its elements as alternatives. The scratch interpreter that builds
+        // the pattern has the binding, but matching runs in this interpreter;
+        // keep the needed values in its resolve-and-match window.
+        if needs_value_window {
             let positional: Vec<&Value> = arg_values
                 .iter()
                 .filter(|v| !v.unwrap_varref().is_string_pair_value())
@@ -392,7 +403,9 @@ impl Interpreter {
                         let Some(value) = positional.get(idx) else {
                             continue;
                         };
-                        if regex_param_value_is_opaque(value) {
+                        if regex_param_value_is_opaque(value)
+                            || array_param_needs_window(&pd.name, value)
+                        {
                             saved.push((pd.name.clone(), self.env.get(&pd.name).cloned()));
                             self.env.insert(pd.name.clone(), (*value).clone());
                         }
@@ -411,7 +424,9 @@ impl Interpreter {
                     }) else {
                         continue;
                     };
-                    if !regex_param_value_is_opaque(value) {
+                    if !regex_param_value_is_opaque(value)
+                        && !array_param_needs_window(&pd.name, value)
+                    {
                         continue;
                     }
                     saved.push((pd.name.clone(), self.env.get(&pd.name).cloned()));

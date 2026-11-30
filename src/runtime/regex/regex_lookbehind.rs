@@ -67,9 +67,10 @@ impl Interpreter {
     ///
     /// `0` when the pattern's length cannot be bounded, which is the
     /// conservative answer: the caller then searches every start.
-    // Cost: O(t), t = the tokens of the pattern and of the rule bodies it
-    // reaches (each call resolved through the memoized candidate lookup), plus
-    // O(m), m = the graphemes stepped back.
+    // Cost: O(m), m = the graphemes stepped back, for a pattern that calls no
+    // rule (its bound is memoized); otherwise plus O(t), t = the tokens of
+    // the pattern and of the rule bodies it reaches (each call resolved
+    // through the memoized candidate lookup).
     pub(super) fn lookbehind_start_floor_in(
         &mut self,
         pattern: &RegexPattern,
@@ -77,9 +78,16 @@ impl Interpreter {
         pos: usize,
         pkg: Symbol,
     ) -> usize {
-        let max = pattern_max_graphemes(pattern, &mut |name| {
-            self.rule_call_max_graphemes(name, pkg, MAX_RULE_DEPTH)
-        });
+        // A bound that calls no rule is a pure function of the pattern, so it
+        // is worked out once, not once per position the look-behind is
+        // evaluated at; one that calls a rule depends on `pkg` and the token
+        // registry and is resolved here every time.
+        let max = match pattern_static_max_graphemes(pattern) {
+            Some(max) => max,
+            None => pattern_max_graphemes(pattern, &mut |name| {
+                self.rule_call_max_graphemes(name, pkg, MAX_RULE_DEPTH)
+            }),
+        };
         match max {
             Some(max) => step_back_graphemes(chars, pos, max),
             None => 0,
@@ -174,6 +182,22 @@ fn step_back_graphemes(chars: &[char], pos: usize, count: usize) -> usize {
         }
     }
     i
+}
+
+/// `pattern`'s grapheme bound when working it out calls no rule (the outer
+/// `Some`), memoized on the pattern; `None` when it does, and the caller must
+/// resolve the calls itself.
+// Cost: O(1) after the first call; the first walks the pattern, O(t),
+// t = its tokens, nested patterns included.
+fn pattern_static_max_graphemes(pattern: &RegexPattern) -> Option<Option<usize>> {
+    *pattern.derived.max_graphemes.get_or_init(|| {
+        let mut calls_rule = false;
+        let max = pattern_max_graphemes(pattern, &mut |_| {
+            calls_rule = true;
+            None
+        });
+        (!calls_rule).then_some(max)
+    })
 }
 
 /// An upper bound on the grapheme clusters `pattern` can consume, or `None`
