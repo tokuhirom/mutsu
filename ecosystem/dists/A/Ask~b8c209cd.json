@@ -27,11 +27,11 @@
       "cmp": "no_baseline",
       "path": "t/ask-prompt-alias.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/26A60A792C5523A4CF9DA5522F01E358AF0557AAA0BC8EEAE11C4D4C6F9C8A13: Read-only file system",
+        "first_failure": "Failed to open file /tmp/5B6E9A9EDF2C358B102E3BB91B9095DE10AB0BCE86FC9D34AF2D887C8EBF1419: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 18,
-        "secs": 7.19,
+        "secs": 6.47,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -43,10 +43,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-11-29",
+    "date": "2026-11-30",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "dd784256",
+    "mutsu_commit": "83b8ab5e",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
