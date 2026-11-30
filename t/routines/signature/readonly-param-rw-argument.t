@@ -4,7 +4,7 @@ use Test;
 # to an `is rw` parameter dies with X::Parameter::RW instead of writing into
 # the caller's frame (#13782). Expected values are the `raku` output.
 
-plan 9;
+plan 14;
 
 sub g($v is rw) { $v = 'x' }
 
@@ -36,3 +36,18 @@ dies-ok { f-raw(1) }, 'an `is raw` parameter bound to a readonly parameter canno
 multi m(Str $got) { m($got.chars) }
 multi m(Mu $got) { g($got) }
 throws-like { m('ab') }, X::Parameter::RW, 'a multi forwarding its readonly parameter';
+
+sub subst-param($w) { $w.subst-mutate('a', 'X') }
+throws-like { subst-param('ab') }, X::Multi::NoMatch,
+    'subst-mutate cannot replace a readonly parameter binding';
+throws-like { for <ab> -> $w { $w.subst-mutate('a', 'X') } }, X::Multi::NoMatch,
+    'subst-mutate cannot replace a readonly loop parameter binding';
+
+throws-like { for 1..2 -> $i { g($i) } }, X::Parameter::RW,
+    'a readonly loop parameter is not a positional rw argument';
+throws-like { for 1..2 -> $i { h(v => $i) } }, X::Parameter::RW,
+    'a readonly loop parameter is not a named rw argument';
+
+sub f-copy-shadow($p) { for 1 -> $p is copy { g($p) }; g($p) }
+throws-like { f-copy-shadow(1) }, X::Parameter::RW,
+    'a writable loop shadow restores the outer readonly binding';
