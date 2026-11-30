@@ -137,6 +137,11 @@ impl Interpreter {
             (carried[i], words[i]) = match v.view() {
                 ValueView::Int(x) => ((slot, SlotKind::Int), x as u64),
                 ValueView::Num(f) => ((slot, SlotKind::Num), f.to_bits()),
+                // A `Str` the region may only append to (the typing pass
+                // declines any other use): its word is the byte length.
+                ValueView::Str(s) if self.kernel_str_slot_ok(code, slot) => {
+                    ((slot, SlotKind::StrLen), s.len() as u64)
+                }
                 _ => return Ok(LoopOutcome::Declined),
             };
         }
@@ -321,12 +326,20 @@ impl Interpreter {
         // The carried slots back, through the ordinary store, where they moved.
         for (i, &(slot, kind)) in info.carried.iter().enumerate() {
             let w = buf[2 + i];
+            if kind == SlotKind::StrLen {
+                // Appended where it stands; a bail cuts the bailed
+                // iteration's appends off again.
+                if status != 0 {
+                    self.kernel_str_rollback(slot, w);
+                }
+                continue;
+            }
             if w == words[i] {
                 continue;
             }
             self.stack.push(match kind {
-                SlotKind::Int => Value::int(w as i64),
                 SlotKind::Num => Value::num(f64::from_bits(w)),
+                _ => Value::int(w as i64),
             });
             self.exec_set_local_op(code, slot)?;
             self.publish_state_local(code, slot);
@@ -341,9 +354,11 @@ impl Interpreter {
             for (j, &(decl_ip, slot, kind)) in info.decls.iter().enumerate() {
                 let w = buf[base + j];
                 self.exec_set_var_dynamic_op(code, &code.ops[decl_ip as usize]);
+                // A declaration is an `Int` or a `Num` (`SetLocalDecl`'s
+                // value kind), never an append-only `Str`.
                 self.stack.push(match kind {
-                    SlotKind::Int => Value::int(w as i64),
                     SlotKind::Num => Value::num(f64::from_bits(w)),
+                    _ => Value::int(w as i64),
                 });
                 self.explicit_initializer_context().set(true);
                 self.vardecl_context().set(true);
@@ -442,6 +457,7 @@ impl Interpreter {
         let (sample, expect) = match kind {
             SlotKind::Int => (Value::int(7), 7.0),
             SlotKind::Num => (Value::num(7.5), 7.5),
+            SlotKind::StrLen => return false,
         };
         self.stack.push(sample);
         let answer = self.site_lane_answer(code, ip, name_idx, 0, target);

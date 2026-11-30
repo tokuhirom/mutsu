@@ -78,7 +78,7 @@ extern "C" fn loop_poll(ctx: *mut LoopCtx) {
 
 fn ty(k: SlotKind) -> types::Type {
     match k {
-        SlotKind::Int => types::I64,
+        SlotKind::Int | SlotKind::StrLen => types::I64,
         SlotKind::Num => types::F64,
     }
 }
@@ -208,10 +208,10 @@ fn build(
     let mut vars: std::collections::BTreeMap<u32, (Variable, SlotKind)> = Default::default();
     for (&slot, &k) in &typed.slot_kind {
         let v = b.declare_var(ty(k));
-        let init = if k == SlotKind::Int {
-            b.ins().iconst(types::I64, 0)
-        } else {
+        let init = if k == SlotKind::Num {
             b.ins().f64const(0.0)
+        } else {
+            b.ins().iconst(types::I64, 0)
         };
         b.def_var(v, init);
         vars.insert(slot, (v, k));

@@ -530,6 +530,12 @@ impl Em<'_, '_> {
                 | OpCode::CheckReadOnlyModify(_)
                 | OpCode::MarkArrayShareSource(_)
                 | OpCode::SetVarDynamic { .. } => {}
+                OpCode::ConcatAssignLocal(s, _) => {
+                    let (_, K::StrConst(c)) = stack.pop()? else {
+                        return None;
+                    };
+                    self.str_append(*s, c)?;
+                }
                 OpCode::SetLocal(s) | OpCode::SetLocalDecl { slot: s, .. } => {
                     let (v, _) = stack.pop()?;
                     let (var, _) = *self.vars.get(s)?;

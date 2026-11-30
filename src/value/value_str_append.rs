@@ -99,6 +99,44 @@ impl Value {
         true
     }
 
+    /// Cut this `Str` back to its first `len` bytes, undoing appends made
+    /// since it was `len` bytes long: in place when this value holds the
+    /// buffer alone, by copying the prefix otherwise. `false` with `self`
+    /// untouched when it is not a `Str`, or `len` is past its end or not on a
+    /// char boundary.
+    ///
+    /// Only an undo of [`StrAppendPlan::Direct`] appends restores the string
+    /// exactly: those leave every byte before the join as it was, so the
+    /// prefix is the earlier string itself (NFC included). A loop kernel that
+    /// bails mid-iteration rolls its appends back with this (ADR-19681).
+    // Cost: O(1) when unique and flat; O(len) otherwise.
+    #[cfg(feature = "jit")]
+    pub(crate) fn truncate_str_to(&mut self, len: usize) -> bool {
+        let current = match self.view() {
+            super::ValueView::Str(s) => {
+                let text: &str = &s;
+                if len > text.len() || !text.is_char_boundary(len) {
+                    return false;
+                }
+                text.len()
+            }
+            _ => return false,
+        };
+        if len == current {
+            return true;
+        }
+        if let Some(super::StrBody::Flat(buf)) = self.0.str_body_mut() {
+            buf.truncate(len);
+            return true;
+        }
+        let prefix = match self.view() {
+            super::ValueView::Str(s) => s[..len].to_string(),
+            _ => return false,
+        };
+        *self = Value::str(prefix);
+        true
+    }
+
     /// `self ~ suffix` for a `Str`, growing `self`'s existing buffer when this
     /// `Value` is its only holder.
     ///
@@ -209,6 +247,27 @@ mod tests {
         assert_eq!(alias.to_string_value(), "ab");
         let mut n = Value::int(1);
         assert!(!n.try_append_str_nfc_in_place(&StrAppendPlan::for_suffix("cd")));
+    }
+
+    #[test]
+    #[cfg(feature = "jit")]
+    fn truncate_undoes_direct_appends() {
+        let mut v = Value::str("ab".to_string());
+        assert!(v.try_append_str_nfc_in_place(&StrAppendPlan::for_suffix("cd☃")));
+        assert!(v.truncate_str_to(2));
+        assert_eq!(v.to_string_value(), "ab");
+        // A shared buffer is copied, leaving the alias alone.
+        let mut s = Value::str("abcd".to_string());
+        let alias = s.clone();
+        assert!(s.truncate_str_to(1));
+        assert_eq!(
+            (s.to_string_value(), alias.to_string_value()),
+            ("a".into(), "abcd".into())
+        );
+        // Past the end, or inside a char: refused.
+        let mut w = Value::str("a☃".to_string());
+        assert!(!w.truncate_str_to(9) && !w.truncate_str_to(2));
+        assert!(!Value::int(3).truncate_str_to(0));
     }
 
     #[test]
