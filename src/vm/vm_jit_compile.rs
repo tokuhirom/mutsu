@@ -604,12 +604,16 @@ fn build_in(
             }
             OpCode::SetLocal(idx) => {
                 let idxv = b.ins().iconst(types::I32, *idx as i64);
-                let status = call_helper(
-                    &mut b,
-                    sigs.s_code_u32,
-                    helpers::set_local as *const () as usize,
-                    &[interp, codep, idxv],
-                )?;
+                // A slot whose static store facts are clear takes the lean
+                // shim (`vm_lean_store_slot`).
+                let helper = if super::vm_lean_store_slot::LeanStoreSlot::of(code, *idx as usize)
+                    .is_some()
+                {
+                    helpers::set_local_lean as *const () as usize
+                } else {
+                    helpers::set_local as *const () as usize
+                };
+                let status = call_helper(&mut b, sigs.s_code_u32, helper, &[interp, codep, idxv])?;
                 check_status(&mut b, status);
             }
             OpCode::SetLocalRaw(idx) => {
