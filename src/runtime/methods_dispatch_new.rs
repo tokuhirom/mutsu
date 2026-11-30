@@ -335,6 +335,7 @@ impl Interpreter {
     }
 
     /// Handle the "bless" method: creates a new instance with attributes from named args.
+    // Cost: O(a + c) excluding user BUILD/TWEAK, a = arguments and c = class attributes.
     pub(crate) fn dispatch_bless(
         &mut self,
         target: &Value,
@@ -373,12 +374,26 @@ impl Interpreter {
     }
 
     /// [`Self::dispatch_bless`] without the REPR storage step.
+    // Cost: O(a + c) excluding user BUILD/TWEAK, a = arguments and c = class attributes.
     fn dispatch_bless_unallocated(
         &mut self,
         target: &Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         crate::alloc_scope!("bless");
+        let positional = args
+            .iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+            .count();
+        if positional != 0 {
+            return Err(RuntimeError::new(
+                crate::runtime::types::arity_message::too_many_positionals(
+                    1,
+                    1,
+                    positional + 1,
+                ),
+            ));
+        }
         // self.bless(:attr1($val1), :attr2($val2), ...)
         // Creates a new instance of the invocant's class with attributes from named args
         let class_name = match target.view() {
