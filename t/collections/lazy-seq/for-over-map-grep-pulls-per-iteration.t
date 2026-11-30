@@ -5,7 +5,7 @@ use Test;
 # iterable's iterator: the callback and the loop body interleave, and a
 # `last` leaves the rest of the source unmapped.
 
-plan 20;
+plan 21;
 
 {
     my @log;
@@ -75,6 +75,8 @@ plan 20;
     my $s = (1..5).map({ $c++; $_ * 2 });
     for $s<> { last if $_ == 4 }
     is $c, 2, 'a loop over a stored map Seq pulls only what it iterates';
+    throws-like { $s.List }, X::Seq::Consumed,
+        'a streamed for consumes its map Seq';
 }
 {
     my $c = 0;

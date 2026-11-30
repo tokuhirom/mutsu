@@ -111,11 +111,10 @@ impl SeqBody {
 
     /// Claim a not-yet-finished `.map`/`.grep` source, or a `Seq.new($iterator)`
     /// one (#15820: the iterator's `pull-one` must interleave with the loop
-    /// body), for a `for` loop to stream. Returns the elements an earlier prefix pull already stored
-    /// (the loop iterates those first) and the source itself, leaving the body
-    /// `Taken` until [`SeqBody::finish_map_grep_streaming`] puts it back:
-    /// while the loop runs nothing else may pull the same source, as Rakudo
-    /// refuses a second iterator over a Seq whose iterator is in use.
+    /// body), for a `for` loop to stream. Returns the elements an earlier
+    /// prefix pull already stored (the loop iterates those first) and the
+    /// source itself. The body stays `Taken`: a loop consumes the Seq's
+    /// iterator, as a second read does in Rakudo.
     ///
     /// `None` (and nothing changes) for every other source, and once `.cache`
     /// was requested — the ordinary reify then serves the loop.
@@ -132,21 +131,5 @@ impl SeqBody {
         }
         let source = std::mem::replace(&mut state.source, SeqSource::Taken);
         Some((self.live_generation().to_vec(), source))
-    }
-
-    /// Hand a streamed source back after the loop: `items` is every element
-    /// the body holds now (the stored prefix plus whatever the loop pulled),
-    /// and `source` is what is left to pull — [`SeqSource::Reified`] once the
-    /// loop ran it dry, [`SeqSource::Taken`] after a failed pull. The body
-    /// stays readable afterward, as it is after an eagerly reified `for`
-    /// (`reify` marks that touch `retained`; so does this).
-    // Cost: O(1).
-    pub(crate) fn finish_map_grep_streaming(&self, items: Vec<Value>, source: SeqSource) {
-        if items.len() != self.live_generation().len() {
-            self.core.gens.publish(items);
-        }
-        let mut state = self.lock_state();
-        state.source = source;
-        state.retained = true;
     }
 }

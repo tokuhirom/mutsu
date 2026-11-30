@@ -298,14 +298,15 @@ impl Interpreter {
             return Ok(());
         }
 
-        // `for` reifies-in-place like a non-consuming touch (ADR-0034 §2.3) —
-        // measured against raku, `for $s {}` leaves `$s` fully re-readable
-        // afterward (`$s.List` still answers) — but ALSO claims a one-shot
+        // The eager `for` path reifies in place like a non-consuming touch
+        // (ADR-0034 §2.3), but ALSO claims a one-shot
         // "for has iterated this Seq" gate independent of that reify (and
         // independent of `needs_touch`'s born-reified fast path): a SECOND
         // `for` over the same Seq throws `X::Seq::Consumed` even though
-        // `.List`/`.Str`/... stay servable (`claim_single_use_once`'s doc
-        // comment has the measured evidence). A `Seq.new($iterator)`
+        // `.List`/`.Str`/... can stay servable (`claim_single_use_once`'s doc
+        // comment has the measured evidence). The streamed `.map`/`.grep`
+        // path below consumes the iterator and leaves the Seq unreadable,
+        // matching Rakudo. A `Seq.new($iterator)`
         // (including user-defined `Iterator` classes) stores its iterator
         // deferred; reify pulls it first, else `for Seq.new($iter)` iterates
         // nothing. An already-taken body still throws `X::Seq::Consumed`
@@ -332,7 +333,6 @@ impl Interpreter {
                 compiled_fns,
                 0,
             );
-            stream.finish();
             result?;
             *ip = loop_end;
             return Ok(());
