@@ -54,7 +54,12 @@ impl Interpreter {
                 ))
             } else if !method_site && val.is_varref() {
                 if let Some((name, inner, _)) = val.as_varref() {
-                    if self.name_is_readonly_binding(name.as_str()) {
+                    let plain_scalar = name
+                        .as_str()
+                        .as_bytes()
+                        .first()
+                        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_');
+                    if !plain_scalar || self.name_is_readonly_binding(name.as_str()) {
                         inner.clone()
                     } else {
                         self.capture_named_arg_cell(
