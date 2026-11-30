@@ -67,7 +67,17 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(super) fn read_only_check_clear(&self, code: &CompiledCode, name_idx: u32) -> bool {
-        let sym = code.const_sym(name_idx);
+        self.read_only_check_clear_sym(code, code.const_sym(name_idx))
+    }
+
+    /// [`Self::read_only_check_clear`] for an already-resolved name.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn read_only_check_clear_sym(
+        &self,
+        code: &CompiledCode,
+        sym: crate::symbol::Symbol,
+    ) -> bool {
         !crate::value::readonly_binding_cells_possible()
             && !crate::env::sigilless_readonly_key_possible_for(sym)
             && !Self::lean_readonly_term_named(code, sym)
@@ -231,6 +241,73 @@ impl Interpreter {
                 .get(slot as usize)
                 .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
             && self.is_readonly("_")
+    }
+
+    /// Whether the sigiled variable `sym` in local `slot` is a readonly binding: bound to a value
+    /// (`my $i := 5`, `my $y := $readonly-param`) or a readonly alias (a
+    /// pointy `for` parameter). It has no container to hand on, so a callee
+    /// receives its value and an `is rw` parameter refuses it, as rakudo does
+    /// (ADR-19693 D2, #19694). The verdict is the one the assignment check
+    /// (`exec_check_read_only_op_gated`) reaches for the same name.
+    // Cost: O(1) when the gates clear; else O(c) for a binding cell's chain,
+    // c bounded by `MAX_BINDING_CHAIN`, plus one readonly-set probe.
+    pub(super) fn wrap_source_readonly_binding(
+        &self,
+        code: &CompiledCode,
+        sym: crate::symbol::Symbol,
+        slot: u32,
+    ) -> bool {
+        if slot == u32::MAX || self.read_only_check_clear_sym(code, sym) {
+            return false;
+        }
+        // A `$` variable's name carries no sigil. Aggregates are their own
+        // containers, the topic has its own rules (`for_topic_slot_is_readonly_value`)
+        // and a sigilless term is `marked_readonly_term`'s.
+        let name = sym.as_str();
+        if name.is_empty()
+            || name == "_"
+            || name.starts_with(['@', '%', '&', '!', '.', '*', '?', '\\'])
+            || crate::runtime::term_names::term_spelling(name).is_some()
+        {
+            return false;
+        }
+        if crate::value::readonly_binding_cells_possible() {
+            match self.slot_rebind_decision(slot) {
+                Some(FreeVarBinding::Readonly(..)) => return true,
+                Some(FreeVarBinding::Writable) => return false,
+                None => {}
+            }
+        }
+        // Otherwise the readonly registry decides, as it does for the
+        // assignment check. A value-bound slot may still hold a cell (mutsu's
+        // representation of the bind), which is not a container the program
+        // can write through.
+        self.is_readonly_sym(sym)
+            && !self
+                .locals
+                .get(slot as usize)
+                .is_some_and(|v| v.is_proxy_value())
+    }
+
+    /// `WrapVarRef`'s arm for [`Self::wrap_source_readonly_binding`]: when the
+    /// source has no container, leave its value (not a cell) on the stack
+    /// and say so.
+    // Cost: as `wrap_source_readonly_binding`.
+    pub(super) fn hand_on_readonly_binding_value(
+        &mut self,
+        code: &CompiledCode,
+        sym: crate::symbol::Symbol,
+        slot: u32,
+    ) -> bool {
+        if !self.wrap_source_readonly_binding(code, sym, slot) {
+            return false;
+        }
+        if let Some(top) = self.stack.last_mut()
+            && top.is_container_ref()
+        {
+            *top = top.deref_container();
+        }
+        true
     }
 
     /// Whether local `slot`, a sigilless term named `sym`, carries the
