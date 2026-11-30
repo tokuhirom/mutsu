@@ -416,6 +416,11 @@ jobs:
         # binary, milliseconds.
         run: make check-bench-det
 
+      - name: PGO training corpus selection stays stable
+        # A new test must not reshuffle the profile used by bench and release
+        # builds (#19700). Keep this paired with the make checks target.
+        run: make check-pgo-corpus
+
       - name: scripts/dev job runner self-test
         # The job runner agents use for long jobs and the pre-publication gate
         # (ADR-0126). Its verdict parser and known-env-failure matcher decide

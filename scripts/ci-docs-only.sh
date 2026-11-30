@@ -128,6 +128,8 @@ is_doc_path() {
     scripts/check-frame-fixtures.py) return 1 ;;
     # `make check-exec-route` (a `make checks` step, #12299) runs it with --check.
     scripts/gen-exec-route.py) return 1 ;;
+    # The PGO build and `make check-pgo-corpus` run this selector (#19700).
+    scripts/pgo-corpus.py) return 1 ;;
     scripts/*.py) return 0 ;;
     LICENSE) return 0 ;;
     */*) return 1 ;;          # any other nested path: not documentation
@@ -388,6 +390,7 @@ self_test() {
   check true  'reporting python'        scripts/plot_roast_history.py
   check true  'ecosystem tooling'       scripts/ecosystem-sweep.py scripts/ecosystem_common.py
   check false 'a python make test runs' scripts/migrate-t-layout.py
+  check false 'the PGO corpus selector' scripts/pgo-corpus.py
   check false 'the panic ratchet'       scripts/check-panic-surface.py
   check false 'internals site data'     scripts/gen-internals-manifest.py
   check false 'the AST-walker ratchet'  scripts/check-ast-walkers.py

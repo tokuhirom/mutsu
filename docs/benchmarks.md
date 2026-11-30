@@ -136,11 +136,14 @@ precompilation-cache state on push-triggered CI runs that skip the wall-clock be
   Join it to `bench-history.tsv` on `date` + `commit` to split a series by host CPU instead of
   inferring the host class from the timings. Rows before it was added have no CPU record.
 - **The bench CI measures a profile-guided build** (`scripts/pgo-build.sh`,
-  [ADR-19644](adr/19644-profile-guided-release-builds.md)), the same build the release tarballs
+  [ADR-19644](adr/19644-profile-guided-release-builds.md),
+  [ADR-19700](adr/19700-stable-pgo-training-corpus.md)), the same build the release tarballs
   ship. `bench-runners.tsv`'s `build` column says `pgo` from the switch on (earlier rows have no
   value: the plain build), and the det series' `toolchain` carries a `+pgo` suffix. The switch
   steps every series once, wall time down and instruction counts possibly *up*, so never read
-  across it as a change in mutsu. A local `cargo build --release` is the plain build: compare a
+  across it as a change in mutsu. Training tests are selected by a stable
+  hash of each path, so adding a test does not reshuffle the existing corpus.
+  A local `cargo build --release` is the plain build: compare a
   local number against CI only after `scripts/pgo-build.sh`.
 
 ## The bench-trend dashboard
