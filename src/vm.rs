@@ -584,6 +584,8 @@ mod vm_sink_pop_op;
 pub(crate) mod vm_smart_match;
 mod vm_smartmatch_numeric_literal;
 mod vm_smartmatch_ops;
+mod vm_smartmatch_pure_regex;
+mod vm_smartmatch_shared;
 pub(crate) mod vm_smartmatch_sync;
 mod vm_smartmatch_type_lane;
 mod vm_smartmatch_value_ops;
