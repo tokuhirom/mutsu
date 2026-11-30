@@ -389,9 +389,9 @@ unsafe fn arc_op<T>(bits: u64, op: PayloadOp) {
 unsafe fn gc_op<T: Trace + 'static>(bits: u64, op: PayloadOp) {
     match op {
         PayloadOp::CloneBump => {
-            // Reconstruct without consuming, clone through `Gc::clone` (which
-            // does the Bacon-Rajan strong-count + Black recolor bookkeeping),
-            // and forget the handle wrapper: the new word owns the bump.
+            // Reconstruct without consuming, clone through `Gc::clone` (one
+            // increment of the node's one count, ADR-19599 D3), and forget the
+            // handle wrapper: the new word owns the bump.
             let g = ManuallyDrop::new(unsafe { take_gc::<T>(bits) });
             let dup = Gc::clone(&g);
             let addr = Gc::into_raw(dup).expose_provenance();
