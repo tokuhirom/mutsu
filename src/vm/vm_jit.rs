@@ -62,7 +62,7 @@ pub(super) fn park_panic(payload: Box<dyn std::any::Any + Send>) {
 /// Rust side of the native frame, so the panic propagates to the same
 /// run-loop / worker `catch_unwind` boundaries as interpreted execution.
 #[cfg(feature = "jit")]
-fn resume_parked_panic() -> ! {
+pub(super) fn resume_parked_panic() -> ! {
     let payload = PARKED_PANIC
         .with(|slot| slot.borrow_mut().take())
         .expect("JIT returned panic status without a parked payload");
@@ -436,39 +436,14 @@ pub(crate) fn try_enter_range(
             unsafe { std::mem::transmute::<usize, JitEntryFn>(entry as usize) }
         }
     };
-    crate::vm::vm_stats::record_jit_entry();
-    // A native body polls only its own backedges, so the enclosing compound
-    // loop's per-iteration poll lands here, before each native body run —
-    // the same entry poll `run_range_from` takes for an interpreted body
-    // (`vm_poll::DispatchPolls`; skipped for a loop's condition/step range).
-    let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
-    if polls.due(entry_poll) {
-        crate::vm::vm_poll::poll_code(
-            crate::gc::SafepointKind::Backedge,
-            start as u32,
-            code,
-            interp,
-            entry_poll,
-        );
-    }
-    // The native body (and the frames it enters) leaves `current_code` at its
-    // own chunk, which may be dropped once this returns; hand the caller's
-    // address back so Rust code after the call never reads a dangling frame.
-    let caller_code = interp.current_code;
-    interp.current_code = code as *const CompiledCode as usize;
-    let status = call_native(f, interp, code, compiled_fns, polls);
-    interp.current_code = caller_code;
-    match status {
-        JIT_STATUS_ERR => {
-            let e = interp
-                .jit_error
-                .take()
-                .expect("JIT returned error status without a parked error");
-            Some(Err(e))
-        }
-        JIT_STATUS_PANIC => resume_parked_panic(),
-        _ => Some(Ok(())),
-    }
+    Some(super::vm_jit_loop_driver::enter_settled_range(
+        interp,
+        code,
+        f,
+        start,
+        compiled_fns,
+        entry_poll,
+    ))
 }
 
 /// Publish a settled range entry (compiled fn pointer or `JIT_ENTRY_BAILOUT`)

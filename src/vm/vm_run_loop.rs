@@ -1068,50 +1068,52 @@ impl Interpreter {
         if let Some(r) =
             crate::vm::vm_jit::try_enter_range(self, code, start, end, compiled_fns, entry_poll)
         {
-            match r {
-                Ok(()) => return Ok(()),
-                Err(e) => {
-                    if e.is_goto()
-                        && let Some(label) = e.label.as_deref()
-                        && let Some(target_ip) = self.find_label_target(code, label)
-                        && (start..end).contains(&target_ip)
-                    {
-                        return self.run_range_from(
-                            code,
-                            target_ip,
-                            start,
-                            end,
-                            compiled_fns,
-                            false,
-                        );
-                    }
-                    if e.is_warn() && self.control.control_handler_depth == 0 {
-                        if !self.warning_suppressed() {
-                            self.write_warn_to_stderr(&e.message);
-                        }
-                        if let Some(v) = e.return_value.clone() {
-                            self.stack.push(v);
-                        }
-                        // Every JIT shim that can surface a warn (CallFunc /
-                        // CallMethod / step) records a resume point; without
-                        // one there is no way to know where to continue, so
-                        // propagate loudly instead of guessing.
-                        if let Some(resume_point) = self.take_resume_ip_for(code) {
-                            return self.run_range_from(
-                                code,
-                                resume_point,
-                                start,
-                                end,
-                                compiled_fns,
-                                false,
-                            );
-                        }
-                    }
-                    return Err(e);
-                }
-            }
+            return self.finish_native_range(code, start, end, compiled_fns, r);
         }
         self.run_range_from(code, start, start, end, compiled_fns, entry_poll)
+    }
+
+    /// The outcome of one native run of the range `[start, end)`: the two
+    /// signals the interpreter loop resumes in place -- a goto to an in-range
+    /// label and a resumable warn -- continue in the interpreter loop
+    /// mid-range; everything else is the range's outcome unchanged.
+    // Cost: O(1); a goto pays `find_label_target`, O(p), p = ops of the chunk.
+    #[cfg(feature = "jit")]
+    pub(super) fn finish_native_range(
+        &mut self,
+        code: &CompiledCode,
+        start: usize,
+        end: usize,
+        compiled_fns: &CompiledFns,
+        r: Result<(), RuntimeError>,
+    ) -> Result<(), RuntimeError> {
+        let e = match r {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        if e.is_goto()
+            && let Some(label) = e.label.as_deref()
+            && let Some(target_ip) = self.find_label_target(code, label)
+            && (start..end).contains(&target_ip)
+        {
+            return self.run_range_from(code, target_ip, start, end, compiled_fns, false);
+        }
+        if e.is_warn() && self.control.control_handler_depth == 0 {
+            if !self.warning_suppressed() {
+                self.write_warn_to_stderr(&e.message);
+            }
+            if let Some(v) = e.return_value.clone() {
+                self.stack.push(v);
+            }
+            // Every JIT shim that can surface a warn (CallFunc /
+            // CallMethod / step) records a resume point; without
+            // one there is no way to know where to continue, so
+            // propagate loudly instead of guessing.
+            if let Some(resume_point) = self.take_resume_ip_for(code) {
+                return self.run_range_from(code, resume_point, start, end, compiled_fns, false);
+            }
+        }
+        Err(e)
     }
 
     /// The interpreter loop of [`Self::run_range`], entered at `from` (== `start`
@@ -1474,10 +1476,16 @@ impl Interpreter {
             // Array/Hash subclasses keep their bare Instance representation so
             // type checks, lvalue writes, and subclass delegation remain
             // transparent. Record scalar itemization only as renderer metadata.
+            // The layout answers for the declared slots without a probe, so a
+            // plain object with no undeclared attributes pays no hash lookup.
             ValueView::Instance { attributes, .. }
                 if attributes.peek(|map| {
-                    map.contains_key(crate::symbol::wk::array_storage())
-                        || map.contains_key(crate::symbol::wk::hash_storage())
+                    (map.has_undeclared()
+                        || map
+                            .layout()
+                            .is_none_or(|layout| layout.declares_container_storage()))
+                        && (map.contains_key(crate::symbol::wk::array_storage())
+                            || map.contains_key(crate::symbol::wk::hash_storage()))
                 }) =>
             {
                 attributes.insert(
