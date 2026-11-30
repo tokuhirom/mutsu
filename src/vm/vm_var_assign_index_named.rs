@@ -1325,20 +1325,24 @@ impl Interpreter {
         } else {
             val
         };
-        // `c[0] = x` on a Capture whose element is the caller's container (a
-        // `|c` parameter fed an `is rw` argument, `\($a)`): write through the
+        // `c[0] = x` / `c<key> = x` on a Capture whose element is the caller's
+        // container (a `|c` parameter fed an `is rw` argument, `\($a)`): write through the
         // cell and keep the Capture, rather than falling through to the
         // generic store that rebuilds it as a plain Array and severs the
         // caller's variable (#12521).
-        if is_positional
-            && !bind_mode
+        if !bind_mode
             && let Some(target) = self
-                .place_env_get_sym(place, var_sym)
-                .map(Value::deref_container)
-            && let ValueView::Capture { positional, .. } = target.view()
-            && let idx_i = crate::runtime::utils::to_int(&idx)
-            && idx_i >= 0
-            && let Some(elem) = positional.get(idx_i as usize)
+                .place_get_sym(place, &var_name, var_sym)
+                .map(|value| value.deref_container())
+            && let ValueView::Capture { positional, named } = target.view()
+            && let Some(elem) = (if is_positional {
+                let i = crate::runtime::utils::to_int(&idx);
+                (i >= 0)
+                    .then_some(i as usize)
+                    .and_then(|i| positional.get(i))
+            } else {
+                named.get(&idx.to_string_value())
+            })
             && elem.is_container_ref()
         {
             let mut slot = elem.clone();

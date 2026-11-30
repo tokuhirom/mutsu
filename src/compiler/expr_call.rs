@@ -2356,7 +2356,14 @@ impl Compiler {
                             self.register_container_ref_capture_if_free(source);
                         }
                         let before = self.code.ops.len();
-                        self.compile_call_arg_with_escape(right, escaping_args);
+                        if matches!(right.as_ref(), Expr::Index { .. }) {
+                            // The out-of-band named lane builds no fat-arrow
+                            // expression, so compile its element value in the
+                            // same container mode as an in-band named Pair.
+                            self.compile_rw_chain_index_arg(right);
+                        } else {
+                            self.compile_call_arg_with_escape(right, escaping_args);
+                        }
                         let wrap = if captured_scalar.is_some() {
                             self.code.emit(OpCode::CaptureRwArgCell);
                             None
