@@ -1,5 +1,5 @@
-use super::*;
 use super::vm_lean_store_slot::LeanStoreSlot;
+use super::*;
 use crate::binding_desc::DeclaredConstraint;
 use crate::meta_ns::MetaNs;
 use crate::value::ValueMap;

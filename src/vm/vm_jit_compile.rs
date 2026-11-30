@@ -675,12 +675,7 @@ fn build_in(
                 } else {
                     helpers::set_local as *const () as usize
                 };
-                let status = call_helper(
-                    &mut b,
-                    sigs.s_code_u32,
-                    helper,
-                    &[interp, codep, idxv],
-                )?;
+                let status = call_helper(&mut b, sigs.s_code_u32, helper, &[interp, codep, idxv])?;
                 check_status(&mut b, status);
             }
             OpCode::SetLocalRaw(idx) => {
