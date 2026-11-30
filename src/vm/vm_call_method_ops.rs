@@ -60,6 +60,7 @@ pub(crate) fn nil_absorbs_method(method: &str) -> bool {
             | "item"
             | "self"
             | "sink"
+            | "take"
             | "pending"
             // `Mu.Capture`: `Nil.Capture` is `\()` (#18778).
             | "Capture"
@@ -257,9 +258,8 @@ pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
         "push" | "append" | "unshift" | "prepend" => false,
         "defined" | "Bool" | "so" | "not" | "gist" | "raku" | "WHAT" | "WHICH" | "WHERE"
         | "HOW" | "WHY" | "VAR" | "DEFINITE" | "isa" | "does" | "can" | "^name" | "^mro"
-        | "^pun" | "new" | "bless" | "clone" | "item" | "self" | "sink" | "pending" | "Capture" => {
-            false
-        }
+        | "^pun" | "new" | "bless" | "clone" | "item" | "self" | "sink" | "take" | "pending"
+        | "Capture" => false,
         // List/iteration methods inherited from Any: Nil behaves
         // like a single undefined item (e.g. `Nil.grep(*.defined)`
         // is an empty Seq, `Nil.map(*.so)` is `(False)`), NOT a
