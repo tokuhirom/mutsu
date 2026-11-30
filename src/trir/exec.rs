@@ -471,6 +471,21 @@ impl Interpreter {
                     .os
                     .push(Value::hash(crate::value::ValueMap::default())),
                 TrOp::NewArray => self.trir.os.push(Value::real_array(Vec::new())),
+                TrOp::NewTypedArray(elem_type) => {
+                    let array = Value::real_array(Vec::new());
+                    let declared_type =
+                        crate::runtime::native_types::is_native_array_element_type(elem_type)
+                            .then(|| format!("array[{elem_type}]"));
+                    let array = self.tag_container_metadata(
+                        array,
+                        crate::runtime::ContainerTypeInfo {
+                            value_type: elem_type.clone(),
+                            key_type: None,
+                            declared_type,
+                        },
+                    );
+                    self.trir.os.push(array);
+                }
                 TrOp::MakeListN(n) => {
                     let base = self.trir.os.len().saturating_sub(*n as usize);
                     let items: Vec<Value> = self.trir.os.drain(base..).collect();

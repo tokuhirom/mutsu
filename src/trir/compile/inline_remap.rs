@@ -338,6 +338,7 @@ impl TrirCompiler<'_> {
             | TrOp::TruthyDefined
             | TrOp::NewHash
             | TrOp::NewArray
+            | TrOp::NewTypedArray(_)
             | TrOp::MakeListN(_)
             | TrOp::TruthyObj
             | TrOp::NqpOpGen { .. }
