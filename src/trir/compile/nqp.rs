@@ -284,9 +284,17 @@ impl TrirCompiler<'_> {
         if args.len() > u8::MAX as usize {
             return None;
         }
-        for a in args {
-            let got = self.compile_nqp_operand(a)?;
-            self.coerce(got, TrKind::Obj)?;
+        for (i, a) in args.iter().enumerate() {
+            if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
+                && let Expr::Literal(value) = a
+                && let Some(native) = crate::runtime::nqp_ops_text::nqp_string_literal(value)
+            {
+                let idx = self.add_const(native);
+                self.ops.push(TrOp::ConstObj(idx));
+            } else {
+                let got = self.compile_nqp_operand(a)?;
+                self.coerce(got, TrKind::Obj)?;
+            }
         }
         self.ops.push(TrOp::NqpOpGen {
             id,

@@ -159,12 +159,65 @@ pub(crate) fn uni_code_value(code: u32) -> Value {
     Value::int(i64::from(code))
 }
 
+/// Refuse a typed VMArray operation whose register kind differs from the
+/// array's native element kind. Both append and indexed stores use this check.
+// Cost: O(1) for a raw NQP list; O(n) for a declared type name of length n.
+fn check_native_register(op: &str, target: &Value) -> Result<(), RuntimeError> {
+    let (stem, supplied) = match op.split_once('_') {
+        Some((stem @ ("push" | "bindpos"), supplied @ ("i" | "n" | "s" | "u"))) => {
+            (stem, if supplied == "u" { "i" } else { supplied })
+        }
+        _ => return Ok(()),
+    };
+    let Some(data) = target.as_array_data() else {
+        return Ok(());
+    };
+    let native_name = data
+        .declared_type
+        .as_deref()
+        .and_then(|name| name.strip_prefix("array[")?.strip_suffix(']'));
+    let expected = native_name
+        .map(|name| match crate::native_types::native_family_name(name) {
+            "num" => "n",
+            "str" => "s",
+            _ => "i",
+        })
+        .or(match data.nqp_elem {
+            crate::value::NqpElemKind::Int => Some("i"),
+            crate::value::NqpElemKind::Num => Some("n"),
+            crate::value::NqpElemKind::Str => Some("s"),
+            crate::value::NqpElemKind::Object => None,
+        });
+    let Some(expected) = expected.filter(|expected| *expected != supplied) else {
+        return Ok(());
+    };
+    let register = match expected {
+        "i" => "int",
+        "n" => "num",
+        _ => "string",
+    };
+    let operation = if stem == "bindpos" && expected == "i" {
+        let bits = native_name
+            .and_then(crate::native_types::native_type_bits)
+            .unwrap_or(64);
+        let signed = native_name.is_none_or(crate::native_types::is_signed_native);
+        format!("bindpos {}{bits}", if signed { 'I' } else { 'U' })
+    } else {
+        stem.to_string()
+    };
+    Err(RuntimeError::new(format!(
+        "MVMArray: {operation} expected {register} register"
+    )))
+}
+
 /// Push a value onto an nqp list / native array in place. Returns the
 /// pushed value itself (not the array) -- nqp's own `push`/`push_i`/
 /// `push_s`/`push_n` all hand back the element just appended, which is what
 /// lets idioms like `has-word`'s
 /// `nqp::add_i(nqp::push_i(@positions,$pos),$move)` chain off it directly.
+// Cost: O(1) amortized, plus O(n) for a native type name of length n.
 pub(crate) fn push_elem(op: &str, target: &Value, val: Value) -> Result<Value, RuntimeError> {
+    check_native_register(op, target)?;
     // A Buf encodes just the new element onto its storage (#7680, #9132);
     // the generic element editor below would decode and re-encode it whole.
     if let Some((class_name, attrs)) = crate::value::value_buf::buf_target(target) {
@@ -331,7 +384,8 @@ fn nqp_elem_kind(target: &Value) -> NqpElemKind {
 /// own `fill`. A Buf/Blob encodes the one element in place. The shared body of
 /// `nqp::bindpos` and its typed twins, which differ only in how they convert
 /// `val` and what `fill` is.
-// Cost: O(1) amortized; O(i - e) when growing, i = index, e = elements.
+// Cost: O(n) plus O(1) amortized; O(i - e) when growing, i = index,
+// e = elements, n = native type name length.
 pub(crate) fn bind_elem(
     op: &str,
     target: &Value,
@@ -340,6 +394,7 @@ pub(crate) fn bind_elem(
     fill: Value,
 ) -> Result<Value, RuntimeError> {
     reject_high_level_array(target)?;
+    check_native_register(op, target)?;
     let len = Interpreter::nqp_elems_len_of(target).unwrap_or(0);
     let i = resolve_index(idx, len)?;
     if with_uni_codes_mut(target, |codes| codes.set(i, uni_code_of(crate::runtime::to_int(&val))))
