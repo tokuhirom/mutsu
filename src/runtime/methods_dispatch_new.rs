@@ -3,6 +3,8 @@ use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
+mod bless_arity;
+
 impl Interpreter {
     /// `Range.new($min, $max)`, with the `:excludes-min` / `:excludes-max`
     /// adverbs: the same range `$min..$max` builds, spelled as a constructor.
@@ -381,19 +383,6 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         crate::alloc_scope!("bless");
-        let positional = args
-            .iter()
-            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-            .count();
-        if positional != 0 {
-            return Err(RuntimeError::new(
-                crate::runtime::types::arity_message::too_many_positionals(
-                    1,
-                    1,
-                    positional + 1,
-                ),
-            ));
-        }
         // self.bless(:attr1($val1), :attr2($val2), ...)
         // Creates a new instance of the invocant's class with attributes from named args
         let class_name = match target.view() {
@@ -1135,7 +1124,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         self.native_bless_applies(target)
-            .then(|| self.dispatch_bless(target, args.to_vec()))
+            .then(|| self.dispatch_bless_call(target, args.to_vec()))
     }
 
     /// Whether [`Self::try_native_bless`] answers for `target`: a registered
