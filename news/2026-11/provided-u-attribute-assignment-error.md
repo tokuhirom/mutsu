@@ -1,0 +1,1 @@
+Constructor arguments that violate an attribute's `:U` constraint now raise `X::TypeCheck::Assignment`, including for required attributes. A declaration-time default still raises `X::TypeCheck::Attribute::Default`.
