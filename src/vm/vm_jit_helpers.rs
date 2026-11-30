@@ -279,6 +279,30 @@ pub(super) unsafe extern "C" fn set_local(
     })
 }
 
+/// `OpCode::SetLocal` at a site whose static store facts are clear
+/// (`vm_lean_store_slot::LeanStoreSlot`): the scalar fast path's dynamic
+/// questions inlined here, then [`set_local`]'s path when one declines. A
+/// `state` slot never gets this shim, so there is nothing to publish.
+// Cost: O(1) on the lean path; otherwise as `set_local`.
+pub(super) unsafe extern "C" fn set_local_lean(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    idx: u32,
+) -> u32 {
+    // SAFETY: the JIT passes the live interpreter and the code it compiled,
+    // as for `set_local`.
+    let (interp, code) = unsafe { (&mut *interp, &*code) };
+    panic_boundary(|| {
+        if interp.exec_set_local_scalar_lean(code, idx as usize) {
+            return JIT_STATUS_OK;
+        }
+        match interp.exec_set_local_op(code, idx) {
+            Ok(()) => JIT_STATUS_OK,
+            Err(e) => park_err(interp, e),
+        }
+    })
+}
+
 /// `OpCode::SetLocalRaw` — a compiler temporary's raw slot store.
 pub(super) unsafe extern "C" fn set_local_raw(
     interp: *mut Interpreter,
