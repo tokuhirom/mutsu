@@ -52,9 +52,10 @@ impl Interpreter {
     /// Carry an `@`/`%` attribute's declared `is default(...)` element default
     /// onto the container an assignment just stored in it: the incoming value
     /// is a fresh container without it, so `%!h = %x` would otherwise forget
-    /// `has %!h is default(7)` (#15547). A `:=` bind installs the source
-    /// container itself and keeps its own default.
-    // Cost: O(1) when the attribute has no default (two registry probes).
+    /// `has %!h is default(7)` (#15547). After tagging the default, reset Nil
+    /// elements of an assigned array to that default or its element type
+    /// (#19483). A `:=` bind installs the source container itself unchanged.
+    // Cost: O(e + m), e = assigned array elements and m = declaring class MRO length.
     pub(super) fn keep_attr_container_default(
         &mut self,
         name: &str,
@@ -79,10 +80,11 @@ impl Interpreter {
             .class_mro(class.as_str())
             .iter()
             .find_map(|cn| self.class_attribute_default(cn.as_str(), bare));
-        match def {
+        let val = match def {
             Some(def) => self.tag_container_default(val, def),
             None => val,
-        }
+        };
+        self.decay_nil_elements_for_var_assign(name, val)
     }
 
     /// [`Self::apply_attr_container_element_type`] for a caller that already
