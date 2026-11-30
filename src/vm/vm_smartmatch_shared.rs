@@ -11,7 +11,7 @@ impl Interpreter {
     pub(super) fn smartmatch_lhs_writeback(
         &mut self,
         code: &CompiledCode,
-        var_name: &String,
+        var_name: &str,
         lhs_slot: Option<u32>,
         topic_cell: Option<crate::gc::Gc<crate::value::ContainerCell>>,
         modified_topic: Value,
@@ -33,7 +33,7 @@ impl Interpreter {
             Self::cell_store_preserving_container_identity(var_name, &cell, &modified_topic);
         } else {
             self.env_mut()
-                .insert(var_name.clone(), modified_topic.clone());
+                .insert(var_name.to_string(), modified_topic.clone());
             // Reverse write-through: if the lhs alias names a compiled local
             // slot, mirror the (possibly substitution-modified) topic into it
             // so the caller sees it without an O(locals)
