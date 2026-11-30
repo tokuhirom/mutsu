@@ -240,6 +240,11 @@ fn nqp_native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
     if val.is_str_value() {
         return Ok(val.clone());
     }
+    if let ValueView::Mixin(inner, mixins) = val.view()
+        && crate::value::types::allomorph_type_name(inner, mixins).is_some()
+    {
+        return Ok(Value::str(val.to_string_value()));
+    }
     Err(RuntimeError::new(format!(
         "This type cannot unbox to a native string: P6opaque, {}",
         crate::value::type_name::value_type_name(val)

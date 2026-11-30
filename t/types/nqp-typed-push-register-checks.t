@@ -1,7 +1,7 @@
 use Test;
 use nqp;
 
-plan 11;
+plan 13;
 
 my int @ints;
 throws-like { nqp::push_s(@ints, 'x') }, Exception,
@@ -45,3 +45,12 @@ throws-like { nqp::bindpos_s(@strings, 0, $boxed) }, Exception,
     'bindpos_s refuses a runtime Int';
 is nqp::bindpos_s(@strings, 0, 42), '42',
     'bindpos_s accepts a statically unboxed numeric literal';
+
+my $allomorph = <1>[0];
+is nqp::push_s($list, $allomorph), '1',
+    'an IntStr allomorph unboxes its Str facet';
+
+my $native := nqp::list_i();
+nqp::push_i($native, 31);
+is nqp::push_s($list, nqp::shift_i($native)), '31',
+    'a native int op result is coerced at the string op call site';
