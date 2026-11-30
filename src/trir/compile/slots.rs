@@ -64,7 +64,15 @@ impl TrirCompiler<'_> {
                     return None;
                 }
             };
-            self.ops.push(empty);
+            if name.starts_with('@') {
+                if let Some(elem_type) = type_constraint {
+                    self.ops.push(TrOp::NewTypedArray(elem_type.clone()));
+                } else {
+                    self.ops.push(empty);
+                }
+            } else {
+                self.ops.push(empty);
+            }
             let slot = self.alloc(name, TrKind::Obj);
             self.store(slot, TrKind::Obj);
             if keep {
