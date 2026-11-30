@@ -25,6 +25,12 @@
 
 use super::*;
 
+/// A captured local the lane installs: its name and value.
+type CapturedLocal = (Symbol, Value);
+/// An installed captured local: its name, the binding it shadowed, and the
+/// value installed (to tell an untouched install from a rebinding).
+type DirectInstall = (Symbol, Option<Value>, Value);
+
 impl Interpreter {
     /// Run `SmartMatchExpr` through the pure-regex lane when it applies.
     /// Returns `Ok(false)`, having changed nothing, when it does not.
@@ -93,11 +99,7 @@ impl Interpreter {
                 .map(|(v, installs)| (Some(v), Some(installs)))
         };
         let captured;
-        #[allow(clippy::type_complexity)]
-        let (right, direct_saved): (
-            &Value,
-            Option<Option<Vec<(Symbol, Option<Value>, Value)>>>,
-        ) = match direct {
+        let (right, direct_saved): (&Value, Option<Option<Vec<DirectInstall>>>) = match direct {
             Some((value, installs)) => {
                 let right = match value {
                     Some(v) => {
@@ -240,14 +242,13 @@ impl Interpreter {
     /// records is not needed here: the match runs in the frame that
     /// evaluated the literal, which answers `monkey_see_no_eval` the same way.
     // Cost: O(c), c = captured names.
-    #[allow(clippy::type_complexity)]
     fn pure_regex_direct_captures(
         &self,
         code: &CompiledCode,
         literal: &Value,
         captures: &[(Symbol, u32)],
         facts: crate::opcode::RegexLiteralFacts,
-    ) -> Option<(Value, Vec<(Symbol, Value)>)> {
+    ) -> Option<(Value, Vec<CapturedLocal>)> {
         if facts.has_code || facts.has_eval_block {
             return None;
         }
