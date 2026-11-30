@@ -1,3 +1,4 @@
+#[cfg(feature = "jit")]
 use super::vm_lean_store_slot::LeanStoreSlot;
 use super::*;
 use crate::binding_desc::DeclaredConstraint;
@@ -416,7 +417,7 @@ impl Interpreter {
     }
 
     /// [`Self::set_local_scalar_fast_metadata_clear_except_type`], with the
-    /// terms a [`LeanStoreSlot`] settled at JIT compile time skipped when
+    /// terms a `vm_lean_store_slot::LeanStoreSlot` settled at JIT compile time skipped when
     /// `LEAN` (see [`Self::exec_set_local_scalar_lean`]).
     // Cost: O(1).
     #[inline(always)]
@@ -463,7 +464,7 @@ impl Interpreter {
     }
 
     /// [`Self::set_local_scalar_metadata_lanes_clear`]; `LEAN` skips the
-    /// `our`-locals term a [`LeanStoreSlot`] settled.
+    /// `our`-locals term a `vm_lean_store_slot::LeanStoreSlot` settled.
     // Cost: O(1).
     #[inline(always)]
     fn metadata_lanes_clear_impl<const LEAN: bool>(
@@ -681,6 +682,7 @@ impl Interpreter {
     /// decisions in the same order, minus the terms those facts answer, all
     /// inlined into the JIT's `set_local_lean` shim (#19537).
     // Cost: O(1).
+    #[cfg(feature = "jit")]
     #[inline(always)]
     pub(super) fn exec_set_local_scalar_lean(&mut self, code: &CompiledCode, idx: usize) -> bool {
         debug_assert!(LeanStoreSlot::of(code, idx).is_some());

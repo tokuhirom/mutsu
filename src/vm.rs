@@ -540,6 +540,7 @@ mod vm_hash_key_user_str;
 mod vm_incdec_index_cells;
 mod vm_incdec_mixin_subscript;
 mod vm_index_zero_chain;
+#[cfg(feature = "jit")]
 mod vm_lean_store_slot;
 mod vm_method_value;
 mod vm_mixin_type_new;
