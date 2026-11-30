@@ -431,7 +431,7 @@ impl Value {
                     ValueView::Package(name)
                         if matches!(
                             name.resolve().as_str(),
-                            "Array" | "List" | "Range" | "Buf" | "Blob" | "Capture"
+                            "Array" | "List" | "Range" | "Buf" | "Blob"
                         )
                 ) || matches!(
                     self.view(),
@@ -441,7 +441,7 @@ impl Value {
             }
             // `Map` is NOT here — it is a real class (nominal, `isa_nominal_hierarchy`
             // handles it), unlike `Associative` which is the role Hash/Pair/Set/
-            // Bag/Mix/Capture all compose. `(1=>2).does(Map)` is False in real
+            // Bag/Mix all compose. `(1=>2).does(Map)` is False in real
             // raku (verified 2026-08-22) even though `.does(Associative)` is True.
             "Associative" => {
                 matches!(
@@ -452,7 +452,6 @@ impl Value {
                         | ValueView::Set(_, _)
                         | ValueView::Bag(_, _)
                         | ValueView::Mix(_, _)
-                        | ValueView::Capture { .. }
                 ) || matches!(
                     self.view(),
                     ValueView::Instance { attributes, .. }
@@ -462,7 +461,7 @@ impl Value {
                     ValueView::Package(name)
                         if matches!(
                             name.resolve().as_str(),
-                            "Hash" | "Map" | "Pair" | "Set" | "Bag" | "Mix" | "QuantHash" | "Capture"
+                            "Hash" | "Map" | "Pair" | "Set" | "Bag" | "Mix" | "QuantHash"
                         )
                 )
             }
