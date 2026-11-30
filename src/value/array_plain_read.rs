@@ -19,15 +19,18 @@ impl ArrayData {
         // `Shaped` dies on an out-of-range read and defaults its unwritten
         // slots, and `Lazy` may still need reifying: both are left to the
         // general path. An itemized Array (`$[...]`, the Array a `$` scalar or
-        // a `for` parameter holds) indexes exactly like the Array itself; an
-        // itemized List is left to the general path.
+        // a `for` parameter holds) indexes exactly like the Array itself, and an
+        // itemized List (`my $l = (1, 2)`, a `$` parameter bound to a List)
+        // exactly like the List: the general path's `(Array, Int)` arm reads
+        // both through `resolve_array_entry`, and every case where the kind
+        // matters there (a `Mu` hole, a miss) is left to it below.
         if !matches!(
             kind,
-            ArrayKind::List | ArrayKind::Array | ArrayKind::ItemArray
+            ArrayKind::List | ArrayKind::ItemList | ArrayKind::Array | ArrayKind::ItemArray
         ) {
             return None;
         }
-        let real_array = kind != ArrayKind::List;
+        let real_array = matches!(kind, ArrayKind::Array | ArrayKind::ItemArray);
         // ADR-0030 native backing changes where a read comes from. An element
         // type or an `is default(...)` only changes what a MISS answers -- a
         // hole, an index past the end, a stored `Nil` -- so such an array still
