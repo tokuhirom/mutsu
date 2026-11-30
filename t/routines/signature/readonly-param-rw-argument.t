@@ -4,7 +4,7 @@ use Test;
 # to an `is rw` parameter dies with X::Parameter::RW instead of writing into
 # the caller's frame (#13782). Expected values are the `raku` output.
 
-plan 14;
+plan 15;
 
 sub g($v is rw) { $v = 'x' }
 
@@ -51,3 +51,8 @@ throws-like { for 1..2 -> $i { h(v => $i) } }, X::Parameter::RW,
 sub f-copy-shadow($p) { for 1 -> $p is copy { g($p) }; g($p) }
 throws-like { f-copy-shadow(1) }, X::Parameter::RW,
     'a writable loop shadow restores the outer readonly binding';
+
+multi sub choose(Str $s is rw) { 'rw' }
+multi sub choose(Str $s) { 'value' }
+sub from-readonly($s) { choose($s.Str) }
+is from-readonly('ab'), 'value', 'a multi declines an rw candidate for a readonly source';
