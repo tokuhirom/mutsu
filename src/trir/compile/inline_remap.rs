@@ -314,6 +314,7 @@ impl TrirCompiler<'_> {
             | TrOp::GeN
             | TrOp::IntToNum
             | TrOp::NumToInt
+            | TrOp::IntToStr
             | TrOp::WrapI { .. }
             | TrOp::BoxI
             | TrOp::BoxN

@@ -200,6 +200,12 @@ impl Interpreter {
                     let v = f(self.ipop());
                     self.trir.ns.push(v as i64);
                 }
+                TrOp::IntToStr => {
+                    let v = self.ipop();
+                    self.trir
+                        .os
+                        .push(Value::str(Value::int(v).to_string_value()));
+                }
 
                 // ---- control flow ----
                 TrOp::Jump(t) => {
