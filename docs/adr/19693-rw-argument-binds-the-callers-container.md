@@ -1,6 +1,6 @@
 # ADR-19693: An rw argument binds the caller's container, addressed by `(code, slot)`; readonly is an attribute of the caller's slot
 
-- **Status**: Proposed (2026-11-30)
+- **Status**: Accepted (maintainer decision 2026-11-30, on #19697; proposed 2026-11-30)
 - **Issue**: [#19693](https://github.com/tokuhirom/mutsu/issues/19693), a child of
   [#18393](https://github.com/tokuhirom/mutsu/issues/18393). The maintainer resumed ADR-18393 on
   2026-11-29, after D3 and string-concat landed.
