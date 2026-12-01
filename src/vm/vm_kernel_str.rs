@@ -32,9 +32,15 @@ impl Interpreter {
     /// in local `slot`: the gates `OpCode::ConcatAssignLocal`'s in-place path
     /// asks per append, for a slot without an env mirror (whose store would
     /// also write the mirror) and that is not an attribute's.
+    ///
+    /// An `Int` appended to the slot (`$s ~= $i`) is stringified by the
+    /// built-in decimal formatting only while no user `^find_method` exists,
+    /// which `infix:<~>`'s plain-operand path also asks; the latch is asked
+    /// here for every `Str` slot rather than per append kind (#19751).
     // Cost: O(1), as `concat_in_place_gates`.
     pub(super) fn kernel_str_slot_ok(&self, code: &CompiledCode, slot: u32) -> bool {
         code.local_attr_key(slot as usize).is_none()
+            && !crate::runtime::find_method_intercept::any_user_find_method()
             && matches!(self.concat_in_place_gates(code, slot as usize), Some(None))
     }
 
@@ -67,7 +73,7 @@ impl Interpreter {
 /// (another slot, an unexpected length), before the general path runs.
 pub(crate) struct HeldStr {
     /// The local slot the buffer belongs to; `u32::MAX` when none is held.
-    slot: u32,
+    pub(super) slot: u32,
     buf: String,
 }
 
@@ -261,21 +267,135 @@ pub(super) fn str_append_call(code: &CompiledCode, idx: u32) -> Option<(usize, u
 
 /// The typing of `ConcatAssignLocal(slot, _)` with `rhs` on the stack:
 /// admitted (`Some`) when `slot` is an append-only `Str` slot of the region
-/// (`SlotKind::StrLen`; a loop variable never is one) and `rhs` is a literal
-/// [`str_append_const`] admits.
-// Cost: O(log s + m), s = slots the region touches, m = the literal's length.
+/// (`SlotKind::StrLen`; a loop variable never is one) and `rhs` is
+///
+/// - a literal [`str_append_const`] admits (`$s ~= 'x'`),
+/// - an `Int` (`$s ~= $i`: its decimal text, ASCII, never composes),
+/// - an interpolation of admitted literals around an `Int` (`"k$i"`,
+///   `"<$i>"`), appended piece by piece, or
+/// - another append-only `Str` slot (`$s ~= $sep`), whose text the helper
+///   checks per append ([`kernel_str_append_slot`]) (#19751).
+// Cost: O(log s + m), s = slots the region touches, m = the literals' length.
 pub(super) fn append_typed(
     code: &CompiledCode,
     slot_kind: &std::collections::BTreeMap<u32, crate::opcode::kernel_slot::SlotKind>,
     slot: u32,
     rhs: super::vm_loop_kernel_types::K,
 ) -> Option<()> {
-    let super::vm_loop_kernel_types::K::StrConst(c) = rhs else {
+    use super::vm_loop_kernel_types::K;
+    use crate::opcode::kernel_slot::SlotKind;
+    let str_slot = |s: u32| slot_kind.get(&s) == Some(&SlotKind::StrLen);
+    let lit = |c: u32| str_append_const(code, c).is_some();
+    let ok = str_slot(slot)
+        && match rhs {
+            K::StrConst(c) | K::IntKey(c) => lit(c),
+            K::Int => true,
+            K::IntWrap(a, b) => lit(a) && lit(b),
+            K::StrSlot(src) => src != slot && str_slot(src),
+            _ => false,
+        };
+    ok.then_some(())
+}
+
+/// The typing of `StringConcat(n)`: `"k$i"` (`n` = 2) is `K::IntKey`, a hash
+/// key or an append; `"<$i>"` (`n` = 3) is `K::IntWrap`, an append only.
+/// Any other interpolation declines.
+// Cost: O(1).
+pub(super) fn interpolation_typed(
+    stack: &mut Vec<super::vm_loop_kernel_types::K>,
+    n: u32,
+) -> Option<super::vm_loop_kernel_types::K> {
+    use super::vm_loop_kernel_types::K;
+    let suffix = if n == 3 {
+        let K::StrConst(b) = stack.pop()? else {
+            return None;
+        };
+        Some(b)
+    } else {
+        None
+    };
+    let (K::Int, K::StrConst(a)) = (stack.pop()?, stack.pop()?) else {
         return None;
     };
-    (slot_kind.get(&slot) == Some(&crate::opcode::kernel_slot::SlotKind::StrLen)
-        && str_append_const(code, c).is_some())
-    .then_some(())
+    Some(match suffix {
+        Some(b) => K::IntWrap(a, b),
+        None => K::IntKey(a),
+    })
+}
+
+/// `$s ~= $i`: push the decimal text of `value` onto the `Str` in local
+/// `slot`, which the kernel knows to be `len` bytes long. Answers the new
+/// byte length, or `-1` (decline, nothing appended) when the slot no longer
+/// holds a `Str` of that length. The text is formatted by the same
+/// `IntDecimal` that `infix:<~>` uses; the kernel entry checked that no user
+/// `^find_method` could stringify an `Int` differently
+/// ([`Interpreter::kernel_str_slot_ok`]).
+///
+/// # Safety
+/// As [`kernel_str_append`].
+// Cost: amortized O(d), d = decimal digits of `value`.
+pub(super) unsafe extern "C" fn kernel_str_append_int(
+    interp: *mut Interpreter,
+    ctx: *mut LoopCtx,
+    slot: u32,
+    value: i64,
+    len: i64,
+) -> i64 {
+    // SAFETY: see the function's safety contract.
+    let (vm, ctx) = unsafe { (&mut *interp, &mut *ctx) };
+    let digits = crate::builtins::str_prim::IntDecimal::of(value);
+    let text = digits.as_str();
+    if kernel_str_push(vm, &mut ctx.str_held, slot, text, len) != KERNEL_ELEM_OK {
+        return -1;
+    }
+    len + text.len() as i64
+}
+
+/// `$s ~= $sep`: push the text of the append-only `Str` slot `src` onto the
+/// `Str` in local `slot`, which the kernel knows to be `len` bytes long.
+/// Answers the new byte length, or `-1` (decline, nothing appended) when
+/// either slot no longer holds a `Str` as expected or the text's append could
+/// compose with the text before it (a combining first character): only a
+/// non-composing append is undone exactly by the bail's truncation.
+///
+/// # Safety
+/// As [`kernel_str_append`].
+// Cost: amortized O(m), m = bytes of `src`'s text; O(n) once when the run
+// held `src`'s own buffer, n = its bytes.
+pub(super) unsafe extern "C" fn kernel_str_append_slot(
+    interp: *mut Interpreter,
+    ctx: *mut LoopCtx,
+    slot: u32,
+    src: i64,
+    len: i64,
+) -> i64 {
+    // SAFETY: see the function's safety contract.
+    let (vm, ctx) = unsafe { (&mut *interp, &mut *ctx) };
+    let src = src as u32;
+    // A buffer the run holds leaves its slot an empty `Str`: put it back
+    // before reading the slot.
+    if ctx.str_held.slot == src {
+        ctx.str_held.put_back(vm);
+    }
+    // A second holder of the text (a refcount, not a copy), so the slot's
+    // value can be read while `vm` is borrowed for the push.
+    let Some(text) = vm.locals.get(src as usize).cloned() else {
+        return -1;
+    };
+    let Some(body) = text.as_str_body() else {
+        return -1;
+    };
+    let text: &str = body.as_str();
+    if !matches!(
+        StrAppendPlan::for_suffix(text),
+        StrAppendPlan::Direct(Cow::Borrowed(_))
+    ) {
+        return -1;
+    }
+    if kernel_str_push(vm, &mut ctx.str_held, slot, text, len) != KERNEL_ELEM_OK {
+        return -1;
+    }
+    len + text.len() as i64
 }
 
 #[cfg(test)]
