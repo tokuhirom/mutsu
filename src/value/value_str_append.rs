@@ -99,28 +99,6 @@ impl Value {
         true
     }
 
-    /// Push `text` onto this `Str` where it stands, when this value holds the
-    /// only reference to a flat buffer exactly `len` bytes long: `true` when
-    /// appended, `false` with `self` untouched otherwise (the caller then
-    /// takes [`Self::try_append_str_nfc_in_place`] or the copying path).
-    ///
-    /// The caller guarantees `text` is a [`StrAppendPlan::Direct`] suffix
-    /// whose join cannot compose (a loop kernel's admitted literal,
-    /// ADR-19681), so this is `append_nfc`'s `Direct` arm reached with one
-    /// payload probe instead of a `view` plus a body probe.
-    // Cost: amortized O(m), m = bytes of `text`; O(1) to decline.
-    #[cfg(feature = "jit")]
-    #[inline(always)]
-    pub(crate) fn try_push_direct_in_place_at(&mut self, len: usize, text: &str) -> bool {
-        match self.0.str_body_mut() {
-            Some(super::StrBody::Flat(buf)) if buf.len() == len => {
-                super::value_str_append_nfc::append_direct(buf, text);
-                true
-            }
-            _ => false,
-        }
-    }
-
     /// Move the buffer out of a `Str` that holds a flat buffer exactly `len`
     /// bytes long alone, leaving it an empty flat buffer: `None`, with `self`
     /// untouched, for anything else. [`Self::restore_taken_str`] puts it back.
@@ -331,27 +309,29 @@ mod tests {
 
     #[test]
     #[cfg(feature = "jit")]
-    fn push_direct_at_appends_only_to_a_unique_flat_buffer_of_that_length() {
+    fn take_unique_flat_str_moves_out_only_a_unique_flat_buffer_of_that_length() {
         let mut v = Value::str("ab".to_string());
-        assert!(v.try_push_direct_in_place_at(2, "c"));
-        assert!(v.try_push_direct_in_place_at(3, "d☃"));
-        assert_eq!(v.to_string_value(), "abcd☃");
         // A length the caller did not expect: untouched.
-        assert!(!v.try_push_direct_in_place_at(2, "x"));
-        assert_eq!(v.to_string_value(), "abcd☃");
-        // A shared buffer: untouched, so the caller copies.
+        assert_eq!(v.take_unique_flat_str(3), None);
+        assert_eq!(v.to_string_value(), "ab");
+        // Taken: the value reads as the empty string while the buffer is out.
+        let mut buf = v.take_unique_flat_str(2).expect("unique flat buffer");
+        assert_eq!(v.to_string_value(), "");
+        buf.push_str("c☃");
+        v.restore_taken_str(buf);
+        assert_eq!(v.to_string_value(), "abc☃");
+        // A shared buffer is never taken, so an alias keeps its text.
         let alias = v.clone();
-        assert!(!v.try_push_direct_in_place_at(7, "x"));
-        assert_eq!(alias.to_string_value(), "abcd☃");
-        assert!(!Value::int(3).try_push_direct_in_place_at(0, "x"));
+        assert_eq!(v.take_unique_flat_str(5), None);
+        assert_eq!(alias.to_string_value(), "abc☃");
+        assert_eq!(Value::int(3).take_unique_flat_str(0), None);
     }
-
     /// The probe tests a word's tag with one masked compare; no other kind's
     /// word, including the other `Arc<String>`-backed kind and every int or
     /// num page, may pass it.
     #[test]
     #[cfg(feature = "jit")]
-    fn push_direct_at_refuses_every_non_str_word() {
+    fn take_unique_flat_str_refuses_every_non_str_word() {
         let others = [
             Value::int(0),
             Value::int(-1),
@@ -366,12 +346,11 @@ mod tests {
         ];
         for mut v in others {
             let before = format!("{v:?}");
-            assert!(!v.try_push_direct_in_place_at(0, "x"), "{before}");
-            assert!(!v.try_push_direct_in_place_at(2, "x"), "{before}");
+            assert_eq!(v.take_unique_flat_str(0), None, "{before}");
+            assert_eq!(v.take_unique_flat_str(2), None, "{before}");
         }
         let mut empty = Value::str(String::new());
-        assert!(empty.try_push_direct_in_place_at(0, "x"));
-        assert_eq!(empty.to_string_value(), "x");
+        assert_eq!(empty.take_unique_flat_str(0).as_deref(), Some(""));
     }
 
     #[test]
