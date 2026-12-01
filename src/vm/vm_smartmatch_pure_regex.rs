@@ -274,13 +274,11 @@ impl Interpreter {
         if tree_facts.contains_array_interpolation {
             return None;
         }
-        let keep_tree = tree_facts.contains_regex_value_interpolation
-            || tree_facts.interpolation_names.is_empty();
         let value = Value::regex_closure(
             std::sync::Arc::clone(&pattern),
             None,
             literal.regex_signature(),
-            keep_tree.then_some(tree),
+            Some(tree),
             None,
             literal.regex_declared_source_arc(),
         );
