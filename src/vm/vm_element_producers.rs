@@ -471,9 +471,13 @@ impl Interpreter {
                 target.hash_element_cells(|_, cell| cell)?,
             ));
         }
-        // `.kv` and `.pairs` hand the key back to the program, through
-        // `hash_typed_key`, which reads the hash -- so the keys are copied out
-        // of the promotion pass and decoded after it.
+        if method == "pairs" {
+            return Some(Value::seq_element_containers(
+                self.hash_element_pairs(target)?,
+            ));
+        }
+        // `.kv` hands the key back to the program through `hash_typed_key`,
+        // which reads the hash. Decode copied keys after the promotion pass.
         let cells = target.hash_element_cells(|k, cell| (k.to_string(), cell))?;
         let typed_keys = crate::runtime::utils::hash_uses_typed_keys(target);
         let decode = |k: &str| {
@@ -485,14 +489,10 @@ impl Interpreter {
         };
         let mut out: Vec<Value> = Vec::with_capacity(cells.len() * 2);
         for (k, cell) in cells {
-            if method == "pairs" {
-                out.push(Value::value_pair(decode(&k), cell));
-            } else {
-                // `.kv`: the key is NOT a container -- only the value is (the
-                // same asymmetry that keeps `.antipairs` off this path).
-                out.push(decode(&k));
-                out.push(cell);
-            }
+            // `.kv`: the key is NOT a container -- only the value is (the
+            // same asymmetry that keeps `.antipairs` off this path).
+            out.push(decode(&k));
+            out.push(cell);
         }
         Some(Value::seq_element_containers(out))
     }

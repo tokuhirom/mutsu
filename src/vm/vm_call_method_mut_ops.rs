@@ -905,12 +905,7 @@ impl Interpreter {
                             // container, and raku aliases it --
                             // `my Int $x; my $p = Pair.new("k", $x);
                             // $p.value = 5` leaves `$x` at 5.
-                            self.capture_var_cell_boxing_type_objects(
-                                code,
-                                name.as_str(),
-                                inner,
-                                slot_hint,
-                            )
+                            self.capture_rw_arg_cell(code, name.as_str(), inner, slot_hint)
                         } else {
                             inner
                         }
