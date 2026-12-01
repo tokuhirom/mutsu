@@ -14,6 +14,12 @@
 //!
 //! Both tiers lower the same IR, so a chunk means the same in either; only
 //! compile time and code quality differ.
+//!
+//! A small routine body the call counter makes hot (`vm_jit::try_enter`)
+//! starts in the fast tier as well, and compiles again in the speed tier once
+//! it has been called `MUTSU_JIT_UPGRADE_THRESHOLD` times (default 10,000).
+//! The speed tier spent ~4.5M instructions on a 9-op body, which a routine
+//! called a few thousand times never earns back (#19693).
 
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_jit::{JITBuilder, JITModule};
