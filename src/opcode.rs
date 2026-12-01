@@ -6,6 +6,7 @@ mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
     ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
 };
+mod fixed_container_locals;
 #[cfg(feature = "jit")]
 pub(crate) mod kernel_slot;
 mod lexsub_free_slots;
@@ -13,7 +14,6 @@ mod lexsub_free_slots;
 #[path = "opcode/nested_decl_names_tests.rs"]
 mod nested_decl_names_tests;
 mod proto_decl;
-mod fixed_container_locals;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;

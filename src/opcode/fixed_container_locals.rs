@@ -88,9 +88,9 @@ impl CompiledCode {
                     return false;
                 }
                 OpCode::GetLocalMetaAssign { slot: s, .. } if *s == slot => return false,
-                OpCode::LetSave { name_idx, slot: s, .. }
-                    if *s == Some(slot) || self.const_names(*name_idx, sym) =>
-                {
+                OpCode::LetSave {
+                    name_idx, slot: s, ..
+                } if *s == Some(slot) || self.const_names(*name_idx, sym) => {
                     return false;
                 }
                 OpCode::BindCallerVar { .. } | OpCode::IndirectSymbolBind(_) => return false,
