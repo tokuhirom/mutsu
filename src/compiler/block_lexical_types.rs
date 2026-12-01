@@ -26,6 +26,26 @@ use super::Compiler;
 use crate::symbol::Symbol;
 
 impl Compiler {
+    /// The nearest already-declared type in the lexical scopes around a
+    /// closure. Its identity is fixed where the closure is written, even if
+    /// a later sigilless declaration shadows its spelling in that block.
+    ///
+    /// Cost: O(s), s = enclosing lexical scopes.
+    pub(super) fn enclosing_declared_type_at_site(&self, name: &str) -> Option<String> {
+        if !self.in_closure_body
+            || !self
+                .enclosing_scopes
+                .iter()
+                .any(|frame| frame.has_future_sigilless(name))
+        {
+            return None;
+        }
+        self.enclosing_scopes
+            .iter()
+            .rev()
+            .find_map(|frame| frame.declared_type(name).map(str::to_string))
+    }
+
     /// Record a lexical type declared in the scope being compiled, unless that
     /// scope is the unit's top scope (see the module doc).
     ///

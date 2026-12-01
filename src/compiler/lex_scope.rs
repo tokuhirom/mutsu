@@ -39,6 +39,9 @@ pub(crate) struct ScopeFrame {
     /// from the scope's start (`EVAL` before `my $y` names it, #10511).
     /// Compile-time only, like `scalar_types`.
     predeclared: std::collections::HashSet<String>,
+    /// Sigilless declarations later in this scope's source. A closure compiled
+    /// before one must retain the type that was visible at its definition.
+    future_sigilless: std::collections::HashSet<String>,
     /// The types this scope declares (`class`/`role`, `our` or `my`), by the
     /// spelling the program writes, to the name the registry holds them
     /// under (a `my` type's storage name `Name\0<decl-id>`). An `OUTER::`
@@ -88,6 +91,16 @@ impl ScopeFrame {
         self.predeclared.insert(name.to_string());
     }
 
+    // Cost: O(|name|).
+    pub(crate) fn note_future_sigilless(&mut self, name: &str) {
+        self.future_sigilless.insert(name.to_string());
+    }
+
+    // Cost: O(|name|).
+    pub(crate) fn has_future_sigilless(&self, name: &str) -> bool {
+        self.future_sigilless.contains(name)
+    }
+
     /// The names this scope declares: those compiled so far and those its
     /// statement list declares later.
     // Cost: O(1) to build the iterator.
@@ -115,6 +128,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             slots: iter.into_iter().collect(),
             scalar_types: HashMap::new(),
             predeclared: std::collections::HashSet::new(),
+            future_sigilless: std::collections::HashSet::new(),
             types: HashMap::new(),
         }
     }
