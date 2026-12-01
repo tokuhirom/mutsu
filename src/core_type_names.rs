@@ -95,7 +95,10 @@ mod tests {
             .collect();
         assert!(names.len() > 1000);
         for pair in names.windows(2) {
-            assert!(pair[0] < pair[1], "core_type_names.txt must stay sorted: {pair:?}");
+            assert!(
+                pair[0] < pair[1],
+                "core_type_names.txt must stay sorted: {pair:?}"
+            );
         }
     }
 
