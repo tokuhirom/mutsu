@@ -48,6 +48,10 @@ impl LightClosureShape {
             || cc.is_routine
             || cc.is_supply_block_body
             || cc.static_name_lookup
+            // A callee's `CALLER::UNIT::` reaches the EVAL unit through such a
+            // closure's frame, which the light call does not open
+            // (ADR-12529 amendment A1 (c)).
+            || cc.eval_mainline_closure
             || cc.uses_capture
             || cc.reads_args_array
             || cc.reads_args_hash

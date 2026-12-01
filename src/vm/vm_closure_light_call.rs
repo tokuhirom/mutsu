@@ -343,7 +343,18 @@ impl Interpreter {
     fn light_lexical_calls_resolve(&self, shape: &LightClosureShape) -> bool {
         let wrapped = self.any_routine_wrapped();
         shape.lexical_calls.iter().all(|r| {
-            self.lexicals.frame_lexical_routines.contains_key(r)
+            // A routine that reads or writes a free variable resolves it
+            // through the env of the frame calling it, and the light frame
+            // has none of its own: `my sub twice { $p * 2 }` called from a
+            // light closure would read whichever `$p` the caller's env holds.
+            self.lexicals
+                .frame_lexical_routines
+                .get(r)
+                .is_some_and(|target| {
+                    target.cf.code.free_var_syms.is_empty()
+                        && target.cf.code.free_var_writes.is_empty()
+                        && target.cf.code.free_var_container_writes.is_empty()
+                })
                 && !(wrapped && self.routine_is_wrapped(r.name.as_str()))
         })
     }
