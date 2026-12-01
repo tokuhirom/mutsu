@@ -40,8 +40,9 @@ impl PackedStrs {
         &self.text[start..self.ends[i] as usize]
     }
 
-    /// Every entry, in order.
+    /// Every entry, in order (the generators' verifiers read it).
     // Cost: O(1) per entry.
+    #[cfg(test)]
     pub(crate) fn iter(&self) -> impl Iterator<Item = &'static str> + '_ {
         (0..self.len()).map(|i| self.get(i))
     }
