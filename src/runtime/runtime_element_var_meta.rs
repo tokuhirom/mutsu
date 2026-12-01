@@ -143,6 +143,15 @@ impl Interpreter {
         if matches!(element.view(), ValueView::Proxy { .. }) {
             return Ok(Value::proxy_var_object(element, String::new()));
         }
+        // Indexed `.VAR` now receives a shared cell for mutable elements.
+        // A Proxy bound into that element remains its own container, even
+        // after the cell producer has exposed the slot for reflection.
+        if let ValueView::ContainerRef(cell) = element.view() {
+            let stored = cell.load();
+            if matches!(stored.view(), ValueView::Proxy { .. }) {
+                return Ok(Value::proxy_var_object(stored, String::new()));
+            }
+        }
         // An element bound to a value (`%h<a> := [1, 2]`, `@a[0] := 42`) has
         // no container: rakudo's BIND-KEY/BIND-POS store the value itself, so
         // `.VAR` is that value (`Array`, `Int`), not a Scalar. mutsu keeps it
