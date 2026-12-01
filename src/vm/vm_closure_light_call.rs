@@ -128,7 +128,15 @@ impl Interpreter {
         // was until the call is admitted. A spread item the slip marked as a
         // named argument (a Pair) declines.
         let spread = if kinds.slip {
-            let args = Self::spread_slip_args(code, arg_sources_idx, &self.stack[start..]);
+            // A slipped slice carries its elements' own cells for an `is rw`
+            // parameter (#19780). Readonly binds take the values; an
+            // `is rw` / `is raw` parameter declines below, so the general
+            // call binds it to the cell.
+            let args: Vec<Value> =
+                Self::spread_slip_args(code, arg_sources_idx, &self.stack[start..])
+                    .into_iter()
+                    .map(|a| if a.is_container_ref() { a.deref_container() } else { a })
+                    .collect();
             if args
                 .iter()
                 .any(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
@@ -149,6 +157,14 @@ impl Interpreter {
             spread.as_deref().unwrap_or(&self.stack[start..]),
             sources_any,
         )?;
+        if spread.is_some()
+            && let LightBind::Def(params) = bind
+            && params
+                .iter()
+                .any(|p| p.bind() == crate::vm::ScalarParamBind::Keep)
+        {
+            return None;
+        }
         let base = match &spread {
             Some(args) => self.bind_closure_light(bind, args.len(), |_, i| args[i].clone())?,
             None => self.bind_closure_light(bind, arity, |me, i| me.stack[start + i].clone())?,

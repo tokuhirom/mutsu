@@ -199,6 +199,11 @@ impl LightClosureShape {
                 // reads a container by name; the light call refuses that
                 // context per call.
                 | OpCode::Index { .. }
+                // The element-cell producer (`|$A[1..3]` before `MakeSlip`,
+                // `$A[0].method`) reads only the container and key on the
+                // stack. A vivifying one may store into a location, so it
+                // stays out.
+                | OpCode::IndexInvocantRef { vivify: false, .. }
                 | OpCode::IndexAutovivifyLazyTerminal { .. }
                 // Value constructors over stack operands.
                 | OpCode::MakeRange
