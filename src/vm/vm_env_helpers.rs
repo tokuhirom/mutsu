@@ -3589,7 +3589,7 @@ impl Interpreter {
         result
     }
 
-    pub(super) fn locals_get_by_name(&self, code: &CompiledCode, name: &str) -> Option<Value> {
+    pub(crate) fn locals_get_by_name(&self, code: &CompiledCode, name: &str) -> Option<Value> {
         self.find_local_slot(code, name)
             .map(|slot| self.locals[slot].clone())
     }

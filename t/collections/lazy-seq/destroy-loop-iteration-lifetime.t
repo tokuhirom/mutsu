@@ -11,7 +11,7 @@ use Test;
 # mutsu does this only while some DESTROY exists; without one it cannot be
 # observed.
 
-plan 7;
+plan 8;
 
 my @log;
 my $made = 0;
@@ -81,3 +81,17 @@ is run({
     my @r = do for ^3 { my $v = Obj.new(n => "v$_"); $v.n };
     is @r.join(','), 'v0,v1,v2', 'a collecting loop sees each iteration\'s scalar';
 }
+
+sub map-lifetime() {
+    @log = ();
+    my @seen;
+    for (1..4).map({ Obj.new(n => $_) }) -> $o {
+        $*VM.request-garbage-collection;
+        @seen.push: $o.n ~ ':' ~ @log.elems;
+    }
+    $*VM.request-garbage-collection;
+    @seen.push: 'end:' ~ @log.elems;
+    @seen.join(' ')
+}
+is (await start { map-lifetime() }), '1:0 2:1 3:2 4:3 end:4',
+    'a map-produced object dies after its for iteration';

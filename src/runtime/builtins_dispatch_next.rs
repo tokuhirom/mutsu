@@ -507,20 +507,25 @@ impl Interpreter {
     /// MRO, but mutsu implements it natively (`bless`), so it never appears
     /// among the `MethodDef` candidates. `push_method_dispatch_frame`'s
     /// `new_base_override` is what guarantees the frame this leg exhausts.
-    /// Whether `invocant` is a type object whose class derives from `Range`,
-    /// `Pair` or `Seq`, the core types whose constructor a subclass's `new` defers
-    /// to instead of `Mu.new` (`dispatch_native_new` builds their payload).
+    /// Whether `invocant`'s class derives from a core type
+    /// whose constructor accepts positionals. Its subclass's `new` defers to
+    /// that native constructor rather than `Mu.new` (`dispatch_native_new`
+    /// builds the payload).
     // Cost: O(m), m = the class's MRO length.
     fn package_has_native_ctor_base(&self, invocant: &Value) -> bool {
-        let ValueView::Package(name) = invocant.view() else {
-            return false;
+        let class_name = match invocant.view() {
+            ValueView::Package(name) => name,
+            ValueView::Instance { class_name, .. } => class_name,
+            _ => return false,
         };
-        let name = name.resolve();
-        !matches!(name.as_str(), "Range" | "Pair" | "Seq")
-            && self
-                .mro_readonly(&name)
-                .iter()
-                .any(|c| matches!(c.as_str(), "Range" | "Pair" | "Seq"))
+        let name = class_name.resolve();
+        let mro = self.class_mro(&name);
+        mro.iter()
+            .skip(1)
+            .any(|c| *c == crate::sym!("Range") || *c == crate::sym!("Pair") || *c == crate::sym!("Seq"))
+            || crate::runtime::methods_object_dispatch_new::default_new_accepts_positionals(
+                mro.get(1..).unwrap_or_default(),
+            )
     }
 
     pub(super) fn native_mu_base(
@@ -552,11 +557,15 @@ impl Interpreter {
             // constructor of its native ancestor (`class R is Range`'s
             // `nextwith $min, $max`), which is not a `Mu.new` call.
             "new" if self.package_has_native_ctor_base(&invocant) => {
-                Some(self.dispatch_native_new(invocant, args.to_vec()))
+                let ctor_target = match invocant.view() {
+                    ValueView::Instance { class_name, .. } => Value::package(class_name),
+                    _ => invocant,
+                };
+                Some(self.dispatch_native_new(ctor_target, args.to_vec()))
             }
             // `Mu.bless` is the base candidate of a user `method bless`
             // (`callsame` / `nextsame` / `callwith` inside it).
-            "bless" => Some(self.dispatch_bless(&invocant, args.to_vec())),
+            "bless" => Some(self.dispatch_bless_call(&invocant, args.to_vec())),
             // A role mixin's `Mu.clone` keeps the composition (`R.new`'s
             // `method clone { nextwith(...) }`).
             "clone" if matches!(invocant.view(), ValueView::Mixin(..)) => self

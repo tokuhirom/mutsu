@@ -1,3 +1,5 @@
+#[cfg(feature = "jit")]
+use super::vm_lean_store_slot::LeanStoreSlot;
 use super::*;
 use crate::binding_desc::DeclaredConstraint;
 use crate::meta_ns::MetaNs;
@@ -411,10 +413,28 @@ impl Interpreter {
         code: &CompiledCode,
         idx: usize,
     ) -> bool {
+        self.metadata_clear_except_type_impl::<false>(code, idx)
+    }
+
+    /// [`Self::set_local_scalar_fast_metadata_clear_except_type`], with the
+    /// terms a `vm_lean_store_slot::LeanStoreSlot` settled at JIT compile time skipped when
+    /// `LEAN` (see [`Self::exec_set_local_scalar_lean`]).
+    // Cost: O(1).
+    #[inline(always)]
+    fn metadata_clear_except_type_impl<const LEAN: bool>(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+    ) -> bool {
         // The slot's name makes every name-derived branch inert (see the
         // bitmap's doc), and there is no `@`/`%`/`&`/attribute slot in play for
         // the wrapper's tied-store, `our`-sync and attribute-mirror steps either.
-        let Some(desc) = code.simple_scalar_local_desc(idx) else {
+        let desc = if LEAN {
+            code.binding_descs.get(idx)
+        } else {
+            code.simple_scalar_local_desc(idx)
+        };
+        let Some(desc) = desc else {
             return false;
         };
         // A plain `=` into an existing variable: no bind, rebind, `constant`,
@@ -426,7 +446,7 @@ impl Interpreter {
         if !self.mark_ctx.store_flags_clear() {
             return false;
         }
-        self.set_local_scalar_metadata_lanes_clear(code, idx, desc)
+        self.metadata_lanes_clear_impl::<LEAN>(code, idx, desc)
     }
 
     /// The metadata-lane half of [`Self::set_local_scalar_fast_metadata_clear_except_type`],
@@ -435,6 +455,19 @@ impl Interpreter {
     /// that could drift.
     #[inline]
     pub(super) fn set_local_scalar_metadata_lanes_clear(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+        desc: &crate::binding_desc::BindingDesc,
+    ) -> bool {
+        self.metadata_lanes_clear_impl::<false>(code, idx, desc)
+    }
+
+    /// [`Self::set_local_scalar_metadata_lanes_clear`]; `LEAN` skips the
+    /// `our`-locals term a `vm_lean_store_slot::LeanStoreSlot` settled.
+    // Cost: O(1).
+    #[inline(always)]
+    fn metadata_lanes_clear_impl<const LEAN: bool>(
         &self,
         code: &CompiledCode,
         idx: usize,
@@ -486,7 +519,7 @@ impl Interpreter {
                 .is_none_or(|name| Self::atomic_name_possible(name))
             || self.slot_has_sigilless_meta(code, idx, desc)
             || self.module.lexical_fatal_mode
-            || !code.our_locals.is_empty())
+            || (!LEAN && !code.our_locals.is_empty()))
     }
 
     /// Whether this slot's name carries a `:=`-bound decont marker, which a
@@ -641,14 +674,35 @@ impl Interpreter {
     }
 
     pub(super) fn exec_set_local_scalar_fast(&mut self, code: &CompiledCode, idx: u32) -> bool {
-        let idx = idx as usize;
+        self.set_local_scalar_fast_impl::<false>(code, idx as usize)
+    }
+
+    /// [`Self::exec_set_local_scalar_fast`] for a slot whose static facts a
+    /// [`LeanStoreSlot`] settled when the JIT compiled the store: the same
+    /// decisions in the same order, minus the terms those facts answer, all
+    /// inlined into the JIT's `set_local_lean` shim (#19537).
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    #[inline(always)]
+    pub(super) fn exec_set_local_scalar_lean(&mut self, code: &CompiledCode, idx: usize) -> bool {
+        debug_assert!(LeanStoreSlot::of(code, idx).is_some());
+        self.set_local_scalar_fast_impl::<true>(code, idx)
+    }
+
+    // Cost: O(1).
+    #[inline(always)]
+    fn set_local_scalar_fast_impl<const LEAN: bool>(
+        &mut self,
+        code: &CompiledCode,
+        idx: usize,
+    ) -> bool {
         // The slot's name, the pending store flavours, and every metadata lane
         // the full path would consult — see
         // `set_local_scalar_fast_metadata_clear`, which owns that list so the
         // in-place `~=` append can ask exactly the same question. The typed
         // term is split out (`slot_type_constraint_possible`) and answered
         // below against the incoming value instead.
-        if !self.set_local_scalar_fast_metadata_clear_except_type(code, idx) {
+        if !self.metadata_clear_except_type_impl::<LEAN>(code, idx) {
             return false;
         }
         // A native `int` slot stores an Int-valued enum (`Order::More` from a
@@ -657,10 +711,12 @@ impl Interpreter {
         // lets `my int $cmp; $cmp = by($a, $b)` take this lane. A value the
         // lane then declines reaches the typed store already unboxed, which
         // the store would have produced anyway.
-        if matches!(
-            code.declared_constraint(idx),
-            crate::binding_desc::DeclaredConstraint::NativeInt
-        ) && let Some(top) = self.stack.last_mut()
+        if !LEAN
+            && matches!(
+                code.declared_constraint(idx),
+                crate::binding_desc::DeclaredConstraint::NativeInt
+            )
+            && let Some(top) = self.stack.last_mut()
             && matches!(top.view(), ValueView::Bool(_) | ValueView::Enum { .. })
         {
             let v = std::mem::replace(top, Value::NIL);
@@ -683,7 +739,7 @@ impl Interpreter {
         // branch would not change the value — see
         // `native_typed_store_is_identity`. Asked here, before the commit
         // point, because it needs the value still on the stack.
-        if Self::slot_type_constraint_possible(code, idx) {
+        if !LEAN && Self::slot_type_constraint_possible(code, idx) {
             let Some(v) = self.stack.last() else {
                 return false;
             };
@@ -732,7 +788,9 @@ impl Interpreter {
         // `is_constant` / term-symbol terms of that condition are all settled
         // above, so only the two live tests remain. Only a mirrored store
         // needs a second handle on the value.
-        if code.needs_env_sync.get(idx).copied().unwrap_or(true) || code.mirrors_all_params() {
+        if (!LEAN && code.needs_env_sync.get(idx).copied().unwrap_or(true))
+            || code.mirrors_all_params()
+        {
             self.locals[idx] = val.clone();
             self.set_env_plain_lexical(&code.locals[idx], name_sym, val);
         } else {
@@ -1192,6 +1250,14 @@ impl Interpreter {
         let marks = self.mark_ctx.consume_for_store();
         let is_bind = marks.bind() || bind_source.is_some();
         let is_rebind = marks.rebind();
+        let topic_rebind_source_kind =
+            if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {
+                bind_source
+                    .as_deref()
+                    .and_then(|source| self.readonly_kind(source))
+            } else {
+                None
+            };
         let is_constant = marks.constant();
         let has_explicit_initializer = marks.explicit_initializer();
         let is_vardecl = marks.vardecl();
@@ -3954,6 +4020,7 @@ impl Interpreter {
             self.env_mut().insert(format!(".{}", attr), val.clone());
         }
         if name == "_"
+            && !is_rebind
             && !Self::is_topic_ro_assignment(&val)
             && let Some(ref source_var) = self.topic_state.topic_source_var
             && !source_var.starts_with('@')
@@ -3969,6 +4036,19 @@ impl Interpreter {
             if Self::attr_twigil_base(&sv).is_some() && !Self::is_non_mirrorable_attr_value(&val) {
                 self.write_self_attr_cell(&sv, val.clone());
             }
+        }
+        if name == "_" && is_rebind && self.topic_state.given_topic_depth > 0 {
+            // `$_ := value` replaces the topic's binding. Later writes in
+            // this given/with body must no longer target the old source.
+            if val.is_container_ref() {
+                self.unmark_readonly(name);
+            } else {
+                let kind = topic_rebind_source_kind.unwrap_or(crate::ast::ReadonlyKind::Immutable);
+                self.mark_readonly_with(name, kind);
+            }
+            self.topic_state.given_topic_rebound = true;
+            self.topic_state.topic_source_var = None;
+            self.topic_state.topic_container_source = None;
         }
         // ADR-0022 Slice 5: a companion env marker recording that `name` is a
         // `constant` — the runtime-visible twin of the compiler's

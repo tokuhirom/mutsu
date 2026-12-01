@@ -939,7 +939,7 @@ impl Interpreter {
         // would build a `Mu` instead. The type-object form takes the native
         // constructor path in `dispatch_qualified_non_instance_method`.
         if qualifier == "Mu" && actual_method == "bless" {
-            return Some(self.dispatch_bless(&Value::package(inst_class), args));
+            return Some(self.dispatch_bless_call(&Value::package(inst_class), args));
         }
 
         // A qualified call naming a builtin ancestor whose method is not a

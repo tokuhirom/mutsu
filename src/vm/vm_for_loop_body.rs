@@ -303,6 +303,9 @@ impl Interpreter {
                 ValueView::Str(s) => s.to_string(),
                 _ => unreachable!("ForLoop param must be a string constant"),
             });
+        let saved_param_readonly = param_name
+            .as_deref()
+            .and_then(|name| self.readonly_kind(name));
 
         // The loop parameter's env key and readonly-set name: the chunk's
         // pre-interned constant, so no iteration interns the name (the
@@ -842,6 +845,8 @@ impl Interpreter {
             topic_readonly,
             &quanthash_bind_params,
         );
+        // The body's native entry, looked up once rather than per iteration.
+        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(body_start, loop_end);
         'for_loop: loop {
             let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
                 Ok(Some(next)) => next,
@@ -1243,6 +1248,11 @@ impl Interpreter {
                 // the value-level `X::Assignment::RO` rather than a readonly
                 // variable.
                 let bare_sigilless_source = spec.source_items_are_bare && spec.param_sigilless;
+                // This iteration's binding shadows any same-named readonly
+                // binding outside the loop, including an `is copy` loop param.
+                if let Some(ref name) = param_name {
+                    self.unmark_readonly(name);
+                }
                 if (!spec.is_rw || ((bare_buffer_item || bare_sigilless_source) && !param_is_copy))
                     && !spec.param_slot_only
                     && let Some(ref name) = param_name
@@ -1330,7 +1340,8 @@ impl Interpreter {
                 if let Some(slot) = spec.block_callable_local {
                     self.push_block(self.locals[slot as usize].clone());
                 }
-                let mut body_result = self.run_range(code, run_start, loop_end, compiled_fns);
+                let mut body_result =
+                    self.run_for_body(code, &mut body_entry, run_start, compiled_fns);
                 if spec.block_callable_local.is_some() {
                     self.pop_block();
                 }
@@ -1703,10 +1714,8 @@ impl Interpreter {
                         if let Some(saved) = saved_topic_readonly {
                             self.restore_topic_readonly(saved);
                         }
-                        if (!spec.is_rw || spec.param_sigilless)
-                            && let Some(ref name) = param_name
-                        {
-                            self.unmark_readonly(name);
+                        if let Some(ref name) = param_name {
+                            self.restore_readonly(name, saved_param_readonly);
                         }
                         self.topic_state.topic_source_var = saved_topic_source;
                         self.topic_state.quanthash_bind_params = saved_quanthash_bind;
@@ -1719,10 +1728,8 @@ impl Interpreter {
                         if let Some(saved) = saved_topic_readonly {
                             self.restore_topic_readonly(saved);
                         }
-                        if (!spec.is_rw || spec.param_sigilless)
-                            && let Some(ref name) = param_name
-                        {
-                            self.unmark_readonly(name);
+                        if let Some(ref name) = param_name {
+                            self.restore_readonly(name, saved_param_readonly);
                         }
                         // Restore the loop param's prior binding on abnormal exit
                         // (`return`, an exception, an outer loop's `last`/`next`):
@@ -1751,11 +1758,9 @@ impl Interpreter {
         if let Some(saved) = saved_topic_readonly {
             self.restore_topic_readonly(saved);
         }
-        // Unmark readonly params after loop completion
-        if (!spec.is_rw || spec.param_sigilless)
-            && let Some(ref name) = param_name
-        {
-            self.unmark_readonly(name);
+        // Restore the shadowed binding's readonly state after loop completion.
+        if let Some(ref name) = param_name {
+            self.restore_readonly(name, saved_param_readonly);
         }
         // Restore saved multi-param values and readonly state
         for (name, saved_val, was_readonly, sigilless_ro, saved_local) in saved_multi_params {

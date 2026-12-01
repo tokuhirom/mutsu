@@ -284,16 +284,30 @@ impl TrirCompiler<'_> {
         if args.len() > u8::MAX as usize {
             return None;
         }
-        for a in args {
-            let got = self.compile_nqp_operand(a)?;
-            self.coerce(got, TrKind::Obj)?;
+        for (i, a) in args.iter().enumerate() {
+            if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
+                && let Expr::Literal(value) = a
+                && let Some(native) = crate::runtime::nqp_ops_text::nqp_string_literal(value)
+            {
+                let idx = self.add_const(native);
+                self.ops.push(TrOp::ConstObj(idx));
+            } else {
+                let got = self.compile_nqp_operand(a)?;
+                if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
+                    && got == TrKind::Int
+                {
+                    self.ops.push(TrOp::IntToStr);
+                } else {
+                    self.coerce(got, TrKind::Obj)?;
+                }
+            }
         }
         self.ops.push(TrOp::NqpOpGen {
             id,
             arity: args.len() as u8,
         });
         self.nqp_sourced = true;
-        self.nqp_int_result = nqp_op_returns_int(op);
+        self.nqp_int_result = crate::nqp_op_ids::nqp_op_returns_int(op);
         Some(TrKind::Obj)
     }
 
@@ -554,28 +568,4 @@ fn pure_form(p: crate::runtime::nqp_pure::NqpPure) -> Option<NqpForm> {
             return None;
         }
     })
-}
-
-/// Whether `nqp::op` returns a native int, by NQP's own naming: the typed
-/// `_i` ops, every `is*` predicate, and the int-valued queries.
-pub(super) fn nqp_op_returns_int(op: &str) -> bool {
-    op.ends_with("_i")
-        || op.starts_with("is")
-        || matches!(
-            op,
-            "eqat"
-                | "elems"
-                | "chars"
-                | "ord"
-                | "ordat"
-                | "index"
-                | "rindex"
-                | "findcclass"
-                | "findnotcclass"
-                | "existskey"
-                | "existspos"
-                | "eqaddr"
-                | "cmp_s"
-                | "cmp_n"
-        )
 }

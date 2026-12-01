@@ -2943,6 +2943,16 @@ impl Interpreter {
                                         .first()
                                         .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
                                 });
+                            if named_is_rw
+                                && source_name
+                                    .as_deref()
+                                    .is_some_and(|name| self.name_is_readonly_binding(name))
+                            {
+                                return Err(crate::runtime::utils::parameter_rw_not_container(
+                                    &param_display_name(pd),
+                                    &bound_value,
+                                ));
+                            }
                             if let Some(src) = source_name.filter(|_| !bound_value.is_container_ref()) {
                                 rw_bindings.push((storage_name.to_string(), src.clone()));
                                 let descriptor = src.clone();
@@ -3408,12 +3418,9 @@ impl Interpreter {
                         // So is a sigilless term bound to a plain value (`my
                         // \h = $map<a>`), marked readonly by its bind (#17677).
                         if is_rw
-                            && arg_source_name.as_deref().is_some_and(|name| {
-                                matches!(
-                                    self.readonly_kind(name),
-                                    Some(crate::ast::ReadonlyKind::Immutable)
-                                ) || self.sigilless_name_marked_readonly(name)
-                            })
+                            && arg_source_name
+                                .as_deref()
+                                .is_some_and(|name| self.name_is_readonly_binding(name))
                             && !arg_is_container_ref
                         {
                             return Err(crate::runtime::utils::parameter_rw_not_container(

@@ -1917,10 +1917,10 @@ impl Interpreter {
             assigned_value = Self::itemize_attr_store_value(attr_sigil, assigned_value);
             // The accessor named a container the attribute already holds, so
             // this is a store INTO that container, not a rebinding of the
-            // attribute (see `store_into_attr_container`). Doing it in place
-            // keeps the container's identity -- and keeps a concurrent writer
-            // from committing a stale copy of the whole attribute map over
-            // another thread's write.
+            // attribute (see `store_into_attr_container`). Normally doing it
+            // in place keeps the container's identity and avoids committing a
+            // stale copy of the attribute map. A twiddled clone instead takes
+            // its one pending detach on whole assignment (#19636).
             //
             // That is an `@`/`%` rule, and the guard is not decoration: a `$`
             // attribute is a Scalar, and `$obj.w = {b => 2}` REBINDS it to the
@@ -1930,13 +1930,16 @@ impl Interpreter {
             // rebinding"). Adopting in place also silently dropped the
             // itemization the store had just applied, because the destination
             // container kept its own older tag (#9023).
+            let store_key = owner_key.as_deref().unwrap_or(attr_name.as_str());
+            let detaches = matches!(attr_sigil, '@' | '%')
+                && attributes.peek(|map| map.take_detach_on_store(store_key));
             if matches!(attr_sigil, '@' | '%')
+                && !detaches
                 && let Some(existing) = updated.get(&attr_name).cloned()
                 && Self::store_into_attr_container(&existing, &assigned_value)
             {
                 return Ok(assigned_value);
             }
-            let store_key = owner_key.as_deref().unwrap_or(attr_name.as_str());
             if attr_sigil == '$'
                 && !updated
                     .get(store_key)

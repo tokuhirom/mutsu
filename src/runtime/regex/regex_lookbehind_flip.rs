@@ -113,6 +113,32 @@ fn reversed_clusters(chars: &[char], lo: usize, hi: usize) -> Vec<char> {
     out
 }
 
+/// The longest window [`reverse_simple_window`] reverses on the stack.
+const STACK_WINDOW: usize = 64;
+
+/// `chars[lo..hi]` reversed into `buf`, when the window fits and every
+/// character in it is a grapheme cluster of its own: ASCII other than `\r`
+/// (no ASCII character is a combining mark, and only `\r` starts a
+/// two-character cluster). Then cluster order and character order agree, and
+/// this is exactly [`reversed_clusters`]. `None` otherwise.
+// Cost: O(hi - lo).
+fn reverse_simple_window<'b>(
+    chars: &[char],
+    lo: usize,
+    hi: usize,
+    buf: &'b mut [char; STACK_WINDOW],
+) -> Option<&'b [char]> {
+    let window = &chars[lo..hi];
+    if window.len() > STACK_WINDOW || !window.iter().all(|&c| c.is_ascii() && c != '\r') {
+        return None;
+    }
+    let out = &mut buf[..window.len()];
+    for (slot, &c) in out.iter_mut().zip(window.iter().rev()) {
+        *slot = c;
+    }
+    Some(out)
+}
+
 impl Interpreter {
     /// Whether the look-behind `pattern` matches ending at `pos`, matched as
     /// rakudo does (see the module doc); `None` when the pattern is not one
@@ -154,9 +180,21 @@ impl Interpreter {
         } else {
             chars.len()
         };
-        let reversed = reversed_clusters(chars, lo, hi);
+        // A short window of one-codepoint clusters (the usual look-behind
+        // over ordinary text) is reversed into a stack buffer: the general
+        // path's two heap allocations and its per-character cluster walk cost
+        // more than the flipped match itself. Same reversal, same result.
+        let mut stack = ['\0'; STACK_WINDOW];
+        let heap;
+        let reversed: &[char] = match reverse_simple_window(chars, lo, hi, &mut stack) {
+            Some(reversed) => reversed,
+            None => {
+                heap = reversed_clusters(chars, lo, hi);
+                &heap
+            }
+        };
         Some(
-            self.regex_match_end_from_caps_in_pkg(&flipped, &reversed, hi - pos, pkg)
+            self.regex_match_end_from_caps_in_pkg(&flipped, reversed, hi - pos, pkg)
                 .is_some(),
         )
     }
@@ -173,5 +211,24 @@ mod tests {
         assert_eq!(rev, "b\r\ne\u{301}a");
         let rev: String = reversed_clusters(&chars, 1, 3).into_iter().collect();
         assert_eq!(rev, "e\u{301}");
+    }
+
+    #[test]
+    fn simple_window_matches_the_cluster_reversal() {
+        let mut buf = ['\0'; STACK_WINDOW];
+        // ASCII, including a lone `\n` and a combining mark just past `hi`.
+        let chars: Vec<char> = "price=42 a\nb\u{301}".chars().collect();
+        for (lo, hi) in [(0, 6), (2, 9), (0, 11), (5, 5)] {
+            let fast = reverse_simple_window(&chars, lo, hi, &mut buf).map(<[char]>::to_vec);
+            assert_eq!(fast, Some(reversed_clusters(&chars, lo, hi)), "{lo}..{hi}");
+        }
+        // `\r`, a non-ASCII character, or a window longer than the buffer
+        // takes the cluster-aware path.
+        let crlf: Vec<char> = "a\r\nb".chars().collect();
+        assert!(reverse_simple_window(&crlf, 0, 4, &mut buf).is_none());
+        let marked: Vec<char> = "ae\u{301}".chars().collect();
+        assert!(reverse_simple_window(&marked, 0, 3, &mut buf).is_none());
+        let long: Vec<char> = "x".repeat(STACK_WINDOW + 1).chars().collect();
+        assert!(reverse_simple_window(&long, 0, long.len(), &mut buf).is_none());
     }
 }

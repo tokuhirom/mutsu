@@ -17,9 +17,8 @@ impl Interpreter {
     ///
     /// A value tagged `wrap` takes its `WrapVarRef` now, in the caller's
     /// frame, as the op would have at the argument. At a sub call site
-    /// (`method_site` false) the `VarRef` is the site's provenance, not the
-    /// Pair's value: an already-resolved container inside it is kept, as the
-    /// old in-band form kept it. At a method call site the Pair holds the
+    /// (`method_site` false) the `VarRef` identifies the caller's container,
+    /// which the Pair keeps for wrappers and capture parameters. At a method call site the Pair holds the
     /// `VarRef` itself, the lazy Pair `MakeNamedArg { lazy: true }` built,
     /// which the site resolves next (`vm_lazy_named_args`). A `readonly`
     /// value takes the readonly binding container `MakeNamedArg { readonly:
@@ -54,7 +53,25 @@ impl Interpreter {
                     ),
                 ))
             } else if !method_site && val.is_varref() {
-                crate::runtime::types::unwrap_varref_value(val)
+                if let Some((name, inner, _)) = val.as_varref() {
+                    let plain_scalar = name
+                        .as_str()
+                        .as_bytes()
+                        .first()
+                        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_');
+                    if !plain_scalar || self.name_is_readonly_binding(name.as_str()) {
+                        inner.clone()
+                    } else {
+                        self.capture_named_arg_cell(
+                            code,
+                            name.as_str(),
+                            inner.clone(),
+                            val.varref_slot(),
+                        )
+                    }
+                } else {
+                    val
+                }
             } else {
                 val
             };

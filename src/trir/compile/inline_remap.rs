@@ -314,6 +314,7 @@ impl TrirCompiler<'_> {
             | TrOp::GeN
             | TrOp::IntToNum
             | TrOp::NumToInt
+            | TrOp::IntToStr
             | TrOp::WrapI { .. }
             | TrOp::BoxI
             | TrOp::BoxN
@@ -338,6 +339,7 @@ impl TrirCompiler<'_> {
             | TrOp::TruthyDefined
             | TrOp::NewHash
             | TrOp::NewArray
+            | TrOp::NewTypedArray(_)
             | TrOp::MakeListN(_)
             | TrOp::TruthyObj
             | TrOp::NqpOpGen { .. }

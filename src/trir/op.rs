@@ -103,6 +103,8 @@ pub(crate) enum TrOp {
     IntToNum,
     /// Truncate a num-bank double to an integer.
     NumToInt,
+    /// Turn a native integer into a boxed Str for an NQP string operand.
+    IntToStr,
     /// Wrap the top of the int bank to a sized native integer (`uint32`,
     /// `int8`, ...), exactly as storing into such a variable does: the low
     /// `bits` bits, sign-extended when `signed`.
@@ -260,6 +262,8 @@ pub(crate) enum TrOp {
     NewHash,
     /// Push a fresh empty `Array`, for the same reason.
     NewArray,
+    /// Push a fresh typed `Array` with its element and native backing metadata.
+    NewTypedArray(String),
     /// Pop `n` boxed values and push them as a `List`.
     ///
     /// A comma list in value position. `JSON::Fast`'s `parse-obj` has one:

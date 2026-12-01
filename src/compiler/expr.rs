@@ -569,6 +569,14 @@ impl Compiler {
                     // ~0.5 ms per read inside `compute`).
                     let key = crate::runtime::term_names::term_key(name);
                     self.emit_outer_term_constant_read(key);
+                } else if let Some(registered) = self.enclosing_declared_type_at_site(name) {
+                    // A closure binds a type at its definition site. A later
+                    // `my \X` in the creating block must not retarget that
+                    // closure's bare `X` when the closure is called (#19642).
+                    let idx = self
+                        .code
+                        .add_constant(Value::package(Symbol::intern(&registered)));
+                    self.code.emit(OpCode::LoadConst(idx));
                 } else if let Some(&slot) = self.local_map.get(name.as_str()) {
                     if self.constant_vars_in_scope.contains(name.as_str())
                         || name == "self"

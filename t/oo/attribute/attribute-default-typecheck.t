@@ -1,6 +1,6 @@
 use Test;
 
-plan 10;
+plan 13;
 
 # An attribute initializer that can NEVER satisfy the constraint — a *defined*
 # value of the wrong type, or any defined value for a `:U` — is rejected when
@@ -51,3 +51,16 @@ is OK1.new.n, 5, 'a satisfying :D default is untouched';
 
 class OK2 { has Int:U $.n = Int }
 is OK2.new.n.^name, 'Int', 'a type-object default satisfies :U';
+
+# A constructor argument is an assignment, not an attribute default. This
+# distinction applies to both ordinary and required `:U` attributes.
+class ProvidedU { has Int:U $.n }
+throws-like { ProvidedU.new(n => 3) }, X::TypeCheck::Assignment,
+    message => 'Type check failed in assignment to $!n; expected Int:U but got Int (3)',
+    'a defined constructor argument fails the :U assignment check';
+
+class RequiredU { has Int:U $.n is required }
+throws-like { RequiredU.new(n => 3) }, X::TypeCheck::Assignment,
+    message => 'Type check failed in assignment to $!n; expected Int:U but got Int (3)',
+    'a required :U attribute also checks a provided defined value';
+is RequiredU.new(n => Int).n, Int, 'a type-object constructor argument satisfies :U';

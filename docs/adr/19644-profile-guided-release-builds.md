@@ -1,6 +1,6 @@
 # ADR-19644: Profile-guided release and bench builds
 
-- **Status**: Accepted (maintainer, via orchestrator chat, 2026-11-29; condition: verify the macOS release legs with a `workflow_dispatch` of release.yml before the next `v*` tag)
+- **Status**: Superseded by ADR-19700 (corpus selection changed; the other decisions and macOS verification condition remain in effect)
 
 ## Context
 

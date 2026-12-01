@@ -356,6 +356,15 @@ impl Interpreter {
                     self.stack[args_base + param_idx].view()
                 {
                     let name = name.resolve();
+                    if self.name_is_readonly_binding(&name) {
+                        let err = crate::runtime::utils::parameter_rw_not_container(
+                            &crate::runtime::types::param_display_name(pd),
+                            &self.stack[args_base + param_idx],
+                        );
+                        self.current_unit = saved_unit;
+                        self.stack.truncate(args_base);
+                        return Err(err);
+                    }
                     let inner = value.clone();
                     // `_boxing_type_objects`, not plain `capture_var_cell`:
                     // an uninitialized `my $var;` still holds a real,
