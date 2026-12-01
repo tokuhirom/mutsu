@@ -270,17 +270,15 @@ impl Interpreter {
         place: StorePlace,
         name: &str,
         cell_addr: &mut Option<usize>,
-    ) -> Option<&mut Value> {
+    ) -> Option<crate::value::PlaceMut<'_>> {
         match place {
             StorePlace::Slot { slot } => {
                 let root = self.locals.get_mut(slot)? as *mut Value;
                 // SAFETY: `root` points into `self.locals`, which nothing else
-                // borrows while the returned reference is held; a descended
-                // pointer points into a cell the slot keeps alive (see
-                // `descend_container_ref`).
-                let descended = unsafe { Self::descend_container_ref_tracked(root, cell_addr) };
-                // SAFETY: `descended` was derived from `root` just above.
-                Some(unsafe { &mut *descended })
+                // borrows while the returned reference is held; a cell the
+                // slot holds is edited through `PlaceMut` (see
+                // `value::cell_edit`).
+                Some(unsafe { Self::place_mut_from_root(root, cell_addr) })
             }
             StorePlace::Named if name == "self" && self.frame_invocant_ref().is_some() => {
                 let root = self.frame_invocant_mut()? as *mut Value;
@@ -288,9 +286,7 @@ impl Interpreter {
                 // which nothing else borrows while the returned reference is
                 // held; a descended pointer points into a cell the record's
                 // value keeps alive (see `descend_container_ref`).
-                let descended = unsafe { Self::descend_container_ref_tracked(root, cell_addr) };
-                // SAFETY: `descended` was derived from `root` just above.
-                Some(unsafe { &mut *descended })
+                Some(unsafe { Self::place_mut_from_root(root, cell_addr) })
             }
             StorePlace::Named => self.env_root_descended_mut_tracked(name, cell_addr),
         }
@@ -298,7 +294,11 @@ impl Interpreter {
 
     /// [`Self::place_root_mut_tracked`] without the cell report.
     // Cost: as `place_root_mut_tracked`.
-    pub(super) fn place_root_mut(&mut self, place: StorePlace, name: &str) -> Option<&mut Value> {
+    pub(super) fn place_root_mut(
+        &mut self,
+        place: StorePlace,
+        name: &str,
+    ) -> Option<crate::value::PlaceMut<'_>> {
         self.place_root_mut_tracked(place, name, &mut None)
     }
 

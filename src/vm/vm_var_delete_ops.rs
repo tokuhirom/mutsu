@@ -60,7 +60,7 @@ impl Interpreter {
     fn trim_trailing_array_holes(&mut self, place: StorePlace, var_name: &str) {
         // The same root `unmark_initialized_indices` recorded the holes on (a
         // unit lexical slot, or the array inside a `ContainerRef` cell).
-        let Some(container) = self.place_root_mut(place, var_name) else {
+        let Some(mut container) = self.place_root_mut(place, var_name) else {
             return;
         };
         container.with_array_mut(|items, kind| {

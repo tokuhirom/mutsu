@@ -34,7 +34,7 @@ impl Interpreter {
         // here would clone a shared array and sever the by-ref alias, so a
         // subsequent `.push` on the original would be lost
         // (t/array-push-byref-coherence).
-        if let Some(root) = self.place_root_mut(place, var_name) {
+        if let Some(mut root) = self.place_root_mut(place, var_name) {
             root.with_array_mut(|items, _| {
                 let data: &mut crate::value::ArrayData = if crate::gc::Gc::strong_count(items) > 1 {
                     // SAFETY: aliased in-place mutation of a shared array; same
@@ -82,7 +82,7 @@ impl Interpreter {
                 return;
             }
         }
-        if let Some(root) = self.place_root_mut(place, var_name) {
+        if let Some(mut root) = self.place_root_mut(place, var_name) {
             root.with_array_mut(|items, _| {
                 // Container identity (§3): write through a shared node.
                 let data = crate::value::gc_data_mut(items);

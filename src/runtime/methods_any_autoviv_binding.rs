@@ -37,7 +37,7 @@ impl Interpreter {
         // binding here detaches the vivified array from that element, so later
         // reads still see Any. Descend through the alias when one exists;
         // ordinary lexical variables retain the old env fallback.
-        if let Some(slot) = self.env_root_descended_mut(name) {
+        if let Some(mut slot) = self.env_root_descended_mut(name) {
             *slot = vivified.clone();
         } else {
             self.env_mut().insert(name.to_string(), vivified.clone());

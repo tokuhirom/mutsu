@@ -41,6 +41,10 @@ pub(crate) enum ReceiverPlace<'a> {
         /// caller's *variable* reads them ([`Self::arg_source`]); empty when the
         /// call carried none.
         arg_sources: &'a [Option<String>],
+        /// The edit of the `:=`-bound cell the binding resolves to, once
+        /// [`ReceiverPlace::slot`] started one on a multi-threaded program;
+        /// published when the place is dropped (see `value::cell_edit`).
+        held: Option<crate::value::cell_edit::CellEdit>,
     },
     /// A container with no binding: an `is Array` instance's storage, a
     /// by-value receiver (`f().push(1)`, `[1, 2].pop`).
@@ -65,6 +69,7 @@ impl<'a> ReceiverPlace<'a> {
             value,
             code: None,
             arg_sources: &[],
+            held: None,
         }
     }
 
@@ -77,6 +82,7 @@ impl<'a> ReceiverPlace<'a> {
             value,
             code: Some(code),
             arg_sources: &[],
+            held: None,
         }
     }
 
@@ -97,6 +103,7 @@ impl<'a> ReceiverPlace<'a> {
                 value,
                 code: *code,
                 arg_sources,
+                held: None,
             }),
             ReceiverPlace::Detached(_) | ReceiverPlace::Cell { .. } => None,
         }
@@ -210,8 +217,16 @@ impl<'a> ReceiverPlace<'a> {
         match self {
             // `self` lives in the frame's record, not in the env (ADR-14843).
             ReceiverPlace::Var { name, .. } if *name == "self" => interp.frame_invocant_mut(),
-            ReceiverPlace::Var { name, .. } if !name.is_empty() => {
-                interp.env_root_descended_mut(name)
+            ReceiverPlace::Var { name, held, .. } if !name.is_empty() => {
+                // A second call in the same row continues the same edit, so it
+                // sees what the first wrote.
+                if held.is_none() {
+                    match interp.env_root_descended_mut(name)?.into_edit() {
+                        Err(slot) => return Some(slot),
+                        Ok(edit) => *held = Some(edit),
+                    }
+                }
+                held.as_deref_mut()
             }
             ReceiverPlace::Var { .. } | ReceiverPlace::Cell { .. } => None,
             ReceiverPlace::Detached(value) => Some(&mut **value),
@@ -233,8 +248,13 @@ impl<'a> ReceiverPlace<'a> {
             return None;
         }
         let mut addr = None;
-        let slot = std::ptr::from_mut(interp.env_root_descended_mut_tracked(name, &mut addr)?);
+        let place = interp.env_root_descended_mut_tracked(name, &mut addr)?;
         let addr = addr?;
+        // A held edit is already a reference taken under the cell's mutex.
+        let slot = match place.into_edit() {
+            Ok(edit) => return Some((addr, (*edit).clone())),
+            Err(slot) => std::ptr::from_mut(slot),
+        };
         // The slot lives inside the cell and is written through this same kind
         // of pointer by a thread holding the cell's stripe, so clone it under
         // that stripe: unguarded, the clone can take a refcount on the node

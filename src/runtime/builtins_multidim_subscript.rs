@@ -770,7 +770,7 @@ impl Interpreter {
                 // nothing.
                 let was_array = self
                     .env_root_descended_mut(var_name)
-                    .and_then(|entry| {
+                    .and_then(|mut entry| {
                         entry.with_array_mut(|live, _| {
                             let hole_value =
                                 Value::package(crate::symbol::Symbol::intern(&hole_type));
@@ -959,7 +959,7 @@ impl Interpreter {
             // `ValueView::Hash`, so the whole `:delete` half of an adverb pair
             // (`%h<a c>:delete:p`, `:delete:k`, ...) was silently dropped while
             // the `:p`/`:k` half still answered correctly.
-            && let Some(entry) = self.env_root_descended_mut(var_name)
+            && let Some(mut entry) = self.env_root_descended_mut(var_name)
         {
             entry.with_hash_mut(|map| {
                 let h = crate::value::gc_data_mut(map);

@@ -610,6 +610,8 @@ mod bareword_site;
 pub(crate) mod buf_class_names;
 pub(crate) mod call_args;
 pub(crate) mod capture_text;
+pub(crate) mod cell_edit;
+pub(crate) use cell_edit::PlaceMut;
 pub(crate) mod cell_publish;
 pub(crate) mod cell_snapshot;
 pub(crate) mod compare;
