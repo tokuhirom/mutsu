@@ -32,7 +32,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 1,
-        "secs": 22.25,
+        "secs": 34.43,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -44,7 +44,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.08,
+        "secs": 0.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -54,7 +54,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.56,
+        "secs": 0.9,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -68,7 +68,7 @@
         "nok": 2,
         "ok": 9,
         "plan": 11,
-        "secs": 0.76,
+        "secs": 1.02,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -78,11 +78,11 @@
       "cmp": "no_baseline",
       "path": "t/02-functions.t",
       "raku": {
-        "first_failure": "Failed to open file /home/runner/work/_temp/_runner_file_commands/set_env_542974f7-b3c7-490f-8ad7-5efb09fde226: Read-only file system",
+        "first_failure": "Failed to open file /home/runner/work/_temp/_runner_file_commands/set_env_339e8602-4cb6-45c9-a022-66afff3163e5: Read-only file system",
         "nok": 0,
         "ok": 1,
         "plan": null,
-        "secs": 7.61,
+        "secs": 12.19,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -94,10 +94,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-11-30",
+    "date": "2026-12-01",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "bcad3a42",
+    "mutsu_commit": "9a06268f",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
