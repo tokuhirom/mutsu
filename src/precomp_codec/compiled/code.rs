@@ -199,6 +199,7 @@ impl Encode for CompiledCode {
             stmt_pool_bodies: _,
             stmt_pool_signatures: _,
             arg_source_decodes: _,
+            sigilless_param_slots: _,
             #[cfg(feature = "jit")]
                 jit: _,
         } = self;
@@ -550,6 +551,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             stmt_pool_bodies: Default::default(),
             stmt_pool_signatures: Default::default(),
             arg_source_decodes: Default::default(),
+            sigilless_param_slots: Default::default(),
             #[cfg(feature = "jit")]
             jit: Default::default(),
         })

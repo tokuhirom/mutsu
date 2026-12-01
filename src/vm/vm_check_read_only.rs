@@ -102,7 +102,7 @@ impl Interpreter {
         // keeps (#19455): readonly decides as the marker branch below would,
         // writable lets the store through (it shadows any same-named marker
         // an outer frame left visible).
-        match self.light_sigilless_sym_mark(code.const_sym(name_idx)) {
+        match self.light_sigilless_sym_mark(code, code.const_sym(name_idx)) {
             Some(true) => return self.lean_readonly_term_assign(code, name_idx),
             Some(false) => return Ok(()),
             None => {}
@@ -430,7 +430,7 @@ impl Interpreter {
             return Err(self.incdec_readonly_error(code, op, name));
         }
         // A light-bound sigilless parameter's verdict (#19455).
-        match self.light_sigilless_sym_mark(name_sym) {
+        match self.light_sigilless_sym_mark(code, name_sym) {
             Some(true) => return Err(self.incdec_readonly_error(code, op, name)),
             Some(false) => return Ok(()),
             None => {}
@@ -479,7 +479,7 @@ impl Interpreter {
             return Err(self.readonly_term_error(code, name_sym, name));
         }
         // A light-bound sigilless parameter's verdict (#19455).
-        match self.light_sigilless_sym_mark(name_sym) {
+        match self.light_sigilless_sym_mark(code, name_sym) {
             Some(true) => return Err(self.readonly_term_error(code, name_sym, name)),
             Some(false) => return Ok(()),
             None => {}

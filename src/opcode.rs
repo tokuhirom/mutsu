@@ -8569,6 +8569,9 @@ pub(crate) struct CompiledCode {
     /// same on every execution, so they are decoded once rather than
     /// re-allocated (a vector and a `String` per named argument) per call.
     pub(crate) arg_source_decodes: std::sync::OnceLock<ArgSourceDecodes>,
+    /// Lazily-built `(slot, readonly-marker key)` of each sigilless parameter
+    /// of this routine body (see [`Self::sigilless_param_slots`]).
+    pub(crate) sigilless_param_slots: std::sync::OnceLock<Box<[(u32, Symbol)]>>,
     /// Per-chunk JIT hotness counter and compiled-entry cache (ADR-0004 J1).
     #[cfg(feature = "jit")]
     pub(crate) jit: JitCodeState,
@@ -9235,6 +9238,7 @@ impl CompiledCode {
             stmt_pool_bodies: std::sync::OnceLock::new(),
             stmt_pool_signatures: std::sync::OnceLock::new(),
             arg_source_decodes: std::sync::OnceLock::new(),
+            sigilless_param_slots: std::sync::OnceLock::new(),
             #[cfg(feature = "jit")]
             jit: JitCodeState::default(),
         }
@@ -9472,6 +9476,37 @@ impl CompiledCode {
             // The pool grew after the side table was sized: decode uncached.
             None => decode().map(std::borrow::Cow::Owned),
         }
+    }
+
+    /// The local slot of each sigilless parameter in `params` (this body's own
+    /// signature) that has one, with the interned
+    /// `__mutsu_sigilless_readonly::<name>` key the general binder writes for
+    /// it. Built once per body, on the first call that asks; a name declared
+    /// twice in the body has no single slot and is left out.
+    // Cost: O(1) after the first call; the first is O(p * l), p = params,
+    // l = locals.
+    pub(crate) fn sigilless_param_slots(
+        &self,
+        params: &[crate::ast::ParamDef],
+    ) -> &[(u32, Symbol)] {
+        self.sigilless_param_slots.get_or_init(|| {
+            params
+                .iter()
+                .filter(|pd| pd.sigilless && !pd.name.is_empty())
+                .filter_map(|pd| {
+                    let storage = pd.storage_name();
+                    let sym = Symbol::lookup(&storage)?;
+                    let slot = self.locals_sym.iter().position(|&s| s == sym)?;
+                    if self.dup_named_locals.get(slot).copied().unwrap_or(true) {
+                        return None;
+                    }
+                    Some((
+                        slot as u32,
+                        crate::meta_ns::MetaNs::SigillessReadonly.key(sym),
+                    ))
+                })
+                .collect()
+        })
     }
 
     pub(crate) fn closure_body_arc(&self, idx: usize) -> std::sync::Arc<Vec<Stmt>> {

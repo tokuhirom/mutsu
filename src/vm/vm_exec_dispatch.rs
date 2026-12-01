@@ -7621,7 +7621,7 @@ impl Interpreter {
                         Some((name, _, _)) => {
                             // A light-bound sigilless parameter answers from
                             // its frame's record (#19455).
-                            if let Some(readonly) = self.light_sigilless_sym_mark(name) {
+                            if let Some(readonly) = self.light_sigilless_sym_mark(code, name) {
                                 return !readonly;
                             }
                             return !name.with_str(|s| {
