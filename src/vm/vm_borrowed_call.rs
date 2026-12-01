@@ -277,31 +277,19 @@ impl Interpreter {
     /// and the word is not a cell (which the fast path reads through).
     // Cost: O(1).
     fn get_local_reads_plain_clone(&self, code: &CompiledCode, idx: usize) -> bool {
-        self.get_local_fast_slot(code, idx)
-            .is_some_and(|val| val.is_plain_local_read())
-    }
-
-    /// The slot `GetLocal(idx)` in `code` reads through its scalar fast path:
-    /// none of the arms in front of that path applies, its condition holds,
-    /// and the word is either pushed as a clone (`is_plain_local_read`) or is
-    /// a cell whose value is pushed (`push_slot_cell_read`). `None` when the
-    /// read takes any other arm.
-    // Cost: O(1).
-    pub(super) fn get_local_fast_slot(&self, code: &CompiledCode, idx: usize) -> Option<&Value> {
         if (code.slot_frame_body && super::vm_method_slot_frame::slot_attr_read(code, idx))
             || self.rw_return_context
             || code.local_sym(idx).is_some_and(|sym| {
                 code.forced_free_var_syms.contains(&sym) && code.param_locals.contains(&sym)
             })
         {
-            return None;
+            return false;
         }
         let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
-        if !self.local_fast_read_name_ok(code, idx, unspoiled) {
-            return None;
-        }
-        self.locals
-            .get(idx)
-            .filter(|val| val.is_plain_local_read() || val.is_container_ref())
+        self.local_fast_read_name_ok(code, idx, unspoiled)
+            && self
+                .locals
+                .get(idx)
+                .is_some_and(|val| val.is_plain_local_read())
     }
 }
