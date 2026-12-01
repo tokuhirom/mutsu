@@ -12,17 +12,63 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-static NAMES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
-    include_str!("core_type_names.txt")
-        .lines()
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .collect()
-});
+/// The generated list: one name per line, sorted bytewise, `#` comments.
+const TEXT: &str = include_str!("core_type_names.txt");
+
+/// Whether the line `text[start..end]` names a type (not blank, not a comment).
+// Cost: O(1); compile time only.
+const fn is_entry(text: &[u8], start: usize, end: usize) -> bool {
+    end > start && text[start] != b'#'
+}
+
+/// How many names [`TEXT`] lists.
+// Cost: O(n), n = bytes of the list; compile time only.
+const fn count_entries(text: &str) -> usize {
+    let b = text.as_bytes();
+    let (mut i, mut start, mut n) = (0, 0, 0);
+    while i <= b.len() {
+        if i == b.len() || b[i] == b'\n' {
+            if is_entry(b, start, i) {
+                n += 1;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+/// The `(start, end)` byte span of every name in [`TEXT`], in file order.
+// Cost: O(n), n = bytes of the list; compile time only.
+const fn entry_spans<const N: usize>(text: &str) -> [(u32, u32); N] {
+    let b = text.as_bytes();
+    let mut out = [(0u32, 0u32); N];
+    let (mut i, mut start, mut k) = (0, 0, 0);
+    while i <= b.len() {
+        if i == b.len() || b[i] == b'\n' {
+            if is_entry(b, start, i) {
+                out[k] = (start as u32, i as u32);
+                k += 1;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Where each name of [`TEXT`] is, computed by the compiler: a lookup is a
+/// binary search over the sorted list, with nothing built at run time. The
+/// set it replaced was hashed together on the first lookup of every
+/// process, ~1.3M instructions in every `use Test` program (#19821).
+static SPANS: [(u32, u32); count_entries(TEXT)] = entry_spans(TEXT);
 
 /// Whether `name` is a type the CORE setting declares.
-// Cost: O(k), k = length of `name` (one hash lookup; the set is built once).
+// Cost: O(k log n), k = length of `name`, n = names in the list.
 pub(crate) fn contains(name: &str) -> bool {
-    NAMES.contains(name)
+    SPANS
+        .binary_search_by(|&(start, end)| TEXT[start as usize..end as usize].cmp(name))
+        .is_ok()
 }
 
 /// Additional setting types available when the unit selects 6.e.
@@ -40,6 +86,21 @@ pub(crate) fn contains_in_version(name: &str, preview: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::contains;
+
+    #[test]
+    fn the_list_is_sorted_for_the_binary_search() {
+        let names: Vec<&str> = super::SPANS
+            .iter()
+            .map(|&(start, end)| &super::TEXT[start as usize..end as usize])
+            .collect();
+        assert!(names.len() > 1000);
+        for pair in names.windows(2) {
+            assert!(
+                pair[0] < pair[1],
+                "core_type_names.txt must stay sorted: {pair:?}"
+            );
+        }
+    }
 
     #[test]
     fn knows_setting_types_and_not_terms() {

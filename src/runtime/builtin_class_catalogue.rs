@@ -314,6 +314,15 @@ fn build(index: usize) -> ClassDef {
 mod tests {
     use super::*;
 
+    /// `Registry::build_lexical_type_names` skips the catalogue because no
+    /// built-in name holds the NUL of a lexical type's key (#19821).
+    #[test]
+    fn no_row_name_is_a_lexical_key() {
+        for index in 0..LEN {
+            assert!(!name(index).contains('\0'), "{}", name(index));
+        }
+    }
+
     #[test]
     fn every_row_is_found_by_name() {
         for index in 0..LEN {
