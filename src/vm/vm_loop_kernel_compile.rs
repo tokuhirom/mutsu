@@ -144,6 +144,14 @@ fn build(
         b.import_signature(sig)
     };
     let elem = super::vm_loop_kernel_emit_elem::ElemSigs {
+        str_push: {
+            let mut sig = cranelift_codegen::ir::Signature::new(module.isa().default_call_conv());
+            for t in [ptr, ptr, types::I32, types::I64, types::I64] {
+                sig.params.push(AbiParam::new(t));
+            }
+            sig.returns.push(AbiParam::new(types::I64));
+            b.import_signature(sig)
+        },
         read: elem_sig(&mut b, ptr),
         store_int: elem_sig(&mut b, types::I64),
         store_num: elem_sig(&mut b, types::F64),

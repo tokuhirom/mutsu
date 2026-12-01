@@ -52,6 +52,9 @@ pub(super) struct ElemSigs {
     pub(super) incdec_item: SigRef,
     /// `(interp, code, slot, key, flags) -> status`.
     pub(super) incdec_int: SigRef,
+    /// `(interp, ctx, slot, operand, len) -> new len, or -1`: the `Str` slot
+    /// appends whose byte count the helper decides (`vm_kernel_str`).
+    pub(super) str_push: SigRef,
     /// Offset of the `Str` list's items pointer in the loop context.
     pub(super) items_offset: i32,
     /// Offsets of the interpreter and code pointers in the loop context.
@@ -77,7 +80,7 @@ impl Em<'_, '_> {
     }
 
     /// Bail unless the helper's `status` is OK.
-    fn guard_status(&mut self, status: ClValue) {
+    pub(super) fn guard_status(&mut self, status: ClValue) {
         let ok = self.b.ins().icmp_imm_s(
             IntCC::Equal,
             status,
@@ -416,37 +419,6 @@ impl Em<'_, '_> {
         };
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
-    }
-
-    /// `$s ~= "lit"` on the append-only `Str` slot `slot` (`SlotKind::StrLen`,
-    /// whose variable is the buffer's byte length): the helper pushes constant
-    /// `c` (packed into the immediate when short) after checking the buffer is still that long, and the length moves
-    /// by the literal's bytes. A decline bails before anything is appended.
-    pub(super) fn str_append(&mut self, slot: u32, c: u32) -> Option<()> {
-        let (added, f, imm) = super::vm_kernel_str::str_append_call(self.code, c)?;
-        let (var, _) = *self.vars.get(&slot)?;
-        let len = self.b.use_var(var);
-        let imm = self.b.ins().iconst(types::I64, imm);
-        // The helpers take the loop context in place of the code pointer:
-        // they read the code from it and keep the run's held buffer in it
-        // (ADR-19681 D6).
-        let mf = MemFlagsData::trusted();
-        let interp = self
-            .b
-            .ins()
-            .load(self.ptr, mf, self.ctxp, self.elem.interp_offset);
-        let slot_v = self.b.ins().iconst(types::I32, slot as i64);
-        let f = self.b.ins().iconst(self.ptr, f as i64);
-        let call = self.b.ins().call_indirect(
-            self.elem.store_int,
-            f,
-            &[interp, self.ctxp, slot_v, imm, len],
-        );
-        let status = self.b.inst_results(call)[0];
-        self.guard_status(status);
-        let len = self.b.ins().iadd_imm_s(len, added as i64);
-        self.b.def_var(var, len);
-        Some(())
     }
 
     /// A store helper `f` on `slot`; a decline bails.

@@ -1,0 +1,89 @@
+//! Loop kernels: the kinds of the typing pass's abstract stack entries
+//! (ADR-19288 D5), split out of `vm_loop_kernel_types`.
+
+use crate::opcode::kernel_slot::SlotKind;
+
+/// The kind of an abstract stack entry.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum K {
+    Int,
+    Num,
+    Bool,
+    /// An array or hash local about to be subscripted (`@a` before `[$i]`):
+    /// only an `Index` consumes it.
+    Arr(u32),
+    /// A grid's row index already applied (`@g[$i]` before `[$j]`), carrying
+    /// `$i`: only a second `Index` consumes it.
+    Row(u32),
+    /// A `Str` constant (`"key-"` in `"key-$i"`): only an interpolation of it
+    /// and one `Int` consumes it.
+    StrConst(u32),
+    /// The interpolation of the `Str` constant at this index and an `Int`
+    /// (`"key-$i"`), carrying the `Int`: only a hash store's key consumes it,
+    /// and the store's helper writes the key's text itself.
+    IntKey(u32),
+    /// The interpolation `"<a>$i<b>"` of two `Str` constants around an `Int`,
+    /// carrying the `Int`: only an append to an append-only `Str` slot
+    /// consumes it, as three appends (#19751).
+    IntWrap(u32, u32),
+    /// A read of the append-only `Str` slot at this index (`$s ~= $sep`):
+    /// only an append to another such slot consumes it (#19751).
+    StrSlot(u32),
+    /// A `Str` list loop's variable, carrying the item's index: only a hash
+    /// element's `++`/`--` consumes it, as the key.
+    StrItem,
+    /// The result of a hash element's `++`/`--`, which only a `SinkPop`
+    /// consumes: its value is never read.
+    Sunk,
+}
+
+impl K {
+    pub(super) fn of(kind: SlotKind) -> K {
+        match kind {
+            SlotKind::Int => K::Int,
+            SlotKind::Num => K::Num,
+            // Never read as a value: the typing pass declines every read of an
+            // append-only `Str` slot (`Walk::readable`).
+            SlotKind::StrLen => K::Sunk,
+        }
+    }
+
+    /// The slot kind a value of this kind stores as; `None` for a comparison
+    /// result or an array.
+    pub(super) fn slot_kind(self) -> Option<SlotKind> {
+        match self {
+            K::Int => Some(SlotKind::Int),
+            K::Num => Some(SlotKind::Num),
+            K::Bool
+            | K::Arr(_)
+            | K::Row(_)
+            | K::StrConst(_)
+            | K::IntKey(_)
+            | K::IntWrap(..)
+            | K::StrSlot(_)
+            | K::StrItem
+            | K::Sunk => None,
+        }
+    }
+
+    /// Whether this is an `Int` or a `Num`.
+    pub(super) fn numeric(self) -> bool {
+        self.slot_kind().is_some()
+    }
+}
+
+/// Whether this kind may not sit on the stack across a join: an aggregate
+/// about to be subscripted, or a string piece about to be joined or keyed.
+pub(super) fn k_is_pending(k: &K) -> bool {
+    matches!(
+        k,
+        K::Arr(_)
+            | K::Row(_)
+            | K::StrConst(_)
+            | K::IntKey(_)
+            | K::IntWrap(..)
+            | K::StrSlot(_)
+            | K::StrItem
+            | K::Sunk
+    )
+}
