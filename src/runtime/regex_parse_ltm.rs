@@ -1654,7 +1654,7 @@ impl Interpreter {
         use super::regex_value_keyed_parse::KeyedBy;
         // Its parse read only `<$var>` values, and they are still bound.
         if let Some((cached, _)) =
-            self.value_keyed_parse_lookup(KeyedBy::Source, package, pattern, tok_gen)
+            self.value_keyed_parse_lookup(KeyedBy::Source, package, pattern, tok_gen, false)
         {
             crate::vm::vm_stats::record_regex_parse_cache(true);
             return Some(cached);
@@ -1686,11 +1686,15 @@ impl Interpreter {
         }
         // A pattern that splices a Regex value (`<$rx>`) is stored keyed by the
         // value's identity as well (`regex_value_keyed_parse`).
-        if let Some((cached, reads)) =
-            self.value_keyed_parse_lookup(KeyedBy::Interpolated, package, &interpolated, tok_gen)
-        {
+        if let Some((cached, reads)) = self.value_keyed_parse_lookup(
+            KeyedBy::Interpolated,
+            package,
+            &interpolated,
+            tok_gen,
+            !consulted,
+        ) {
             crate::vm::vm_stats::record_regex_parse_cache(true);
-            if !consulted {
+            if let Some(reads) = reads {
                 let source = pattern.to_owned();
                 Self::value_keyed_store_reads(KeyedBy::Source, package, source, tok_gen, &reads, &cached);
             }

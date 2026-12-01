@@ -183,8 +183,8 @@ impl Interpreter {
     }
 
     /// The tree stored for `text` in `package`, if the variables it read are
-    /// still bound to the same values. A hit inside an enclosing window records
-    /// those reads there.
+    /// still bound to the same values, with those reads when `want_reads`. A
+    /// hit inside an enclosing window records the reads there.
     // Cost: O(r) expected, r = the entry's reads (an env lookup each).
     pub(super) fn value_keyed_parse_lookup(
         &self,
@@ -192,8 +192,9 @@ impl Interpreter {
         package: Symbol,
         text: &str,
         tok_gen: u64,
-    ) -> Option<(Arc<RegexPattern>, Box<[ValueRead]>)> {
-        let (pattern, reads) = by.cache().with(|c| {
+        want_reads: bool,
+    ) -> Option<(Arc<RegexPattern>, Option<Box<[ValueRead]>>)> {
+        by.cache().with(|c| {
             let cache = c.borrow();
             let entry = cache.get(&package)?.get(text)?;
             if entry.tok_gen != tok_gen
@@ -204,14 +205,16 @@ impl Interpreter {
             {
                 return None;
             }
-            Some((Arc::clone(&entry.pattern), entry.reads.clone()))
-        })?;
-        PARSE_READS.with(|r| {
-            if let Some(window) = r.borrow_mut().as_mut() {
-                window.reads.extend(reads.iter().cloned());
-            }
-        });
-        Some((pattern, reads))
+            PARSE_READS.with(|r| {
+                if let Some(window) = r.borrow_mut().as_mut() {
+                    window.reads.extend(entry.reads.iter().cloned());
+                }
+            });
+            Some((
+                Arc::clone(&entry.pattern),
+                want_reads.then(|| entry.reads.clone()),
+            ))
+        })
     }
 
     /// Store a parse whose window recorded only keyed reads.
