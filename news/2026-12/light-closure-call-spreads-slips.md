@@ -16,5 +16,14 @@ The 3,200 round-function calls per `bench-ripemd-rounds` run now run light:
 241.9M instructions instead of 251.9M (-4.0%), 257.1M instead of 267.1M with
 the JIT, and 13.7% fewer allocations.
 
+#19790 then made a slipped slice carry its elements' cells, so that an
+`is rw` parameter could bind them (#19780). That took the lambda and the
+round functions off the light path again: ripemd measured 336.2M on main.
+The light shape now admits the non-vivifying cell producer
+(`IndexInvocantRef`). The light value door takes the values out of the spread
+cells when every parameter binds readonly, and declines when a parameter
+binds as passed. Against that main, ripemd is at 248.1M (-26.2%), and 262.4M
+(-25.2%) with the JIT.
+
 Found along the way: `$f(|@a[0,])` does not hand an `is rw` parameter the
 element's container (#19780).
