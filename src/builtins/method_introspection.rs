@@ -291,6 +291,17 @@ pub(crate) fn augment_core_method_conflict(
     }
 }
 
+/// The names the snapshot says Rakudo declares directly on `owner` in the
+/// base revision, in snapshot order and without duplicates; empty for an
+/// owner the snapshot does not list. Only that owner's lines are parsed, on
+/// its first question (see [`Snapshot`]).
+// Cost: O(1) after the owner's first question; O(l) once, l = bytes of its lines.
+pub(crate) fn snapshot_declared_base(owner: &str) -> &'static [&'static str] {
+    facts()
+        .get(owner)
+        .map_or(&[], |facts| facts.declared[0].ordered.as_slice())
+}
+
 /// The names Rakudo declares directly on `owner` that a row of `owner` or of a
 /// class in its MRO implements (`Map` declares `Bag`, mutsu's row is `Any`'s),
 /// in snapshot order; for an owner the snapshot does not list, its rows'

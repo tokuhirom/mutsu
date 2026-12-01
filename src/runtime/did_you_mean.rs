@@ -63,24 +63,6 @@ pub(crate) fn bounded_levenshtein_distance(a: &str, b: &str, max: usize) -> usiz
     prev_row[b_len]
 }
 
-/// `owner -> names` of the methods Rakudo declares directly on each built-in
-/// owner (the `declared` lines of the committed Rakudo oracle snapshot).
-fn declared_by_owner() -> &'static std::collections::HashMap<&'static str, Vec<&'static str>> {
-    static TABLE: std::sync::OnceLock<std::collections::HashMap<&'static str, Vec<&'static str>>> =
-        std::sync::OnceLock::new();
-    TABLE.get_or_init(|| {
-        include_str!("../builtins/rakudo_method_tables.txt")
-            .lines()
-            .filter_map(|line| {
-                let mut fields = line.split('\t');
-                (fields.next() == Some("declared")).then_some(())?;
-                let owner = fields.next()?;
-                Some((owner, fields.collect()))
-            })
-            .collect()
-    })
-}
-
 /// Catalog-MRO address -> its candidate names (see [`candidate_names`]).
 type CandidateMemo = std::collections::HashMap<usize, std::sync::Arc<[&'static str]>>;
 
@@ -117,14 +99,19 @@ pub(crate) fn candidate_names(type_name: &str) -> std::sync::Arc<[&'static str]>
 }
 
 /// [`candidate_names`]' table for one catalog MRO.
-// Cost: O(m + n^2), m = MRO levels and composed roles, n = names collected.
+///
+/// Each owner's names come from the snapshot's per-owner index, so a first
+/// miss parses only the lines of the owners in the MRO, not the whole
+/// snapshot: a `.?close` on `Any` in `Test`'s `END` block paid ~4.2M
+/// instructions for the whole-file table in every `use Test` program (#19821).
+// Cost: O(m + n), m = MRO levels and composed roles, n = names collected.
 fn collect_candidate_names(mro: &'static [&'static str]) -> Vec<&'static str> {
     use crate::builtin_types::catalog::builtin_type_roles_strs;
-    let table = declared_by_owner();
     let mut names: Vec<&'static str> = Vec::new();
+    let mut seen: rustc_hash::FxHashSet<&'static str> = rustc_hash::FxHashSet::default();
     let mut push_owner = |owner: &str| {
-        for &name in table.get(owner).into_iter().flatten() {
-            if !name.starts_with('!') && !names.contains(&name) {
+        for &name in crate::builtins::method_introspection::snapshot_declared_base(owner) {
+            if !name.starts_with('!') && seen.insert(name) {
                 names.push(name);
             }
         }
