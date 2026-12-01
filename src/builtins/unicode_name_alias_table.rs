@@ -17,11 +17,16 @@ pub(crate) fn lookup_name_alias(upper_name: &str) -> Option<char> {
     if let Some(c) = lookup_variation_selector(upper_name) {
         return Some(c);
     }
-    TABLE
-        .binary_search_by_key(&upper_name, |&(name, _)| name)
+    NAMES
+        .binary_search(upper_name)
         .ok()
-        .and_then(|i| char::from_u32(TABLE[i].1))
+        .and_then(|i| char::from_u32(CODEPOINTS[i]))
 }
+
+use crate::packed_strs::{PackedStrs, keys, packed_strs, values};
+
+static NAMES: PackedStrs = packed_strs!(&keys(&TABLE));
+static CODEPOINTS: [u32; TABLE.len()] = values(&TABLE);
 
 /// `VS1`..`VS16` are U+FE00..U+FE0F; `VS17`..`VS256` are U+E0100..U+E01EF.
 fn lookup_variation_selector(upper_name: &str) -> Option<char> {
@@ -34,7 +39,10 @@ fn lookup_variation_selector(upper_name: &str) -> Option<char> {
     char::from_u32(cp)
 }
 
-static TABLE: &[(&str, u32)] = &[
+/// The table as written; only the compiler reads it. The binary holds
+/// [`NAMES`] and [`CODEPOINTS`], with no `&str` pointer per entry for the
+/// loader to relocate (#19798).
+const TABLE: [(&str, u32); 217] = [
     ("ACK", 0x0006),                                             // abbreviation
     ("ACKNOWLEDGE", 0x0006),                                     // control
     ("ALERT", 0x0007),                                           // control
