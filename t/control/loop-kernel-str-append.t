@@ -39,7 +39,7 @@ ok $stats ~~ / 'compiles=' (\d+) .* 'entries=' (\d+) .* 'bails=' (\d+) / && $0 >
 
 my %got = $on-out.lines.map({ .split('=', 2) }).map({ .[0] => .[1] });
 is-deeply
-    %got<plain reassign bail snow combine alias int-seed undef-seed typed reads captured mixed nested while>.List,
-    ('5000', '6001', '300,1267650600228229401496703205376', '1001,1001,é☃☃', '1,40',
+    %got<plain reassign bail snow widths combine alias int-seed undef-seed typed reads captured mixed nested while>.List,
+    ('5000', '6001', '300,1267650600228229401496703205376', '1001,1001,é☃☃', '9000,9000,é☃é', '1,40',
      'a,2001', '2001,5x', '2000', '2000', '2001000', '2000', '3000,4498500', '6000', '3000').List,
     'the transcript carries the expected answers';
