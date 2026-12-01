@@ -803,6 +803,7 @@ impl Interpreter {
             topic_readonly,
             hash_keys_for_writeback.as_deref(),
             alias_items,
+            live,
         );
         // The base decisions; each iteration retires them for itself only when
         // the element really was promoted (see the bind site below).
@@ -1219,7 +1220,12 @@ impl Interpreter {
                 // it is never a bare value whatever the source's static shape says
                 // (`for %tied.keys` over a tie whose `keys` yields Proxies).
                 let topic_is_proxy_item = matches!(item.view(), ValueView::Proxy { .. });
-                if (topic_readonly || (binds_implicit_topic && bare_buffer_item))
+                let bare_item = container_binding.is_none()
+                    && !aliased
+                    && !item.is_container_ref()
+                    && !item.is_varref()
+                    && !topic_is_proxy_item;
+                if (topic_readonly || (binds_implicit_topic && (bare_buffer_item || bare_item)))
                     && !topic_is_proxy_item
                 {
                     // The topic aliases an immutable item directly, with no

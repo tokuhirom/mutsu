@@ -30,7 +30,44 @@
 
 use super::*;
 
+// Cost: O(1).
+pub(super) fn pair_value_ref(target: &Value) -> Option<Value> {
+    match target.view() {
+        ValueView::Pair(_, value) | ValueView::ValuePair(_, value) => Some(value.clone()),
+        _ => None,
+    }
+}
+
 impl Interpreter {
+    /// Preserve a Pair's stored value reference for a `CallMethod` that feeds
+    /// a writable argument. Ordinary `.value` reads use the built-in row.
+    // Cost: O(1) until a user override exists; then method lookup follows its MRO.
+    pub(super) fn try_pair_value_ref_call(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        want_ref: bool,
+        arity: usize,
+        modifier: Option<&str>,
+        quoted: bool,
+    ) -> Option<Value> {
+        if !want_ref
+            || method != crate::sym!("value")
+            || arity != 0
+            || modifier.is_some()
+            || quoted
+            || target.quanthash_weight_source().is_some()
+            || self.native_lever_a_user_override_sym(target, method)
+            || !matches!(
+                self.user_shadows_builtin(target, method, &[], false),
+                Ok(false)
+            )
+        {
+            return None;
+        }
+        pair_value_ref(target)
+    }
+
     /// Answer `$p.key` / `$p.value` on a plain Pair from its built-in row,
     /// popping the receiver. `None`: the call keeps the dispatch chain, and
     /// nothing was changed.
@@ -48,7 +85,7 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || !crate::sym_in!(name, "key" | "value")
-            || self.accessor_ref_pending
+            || (self.accessor_ref_pending && name != crate::sym!("value"))
             || self.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
@@ -76,12 +113,16 @@ impl Interpreter {
         // The checks above leave only the built-in `Pair` row to answer, so
         // call it directly: the generic method-table walk that would find it
         // cost ~3,000 instructions a call.
-        let value = if name == crate::sym!("key") {
+        let want_ref = self.accessor_ref_pending;
+        let value = if want_ref {
+            pair_value_ref(&target).map(Ok)
+        } else if name == crate::sym!("key") {
             crate::builtins::method_table::pair_key_row(&target, &[])
         } else {
             crate::builtins::method_table::pair_value_row(&target, &[])
         }?;
         self.stack.pop();
+        self.accessor_ref_pending = false;
         self.pending_call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = true;

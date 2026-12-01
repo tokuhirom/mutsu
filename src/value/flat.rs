@@ -95,10 +95,31 @@ pub(crate) fn deitemize_flat_operand(v: &Value) -> Value {
 
 pub(crate) fn flat_val(v: &Value, out: &mut Vec<Value>, flatten_arrays: bool) {
     match v.view() {
-        // Array.Seq may carry an element's Scalar container (ADR-0045). `flat`
-        // is a list consumer, so it observes the contained value just as it
-        // did before the Seq producer started preserving that container.
-        ValueView::ContainerRef(_) => flat_val(&v.deref_container(), out, flatten_arrays),
+        // A list consumer observes the cell's value, but its result still
+        // carries the cell so a later `for` can bind the original element.
+        // Descend only when the value itself is a flattenable child.
+        ValueView::ContainerRef(_) => {
+            let inner = v.deref_container();
+            if flatten_arrays
+                && matches!(
+                    inner.view(),
+                    ValueView::Slip(_)
+                        | ValueView::Array(..)
+                        | ValueView::Seq(_)
+                        | ValueView::HyperSeq(_)
+                        | ValueView::RaceSeq(_)
+                        | ValueView::Range(..)
+                        | ValueView::RangeExcl(..)
+                        | ValueView::RangeExclStart(..)
+                        | ValueView::RangeExclBoth(..)
+                        | ValueView::GenericRange { .. }
+                )
+            {
+                flat_val(&inner, out, true);
+            } else {
+                out.push(v.clone());
+            }
+        }
         // Slips always flatten — slipping is their whole purpose.
         ValueView::Slip(items) => {
             for item in items.iter() {
@@ -148,8 +169,11 @@ pub(crate) fn flat_val(v: &Value, out: &mut Vec<Value>, flatten_arrays: bool) {
         // itemized (`[1, [2, 3]].flat.raku` is `(1, $[2, 3]).Seq`).
         ValueView::Array(items, ArrayKind::Array) => {
             if flatten_arrays {
-                for item in items.iter() {
-                    flat_val(item, out, false);
+                let len = items.len();
+                for i in 0..len {
+                    if let Some(cell) = v.array_slot_ref(i, true) {
+                        flat_val(&cell, out, false);
+                    }
                 }
             } else {
                 out.push(Value::array_with_kind(items.clone(), ArrayKind::ItemArray));
