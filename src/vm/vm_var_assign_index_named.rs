@@ -5391,6 +5391,9 @@ impl Interpreter {
     /// `current` must be valid and unaliased for as long as `held` lives, and
     /// `held` must be dropped before whatever owns `current` is.
     // Cost: O(c), c = cells on the chain.
+    // Each edit is boxed so the pointer returned into it stays valid while
+    // `held` grows.
+    #[allow(clippy::vec_box)]
     pub(crate) unsafe fn descend_place_held(
         current: *mut Value,
         held: &mut Vec<Box<crate::value::PlaceMut<'static>>>,
