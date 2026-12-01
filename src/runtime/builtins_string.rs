@@ -1,4 +1,5 @@
 use super::*;
+use crate::builtins::split::{SplitOpts, SplitSink};
 
 impl Interpreter {
     // chr / ord / chrs / ords / unival / univals removed (Slice 6.3 / Category A
@@ -15,7 +16,7 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        use crate::builtins::split::{SplitOpts, SplitSink, parse_split_limit};
+        use crate::builtins::split::parse_split_limit;
 
         let (positional, mut opts) = SplitOpts::from_args(&args);
         if positional.is_empty() {
@@ -40,7 +41,7 @@ impl Interpreter {
         &mut self,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        use crate::builtins::split::{SplitOpts, SplitSink, parse_split_limit};
+        use crate::builtins::split::parse_split_limit;
 
         let (positional, mut opts) = SplitOpts::from_args(&args);
         if positional.len() < 2 {
