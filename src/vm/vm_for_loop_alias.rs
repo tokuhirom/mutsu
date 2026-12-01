@@ -134,6 +134,7 @@ impl Interpreter {
         topic_readonly: bool,
         hash_keys: Option<&[String]>,
         items: &[Value],
+        live: Option<&Value>,
     ) -> ForElementAlias {
         // The compiler names the source's slot on the loop spec for a plain
         // `for $a`; for a source that reaches the loop through an expression
@@ -174,7 +175,14 @@ impl Interpreter {
             return ForElementAlias::None;
         }
         let Some(source) = container_binding else {
-            return ForElementAlias::None;
+            // A method result such as a sigilless parameter's `.list` can be
+            // the original mutable Array even though it has no source name.
+            // The live iterator reads this very array by index, so its cells
+            // can be captured directly without reconstructing provenance.
+            return live
+                .filter(|array| Self::array_is_aliasable(array, None))
+                .map(|array| ForElementAlias::ArrayValue(array.clone()))
+                .unwrap_or(ForElementAlias::None);
         };
         // `@a`, and `@a.list`, which re-tags the array itself: both iterate a
         // real array's elements in order, so iteration position names element

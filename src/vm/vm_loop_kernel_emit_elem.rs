@@ -420,15 +420,14 @@ impl Em<'_, '_> {
 
     /// `$s ~= "lit"` on the append-only `Str` slot `slot` (`SlotKind::StrLen`,
     /// whose variable is the buffer's byte length): the helper pushes constant
-    /// `c` after checking the buffer is still that long, and the length moves
+    /// `c` (packed into the immediate when short) after checking the buffer is still that long, and the length moves
     /// by the literal's bytes. A decline bails before anything is appended.
     pub(super) fn str_append(&mut self, slot: u32, c: u32) -> Option<()> {
-        let added = super::vm_kernel_str::str_append_const(self.code, c)?;
+        let (added, f, imm) = super::vm_kernel_str::str_append_call(self.code, c)?;
         let (var, _) = *self.vars.get(&slot)?;
         let len = self.b.use_var(var);
-        let idx = self.b.ins().iconst(types::I64, c as i64);
-        let f = super::vm_kernel_str::kernel_str_append as *const () as usize;
-        self.store_via(f, slot, idx, len, K::Int);
+        let imm = self.b.ins().iconst(types::I64, imm);
+        self.store_via(f, slot, imm, len, K::Int);
         let len = self.b.ins().iadd_imm_s(len, added as i64);
         self.b.def_var(var, len);
         Some(())

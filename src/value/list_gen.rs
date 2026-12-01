@@ -357,7 +357,15 @@ impl ListGen {
                 if let Some(v) = buf.pop_front() {
                     return Some(v);
                 }
-                let item = positional_get(array, *pos)?;
+                let item = match array.view() {
+                    ValueView::Array(items, ArrayKind::Array) => {
+                        if *pos >= items.len() {
+                            return None;
+                        }
+                        array.array_slot_ref(*pos, true)?
+                    }
+                    _ => positional_get(array, *pos)?,
+                };
                 *pos += 1;
                 let mut out = Vec::new();
                 crate::value::flat::flat_val(&item, &mut out, *flatten_children);

@@ -10,7 +10,7 @@ impl Interpreter {
     /// holds code that runs at match time: `$( )`, `<{ }>` or a `{ }` block
     /// that is not a `{n,m}` quantifier (the latter only decides whether the
     /// defining unit is worth carrying).
-    // Cost: O(n), n = pattern length.
+    // Cost: O(n + t), n = pattern length, t = nodes of its source tree.
     pub(super) fn regex_literal_facts_of(base: &Value) -> crate::opcode::RegexLiteralFacts {
         let ValueView::Regex(p) = base.view() else {
             return crate::opcode::RegexLiteralFacts::default();
@@ -27,6 +27,10 @@ impl Interpreter {
         crate::opcode::RegexLiteralFacts {
             has_eval_block,
             has_code,
+            runs_no_user_code: !has_code
+                && base
+                    .regex_source_tree()
+                    .is_some_and(crate::regex_tree::RegexTree::runs_no_user_code),
         }
     }
 
