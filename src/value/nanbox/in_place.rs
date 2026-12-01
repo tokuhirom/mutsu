@@ -219,7 +219,11 @@ mod tests {
         word.with_repr_mut(|repr| {
             *repr = ValueRepr::Array(new.clone(), ArrayKind::List);
         });
-        assert_eq!(old.strong_count(), 1, "the edit dropped the old payload once");
+        assert_eq!(
+            old.strong_count(),
+            1,
+            "the edit dropped the old payload once"
+        );
         assert_eq!(new.strong_count(), 2);
         match word.into_repr() {
             ValueRepr::Array(back, kind) => {
