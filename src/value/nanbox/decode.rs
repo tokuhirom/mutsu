@@ -35,7 +35,9 @@ impl NanBox {
     #[inline]
     pub(in crate::value) fn str_body_mut(&mut self) -> Option<&mut crate::value::StrBody> {
         let bits = self.0.get();
-        if !matches!(classify(bits), Classified::Kind(Kind::Str)) {
+        // A `Str` word is exactly the `Str` kind word with a pointer in its
+        // payload bits, so one masked compare answers what `classify` would.
+        if bits & !PTR_MASK != word_for_kind(Kind::Str, 0).get() {
             return None;
         }
         // SAFETY: `bits` is a live `Str` word, so its payload is an
