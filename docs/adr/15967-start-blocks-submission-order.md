@@ -1,6 +1,8 @@
 # ADR-15967: mutsu's thread model: what a `start` is, what it costs, and what it does not promise
 
-- **Status**: Accepted (user decision 2026-11-09: §6's four recommendations as written)
+- **Status**: Accepted (user decision 2026-11-09: §6's four recommendations as written). §4.2's
+  mechanism choice (stackful tasks) is superseded by
+  [ADR-17790](17790-await-parks-a-heap-continuation.md) (heap-resumable frames, 2026-12-01)
 - **Revision**: 2026-11-09 widens the first draft (2026-11-08), which asked only "must two
   `start` blocks begin in submission order?" and rested on a premise §2 refutes. A second
   revision the same day withdrew a scheduler change that ADR-0105 §5 had already rejected.

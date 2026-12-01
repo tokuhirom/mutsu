@@ -1,6 +1,6 @@
 # ADR-17790: A parked `await` releases its worker by suspending heap-resumable frames, grown outward from the `start` body
 
-- **Status**: Proposed (2026-12-01; awaiting the maintainer's decision between §4's candidates)
+- **Status**: Accepted (maintainer decision 2026-12-01, on #19796)
 - **Deciders**: tokuhirom, Claude
 - **Context**: [#17790](https://github.com/tokuhirom/mutsu/issues/17790) (3000 parked `start`s
   under `ulimit -v 1500000` abort), [#19504](https://github.com/tokuhirom/mutsu/issues/19504) (the
@@ -377,13 +377,24 @@ cleaner on top of #10779 and should follow it.
 - A parked continuation that nothing can resume is collected (gate 2) without running its
   `LEAVE`, as on rakudo.
 
-## 7. Open questions for the maintainer
+## 7. Decision (maintainer, 2026-12-01, on #19796)
 
-1. **(a) staged, or (b)?** (a) is safe and rakudo-shaped but delivers server-style coverage only at
-   stage 4. (b) covers everything at once, but needs a switching crate's `unsafe`, a thread-local
-   audit and pinned tasks.
-2. If (a): **may stage 1 land before stage 3 is designed in detail?** It covers the reproducer
-   and Log::Dispatch. The risk is that stage 3's frame layout later reshapes stage 1's
-   continuation record, which is internal.
-3. Is (d)'s denser check on pool stacks worth doing now as a stopgap (the measured limiter is the reservation, so it would likely move the 1.5 GB cliff past 3000), or is it
-   noise next to stage 1?
+1. **Candidate (a), the staged resumable VM with heap frames, is adopted**, staged as in §5. It
+   supersedes ADR-15967 §4.2's mechanism choice (stackful tasks) and the blocking-`await` half of
+   ADR-0020 §3 for every frame a stage makes resumable.
+2. **Stage 1 may land before stage 3 is designed in detail.** Stage 1's continuation record is
+   internal; if stage 3's frame layout reshapes it, stage 3 changes it.
+3. **The stopgap (d) is declined.** The cliff it moves is removed by stage 1 for the
+   `start`-body shape, and a denser stack check on every pool worker would tax every program to
+   postpone a limit that the adopted design removes.
+
+### Rejected alternatives
+
+- **(b) stackful coroutines**: rejected. The context switch makes `unsafe` (a switching crate's
+  per-architecture assembly) part of the trusted base. Its soundness rests on invariants the type
+  system does not check: no `RefCell` borrow or lock guard live across a switch, and every
+  task-scoped thread-local swapped. A missed one is an interleaving-dependent crash or deadlock,
+  not a test failure. Pinned tasks also add a deadlock shape rakudo does not have (§3(b)).
+- **(d) keep blocking and bound it better**: rejected as above. It stays one OS thread per parked
+  task, and `ulimit -u` still forces ADR-0123 §7's nesting.
+- **(c) as a standalone mechanism**: not adopted on its own; it is stage 1 of (a).

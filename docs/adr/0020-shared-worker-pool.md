@@ -5,6 +5,9 @@
   `todo/perf/digest-ripemd-start-per-block-overhead.md`). **§3.2's growth rule is superseded
   by [ADR-0123](0123-bounded-user-thread-stack-reservations.md)** (2026-09-25): growth is now
   blocked-aware, capped at 8 × cores active workers and by an address-space budget for stacks.
+  **§3's blocking `await` is superseded by
+  [ADR-17790](17790-await-parks-a-heap-continuation.md)** (2026-12-01) for every frame its
+  stages make resumable.
 - Date: 2026-08-05
 - Context: extracted from PLAN.md §5 via `todo/deep/shared-worker-pool-adr.md` (2026-08-02);
   groundwork measured 2026-07-17 on main `159a30cb0` and re-measured 2026-08-05 on main
