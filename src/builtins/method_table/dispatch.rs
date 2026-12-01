@@ -118,13 +118,19 @@ pub(crate) fn invoke(
     call(row(id), None, target, args, Named::NONE).map(|(result, _)| result)
 }
 
-/// [`invoke`] for a `Handler::Pure` row on an inert scalar receiver (a `Str`,
-/// `Int`, `Num`, `Rat`, `FatRat`, `Complex` or `Bool`): the handler and the
-/// render-overflow check, without `call`'s steps that act only on other
-/// receivers or rows -- named binding (none here), the leaf-read stripe and
-/// the read snapshot (containers), the `self.iterator` delegation (an
+/// [`invoke`] for a row that needs no interpreter (`Handler::Pure`,
+/// `Narrow` or `Named`) on an inert scalar receiver (a `Str`, `Int`, `Num`,
+/// `Rat`, `FatRat`, `Complex` or `Bool`), called with no named argument: the
+/// handler and the render-overflow check, without `call`'s steps that act
+/// only on other receivers or rows -- named binding (none here: a `Named`
+/// row sees no names, as `call` binds none), the leaf-read stripe and the
+/// read snapshot (containers), the `self.iterator` delegation (an
 /// `IO::Path::Parts`) and the native-array retype. `None` for any other row
-/// or receiver, which [`invoke`] then answers.
+/// or receiver, which [`invoke`] then answers, and when a `Narrow` or
+/// `Named` row does not bind `args` (as [`invoke`] answers then).
+///
+/// `.Str` is a `Named` row (an `Int` reads `:superscript`), so taking only
+/// `Pure` rows sent every `$str.Str` and `$int.Str` through the full call.
 // Cost: O(1) plus the handler's own cost.
 #[inline]
 pub(crate) fn invoke_on_inert_scalar(
@@ -133,16 +139,23 @@ pub(crate) fn invoke_on_inert_scalar(
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
     use crate::value::DispatchShape as S;
-    let Handler::Pure(f) = row(id).handler else {
-        return None;
-    };
+    let handler = row(id).handler;
     if !matches!(
+        handler,
+        Handler::Pure(_) | Handler::Narrow(_) | Handler::Named(_)
+    ) || !matches!(
         target.dispatch_shape(),
         Some(S::Str | S::Int | S::Num | S::Rat | S::FatRat | S::Complex | S::Bool)
     ) {
         return None;
     }
-    Some(crate::value::render_guard::check_render(f(target, args)))
+    let result = match handler {
+        Handler::Pure(f) => f(target, args),
+        Handler::Narrow(f) => f(target, args)?,
+        Handler::Named(f) => f(target, args, Named::NONE)?,
+        _ => return None,
+    };
+    Some(crate::value::render_guard::check_render(result))
 }
 
 /// Answer a call on a value the table has no shape for whose structure is
