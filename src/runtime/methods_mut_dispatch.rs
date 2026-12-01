@@ -417,7 +417,7 @@ impl Interpreter {
             // variable never gets boxed and keeps the existing same-frame
             // `var_meta_value` cache identity, unchanged.
             let cell_id = self.env.get(target_var).and_then(|v| match v.view() {
-                ValueView::ContainerRef(cell) => Some(crate::gc::Gc::as_ptr(&cell) as usize as u64),
+                ValueView::ContainerRef(cell) => Some(cell.identity_id()),
                 _ => None,
             });
             let meta = match cell_id {

@@ -35,7 +35,40 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, Weak};
 
-use crate::value::Value;
+use crate::value::{Value, ValueView};
+
+impl crate::value::ContainerCell {
+    /// The address identity shared by a scalar variable and its element aliases
+    /// (ADR-0057). The GC never moves a live cell.
+    // Cost: O(1).
+    pub(crate) fn identity_id(&self) -> u64 {
+        self as *const Self as usize as u64
+    }
+}
+
+/// The cell described by a freshly built element `.VAR` Scalar. The
+/// descriptor itself keeps its own Instance identity (`=:=` compares two
+/// reads as different); only its `.WHICH` follows the shared cell.
+// Cost: O(1) expected, one attribute lookup.
+pub(crate) fn reflected_element_cell_id(value: &Value) -> Option<u64> {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = value.view()
+    else {
+        return None;
+    };
+    if class_name.as_str() != "Scalar" {
+        return None;
+    }
+    let map = attributes.as_map();
+    let element = map.get("__mutsu_var_value")?;
+    let ValueView::ContainerRef(cell) = element.view() else {
+        return None;
+    };
+    Some(cell.identity_id())
+}
 
 /// Offset added to every id when it is SHOWN in a `.WHICH` string.
 ///
