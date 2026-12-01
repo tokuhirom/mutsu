@@ -522,7 +522,21 @@ impl Interpreter {
             {
                 self.stack.push(resolved);
                 self.stack.push(index);
-                return self.exec_index_op_with_positional(is_positional);
+                self.exec_index_op_with_positional(is_positional)?;
+                // At a terminal bind, a slice whose every selected element
+                // is a live cell of the source (`f(%d<a>{'x', 'y'})` toward a
+                // raw parameter) is a slice lvalue: flag it here, at its
+                // producer, as `bound_slice_array` flags the other slices.
+                if terminal
+                    && let Some(top) = self.stack.last()
+                    && let ValueView::Array(items, _) = top.view()
+                    && !items.is_empty()
+                    && items.iter().all(Value::is_container_ref)
+                {
+                    let top = self.stack.pop().unwrap_or(Value::NIL);
+                    self.stack.push(top.with_bound_slice_flag());
+                }
+                return Ok(());
             }
         }
 
