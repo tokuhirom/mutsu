@@ -15,6 +15,7 @@ mod parse_lookaround;
 mod parse_quotes;
 mod quantifier;
 mod symbolic;
+mod user_code;
 
 pub(crate) use char_class::{BackslashClass, CharClassAtom};
 pub(crate) use enumeration::{

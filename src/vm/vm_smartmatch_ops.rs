@@ -83,6 +83,19 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         use crate::opcode::SmartMatchLhs;
+        // `$str ~~ /literal/` (`vm_smartmatch_pure_regex.rs`).
+        if rhs_pure_regex
+            && self.try_smart_match_pure_regex_lane(
+                code,
+                ip,
+                rhs_end,
+                negate,
+                lhs,
+                rhs_is_match_regex,
+            )?
+        {
+            return Ok(());
+        }
         // A bare type name on the right is a type test with nothing to
         // topicalize (`vm_smartmatch_type_lane.rs`).
         if !rhs_is_bare_topic
@@ -337,66 +350,14 @@ impl Interpreter {
                 && !(topic_after.same_binding(&left)
                     || crate::runtime::utils::values_identical(&topic_after, &left)));
         if let Some(var_name) = lhs_var.filter(|_| topic_modified) {
-            let modified_topic = topic_after.clone();
-            // An aliasing topic keeps its binding: write the modified value into
-            // the cell rather than replacing the binding with a plain value, and
-            // leave the local slot alone (it holds that same cell).
-            if let Some(arc) = topic_cell {
-                Self::cell_store_preserving_container_identity(var_name, &arc, &modified_topic);
-            } else if let Some(ValueView::ContainerRef(cell)) =
-                self.env().get(var_name).map(Value::view)
-            {
-                // A variable a closure captured is bound through its shared
-                // cell: store into it, so the declaring frame and every other
-                // closure see the substitution (ADR-12529 §3, slice 33).
-                // Replacing the env entry would cut this closure loose.
-                let cell = Self::value_cell_of(&cell);
-                Self::cell_store_preserving_container_identity(var_name, &cell, &modified_topic);
-            } else {
-                self.env_mut()
-                    .insert(var_name.clone(), modified_topic.clone());
-                // Reverse write-through: if the lhs alias names a compiled local
-                // slot, mirror the (possibly substitution-modified) topic into it
-                // so the caller sees it without an O(locals)
-                // sync_locals_from_env pull. §1.5: prefer the compile-time-baked
-                // `lhs_slot` (scope-correct even once a name occupies several
-                // slots) over the by-name resolution; the by-name fallback stays
-                // for a `None` slot (global LHS, or an EVAL / carrier where the
-                // var is an outer lexical with no current-frame slot).
-                match lhs_slot {
-                    Some(slot) if (slot as usize) < self.locals.len() => {
-                        self.locals[slot as usize] = modified_topic.clone();
-                    }
-                    _ => self.update_local_if_exists(code, var_name, &modified_topic),
-                }
-            }
-            // The env insert above bypasses `set_env_with_main_alias`, and
-            // `update_local_if_exists` only touches the *current* frame's slot —
-            // when `$x ~~ s///` runs inside an EVAL/carrier, `var_name` is an outer
-            // lexical with no current-frame slot, so flag it for the reverse sync
-            // (carrier log + env_dirty). Otherwise a carrier dropping its blanket
-            // net loses the `~~ s///` writeback (Slice C', open-question #2).
-            self.note_caller_env_write(var_name);
-            // A scalar-attribute LHS (`$!query ~~ s/...//`) lives in self's
-            // shared attribute cell, not just the env copy — mirror the
-            // substitution result there so the mutation persists past the
-            // method frame.
-            if var_name.starts_with('!') || var_name.starts_with('.') {
-                self.write_self_attr_cell(var_name, modified_topic.clone());
-            }
-            // When the topic itself was modified (`$_ ~~ s///` inside a
-            // `given $x` / `with $x` block), `$_` aliases the source scalar
-            // variable, so the in-place substitution must propagate back to it —
-            // mirroring the whole-topic writeback the `$_ = ...` assign path does.
-            if lhs_is_topic
-                && let Some(ref source_var) = self.topic_state.topic_source_var
-                && !source_var.starts_with('@')
-                && !source_var.starts_with('%')
-            {
-                let sv = source_var.clone();
-                self.set_env_with_main_alias(&sv, modified_topic.clone());
-                self.update_local_if_exists(code, &sv, &modified_topic);
-            }
+            self.smartmatch_lhs_writeback(
+                code,
+                var_name,
+                lhs_slot,
+                topic_cell,
+                topic_after.clone(),
+                lhs_is_topic,
+            );
         }
         // An accessor LHS (`$f.text ~~ s///`): Raku's substitution writes
         // through the container the rw accessor returns. mutsu's method calls
@@ -512,71 +473,10 @@ impl Interpreter {
             }
         };
         self.stack.push(out);
-        // Slice 6.3 step 2 — precise env_dirty for smartmatch. Skip the
-        // O(caller-locals) re-sync only when this was a side-effect-free match:
-        //   * a plain `Regex` value literal (rhs_pure_regex) — excludes
-        //     RegexWithAdverbs (`:pos`/`:g` carry state), named/Sub regexes, and
-        //     value smartmatch, all of which can write caller state by name;
-        //   * not a substitution / transliteration (those mutate the topic alias);
-        //   * the match ran no embedded `{ }` code block that wrote a caller
-        //     variable (the regex engine logs those in `pending_local_updates`);
-        //   * `$/` is not itself a compiled local slot here (`my $/` — e.g.
-        //     continued matching reads it back across calls).
-        // A plain regex match otherwise only writes `$/`/captures, which are
-        // special vars read by name, never a caller local slot, so no pull.
-        let wrote_caller_via_code = !self.pending_local_updates.is_empty();
-        let match_var_is_local = !code
-            .local_slots_of(crate::symbol::wk::match_var())
-            .is_empty();
-        let pure = rhs_pure_regex
-            && !was_substitution
-            && !was_transliterate
-            && !wrote_caller_via_code
-            && !match_var_is_local;
-        // Slice F: a match writes caller lexicals straight into `env` — the match
-        // variable `$/`, numbered captures (`$0`/`$1`/…), and an embedded `{ }` /
-        // `:my` / `:let` block's writes (logged in `pending_local_updates`). Write
-        // those through to the caller's local slots here so the slot stays
-        // coherent without the reverse `sync_locals_from_env` pull. `env_dirty`
-        // below is kept as a net (reverse-sync ON behaves identically); with it
-        // OFF this write-through is what keeps the value correct.
-        if !pure {
-            let written: std::collections::HashSet<String> = self
-                .pending_local_updates
-                .iter()
-                .map(|(n, _)| n.clone())
-                .collect();
-            self.writeback_match_locals(code, &written);
-            // env_dirty substrate (docs/captured-outer-cell-sharing.md §10): an
-            // embedded `{ }` / `:my` / `:let` block writes a caller lexical that is
-            // NOT a slot of *this* frame — e.g. a regex run inside `sub do-match { … }`
-            // mutates a lexical captured from the sub's caller. `writeback_match_locals`
-            // only reaches this frame's slots, and the owning slot lives one or more
-            // frames up, so record those names for the retain-on-miss caller-var
-            // writeback; the call site that returns to the owning frame drains them
-            // (`apply_pending_caller_var_writeback`). This is what keeps the slot
-            // coherent once the blanket/precise reconcile is gone (double-OFF). Only
-            // armed under boxing; the default build's blanket reconcile covers it.
-            for name in &written {
-                let is_match_name =
-                    name == "/" || (!name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()));
-                if is_match_name || self.find_local_slot(code, name).is_some() {
-                    continue;
-                }
-                self.record_caller_var_writeback(name);
-            }
-        }
-        self.pending_local_updates.clear();
-        // env_dirty substrate (docs/captured-outer-cell-sharing.md §10): a custom
-        // HOW `type_check`/`accepts_type`/`find_method` invoked by this smartmatch
-        // (`$obj ~~ $custom-type`) may mutate a captured-outer caller scalar (e.g.
-        // `++$counter`); the slow HOW dispatch records those names into the
-        // retain-on-miss caller-var writeback but never sets `env_dirty`. Drain it
-        // here so the owning slot is refreshed before the next statement reads it
-        // (critical for the read-modify-write `++$counter`). No-op in default
-        // builds (the recording is gated on cell_boxing_active); cross-frame
-        // names recorded by the regex path above are retained for the caller.
-        self.apply_pending_caller_var_writeback(code);
+        self.finish_smartmatch(
+            code,
+            rhs_pure_regex && !was_substitution && !was_transliterate,
+        );
         *ip = rhs_end;
         Ok(())
     }

@@ -16301,4 +16301,7 @@ pub(crate) struct RegexLiteralFacts {
     /// The pattern embeds code (`$( )`, `<{ }>`, or a `{ }` block that is not
     /// a quantifier range).
     pub(crate) has_code: bool,
+    /// Matching the literal's source tree can run no user code
+    /// (`RegexTree::runs_no_user_code`); `false` when it has no tree.
+    pub(crate) runs_no_user_code: bool,
 }

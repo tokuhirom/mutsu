@@ -7,6 +7,7 @@ mod signature_binder;
 mod signature_helpers;
 mod smart_match;
 mod smart_match_nth;
+mod smart_match_regex_single;
 mod type_accepts_memo;
 
 pub(crate) use smart_match::RegexClosureBinding;
