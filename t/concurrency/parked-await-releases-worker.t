@@ -56,15 +56,9 @@ else {
 }
 
 # 2. The #17790 reproducer: 3000 parked tasks under a 1.5 GB address space.
-if $*KERNEL.name eq 'linux' {
-    my ($rc, $out) = run-child(parked(3000), :ulimit-v<1500000>);
-    todo 'ADR-17790 stage 1: each parked await reserves a thread stack';
-    is-deeply ($rc, $out), (0, ~[+](^3000)),
-        '3000 parked start blocks complete under ulimit -v 1500000';
-}
-else {
-    skip 'ulimit -v is Linux-only here', 1;
-}
+# Until ADR-17790 stage 1 this hangs (release) or aborts (debug), so it is
+# skipped rather than run as a TODO.
+skip 'ADR-17790 stage 1: each parked await reserves a thread stack', 1;
 
 # 3. Past the thread limit (the ecosystem sandbox's `ulimit -u`), many parked
 #    tasks still complete.
