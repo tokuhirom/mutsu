@@ -64,6 +64,111 @@ impl PackedStrs {
     }
 }
 
+/// The total byte length of `src`, for [`packed_strs!`].
+// Cost: O(n), n = entries; compile time only.
+pub(crate) const fn total_len(src: &[&str]) -> usize {
+    let (mut i, mut n) = (0, 0);
+    while i < src.len() {
+        n += src[i].len();
+        i += 1;
+    }
+    n
+}
+
+/// The bytes of `src` concatenated, for [`packed_strs!`]; `T` is
+/// [`total_len`] of `src`.
+// Cost: O(T); compile time only.
+pub(crate) const fn concat_bytes<const T: usize>(src: &[&str]) -> [u8; T] {
+    let mut out = [0u8; T];
+    let (mut i, mut o) = (0, 0);
+    while i < src.len() {
+        let b = src[i].as_bytes();
+        let mut j = 0;
+        while j < b.len() {
+            out[o] = b[j];
+            o += 1;
+            j += 1;
+        }
+        i += 1;
+    }
+    assert!(o == T, "packed_strs: length mismatch");
+    out
+}
+
+/// The end offset of every entry of `src`, for [`packed_strs!`]; `N` is
+/// `src.len()`.
+// Cost: O(N); compile time only.
+pub(crate) const fn ends<const N: usize>(src: &[&str]) -> [u32; N] {
+    let mut out = [0u32; N];
+    let (mut i, mut end) = (0, 0usize);
+    while i < N {
+        end += src[i].len();
+        out[i] = end as u32;
+        i += 1;
+    }
+    out
+}
+
+/// The keys of a `(&str, T)` table, for [`packed_strs!`].
+// Cost: O(N); compile time only.
+pub(crate) const fn keys<T: Copy, const N: usize>(t: &[(&'static str, T); N]) -> [&'static str; N] {
+    let mut out = [""; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = t[i].0;
+        i += 1;
+    }
+    out
+}
+
+/// The values of a `(&str, T)` table, in order. `T` must hold no pointer,
+/// or the point of packing the keys is lost.
+// Cost: O(N); compile time only.
+pub(crate) const fn values<T: Copy, const N: usize>(t: &[(&'static str, T); N]) -> [T; N] {
+    assert!(N > 0);
+    let mut out = [t[0].1; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = t[i].1;
+        i += 1;
+    }
+    out
+}
+
+/// The second strings of a `(&str, &str)` table, for [`packed_strs!`].
+// Cost: O(N); compile time only.
+pub(crate) const fn seconds<const N: usize>(
+    t: &[(&'static str, &'static str); N],
+) -> [&'static str; N] {
+    let mut out = [""; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = t[i].1;
+        i += 1;
+    }
+    out
+}
+
+/// A [`PackedStrs`] over a `&[&str]` constant expression, built at compile
+/// time. The source list is only ever evaluated by the compiler, so it
+/// leaves no pointer table in the binary; a hand-maintained table keeps its
+/// readable `[&str; N]` form.
+macro_rules! packed_strs {
+    ($src:expr) => {{
+        const SRC: &[&str] = $src;
+        const TOTAL: usize = $crate::packed_strs::total_len(SRC);
+        const N: usize = SRC.len();
+        const BYTES: [u8; TOTAL] = $crate::packed_strs::concat_bytes::<TOTAL>(SRC);
+        const ENDS: [u32; N] = $crate::packed_strs::ends::<N>(SRC);
+        const TEXT: &str = match ::core::str::from_utf8(&BYTES) {
+            Ok(s) => s,
+            Err(_) => panic!("packed_strs: not UTF-8"),
+        };
+        $crate::packed_strs::PackedStrs::new(TEXT, &ENDS)
+    }};
+}
+pub(crate) use packed_strs;
+
 /// The `concat!` arguments and the `ends` of a [`PackedStrs`] over `items`,
 /// for a generator writing one (each argument a literal rendered by `lit`).
 #[cfg(test)]
@@ -83,7 +188,7 @@ pub(crate) fn render_packed<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::PackedStrs;
+    use super::{PackedStrs, packed_strs};
 
     static T: PackedStrs = PackedStrs::new(concat!("ab", "", "é☃", "z"), &[2, 2, 7, 8]);
 
@@ -95,5 +200,12 @@ mod tests {
         assert_eq!(S.binary_search("b"), Ok(1));
         assert_eq!(S.binary_search("c"), Err(2));
         assert_eq!(S.binary_search(""), Err(0));
+    }
+
+    #[test]
+    fn macro_packs_a_str_list() {
+        const SRC: [&str; 3] = ["x", "é☃", ""];
+        static P: PackedStrs = packed_strs!(&SRC);
+        assert_eq!(P.iter().collect::<Vec<_>>(), SRC);
     }
 }
