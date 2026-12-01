@@ -3310,6 +3310,11 @@ impl Interpreter {
                     // Caller source name a scalar `is rw`/`is raw` param should
                     // alias through a shared cell (set below when eligible).
                     let mut rw_shared_cell_key: Option<String> = None;
+                    // The caller slot the parameter binds as a cell, when the
+                    // call-frame record verifiably describes it (ADR-19693 D1,
+                    // stage 3a; `caller_slot_promote`). Such a parameter has
+                    // no exit writeback.
+                    let mut rw_caller_slot: Option<u32> = None;
                     // A slot-closed topic can already be the source element's
                     // cell while env `_` still names an older iteration.
                     let mut caller_topic_cell: Option<Value> = None;
@@ -3584,6 +3589,32 @@ impl Interpreter {
                                 && !source_names_other_param
                             {
                                 rw_shared_cell_key = Some(source_name.clone());
+                                // A `$` parameter bound to a caller local the
+                                // record names binds that slot's cell, so the
+                                // by-name writeback queued above is dropped.
+                                // A sigilless parameter, a term or dynamic
+                                // source, and the topic keep the name route
+                                // for now (stage 3b).
+                                if !pd.sigilless
+                                    && caller_topic_cell.is_none()
+                                    && source_name != "_"
+                                    && !source_name.starts_with('*')
+                                    && !source_name
+                                        .starts_with(crate::runtime::term_names::TERM_PREFIX)
+                                    && let Some(slot) = args[positional_idx].varref_slot()
+                                    && self.caller_slot_promotable(
+                                        &source_name,
+                                        slot,
+                                        &args[positional_idx],
+                                    )
+                                {
+                                    rw_caller_slot = Some(slot);
+                                    rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
+                                    let owner_depth = self.call_frames.len().saturating_sub(1);
+                                    let root = self.resolve_sigilless_alias_source_name(&source_name);
+                                    self.pending_rw_writeback_slots.remove(&source_name, owner_depth);
+                                    self.pending_rw_writeback_slots.remove(&root, owner_depth);
+                                }
                             }
                             if param_is_plain_scalar && source_name.starts_with('*') {
                                 dynamic_source = Some(source_name.clone());
@@ -4240,6 +4271,18 @@ impl Interpreter {
                         // one write (the wrap-chain relay no longer depends on
                         // same-name env-merge coincidence).
                         let had_cell_key = rw_shared_cell_key.is_some();
+                        // The caller's own slot, promoted in place: the
+                        // parameter is that container, and nothing goes into
+                        // this frame's env under the caller's name.
+                        if let Some(slot) = rw_caller_slot.take()
+                            && let Some(cell_key) = rw_shared_cell_key.as_deref()
+                            && let Some(cell) =
+                                self.caller_slot_promote(cell_key, slot, &args[positional_idx])
+                        {
+                            crate::value::name_container_cell(&cell, cell_key);
+                            value = cell;
+                            rw_shared_cell_key = None;
+                        }
                         if let Some(cell_key) = rw_shared_cell_key.take() {
                             let descriptor = cell_key.clone();
                             // ADR-0040 §9 states the `Proxy` boundary from the

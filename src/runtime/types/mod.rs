@@ -11,6 +11,7 @@ mod binding_helpers;
 mod builtin_shadow;
 mod binding_signature;
 mod checked_param_copy;
+mod caller_slot_promote;
 mod capture_param_containers;
 mod coercion;
 mod coercion_bind;

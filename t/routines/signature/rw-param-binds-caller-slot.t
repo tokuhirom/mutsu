@@ -1,0 +1,98 @@
+use Test;
+
+# An `is rw` / `is raw` parameter bound by the general binder (a signature
+# with a slurpy, a multi candidate, ...) binds the caller's container:
+# writes are visible while the call runs and after it dies, through a closure
+# the callee creates, and from a `start` block (ADR-19693 D1, stage 3a).
+# Every expected value was checked against rakudo.
+
+plan 12;
+
+sub inc($x is rw, *@rest) { $x++ }
+sub set-to($x is rw, $v, *@) { $x = $v }
+sub raw-set($x is raw, $v, *@) { $x = $v }
+
+{
+    sub f() { my $a = 1; inc($a); inc($a, 'extra'); $a }
+    is f(), 3, 'a caller local is written through';
+}
+
+{
+    sub f() {
+        my $b = 0;
+        my $seen;
+        sub peek($x is rw, &probe, *@) { $x = 10; $seen = probe() }
+        peek($b, { $b });
+        $seen
+    }
+    is f(), 10, 'the caller sees the write during the call';
+}
+
+{
+    sub f() {
+        my $c = 0;
+        sub boom($x is rw, *@) { $x = 42; die 'boom' }
+        try boom($c);
+        $c
+    }
+    is f(), 42, 'a write before a die is kept';
+}
+
+{
+    sub f() {
+        my $d = 0;
+        sub later($x is rw, *@) { -> { $x = 99 } }
+        my &w = later($d);
+        w();
+        $d
+    }
+    is f(), 99, 'a closure the callee returns writes the caller variable';
+}
+
+{
+    sub f() {
+        my $e = 0;
+        sub bg($x is rw, *@) { await start { $x = 5 } }
+        bg($e);
+        $e
+    }
+    is f(), 5, 'a start block in the callee writes the caller variable';
+}
+
+{
+    multi mm(Int $x is rw) { $x += 10 }
+    multi mm(Str $x) { 'str' }
+    sub f() { my $g = 1; mm($g); $g }
+    is f(), 11, 'a multi candidate binds the caller variable';
+}
+
+{
+    sub f() { my $h = 1; raw-set($h, 3); $h }
+    is f(), 3, 'an is raw parameter binds the caller variable';
+}
+
+{
+    sub f() { my $i = 1; set-to($i, 2); set-to($i, 3); $i }
+    is f(), 3, 'repeated calls keep writing the same container';
+}
+
+{
+    sub f() { my $j = 1; my $k := $j; set-to($k, 7); $j }
+    is f(), 7, 'an argument bound to another variable writes that variable';
+}
+
+{
+    sub f() { my $l = 1; inc($l); $l.VAR.name }
+    is f(), '$l', 'the caller variable keeps its own name';
+}
+
+{
+    sub rec($x is rw, $n, *@) { $x++; rec($x, $n - 1) if $n > 0 }
+    sub f() { my $m = 0; rec($m, 3); $m }
+    is f(), 4, 'a recursive relay of the rw parameter writes the caller variable';
+}
+
+{
+    sub f() { my Int $n = 1; set-to($n, 'x'); $n }
+    throws-like { f() }, X::TypeCheck::Assignment, 'the caller variable keeps its type constraint';
+}

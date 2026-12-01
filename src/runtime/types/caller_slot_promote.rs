@@ -1,0 +1,108 @@
+//! An `is rw` / `is raw` parameter binds the caller's container
+//! (ADR-19693 D1, stage 3a): the general binder promotes the calling frame's
+//! slot of the argument's source variable to a shared cell in place, through
+//! the call-frame record, and binds the parameter to that cell. Nothing is
+//! written back by name at exit: the callee writes the cell, and the caller
+//! reads it on its next `GetLocal`.
+//!
+//! The binder is reached from many call paths, not all of which push a call
+//! frame record for the call being bound. So the record is trusted only when
+//! everything it says about the argument agrees (see
+//! [`Interpreter::caller_slot_promotable`]); otherwise the binder keeps the
+//! by-name route.
+
+use super::*;
+
+impl Interpreter {
+    /// The absolute slot-stack index of the calling frame's slot `slot` of
+    /// its local `source`, when the innermost call-frame record verifiably
+    /// describes the frame `arg` was taken from:
+    ///
+    /// - the record names a caller code whose local `slot` is `source`;
+    /// - the record's region is exactly that code's frame (so the record is
+    ///   the frame directly below the executing one, not an older call's);
+    /// - the slot holds the very binding the argument carries (`same_binding`
+    ///   on the `VarRef`'s value: a cell is the same cell, a plain value the
+    ///   same bits);
+    /// - the slot is slot-only in the caller (`needs_env_sync` is false), and
+    ///   the caller's reads of it take the slot-only fast path, so no by-name
+    ///   reader of the caller sees a stale mirror.
+    // Cost: O(1).
+    fn caller_slot_index(&self, source: &str, slot: u32, arg: &Value) -> Option<usize> {
+        // The caller reads its slot back through `GetLocal`'s slot-only fast
+        // path only while none of the process-wide latches that path checks
+        // is set (the same test as the slot frame's `slot_frame_entry_ok`): a
+        // started thread, an atomic or a by-name binding sends the read
+        // through the name-keyed lanes, which a cell promoted without its env
+        // mirror does not reach.
+        if slot == u32::MAX
+            || !crate::vm::vm_jit::local_read_unspoiled()
+            || !self.lexicals.var_bindings.is_empty()
+            || self.atomic_var_seen()
+            || self.shared_vars_dirty_any()
+        {
+            return None;
+        }
+        let frame = self.call_frames.last()?;
+        if frame.caller_code == 0 {
+            return None;
+        }
+        // SAFETY: `caller_code` is the address of the `CompiledCode` the
+        // caller was running when it pushed this frame; that caller is
+        // suspended until the frame pops, so its code is alive while the
+        // frame is on `call_frames` (as in `caller_slot_cell`).
+        let caller = unsafe { &*(frame.caller_code as *const crate::opcode::CompiledCode) };
+        let slot = slot as usize;
+        if caller.locals.get(slot).map(String::as_str) != Some(source)
+            || caller.needs_env_sync.get(slot).copied().unwrap_or(true)
+        {
+            return None;
+        }
+        let base = frame.saved_locals_base.as_ref()?.base();
+        if self.locals.base().checked_sub(base)? != caller.locals.len() {
+            return None;
+        }
+        let index = base + slot;
+        let current = self.locals.all_slots().get(index)?;
+        let carried = crate::runtime::types::unwrap_varref_value(arg.clone());
+        current.same_binding(&carried).then_some(index)
+    }
+
+    /// Whether [`Self::caller_slot_promote`] will bind `arg`'s source slot.
+    // Cost: O(1).
+    pub(crate) fn caller_slot_promotable(&self, source: &str, slot: u32, arg: &Value) -> bool {
+        self.caller_slot_index(source, slot, arg).is_some_and(|index| {
+            !matches!(
+                self.locals.all_slots()[index].view(),
+                ValueView::Proxy { .. } | ValueView::HashEntryRef { .. }
+            )
+        })
+    }
+
+    /// The calling frame's slot of `source` as a shared cell, promoted in
+    /// place when it holds a plain value (ADR-0018's cell, without the env
+    /// mirror). `None` when the record does not verifiably describe the
+    /// argument's frame (see [`Self::caller_slot_index`]).
+    // Cost: O(1).
+    pub(crate) fn caller_slot_promote(
+        &mut self,
+        source: &str,
+        slot: u32,
+        arg: &Value,
+    ) -> Option<Value> {
+        let index = self.caller_slot_index(source, slot, arg)?;
+        let current = self.locals.all_slots()[index].clone();
+        match current.view() {
+            ValueView::ContainerRef(_) => Some(current),
+            ValueView::Proxy { .. } | ValueView::HashEntryRef { .. } => None,
+            _ => {
+                let cell = current.into_container_ref();
+                // A cell minted for a caller variable that never had one tells
+                // an integer atomic that the variable was untyped (#12007).
+                self.mark_fresh_cell_declared_untyped(&cell, source);
+                *self.locals.absolute_slot_mut(index) = cell.clone();
+                Some(cell)
+            }
+        }
+    }
+}
