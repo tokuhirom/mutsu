@@ -227,6 +227,8 @@ impl Interpreter {
         let result = match code.ops[*ip] {
             OpCode::GetLocal(idx) if crate::vm::vm_op_diag::per_op_diagnostics_known_off() => {
                 crate::alloc_scope_dyn!(crate::alloc_stats::opcode_label(&code.ops[*ip]));
+                // As `exec_one_front` does for every op.
+                self.current_code = code as *const CompiledCode as usize;
                 self.exec_get_local_at(code, idx, ip, false)
             }
             _ => self.exec_one_dispatch(code, ip, compiled_fns),
