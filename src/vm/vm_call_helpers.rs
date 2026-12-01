@@ -427,7 +427,10 @@ impl Interpreter {
         // (#19455). Only a call that passes one pays for the copy.
         let mut readonly_sources: Option<Vec<crate::symbol::Symbol>> = None;
         for &(name, slot) in &decode.slots {
-            if self.light_sigilless_slot_mark(code, slot as usize) == Some(true) {
+            if self.light_sigilless_slot_mark(code, slot as usize) == Some(true)
+                || (name.as_str() == "_"
+                    && self.name_is_readonly_binding_for(name.as_str(), Some(name)))
+            {
                 readonly_sources.get_or_insert_with(Vec::new).push(name);
                 continue;
             }
