@@ -60,7 +60,7 @@ impl CompiledCode {
         rest.chars()
             .next()
             .is_some_and(|c| c.is_alphabetic() || c == '_')
-            && !rest.contains("::")
+            && !crate::qualified::is_qualified_str(rest)
             && !crate::runtime::utils::has_anon_marker(name)
     }
 
