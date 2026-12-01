@@ -193,6 +193,11 @@ impl Interpreter {
                 &heap
             }
         };
+        // A straight flipped body (a literal, a class) is its atoms walked
+        // over the reversed window, with no nested run to enter.
+        if let Some(end) = self.rx_match_straight_end(&flipped, reversed, hi - pos, pkg) {
+            return Some(end.is_some());
+        }
         Some(
             self.regex_match_end_from_caps_in_pkg(&flipped, reversed, hi - pos, pkg)
                 .is_some(),
