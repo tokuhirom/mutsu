@@ -1,0 +1,1 @@
+The cycle collector now traces and severs a closure's captured upvalues. An object that stores a closure capturing that same object can be reclaimed after its scope ends, while shared captured environments retain their existing conservative tracing rule.
