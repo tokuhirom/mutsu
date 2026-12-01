@@ -42,7 +42,8 @@ impl Interpreter {
             ValueView::Array(_, kind) => kind.is_immutable_list(),
             ValueView::Instance { class_name, .. } => {
                 let mro = self.mro_readonly(class_name.as_str());
-                mro.iter().any(|base| base == "List") && !mro.iter().any(|base| base == "Array")
+                (mro.iter().any(|base| base == "List") && !mro.iter().any(|base| base == "Array"))
+                    || crate::runtime::nqp_ops_list::is_iteration_buffer(v)
             }
             _ => crate::runtime::nqp_ops_list::is_iteration_buffer(v),
         }
