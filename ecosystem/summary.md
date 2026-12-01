@@ -7,19 +7,20 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.7%** (1336/1340) |
-| file parity | 99.9% (5177/5181) |
+| **dist parity** (published headline) | **99.4%** (1331/1339) |
+| file parity | 99.8% (5168/5176) |
 | assertion parity | 100.0% |
-| accepted divergences (out of the KPI, ADR-0130) | 14 file(s) |
+| accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 14 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 4 |
-| `green` | 1336 |
-| `no_baseline` | 331 |
-| `partial` | 4 |
+| `green` | 1331 |
+| `no_baseline` | 333 |
+| `partial` | 5 |
+| `red` | 3 |
 | out of scope (`exclude.txt`, any status) | 14 |
 
 ## Regressed since the previous ledger
@@ -28,7 +29,9 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-- `PURL` 0.0.17: green → partial (1 file lost parity: `t/01-basic.rakutest`)
+- `App::Stouch` 0.3.2: green → partial (1 file lost parity: `t/01-stouch.rakutest`)
+- `Text::Homoglyph::ASCII` 0.0.5: green → red (1 file lost parity: `t/01-basic.rakutest`)
+- `Text::Homoglyph::Cyrillic` 0.0.2: green → red (1 file lost parity: `t/01-basic.rakutest`)
 
 ## Distributions
 
@@ -133,7 +136,7 @@ lost parity (a file rakudo now fails is not counted).
 | `App::samaki` | 0.0.35 | green | 6/6 |
 | `App::SerializerPerf` | 0.0.5 | no_baseline | — |
 | `App::ShowPath` | 0.0.2 | green | 1/1 |
-| `App::Stouch` | 0.3.2 | green | 2/2 |
+| `App::Stouch` | 0.3.2 | partial | 1/2 |
 | `App::SudokuHelper` | 0.9.4 | green | 2/2 |
 | `App::Tasks` | 0.4.0 | no_baseline | — |
 | `App::termie` | 0.2.4 | green | 2/2 |
@@ -155,7 +158,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Arduino::LEDMatrix` | 0.0.1 | no_baseline | — |
 | `Arduino::WiFi` | 0.0.1 | no_baseline | — |
 | `are` | 0.0.1 | green | 1/1 |
-| `Arithmetic::PaperAndPencil` | 0.0.1 | green | 5/5 |
+| `Arithmetic::PaperAndPencil` | 0.0.2 | green | 5/5 |
 | `Array::Agnostic` | 0.0.18 | green | 1/1 |
 | `Array::Circular` | 0.0.7 | green | 2/2 |
 | `Array::Rounded` | 0.0.3 | green | 1/1 |
@@ -699,14 +702,14 @@ lost parity (a file rakudo now fails is not counted).
 | `HTML::Strip` | 0.1.3 | green | 1/1 |
 | `HTML::Tag` | 0.1.2 | green | 4/4 |
 | `HTML::Template` | 0.0.1 | green | 3/3 |
-| `HTTP::Core` | 0.1.0 | green | 1/1 |
+| `HTTP::Core` | 0.1.0 | green | 2/2 |
 | `HTTP::Easy` | 1.3 | green | 1/1 |
 | `HTTP::HPACK` | 1.0.3 | green | 2/2 |
 | `HTTP::RequestTarget::Raw` | 0.1.0 | green | 1/1 |
 | `HTTP::Roles` | 0.2.3 | green | 1/1 |
 | `HTTP::Server::Async` | 0.2 | green | 8/8 |
 | `HTTP::Server::Async::Plugins::Router::Simple` | 0.1.2 | green | 1/1 |
-| `HTTP::Server::Logger` | 0.1.4 | green | 1/1 |
+| `HTTP::Server::Logger` | 0.1.4 | green | 2/2 |
 | `HTTP::Server::Middleware::JSON` | 0.0.3 | green | 1/1 |
 | `HTTP::Server::Router` | 0.1.7 | no_baseline | — |
 | `HTTP::Server::Router::YAML` | 0.0.1 | no_baseline | — |
@@ -989,7 +992,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Math::Libgsl::Wavelet` | 0.0.3 | green | 1/1 |
 | `Math::Matrix` | 0.4.2 | green | 11/11 |
 | `Math::Nearest` | 0.0.7 | green | 5/5 |
-| `Math::NIntegrate` | 0.0.12 | green | 24/24 |
+| `Math::NIntegrate` | 0.0.13 | green | 24/24 |
 | `Math::NumberTheory` | 0.1.4 | green | 19/19 |
 | `Math::Optimization` | 0.0.3 | green | 1/1 |
 | `Math::PascalTriangle` | 0.1.0 | green | 2/2 |
@@ -1206,7 +1209,7 @@ lost parity (a file rakudo now fails is not counted).
 | `PDF::Document` | 0.0.10 | no_baseline | — |
 | `PDF::Extract` | 0.0.4 | no_baseline | — |
 | `PDF::Font::Loader` | 0.8.15 | green | 4/4 |
-| `PDF::Font::Loader::CSS` | 0.0.1 | green | 1/1 |
+| `PDF::Font::Loader::CSS` | 0.0.1 | no_baseline | — |
 | `PDF::Font::Loader::HarfBuzz` | 0.0.2 | no_baseline | — |
 | `PDF::Grammar` | 0.3.6 | green | 10/10 |
 | `PDF::ISO_32000` | 0.0.13 | green | 2/2 |
@@ -1334,6 +1337,7 @@ lost parity (a file rakudo now fails is not counted).
 | `RedX::HashedPassword` | 0.0.8 | green | 3/3 |
 | `RegexUtils` | 0.1.5 | green | 3/3 |
 | `REPL` | 0.0.27 | green | 3/3 |
+| `REPL::LaTeX` | 0.1.1 | red | 0/1 |
 | `Repository::Precomp::Cleanup` | 0.0.1 | green | 1/1 |
 | `RepositoryEvent` | 0.0.3 | green | 5/5 |
 | `Resend` | 0.0.6 | no_baseline | — |
@@ -1432,7 +1436,7 @@ lost parity (a file rakudo now fails is not counted).
 | `static` | 0.0.1 | green | 14/14 |
 | `Staticish` | 0.0.9 | green | 4/4 |
 | `Statistics` | 0.0.6 | no_baseline | — |
-| `Statistics::Distributions` | 0.1.8 | green | 3/3 |
+| `Statistics::Distributions` | 0.1.8 | green | 4/4 |
 | `Statistics::LinearRegression` | 1.1.2 | green | 1/1 |
 | `Stomp` | 0.1.0 | green | 4/4 |
 | `Storable::Lite` | 0.0.2 | green | 2/2 |
@@ -1478,7 +1482,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Template::Mojo` | 0.2.2 | green | 5/5 |
 | `Template::Mustache` | 1.2.7 | green | 13/13 |
 | `Template::Nest::Fast` | 0.3.0 | green | 10/10 |
-| `Template::Nest::XS` | 0.1.10 | green | 8/8 |
+| `Template::Nest::XS` | 0.1.10 | no_baseline | — |
 | `Template::Protone` | 0.1.4 | green | 3/3 |
 | `Term::Choose` | 2.0.7 | green | 5/5 |
 | `Term::Choose::Util` | 1.4.8 | green | 3/3 |
@@ -1547,8 +1551,8 @@ lost parity (a file rakudo now fails is not counted).
 | `Text::Emoji` | 0.0.11 | green | 1/1 |
 | `Text::Flags` | 0.0.6 | green | 1/1 |
 | `Text::FriBidi` | 0.0.7 | no_baseline | — |
-| `Text::Homoglyph::ASCII` | 0.0.5 | green | 1/1 |
-| `Text::Homoglyph::Cyrillic` | 0.0.2 | green | 1/1 |
+| `Text::Homoglyph::ASCII` | 0.0.5 | red | 0/1 |
+| `Text::Homoglyph::Cyrillic` | 0.0.2 | red | 0/1 |
 | `Text::LDIF` | 1.0.6 | green | 1/1 |
 | `Text::Levenshtein` | 0.2.4 | green | 1/1 |
 | `Text::Lorem` | 1.0.1 | green | 1/1 |

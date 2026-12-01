@@ -9,22 +9,23 @@
   "dist": "Text::Homoglyph::ASCII",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 46,
+        "first_failure": "Cyrillic homoglyphs converted to ASCII",
+        "nok": 16,
+        "ok": 30,
         "plan": 46,
-        "secs": 0.61,
+        "secs": 1.81,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/01-basic.rakutest",
       "raku": {
         "nok": 0,
         "ok": 46,
         "plan": 46,
-        "secs": 5.2,
+        "secs": 9.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -39,7 +40,7 @@
     "date": "2026-12-01",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "af7a001f",
+    "mutsu_commit": "101f90d8",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -50,13 +51,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/T/EX/TEXT_HOMOGLYPH_ASCII/597afee134d8b2d0549d10b16d64576847ec406a.tar.gz"
   },
-  "status": "green",
+  "status": "red",
   "totals": {
     "baseline_assertions": 46,
     "baseline_files": 1,
-    "mutsu_assertions": 46,
-    "parity_files": 1,
-    "regressed_files": 0
+    "mutsu_assertions": 30,
+    "parity_files": 0,
+    "regressed_files": 1
   },
   "version": "0.0.5"
 }
