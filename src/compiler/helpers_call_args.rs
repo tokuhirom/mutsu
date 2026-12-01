@@ -1461,7 +1461,8 @@ impl Compiler {
     /// ADR-0067's subscript-receiver producer: swap the just-compiled receiver's
     /// trailing `Index` for [`OpCode::IndexInvocantRef`], so `@a[0].mut` /
     /// `%h<a>.mut` can hand the element's own container to a callee that binds
-    /// its invocant raw.
+    /// its invocant raw. A `|@a[0,]` operand also uses its `slice_cells` mode
+    /// to keep element containers through `MakeSlip` for an rw argument.
     ///
     /// A *replacement* rather than an inserted marker, because the location has
     /// to be produced by the subscript itself: unlike the E6 accessor producer,
