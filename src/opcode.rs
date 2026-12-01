@@ -18,6 +18,7 @@ mod reflective_names;
 mod regex_code_writes;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
 mod role_body_outer_refs;
+mod stmt_pool_closures;
 mod upvalue_index_fuse;
 
 pub(crate) use attribute_decl::{AttrDeclChunks, CompiledAttrDecl};
@@ -8460,6 +8461,10 @@ pub(crate) struct CompiledCode {
     /// Lazily-built static half of the env-free declaration predicate per
     /// local slot (see [`CompiledCode::env_free_decl_static`]).
     pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
+    /// Lazily-built: the `stmt_pool` length when every pool body was a
+    /// compiled closure literal, else `usize::MAX` (see
+    /// [`CompiledCode::stmt_pool_runs_by_name`]).
+    pub(crate) stmt_pool_closure_len: std::sync::OnceLock<usize>,
     /// Lazily-built borrowable method-call shapes, sorted by the `GetLocal`
     /// each starts at (see [`CompiledCode::borrow_call_site`], ADR-19599 D1).
     pub(crate) borrow_call_sites: std::sync::OnceLock<borrow_call_sites::BorrowCallSites>,
@@ -9213,6 +9218,7 @@ impl CompiledCode {
             local_read_plain: std::sync::OnceLock::new(),
             native_int_step_slots: std::sync::OnceLock::new(),
             env_free_decl_slots: std::sync::OnceLock::new(),
+            stmt_pool_closure_len: std::sync::OnceLock::new(),
             borrow_call_sites: std::sync::OnceLock::new(),
             rebound_slots: Vec::new(),
             rebound_free_names: Vec::new(),
@@ -10120,27 +10126,6 @@ impl CompiledCode {
             && !self.needs_reflective_capture
     }
 
-    /// Whether every `stmt_pool` body is a closure literal whose compiled body
-    /// is what runs (`MakeAnonSub` with a compiled code): such a body reads this
-    /// chunk's locals through its upvalues, which `free_var_syms` accounts
-    /// for, never by name. Any other stashed body (a `gather`, an enum or
-    /// subset declaration, a phaser) runs by name against the live env.
-    // Cost: O(o + p), o = ops, p = `stmt_pool` slots.
-    fn stmt_pool_only_compiled_closures(&self) -> bool {
-        if self.stmt_pool.is_empty() {
-            return true;
-        }
-        let mut compiled = vec![false; self.stmt_pool.len()];
-        for op in &self.ops {
-            if let OpCode::MakeAnonSub(idx, Some(_), _) = op
-                && let Some(seen) = compiled.get_mut(*idx as usize)
-            {
-                *seen = true;
-            }
-        }
-        compiled.into_iter().all(|seen| seen)
-    }
-
     /// Whether this chunk declares slot `idx`'s variable itself — see
     /// [`crate::binding_desc::BindingDesc::declared_here`]. `false` for a slot
     /// with no descriptor (a hand-built chunk).
@@ -11046,12 +11031,13 @@ impl CompiledCode {
     // Cost: O(1).
     #[inline]
     pub(crate) fn mirrors_all_params(&self) -> bool {
-        // A body stashed in `stmt_pool` runs by name against the live env (phasers
-        // of a `map` block, anonymous subs, trait arguments, enum/subset
-        // declarations ...), so it can name any lexical of this chunk.
+        // A body stashed in `stmt_pool` that runs by name against the live env
+        // (phasers of a `map` block, trait arguments, enum/subset declarations
+        // ...) can name any lexical of this chunk; a closure literal with a
+        // compiled body reads its upvalues instead (#19751).
         NON_EVAL_REFLECTIVE_SEEN.load(Ordering::Relaxed)
             || self.needs_reflective_capture
-            || !self.stmt_pool.is_empty()
+            || self.stmt_pool_runs_by_name()
     }
 
     /// Whether every `SymbolicDeref` of this chunk is spelled
