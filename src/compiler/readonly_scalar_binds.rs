@@ -1,0 +1,101 @@
+//! Scalars bound with no container of their own, decided at compile time
+//! (ADR-19693 D2, stage 2a).
+//!
+//! rakudo binds an `is rw` parameter to the caller's container, and a source
+//! with no container is refused: `my $i := 5; inc($i)` dies with
+//! `X::Parameter::RW`, and a multi whose only candidate is `is rw` does not
+//! match it. A readonly `$` parameter was already decided here
+//! (`Compiler::readonly_scalar_params`, #13782). This module adds the other
+//! sources the compiler can decide: a declaration bound to a value
+//! (`my $i := 5`), a readonly alias (`my $y := $p` for a readonly `$p`) and a
+//! readonly pointy `for` parameter. A call argument naming one is compiled as a
+//! value with a `NIL` arg source, so no callee probes the caller by name.
+//!
+//! A declaration's verdict lives in its lexical scope frame
+//! ([`ScopeFrame::record_readonly_scalar`]), so a shadow in a nested block
+//! and the end of the block both answer correctly, and a closure sees it
+//! through `enclosing_scopes`. It holds only if nothing rebinds the name
+//! anywhere in the unit ([`super::rebound_scalars`]).
+//!
+//! [`ScopeFrame::record_readonly_scalar`]: super::lex_scope::ScopeFrame::record_readonly_scalar
+
+use super::Compiler;
+use crate::ast::Expr;
+
+impl Compiler {
+    /// Whether the innermost declaration of the plain scalar `name` that is in
+    /// scope here binds it with no container of its own.
+    // Cost: O(d), d = the depth of the lexical scope chain.
+    pub(super) fn scope_readonly_scalar(&self, name: &str) -> bool {
+        for frame in self.local_scopes.iter().rev() {
+            if frame.contains_key(name) {
+                return frame.readonly_scalar(name);
+            }
+        }
+        // A name this chunk binds itself but no open scope frame records
+        // (a parameter, a loop variable) is not an enclosing scope's.
+        if self.local_map.contains_key(name) {
+            return false;
+        }
+        for frame in self.enclosing_scopes.iter().rev() {
+            if frame.contains_key(name) {
+                return frame.readonly_scalar(name);
+            }
+        }
+        false
+    }
+
+    /// Whether `my $name := rhs` binds `$name` with no container of its own:
+    /// the RHS is a value (a literal, an operator result over values) or a
+    /// readonly scalar, and nothing in the unit rebinds `$name`. Asked before
+    /// the declaration is in scope, so a self-referencing RHS reads the outer
+    /// binding.
+    // Cost: O(|rhs| + d), d = the depth of the lexical scope chain.
+    pub(super) fn scalar_bind_is_readonly(&self, name: &str, rhs: &Expr) -> bool {
+        Self::is_plain_scalar_name(name)
+            && self.rebound_scalars.keeps_binding(name)
+            && (Self::expr_yields_container_less_value(rhs) || self.readonly_bind_source(rhs))
+    }
+
+    /// Record the verdict of the plain scalar `name`'s declaration in the
+    /// innermost scope frame. A declaration that is not readonly clears the
+    /// verdict of an earlier same-scope declaration of the name.
+    // Cost: O(|name|).
+    pub(super) fn record_scalar_decl_readonly(&mut self, name: &str, readonly: bool) {
+        if let Some(frame) = self.local_scopes.last_mut() {
+            frame.record_readonly_scalar(name, readonly);
+        }
+    }
+
+    /// Whether a pointy `for` loop parameter named `name` is readonly for the
+    /// whole loop body: a plain scalar with no `is rw` / `is copy` / `is raw`,
+    /// which nothing in the unit rebinds.
+    // Cost: O(|name|).
+    pub(super) fn loop_param_is_readonly(&self, name: &str, writable_trait: bool) -> bool {
+        !writable_trait
+            && Self::is_plain_scalar_name(name)
+            && self.rebound_scalars.keeps_binding(name)
+    }
+
+    /// A readonly scalar read, possibly parenthesized.
+    // Cost: O(d), d = the depth of the lexical scope chain.
+    fn readonly_bind_source(&self, rhs: &Expr) -> bool {
+        match rhs {
+            Expr::Grouped(inner) => self.readonly_bind_source(inner),
+            Expr::Var(src) => self.is_readonly_scalar_param(src),
+            _ => false,
+        }
+    }
+
+    /// A `$` variable's name as the AST spells it: no sigil, no twigil, no
+    /// package qualifier, and not the topic.
+    // Cost: O(|name|).
+    fn is_plain_scalar_name(name: &str) -> bool {
+        name != "_"
+            && name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+            && !name.contains("::")
+    }
+}
