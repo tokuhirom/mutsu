@@ -3,6 +3,7 @@
 //! (guards, program lookup, scratch state) per position.
 
 use super::rx_entry::{Goal, SCRATCH, program_or_raise};
+use super::rx_levels::Levels;
 use super::super::regex_prefilter_scan::ScanPositions;
 use super::{RxOp, RxProgram};
 use crate::runtime::Interpreter;
@@ -78,8 +79,8 @@ impl Interpreter {
         }
         let program = program_or_raise(pattern)?;
         let mut found = None;
-        self.rx_scan_loop(&program, chars, starts, pkg, false, |start, end, caps| {
-            found = Some((start, end, caps));
+        self.rx_scan_loop(&program, chars, starts, pkg, false, |start, end, levels| {
+            found = Some((start, end, levels.take_top()));
             None
         });
         found
@@ -170,8 +171,10 @@ impl Interpreter {
     /// The scan loop both entries share: try each start of `starts` (pruning
     /// the futile ones a failed start's leading run proves, see
     /// [`leading_run`]) and hand every match to `on_match`, which answers the
-    /// position the scan resumes from, or `None` to stop. With `ends_only` a
-    /// match's captures are not snapshotted (the callback receives empty ones).
+    /// position the scan resumes from, or `None` to stop. The match's captures
+    /// wait in the levels the callback is handed, for it to move out
+    /// (`Levels::take_top`) if it wants them; with `ends_only` the run files
+    /// no grammar instance on them either.
     // Cost: as `rx_scan_first`, per match handed out.
     fn rx_scan_loop(
         &mut self,
@@ -180,7 +183,7 @@ impl Interpreter {
         mut starts: ScanPositions<'_>,
         pkg: Symbol,
         ends_only: bool,
-        mut on_match: impl FnMut(usize, usize, RegexCaptures) -> Option<usize>,
+        mut on_match: impl FnMut(usize, usize, &mut Levels) -> Option<usize>,
     ) {
         let lead = leading_run(program);
         let _region = crate::profile::enter(crate::profile::Region::Regex);
@@ -205,8 +208,8 @@ impl Interpreter {
             } else {
                 self.rx_run_in::<false>(program, chars, start, pkg, goal, None, &mut scratch)
             };
-            if let Some((end, caps)) = result {
-                match on_match(start, end, caps) {
+            if let Some(end) = result {
+                match on_match(start, end, &mut scratch.levels) {
                     Some(resume) => {
                         starts.advance_to(resume);
                         skip.clear();

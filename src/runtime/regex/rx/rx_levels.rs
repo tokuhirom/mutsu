@@ -99,6 +99,16 @@ impl Levels {
             .unwrap_or_default()
     }
 
+    /// File the grammar instance the run's own pattern owns on the pattern
+    /// level's captures, when the run ends with its match (unjournaled:
+    /// nothing rewinds past that).
+    // Cost: O(1).
+    pub(super) fn set_top_cursor(&mut self, cursor: crate::value::Value) {
+        if let Some(store) = self.stack.last_mut() {
+            store.caps_mut().set_cursor(cursor);
+        }
+    }
+
     /// A choice point's journal position.
     #[inline]
     pub(super) fn mark(&self) -> usize {
