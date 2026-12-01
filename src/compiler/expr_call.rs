@@ -2232,7 +2232,7 @@ impl Compiler {
                         ..
                     } = arg
                     {
-                        self.compile_expr(expr);
+                        self.compile_slip_operand(expr);
                         self.code.emit(OpCode::MakeSlip);
                     } else {
                         self.compile_named_callee_arg(

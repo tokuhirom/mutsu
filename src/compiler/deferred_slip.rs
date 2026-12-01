@@ -16,6 +16,14 @@ use crate::opcode::OpCode;
 use crate::token_kind::TokenKind;
 
 impl Compiler {
+    /// Compile a `|EXPR` operand before `MakeSlip` (or `MakeSlipAt`). A finite
+    /// subscript slice must carry its elements' cells into the Slip so an
+    /// `is rw` parameter can bind them after the argument list is spread.
+    pub(super) fn compile_slip_operand(&mut self, operand: &Expr) {
+        self.compile_expr(operand);
+        self.mark_trailing_index_as_invocant_ref(operand, false, true);
+    }
+
     /// For each of `args`, whether it is a `|EXPR` slip to flatten after the
     /// arguments that follow it: some later argument is not a plain variable,
     /// literal or word, whose evaluation changes nothing. Empty when none is.
@@ -75,7 +83,7 @@ impl Compiler {
         else {
             return false;
         };
-        self.compile_expr(operand);
+        self.compile_slip_operand(operand);
         true
     }
 

@@ -3336,6 +3336,8 @@ pub(crate) enum OpCode {
     /// ...): a slice receiver (`@a[0..1].map({ $_ = 6 })`) is then the `List`
     /// of the selected elements' own cells, as Rakudo's slice is a `List` of
     /// the Array's Scalars, so a write through `$_` reaches the Array (#17401).
+    /// A slipped slice argument (`f(|@a[0,])`) uses the same producer to pass
+    /// those cells to `is rw` parameters after `MakeSlip` spreads them.
     IndexInvocantRef {
         is_positional: bool,
         vivify: bool,

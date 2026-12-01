@@ -2084,6 +2084,15 @@ impl Interpreter {
                     keys.len().max(1)
                 };
                 let vals = self.assignment_rhs_values_bounded(&val, needed)?;
+                // Assignment reads each RHS element before writing any LHS
+                // slot. A Slip can carry live slice cells for `is rw` call
+                // arguments, so snapshot their values before an overlapping
+                // slice assignment changes the source cells.
+                let vals = if bind_mode {
+                    vals
+                } else {
+                    vals.into_iter().map(Value::into_deref).collect()
+                };
                 // A Nil assigned to a slice slot resets it to the container's
                 // default, exactly like the single-element store above
                 // (`@a[0,1] = Nil, 5` stores `Any`, not `Nil`).
