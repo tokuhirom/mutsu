@@ -23,6 +23,7 @@
 
 use super::method_snapshot_index_gen::OWNERS;
 use crate::builtins::method_table::{owner_has_row, owner_row_names};
+use crate::packed_strs::{PackedStrs, keys, packed_strs};
 use rustc_hash::FxHashSet;
 use std::sync::OnceLock;
 
@@ -103,6 +104,47 @@ fn revision_e() -> bool {
 /// never pays for the other hundred (#14878).
 struct Snapshot;
 
+/// The owners of [`OWNERS`], in order.
+static OWNER_NAMES: PackedStrs = packed_strs!(&keys(&OWNERS));
+
+/// How many line ranges [`OWNERS`] lists in all.
+const RANGE_COUNT: usize = {
+    let (mut n, mut i) = (0, 0);
+    while i < OWNERS.len() {
+        n += OWNERS[i].1.len();
+        i += 1;
+    }
+    n
+};
+
+/// Every owner's line ranges, owner after owner.
+static RANGES: [(u32, u32); RANGE_COUNT] = {
+    let mut out = [(0, 0); RANGE_COUNT];
+    let (mut o, mut i) = (0, 0);
+    while i < OWNERS.len() {
+        let mut j = 0;
+        while j < OWNERS[i].1.len() {
+            out[o] = OWNERS[i].1[j];
+            o += 1;
+            j += 1;
+        }
+        i += 1;
+    }
+    out
+};
+
+/// The end of each owner's run in [`RANGES`].
+static RANGE_ENDS: [u32; OWNERS.len()] = {
+    let mut out = [0; OWNERS.len()];
+    let (mut n, mut i) = (0, 0);
+    while i < OWNERS.len() {
+        n += OWNERS[i].1.len();
+        out[i] = n as u32;
+        i += 1;
+    }
+    out
+};
+
 /// One owner's parsed lists, by position in [`OWNERS`].
 static OWNER_FACTS: [OnceLock<OwnerFacts>; OWNERS.len()] =
     [const { OnceLock::new() }; OWNERS.len()];
@@ -112,12 +154,14 @@ impl Snapshot {
     // Cost: O(log n) to find the owner, n = owners in the snapshot; the first call per
     // owner is O(l), l = bytes of that owner's lines.
     fn get(&self, owner: &str) -> Option<&OwnerFacts> {
-        let at = OWNERS
-            .binary_search_by(|(name, _)| name.as_bytes().cmp(owner.as_bytes()))
-            .ok()?;
+        let at = OWNER_NAMES.binary_search(owner).ok()?;
         Some(OWNER_FACTS[at].get_or_init(|| {
-            let lines: Vec<&'static str> = OWNERS[at]
-                .1
+            let start = if at == 0 {
+                0
+            } else {
+                RANGE_ENDS[at - 1] as usize
+            };
+            let lines: Vec<&'static str> = RANGES[start..RANGE_ENDS[at] as usize]
                 .iter()
                 .map(|&(start, end)| &SNAPSHOT[start as usize..end as usize])
                 .collect();

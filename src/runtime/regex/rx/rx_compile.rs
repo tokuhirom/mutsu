@@ -82,6 +82,11 @@ pub(in crate::runtime::regex) fn compile(pattern: &RegexPattern) -> Result<RxPro
         .ops
         .split_last()
         .is_some_and(|(_, body)| body.iter().all(|op| matches!(op, RxOp::Atom(_))));
+    let lead_pc = c
+        .ops
+        .iter()
+        .position(|op| !matches!(op, RxOp::Mark(_) | RxOp::PosBase(_)))
+        .unwrap_or(0) as u32;
     let ascii = (0..c.atoms.len())
         .map(|_| std::sync::OnceLock::new())
         .collect();
@@ -98,6 +103,7 @@ pub(in crate::runtime::regex) fn compile(pattern: &RegexPattern) -> Result<RxPro
         has_code: c.has_code,
         has_call: c.has_call,
         straight,
+        lead_pc,
         markless: false,
         ascii,
         derived: std::sync::Arc::clone(&pattern.derived),

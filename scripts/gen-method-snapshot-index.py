@@ -33,8 +33,10 @@ out = [
     "// Do not edit; run the script after regenerating the snapshot.",
     "",
     "/// Each owner of the snapshot with the `(start, end)` byte ranges of its lines,",
-    "/// sorted by owner for a binary search.",
-    "pub(super) static OWNERS: &[(&str, &[(u32, u32)])] = &[",
+    "/// sorted by owner for a binary search. Only the compiler reads it:",
+    "/// `method_introspection` derives pointer-free statics from it, so the",
+    "/// loader relocates no `&str` or slice pointer per owner (#19798).",
+    f"pub(super) const OWNERS: [(&str, &[(u32, u32)]); {len(owners)}] = [",
 ]
 for owner in sorted(owners, key=lambda o: o.encode()):
     ranges = ", ".join(f"({a}, {b})" for a, b in owners[owner])
