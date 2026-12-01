@@ -95,6 +95,17 @@ impl WhichId {
     }
 }
 
+impl WhichId {
+    /// Give this (fresh) id the identity `source` holds, minted or not, without
+    /// minting one: an in-place refill of a live container (`@a = ...` storing
+    /// into `@a`'s Array, #19758) writes new contents into the SAME object, so
+    /// the data it writes must keep that object's identity.
+    // Cost: O(1).
+    pub fn inherit(&mut self, source: &WhichId) {
+        *self.0.get_mut() = source.0.load(Ordering::Relaxed);
+    }
+}
+
 impl Clone for WhichId {
     fn clone(&self) -> Self {
         Self::default()
