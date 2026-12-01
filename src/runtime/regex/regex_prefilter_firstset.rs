@@ -248,8 +248,13 @@ impl FirstSet {
         mask[0] |= 1u64 << (b'\r' & 63);
         let ascii_rejected_before =
             |j: usize| j >= from && chars[j].is_ascii() && !self.contains(chars[j]);
-        for i in from..=last {
-            let cp = chars[i] as u32;
+        // A slice walk: no per-step bounds check, and none of
+        // `RangeInclusive`'s exhaustion bookkeeping, on what is the scan's
+        // innermost loop over the whole subject.
+        let window = chars.get(from..=last).unwrap_or(&[]);
+        for (k, &c) in window.iter().enumerate() {
+            let i = from + k;
+            let cp = c as u32;
             if cp < 128 {
                 if mask[(cp >> 6) as usize] & (1u64 << (cp & 63)) != 0 && self.admits_at(chars, i) {
                     return Some(i);
