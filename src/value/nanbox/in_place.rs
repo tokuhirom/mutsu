@@ -178,9 +178,9 @@ impl NanBox {
         let mut guard = WriteBack {
             place: self,
             before,
-            repr: Some(lent),
+            repr: None,
         };
-        f(guard.repr.as_mut().expect("set above"))
+        f(guard.repr.insert(lent))
     }
 }
 
