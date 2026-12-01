@@ -20,6 +20,26 @@ impl Interpreter {
         ip: usize,
         site: &crate::nqp_istype_site::NqpIsTypeSite,
     ) -> Result<(), RuntimeError> {
+        let Some(top) = self.stack.last() else {
+            return Err(RuntimeError::new("Interpreter stack underflow in NqpOp"));
+        };
+        // A site hit is a copy of a memo answer: it runs and reports nothing,
+        // so it skips the line sync and the call bookkeeping below.
+        if top.as_varref().is_none() && !top.is_proxy_value() {
+            let hit = if top.is_container_ref() || top.is_hash_entry_ref_value() {
+                self.nqp_istype_site_hit(&top.deref_container(), site)
+            } else {
+                self.nqp_istype_site_hit(top, site)
+            };
+            if let Some(answer) = hit {
+                loan_env!(self, set_pending_callsite_line(None));
+                crate::vm::vm_stats::record_function_dispatch();
+                if let Some(slot) = self.stack.last_mut() {
+                    *slot = Value::int(i64::from(answer));
+                }
+                return Ok(());
+            }
+        }
         self.sync_source_line(code, ip);
         let Some(top) = self.stack.last() else {
             return Err(RuntimeError::new("Interpreter stack underflow in NqpOp"));
