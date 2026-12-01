@@ -3592,11 +3592,9 @@ impl Interpreter {
                                 // A `$` parameter bound to a caller local the
                                 // record names binds that slot's cell, so the
                                 // by-name writeback queued above is dropped.
-                                // A sigilless parameter, a term or dynamic
-                                // source, and the topic keep the name route
-                                // for now (stage 3b).
-                                if !pd.sigilless
-                                    && caller_topic_cell.is_none()
+                                // A term or dynamic source and the topic keep
+                                // the name route.
+                                if caller_topic_cell.is_none()
                                     && source_name != "_"
                                     && !source_name.starts_with('*')
                                     && !source_name
