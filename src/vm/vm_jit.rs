@@ -331,8 +331,8 @@ pub(crate) fn try_enter(
         // A chunk the speed tier would take starts in the fast tier and
         // moves up at `jit_upgrade_threshold` calls (below); a large one is
         // already in its final tier.
-        let small = super::vm_jit_engine::tier_for(code.ops.len())
-            == super::vm_jit_engine::Tier::Speed;
+        let small =
+            super::vm_jit_engine::tier_for(code.ops.len()) == super::vm_jit_engine::Tier::Speed;
         let tier = if small && calls < jit_upgrade_threshold() {
             super::vm_jit_engine::Tier::Fast
         } else {
@@ -380,9 +380,8 @@ pub(crate) fn try_enter(
         // one, then possibly its speed-tier recompile; never back), and the
         // pointee is a finalized function in the leaked JIT module, so
         // reconstructing the pointer from the atomic is sound.
-        upgraded.unwrap_or_else(|| unsafe {
-            std::mem::transmute::<usize, JitEntryFn>(entry as usize)
-        })
+        upgraded
+            .unwrap_or_else(|| unsafe { std::mem::transmute::<usize, JitEntryFn>(entry as usize) })
     };
     crate::vm::vm_stats::record_jit_entry();
     // The native body (and the frames it enters) leaves `current_code` at its

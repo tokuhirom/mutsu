@@ -182,7 +182,15 @@ fn build(
     arms: &SiteArms,
     driver: Option<()>,
 ) -> Option<*const u8> {
-    build_tier(code, start, end, targets, arms, driver, tier_for(end - start))
+    build_tier(
+        code,
+        start,
+        end,
+        targets,
+        arms,
+        driver,
+        tier_for(end - start),
+    )
 }
 
 /// [`build`] in an explicit tier.
