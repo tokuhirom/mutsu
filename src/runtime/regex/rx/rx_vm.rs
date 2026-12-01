@@ -76,12 +76,21 @@ impl Interpreter {
             ltm_order,
             first_run,
         } = scratch;
+        // Guarded clears: this prologue runs once per admitted start, and a
+        // run that took no choice point leaves these empty.
         regs.clear();
         regs.resize(root.nregs, 0);
         reg_trail.clear();
-        stack.clear();
-        fmarks.clear();
-        frames.clear();
+        if !stack.is_empty() {
+            stack.clear();
+        }
+        // Only a frame-running loop fills these, and it empties them on exit.
+        if FRAMES {
+            fmarks.clear();
+            frames.clear();
+        } else {
+            debug_assert!(fmarks.is_empty() && frames.is_empty());
+        }
         ends.clear();
         levels.reset(start);
         if let Some(seed) = seed {
@@ -117,6 +126,18 @@ impl Interpreter {
         macro_rules! root_snapshot {
             () => {{
                 let mut snap = levels.top().snapshot();
+                if FRAMES && let Some(cursor) = root_cursor.borrow().as_ref() {
+                    snap.set_cursor(cursor.clone());
+                }
+                snap
+            }};
+        }
+        // [`root_snapshot!`] for a match that ends the run: the captures are
+        // moved out rather than copied, as nothing reads the level again
+        // before the next run resets it.
+        macro_rules! root_take {
+            () => {{
+                let mut snap = levels.take_top();
                 if FRAMES && let Some(cursor) = root_cursor.borrow().as_ref() {
                     snap.set_cursor(cursor.clone());
                 }
@@ -1051,11 +1072,11 @@ impl Interpreter {
                     // not copied.
                     RxOp::Match => match if FRAMES { frame } else { None } {
                         None => match &mut goal {
-                            Goal::First => break 'run Some((pos, root_snapshot!())),
+                            Goal::First => break 'run Some((pos, root_take!())),
                             Goal::FirstEnd => break 'run Some((pos, RegexCaptures::default())),
                             Goal::End(end) => {
                                 if pos == *end {
-                                    break 'run Some((pos, root_snapshot!()));
+                                    break 'run Some((pos, root_take!()));
                                 }
                                 false
                             }
