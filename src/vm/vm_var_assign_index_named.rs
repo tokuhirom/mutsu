@@ -5384,27 +5384,25 @@ impl Interpreter {
     /// the value a store through `current` mutates. When that is a cell's value
     /// edited on another thread's behalf ([`crate::value::PlaceMut::Held`]),
     /// the edit is kept in `held`, which publishes it when the walk drops it,
-    /// and the pointer returned points into it.
+    /// and the pointer returned points into it. Each edit is pinned: the
+    /// pointer must stay valid while `held` grows.
     ///
     /// # Safety
     ///
     /// `current` must be valid and unaliased for as long as `held` lives, and
     /// `held` must be dropped before whatever owns `current` is.
     // Cost: O(c), c = cells on the chain.
-    // Each edit is boxed so the pointer returned into it stays valid while
-    // `held` grows.
-    #[allow(clippy::vec_box)]
     pub(crate) unsafe fn descend_place_held(
         current: *mut Value,
-        held: &mut Vec<Box<crate::value::PlaceMut<'static>>>,
+        held: &mut Vec<std::pin::Pin<Box<crate::value::cell_edit::CellEdit>>>,
     ) -> *mut Value {
         // SAFETY: per this function's contract.
-        match unsafe { Self::place_mut_from_root(current, &mut None) } {
-            crate::value::PlaceMut::Direct(value) => std::ptr::from_mut(value),
-            place => {
-                held.push(Box::new(place));
+        match unsafe { Self::place_mut_from_root(current, &mut None) }.into_edit() {
+            Err(value) => std::ptr::from_mut(value),
+            Ok(edit) => {
+                held.push(Box::pin(edit));
                 match held.last_mut() {
-                    Some(place) => std::ptr::from_mut::<Value>(&mut ***place),
+                    Some(edit) => std::ptr::from_mut::<Value>(&mut **edit),
                     None => current,
                 }
             }
@@ -6117,7 +6115,8 @@ impl Interpreter {
         // Cell values this walk edits once a second mutator exists, published
         // when the walk returns (see `descend_place_held`). Declared after
         // `object_step_containers`, so it is dropped first.
-        let mut held_places: Vec<Box<crate::value::PlaceMut<'static>>> = Vec::new();
+        let mut held_places: Vec<std::pin::Pin<Box<crate::value::cell_edit::CellEdit>>> =
+            Vec::new();
 
         // Binding through a newly vivified intermediate receives a value;
         // binding through an existing slot can preserve its source Scalar.
