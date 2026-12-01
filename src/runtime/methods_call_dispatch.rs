@@ -565,6 +565,11 @@ impl Interpreter {
                 .get(crate::symbol::wk::array_storage())
                 .cloned()
                 .unwrap_or_else(|| Value::real_array(Vec::new()));
+            // The element producers hand out the backing array's own element
+            // containers, as the opcode twin does (#19736).
+            if let Some(produced) = self.try_element_container_producer(&storage, method, &args) {
+                return Ok(produced);
+            }
             return self.call_method_with_values(storage, method, args);
         }
         // Scalar-native-backed instance delegation, the interpreter-entry

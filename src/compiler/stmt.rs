@@ -1786,6 +1786,15 @@ impl Compiler {
                     && !name.starts_with('@')
                     && !name.starts_with('%')
                     && !name.starts_with('&');
+                // `my $x := <value>` / `my $x := <readonly alias>` binds no
+                // container: a call argument `$x` is a value (ADR-19693 D2).
+                // Asked before the declaration is in scope.
+                let readonly_scalar_bind = is_scalar_colon_bind
+                    && !*is_state
+                    && !*is_our
+                    && !is_dynamic
+                    && constant.is_none()
+                    && self.scalar_bind_is_readonly(name, expr);
                 // A body `my $x` shadowing a container-less `$x` parameter is
                 // an ordinary Scalar container again.
                 self.decont_scalar_params.remove(name.as_str());
@@ -2115,6 +2124,7 @@ impl Compiler {
                     Some(slot) => slot,
                     None => self.declare_local(name),
                 };
+                self.record_scalar_decl_readonly(name, readonly_scalar_bind);
                 // What an integer atomic on this scalar needs to know about its
                 // declaration (#11834). A `:=` bind takes the bound container,
                 // so its type is whatever that container's is: leave it unrecorded

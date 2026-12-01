@@ -190,7 +190,7 @@ impl Interpreter {
     /// * a mutable `QuantHash` (`BagHash`/`MixHash`/`SetHash`), which is routed
     ///   by [`Self::try_quanthash_weight_pair_producer`] because a weight has distinct
     ///   zero-removal semantics (ADR-0036 §5 Q2).
-    pub(super) fn try_element_container_producer(
+    pub(crate) fn try_element_container_producer(
         &mut self,
         target: &Value,
         method: &str,
