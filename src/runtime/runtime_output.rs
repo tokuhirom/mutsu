@@ -244,6 +244,16 @@ impl Interpreter {
         self.drain_shared_thread_output();
     }
 
+    /// Settle the `Thread`s still registered as the process ends: join the
+    /// finished ones and detach the rest, without waiting for any still
+    /// running (`exit` and an uncaught exception do not wait, and an
+    /// `app_lifetime` thread is never waited for). No finished thread is left
+    /// unjoined (#18667).
+    // Cost: O(t), t = registered threads.
+    pub fn settle_threads_at_exit(&mut self) {
+        crate::runtime::methods_collection_ops::settle_threads_at_exit();
+    }
+
     pub(crate) fn is_thread_clone(&self) -> bool {
         self.output_sink().is_thread_clone
     }

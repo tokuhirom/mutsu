@@ -482,6 +482,7 @@ fn run_main() {
             if !interpreter.exit_requested() {
                 interpreter.join_outstanding_threads();
             }
+            interpreter.settle_threads_at_exit();
             // Output is written directly to stdout during execution.
             // Subtest-indented output is also flushed here.
             interpreter.flush_all_handles();
@@ -496,6 +497,7 @@ fn run_main() {
             if !interpreter.uncaught_reported() {
                 report_uncaught(&mut interpreter, &err, &input, &program_name);
             }
+            interpreter.settle_threads_at_exit();
             interpreter.flush_all_handles();
             interpreter.flush_stderr_buffer();
             mutsu::dump_vm_stats();
