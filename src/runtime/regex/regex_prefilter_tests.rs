@@ -309,3 +309,58 @@ fn find_admitted_agrees_with_admits_at_position_by_position() {
         }
     }
 }
+
+#[test]
+fn find_admitted_swept_over_long_subjects_agrees_with_admits_at() {
+    // With a sweep set, a run of rejected ASCII is skipped a block of 32 at
+    // a time; the answer must not depend on where in a block, or across
+    // which block boundary, the first admitted position falls. Each subject
+    // is a run of rejected ASCII with one special character (a set member,
+    // `\r` before `\n`, a combining mark after a rejected letter, a
+    // precomposed letter) placed at every offset of a 100-character run.
+    let specials: [&[char]; 5] = [
+        &['x'],
+        &['\r', '\n'],
+        &['\u{301}'],
+        &['\u{e9}'],
+        &['\n'],
+    ];
+    let patterns = [
+        r"<[x]>",
+        r"\n",
+        r"[ 'xa' | 'xb' ]",
+        r":i 'X'",
+        r"<[x\n]>",
+        r"\d",
+        r"[ 'w' | 'x' | 'y' | 'z' ]",
+        r"<[a..z]>",
+        r"\w",
+    ];
+    for pattern in patterns {
+        let parsed = parse(pattern);
+        let prefilter = std::sync::Arc::clone(pattern_prefilter(&parsed));
+        let set = prefilter.first.as_ref().expect("pattern has a first set");
+        for special in specials {
+            for at in 0..100 {
+                let mut chars = vec!['a'; 100];
+                chars.splice(at..at + 1, special.iter().copied());
+                for (from, last) in [(0, chars.len() - 1), (at.saturating_sub(1), chars.len() - 1), (0, at.min(chars.len() - 1)), (33, 70)] {
+                    if from > last || last >= chars.len() {
+                        continue;
+                    }
+                    let want = (from..=last).find(|&i| set.admits_at(&chars, i));
+                    assert_eq!(
+                        set.find_admitted(&chars, from, last),
+                        want,
+                        "{pattern} with {special:?} at {at}, window {from}..={last}"
+                    );
+                    assert_eq!(
+                        set.find_admitted_swept(&chars, from, last, set.sweep_set()),
+                        want,
+                        "{pattern} with {special:?} at {at}, window {from}..={last}"
+                    );
+                }
+            }
+        }
+    }
+}

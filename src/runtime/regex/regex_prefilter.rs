@@ -116,6 +116,9 @@ pub(crate) struct Prefilter {
     pub(super) chain: Option<Chain>,
     /// A lower bound on the characters any match consumes.
     min_len: usize,
+    /// `first`'s [`FirstSet::sweep_set`], worked out once for the pattern
+    /// rather than on every candidate search.
+    pub(super) first_sweep: Option<[char; 4]>,
 }
 
 impl Prefilter {
@@ -134,6 +137,7 @@ impl Prefilter {
                 required_inner_literal(pattern)
             },
             prefix,
+            first_sweep: first.as_ref().and_then(FirstSet::sweep_set),
             first,
             chain,
             min_len,

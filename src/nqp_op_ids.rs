@@ -102,7 +102,7 @@ pub(crate) enum NqpOpTable {
 /// SORTED BY NAME — [`nqp_op_id`] binary-searches it, and an id IS an index
 /// into it. Ids are therefore not stable across edits to this list; nothing
 /// persists one (bytecode is compiled per run), but do not write one down.
-static NQP_OPS: [(&str, NqpOpTable); 535] = [
+const NQP_OPS: [(&str, NqpOpTable); 535] = [
     ("abs_I", NqpOpTable::Value),
     ("abs_i", NqpOpTable::Value),
     ("abs_n", NqpOpTable::Value),
@@ -640,25 +640,47 @@ static NQP_OPS: [(&str, NqpOpTable); 535] = [
     ("x", NqpOpTable::Str),
 ];
 
+/// The names of [`NQP_OPS`], in order: [`NQP_OPS`] itself is a `const` the
+/// compiler alone reads, so no table of `&str` pointers lands in the binary
+/// for the loader to relocate at every start-up (#19798).
+static NAMES: crate::packed_strs::PackedStrs = crate::packed_strs::packed_strs!(&NAME_SRC);
+const NAME_SRC: [&str; NQP_OPS.len()] = {
+    let mut out = [""; NQP_OPS.len()];
+    let mut i = 0;
+    while i < NQP_OPS.len() {
+        out[i] = NQP_OPS[i].0;
+        i += 1;
+    }
+    out
+};
+
+/// The table of each op of [`NQP_OPS`], in order.
+static TABLES: [NqpOpTable; NQP_OPS.len()] = {
+    let mut out = [NqpOpTable::Value; NQP_OPS.len()];
+    let mut i = 0;
+    while i < NQP_OPS.len() {
+        out[i] = NQP_OPS[i].1;
+        i += 1;
+    }
+    out
+};
+
 /// The dense id of an `nqp::` op name (given WITHOUT the `nqp::` prefix), or
 /// `None` when this table does not know it — in which case the call site keeps
 /// the general `CallFunc` path.
 pub(crate) fn nqp_op_id(name: &str) -> Option<u16> {
-    NQP_OPS
-        .binary_search_by_key(&name, |(n, _)| *n)
-        .ok()
-        .map(|i| i as u16)
+    NAMES.binary_search(name).ok().map(|i| i as u16)
 }
 
 /// The op name an id stands for, for error messages and for the table
 /// functions, which still match on `&str` internally.
 pub(crate) fn nqp_op_name(id: u16) -> &'static str {
-    NQP_OPS[id as usize].0
+    NAMES.get(id as usize)
 }
 
 /// The table that claims this id.
 pub(crate) fn nqp_op_table(id: u16) -> NqpOpTable {
-    NQP_OPS[id as usize].1
+    TABLES[id as usize]
 }
 
 /// How many ids there are. [`crate::runtime::nqp_pure`] builds a table

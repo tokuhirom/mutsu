@@ -103,6 +103,14 @@ pub(super) fn borrow_call_skip(code: &CompiledCode, i: usize, end: usize) -> Opt
     (skip <= end).then_some(skip)
 }
 
+/// The op after the `GetLexFree{@out}; LoadConst|GetLexFree; NqpOp{push_s}`
+/// run starting at `i` (`vm_push_s_lexfree`), when the run lies inside the
+/// range `[.., end]` being compiled: the SKIP target of its shim.
+// Cost: O(1).
+pub(super) fn push_s_lexfree_skip(code: &CompiledCode, i: usize, end: usize) -> Option<usize> {
+    (super::vm_push_s_lexfree::push_s_lexfree_shape(code, i) && i + 3 <= end).then_some(i + 3)
+}
+
 /// Static half of the Tier B `GetLocal` fast-path eligibility (ADR-0004
 /// J4d): [`CompiledCode::local_read_plain`], which the interpreter's own
 /// `GetLocal` fast path (#8332) shares — the two must agree on which slots
@@ -505,6 +513,27 @@ fn build_in(
                     sigs.s_code_u32,
                     helpers::get_local_or_borrowed_call as *const () as usize,
                     &[interp, codep, opidx],
+                )?;
+                let is_skip = b.ins().icmp_imm_u(
+                    cranelift_codegen::ir::condcodes::IntCC::Equal,
+                    status,
+                    super::vm_jit::JIT_STATUS_SKIP as i64,
+                );
+                let next = b.create_block();
+                b.ins().brif(is_skip, block_at[&skip], &[], next, &[]);
+                b.switch_to_block(next);
+                check_status(&mut b, status);
+            }
+            OpCode::GetLexFree { .. } if let Some(skip) = push_s_lexfree_skip(code, i, end) => {
+                // A `push_s` of a string onto a captured `str` array
+                // (`vm_push_s_lexfree`): the shim either runs the whole run
+                // (SKIP: continue after the `NqpOp`) or this `GetLexFree`.
+                let opidx = b.ins().iconst(types::I32, i as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_call,
+                    helpers::get_lex_free_or_push_s as *const () as usize,
+                    &[interp, codep, opidx, fnsp],
                 )?;
                 let is_skip = b.ins().icmp_imm_u(
                     cranelift_codegen::ir::condcodes::IntCC::Equal,
