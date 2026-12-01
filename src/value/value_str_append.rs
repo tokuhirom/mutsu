@@ -121,6 +121,43 @@ impl Value {
         }
     }
 
+    /// Move the buffer out of a `Str` that holds a flat buffer exactly `len`
+    /// bytes long alone, leaving it an empty flat buffer: `None`, with `self`
+    /// untouched, for anything else. [`Self::restore_taken_str`] puts it back.
+    ///
+    /// A loop kernel appends to the taken `String` for a whole run without
+    /// asking the reference counts per append (ADR-19681 D6); while it is
+    /// out, the value reads as the empty string, never as freed memory.
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    #[inline]
+    pub(crate) fn take_unique_flat_str(&mut self, len: usize) -> Option<String> {
+        match self.0.str_body_mut() {
+            Some(super::StrBody::Flat(buf)) if buf.len() == len => Some(std::mem::take(buf)),
+            _ => None,
+        }
+    }
+
+    /// Put back a buffer [`Self::take_unique_flat_str`] took out of this
+    /// value. When the value is no longer the unique empty flat `Str` the
+    /// take left (something read or replaced it meanwhile, which the kernel
+    /// admission rules out), it becomes a fresh `Str` of `buf`, so the text
+    /// is never lost; debug builds assert the expected shape.
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    pub(crate) fn restore_taken_str(&mut self, buf: String) {
+        match self.0.str_body_mut() {
+            Some(super::StrBody::Flat(slot)) if slot.is_empty() => *slot = buf,
+            _ => {
+                debug_assert!(
+                    false,
+                    "a taken Str buffer's value was read or replaced while it was out"
+                );
+                *self = Value::str(buf);
+            }
+        }
+    }
+
     /// Cut this `Str` back to its first `len` bytes, undoing appends made
     /// since it was `len` bytes long: in place when this value holds the
     /// buffer alone, by copying the prefix otherwise. `false` with `self`

@@ -777,6 +777,8 @@ mod value_str_append;
 mod value_str_append_nfc;
 pub(crate) use str_body::STRAND_MIN_BYTES;
 pub use str_body::StrBody;
+#[cfg(feature = "jit")]
+pub(crate) use value_str_append_nfc::append_direct;
 pub(crate) use value_str_append_nfc::{StrAppendPlan, has_nfc_boundary_before};
 mod view;
 pub(crate) mod waker;
