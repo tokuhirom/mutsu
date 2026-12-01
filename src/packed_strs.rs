@@ -160,10 +160,13 @@ macro_rules! packed_strs {
         const N: usize = SRC.len();
         const BYTES: [u8; TOTAL] = $crate::packed_strs::concat_bytes::<TOTAL>(SRC);
         const ENDS: [u32; N] = $crate::packed_strs::ends::<N>(SRC);
+        // Concatenated `&str`s are UTF-8; were they not, `TEXT` would come
+        // out empty and the assertion below would stop the build.
         const TEXT: &str = match ::core::str::from_utf8(&BYTES) {
             Ok(s) => s,
-            Err(_) => panic!("packed_strs: not UTF-8"),
+            Err(_) => "",
         };
+        const _: () = assert!(TEXT.len() == TOTAL, "packed_strs: not UTF-8");
         $crate::packed_strs::PackedStrs::new(TEXT, &ENDS)
     }};
 }
