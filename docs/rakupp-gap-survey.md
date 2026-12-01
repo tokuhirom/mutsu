@@ -473,6 +473,11 @@ iteration**. The fastest local release-build `string-concat@section` run went fr
 ~64 Ir of helper. The largest single item in the helper is `Arc::get_mut`'s weak-count
 compare-exchange: few instructions, but a locked operation.
 
+ADR-19681 D6 removed that compare-exchange from the steady state. A run moves the slot's buffer
+out on its first append, holds it in the loop context and puts it back at every exit and poll.
+The loop is down to **~71 Ir per iteration**, and the fastest local
+`string-concat@section` run is ~0.52 ms, against rakupp's ~0.97 ms on the same container.
+
 ## Regex rows vs Raku++ v5.9.0, JIT on (2026-11-29, `main` `3f3eae13`)
 
 The six regex rows on CI's `@section+jit` series (Xeon 6975P, 2026-11-29 21:42Z), with
