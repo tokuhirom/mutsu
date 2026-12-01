@@ -39,6 +39,7 @@ mod boxes;
 mod decode;
 mod deep_drop;
 mod encode;
+mod in_place;
 pub(crate) use encode::CONTAINER_CELLS;
 mod peek;
 mod peek_typed;

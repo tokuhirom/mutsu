@@ -3304,14 +3304,12 @@ impl Value {
     /// Edit the representation in place (mutation seam): decode to the
     /// working enum, run `f`, re-pack — so `f` must not assume its edits
     /// alias other holders (no site does; aliased container mutation goes
-    /// through the pointee, not the repr). If `f` unwinds, `self` is left
-    /// `Nil` — acceptable, the value is torn mid-edit either way.
+    /// through the pointee, not the repr). The word stays in place while `f`
+    /// runs, and is rewritten only if `f` changed it (see
+    /// `nanbox::NanBox::with_repr_mut`, #18667).
     #[inline]
     pub(in crate::value) fn with_repr_mut<R>(&mut self, f: impl FnOnce(&mut ValueRepr) -> R) -> R {
-        let mut repr = std::mem::replace(&mut self.0, nanbox::NanBox::NIL).into_repr();
-        let out = f(&mut repr);
-        self.0 = nanbox::NanBox::from_repr(repr);
-        out
+        self.0.with_repr_mut(f)
     }
 }
 
