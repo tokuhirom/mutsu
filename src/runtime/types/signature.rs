@@ -76,7 +76,7 @@ pub(in crate::runtime) fn positional_values_from_unpack_target(value: &Value) ->
 /// the leftover-positional check has to sit this one out.
 fn destructures_pair_by_name(value: &Value, sub_params: &[ParamDef]) -> bool {
     matches!(
-        value.unwrap_varref().descalarize().view(),
+        value.unwrap_varref().deref_container().descalarize().view(),
         ValueView::Pair(..) | ValueView::ValuePair(..)
     ) && !sub_params.is_empty()
         && sub_params.iter().all(|p| p.named)
@@ -96,7 +96,7 @@ fn destructures_pair_by_name(value: &Value, sub_params: &[ParamDef]) -> bool {
 /// positional; which slurpy it is decides the entry check below.
 fn destructures_associative_by_name(value: &Value, sub_params: &[ParamDef]) -> bool {
     matches!(
-        value.unwrap_varref().descalarize().view(),
+        value.unwrap_varref().deref_container().descalarize().view(),
         ValueView::Hash(_)
     ) && !sub_params.is_empty()
         && sub_params.iter().all(|p| p.named || p.slurpy)
@@ -514,6 +514,14 @@ pub(in crate::runtime) fn named_values_from_unpack_target(value: &Value) -> Valu
     // An itemized aggregate (a Pair's value `:o([...])`, an element read) is
     // taken apart by its content, as `positional_values_from_unpack_target`
     // does: `:o(@)! (',', *%term)` nested in a sub-signature.
+    // A value held in a shared Scalar cell (a Pair built from `k => $v`
+    // aliases `$v`'s container, so `$pair.Hash<k>` is that cell) is taken
+    // apart by its content, as `positional_values_from_unpack_target` does.
+    // Without this, multi dispatch saw no named parts in `% (:%k! (:$x!))`
+    // while the binder (which deconts) bound the same value fine (#19776).
+    if let ValueView::ContainerRef(cell) = value.view() {
+        return named_values_from_unpack_target(&cell.load());
+    }
     let value = value.descalarize();
     match value.view() {
         ValueView::Capture { named, .. } => (*named).clone(),

@@ -152,6 +152,18 @@ pub(crate) fn unwrap_contained_pair(v: &Value) -> Value {
     }
 }
 
+/// A Pair's value as the element of a freshly built Hash: read out of the
+/// Pair's Scalar cell (if it aliases one) and itemized as any Hash element
+/// store does, so the new Hash does not share the source variable's container.
+// Cost: O(1).
+fn pair_value_for_new_hash(v: &Value) -> Value {
+    if v.is_container_ref() {
+        v.deref_container().itemize_for_element_store()
+    } else {
+        v.clone()
+    }
+}
+
 /// The symbol table of a package stash (`Foo::`) or pseudo-stash item, which
 /// mutsu holds as an `Instance` of `Stash`/`PseudoStash` carrying a `symbols`
 /// Hash. Such an item is a Map in Raku, so a hash initializer flattens it.
@@ -354,14 +366,18 @@ pub(crate) fn to_hash(target: Value, check_odd: bool) -> Result<Value, RuntimeEr
         _ => {
             if check_odd {
                 match target.view() {
+                    // The new Hash gets its own element container: a Pair
+                    // built from `k => $v` holds `$v`'s cell, and storing
+                    // that cell made `$pair.Hash<k> = 5` write `$v` (raku
+                    // copies the value, as `my %h = $pair` does; #19776).
                     ValueView::Pair(k, v) => {
                         let mut map = ValueMap::default();
-                        map.insert(k.to_string(), v.clone());
+                        map.insert(k.to_string(), pair_value_for_new_hash(v));
                         return Ok(Value::hash(map));
                     }
                     ValueView::ValuePair(k, v) => {
                         let mut map = ValueMap::default();
-                        map.insert(k.to_string_value(), v.clone());
+                        map.insert(k.to_string_value(), pair_value_for_new_hash(v));
                         return Ok(Value::hash(map));
                     }
                     _ => {}

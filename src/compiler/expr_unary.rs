@@ -237,7 +237,7 @@ impl Compiler {
                 self.code.emit(OpCode::StrBitNeg);
             }
             TokenKind::Pipe => {
-                self.compile_expr(expr);
+                self.compile_slip_operand(expr);
                 self.code.emit(OpCode::MakeSlip);
             }
             _ => {

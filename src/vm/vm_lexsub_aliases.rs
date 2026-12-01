@@ -180,14 +180,13 @@ impl Interpreter {
                 }
                 continue;
             };
-            // A variable the sub rebinds with `:=` needs a binding cell, so
-            // the rebind seats the new binding inside the cell this frame's
-            // slot shares (`unit_scope_lexical_rebind`) instead of replacing
-            // the callee's env entry, which the return would then drop.
+            // A rebind by the sub or its declaring frame needs a binding
+            // cell shared with the slot, so the alias reads the new binding.
             let cell = if Self::binding_cell_of(&cell).is_none()
-                && Self::frame_sub_rebinds_var(code, compiled_fns, a.var)
                 && let Some(slot) = a.var_slot.map(|s| s as usize)
                 && code.locals.get(slot).is_some_and(|n| *n == a.var.resolve())
+                && (Self::frame_sub_rebinds_var(code, compiled_fns, a.var)
+                    || code.rebound_slots.contains(&(slot as u32)))
             {
                 let wrapped = Self::wrap_in_binding_cell(cell);
                 self.locals[slot] = wrapped.clone();

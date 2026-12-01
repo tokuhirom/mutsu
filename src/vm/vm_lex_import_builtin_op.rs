@@ -111,7 +111,7 @@ impl Interpreter {
                 dispatcher,
                 depth: self.routine_stack().len(),
             });
-        let result = self.exec_one(
+        let result = self.exec_one_single(
             code,
             &mut next_ip,
             compiled_fns,

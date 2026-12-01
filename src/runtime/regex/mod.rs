@@ -55,6 +55,7 @@ mod regex_match_walk;
 mod regex_match_public_folded;
 mod regex_match_sep;
 mod regex_multi_dispatch;
+pub(crate) mod regex_scan_parse_memo;
 pub(crate) mod regex_prefilter;
 pub(crate) mod regex_prefilter_analysis;
 mod regex_prefilter_chain;

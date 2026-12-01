@@ -247,6 +247,7 @@ mod vm_ctor_lane;
 mod vm_ctor_site_front;
 mod vm_eqv_instances;
 mod vm_instance_method_front;
+mod vm_istype_branch;
 mod vm_lazy_named_args;
 mod vm_method_named_args;
 mod vm_multi_light_call;
@@ -425,6 +426,10 @@ mod vm_loop_kernel_compile;
 mod vm_loop_kernel_emit;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_emit_elem;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_emit_str;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_k;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_types;
 #[cfg(feature = "jit")]

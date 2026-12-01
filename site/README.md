@@ -80,7 +80,8 @@ job no longer builds wasm from source — it installs the published npm package,
 runs in ~35 seconds.
 
 `bench-trend.html` is rendered into the site at deploy time by
-`scripts/bench-visualize.py` from the `bench-data` branch's `bench-history.tsv`.
+`scripts/bench-visualize.py` from the `bench-data` branch's `wall` and `det` series
+(read with `scripts/bench-data.py`; see docs/benchmarks.md, "The bench-data branch").
 A completed `Bench` run re-triggers the deploy, so a new measurement reaches the
 published trend within minutes instead of waiting for the nightly run: `bench.yml`
 pushes to `bench-data` with the default `GITHUB_TOKEN`, and such a push cannot
@@ -91,8 +92,10 @@ chrome has exactly one definition. Without the flag the script keeps producing a
 fully self-contained file for offline use:
 
 ```sh
-git show origin/bench-data:bench-history.tsv \
-  | python3 scripts/bench-visualize.py --standalone --site-chrome -o site/bench-trend.html
+git fetch origin bench-data
+python3 scripts/bench-data.py cat det -o tmp/bench-det.tsv
+python3 scripts/bench-data.py cat wall \
+  | python3 scripts/bench-visualize.py --det tmp/bench-det.tsv --standalone --site-chrome -o site/bench-trend.html
 ```
 
 ## The Internals section

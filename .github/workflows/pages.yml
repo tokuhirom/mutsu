@@ -158,18 +158,22 @@ jobs:
         # an error, which is what the window before bench.yml has recorded its
         # first deterministic row needs.
         run: |
+          # Each series is one file per month, finished months gzipped
+          # (scripts/bench-data.py); `cat` joins them back into the one TSV
+          # the renderer reads, reading the fetched ref without a checkout.
           git fetch --depth 1 origin bench-data 2>/dev/null || true
-          if git show FETCH_HEAD:bench-history.tsv > /tmp/bench-history.tsv 2>/dev/null; then
+          bd() { python3 scripts/bench-data.py cat "$1" --ref FETCH_HEAD -o "$2"; }
+          if bd wall /tmp/bench-history.tsv; then
             det=()
-            if git show FETCH_HEAD:bench-det-history.tsv > /tmp/bench-det-history.tsv 2>/dev/null; then
+            if bd det /tmp/bench-det-history.tsv; then
               det=(--det /tmp/bench-det-history.tsv)
             else
-              echo "no bench-det-history.tsv on bench-data yet; rendering wall clock only"
+              echo "no deterministic history on bench-data yet; rendering wall clock only"
             fi
             python3 scripts/bench-visualize.py --standalone --site-chrome \
               "${det[@]}" /tmp/bench-history.tsv -o site/bench-trend.html
           else
-            echo "no bench-history.tsv on bench-data yet; skipping bench-trend"
+            echo "no wall-clock history on bench-data yet; skipping bench-trend"
           fi
 
       - name: Upload Pages artifact

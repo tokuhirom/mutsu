@@ -443,7 +443,7 @@ impl Compiler {
                 word: false,
             };
             let arg_sources_idx = self.add_arg_sources_constant(std::slice::from_ref(&slip_marker));
-            self.compile_expr(right);
+            self.compile_slip_operand(right);
             self.code.emit(OpCode::MakeSlip);
             let name_idx = self.code.add_constant(Value::str(name.clone()));
             self.code.emit(OpCode::CallFunc {

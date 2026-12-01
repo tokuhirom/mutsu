@@ -428,7 +428,7 @@ pub(super) unsafe extern "C" fn step(
     let (interp, code, fns) = unsafe { (&mut *interp, &*code, &*fns) };
     panic_boundary(|| {
         let mut ip = op_idx as usize;
-        let r = interp.exec_one(
+        let r = interp.exec_one_single(
             code,
             &mut ip,
             fns,
