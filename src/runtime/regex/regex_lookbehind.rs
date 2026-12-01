@@ -164,7 +164,25 @@ pub(super) fn step_back_one_grapheme(chars: &[char], pos: usize) -> usize {
 /// Walk `count` grapheme clusters back from `pos`, mirroring
 /// [`super::regex_helpers::grapheme_end`]'s notion of a cluster: `\r\n` is one,
 /// and a cluster extends over the combining marks that follow its base.
+// Cost: O(count) on ASCII text; otherwise O(m), m = the characters stepped
+// over, each tested for being a combining mark.
 fn step_back_graphemes(chars: &[char], pos: usize, count: usize) -> usize {
+    // The usual window, ASCII without `\r`, is one cluster per character: no
+    // ASCII character is a combining mark, and only a `\r` before the `\n`
+    // the walk would land on can make a two-character cluster.
+    let lo = pos.saturating_sub(count);
+    let window = &chars[lo..pos];
+    if window.iter().all(|&c| c.is_ascii() && c != '\r')
+        && !(lo > 0 && window.first() == Some(&'\n') && chars[lo - 1] == '\r')
+    {
+        return lo;
+    }
+    step_back_graphemes_walk(chars, pos, count)
+}
+
+/// [`step_back_graphemes`], one cluster at a time.
+// Cost: O(m), m = the characters stepped over.
+fn step_back_graphemes_walk(chars: &[char], pos: usize, count: usize) -> usize {
     let mut i = pos;
     for _ in 0..count {
         if i == 0 {
@@ -395,6 +413,32 @@ mod tests {
         assert_eq!(step_back_graphemes(&crlf, 3, 1), 1);
         // Walking past the start clamps rather than wrapping.
         assert_eq!(step_back_graphemes(&crlf, 3, 99), 0);
+    }
+
+    #[test]
+    fn the_ascii_window_lands_where_the_walk_does() {
+        let subjects = [
+            "price=42 USD",
+            "a\r\nb\r\n",
+            "\r\n\n\r",
+            "x\ny\r",
+            "ae\u{301}b",
+            "\u{301}abc",
+            "日本語x",
+            "",
+        ];
+        for subject in subjects {
+            let chars: Vec<char> = subject.chars().collect();
+            for pos in 0..=chars.len() {
+                for count in 0..=chars.len() + 1 {
+                    assert_eq!(
+                        step_back_graphemes(&chars, pos, count),
+                        step_back_graphemes_walk(&chars, pos, count),
+                        "{subject:?} pos {pos} count {count}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
