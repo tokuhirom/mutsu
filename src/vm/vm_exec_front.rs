@@ -45,6 +45,8 @@ impl Interpreter {
             }
             // Cost: O(l) on a filled slot, l = names of the running `for` parameters;
             // otherwise the by-name read `kind` names (see `vm_lexsub_free_slot.rs`).
+            // Starting a `push_s` of a string onto a `str` array, O(1) amortized
+            // for the whole run (`vm_push_s_lexfree.rs`).
             OpCode::GetLexFree { .. } => self.exec_get_lex_free_at(code, ip),
             // Cost: O(1) on a site hit (with a `JumpIfFalse` after it, for both:
             // src/vm/vm_istype_branch.rs); otherwise the general `nqp::istype`
@@ -105,6 +107,15 @@ impl Interpreter {
                 "internal: exec_get_lex_free_at reached on another opcode",
             ));
         };
+        // `nqp::push_s(@out, ...)` onto a captured `str` array in one step
+        // (`vm_push_s_lexfree.rs`).
+        if kind == crate::opcode::LexFreeKind::Array
+            && matches!(code.ops.get(*ip + 2), Some(OpCode::NqpOp { .. }))
+            && let Some(next) = self.try_push_s_lexfree(code, slot, name_idx, *ip)
+        {
+            *ip = next;
+            return Ok(());
+        }
         self.exec_get_lex_free_op(code, slot, name_idx, kind, ip)
     }
 

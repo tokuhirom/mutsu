@@ -253,6 +253,7 @@ mod vm_method_named_args;
 mod vm_multi_light_call;
 pub(crate) mod vm_named_param_bind;
 mod vm_nqp_istype_site;
+mod vm_push_s_lexfree;
 mod vm_operator_values;
 pub(crate) mod vm_phase_step_lean;
 mod vm_pseudo_method_lane;
