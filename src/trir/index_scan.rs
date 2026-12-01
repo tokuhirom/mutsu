@@ -219,7 +219,10 @@ mod tests {
     fn runs_to_the_end_leaving_the_index_at_the_length() {
         let codes: Vec<u32> = "ab c".chars().map(u32::from).collect();
         let mut nl = vec![-1, 0];
-        assert_eq!(uni_index_scan(&codes, &mut nl, (0, 1), letters()), Some(false));
+        assert_eq!(
+            uni_index_scan(&codes, &mut nl, (0, 1), letters()),
+            Some(false)
+        );
         assert_eq!(nl, vec![4, i64::from(b'c')]);
     }
 
@@ -227,10 +230,16 @@ mod tests {
     fn stops_at_an_uncovered_codepoint_with_it_read() {
         let codes: Vec<u32> = "a\"b".chars().map(u32::from).collect();
         let mut nl = vec![-1, 0];
-        assert_eq!(uni_index_scan(&codes, &mut nl, (0, 1), letters()), Some(true));
+        assert_eq!(
+            uni_index_scan(&codes, &mut nl, (0, 1), letters()),
+            Some(true)
+        );
         assert_eq!(nl, vec![1, i64::from(b'"')]);
         // Resumed after the escape, it goes on from the next index.
-        assert_eq!(uni_index_scan(&codes, &mut nl, (0, 1), letters()), Some(false));
+        assert_eq!(
+            uni_index_scan(&codes, &mut nl, (0, 1), letters()),
+            Some(false)
+        );
         assert_eq!(nl, vec![3, i64::from(b'b')]);
     }
 
@@ -238,7 +247,10 @@ mod tests {
     fn a_codepoint_past_the_mask_width_is_uncovered() {
         let codes = vec![0x1F600];
         let mut nl = vec![-1, 0];
-        assert_eq!(uni_index_scan(&codes, &mut nl, (0, 1), u128::MAX), Some(true));
+        assert_eq!(
+            uni_index_scan(&codes, &mut nl, (0, 1), u128::MAX),
+            Some(true)
+        );
         assert_eq!(nl, vec![0, 0x1F600]);
     }
 
