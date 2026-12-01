@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Print one TSV row describing the CPU this job runs on, for the bench CI's
-# `bench-runners.tsv` on the bench-data branch (.github/workflows/bench.yml).
+# `runners` series on the bench-data branch (.github/workflows/bench.yml).
 #
-# Why: the `runner` column of bench-history.tsv (`4c-x86_64-ubuntu24`) names
+# Why: the `runner` column of the wall series (`4c-x86_64-ubuntu24`) names
 # the runner *class*, but the hosted pool behind one class mixes CPU
 # generations, and some benchmarks move by ~50% between them while rakudo
 # barely moves (the bimodal clusters in docs/benchmarks.md, "Reading the

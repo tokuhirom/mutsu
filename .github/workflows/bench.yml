@@ -5,15 +5,20 @@ name: Bench
 # series, on two cadences (ADR-11581):
 #
 #   * deterministic (callgrind instruction + heap-allocation counts,
-#     bench-det-history.tsv) on every push to main: reproducible to ~0.1%, so
+#     det/YYYY-MM.tsv) on every push to main: reproducible to ~0.1%, so
 #     a per-merge row localizes a change to the PR that made it;
-#   * wall clock (bench-history.tsv, with the rakudo / rakupp ratios) hourly:
+#   * wall clock (wall/YYYY-MM.tsv, with the rakudo / rakupp ratios) hourly:
 #     its 16-33% commit-to-commit noise means a per-merge row says little a
 #     row an hour later would not, and it was ~half of a job that held one of
 #     the free plan's 20 concurrent runners around the clock. An hourly run
 #     at a commit the series already has is skipped.
 #
 # `workflow_dispatch` measures both.
+#
+# Each series is one file per UTC month on `bench-data`; finished months are
+# gzipped and never rewritten (scripts/bench-data.py documents the layout and
+# is the only reader/writer). Read a series with
+# `python3 scripts/bench-data.py cat wall` (or `det`, `runners`).
 #
 # Non-blocking by design (PLAN §1 B1 precedent: report-only, never gates main):
 # shared runners are noisy, so a single red delta is not proof of a regression.
@@ -85,7 +90,15 @@ jobs:
         with:
           persist-credentials: false
           ref: bench-data
-          sparse-checkout: bench-history.tsv
+          # This job checks out only bench-data, not main, so it reads the
+          # layout itself: the newest month file of wall/ (plain or gzipped,
+          # `gzip -dcf` reads both), or the pre-monthly root file while it
+          # exists -- before scripts/bench-data.py's migration ran, and after
+          # it whenever a run started on the old workflow recreated it, when
+          # it holds the newest rows.
+          sparse-checkout: |
+            wall/
+            bench-history.tsv
           sparse-checkout-cone-mode: false
 
       - name: Decide which series to measure
@@ -99,7 +112,12 @@ jobs:
             push) wall=false ;;
             schedule)
               det=false
-              last=$(tail -n 1 bench-history.tsv 2>/dev/null | cut -f2 || true)
+              hist=bench-history.tsv
+              [ -f "$hist" ] || hist=$(ls wall/*.tsv wall/*.tsv.gz 2>/dev/null | sort | tail -n 1 || true)
+              last=""
+              if [ -n "$hist" ]; then
+                last=$(gzip -dcf "$hist" | tail -n 1 | cut -f2)
+              fi
               if [ "$last" = "$GITHUB_SHA" ]; then
                 echo "wall clock already measured at $GITHUB_SHA; nothing to do"
                 wall=false
@@ -212,7 +230,7 @@ jobs:
       # (ADR-19644): the series measures what users run. The training corpus is
       # a sample of t/ and never benchmarks/, so no measured file is trained on.
       # The switch steps every series once; it is recorded as `build` in
-      # bench-runners.tsv and as a `+pgo` suffix on bench-det-history.tsv's
+      # the runners series and as a `+pgo` suffix on the det series'
       # `toolchain`, so a reader can tell that step from a regression.
       - name: Build (release, profile-guided)
         run: scripts/pgo-build.sh
@@ -261,11 +279,23 @@ jobs:
         # run. Warning only — noise happens; the trend is the signal.
         run: |
           set -euo pipefail
+          # Milliseconds; fails here rather than after the append step has
+          # half-written a month file.
+          python3 scripts/bench-data.py self-test
           rm -rf /tmp/bench-prev
           git fetch --depth 1 origin bench-data 2>/dev/null \
-            && git worktree add /tmp/bench-prev FETCH_HEAD 2>/dev/null \
+            && git worktree add --detach /tmp/bench-prev FETCH_HEAD 2>/dev/null \
             || true
-          HIST=/tmp/bench-prev/bench-history.tsv
+          # The whole series, across every month file: the previous run may be
+          # in last month's archive. Empty when there is no history yet.
+          HIST=/tmp/bench-prev-wall.tsv
+          DHIST=/tmp/bench-prev-det.tsv
+          for s in wall det; do
+            out=/tmp/bench-prev-$s.tsv
+            if [ -d /tmp/bench-prev ]; then
+              python3 scripts/bench-data.py cat "$s" --dir /tmp/bench-prev -o "$out" || rm -f "$out"
+            fi
+          done
           {
             echo "## Benchmark results ($(git rev-parse --short HEAD))"
             echo ""
@@ -301,7 +331,6 @@ jobs:
           # while being 25x tighter than anything wall clock can support. A
           # toolchain bump steps every row at once and is not a regression --
           # that is the one shape to read past here.
-          DHIST=/tmp/bench-prev/bench-det-history.tsv
           {
             echo ""
             echo "### Deterministic (simulated instruction counts, heap allocations)"
@@ -362,7 +391,7 @@ jobs:
           # of what the det series' `toolchain` column names.
           BUILD_KIND=pgo
           RUSTC_VER="$RUSTC_VER +$BUILD_KIND"
-          # The CPU this job ran on (bench-runners.tsv, below). Read here, in
+          # The CPU this job ran on (the runners series, below). Read here, in
           # the same job (so on the same VM) as the measurements above.
           CPU_HEADER=$(scripts/bench-cpu-info.sh --header)
           CPU_ROW=$(scripts/bench-cpu-info.sh)
@@ -381,62 +410,61 @@ jobs:
             cd /tmp/bench-data
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            if [ ! -f bench-history.tsv ]; then
-              printf 'date\tcommit\tbenchmark\tmutsu_median_s\tmutsu_min_s\traku_median_s\tratio_mutsu_over_raku\truns\trunner\trakudo\trakupp_median_s\tratio_mutsu_over_rakupp\trakupp\n' > bench-history.tsv
-            elif ! head -1 bench-history.tsv | grep -q 'rakupp'; then
-              # One-time header migration. The rakupp columns are appended
-              # AFTER `rakudo` rather than next to the raku ones precisely so
-              # that no existing row has to be rewritten: every earlier row
-              # keeps its ten fields and simply has no eleventh.
-              sed -i '1s/$/\trakupp_median_s\tratio_mutsu_over_rakupp\trakupp/' bench-history.tsv
+            # One file per series per UTC month (scripts/bench-data.py).
+            # `migrate` converts the pre-monthly root files on the first run
+            # after the switch, and folds in the rows a run that started on the
+            # old workflow appended to a root file it recreated; with neither
+            # it does nothing. It runs inside this re-clone-and-push loop, so a
+            # concurrent writer can only make the push fail and be retried
+            # against the newer tip -- never interleave with it.
+            bd() { python3 "$GITHUB_WORKSPACE/scripts/bench-data.py" "$@"; }
+            bd migrate --dir .
+            # A new month: gzip every earlier month file; never rewritten
+            # after. Committed on its own, like the migration, so the bench
+            # commit below only ever touches the current month's files.
+            bd archive --dir .
+            if [ -n "$(git status --porcelain)" ]; then
+              git add -A .
+              git commit -q -m "bench-data: monthly layout, archive finished months (${DATE})"
             fi
+            WALL_HEADER=$(printf 'date\tcommit\tbenchmark\tmutsu_median_s\tmutsu_min_s\traku_median_s\tratio_mutsu_over_raku\truns\trunner\trakudo\trakupp_median_s\tratio_mutsu_over_rakupp\trakupp')
             # The `rakudo` / `rakupp` columns are the versions bench-ci.sh
             # read off the very binaries it measured (its last two columns),
             # not a second `--version` of whatever is on PATH here.
-            while IFS=$'\t' read -r name m_med m_min r_med ratio runs p_med p_ratio rk_ver pp_ver; do
-              printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-                "$DATE" "$SHA" "$name" "$m_med" "$m_min" "$r_med" "$ratio" "$runs" "$RUNNER_INFO" "${rk_ver:-NA}" \
-                "${p_med:-NA}" "${p_ratio:-NA}" "${pp_ver:-NA}" \
-                >> bench-history.tsv
-            done < "$GITHUB_WORKSPACE/tmp/bench-results.tsv"
-            # The deterministic series lives in its own file (#8085): it has no
+            if [ -s "$GITHUB_WORKSPACE/tmp/bench-results.tsv" ]; then
+              while IFS=$'\t' read -r name m_med m_min r_med ratio runs p_med p_ratio rk_ver pp_ver; do
+                printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+                  "$DATE" "$SHA" "$name" "$m_med" "$m_min" "$r_med" "$ratio" "$runs" "$RUNNER_INFO" "${rk_ver:-NA}" \
+                  "${p_med:-NA}" "${p_ratio:-NA}" "${pp_ver:-NA}"
+              done < "$GITHUB_WORKSPACE/tmp/bench-results.tsv" \
+                | bd append wall --dir . --header "$WALL_HEADER"
+            fi
+            # The deterministic series is its own series (#8085): it has no
             # raku counterpart, no median/min, and a different runner column
             # (the instruction count does not depend on the runner's CPU, but
             # the toolchain that produced the binary is what steps it, so that
-            # is what is recorded instead).
-            if [ ! -f bench-det-history.tsv ]; then
-              printf 'date\tcommit\tbenchmark\tinstructions\ttoolchain\tallocations\n' > bench-det-history.tsv
-            elif ! head -1 bench-det-history.tsv | grep -q 'allocations'; then
-              # One-time header migration (#8959). `allocations` is appended
-              # AFTER `toolchain` rather than inserted next to `instructions`
-              # precisely so that no existing row has to be rewritten: every
-              # pre-#8959 row keeps its four fields and simply has no sixth.
-              sed -i '1s/$/\tallocations/' bench-det-history.tsv
+            # is what is recorded instead). `allocations` (#8959) is the last
+            # column, so rows written before it existed keep their shape.
+            if [ -s "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv" ]; then
+              DET_HEADER=$(printf 'date\tcommit\tbenchmark\tinstructions\ttoolchain\tallocations')
+              while IFS=$'\t' read -r name ir allocs; do
+                printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+                  "$DATE" "$SHA" "$name" "$ir" "$RUSTC_VER" "${allocs:-NA}"
+              done < "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv" \
+                | bd append det --dir . --header "$DET_HEADER"
             fi
-            while IFS=$'\t' read -r name ir allocs; do
-              printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-                "$DATE" "$SHA" "$name" "$ir" "$RUSTC_VER" "${allocs:-NA}" >> bench-det-history.tsv
-            done < "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv"
-            # The runner's CPU, one row per run, in its own file rather than
-            # as more bench-history.tsv columns: the hosted pool behind one
-            # `runner` class mixes CPU generations, and some benchmarks move
-            # ~50% between them while rakudo does not, so the wall series has
-            # to be splittable by host CPU. A separate file keeps every
-            # existing history column and row as it is; join on date+commit.
-            # `series` says which history file(s) the run appended to.
+            # The runner's CPU, one row per run, in its own series rather
+            # than as more wall columns: the hosted pool behind one `runner`
+            # class mixes CPU generations, and some benchmarks move ~50%
+            # between them while rakudo does not, so the wall series has to be
+            # splittable by host CPU. Join on date+commit. `series` says which
+            # history series the run appended to; `build` (ADR-19644) is last.
             series=""
             [ -s "$GITHUB_WORKSPACE/tmp/bench-results.tsv" ] && series="wall"
             [ -s "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv" ] && series="${series:+$series+}det"
-            if [ ! -f bench-runners.tsv ]; then
-              printf 'date\tcommit\tseries\trunner\t%s\tbuild\n' "$CPU_HEADER" > bench-runners.tsv
-            elif ! head -1 bench-runners.tsv | grep -q 'build'; then
-              # One-time header migration (ADR-19644): `build` is appended
-              # last, so rows written before it keep their shape and read as
-              # the plain (non-PGO) build they were.
-              sed -i '1s/$/\tbuild/' bench-runners.tsv
-            fi
-            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$DATE" "$SHA" "${series:-none}" "$RUNNER_INFO" "$CPU_ROW" "$BUILD_KIND" >> bench-runners.tsv
-            git add bench-history.tsv bench-det-history.tsv bench-runners.tsv
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$DATE" "$SHA" "${series:-none}" "$RUNNER_INFO" "$CPU_ROW" "$BUILD_KIND" \
+              | bd append runners --dir . --header "$(printf 'date\tcommit\tseries\trunner\t%s\tbuild' "$CPU_HEADER")"
+            git add -A .
             git commit -q -m "bench: ${SHA} (${DATE})"
             if git push -q origin bench-data; then
               echo "Appended $(wc -l < "$GITHUB_WORKSPACE/tmp/bench-results.tsv") rows for $SHA"

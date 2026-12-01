@@ -1,8 +1,8 @@
 # Benchmarks and measurement
 
 How the benchmark suite is built and how to read the numbers it produces. Current numbers live in
-the bench CI history (`git show origin/bench-data:bench-history.tsv`), not in any document — a
-table copied into a file goes stale on the next main push. The procedure for profiling and landing
+the bench CI history on the `bench-data` branch (see [The bench-data branch](#the-bench-data-branch)),
+not in any document — a table copied into a file goes stale on the next main push. The procedure for profiling and landing
 a perf change is the [`perf-tuning`](../.agents/skills/perf-tuning/SKILL.md) skill.
 
 ## The suite
@@ -130,15 +130,15 @@ precompilation-cache state on push-triggered CI runs that skip the wall-clock be
   `bench-fib`/`bench-tak` **cannot resolve anything smaller than ~30%**, and an apparent move on
   one of them is usually a change in host-class composition between the two windows compared.
   Always quote the benchmark name *and its noise class* alongside any number.
-- **The host CPU of each run is in `bench-runners.tsv`** on the bench-data branch (one row per
+- **The host CPU of each run is in the `runners` series** on the bench-data branch (one row per
   bench run: `date`, `commit`, `series`, `runner`, then the CPU model, family/model/stepping,
   MHz, cache sizes, ISA level, microcode and kernel, written by `scripts/bench-cpu-info.sh`).
-  Join it to `bench-history.tsv` on `date` + `commit` to split a series by host CPU instead of
+  Join it to the `wall` series on `date` + `commit` to split a series by host CPU instead of
   inferring the host class from the timings. Rows before it was added have no CPU record.
 - **The bench CI measures a profile-guided build** (`scripts/pgo-build.sh`,
   [ADR-19644](adr/19644-profile-guided-release-builds.md),
   [ADR-19700](adr/19700-stable-pgo-training-corpus.md)), the same build the release tarballs
-  ship. `bench-runners.tsv`'s `build` column says `pgo` from the switch on (earlier rows have no
+  ship. The `runners` series' `build` column says `pgo` from the switch on (earlier rows have no
   value: the plain build), and the det series' `toolchain` carries a `+pgo` suffix. The switch
   steps every series once, wall time down and instruction counts possibly *up*, so never read
   across it as a change in mutsu. Training tests are selected by a stable
@@ -146,9 +146,41 @@ precompilation-cache state on push-triggered CI runs that skip the wall-clock be
   A local `cargo build --release` is the plain build: compare a
   local number against CI only after `scripts/pgo-build.sh`.
 
+## The bench-data branch
+
+The bench CI (`.github/workflows/bench.yml`) records three series on the `bench-data` branch:
+
+| Series | Files | What |
+| --- | --- | --- |
+| `wall` | `wall/YYYY-MM.tsv` | wall clock, median of 7 runs, with the same-runner rakudo / rakupp ratios (hourly) |
+| `det` | `det/YYYY-MM.tsv` | callgrind instruction and heap allocation counts (every main push) |
+| `runners` | `runners/YYYY-MM.tsv` | the host CPU and build kind of each bench run |
+
+Each series is **one file per UTC month**, each with its own header line. Only the current
+month's file is plain `.tsv` and only it is appended to; the first bench run of a new month gzips
+every earlier month into `YYYY-MM.tsv.gz` in a commit of its own, and an archived month is never
+rewritten. So a bench commit touches a few kilobytes of one small file, and a shallow fetch of the
+branch costs ~8 MB instead of the ~83 MB the three ever-growing root files (`bench-history.tsv`,
+`bench-det-history.tsv`, `bench-runners.tsv`, used until 2026-12) had reached. Those names still
+appear in older ADRs and `news/` entries; they are the `wall`, `det` and `runners` series.
+
+Read a series with [`scripts/bench-data.py`](../scripts/bench-data.py), which joins the month
+files (plain and gzipped) back into one TSV, oldest row first, with the newest file's header:
+
+```sh
+git fetch origin bench-data
+python3 scripts/bench-data.py cat wall                  # the whole series
+python3 scripts/bench-data.py cat det --since 2026-11   # skip the older archives
+```
+
+`bench-data.py` is also the only writer (`append`, `archive`) and holds the one-time `migrate`
+from the root files, which bench.yml runs on every append: it does nothing once the root files are
+gone, and folds in the rows a run started on the pre-monthly workflow appended to a root file it
+recreated. History is not rewritten; the root files remain in the branch's earlier commits.
+
 ## The bench-trend dashboard
 
-`scripts/bench-visualize.py` renders `bench-history.tsv` into `bench-trend.html` on the site
+`scripts/bench-visualize.py` renders the `wall` and `det` series into `bench-trend.html` on the site
 (`pages.yml`). It answers "where does mutsu lose, and by how much", not "what moved since the
 previous commit", because a one-commit move on this runner pool is mostly noise:
 
@@ -184,5 +216,5 @@ previous commit", because a one-commit move on this runner pool is mostly noise:
 - The page shows no change figure, neither a single-commit delta nor a trend: run-to-run
   motion on these runners is mostly the instance, not the commit. A card's big number is the
   median of the last 10 points; the charts show the history.
-- `python3 scripts/bench-visualize.py --report bench-history.tsv` prints every losing row,
+- `python3 scripts/bench-data.py cat wall | python3 scripts/bench-visualize.py --report` prints every losing row,
   worst first, with its tracking issues, as a Markdown table for an issue or a status report.
