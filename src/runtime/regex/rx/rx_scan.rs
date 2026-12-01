@@ -65,6 +65,26 @@ fn leading_run(program: &RxProgram) -> Option<u32> {
         .then_some(atom)
 }
 
+/// The atom and minimum of a program that is one greedy run with no upper
+/// bound and nothing after it (`AtomRun`, then `Match`): its first match at
+/// a start is the run's full length when that is at least the minimum, and
+/// no match there otherwise.
+// Cost: O(1).
+fn lone_run(program: &RxProgram) -> Option<(u32, u32)> {
+    match program.ops.as_slice() {
+        [
+            RxOp::AtomRun {
+                atom,
+                min,
+                max: u32::MAX,
+                ..
+            },
+            RxOp::Match,
+        ] if !program.has_call && !program.has_code => Some((*atom, *min)),
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// The first start in `starts` (an unanchored scan's candidate positions,
     /// in order) at which `pattern` matches, with the match's end and
@@ -199,6 +219,11 @@ impl Interpreter {
         mut on_match: impl FnMut(usize, usize, &mut Levels) -> Option<usize>,
     ) {
         let lead = leading_run(program);
+        // A span-only scan of a program that is one greedy run and nothing
+        // else (`\d+`, `<[a..z]>+`, `\s+`) answers each start with the run
+        // itself: the greedy run's full length is the first end the engine
+        // would reach, and nothing after it can fail.
+        let lone = if ends_only { lone_run(program) } else { None };
         let _region = crate::profile::enter(crate::profile::Region::Regex);
         let mut scratch = SCRATCH.with(|s| s.borrow_mut().pop()).unwrap_or_default();
         // Where the cursor stood after each iteration of the last failed
@@ -216,7 +241,15 @@ impl Interpreter {
             }
             crate::vm::vm_stats_regex_vm::record_regex_vm_run();
             let goal = if ends_only { Goal::FirstEnd } else { Goal::First };
-            let result = if program.has_call {
+            let result = if let Some((atom, min)) = lone {
+                let ends = &mut scratch.ends;
+                ends.clear();
+                let n = self.rx_atom_run(program, atom as usize, chars, start, u32::MAX, pkg, ends);
+                let end = ends.last().copied().unwrap_or(start);
+                // As the engine's own run of a leading atom leaves it.
+                scratch.first_run = (end, n);
+                (n >= min).then_some(end)
+            } else if program.has_call {
                 self.rx_run_in::<true>(program, chars, start, pkg, goal, None, &mut scratch)
             } else {
                 self.rx_run_in::<false>(program, chars, start, pkg, goal, None, &mut scratch)
