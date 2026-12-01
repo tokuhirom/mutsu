@@ -23,8 +23,9 @@ mod thread_reap {
     pub(super) fn take_reaped(_thread_id: u64) -> Option<bool> {
         None
     }
+    pub(crate) fn settle_threads_at_exit() {}
 }
-pub(crate) use thread_reap::reap_finished_threads;
+pub(crate) use thread_reap::{reap_finished_threads, settle_threads_at_exit};
 mod unique_squish;
 pub(crate) use unique_squish::distinct_adverbs;
 

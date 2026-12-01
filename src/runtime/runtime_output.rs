@@ -244,12 +244,14 @@ impl Interpreter {
         self.drain_shared_thread_output();
     }
 
-    /// Join the `Thread`s that have already finished, without waiting for
-    /// any still running: the exit path that does not wait (`exit`, an
-    /// uncaught exception) still leaves no finished thread unjoined (#18667).
-    // Cost: O(f), f = threads finished and not yet joined.
-    pub fn reap_finished_threads(&mut self) {
-        crate::runtime::methods_collection_ops::reap_finished_threads(true);
+    /// Settle the `Thread`s still registered as the process ends: join the
+    /// finished ones and detach the rest, without waiting for any still
+    /// running (`exit` and an uncaught exception do not wait, and an
+    /// `app_lifetime` thread is never waited for). No finished thread is left
+    /// unjoined (#18667).
+    // Cost: O(t), t = registered threads.
+    pub fn settle_threads_at_exit(&mut self) {
+        crate::runtime::methods_collection_ops::settle_threads_at_exit();
     }
 
     pub(crate) fn is_thread_clone(&self) -> bool {

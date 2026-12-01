@@ -9,9 +9,11 @@
 //! mapped, and ThreadSanitizer reported each one as a thread leak.
 //!
 //! So a thread queues its own id as the last step of its body, and the next
-//! `Thread.start` (and the exit path) joins the queued threads that have
-//! finished. Their outcome is kept for a later `.finish`, which still answers
-//! and counts the join as it did when it joined the thread itself.
+//! `Thread.start` joins the queued threads that have finished. Their outcome is
+//! kept for a later `.finish`, which still answers and counts the join as it
+//! did when it joined the thread itself. As the process ends, the finished
+//! threads are joined and the ones still running are detached
+//! ([`settle_threads_at_exit`]).
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -117,4 +119,21 @@ pub(super) fn take_reaped(thread_id: u64) -> Option<bool> {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .remove(&thread_id)
+}
+
+/// Settle every `Thread` handle as the process ends: join the threads whose
+/// body has returned, and detach the rest. Those are the threads `exit` does
+/// not wait for (rakudo ends the process without them) and the `app_lifetime`
+/// ones. A detached thread that finishes during the teardown is released by
+/// the OS instead of being left unjoined.
+// Cost: O(t), t = registered threads.
+pub(crate) fn settle_threads_at_exit() {
+    reap_finished_threads(true);
+    for registry in [&super::THREAD_HANDLES, &super::APP_LIFETIME_THREAD_HANDLES] {
+        // Dropping a join handle detaches its thread.
+        registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
 }
