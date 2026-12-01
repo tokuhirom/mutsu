@@ -144,7 +144,12 @@ impl Value {
     // Cost: amortized O(m), m = bytes of `text`.
     #[cfg(feature = "jit")]
     #[inline(always)]
-    pub(crate) unsafe fn push_direct_proven(&mut self, addr: usize, len: usize, text: &str) -> bool {
+    pub(crate) unsafe fn push_direct_proven(
+        &mut self,
+        addr: usize,
+        len: usize,
+        text: &str,
+    ) -> bool {
         if self.0.str_body_addr() != Some(addr) {
             return false;
         }
@@ -344,6 +349,38 @@ mod tests {
         assert!(!v.try_push_direct_in_place_at(7, "x"));
         assert_eq!(alias.to_string_value(), "abcd☃");
         assert!(!Value::int(3).try_push_direct_in_place_at(0, "x"));
+    }
+
+    /// The proven push (ADR-19681 D6) appends only to the body at the proven
+    /// address, flat and of the expected length; anything else is untouched.
+    #[test]
+    #[cfg(feature = "jit")]
+    fn push_direct_proven_appends_only_at_the_proven_address() {
+        let mut v = Value::str("ab".to_string());
+        let addr = v
+            .try_push_direct_proving(2, "c")
+            .expect("unique flat buffer");
+        // SAFETY: `v` is the only holder of the body proven at `addr`.
+        assert!(unsafe { v.push_direct_proven(addr, 3, "d") });
+        assert_eq!(v.to_string_value(), "abcd");
+        // A length the caller did not expect: untouched.
+        // SAFETY: as above.
+        assert!(!unsafe { v.push_direct_proven(addr, 3, "x") });
+        // Another value's body: refused by address, untouched.
+        let mut w = Value::str("zz".to_string());
+        // SAFETY: the address does not match `w`'s body, so the contract's
+        // premise is not met and the call must decline without reading it.
+        assert!(!unsafe { w.push_direct_proven(addr, 2, "x") });
+        assert_eq!(w.to_string_value(), "zz");
+        // A non-Str word: no address, so neither probe appends.
+        let mut n = Value::int(1);
+        assert_eq!(n.try_push_direct_proving(0, "x"), None);
+        // SAFETY: as for `w`.
+        assert!(!unsafe { n.push_direct_proven(addr, 0, "x") });
+        // A shared buffer is never proven.
+        let alias = v.clone();
+        assert_eq!(v.try_push_direct_proving(4, "x"), None);
+        assert_eq!(alias.to_string_value(), "abcd");
     }
 
     /// The probe tests a word's tag with one masked compare; no other kind's

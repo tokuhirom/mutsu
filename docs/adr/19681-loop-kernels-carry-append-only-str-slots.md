@@ -1,6 +1,7 @@
 # ADR-19681: Loop kernels carry append-only `Str` slots, rolled back by truncation on a bail
 
 - **Status**: Accepted (maintainer (via orchestrator chat, 2026-11-29); recorded in [#19687](https://github.com/tokuhirom/mutsu/pull/19687#issuecomment-7264817526); proposed 2026-11-29)
+- **Amendment D6** (per-run uniqueness proof): Proposed 2026-12-01, awaiting the maintainer's approval, because it adds an `unsafe` access on a memory-safety boundary.
 - **Issue**: [#19681](https://github.com/tokuhirom/mutsu/issues/19681)
 - **Related**:
   - [ADR-19288](19288-native-int-num-kernels.md): native kernels. This ADR answers its §6 open
@@ -127,6 +128,71 @@ included. Nothing is reconstructed mid-iteration, so this is bail-and-rerun, not
   constant and the slot), the length check and a one-byte `memcpy`. Passing the literal's bytes
   to the helper directly, or appending ASCII literals inline after one uniqueness check per
   iteration, would cut it further; measure it before adding either.
+
+## Amendment 2026-12-01 (Proposed): D6, a per-run uniqueness proof
+
+### Context
+
+After #19699 and #19734 the append helper costs ~64 instructions per one-byte append. A single
+item dominates its wall-clock time: `Arc::get_mut`, which every in-place append uses to learn that
+the slot holds its buffer alone. `Arc::get_mut` takes the weak count with a locked
+compare-exchange (it must, because a `Weak<StrBody>` can exist: the grapheme-index cache and
+regex match targets hold them) and then stores it back. That is three instructions, but a
+serializing atomic. Measured outside mutsu, `Arc::get_mut` + a one-byte push takes ~10.5 ns per
+append, against ~3 ns for the same push after two plain loads. 150k appends spend ~1.1 ms of the
+~1.5 ms `string-concat@section` in that one instruction.
+
+### Decision
+
+The helper asks `Arc::get_mut` once per **run** instead of once per append. When the checked probe
+(`Value::try_push_direct_proving`) appends, the helper records the body's address in the run's
+`LoopCtx` (`str_proven`). A later append whose slot still has its body at that address pushes
+through `Value::push_direct_proven`, which reads the body through the pointer without the
+reference counts (`NanBox::str_body_mut_proven`, an `unsafe fn` with a `// SAFETY:` argument).
+
+The proof stays valid because nothing can create a reference to that body between the proof and
+the append:
+
+1. At the proof the `Arc` had no other strong and no weak reference (`Arc::get_mut` succeeded), so
+   the only way to the body is this thread's local slot. No other thread can reach a frame local
+   with no env mirror.
+2. D1's entry gates hold for the whole run. The slot has no env mirror, is not an attribute's, and
+   has no shared cell or Proxy under its name, so no closure, attribute or container shares it.
+3. The region reads no append-only slot: D1 admits only the append on one, and the helpers never
+   clone the value.
+4. The only point in a run where anything other than the region runs is the poll (GC safepoint,
+   profiler). `loop_poll` clears the proof, and every run starts with none.
+5. Only the helper's general (copying) path replaces the slot's value, and it clears the proof
+   first, so a new body that the allocator places at the freed address is never mistaken for the
+   proven one.
+
+Debug builds assert, on every proven append, that the strong count is 1 and the weak count 0.
+
+### What would break it
+
+Any future change that lets a kernel region read an append-only slot, clone its value, run user
+code between appends without a poll, or store the slot's value anywhere else breaks argument 3 or
+4. The proof's comment in `vm_kernel_str.rs` lists the conditions, and the typing rule
+(`append_typed`, D1) is the one place that admits ops on a `StrLen` slot.
+
+### Measurements
+
+Release-equivalent builds, local 4-core container, `string-concat@section`, 21 runs interleaved:
+**1.39 ms -> 0.79 ms** (minimum) and 1.53 -> 0.94 / 1.55 -> 0.88 ms (median), against
+rakupp v5.9.0's ~0.97 ms on the same container. Instructions rise slightly (~95 -> ~110 Ir per
+iteration, from the address check and the context loads), but the locked operation is gone.
+
+### Alternatives
+
+- **Check the counts with plain loads** (`strong_count == 1 && weak_count == 0`) on every append.
+  Unsound on its own: a `Weak` on another thread can upgrade between the two loads. That is why
+  `Arc::get_mut` locks the weak count.
+- **Move the `String` out of the slot for the run.** This is the owned-buffer alternative §6
+  rejected. It is sound, but it needs the bail and exit paths to put the buffer back, and every
+  helper that might see the slot to know it is empty.
+- **A `Str` body without a weak count** (e.g. a `triomphe`-style `Arc`). `Weak<StrBody>` has real
+  users (grapheme index, regex match targets), so this would be a representation change
+  (ADR-0120), far larger than this gap.
 
 ## 6. Alternatives considered
 
