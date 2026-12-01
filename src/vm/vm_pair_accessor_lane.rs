@@ -31,6 +31,62 @@
 use super::*;
 
 impl Interpreter {
+    /// [`Self::try_pair_accessor_lane`] in front of a `CallMethodMut` site,
+    /// before the full path's receiver writeback (`call_method_mut_site_around`)
+    /// and its probes. The lane only reads the Pair it pops, so nothing that
+    /// wrapper does applies: the method rebinds no variable (no writeback), a
+    /// row runs no callee (no pending argument sources or local updates to
+    /// drain; the guard below wants none pending, as the method-site lane
+    /// does), and an `@!`/`%!` attribute receiver, which the wrapper refreshes
+    /// from `self`, is ruled out by the site's static verdict. Pushes the
+    /// answer and returns `Some` when the lane answered, `None` (nothing
+    /// changed) otherwise.
+    // Cost: O(1).
+    pub(super) fn try_pair_accessor_site_front(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+    ) -> Option<Result<(), RuntimeError>> {
+        let OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            target_name_idx,
+            modifier_idx: None,
+            quoted: false,
+            ..
+        } = code.ops[ip]
+        else {
+            return None;
+        };
+        if !self.pending_rw_writeback_sources.is_empty()
+            || !self.pending_local_updates.is_empty()
+            || !Self::method_site_static_ok(code, ip)
+        {
+            return None;
+        }
+        let result = self.try_pair_accessor_lane(
+            code,
+            code.const_sym(name_idx),
+            0,
+            target_name_idx,
+            None,
+            false,
+        )?;
+        self.sync_source_line(code, ip);
+        crate::vm::vm_stats::record_method_dispatch();
+        self.caches.ctor_lane_candidate = None;
+        Some(match result {
+            Ok(value) => {
+                self.stack.push(value);
+                Ok(())
+            }
+            Err(e) => {
+                self.record_call_resume_point(code, ip, &e);
+                Err(e)
+            }
+        })
+    }
+
     /// Answer `$p.key` / `$p.value` on a plain Pair from its built-in row,
     /// popping the receiver. `None`: the call keeps the dispatch chain, and
     /// nothing was changed.
