@@ -10,7 +10,9 @@
 //! The committed table is compared by *content*, not text, so `cargo fmt`
 //! may reflow the generated file freely.
 
-use super::emoji_name_table::{TABLE, lookup_emoji_by_normalized_name, normalize_emoji_name};
+use super::emoji_name_table::{
+    EMOJIS, NAMES, lookup_emoji_by_normalized_name, normalize_emoji_name,
+};
 use std::fmt::Write as _;
 
 const HEADER: &str = "\
@@ -25,6 +27,12 @@ const HEADER: &str = "\
 //! Keys are the names normalized by [`normalize_emoji_name`] (lowercase,
 //! commas removed), sorted for binary search. When two emoji normalize to the
 //! same key, the first in the `emojis` crate's order is kept.
+//!
+//! The names and the emoji are two [`PackedStrs`] in the same order, not a
+//! table of `&str` pairs, which would put two relocated pointers per entry
+//! into `.data.rel.ro` (#19798).
+
+use crate::packed_strs::PackedStrs;
 
 /// Normalize a CLDR emoji short name for lookup: lowercase, commas removed.
 ///
@@ -41,10 +49,7 @@ pub(crate) fn normalize_emoji_name(name: &str) -> String {
 /// Look up an emoji by a name already passed through [`normalize_emoji_name`].
 // Cost: O(n log N), n = name length, N = table entries.
 pub(crate) fn lookup_emoji_by_normalized_name(normalized: &str) -> Option<&'static str> {
-    TABLE
-        .binary_search_by_key(&normalized, |&(name, _)| name)
-        .ok()
-        .map(|i| TABLE[i].1)
+    NAMES.binary_search(normalized).ok().map(|i| EMOJIS.get(i))
 }
 
 ";
@@ -86,11 +91,19 @@ fn literal(s: &str) -> String {
 
 fn render(rows: &[(String, String)]) -> String {
     let mut out = String::from(HEADER);
-    let _ = writeln!(out, "pub(super) static TABLE: &[(&str, &str)] = &[");
-    for (name, emoji) in rows {
-        let _ = writeln!(out, "    ({}, {}),", literal(name), literal(emoji));
+    for (static_name, items) in [
+        (
+            "NAMES",
+            rows.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        ),
+        ("EMOJIS", rows.iter().map(|(_, e)| e.as_str()).collect()),
+    ] {
+        let (parts, ends) = crate::packed_strs::render_packed(items, literal);
+        let _ = writeln!(
+            out,
+            "pub(super) static {static_name}: PackedStrs = PackedStrs::new(\n    concat!(\n{parts}    ),\n    &[{ends}],\n);\n"
+        );
     }
-    out.push_str("];\n");
     out
 }
 
@@ -106,9 +119,10 @@ fn verify_committed_table_matches_emoji_data() {
         eprintln!("regenerated {path}; run `cargo fmt`");
         return;
     }
-    let committed: Vec<(String, String)> = TABLE
+    let committed: Vec<(String, String)> = NAMES
         .iter()
-        .map(|&(n, e)| (n.to_string(), e.to_string()))
+        .zip(EMOJIS.iter())
+        .map(|(n, e)| (n.to_string(), e.to_string()))
         .collect();
     assert_eq!(
         committed, rows,
