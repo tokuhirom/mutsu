@@ -458,6 +458,13 @@ What is left on `string-concat` is the helper call (two `Str` views and a 1-byte
 append) and the buffer growth. `bench-string`'s concatenation loop is only 10k iterations of its
 workload; its split/join and regex loops (not kernel shapes) dominate the remaining gap.
 
+A follow-up moved a literal of up to 7 bytes into the helper call's immediate. The helper now
+pushes it with one payload probe of a unique flat buffer, and `append_nfc` pushes a single byte
+without `memcpy`. The loop is down to **~138 Ir per iteration**, and the local
+`string-concat@section` median went from 3.47 ms to 2.18 ms on the same profiling build, against
+rakupp's 0.78 ms. The remainder is roughly 31 Ir of kernel loop (counter, snapshot, call setup),
+~55 Ir of helper (payload probe, `Arc::get_mut`, length check) and ~30 Ir of push.
+
 ## Regex rows vs Raku++ v5.9.0, JIT on (2026-11-29, `main` `3f3eae13`)
 
 The six regex rows on CI's `@section+jit` series (Xeon 6975P, 2026-11-29 21:42Z), with

@@ -133,21 +133,39 @@ pub(crate) fn nfc_join_window(buf: &str) -> Option<usize> {
 }
 
 /// Apply `plan` to `buf`, which must already be NFC, leaving it NFC.
+///
+/// Inlined so the `Direct` push, the arm every ASCII accumulation takes,
+/// costs a capacity check and a store at the call site; the `Join` window
+/// stays out of line.
+// Cost: amortized O(m) for `Direct`, m = bytes of the suffix; O(w + m) for
+// `Join`, w = the join window (bounded by `JOIN_WINDOW_LIMIT`, else O(n)).
+#[inline]
 pub(crate) fn append_nfc(buf: &mut String, plan: &StrAppendPlan<'_>) {
     match plan {
-        StrAppendPlan::Direct(text) => buf.push_str(text),
-        StrAppendPlan::Join(suffix) => match nfc_join_window(buf) {
-            Some(cut) => {
-                let window: String = buf[cut..].chars().chain(suffix.chars()).nfc().collect();
-                buf.truncate(cut);
-                buf.push_str(&window);
-            }
-            None => {
-                let whole: String = buf.chars().chain(suffix.chars()).nfc().collect();
-                buf.clear();
-                buf.push_str(&whole);
-            }
+        StrAppendPlan::Direct(text) => match text.as_bytes() {
+            // A one-byte `str` is ASCII; pushing it skips `push_str`'s
+            // `memcpy` call, which costs more than the byte itself.
+            &[b] => buf.push(b as char),
+            _ => buf.push_str(text),
         },
+        StrAppendPlan::Join(suffix) => append_join(buf, suffix),
+    }
+}
+
+/// `append_nfc`'s `Join` arm: renormalize the window around the join.
+// Cost: O(w + m), w = the join window, m = bytes of the suffix.
+fn append_join(buf: &mut String, suffix: &str) {
+    match nfc_join_window(buf) {
+        Some(cut) => {
+            let window: String = buf[cut..].chars().chain(suffix.chars()).nfc().collect();
+            buf.truncate(cut);
+            buf.push_str(&window);
+        }
+        None => {
+            let whole: String = buf.chars().chain(suffix.chars()).nfc().collect();
+            buf.clear();
+            buf.push_str(&whole);
+        }
     }
 }
 

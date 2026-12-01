@@ -28,6 +28,17 @@ sub snow() { my $s = 'é'; for ^1000 { $s ~= '☃' }; "$s.chars(),$s.codes(),{$s
 snow() for ^3;
 say "snow={snow()}";
 
+# Literal widths around the helper's immediate: up to 7 bytes travel packed
+# in the call (ASCII and a multi-byte 7-byte literal), 8 and more through the
+# constant pool.
+sub widths() {
+    my $s = '';
+    for ^500 { $s ~= 'abcdefg'; $s ~= 'abcdefgh'; $s ~= 'é☃é' }
+    "$s.chars(),$s.codes(),{$s.substr(15, 3)}"
+}
+widths() for ^3;
+say "widths={widths()}";
+
 # A combining literal composes across the join: not a kernel shape.
 sub combine() { my $s = 'e'; for ^40 { $s ~= "\x[301]" }; "$s.chars(),$s.codes()" }
 combine() for ^3;

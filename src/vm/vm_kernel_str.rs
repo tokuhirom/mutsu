@@ -51,7 +51,8 @@ impl Interpreter {
 /// `$s ~= "lit"`: push `code`'s constant `index` onto the `Str` in local
 /// `slot`, which the kernel knows to be `len` bytes long. Declines with no
 /// mutation when the slot no longer holds a `Str` of that length or the
-/// constant is not a `Str`.
+/// constant is not a `Str`. A literal of at most [`SHORT_LIT_MAX`] bytes
+/// goes through [`kernel_str_append_short`] instead.
 ///
 /// # Safety
 /// `interp` and `code` are the live interpreter and chunk the kernel entry
@@ -70,16 +71,71 @@ pub(super) unsafe extern "C" fn kernel_str_append(
     let Some(ValueView::Str(suffix)) = code.constants.get(index as usize).map(Value::view) else {
         return KERNEL_ELEM_DECLINE;
     };
+    kernel_str_push(vm, slot, &suffix, len)
+}
+
+/// The longest literal [`kernel_str_append_short`] carries in its immediate:
+/// the low 7 bytes of the word hold the text, the top byte its length.
+pub(super) const SHORT_LIT_MAX: usize = 7;
+
+/// The immediate [`kernel_str_append_short`] decodes for `text`, when it is
+/// at most [`SHORT_LIT_MAX`] bytes long.
+// Cost: O(1).
+pub(super) fn pack_short_lit(text: &str) -> Option<i64> {
+    let bytes = text.as_bytes();
+    if bytes.len() > SHORT_LIT_MAX {
+        return None;
+    }
+    let mut word = [0u8; 8];
+    word[..bytes.len()].copy_from_slice(bytes);
+    word[7] = bytes.len() as u8;
+    Some(i64::from_le_bytes(word))
+}
+
+/// [`kernel_str_append`] for a literal packed into the call's immediate by
+/// [`pack_short_lit`]: the text arrives in a register, so the constant pool
+/// is not read and no `Str` view of the constant is built per append.
+///
+/// # Safety
+/// As [`kernel_str_append`], and `packed` is [`pack_short_lit`]'s word for a
+/// literal the kernel compile admitted ([`str_append_const`]).
+// Cost: amortized O(m), m = the literal's bytes (at most 7).
+pub(super) unsafe extern "C" fn kernel_str_append_short(
+    interp: *mut Interpreter,
+    _code: *const CompiledCode,
+    slot: u32,
+    packed: i64,
+    len: i64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    let vm = unsafe { &mut *interp };
+    let word = packed.to_le_bytes();
+    let n = (word[7] as usize).min(SHORT_LIT_MAX);
+    // SAFETY: `pack_short_lit` copied the whole of a `&str` of `n` bytes
+    // into `word[..n]`, so those bytes are valid UTF-8.
+    let text = unsafe { std::str::from_utf8_unchecked(&word[..n]) };
+    kernel_str_push(vm, slot, text, len)
+}
+
+/// Push the admitted literal `text` onto the `Str` in local `slot`, which the
+/// kernel knows to be `len` bytes long; declines with no mutation otherwise.
+// Cost: amortized O(m), m = bytes of `text`; O(n) once when the slot's
+// buffer is shared or a strand list, n = bytes already held.
+fn kernel_str_push(vm: &mut Interpreter, slot: u32, text: &str, len: i64) -> u32 {
     let Some(v) = vm.locals.get_mut(slot as usize) else {
         return KERNEL_ELEM_DECLINE;
     };
+    // The steady state of an accumulation: a flat buffer the slot holds alone.
+    if v.try_push_direct_in_place_at(len as usize, text) {
+        return KERNEL_ELEM_OK;
+    }
     if !matches!(v.view(), ValueView::Str(s) if s.len() as i64 == len) {
         return KERNEL_ELEM_DECLINE;
     }
     // Admitted literals append unchanged (`str_append_const`), which is the
     // plan `StrAppendPlan::for_suffix` gives them; built directly, the
     // per-append classification is skipped.
-    let plan = StrAppendPlan::Direct(Cow::Borrowed(&suffix));
+    let plan = StrAppendPlan::Direct(Cow::Borrowed(text));
     if !v.try_append_str_nfc_in_place(&plan) {
         let lhs = std::mem::replace(v, Value::NIL);
         *v = lhs.str_appended_nfc(&plan);
@@ -105,6 +161,22 @@ pub(super) fn str_append_const(code: &CompiledCode, idx: u32) -> Option<usize> {
     }
 }
 
+/// How a kernel emits the append of admitted constant `idx`: the literal's
+/// byte length (what the length word moves by), the helper to call and its
+/// immediate — the packed text for a short literal, the constant's index
+/// otherwise.
+// Cost: O(m), m = the constant's length; once per kernel compile.
+pub(super) fn str_append_call(code: &CompiledCode, idx: u32) -> Option<(usize, usize, i64)> {
+    let added = str_append_const(code, idx)?;
+    let ValueView::Str(s) = code.constants.get(idx as usize)?.view() else {
+        return None;
+    };
+    Some(match pack_short_lit(&s) {
+        Some(packed) => (added, kernel_str_append_short as *const () as usize, packed),
+        None => (added, kernel_str_append as *const () as usize, idx as i64),
+    })
+}
+
 /// The typing of `ConcatAssignLocal(slot, _)` with `rhs` on the stack:
 /// admitted (`Some`) when `slot` is an append-only `Str` slot of the region
 /// (`SlotKind::StrLen`; a loop variable never is one) and `rhs` is a literal
@@ -122,4 +194,19 @@ pub(super) fn append_typed(
     (slot_kind.get(&slot) == Some(&crate::opcode::kernel_slot::SlotKind::StrLen)
         && str_append_const(code, c).is_some())
     .then_some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_literals_pack_into_the_immediate() {
+        for text in ["", "x", "ab", "é☃é", "abcdefg"] {
+            let word = pack_short_lit(text).unwrap().to_le_bytes();
+            let n = word[7] as usize;
+            assert_eq!(&word[..n], text.as_bytes());
+        }
+        assert_eq!(pack_short_lit("abcdefgh"), None);
+    }
 }
