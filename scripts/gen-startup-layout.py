@@ -42,6 +42,10 @@ DEFAULT_BINARY = os.path.join(ROOT, "target", "release", "mutsu")
 DEFAULT_OUTPUT = os.path.join(ROOT, "linker", "startup-text.ld")
 OUTPUT_SECTION = ".text.mutsu_startup"
 
+# A pattern matching more functions than this is a family of per-codegen-unit
+# copies, not one function (see `generate`).
+MAX_COPIES = 4
+
 # What start-up means here: the empty program and `bench-startup`, each with
 # the JIT off (the interpreter series) and in its default mode.
 WORKLOADS = [
@@ -163,6 +167,25 @@ def generate(args):
         if i >= 0 and syms[i][0] <= addr < syms[i][0] + max(syms[i][1], 1):
             executed.add(syms[i][2])
     pats = sorted({pattern_for(s) for s in executed})
+    # A function inlined into many codegen units has one local copy per unit
+    # (`<Stmt as Clone>::clone` had ~150, 2.6 MB), and its hash-free pattern
+    # matches every copy: start-up runs one or two of them, and the rest
+    # spread the section over ~10 MB of code start-up never touches (#19798).
+    # Such a pattern is left out; its executed copy stays where it is.
+    names = sorted(".text." + name for _, _, name in syms)
+    kept = []
+    for p in pats:
+        lit = p.split("*", 1)[0]
+        hits = 0
+        for n in names[bisect.bisect_left(names, lit) :]:
+            if not n.startswith(lit):
+                break
+            if fnmatch.fnmatchcase(n, p):
+                hits += 1
+        if hits <= MAX_COPIES:
+            kept.append(p)
+    dropped = len(pats) - len(kept)
+    pats = kept
     with open(args.output, "w") as o:
         o.write(
             "/* Startup text layout of the mutsu binary (#19197).\n"
@@ -179,7 +202,10 @@ def generate(args):
         for p in pats:
             o.write(f"    *({p})\n")
         o.write("  }\n}\nINSERT BEFORE .text;\n")
-    print(f"{len(executed)} executed functions -> {len(pats)} patterns in {args.output}")
+    print(
+        f"{len(executed)} executed functions -> {len(pats)} patterns in {args.output} "
+        f"({dropped} dropped: each matches more than {MAX_COPIES} functions)"
+    )
 
 
 def check(args):
