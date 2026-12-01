@@ -191,7 +191,7 @@ pub(crate) fn render_packed<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{PackedStrs, packed_strs};
+    use super::PackedStrs;
 
     static T: PackedStrs = PackedStrs::new(concat!("ab", "", "é☃", "z"), &[2, 2, 7, 8]);
 
@@ -207,8 +207,8 @@ mod tests {
 
     #[test]
     fn macro_packs_a_str_list() {
-        const SRC: [&str; 3] = ["x", "é☃", ""];
-        static P: PackedStrs = packed_strs!(&SRC);
-        assert_eq!(P.iter().collect::<Vec<_>>(), SRC);
+        const LIST: [&str; 3] = ["x", "é☃", ""];
+        static P: PackedStrs = packed_strs!(&LIST);
+        assert_eq!(P.iter().collect::<Vec<_>>(), LIST);
     }
 }
