@@ -258,7 +258,12 @@ const fn build_names() -> NameIndex {
 const ROW_NAME: [u16; N] = build_names().row_name;
 
 /// The distinct method names, sorted bytewise.
-pub(super) static NAMES: [&str; U] = build_names().names;
+///
+/// A [`PackedStrs`](crate::packed_strs::PackedStrs), not a `[&str; U]`: a
+/// `&str` per name would be a pointer the loader relocates in every process
+/// (#19798).
+pub(super) static NAMES: crate::packed_strs::PackedStrs =
+    crate::packed_strs::packed_strs!(&build_names().names);
 /// `NAME_ROWS[NAME_START[u]..NAME_START[u + 1]]` are the rows named `NAMES[u]`,
 /// in id order.
 pub(super) static NAME_START: [u16; U + 1] = build_names().start;
@@ -311,14 +316,17 @@ const fn build_owners() -> OwnerIndex {
 
 const OWNER_INDEX: OwnerIndex = build_owners();
 
-static OWNER_NAMES: [&str; P] = OWNER_INDEX.owners;
+/// The owners, sorted; a [`PackedStrs`](crate::packed_strs::PackedStrs) for
+/// the reason [`NAMES`] is one.
+static OWNER_NAMES: crate::packed_strs::PackedStrs =
+    crate::packed_strs::packed_strs!(&OWNER_INDEX.owners);
 static OWNER_STARTS: [u16; P + 1] = OWNER_INDEX.start;
 static OWNER_ROWS: [u16; N] = OWNER_ORDER;
 
 /// Runtime reflection uses the same compile-time owner index as shape lookup.
 // Cost: O(log p), p = builtin owners; no scan of unrelated rows.
 pub(super) fn rows_of_owner(owner: &str) -> &'static [u16] {
-    let Ok(index) = OWNER_NAMES.binary_search(&owner) else {
+    let Ok(index) = OWNER_NAMES.binary_search(owner) else {
         return &[];
     };
     &OWNER_ROWS[usize::from(OWNER_STARTS[index])..usize::from(OWNER_STARTS[index + 1])]
