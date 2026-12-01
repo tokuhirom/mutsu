@@ -290,7 +290,7 @@ impl Interpreter {
                         ends.push(pos);
                         let (n, plain) =
                             self.rx_atom_run_plain(program, atom as usize, chars, pos, max, pkg, ends);
-                        if pc == 0 && run == 0 {
+                        if pc == program.lead_pc && run == 0 {
                             *first_run = (ends[run + n as usize], n);
                         }
                         if n < min {
