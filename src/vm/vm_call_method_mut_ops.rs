@@ -2042,14 +2042,22 @@ impl Interpreter {
                         // `.values`/`.kv`/`.pairs`/`.reverse`/`.sort`/`.Seq` hand
                         // out the backing array's own element containers, as
                         // for a plain `Array` (#19736).
-                        if let Some(produced) =
-                            self.try_element_container_producer(&storage, method, &args)
+                        if let Some(produced) = self
+                            .try_positional_subclass_element_producer(cn, &storage, method, &args)
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "callmethodmut",
                                 "element-container-producer",
                             );
                             self.stack.push(produced);
+                            return Ok(());
+                        }
+                        if let Some(list_source) =
+                            self.positional_subclass_list_source(cn, &storage, method)
+                            && let Some(result) =
+                                self.try_native_method(&list_source, method_sym, &args)
+                        {
+                            self.stack.push(result?);
                             return Ok(());
                         }
                         // Interpreter-native fast path: simple mutators on the plain
