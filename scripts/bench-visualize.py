@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Render bench-history.tsv into a self-contained HTML trend dashboard.
+"""Render the bench CI wall series into a self-contained HTML trend dashboard.
 
-The bench CI appends one row per (commit, benchmark) to `bench-history.tsv` on
-the `bench-data` branch, but the raw TSV makes the *trend* hard to read. This
+The bench CI appends one row per (commit, benchmark) to the `wall` series on
+the `bench-data` branch (one file per month; `scripts/bench-data.py cat wall`
+joins them into the single TSV this script reads), but the raw TSV makes the *trend* hard to read. This
 turns it into small-multiple line charts — one mini chart per benchmark, with
 the interpreter (MUTSU_JIT=off) and +jit series over commit order — so a
 regression or win is visible at a glance. Each card also marks where mutsu
@@ -15,10 +16,10 @@ is drawn on the seconds/counter metrics only (docs/benchmarks.md).
 
 Usage:
     # open directly in a browser (standards mode via --standalone):
-    git show origin/bench-data:bench-history.tsv | \
+    python3 scripts/bench-data.py cat wall | \
         python3 scripts/bench-visualize.py --standalone -o bench-trend.html
     # or from a local copy of the TSV:
-    python3 scripts/bench-visualize.py bench-history.tsv --standalone -o bench-trend.html
+    python3 scripts/bench-visualize.py wall.tsv --standalone -o bench-trend.html
 
 The output is a single HTML file with no external requests (charts are drawn as
 inline SVG by a small vanilla-JS runtime), so it opens offline. Omit
@@ -61,7 +62,7 @@ COLUMNS = [
 ]
 
 
-# bench-det-history.tsv (issue #8085): the deterministic series. No raku
+# The `det` series (issue #8085): the deterministic one. No raku
 # counterpart, no median/min -- an instruction count is exact -- and the
 # toolchain rather than the runner, because a simulated count does not depend on
 # the runner's CPU but DOES step when the binary's codegen changes.
@@ -137,7 +138,7 @@ def parse_rows(text):
 
 
 def parse_det_rows(text):
-    """Rows of bench-det-history.tsv. Same shape as `parse_rows`, different
+    """Rows of the `det` series. Same shape as `parse_rows`, different
     columns; returns [] for an absent or header-only file so a checkout with no
     deterministic history yet simply renders without that metric."""
     rows = []
@@ -1307,8 +1308,8 @@ document.getElementById('foot').innerHTML =
       `toolchain bump. It counts calls, not bytes, so the same number of larger blocks ` +
       `looks identical. `
     : '') +
-  `Source: <span class="mono">bench-history.tsv</span>` +
-  (DATA.hasDet ? ` and <span class="mono">bench-det-history.tsv</span>` : '') +
+  `Source: <span class="mono">bench-data: wall/</span>` +
+  (DATA.hasDet ? ` and <span class="mono">det/</span>` : '') +
   ` on <span class="mono">bench-data</span>. <b>vs rakudo / vs rakupp</b> on a card and in ` +
   `the table are the median of mutsu ÷ the reference over the last ${RECENT} commits; red ` +
   `means mutsu is slower (lighter red: a quarter or more of those commits were at or under ` +
@@ -1433,7 +1434,7 @@ def _assert_sorts_valid(doc):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("input", nargs="?", help="bench-history.tsv (default: stdin)")
+    ap.add_argument("input", nargs="?", help="the wall series as one TSV, e.g. from `bench-data.py cat wall` (default: stdin)")
     ap.add_argument("-o", "--output", help="output HTML path (default: stdout)")
     ap.add_argument(
         "--standalone",
@@ -1444,7 +1445,7 @@ def main():
     ap.add_argument(
         "--det",
         metavar="TSV",
-        help="bench-det-history.tsv, the deterministic series: instruction counts "
+        help="the det series as one TSV (`bench-data.py cat det`), the deterministic series: instruction counts "
         "(#8085) and heap allocation counts (#8959). Optional: without it the page "
         "renders exactly as before and the `instructions` / `allocations` metric buttons "
         "are not offered, which is what a checkout whose bench-data has no deterministic "

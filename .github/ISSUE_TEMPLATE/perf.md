@@ -23,7 +23,7 @@ before. See "A todo:perf issue states its goal" in docs/issue-workflow.md.
 
 <!-- One metric, where it is read, and the threshold. Pick the shape that
      matches why you are filing:
-     - slower than rakudo: "`<bench>+jit` row in bench-history.tsv at or under
+     - slower than rakudo: "`<bench>+jit` row in the bench CI wall series at or under
        Nx rakudo" (or "faster than rakudo");
      - a regression: "`<bench>` row back within 3% of <baseline commit>",
        naming the commit that regressed it;
@@ -38,8 +38,8 @@ before. See "A todo:perf issue states its goal" in docs/issue-workflow.md.
 ## Measurement
 
 <!-- Numbers, and where they came from. Numbers that end up in a repository
-     document must come from the bench CI (`bench-history.tsv` on the
-     `bench-data` branch), citing the main commit hash of the row; local runs
+     document must come from the bench CI (`python3 scripts/bench-data.py
+     cat wall`, read from the `bench-data` branch), citing the main commit hash of the row; local runs
      are fine for the investigation itself but drift with thermals and binary
      layout. -->
 
