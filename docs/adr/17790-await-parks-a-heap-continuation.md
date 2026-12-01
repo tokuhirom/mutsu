@@ -44,7 +44,25 @@ The #17790 reproducer: N `start { $ready.keep; await $starter; $id }`, then coun
 footprint at the point where all N are parked (`tmp/parked-footprint.raku`, reading
 `/proc/self/status` and `/proc/self/smaps`).
 
-MEASUREMENTS_TABLE
+| Build, limit | N | OS threads | VmSize | VmRSS | worker stacks touched (Rss) | Result |
+|---|---:|---:|---:|---:|---:|---|
+| mutsu, none | 1 | 4 | 0.83 GB | 56 MB | 0.4 MB | completes |
+| mutsu, none | 300 | 303 | 81 GB | 130 MB | 35 MB | completes |
+| mutsu, none | 1000 | 1003 | 265 GB | 293 MB | 116 MB | completes |
+| mutsu, `ulimit -v 1500000` | 300 | 304 | 1.23 GB | 130 MB | 36 MB | completes |
+| mutsu, `ulimit -v 1500000` | 1000 | 369 | 1.45 GB | 224 MB | 100 MB | completes (ADR-0123 §7 helpers nest the rest) |
+| mutsu, `ulimit -v 1500000` | 3000 | - | - | - | - | never reaches the parked point (timeout 60 s; #19504 saw a SIGABRT) |
+| rakudo, none | 3000 | 16 | 1.38 GB | 794 MB | - | completes |
+| rakudo, `ulimit -v 1500000` | 3000 | 13 | 1.35 GB | 766 MB | - | completes |
+
+Per parked task, from the unlimited N=1 to N=1000 slope: **one OS thread, about 116 KiB of
+touched native stack, about 121 KiB of other heap** (the task's execution context, promise and
+closure), and a whole stack *reservation* of address space (256 MiB without a limit, 2 MiB under
+one). Rakudo's parked task is about 187 KiB of RSS and no thread.
+
+Under the 1.5 GB limit the limiter is **address space, not memory**: at N=1000 mutsu has 1.45 GB
+reserved but only 224 MB resident. The reservations (one stack per parked thread, plus the
+runtime's fixed ~0.8 GB) run out long before the pages do.
 
 Static survey of where `await` sits relative to `start` (brace-matched, comments stripped; a
 heuristic, so the counts are approximate):
@@ -214,7 +232,7 @@ switches back into it. The native frames stay as they are.
     are stranded, and if the blocking task waits for one of them, it deadlocks. Rakudo cannot
     deadlock that way, because its continuations resume anywhere. The cure is to make every
     pool-side wait a switch point, which needs the same discipline again.
-  - **Memory**: a parked task keeps the stack pages it touched (MEAS_STACK_TOUCHED), and its
+  - **Memory**: a parked task keeps the stack pages it touched (about 116 KiB at the `await` of the reproducer, §1.2), and its
     *reservation* counts against `RLIMIT_AS`. For N=3000 under 1.5 GB, the reservation has to be
     at most about 250 KiB (ADR-0123's half-limit budget / 3000). That is below ADR-17392's 2 MiB
     release floor, whose 1 MiB reserve covers a 32-call check interval (ADR-0100 point 3). So task
@@ -250,7 +268,7 @@ stack can be 256 KiB instead of 2 MiB, a smaller per-task execution context (#10
 tighter malloc arena cap.
 
 - **Pros**: no semantic change; small; it can make the 1.5 GB/3000 reproducer pass if the
-  measured limiter is the stack reservation (MEAS_LIMITER).
+  measured limiter is the stack reservation (§1.2: it is, the reservations exhaust the limit at about 1.45 GB with 224 MB resident).
 - **Cons**: it is still one OS thread per parked task. `ulimit -u` (the ecosystem sandbox runs
   400) still forces ADR-0123 §7's nesting, with its stall shape. The cliff moves again (roughly
   `limit / 256 KiB`), and scheduling 3000 threads costs the kernel what rakudo's 13 do not.
@@ -344,7 +362,7 @@ Each stage is one or more PRs, and each is landable alone:
 
 Stages 0-2 do not depend on #10779: today's per-task `Interpreter` simply moves into the
 continuation. But a parked task's memory is that context, so #10779's small execution context
-(ADR-15967 §4.1) is what makes stage 1 scale past MEAS_CONTEXT_LIMIT parked tasks. Stage 3 is
+(ADR-15967 §4.1) is what makes stage 1 scale further: at about 121 KiB per parked context (§1.2), 3000 tasks cost about 360 MB, comparable to rakudo, but 30,000 would cost 3.6 GB. Stage 3 is
 cleaner on top of #10779 and should follow it.
 
 ## 6. Consequences
@@ -367,5 +385,5 @@ cleaner on top of #10779 and should follow it.
 2. If (a): **may stage 1 land before stage 3 is designed in detail?** It covers the reproducer
    and Log::Dispatch. The risk is that stage 3's frame layout later reshapes stage 1's
    continuation record, which is internal.
-3. Is (d)'s denser check on pool stacks worth doing now as a stopgap (MEAS_LIMITER), or is it
+3. Is (d)'s denser check on pool stacks worth doing now as a stopgap (the measured limiter is the reservation, so it would likely move the 1.5 GB cliff past 3000), or is it
    noise next to stage 1?
