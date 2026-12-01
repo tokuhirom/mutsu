@@ -201,3 +201,17 @@ pub(crate) fn is_anon_class_name(name: &str) -> bool {
         })
     })
 }
+
+/// The name prefix of the value slots the BEGIN prologue declares
+/// ([`AnonKind::BeginSlot`]): a lifted `BEGIN <expr>`'s value is stored in the
+/// unit-level `my $__begin_value_<n>`, and the expression reads it there.
+pub(crate) const BEGIN_VALUE_SLOT_PREFIX: &str = "__begin_value_";
+
+/// Whether `name` is one of the BEGIN prologue's value slots
+/// ([`BEGIN_VALUE_SLOT_PREFIX`]). Such a slot is assigned once, by the
+/// prologue, before any routine of the unit runs, and never written after.
+// Cost: O(|name|).
+pub(crate) fn is_begin_value_slot(name: &str) -> bool {
+    name.strip_prefix(BEGIN_VALUE_SLOT_PREFIX)
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}

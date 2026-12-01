@@ -234,6 +234,18 @@ impl Interpreter {
                 return None;
             }
         }
+        if !(shape.lexical_calls.is_empty() || self.light_lexical_calls_resolve(shape)) {
+            return None;
+        }
+        // A `GetLocalDeferred` of a slot holding `Any` boxes the slot by name
+        // (`exec_get_local_deferred_op`).
+        if shape.deferred_slots != 0
+            && args.iter().enumerate().any(|(i, arg)| {
+                shape.deferred_slots & (1u64 << i) != 0 && arg.unwrap_varref().is_any_type_object()
+            })
+        {
+            return None;
+        }
         // A return spec captured from the enclosing routine applies to the
         // block's value on the untyped entry.
         if data
@@ -319,6 +331,21 @@ impl Interpreter {
             }),
         };
         admitted.then_some(bind)
+    }
+
+    /// Whether every frame-lexical call of the light body resolves without a
+    /// name: this interpreter has derived the routine, and no wrapper is
+    /// installed under its name (`exec_frame_lexical_call` steps aside for
+    /// both, to the name-keyed dispatch, which the light frame's env would
+    /// answer from the caller's scope instead of the closure's).
+    // Cost: O(r), r = the body's frame-lexical callees (one hashed probe each,
+    // plus the wrap table's read lock while any routine is wrapped).
+    fn light_lexical_calls_resolve(&self, shape: &LightClosureShape) -> bool {
+        let wrapped = self.any_routine_wrapped();
+        shape.lexical_calls.iter().all(|r| {
+            self.lexicals.frame_lexical_routines.contains_key(r)
+                && !(wrapped && self.routine_is_wrapped(r.name.as_str()))
+        })
     }
 
     /// Open the closure's frame and bind the arguments into it. A value

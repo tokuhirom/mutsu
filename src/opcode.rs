@@ -13238,7 +13238,12 @@ impl CompiledCode {
             .filter(|sym| !self.for_loop_param_syms.contains(sym))
             .filter(|sym| {
                 sym.with_str(|s| {
-                    crate::env::is_user_lexical_or_term_key(s)
+                    // A lifted `BEGIN <expr>`'s value slot is a unit-level
+                    // scalar the prologue assigns once, before anything that
+                    // could capture it runs: a plain read-only outer lexical,
+                    // though its internal name is not a user's.
+                    (crate::env::is_user_lexical_or_term_key(s)
+                        || crate::anon_names::is_begin_value_slot(s))
                         && !s.starts_with('&')
                         && !own.contains(s)
                         // `%$h` / `@$a` read through `GetHashVar("%h")`, which

@@ -3,7 +3,7 @@
 //! bytecode alone.
 
 use crate::ast::ParamDef;
-use crate::opcode::{CompiledCode, OpCode};
+use crate::opcode::{CompiledCode, FrameLexicalRef, OpCode, RwArgCallee};
 
 /// A closure body the light call can run, and what the call must supply.
 #[derive(Debug, Clone)]
@@ -18,22 +18,36 @@ pub(crate) struct LightClosureShape {
     /// the light call admits the body only then
     /// (`Interpreter::closure_light_admits`).
     pub(crate) lex_import_ops: bool,
+    /// The frame-lexical routines (ADR-0113) the body calls by bare name or
+    /// names as an rw-argument callee. Such a call resolves at compile time,
+    /// with no name lookup, only while this interpreter has derived the
+    /// routine and no wrapper intercepts its name; the light call checks both
+    /// per call (ADR-19693 D4, the call slice of stage 6).
+    pub(crate) lexical_calls: Box<[FrameLexicalRef]>,
+    /// The local slots a `GetLocalDeferred` reads. Bound to the `Any` type
+    /// object, such a read boxes the slot into a cell by name, so the light
+    /// call declines that argument.
+    pub(crate) deferred_slots: u64,
 }
 
 impl LightClosureShape {
     /// The shape of `cc`'s body, or `None` when the light call cannot run it.
-    // Cost: O(n + l), n = ops, l = locals.
+    // Cost: O(n + l + a), n = ops, l = locals, a = the call sites' argument
+    // descriptors.
     pub(crate) fn of(cc: &CompiledCode) -> Option<Self> {
         // A WhateverCode's single `*` is its topic parameter `_`, so its body
         // reads `$_` -- through that parameter's slot, which is the read the
         // local check below admits. Any other `$_` read reaches a name.
         let topic_is_param = cc.is_whatever_code && cc.locals.iter().any(|l| l == "_");
+        // `has_calls` and `has_env_writes` are not refused here: a call op
+        // sets both (its callee may write the frame's env by name), and the op
+        // scan below admits only the call ops whose callee and arguments reach
+        // no name of this frame, and none of the other ops that set
+        // `has_env_writes`.
         if !(cc.is_pointy_block || cc.is_whatever_code)
             || cc.is_routine
             || cc.is_supply_block_body
             || cc.static_name_lookup
-            || cc.has_calls
-            || cc.has_env_writes
             || cc.uses_capture
             || cc.reads_args_array
             || cc.reads_args_hash
@@ -44,6 +58,7 @@ impl LightClosureShape {
             || !cc.state_locals.is_empty()
             || !cc.free_var_writes.is_empty()
             || !cc.free_var_container_writes.is_empty()
+            || cc.locals.len() > 64
         {
             return None;
         }
@@ -56,11 +71,60 @@ impl LightClosureShape {
         }
         let mut upvalues = Vec::new();
         let mut lex_import_ops = false;
+        let mut lexical_calls = Vec::new();
+        let mut deferred_slots = 0u64;
+        let mut lexical_call = |name_idx: u32| -> bool {
+            match cc.lexical_routine(cc.const_sym(name_idx)) {
+                Some(r) => {
+                    if !lexical_calls.contains(&r) {
+                        lexical_calls.push(r);
+                    }
+                    true
+                }
+                None => false,
+            }
+        };
         for op in &cc.ops {
             match op {
-                OpCode::GetUpvalue { index, .. } => upvalues.push(*index),
+                OpCode::GetUpvalue { index, .. } | OpCode::IndexUpvalue { index, .. } => {
+                    upvalues.push(*index)
+                }
                 OpCode::LexImportBuiltinOp { .. } => lex_import_ops = true,
                 OpCode::GetLocal(idx) if (*idx as usize) < cc.locals.len() => {}
+                OpCode::GetLocalDeferred(idx) if (*idx as usize) < cc.locals.len() => {
+                    deferred_slots |= 1u64 << idx;
+                }
+                // A call whose callee is resolved without a name (a
+                // frame-lexical routine, a code value) and whose arguments
+                // carry no variable source: no slot of this frame and no name
+                // reaches the callee, so nothing binds `is rw` to this frame
+                // and nothing is written back to it by name (ADR-19693 D4).
+                // An element argument is passed as its own container
+                // (ADR-0067), and a `|slip` is spread into values.
+                OpCode::CallFunc {
+                    name_idx,
+                    arg_sources_idx,
+                    ..
+                } => {
+                    if !(call_args_unsourced(cc, *arg_sources_idx) && lexical_call(*name_idx)) {
+                        return None;
+                    }
+                }
+                OpCode::CallOnValue {
+                    arg_sources_idx, ..
+                } => {
+                    if !call_args_unsourced(cc, *arg_sources_idx) {
+                        return None;
+                    }
+                }
+                // The element-container argument's gate asks the callee's
+                // signature: of a code value on the stack, or of a
+                // frame-lexical routine's definition.
+                OpCode::IndexArgRef(mark) => match &mark.mark.callee {
+                    RwArgCallee::Code => {}
+                    RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
+                    _ => return None,
+                },
                 op if Self::op_is_pure(op) => {}
                 _ => return None,
             }
@@ -70,6 +134,8 @@ impl LightClosureShape {
         Some(LightClosureShape {
             upvalues: upvalues.into_boxed_slice(),
             lex_import_ops,
+            lexical_calls: lexical_calls.into_boxed_slice(),
+            deferred_slots,
         })
     }
 
@@ -124,8 +190,29 @@ impl LightClosureShape {
                 | OpCode::JumpIfTrue(_)
                 | OpCode::Dup
                 | OpCode::Pop
+                // Subscripts of a stack value (`$A[4]`, `@s[$j]` once the
+                // upvalue is on the stack). `Index` in an rw-return context
+                // reads a container by name; the light call refuses that
+                // context per call.
+                | OpCode::Index { .. }
+                | OpCode::IndexAutovivifyLazyTerminal { .. }
+                // Value constructors over stack operands.
+                | OpCode::MakeRange
+                | OpCode::MakeSlip
+                | OpCode::MakeArray(_)
+                | OpCode::ContainerizePair
+                | OpCode::DeitemizeZen
         )
     }
+}
+
+/// Whether a call site's argument descriptor names no variable source and no
+/// named argument: every position is `NIL` (a value or an element container)
+/// or a `|slip`.
+// Cost: O(a), a = the call site's arguments.
+fn call_args_unsourced(cc: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
+    !crate::runtime::Interpreter::arg_sources_name_any(cc, arg_sources_idx)
+        && !crate::runtime::Interpreter::stack_arg_kinds(cc, arg_sources_idx).named
 }
 
 /// Whether every `ParamDef` is a `$^name` placeholder with nothing else on it
