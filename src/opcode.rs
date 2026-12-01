@@ -13,6 +13,7 @@ mod lexsub_free_slots;
 #[path = "opcode/nested_decl_names_tests.rs"]
 mod nested_decl_names_tests;
 mod proto_decl;
+mod fixed_container_locals;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
@@ -7362,6 +7363,13 @@ pub(crate) struct CompiledCode {
     /// Filled by `compute_needs_env_sync` from
     /// `readonly_loop_param_candidates`.
     pub(crate) readonly_loop_params: rustc_hash::FxHashSet<Symbol>,
+    /// The `@`/`%` locals whose binding nothing can change after their
+    /// declaration (or parameter binding): a closure created here may capture
+    /// the container itself, as `readonly_code_params` does for `&`/`$`
+    /// parameters (ADR-12529 §2.1, #19693). The container is still mutable;
+    /// every in-place write reaches the captured handle. Filled by
+    /// `compute_fixed_container_locals`.
+    pub(crate) fixed_container_locals: rustc_hash::FxHashSet<Symbol>,
     /// Compile-time scratch for `readonly_loop_params`: each readonly loop
     /// parameter's name and slot, recorded when the loop is compiled and
     /// filtered once the chunk's locals and ops are final.
@@ -9086,6 +9094,7 @@ impl CompiledCode {
             param_locals: rustc_hash::FxHashSet::default(),
             readonly_code_params: rustc_hash::FxHashSet::default(),
             readonly_loop_params: rustc_hash::FxHashSet::default(),
+            fixed_container_locals: rustc_hash::FxHashSet::default(),
             readonly_loop_param_candidates: Vec::new(),
             lex_scopes: Vec::new(),
             closure_compiled_codes: Vec::new(),
@@ -10462,6 +10471,8 @@ impl CompiledCode {
         // needs_env_sync early returns below), so the global flag is set even for
         // loop/block or zero-local frames.
         self.scan_reflective_name_access();
+        // After the scan: it reads `needs_reflective_capture`.
+        self.compute_fixed_container_locals();
         // Conservative fallback: code that runs inline control-flow bodies with
         // their own env/locals juggling (for/while/loop bodies, which the
         // loop-phaser desugaring threads state through by name via `env`, e.g.
