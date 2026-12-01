@@ -299,13 +299,17 @@ impl Interpreter {
     /// 640 KB string where rakudo takes 0.79 s, with 66% of the instructions of
     /// an ordinary 32 KB substitution inside that one `collect` (#8247). Build
     /// the target once, outside the loop.
+    ///
+    /// `memo` carries the pattern's parse from one find of the loop to the
+    /// next ([`super::regex_scan_parse_memo::ScanParseMemo`]).
     pub(crate) fn regex_find_first_from_with_all_captures_in(
         &mut self,
         pattern: &str,
+        memo: &mut super::regex_scan_parse_memo::ScanParseMemo,
         target: &MatchTarget,
         min_pos: usize,
     ) -> Option<MatchWithAllCaptures> {
-        let parsed = self.parse_regex_for_match(pattern)?;
+        let parsed = self.parse_regex_for_scan(pattern, memo)?;
         self.regex_find_first_from_with_all_captures_in_parsed(&parsed, target, min_pos)
     }
 

@@ -99,9 +99,11 @@ impl Interpreter {
         let mut pos = op.start;
         // One target for the whole scan — see the note in `native_subst_regex`:
         // rebuilding it per match is what made `s:g///` quadratic (#8247).
+        // Likewise one parse, while it stays valid (`ScanParseMemo`).
+        let mut memo = crate::runtime::regex::regex_scan_parse_memo::ScanParseMemo::default();
         while let Some((start, end, positional, named, spans)) = loan_env!(
             self,
-            regex_find_first_from_with_all_captures_in(&op.pattern, target, pos)
+            regex_find_first_from_with_all_captures_in(&op.pattern, &mut memo, target, pos)
         ) {
             // `:pos` anchors only the first match: nothing at the position is
             // no match at all.
