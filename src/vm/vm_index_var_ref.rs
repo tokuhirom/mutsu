@@ -77,10 +77,25 @@ impl Interpreter {
             self.stack.push(cell);
             return Ok(());
         }
-        // `.VAR` reflects the element container. Use the same producer as an
-        // element returned from a block tail, which promotes mutable Array and
-        // Hash slots while leaving List, Map, native and shaped reads alone.
-        self.exec_index_tail_elem_op(is_positional)
+        // A mutable element's `.VAR` reflects its cell. Keep the ordinary
+        // read for List/Map and bare-valued slurpy hashes: their values have
+        // no Scalar element container to promote.
+        let reflect_cell = self.stack.len() >= 2
+            && match self.stack[self.stack.len() - 2].descalarize().view() {
+                ValueView::Array(_, kind) => is_positional && kind.is_real_array(),
+                ValueView::Hash(map) => {
+                    !is_positional
+                        && !map.bare_values
+                        && map.declared_type.as_deref() != Some("Map")
+                        && map.key_type.is_none()
+                }
+                _ => false,
+            };
+        if reflect_cell {
+            self.exec_index_tail_elem_op(is_positional)
+        } else {
+            self.exec_index_op_with_positional(is_positional)
+        }
     }
 
     /// The shared cell a stash publishes under `key` (an `our` scalar's own
