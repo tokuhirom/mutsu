@@ -177,3 +177,51 @@ impl std::ops::DerefMut for PlaceMut<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::value::{ArrayData, ArrayKind, ValueView};
+
+    fn array_cell() -> (Gc<ContainerCell>, Gc<ArrayData>) {
+        let node = Gc::new(ArrayData::default());
+        let value = Value::from_repr(crate::value::ValueRepr::Array(node.clone(), ArrayKind::Array));
+        (Gc::new(ContainerCell::new(value)), node)
+    }
+
+    fn slot_bits(cell: &Gc<ContainerCell>) -> u64 {
+        cell.lock().unwrap().nanbox_bits()
+    }
+
+    #[test]
+    fn an_edit_through_the_node_never_writes_the_slot() {
+        let (cell, node) = array_cell();
+        let before = slot_bits(&cell);
+        {
+            let edit = CellEdit::begin(cell.clone());
+            // The edit holds its own reference: the slot's, the edit's, ours.
+            assert_eq!(node.strong_count(), 3);
+            assert_eq!(edit.nanbox_bits(), before);
+        }
+        assert_eq!(slot_bits(&cell), before);
+        assert_eq!(node.strong_count(), 2, "the edit released only its own");
+    }
+
+    #[test]
+    fn a_reader_mid_edit_sees_the_old_value_alive_and_then_the_new_one() {
+        let (cell, old) = array_cell();
+        let new = Gc::new(ArrayData::default());
+        let mut edit = CellEdit::begin(cell.clone());
+        *edit = Value::from_repr(crate::value::ValueRepr::Array(new.clone(), ArrayKind::Array));
+        // A reader cloning the slot during the edit gets the old container,
+        // with a reference of its own.
+        let seen = cell.lock().unwrap().clone();
+        drop(edit);
+        assert!(matches!(seen.view(), ValueView::Array(n, _) if Gc::ptr_eq(&n, &old)));
+        assert_eq!(old.strong_count(), 2, "ours and the reader's: the slot let go");
+        drop(seen);
+        assert_eq!(old.strong_count(), 1);
+        let now = cell.lock().unwrap().clone();
+        assert!(matches!(now.view(), ValueView::Array(n, _) if Gc::ptr_eq(&n, &new)));
+    }
+}
