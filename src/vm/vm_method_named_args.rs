@@ -42,7 +42,14 @@ impl Interpreter {
             let mut val = std::mem::replace(slot, Value::NIL);
             if let Some((name_idx, var_slot)) = e.wrap {
                 self.stack.push(val);
-                self.exec_wrap_var_ref_op(code, name_idx, var_slot, method_site, method_site);
+                self.exec_wrap_var_ref_op(
+                    code,
+                    name_idx,
+                    var_slot,
+                    method_site,
+                    method_site,
+                    false,
+                );
                 val = self.stack.pop().unwrap_or(Value::NIL);
             }
             let val = if e.readonly {
