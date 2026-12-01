@@ -39,6 +39,20 @@ pub(super) fn compile_chunk(code: &CompiledCode, arms: &SiteArms) -> Option<JitE
     compile_range(code, 0, code.ops.len(), arms)
 }
 
+/// [`compile_chunk`] in the given tier rather than the one its size picks
+/// (the tier-up of a call-count-triggered chunk, `vm_jit::try_enter`).
+// Cost: O(n) Cranelift work, n = the chunk's opcodes.
+pub(super) fn compile_chunk_in(
+    code: &CompiledCode,
+    arms: &SiteArms,
+    tier: super::vm_jit_engine::Tier,
+) -> Option<JitEntryFn> {
+    let targets = super::vm_jit_range_scan::scan_range(code, 0, code.ops.len())?;
+    let addr = build_tier(code, 0, code.ops.len(), &targets, arms, None, tier)?;
+    // SAFETY: as in `compile_range`.
+    Some(unsafe { std::mem::transmute::<*const u8, JitEntryFn>(addr) })
+}
+
 /// The method-site arms of a compilation, by op index
 /// (`Interpreter::jit_site_arms`): the helper the site calls, and the
 /// address of the arm it passes.
@@ -168,7 +182,19 @@ fn build(
     arms: &SiteArms,
     driver: Option<()>,
 ) -> Option<*const u8> {
-    let tier = tier_for(end - start);
+    build_tier(code, start, end, targets, arms, driver, tier_for(end - start))
+}
+
+/// [`build`] in an explicit tier.
+fn build_tier(
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+    targets: &std::collections::HashSet<usize>,
+    arms: &SiteArms,
+    driver: Option<()>,
+    tier: super::vm_jit_engine::Tier,
+) -> Option<*const u8> {
     with_tier(tier, |engine| {
         build_in(engine, tier, code, (start, end), targets, arms, driver)
     })
