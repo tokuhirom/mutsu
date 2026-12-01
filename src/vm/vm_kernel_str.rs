@@ -121,14 +121,30 @@ pub(super) unsafe extern "C" fn kernel_str_append_short(
 /// kernel knows to be `len` bytes long; declines with no mutation otherwise.
 // Cost: amortized O(m), m = bytes of `text`; O(n) once when the slot's
 // buffer is shared or a strand list, n = bytes already held.
+#[inline(always)]
 fn kernel_str_push(vm: &mut Interpreter, slot: u32, text: &str, len: i64) -> u32 {
+    // The steady state of an accumulation, a flat buffer the slot holds
+    // alone, is handled here without a call frame of its own; every other
+    // shape goes to the out-of-line general path.
+    if let Some(v) = vm.locals.get_mut(slot as usize)
+        && v.try_push_direct_in_place_at(len as usize, text)
+    {
+        return KERNEL_ELEM_OK;
+    }
+    kernel_str_push_general(vm, slot, text, len)
+}
+
+/// [`kernel_str_push`] for every shape but a unique flat buffer of the
+/// expected length: a shared buffer or strand list is copied once, a slot
+/// that no longer holds a `Str` of that length declines.
+// Cost: amortized O(m), m = bytes of `text`; O(n) when the buffer is copied,
+// n = bytes already held.
+#[cold]
+#[inline(never)]
+fn kernel_str_push_general(vm: &mut Interpreter, slot: u32, text: &str, len: i64) -> u32 {
     let Some(v) = vm.locals.get_mut(slot as usize) else {
         return KERNEL_ELEM_DECLINE;
     };
-    // The steady state of an accumulation: a flat buffer the slot holds alone.
-    if v.try_push_direct_in_place_at(len as usize, text) {
-        return KERNEL_ELEM_OK;
-    }
     if !matches!(v.view(), ValueView::Str(s) if s.len() as i64 == len) {
         return KERNEL_ELEM_DECLINE;
     }
