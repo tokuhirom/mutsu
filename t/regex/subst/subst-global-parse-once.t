@@ -36,9 +36,9 @@ plan 8;
 }
 
 {
-    my grammar G { token d { \d } }
+    grammar SubstParseOnceG { token d { \d } }
     my $s = "1a2b";
-    $s ~~ s:g/ <G::d> /D/;
+    $s ~~ s:g/ <SubstParseOnceG::d> /D/;
     is $s, 'DaDb', 'a call into a grammar token';
 }
 
