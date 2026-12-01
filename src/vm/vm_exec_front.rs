@@ -53,6 +53,8 @@ impl Interpreter {
             OpCode::JumpIfFalse(target) => self.exec_jump_if_false_at(*target, ip),
             // Cost: O(1); at a borrowable call shape holding an instance,
             // O(a) plus the borrowed call's lane, a = operands (ADR-19599 D1).
+            // Followed by `NqpIsTypeC; JumpIfFalse`, O(1) for all three on a
+            // site hit (`vm_istype_branch.rs`).
             OpCode::GetLocal(idx) => self.exec_get_local_at(code, *idx, ip),
             // Cost: O(1).
             OpCode::LoadConst(idx) => self.exec_load_const_at(code, *idx, ip),
@@ -145,6 +147,13 @@ impl Interpreter {
         // The receiver read of a borrowable method call holding an instance
         // runs the call on the borrowed slots (ADR-19599 D1).
         if let Some(next) = self.try_borrowed_call(code, *ip, idx) {
+            *ip = next;
+            return Ok(());
+        }
+        // `if nqp::istype($local, Type)` in one step (`vm_istype_branch.rs`).
+        if matches!(code.ops.get(*ip + 1), Some(OpCode::NqpIsTypeC(_)))
+            && let Some(next) = self.try_istype_branch(code, idx, *ip)
+        {
             *ip = next;
             return Ok(());
         }
