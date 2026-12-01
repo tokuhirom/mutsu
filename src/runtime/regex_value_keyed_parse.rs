@@ -71,6 +71,9 @@ thread_local! {
         RefCell::new(rustc_hash::FxHashMap::default());
 }
 
+/// A value-keyed hit: the tree, and the reads it depends on when asked for.
+pub(crate) type KeyedHit = (Arc<RegexPattern>, Option<Box<[ValueRead]>>);
+
 /// Which text a value-keyed parse is stored under.
 #[derive(Clone, Copy)]
 pub(crate) enum KeyedBy {
@@ -193,7 +196,7 @@ impl Interpreter {
         text: &str,
         tok_gen: u64,
         want_reads: bool,
-    ) -> Option<(Arc<RegexPattern>, Option<Box<[ValueRead]>>)> {
+    ) -> Option<KeyedHit> {
         by.cache().with(|c| {
             let cache = c.borrow();
             let entry = cache.get(&package)?.get(text)?;
