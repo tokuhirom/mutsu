@@ -115,7 +115,12 @@ impl NqpIsTypeSite {
         if seq & 1 != 0
             || cache
                 .seq
-                .compare_exchange(seq, seq.wrapping_add(1), Ordering::Acquire, Ordering::Relaxed)
+                .compare_exchange(
+                    seq,
+                    seq.wrapping_add(1),
+                    Ordering::Acquire,
+                    Ordering::Relaxed,
+                )
                 .is_err()
         {
             return;
