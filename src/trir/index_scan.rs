@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn runs_to_the_end_leaving_the_index_at_the_length() {
-        let codes: Vec<u32> = "ab c".chars().map(u32::from).collect();
+        let codes: Vec<u32> = b"ab c".iter().map(|&b| u32::from(b)).collect();
         let mut nl = vec![-1, 0];
         assert_eq!(
             uni_index_scan(&codes, &mut nl, (0, 1), letters()),
@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn stops_at_an_uncovered_codepoint_with_it_read() {
-        let codes: Vec<u32> = "a\"b".chars().map(u32::from).collect();
+        let codes: Vec<u32> = b"a\"b".iter().map(|&b| u32::from(b)).collect();
         let mut nl = vec![-1, 0];
         assert_eq!(
             uni_index_scan(&codes, &mut nl, (0, 1), letters()),
