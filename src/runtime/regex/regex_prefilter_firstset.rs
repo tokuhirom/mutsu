@@ -248,7 +248,16 @@ impl FirstSet {
         mask[0] |= 1u64 << (b'\r' & 63);
         let ascii_rejected_before =
             |j: usize| j >= from && chars[j].is_ascii() && !self.contains(chars[j]);
-        for i in from..=last {
+        // The loop below only `continue`s past an ASCII character the mask
+        // rejects, so it may start at the first position that is not one.
+        // When the mask holds a handful of characters (a literal's first
+        // character, a short alternation's), that position is found a block
+        // at a time with a branch-free test the compiler vectorizes.
+        let start = match small_ascii_set(&mask) {
+            Some(set) => first_not_rejected(chars, from, last, set),
+            None => from,
+        };
+        for i in start..=last {
             let cp = chars[i] as u32;
             if cp < 128 {
                 if mask[(cp >> 6) as usize] & (1u64 << (cp & 63)) != 0 && self.admits_at(chars, i) {
@@ -283,6 +292,59 @@ impl FirstSet {
     pub(super) fn is_empty(&self) -> bool {
         self.ascii == [0; 2] && self.non_ascii.as_ref().is_some_and(|l| l.is_empty())
     }
+}
+
+/// Block size of [`first_not_rejected`]'s sweep (as `regex_prefilter_find`'s).
+const SWEEP_BLOCK: usize = 32;
+
+/// The ASCII characters `mask` holds, when there are at most four, padded to
+/// four by repeating one of them; `None` for a larger set.
+// Cost: O(1).
+fn small_ascii_set(mask: &[u64; 2]) -> Option<[char; 4]> {
+    if mask[0].count_ones() + mask[1].count_ones() > 4 {
+        return None;
+    }
+    let mut set = ['\0'; 4];
+    let mut n = 0;
+    for (word, bits) in mask.iter().enumerate() {
+        let mut bits = *bits;
+        while bits != 0 {
+            set[n] = char::from((word as u8) * 64 + bits.trailing_zeros() as u8);
+            n += 1;
+            bits &= bits - 1;
+        }
+    }
+    // Callers always include `\r`, so the set is never empty.
+    let first = set[0];
+    for slot in &mut set[n..] {
+        *slot = first;
+    }
+    Some(set)
+}
+
+/// The first index in `from..=last` whose character is not ASCII or is in
+/// `set`, or `last + 1` when every one is ASCII outside it.
+// Cost: O(n), n = last - from + 1, a block of SWEEP_BLOCK characters per
+// branch-free (vectorized) test.
+fn first_not_rejected(chars: &[char], from: usize, last: usize, set: [char; 4]) -> usize {
+    if from > last {
+        return from;
+    }
+    let hit = |x: char| {
+        (x as u32 >= 128) | (x == set[0]) | (x == set[1]) | (x == set[2]) | (x == set[3])
+    };
+    let (blocks, remainder) = chars[from..=last].as_chunks::<SWEEP_BLOCK>();
+    let mut base = from;
+    for block in blocks {
+        if block.iter().fold(false, |found, &x| found | hit(x)) {
+            return base + block.iter().position(|&x| hit(x)).unwrap_or(SWEEP_BLOCK);
+        }
+        base += SWEEP_BLOCK;
+    }
+    base + remainder
+        .iter()
+        .position(|&x| hit(x))
+        .unwrap_or(remainder.len())
 }
 
 /// The characters a literal atom can match at a start position.
