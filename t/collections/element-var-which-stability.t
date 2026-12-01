@@ -1,10 +1,11 @@
 use Test;
 
-plan 6;
+plan 7;
 
 my @array = 1, 2;
 my $first = @array[0].VAR.WHICH;
 is @array[0].VAR.WHICH, $first, 'an array element keeps its Scalar identity';
+ok !(@array[0].VAR =:= @array[0].VAR), 'separate element VAR descriptors remain distinct';
 
 my $alias := @array[0];
 is $alias.VAR.WHICH, $first, 'a scalar alias shares the element identity';

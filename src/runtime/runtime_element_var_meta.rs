@@ -239,13 +239,6 @@ impl Interpreter {
         // dispatch, so the descriptor has to carry the element it describes --
         // `__mutsu_var_target` names the CONTAINER the element lives in, and
         // nothing else can find the element again from that.
-        // `.VAR` builds a fresh descriptor on each read. Give descriptors of
-        // the same promoted slot the cell's identity, including through `:=`
-        // aliases; the ordinary Instance allocator would mint a new one.
-        let cell_id = match element.view() {
-            ValueView::ContainerRef(cell) => Some(cell.identity_id()),
-            _ => None,
-        };
         attributes.insert("__mutsu_var_value".to_string(), element);
         attributes.insert(
             "dynamic".to_string(),
@@ -285,10 +278,7 @@ impl Interpreter {
         // descriptor-owned (never delegated), so an absent attribute falls
         // through to ordinary dispatch and reports no such method.
         let Some(pos_ref_class) = Self::native_element_pos_ref_class(&of_type) else {
-            return Ok(match cell_id {
-                Some(id) => Value::make_instance_with_id(Symbol::intern("Scalar"), attributes, id),
-                None => Value::make_instance(Symbol::intern("Scalar"), attributes),
-            });
+            return Ok(Value::make_instance(Symbol::intern("Scalar"), attributes));
         };
         for key in ["name", "dynamic", "default", "of"] {
             attributes.remove(key);

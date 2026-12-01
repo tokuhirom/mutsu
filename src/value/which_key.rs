@@ -9,6 +9,9 @@ use crate::value::{Value, ValueView};
 /// Compute the `.WHICH` string for a value, used as the internal key
 /// in object hashes (`my %h{Any}`).
 pub(crate) fn value_which_key(value: &Value) -> String {
+    if let Some(id) = crate::value::which_id::reflected_element_cell_id(value) {
+        return format!("Scalar|{}", crate::value::which_id::shown(id));
+    }
     match value.view() {
         // An itemized key (`%h{$array}`) reaches the subscript paths wrapped in
         // a `Scalar` -- the transport that keeps the slice machinery from

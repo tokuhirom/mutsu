@@ -71,6 +71,14 @@ pub(crate) fn which_of(target: &Value) -> Value {
     if target.is_container_ref() {
         return which_of(&target.deref_container());
     }
+    // Every `.VAR` element read builds a distinct Scalar descriptor, while
+    // `.WHICH` names the cell that all of those descriptors reflect.
+    if let Some(id) = crate::value::which_id::reflected_element_cell_id(target) {
+        return objat_instance(
+            Value::str(format!("Scalar|{}", crate::value::which_id::shown(id))),
+            false,
+        );
+    }
     // A plain Str's identity is `Str|<text>`. The ValueObjAt keeps the
     // invocant itself (shared) and renders that text only when it is
     // read -- see `AttrMap::objat_which`.
