@@ -192,9 +192,9 @@ impl Interpreter {
         }
         let (topic, context) = Self::subst_match_context(matched_text, captures, orig_text);
         self.env.insert("$_".to_string(), topic.clone());
-        self.env.insert("_".to_string(), topic);
+        self.env.insert_sym(crate::symbol::wk::topic(), topic);
         for (name, value) in context {
-            self.env.insert(name, value);
+            self.env.insert_sym(name, value);
         }
         // A pointy replacement block (`-> $m { $m.uc }`) receives the match as its
         // argument, not just via the `$_` topic. Bind its first parameter to the
@@ -256,19 +256,20 @@ impl Interpreter {
         orig_text: Option<&str>,
     ) -> Result<Value, RuntimeError> {
         let (topic, context) = Self::subst_match_context(matched_text, captures, orig_text);
-        let saved_topic = self.env.get("_").cloned();
+        let topic_sym = crate::symbol::wk::topic();
+        let saved_topic = self.env.get_sym(topic_sym).cloned();
         // `$/` goes through the binding the block shares with its scope
         // (`env::routine_owned`); the capture views are published by name.
         let mut saved_slash = None;
-        let saved_context: Vec<(String, Option<Value>)> = context
+        let saved_context: Vec<(Symbol, Option<Value>)> = context
             .into_iter()
             .filter_map(|(name, value)| {
-                if name == "/" {
+                if name == crate::symbol::wk::match_var() {
                     saved_slash = Some(self.env.publish_match_var(value));
                     return None;
                 }
-                let old = self.env.get(&name).cloned();
-                self.env.insert(name.clone(), value);
+                let old = self.env.get_sym(name).cloned();
+                self.env.insert_sym(name, value);
                 Some((name, old))
             })
             .collect();
@@ -284,15 +285,15 @@ impl Interpreter {
         for (name, old) in saved_context {
             match old {
                 Some(v) => {
-                    self.env.insert(name, v);
+                    self.env.insert_sym(name, v);
                 }
                 None => {
-                    self.env.remove(&name);
+                    self.env.remove_sym(name);
                 }
             }
         }
         if let Some(topic) = saved_topic {
-            self.env.insert("_".to_string(), topic);
+            self.env.insert_sym(topic_sym, topic);
         }
         result
     }
@@ -306,10 +307,11 @@ impl Interpreter {
         matched_text: &str,
         captures: Option<&RegexCaptures>,
         orig_text: Option<&str>,
-    ) -> (Value, Vec<(String, Value)>) {
+    ) -> (Value, Vec<(Symbol, Value)>) {
+        let match_sym = crate::symbol::wk::match_var();
         let Some(captures) = captures else {
             let match_val = Value::str(matched_text.to_string());
-            return (match_val.clone(), vec![("/".to_string(), match_val)]);
+            return (match_val.clone(), vec![(match_sym, match_val)]);
         };
         let match_obj = Value::make_match_object_full(
             captures.from as i64,
@@ -319,7 +321,7 @@ impl Interpreter {
             captures.target_or_new(orig_text.unwrap_or_default()),
         )
         .with_match_cursor_pos(captures.narrowed_pos());
-        let mut context = vec![("/".to_string(), match_obj.clone())];
+        let mut context = vec![(match_sym, match_obj.clone())];
         for i in 0..captures.positional.len() {
             // A quantified capture group (`( ... )+`) exposes the LIST of
             // per-iteration matches as `$N`; the flat slot only holds the
@@ -342,10 +344,10 @@ impl Interpreter {
             } else {
                 Value::NIL
             };
-            context.push((i.to_string(), value));
+            context.push((positional_capture_sym(i), value));
         }
         if captures.positional.is_empty() {
-            context.push(("0".to_string(), Value::NIL));
+            context.push((positional_capture_sym(0), Value::NIL));
         }
         // Reading `.hash` off the lazy Match forces its whole attribute map
         // (~3.5k instructions per occurrence). With no named captures there
@@ -357,9 +359,21 @@ impl Interpreter {
         };
         if let Some(ValueView::Hash(named_hash)) = named_v.as_ref().map(Value::view) {
             for (k, v) in named_hash.iter() {
-                context.push((format!("<{}>", k), v.clone()));
+                context.push((Symbol::intern(&format!("<{}>", k)), v.clone()));
             }
         }
         (match_obj, context)
     }
+}
+
+/// The env key of the positional capture `$i` (`"0"`, `"1"`, ...), interned
+/// once for the first few rather than formatted and interned per match.
+// Cost: O(1) for i < 10; one format and intern otherwise.
+fn positional_capture_sym(i: usize) -> Symbol {
+    static FIRST: std::sync::LazyLock<[Symbol; 10]> =
+        std::sync::LazyLock::new(|| std::array::from_fn(|i| Symbol::intern(&i.to_string())));
+    FIRST
+        .get(i)
+        .copied()
+        .unwrap_or_else(|| Symbol::intern(&i.to_string()))
 }
