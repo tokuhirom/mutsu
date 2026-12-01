@@ -5,7 +5,7 @@ use Test;
 # the variable's current value and kind, a code block's writes, a constant,
 # and the package the match runs in.
 
-plan 12;
+plan 16;
 
 # The value is read per match, not baked into the remembered plan.
 my @got;
@@ -56,3 +56,19 @@ my $n = 'k';
 is ~$0, '1', 'first capture';
 "k7" ~~ / $n (\d) /;
 is ~$0, '7', 'a later match binds its own capture';
+
+# `<$rx>` keeps its parse while `$rx` holds the same Regex, and re-parses
+# when it is rebound: to another Regex, or to a Str.
+my $rx = / 'ab' /;
+my @rx-hits;
+for ^2 { @rx-hits.push: so "xaby" ~~ / <$rx> / }
+$rx = / 'zz' /;
+@rx-hits.push: so "xaby" ~~ / <$rx> /;
+@rx-hits.push: so "xzzy" ~~ / <$rx> /;
+is-deeply @rx-hits, [True, True, False, True], 'a rebound Regex is honoured';
+$rx = 'y';
+ok "xaby" ~~ / <$rx> /, 'a Str value interpolates as a pattern';
+$rx = 'q';
+nok "xaby" ~~ / <$rx> /, 'and a new Str value is read';
+$rx = / 'ab' /;
+is ~("xaby" ~~ / x <$rx> /), 'xab', 'back to a Regex value';
