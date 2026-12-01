@@ -396,6 +396,11 @@ pub(crate) struct RxProgram {
     /// (`rx_straight_end`), which a look-around body answers without entering
     /// a nested run.
     pub(super) straight: bool,
+    /// The first op that is not a capture-span bookkeeping op (`Mark`,
+    /// `PosBase`): where a leading run starts when the pattern opens with a
+    /// capture group or alias (`(\w+) …`, `$<k>=[\w+] …`). See
+    /// `rx_scan::leading_run`.
+    pub(super) lead_pc: u32,
     /// One per `|`: its token (in `toks`) and each branch's first op.
     pub(super) ltm_alts: Vec<LtmAltTable>,
     /// Per-atom printable-ASCII acceptance sets, each probed the first time

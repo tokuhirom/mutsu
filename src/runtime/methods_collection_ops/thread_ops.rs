@@ -123,6 +123,24 @@ impl Interpreter {
         // Deliberately NOT pooled (ADR-0020 §3.6): a `Thread.start` thread has
         // user-visible identity (`$*THREAD.id`) stable for its whole lifetime.
         use crate::runtime::builtins_system::{StackPolicy, try_spawn_user_thread};
+        // Join the threads that finished since the last start, so a program
+        // that never calls `.finish` does not keep every finished thread's
+        // stack (#18667).
+        super::reap_finished_threads(false);
+        // The registry stays locked from the spawn to the insert: the reaper
+        // takes a queued id with no handle for one `.finish` already joined,
+        // so the handle must be in place before the thread can queue its id.
+        // An app_lifetime thread is not waited for at exit (it is killed when
+        // the main thread exits), but `.finish` still joins it, so its handle
+        // is kept apart from the ones `join_outstanding_threads` drains.
+        let registry = if app_lifetime {
+            &super::APP_LIFETIME_THREAD_HANDLES
+        } else {
+            &THREAD_HANDLES
+        };
+        let mut handles = registry
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let handle = try_spawn_user_thread("raku-thread", StackPolicy::Required, move || {
             // Set the mutsu thread ID for $*THREAD.id consistency
             super::set_current_mutsu_thread_id(mutsu_tid);
@@ -157,20 +175,10 @@ impl Interpreter {
                 let _ = std::io::stderr().write_all(stderr.as_bytes());
                 let _ = std::io::stderr().flush();
             }
+            super::thread_reap::note_thread_body_finished(thread_id);
         })
         .map_err(|e| e.to_runtime_error())?;
-
-        if app_lifetime {
-            // An app_lifetime thread is not waited for at exit (it is killed
-            // when the main thread exits), but `.finish` still joins it, so the
-            // handle is kept apart from the ones `join_outstanding_threads`
-            // drains.
-            if let Ok(mut handles) = super::APP_LIFETIME_THREAD_HANDLES.lock() {
-                handles.insert(thread_id, handle);
-            }
-        } else {
-            THREAD_HANDLES.lock().unwrap().insert(thread_id, handle);
-        }
+        handles.insert(thread_id, handle);
         Ok(())
     }
 
@@ -201,6 +209,15 @@ impl Interpreter {
                     .ok()
                     .and_then(|mut handles| handles.remove(&thread_id))
             });
+        if handle.is_none()
+            && let Some(panicked) = super::thread_reap::take_reaped(thread_id)
+        {
+            // Already joined by the reaper (#18667): answer as the join would.
+            if panicked {
+                return Err(RuntimeError::new("Thread panicked"));
+            }
+            crate::runtime::thread_usage::note_thread_joined();
+        }
         if let Some(handle) = handle {
             // STW-aware: a thread blocked in `.finish`/join counts as quiescent
             // for the GC's cooperative stop-the-world (it cannot mutate the Gc

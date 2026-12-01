@@ -224,10 +224,12 @@ impl Interpreter {
         // The one arm that looks ahead, told not to. Every other arm runs its
         // own op only; with the per-op diagnostics on, the arm declines by
         // itself and the diagnosed path below runs it.
-        let result = match code.ops[*ip] {
-            OpCode::GetLocal(idx) if crate::vm::vm_op_diag::per_op_diagnostics_known_off() => {
+        let result = match &code.ops[*ip] {
+            OpCode::NqpIsTypeC(site) if crate::vm::vm_op_diag::per_op_diagnostics_known_off() => {
                 crate::alloc_scope_dyn!(crate::alloc_stats::opcode_label(&code.ops[*ip]));
-                self.exec_get_local_at(code, idx, ip, false)
+                // As `exec_one_front` does for every op.
+                self.current_code = code as *const CompiledCode as usize;
+                self.exec_nqp_istype_c_at(code, site, ip, false)
             }
             _ => self.exec_one_dispatch(code, ip, compiled_fns),
         };
