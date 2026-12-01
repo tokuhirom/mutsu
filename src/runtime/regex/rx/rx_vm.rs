@@ -299,16 +299,19 @@ impl Interpreter {
                         } else {
                             pos = ends[run + n as usize];
                             // Give back counts n-1 down to min, less the top
-                            // ones a directly following one-grapheme atom
-                            // provably rejects (they fail at once).
+                            // ones the next one-grapheme atom provably
+                            // rejects (they fail at once). Closing a capture
+                            // or filing an alias in between neither consumes
+                            // nor fails, so the atom after them is the one
+                            // tested at the same position (`(\w+) '='`).
                             let top = if possessive || n == min {
                                 None
-                            } else if let RxOp::Atom(next) = program.ops[pc as usize + 1] {
+                            } else if let Some(next) = super::rx_atom::next_atom_after_run(program, pc) {
                                 self.rx_run_giveback_top(
                                     program,
                                     atom as usize,
                                     plain,
-                                    next as usize,
+                                    next,
                                     chars,
                                     &ends[run..],
                                     min as usize,
@@ -1446,3 +1449,4 @@ impl Interpreter {
         result
     }
 }
+

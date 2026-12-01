@@ -283,3 +283,17 @@ impl Interpreter {
         super::super::regex_helpers::ws_rule_end(chars, pos)
     }
 }
+
+/// The one-grapheme atom tested right after the run at `pc`, past any op that
+/// neither consumes nor can fail (closing a capture group, filing an alias):
+/// it is tested at the position the run gave back to. `None` when anything
+/// else comes first.
+// Cost: O(k), k = the capture-closing ops skipped (as many as groups the run
+// ends).
+pub(super) fn next_atom_after_run(program: &RxProgram, pc: u32) -> Option<usize> {
+    program.ops[pc as usize + 1..].iter().find_map(|op| match *op {
+        RxOp::CloseCapture { .. } | RxOp::Named { .. } => None,
+        RxOp::Atom(next) => Some(Some(next as usize)),
+        _ => Some(None),
+    })?
+}
