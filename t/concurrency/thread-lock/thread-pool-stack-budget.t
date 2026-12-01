@@ -88,13 +88,19 @@ else {
     # below the smallest stack (2 MiB in a release build, ADR-17392).
     # Measuring in-process makes the slack exact: a separate calibration run
     # varied by a whole 64 MiB malloc arena under load, enough for a 4 MiB
-    # stack to fit and the refusal to go missing.
+    # stack to fit and the refusal to go missing. The slack must stay below
+    # the 2 MiB stack itself: at 3000 KiB a release build's stack mapping
+    # (2 MiB plus a guard page) fit whenever nothing else had used the slack
+    # up, as when `use NativeCall` was compiled in-process (a cold precomp
+    # cache, or `MUTSU_PRECOMP_VERIFY`). The thread was then created, and its
+    # first allocation found no room for a malloc arena and aborted the
+    # child (#19698).
     my $refuse = q:to/CODE/;
         use NativeCall;
         sub setrlimit(int32, CArray[uint64] --> int32) is native {*}
         my constant RLIMIT_AS = 9;
         my $vmsize-kib = "/proc/self/status".IO.lines.grep(/^VmSize/).head.words[1].Int;
-        my $limit = CArray[uint64].new(($vmsize-kib + 3_000) * 1024 xx 2);
+        my $limit = CArray[uint64].new(($vmsize-kib + 1_500) * 1024 xx 2);
         die "setrlimit failed" if setrlimit(RLIMIT_AS, $limit);
         my $p = start { 42 };
         try await $p;
