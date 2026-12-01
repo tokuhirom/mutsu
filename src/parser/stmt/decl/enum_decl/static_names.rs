@@ -130,6 +130,7 @@ impl<'ast> Visit<'ast> for StaticNameVisitor {
             Expr::Literal(_)
                 | Expr::LiteralSrc(_, _)
                 | Expr::Grouped(_)
+                | Expr::Spelled(_)
                 | Expr::Binary {
                     op: TokenKind::DotDot,
                     ..
@@ -152,6 +153,7 @@ impl<'ast> Visit<'ast> for StaticNameVisitor {
                 (name.len() <= STATIC_ENUM_BYTE_LIMIT).then_some(vec![name])
             }
             Expr::Grouped(inner) => self.take(inner),
+            Expr::Spelled(spelled) => self.take(&spelled.expr),
             Expr::Binary {
                 left,
                 op: TokenKind::DotDot,
@@ -203,7 +205,10 @@ impl<'ast> Visit<'ast> for LiteralNameCollector<'_> {
                     self.names.push(name.to_string());
                 }
             }
-            Expr::Grouped(_) | Expr::ArrayLiteral(_) | Expr::BracketArray(_, _)
+            Expr::Grouped(_)
+            | Expr::Spelled(_)
+            | Expr::ArrayLiteral(_)
+            | Expr::BracketArray(_, _)
                 if self.depth < STATIC_ENUM_DEPTH_LIMIT =>
             {
                 self.depth += 1;
