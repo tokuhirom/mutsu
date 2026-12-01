@@ -241,9 +241,11 @@ impl Interpreter {
     /// the frame that issued the call being bound is the innermost suspended
     /// one. `slot` is the slot the call site's `WrapVarRef` resolved; a
     /// method call's arguments carry none, and then the caller's only local
-    /// of that name is the one (a name it declares twice is left alone).
+    /// of that name is the one (a name it declares twice is left alone). A
+    /// slot-closed `for` topic is stored under its private slot name while
+    /// its argument source is spelled `_` (#19738).
     // Cost: O(1) with `slot`; O(l) without, l = the caller's locals.
-    fn caller_slot_cell(&self, source: &str, slot: Option<u32>) -> Option<Value> {
+    pub(crate) fn caller_slot_cell(&self, source: &str, slot: Option<u32>) -> Option<Value> {
         let frame = self.call_frames.last()?;
         if frame.caller_code == 0 {
             return None;
@@ -256,7 +258,13 @@ impl Interpreter {
         let slot = match slot.filter(|slot| *slot != u32::MAX) {
             Some(slot) => {
                 let slot = slot as usize;
-                caller.locals.get(slot).filter(|name| *name == source)?;
+                caller.locals.get(slot).filter(|name| {
+                    *name == source
+                        || (source == "_"
+                            && caller.locals_sym.get(slot).is_some_and(|sym| {
+                                crate::symbol::wk::is_topic_slot_sym(*sym)
+                            }))
+                })?;
                 slot
             }
             None => {
