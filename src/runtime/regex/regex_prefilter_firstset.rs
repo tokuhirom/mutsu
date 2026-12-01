@@ -250,11 +250,11 @@ impl FirstSet {
             |j: usize| j >= from && chars[j].is_ascii() && !self.contains(chars[j]);
         // The loop below only `continue`s past an ASCII character the mask
         // rejects, so it may start at the first position that is not one.
-        // When the mask holds a handful of characters (a literal's first
-        // character, a short alternation's), that position is found a block
-        // at a time with a branch-free test the compiler vectorizes.
-        let start = match small_ascii_set(&mask) {
-            Some(set) => first_not_rejected(chars, from, last, set),
+        // When the mask is a few runs of characters (a literal's first
+        // character, a short alternation's, `\d`), that position is found a
+        // block at a time with a branch-free test the compiler vectorizes.
+        let start = match ascii_runs(&mask) {
+            Some(runs) => first_not_rejected(chars, from, last, runs),
             None => from,
         };
         for i in start..=last {
@@ -297,41 +297,55 @@ impl FirstSet {
 /// Block size of [`first_not_rejected`]'s sweep (as `regex_prefilter_find`'s).
 const SWEEP_BLOCK: usize = 32;
 
-/// The ASCII characters `mask` holds, when there are at most four, padded to
-/// four by repeating one of them; `None` for a larger set.
-// Cost: O(1).
-fn small_ascii_set(mask: &[u64; 2]) -> Option<[char; 4]> {
-    if mask[0].count_ones() + mask[1].count_ones() > 4 {
-        return None;
-    }
-    let mut set = ['\0'; 4];
+/// The ASCII characters `mask` holds as at most four runs of consecutive code
+/// points, each `(first, last - first)`, padded to four by repeating one;
+/// `None` when they need more runs. A literal's first character, a short
+/// alternation of literals and `\d` (each with the `\r` the scan adds) take
+/// a few.
+// Cost: O(1) (128 bits, visited once).
+fn ascii_runs(mask: &[u64; 2]) -> Option<[(u32, u32); 4]> {
+    let mut runs = [(0u32, 0u32); 4];
     let mut n = 0;
-    for (word, bits) in mask.iter().enumerate() {
-        let mut bits = *bits;
-        while bits != 0 {
-            set[n] = char::from((word as u8) * 64 + bits.trailing_zeros() as u8);
-            n += 1;
-            bits &= bits - 1;
+    let bit = |cp: u32| mask[(cp >> 6) as usize] & (1u64 << (cp & 63)) != 0;
+    let mut cp = 0u32;
+    while cp < 128 {
+        if !bit(cp) {
+            cp += 1;
+            continue;
         }
+        let first = cp;
+        while cp < 128 && bit(cp) {
+            cp += 1;
+        }
+        if n == runs.len() {
+            return None;
+        }
+        runs[n] = (first, cp - 1 - first);
+        n += 1;
     }
-    // Callers always include `\r`, so the set is never empty.
-    let first = set[0];
-    for slot in &mut set[n..] {
+    // Callers always include `\r`, so there is at least one run.
+    let first = runs[0];
+    for slot in &mut runs[n..] {
         *slot = first;
     }
-    Some(set)
+    Some(runs)
 }
 
-/// The first index in `from..=last` whose character is not ASCII or is in
-/// `set`, or `last + 1` when every one is ASCII outside it.
+/// The first index in `from..=last` whose character is not ASCII or lies in
+/// one of `runs`, or `last + 1` when every one is ASCII outside them.
 // Cost: O(n), n = last - from + 1, a block of SWEEP_BLOCK characters per
 // branch-free (vectorized) test.
-fn first_not_rejected(chars: &[char], from: usize, last: usize, set: [char; 4]) -> usize {
+fn first_not_rejected(chars: &[char], from: usize, last: usize, runs: [(u32, u32); 4]) -> usize {
     if from > last {
         return from;
     }
     let hit = |x: char| {
-        (x as u32 >= 128) | (x == set[0]) | (x == set[1]) | (x == set[2]) | (x == set[3])
+        let x = x as u32;
+        (x >= 128)
+            | (x.wrapping_sub(runs[0].0) <= runs[0].1)
+            | (x.wrapping_sub(runs[1].0) <= runs[1].1)
+            | (x.wrapping_sub(runs[2].0) <= runs[2].1)
+            | (x.wrapping_sub(runs[3].0) <= runs[3].1)
     };
     let (blocks, remainder) = chars[from..=last].as_chunks::<SWEEP_BLOCK>();
     let mut base = from;

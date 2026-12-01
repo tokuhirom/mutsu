@@ -325,7 +325,17 @@ fn find_admitted_over_long_subjects_agrees_with_admits_at() {
         &['\u{e9}'],
         &['\n'],
     ];
-    let patterns = [r"<[x]>", r"\n", r"[ 'xa' | 'xb' ]", r":i 'X'", r"<[x\n]>"];
+    let patterns = [
+        r"<[x]>",
+        r"\n",
+        r"[ 'xa' | 'xb' ]",
+        r":i 'X'",
+        r"<[x\n]>",
+        r"\d",
+        r"[ 'w' | 'x' | 'y' | 'z' ]",
+        r"<[a..z]>",
+        r"\w",
+    ];
     for pattern in patterns {
         let parsed = parse(pattern);
         let prefilter = std::sync::Arc::clone(pattern_prefilter(&parsed));
