@@ -11326,10 +11326,16 @@ impl CompiledCode {
         self.constants.iter().any(|c| {
             matches!(
                 c.view(),
-                ValueView::Regex(p)
-                    if !crate::runtime::regex_parse::regex_pattern_is_static(p.as_str())
+                ValueView::Regex(p) if Self::regex_source_interpolates(p.as_str())
             )
         })
+    }
+
+    /// Whether a regex source text interpolates something (the conservative
+    /// `regex_pattern_is_static` test of the match cache).
+    // Cost: O(p), p = length of the pattern.
+    fn regex_source_interpolates(pattern: &str) -> bool {
+        !crate::runtime::regex_parse::regex_pattern_is_static(pattern)
     }
 
     /// A frame that runs a substitution with a DYNAMIC replacement
@@ -11367,9 +11373,7 @@ impl CompiledCode {
                 .constants
                 .get(pattern_idx as usize)
                 .is_some_and(|c| match c.view() {
-                    ValueView::Str(p) => {
-                        !crate::runtime::regex_parse::regex_pattern_is_static(p.as_str())
-                    }
+                    ValueView::Str(p) => Self::regex_source_interpolates(p.as_str()),
                     _ => false,
                 });
             dynamic_pattern
