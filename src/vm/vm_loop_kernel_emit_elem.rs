@@ -427,7 +427,23 @@ impl Em<'_, '_> {
         let (var, _) = *self.vars.get(&slot)?;
         let len = self.b.use_var(var);
         let imm = self.b.ins().iconst(types::I64, imm);
-        self.store_via(f, slot, imm, len, K::Int);
+        // The helpers take the loop context in place of the code pointer:
+        // they read the code from it and keep the run's uniqueness proof in
+        // it (ADR-19681 D6).
+        let mf = MemFlagsData::trusted();
+        let interp = self
+            .b
+            .ins()
+            .load(self.ptr, mf, self.ctxp, self.elem.interp_offset);
+        let slot_v = self.b.ins().iconst(types::I32, slot as i64);
+        let f = self.b.ins().iconst(self.ptr, f as i64);
+        let call = self.b.ins().call_indirect(
+            self.elem.store_int,
+            f,
+            &[interp, self.ctxp, slot_v, imm, len],
+        );
+        let status = self.b.inst_results(call)[0];
+        self.guard_status(status);
         let len = self.b.ins().iadd_imm_s(len, added as i64);
         self.b.def_var(var, len);
         Some(())

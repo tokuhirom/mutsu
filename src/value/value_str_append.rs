@@ -121,6 +121,43 @@ impl Value {
         }
     }
 
+    /// [`Self::try_push_direct_in_place_at`] that also reports the body's
+    /// address when it appended, which is what a caller keys a uniqueness
+    /// proof by (ADR-19681 D6): `Some(addr)` appended, `None` untouched.
+    // Cost: as try_push_direct_in_place_at.
+    #[cfg(feature = "jit")]
+    #[inline(always)]
+    pub(crate) fn try_push_direct_proving(&mut self, len: usize, text: &str) -> Option<usize> {
+        let addr = self.0.str_body_addr()?;
+        self.try_push_direct_in_place_at(len, text).then_some(addr)
+    }
+
+    /// Push `text` onto a `Str` whose body at `addr` is already proven to be
+    /// held by this value alone, without asking the reference counts again:
+    /// `true` when appended, `false` with `self` untouched when this value no
+    /// longer has its body at `addr`, or the body is not a flat buffer `len`
+    /// bytes long.
+    ///
+    /// # Safety
+    /// When this value's body is at `addr`, its `Arc` has no other strong and
+    /// no weak reference (see `NanBox::str_body_mut_proven`).
+    // Cost: amortized O(m), m = bytes of `text`.
+    #[cfg(feature = "jit")]
+    #[inline(always)]
+    pub(crate) unsafe fn push_direct_proven(&mut self, addr: usize, len: usize, text: &str) -> bool {
+        if self.0.str_body_addr() != Some(addr) {
+            return false;
+        }
+        // SAFETY: the body is at `addr`, which the caller's contract covers.
+        match unsafe { self.0.str_body_mut_proven(addr) } {
+            super::StrBody::Flat(buf) if buf.len() == len => {
+                super::value_str_append_nfc::append_direct(buf, text);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Cut this `Str` back to its first `len` bytes, undoing appends made
     /// since it was `len` bytes long: in place when this value holds the
     /// buffer alone, by copying the prefix otherwise. `false` with `self`

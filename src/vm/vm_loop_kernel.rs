@@ -306,6 +306,7 @@ impl Interpreter {
             list: list.map_or(std::ptr::null(), <[i64]>::as_ptr),
             items: items.map_or(std::ptr::null(), <[Value]>::as_ptr),
             elem_views,
+            str_proven: 0,
         };
         LOOP_KERNEL_ENTRIES.fetch_add(1, Relaxed);
         // SAFETY: `info.entry` is a finalized loop kernel compiled for this

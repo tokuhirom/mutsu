@@ -22,6 +22,7 @@
 //!   are untouched and the prefix is exactly the earlier string.
 
 use super::vm_kernel_elem::{KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK};
+use super::vm_loop_kernel_compile::LoopCtx;
 use super::*;
 use crate::value::StrAppendPlan;
 use std::borrow::Cow;
@@ -48,30 +49,34 @@ impl Interpreter {
     }
 }
 
-/// `$s ~= "lit"`: push `code`'s constant `index` onto the `Str` in local
-/// `slot`, which the kernel knows to be `len` bytes long. Declines with no
-/// mutation when the slot no longer holds a `Str` of that length or the
+/// `$s ~= "lit"`: push the run's code's constant `index` onto the `Str` in
+/// local `slot`, which the kernel knows to be `len` bytes long. Declines with
+/// no mutation when the slot no longer holds a `Str` of that length or the
 /// constant is not a `Str`. A literal of at most [`SHORT_LIT_MAX`] bytes
 /// goes through [`kernel_str_append_short`] instead.
 ///
 /// # Safety
-/// `interp` and `code` are the live interpreter and chunk the kernel entry
-/// received, `kernel_str_slot_ok` answered true for this slot at this entry,
-/// and no other borrow of the interpreter is live during the call.
+/// `interp` is the live interpreter and `ctx` the live loop context of the
+/// kernel run making the call, `kernel_str_slot_ok` answered true for this
+/// slot at the run's entry, and no other borrow of either is live during the
+/// call.
 // Cost: amortized O(m), m = the constant's bytes.
 pub(super) unsafe extern "C" fn kernel_str_append(
     interp: *mut Interpreter,
-    code: *const CompiledCode,
+    ctx: *mut LoopCtx,
     slot: u32,
     index: i64,
     len: i64,
 ) -> u32 {
-    // SAFETY: see the function's safety contract.
-    let (vm, code) = unsafe { (&mut *interp, &*code) };
+    // SAFETY: see the function's safety contract; `ctx.code` is the chunk
+    // the run's entry received, live for the whole run.
+    let (vm, ctx) = unsafe { (&mut *interp, &mut *ctx) };
+    let code = unsafe { &*ctx.code };
     let Some(ValueView::Str(suffix)) = code.constants.get(index as usize).map(Value::view) else {
         return KERNEL_ELEM_DECLINE;
     };
-    kernel_str_push(vm, slot, &suffix, len)
+    // SAFETY: as this function's contract.
+    unsafe { kernel_str_push(vm, ctx, slot, &suffix, len) }
 }
 
 /// The longest literal [`kernel_str_append_short`] carries in its immediate:
@@ -102,36 +107,72 @@ pub(super) fn pack_short_lit(text: &str) -> Option<i64> {
 // Cost: amortized O(m), m = the literal's bytes (at most 7).
 pub(super) unsafe extern "C" fn kernel_str_append_short(
     interp: *mut Interpreter,
-    _code: *const CompiledCode,
+    ctx: *mut LoopCtx,
     slot: u32,
     packed: i64,
     len: i64,
 ) -> u32 {
     // SAFETY: see the function's safety contract.
-    let vm = unsafe { &mut *interp };
+    let (vm, ctx) = unsafe { (&mut *interp, &mut *ctx) };
     let word = packed.to_le_bytes();
     let n = (word[7] as usize).min(SHORT_LIT_MAX);
     // SAFETY: `pack_short_lit` copied the whole of a `&str` of `n` bytes
     // into `word[..n]`, so those bytes are valid UTF-8.
     let text = unsafe { std::str::from_utf8_unchecked(&word[..n]) };
-    kernel_str_push(vm, slot, text, len)
+    // SAFETY: as this function's contract.
+    unsafe { kernel_str_push(vm, ctx, slot, text, len) }
 }
 
 /// Push the admitted literal `text` onto the `Str` in local `slot`, which the
 /// kernel knows to be `len` bytes long; declines with no mutation otherwise.
+///
+/// **The run's uniqueness proof (ADR-19681 D6).** `Arc::get_mut`'s locked
+/// compare-exchange on the weak count costs more than the one-byte append it
+/// guards, so it is asked once per run, not per append. When it succeeds,
+/// `ctx.str_proven` records the body's address. A later append whose slot
+/// still has its body at that address pushes without asking again. That is
+/// sound because nothing can have created a reference since then:
+///
+/// - at the proof the `Arc` had no other strong and no weak reference, so
+///   the only way to its body is this frame's local slot;
+/// - the slot has no env mirror, is no attribute's and has no shared cell or
+///   Proxy under its name (`kernel_str_slot_ok`, asked at the run's entry);
+/// - the region reads no append-only slot: its only admitted op on one is
+///   the append (`append_typed`), and the helpers never clone the value;
+/// - the only point where anything else runs during a run is the poll, which
+///   clears the proof (`loop_poll`), and every run starts with none;
+/// - the slot's value is replaced only by [`kernel_str_push_general`], which
+///   clears the proof first, so a later body at the same address is never
+///   mistaken for the proven one.
+///
+/// # Safety
+/// As [`kernel_str_append`].
 // Cost: amortized O(m), m = bytes of `text`; O(n) once when the slot's
 // buffer is shared or a strand list, n = bytes already held.
 #[inline(always)]
-fn kernel_str_push(vm: &mut Interpreter, slot: u32, text: &str, len: i64) -> u32 {
-    // The steady state of an accumulation, a flat buffer the slot holds
-    // alone, is handled here without a call frame of its own; every other
-    // shape goes to the out-of-line general path.
-    if let Some(v) = vm.locals.get_mut(slot as usize)
-        && v.try_push_direct_in_place_at(len as usize, text)
-    {
+unsafe fn kernel_str_push(
+    vm: &mut Interpreter,
+    ctx: &mut LoopCtx,
+    slot: u32,
+    text: &str,
+    len: i64,
+) -> u32 {
+    let Some(v) = vm.locals.get_mut(slot as usize) else {
+        return KERNEL_ELEM_DECLINE;
+    };
+    // SAFETY: a nonzero `str_proven` is an address this run proved unique,
+    // with no reference created since (the argument above).
+    if ctx.str_proven != 0 && unsafe { v.push_direct_proven(ctx.str_proven, len as usize, text) } {
         return KERNEL_ELEM_OK;
     }
-    kernel_str_push_general(vm, slot, text, len)
+    // The steady state's first append of the run (or after a poll): the
+    // checked probe, which proves the body unique when it appends.
+    if let Some(addr) = v.try_push_direct_proving(len as usize, text) {
+        ctx.str_proven = addr;
+        return KERNEL_ELEM_OK;
+    }
+    ctx.str_proven = 0;
+    kernel_str_push_general(v, text, len)
 }
 
 /// [`kernel_str_push`] for every shape but a unique flat buffer of the
@@ -141,10 +182,7 @@ fn kernel_str_push(vm: &mut Interpreter, slot: u32, text: &str, len: i64) -> u32
 // n = bytes already held.
 #[cold]
 #[inline(never)]
-fn kernel_str_push_general(vm: &mut Interpreter, slot: u32, text: &str, len: i64) -> u32 {
-    let Some(v) = vm.locals.get_mut(slot as usize) else {
-        return KERNEL_ELEM_DECLINE;
-    };
+fn kernel_str_push_general(v: &mut Value, text: &str, len: i64) -> u32 {
     if !matches!(v.view(), ValueView::Str(s) if s.len() as i64 == len) {
         return KERNEL_ELEM_DECLINE;
     }

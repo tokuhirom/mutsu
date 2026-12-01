@@ -62,6 +62,10 @@ pub(super) struct LoopCtx {
     /// (`vm_kernel_elem::kernel_elem_view`); the array read helpers index them
     /// instead of resolving the slot per access.
     pub(super) elem_views: [super::vm_kernel_elem::ElemView; super::vm_kernel_elem::ELEM_VIEWS],
+    /// The address of the `Str` body this run has proven an append-only slot
+    /// holds alone (`vm_kernel_str`, ADR-19681 D6), or 0. Cleared by every
+    /// poll; only the append helpers set it.
+    pub(super) str_proven: usize,
 }
 
 const CTX_POLL: i32 = 0;
@@ -72,7 +76,13 @@ const CTX_LIST: i32 = std::mem::offset_of!(LoopCtx, list) as i32;
 extern "C" fn loop_poll(ctx: *mut LoopCtx) {
     // SAFETY: `ctx` is the `LoopCtx` the entry point passed in, live on its
     // Rust frame for the whole native run.
-    unsafe { (*ctx).poll = LOOP_POLL_EVERY };
+    // A poll is the one point in a run where anything but the region runs,
+    // so the uniqueness proof of an append-only `Str` slot is dropped here
+    // and re-established by the next append (ADR-19681 D6).
+    unsafe {
+        (*ctx).poll = LOOP_POLL_EVERY;
+        (*ctx).str_proven = 0;
+    }
     crate::vm::vm_poll::poll(crate::gc::SafepointKind::Backedge, 0);
 }
 

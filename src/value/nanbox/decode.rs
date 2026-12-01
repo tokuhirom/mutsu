@@ -51,6 +51,46 @@ impl NanBox {
         let body: *mut crate::value::StrBody = Arc::get_mut(&mut arc)?;
         Some(unsafe { &mut *body })
     }
+
+    /// The address of this `Str` word's body allocation, the identity a
+    /// uniqueness proof is keyed by; `None` for any other word.
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    #[inline]
+    pub(in crate::value) fn str_body_addr(&self) -> Option<usize> {
+        let bits = self.0.get();
+        (bits & !PTR_MASK == word_for_kind(Kind::Str, 0).get()).then_some(addr_of_payload(bits))
+    }
+
+    /// The `Str` payload for in-place mutation without asking the reference
+    /// counts: [`Self::str_body_mut`] minus `Arc::get_mut`'s locked
+    /// compare-exchange on the weak count, which dominates a one-byte append.
+    ///
+    /// # Safety
+    /// This word is a `Str` whose body is at `addr`, and the caller has
+    /// proven that its `Arc` has no other strong and no weak reference: an
+    /// earlier [`Self::str_body_mut`] on this same word succeeded, and since
+    /// then nothing could have cloned the word or downgraded the `Arc` (see
+    /// ADR-19681 D6 for the one caller and its argument).
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    #[inline]
+    pub(in crate::value) unsafe fn str_body_mut_proven(
+        &mut self,
+        addr: usize,
+    ) -> &mut crate::value::StrBody {
+        let bits = self.0.get();
+        debug_assert_eq!(self.str_body_addr(), Some(addr));
+        // SAFETY: by the contract, `bits` is a live `Str` word owning one
+        // strong reference of an `Arc<StrBody>` that has no other strong or
+        // weak reference, so a `&mut` to its body aliases nothing; the body
+        // lives in the allocation the word points at, which outlives the
+        // returned borrow of `self`.
+        let arc = ManuallyDrop::new(unsafe { take_arc::<crate::value::StrBody>(bits) });
+        debug_assert!(Arc::strong_count(&arc) == 1 && Arc::weak_count(&arc) == 0);
+        let body = Arc::as_ptr(&arc).cast_mut();
+        unsafe { &mut *body }
+    }
 }
 
 /// # Safety
