@@ -25,7 +25,7 @@ use cranelift_module::{Linkage, Module};
 /// `None` when the engine cannot be created on this host.
 /// Kernels always compile in the speed tier (`vm_jit_engine`).
 pub(super) fn with_engine<R>(f: impl FnOnce(&mut JITModule, u64) -> Option<R>) -> Option<R> {
-    with_tier(Tier::Speed, |engine| {
+    with_tier(Tier::Fast, |engine| {
         engine.fn_counter += 1;
         let n = engine.fn_counter;
         f(&mut engine.module, n)
