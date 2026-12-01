@@ -10184,12 +10184,22 @@ impl CompiledCode {
             // recursive caller's marker into the callee, which then skips its
             // own declaration and reads the caller's container (#14498).
             let is_decl_marker = sym.with_str(|n| n.starts_with("__do_decl_init_"));
+            // A topicalizer's own slot (`__mutsu_given_topic` /
+            // `__mutsu_for_topic`, ADR-19613) and a `with`'s once-evaluated
+            // condition temp (`__with_tmp_N`) are compiler temporaries this
+            // chunk writes before it reads them, under names no binding in a
+            // caller ever has. Seeded by name, every call walked the whole
+            // env chain once per such slot to find nothing (#8673:
+            // `JSON::Fast`'s `jsonify` has seven). A nested closure that names
+            // one keeps the seed, as for a `my` variable.
+            let is_compiler_temp = crate::symbol::wk::is_topic_slot_sym(*sym)
+                || sym.with_str(crate::with_desugar::is_tmp_name);
+            let not_shared = !self.param_locals.contains(sym)
+                && !self.free_var_syms.contains(sym)
+                && !self.free_var_writes.contains(sym);
             desc.fresh_local = is_decl_marker
-                || (desc.declared_here
-                    && self.my_declared_sym.contains(sym)
-                    && !self.param_locals.contains(sym)
-                    && !self.free_var_syms.contains(sym)
-                    && !self.free_var_writes.contains(sym));
+                || (is_compiler_temp && not_shared)
+                || (desc.declared_here && self.my_declared_sym.contains(sym) && not_shared);
         }
     }
 
@@ -16301,4 +16311,7 @@ pub(crate) struct RegexLiteralFacts {
     /// The pattern embeds code (`$( )`, `<{ }>`, or a `{ }` block that is not
     /// a quantifier range).
     pub(crate) has_code: bool,
+    /// Matching the literal's source tree can run no user code
+    /// (`RegexTree::runs_no_user_code`); `false` when it has no tree.
+    pub(crate) runs_no_user_code: bool,
 }
