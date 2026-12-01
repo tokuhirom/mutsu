@@ -17,7 +17,7 @@ use super::rx_entry::{markless_program_for, program_for};
 use super::rx_scope::CallWindow;
 use crate::runtime::Interpreter;
 use crate::runtime::regex::regex_dynparams::{
-    ANY_DYNAMIC_TOKEN_PARAM, ANY_RULE_READS_ROUTINE, SavedDynParams, regex_args_have_opaque,
+    ANY_DYNAMIC_TOKEN_PARAM, ANY_RULE_READS_ROUTINE, SavedDynParams, regex_args_need_window,
 };
 use crate::runtime::regex::regex_helpers::{
     grammar_dynvar_scope_pop, grammar_dynvar_scope_push, strip_marks_pattern,
@@ -272,7 +272,7 @@ impl Interpreter {
             return self.install_subrule_dynamic_params(spec, pkg, args);
         }
         if !ANY_DYNAMIC_TOKEN_PARAM.load(std::sync::atomic::Ordering::Relaxed)
-            && !regex_args_have_opaque(args)
+            && !regex_args_need_window(args)
         {
             // The callee's runtime parameters (`regex_rule_params`), then its
             // `"…"` atoms' qq thunks, run at rule entry: both are read from the

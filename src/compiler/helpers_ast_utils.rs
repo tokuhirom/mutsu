@@ -1,5 +1,27 @@
 use super::*;
 use crate::ast::LvaluePeel;
+use crate::ast_visit::Visit;
+
+#[derive(Default)]
+struct SigillessPredecls<'a> {
+    names: Vec<&'a str>,
+}
+
+impl<'a> Visit<'a> for SigillessPredecls<'a> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::VarDecl { name, marks, .. } if marks.sigilless_decl => {
+                self.names.push(name);
+            }
+            // The parser wraps a sigilless declaration in a one-statement
+            // synthetic block without giving it a separate lexical scope.
+            Stmt::SyntheticBlock(inner) if inner.len() == 1 => {
+                self.visit_stmts(inner);
+            }
+            _ => {}
+        }
+    }
+}
 
 impl Compiler {
     /// Whether a `VarDecl`'s RHS is the *parser-synthesized* default for its
@@ -635,6 +657,14 @@ impl Compiler {
         // routines are hoisted: the innermost `local_scopes` entry is then the
         // ENCLOSING scope, which must not learn the body's declarations (#13531).
         let scope = self.local_scopes.len() - 1;
+        let mut sigilless = SigillessPredecls::default();
+        sigilless.visit_stmts(stmts);
+        for name in sigilless.names {
+            match self.pending_scope_frame.as_mut() {
+                Some(frame) => frame.note_future_sigilless(name),
+                None => self.local_scopes[scope].note_future_sigilless(name),
+            }
+        }
         for stmt in stmts {
             if let Stmt::VarDecl { name, .. } = stmt {
                 match self.pending_scope_frame.as_mut() {

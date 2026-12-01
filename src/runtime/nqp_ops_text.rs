@@ -172,8 +172,8 @@ impl Interpreter {
                 };
                 Ok(Value::nqp_typed_list(args.to_vec(), kind))
             }
-            // Cost: O(1) amortized (in-place push); push_s adds O(m), m = chars of the value
-            // (copied). MoarVM: O(1) -- see #9134.
+            // Cost: O(m) amortized, m = chars in a non-native numeric operand
+            // converted by push_i/push_n; O(1) for native operands.
             "push_s" | "push_i" | "push_n" => {
                 let nil = Value::NIL;
                 nqp_push_typed(
@@ -192,18 +192,19 @@ impl Interpreter {
                     Err(e) => Err(e),
                 }
             }
-            // Cost: O(m) + O(g), m = chars of the value (copied), g = slots grown past the end.
-            // MoarVM: O(1) amortized -- see #9134.
+            // Cost: O(g) amortized, g = slots grown past the end, plus native
+            // type validation.
             "bindpos_s" => {
                 let target = args.first().cloned().unwrap_or(Value::NIL);
-                let val = Value::str(sarg(args, 2));
-                crate::runtime::nqp_backing::bind_elem(
-                    op,
-                    &target,
-                    iarg(args, 1),
-                    val,
-                    Value::str(String::new()),
-                )
+                nqp_native_str_operand(args.get(2).unwrap_or(&Value::NIL)).and_then(|val| {
+                    crate::runtime::nqp_backing::bind_elem(
+                        op,
+                        &target,
+                        iarg(args, 1),
+                        val,
+                        Value::str(String::new()),
+                    )
+                })
             }
 
             // nqp::iterator / iterkey_s / iterval (`nqp_iter.rs`).
@@ -217,21 +218,48 @@ impl Interpreter {
     }
 }
 
-/// `nqp::push_s` / `push_i` / `push_n`: coerce `val` to the op's native kind
-/// and append it. The one implementation behind the table arm and the VM's
+/// `nqp::push_s` / `push_i` / `push_n`: validate or coerce `val` for the op's
+/// native kind, then append it. The one implementation behind the table arm and the VM's
 /// direct form (`Interpreter::exec_nqp_push_typed_op`).
-// Cost: O(1) amortized (in-place push); push_s of a non-Str adds O(m), m =
-// chars of its string form. MoarVM: O(1) -- see #9134.
+// Cost: O(m) amortized, m = chars in a non-native numeric operand converted
+// for push_i/push_n; O(1) for an already-native operand. MoarVM: O(1) for
+// an already-native operand -- see #9134.
 pub(crate) fn nqp_push_typed(op: &str, target: &Value, val: &Value) -> Result<Value, RuntimeError> {
     let val = match op {
-        // A plain Str already is its own string form: share it rather than
-        // copy its text into a fresh one.
-        "push_s" if val.is_str_value() => val.clone(),
-        "push_s" => Value::str(val.to_string_value()),
+        "push_s" => nqp_native_str_operand(val)?,
         "push_n" => Value::num(val.to_f64()),
         _ => Value::int(crate::runtime::to_int(val)),
     };
     push_elem(op, target, val)
+}
+
+/// The native string operand of `push_s` and `bindpos_s`; runtime objects must
+/// already be strings, while the compiler handles literal coercion.
+// Cost: O(1).
+fn nqp_native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
+    if val.is_str_value() {
+        return Ok(val.clone());
+    }
+    if let ValueView::Mixin(inner, mixins) = val.view()
+        && crate::value::types::allomorph_type_name(inner, mixins).is_some()
+    {
+        return Ok(Value::str(val.to_string_value()));
+    }
+    Err(RuntimeError::new(format!(
+        "This type cannot unbox to a native string: P6opaque, {}",
+        crate::value::type_name::value_type_name(val)
+    )))
+}
+
+/// NQP unboxes a numeric literal at its call site before a string op sees it.
+/// A runtime numeric object still fails native string unboxing.
+// Cost: O(n), n = digits in the literal's string form.
+pub(crate) fn nqp_string_literal(val: &Value) -> Option<Value> {
+    matches!(
+        val.view(),
+        ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..)
+    )
+    .then(|| Value::str(val.to_string_value()))
 }
 
 /// `nqp::strtocodes($str, $normalization, $target)`: decompose or compose

@@ -1,0 +1,1 @@
+Capture no longer reports that it does `Associative` or `Positional`. Its `AT-KEY` and `AT-POS` methods remain available, while role checks through `nqp::istype` and smartmatch now agree with Rakudo and the builtin type catalog.

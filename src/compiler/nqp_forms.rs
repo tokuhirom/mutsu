@@ -687,7 +687,24 @@ impl Compiler {
             self.code.uses_capture = true;
         }
         for (i, arg) in args.iter().enumerate() {
-            self.with_call_arg_decl_slot(arg, |c| c.compile_expr(arg));
+            if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
+                && let Expr::Literal(value) = arg
+                && let Some(native) = crate::runtime::nqp_ops_text::nqp_string_literal(value)
+            {
+                let idx = self.code.add_constant(native);
+                self.code.emit(OpCode::LoadConst(idx));
+            } else {
+                self.with_call_arg_decl_slot(arg, |c| c.compile_expr(arg));
+                if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
+                    && let Expr::Call { name, .. } = arg
+                    && name
+                        .as_str()
+                        .strip_prefix("nqp::")
+                        .is_some_and(crate::nqp_op_ids::nqp_op_returns_int)
+                {
+                    self.code.emit(OpCode::StrCoerce);
+                }
+            }
             // `nqp::bindpos($list, $i, $var)` binds the variable's container
             // itself, so a later assignment to `$var` shows in the slot
             // (#12786): hand the op the shared cell, not the decontainerized

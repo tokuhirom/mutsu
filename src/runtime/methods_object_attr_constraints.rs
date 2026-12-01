@@ -516,14 +516,14 @@ impl Interpreter {
             }
             // For required attributes the missing-value case is left to the
             // required check (it produces the better error) — but a required
-            // `:D` attribute that WAS supplied with an undefined value fails
-            // the assignment typecheck, like rakudo (JSON::Unmarshal 040:
-            // `unmarshal('{"attr": null}', IntDClass)`).
+            // attribute that WAS supplied with a value violating its smiley
+            // fails the assignment typecheck, like rakudo (JSON::Unmarshal
+            // 040 supplies an undefined value to a required `:D` attribute).
             if *is_required {
-                if smiley == "D"
-                    && provided.is_some_and(|p| p.contains(attr_name))
+                if provided.is_some_and(|p| p.contains(attr_name))
                     && let Some(value) = attrs.get(attr_name)
-                    && !super::types::value_is_defined(value)
+                    && ((smiley == "D" && !super::types::value_is_defined(value))
+                        || (smiley == "U" && super::types::value_is_defined(value)))
                 {
                     let constraint =
                         self.attribute_constraint_with_smiley(class_name, attr_name, smiley);
@@ -540,12 +540,18 @@ impl Interpreter {
             };
             match smiley.as_str() {
                 // `:U` wants a type object. A *defined* value can never satisfy
-                // it, which rakudo reports as the attribute-default error
-                // ("Can never assign default value ..."), not an assignment
-                // failure.
+                // it. A provided constructor argument is an assignment;
+                // only a declaration-time default gets the default error.
                 "U" if super::types::value_is_defined(value) => {
                     let constraint =
                         self.attribute_constraint_with_smiley(class_name, attr_name, smiley);
+                    if provided.is_some_and(|p| p.contains(attr_name)) {
+                        return Err(crate::runtime::utils::definite_type_check_assignment_error(
+                            &format!("$!{}", attr_name),
+                            &constraint,
+                            value,
+                        ));
+                    }
                     return Err(crate::runtime::utils::attribute_default_never_assign_error(
                         attr_name,
                         &constraint,

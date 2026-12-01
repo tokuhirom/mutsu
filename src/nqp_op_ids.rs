@@ -668,6 +668,29 @@ pub(crate) fn nqp_op_count() -> usize {
     NQP_OPS.len()
 }
 
+/// Whether an NQP op produces a native integer at the call site.
+pub(crate) fn nqp_op_returns_int(op: &str) -> bool {
+    op.ends_with("_i")
+        || op.starts_with("is")
+        || matches!(
+            op,
+            "eqat"
+                | "elems"
+                | "chars"
+                | "ord"
+                | "ordat"
+                | "index"
+                | "rindex"
+                | "findcclass"
+                | "findnotcclass"
+                | "existskey"
+                | "existspos"
+                | "eqaddr"
+                | "cmp_s"
+                | "cmp_n"
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

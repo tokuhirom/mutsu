@@ -11,14 +11,13 @@
 //! pulled whole on the first iteration, which is what the loop did before.
 
 use super::*;
-use crate::value::{SeqBody, SeqSource};
-use std::sync::Arc;
+use crate::value::SeqSource;
 
-/// A `.map`/`.grep` source a `for` loop is streaming, plus every element it
-/// produced so far.
+/// A `.map`/`.grep` source a `for` loop is streaming, with one slot per
+/// element pulled so the loop can resume at its current position.
 pub(super) struct MapGrepStream {
-    body: Arc<SeqBody>,
-    /// Every element produced so far, the body's stored prefix first.
+    /// One slot per element pulled. A consumed slot is cleared so an object
+    /// produced only for this loop can die after its iteration.
     buf: Vec<Value>,
     /// What is left to pull; `Reified` once the source ran dry.
     source: SeqSource,
@@ -33,11 +32,7 @@ impl MapGrepStream {
             return None;
         };
         let (buf, source) = body.claim_map_grep_for_streaming()?;
-        Some(Self {
-            body: Arc::clone(&body),
-            buf,
-            source,
-        })
+        Some(Self { buf, source })
     }
 
     fn exhausted(&self) -> bool {
@@ -45,12 +40,6 @@ impl MapGrepStream {
             self.source,
             SeqSource::MapGrep { .. } | SeqSource::Iterator(_)
         )
-    }
-
-    /// Give the body back what the loop pulled and what is left.
-    // Cost: O(1).
-    pub(super) fn finish(self) {
-        self.body.finish_map_grep_streaming(self.buf, self.source);
     }
 }
 
@@ -65,7 +54,10 @@ impl Interpreter {
         index: usize,
     ) -> Result<Option<Value>, RuntimeError> {
         self.fill_map_grep_stream(stream, index.saturating_add(1))?;
-        Ok(stream.buf.get(index).cloned())
+        Ok(stream
+            .buf
+            .get_mut(index)
+            .map(|slot| std::mem::replace(slot, Value::NIL)))
     }
 
     /// Pull until `stream` holds `want` elements or its source runs dry.
@@ -107,9 +99,9 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Pull the rest of the source, for a loop that has to snapshot every
-    /// element (a `gather` suspending inside the loop body saves a list
-    /// continuation). Returns every element produced.
+    /// Pull the rest of the source for a `gather` continuation. Earlier
+    /// consumed positions are placeholders; the continuation resumes after
+    /// them.
     // Cost: one callback call per source element not yet pulled, plus O(e)
     // to copy the elements out, e = elements produced.
     pub(super) fn for_map_grep_stream_drain(

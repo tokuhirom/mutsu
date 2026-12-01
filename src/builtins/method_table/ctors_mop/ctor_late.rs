@@ -135,5 +135,5 @@ fn new(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answ
 
 // Cost: O(a) plus the class's construction (BUILD/TWEAK chain).
 fn bless(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-    Some(i.dispatch_bless(t, joined(args, named)))
+    Some(i.dispatch_bless_call(t, joined(args, named)))
 }

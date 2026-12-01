@@ -58,7 +58,7 @@ impl TrirCompiler<'_> {
             TrOp::BindAttrC(site)
         });
         self.nqp_sourced = true;
-        self.nqp_int_result = super::nqp::nqp_op_returns_int(op);
+        self.nqp_int_result = crate::nqp_op_ids::nqp_op_returns_int(op);
         Some(Some(TrKind::Obj))
     }
 

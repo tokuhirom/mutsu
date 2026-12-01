@@ -3,6 +3,8 @@ use crate::value::ValueMap;
 
 impl Interpreter {
     #[allow(clippy::too_many_arguments)]
+    // Cost: O(n * k + m), n = topic chars, k = expanded from-chars, and m =
+    // source name bytes for a by-name topic mirror. Rakudo: O(n + k) -- see #9142.
     pub(super) fn exec_transliterate_op(
         &mut self,
         code: &CompiledCode,
@@ -31,6 +33,14 @@ impl Interpreter {
                 ValueView::Mixin(_, overrides) if overrides.contains_key("__mutsu_topic_ro__")
             );
             if mixin_ro || self.is_readonly("_") {
+                if !mixin_ro
+                    && matches!(
+                        self.readonly_kind("_"),
+                        Some(crate::ast::ReadonlyKind::Alias)
+                    )
+                {
+                    return Err(RuntimeError::readonly_variable());
+                }
                 let type_name = match target.view() {
                     ValueView::Int(_) => "Int",
                     ValueView::Num(_) => "Num",
@@ -59,7 +69,23 @@ impl Interpreter {
         // tr/// (lowercase) always modifies $_. TR/// (uppercase) returns the
         // translated copy even when it appears as the RHS of smartmatch.
         if !non_destructive {
-            self.env_mut().insert("_".to_string(), translated_value);
+            let topic_cell = match self.env().get("_").map(Value::view) {
+                Some(ValueView::ContainerRef(cell)) => Some(cell.clone()),
+                _ => None,
+            };
+            if let Some(cell) = &topic_cell {
+                Self::cell_store_preserving_container_identity("_", cell, &translated_value);
+            } else {
+                self.env_mut()
+                    .insert("_".to_string(), translated_value.clone());
+                self.update_local_if_exists(code, "_", &translated_value);
+            }
+            self.note_caller_env_write("_");
+            // The shared topic-source writer also updates an attribute's
+            // actual cell, not only its env mirror (#19597).
+            if !self.topic_state.in_smartmatch_rhs {
+                self.write_topic_to_source_var(code, &translated_value);
+            }
         }
         // Signal destructive tr/// to the smartmatch handler so it returns the
         // StrDistance result directly instead of comparing it.

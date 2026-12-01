@@ -73,6 +73,9 @@ impl Interpreter {
         }
         let saved_when = self.when_matched();
         let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_rebound =
+            std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
+        self.topic_state.given_topic_depth += 1;
         let saved_container_source = self.topic_state.topic_container_source.take();
         let saved_element_source = self.topic_state.element_source.take();
         // A writable `given`/`with` topic must override an inherited readonly
@@ -80,12 +83,6 @@ impl Interpreter {
         // immutable, but `with $x { $_ = ... }` aliases the mutable `$x` and
         // is writable in raku. Keep the outer mark's full kind so nested
         // scopes restore it after this topicalizer exits.
-        let clears_inherited_topic_readonly = !topic_readonly && pointy_param.is_none();
-        let saved_topic_readonly = clears_inherited_topic_readonly.then(|| {
-            let saved = self.readonly_kind_sym(crate::symbol::wk::topic());
-            self.unmark_readonly_sym(crate::symbol::wk::topic());
-            saved
-        });
         let container_binding_full = self.take_container_ref_for(code);
         let container_source_slot = container_binding_full.as_ref().and_then(|(_, s)| *s);
         let container_binding = container_binding_full.map(|(n, _)| n);
@@ -94,6 +91,40 @@ impl Interpreter {
         // so `$_ = ...` (whole reassign) AND `.push` both propagate. Don't set
         // `topic_source_var` (that is for whole-variable writeback).
         let element_source = saved_element_source;
+        // A sigilless lexical is parsed as a bareword, so the compiler cannot
+        // know whether its runtime binding is a writable container or a value.
+        // Only a successfully captured source cell makes its topic writable.
+        let sigilless_source = container_binding
+            .as_deref()
+            .is_some_and(|name| crate::runtime::term_names::term_spelling(name).is_some());
+        let alias_cell = self.given_topic_alias_cell(
+            code,
+            &topic,
+            container_binding.as_deref(),
+            container_source_slot,
+            has_pointy_topic_binding
+                || element_source.is_some()
+                || (topic_readonly && !sigilless_source),
+        );
+        // A bare scalar source may itself be a read-only parameter. The
+        // compiler recognizes its variable shape, but only this binding
+        // lookup can tell whether its topic is writable (#19597).
+        let source_readonly_kind = container_binding.as_deref().and_then(|source| {
+            self.name_is_readonly_binding_for(source, crate::symbol::Symbol::lookup(source))
+                .then(|| {
+                    self.readonly_kind(source)
+                        .unwrap_or(crate::ast::ReadonlyKind::Alias)
+                })
+        });
+        let source_readonly = source_readonly_kind.is_some();
+        let topic_readonly =
+            source_readonly || (topic_readonly && !(sigilless_source && alias_cell.is_some()));
+        let clears_inherited_topic_readonly = !topic_readonly && pointy_param.is_none();
+        let saved_topic_readonly = clears_inherited_topic_readonly.then(|| {
+            let saved = self.readonly_kind_sym(crate::symbol::wk::topic());
+            self.unmark_readonly_sym(crate::symbol::wk::topic());
+            saved
+        });
         if element_source.is_none() {
             self.topic_state.topic_source_var = container_binding.clone();
         }
@@ -140,13 +171,7 @@ impl Interpreter {
                 Some(ValueView::ContainerRef(_))
             ) {
             saved_topic.clone().unwrap_or(topic)
-        } else if let Some(cell) = self.given_topic_alias_cell(
-            code,
-            &topic,
-            container_binding.as_deref(),
-            container_source_slot,
-            topic_readonly || has_pointy_topic_binding || element_source.is_some(),
-        ) {
+        } else if let Some(cell) = alias_cell {
             // `given $x { ... }` binds `$_` to `$x`'s container, as rakudo
             // does: every write through `$_` -- an assignment, a sigilless
             // parameter it is passed to, a closure or thread that captured
@@ -200,7 +225,7 @@ impl Interpreter {
             // container behind it.
             self.mark_readonly_sym_with(
                 crate::symbol::wk::topic(),
-                crate::ast::ReadonlyKind::Immutable,
+                source_readonly_kind.unwrap_or(crate::ast::ReadonlyKind::Immutable),
             );
         }
 
@@ -230,7 +255,10 @@ impl Interpreter {
         let detached_pointy_copy =
             (restore_outer_topic && pointy_param.is_none()) || bound_through_failover;
         let restore = move |this: &mut Self, write_back: bool| {
-            let write_back = write_back && !detached_pointy_copy;
+            let write_back =
+                write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
+            this.topic_state.given_topic_rebound = saved_topic_rebound;
+            this.topic_state.given_topic_depth -= 1;
             // Body execution (including any nested `BlockLocalScope`) has
             // finished, so both stacks are safe to pop — pushed above in
             // strict LIFO order with body execution, so this always matches
@@ -419,6 +447,9 @@ impl Interpreter {
         // the body and is restored afterwards.
         let saved_container_ref = self.take_container_ref_for(code);
         let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_rebound =
+            std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
+        self.topic_state.given_topic_depth += 1;
         let saved_source_for_restore = saved_topic_source.clone();
         let saved_container_source = self.topic_state.topic_container_source.take();
         if let Some((src, _)) = &saved_container_ref
@@ -511,11 +542,15 @@ impl Interpreter {
                 self.topic_state.topic_source_var = saved_topic_source;
                 self.topic_state.topic_container_source = saved_container_source;
                 self.topic_state.element_source = None;
+                self.topic_state.given_topic_rebound = saved_topic_rebound;
+                self.topic_state.given_topic_depth -= 1;
                 return Err(e);
             }
         }
 
-        if let Some(src) = &element_source {
+        if let Some(src) = &element_source
+            && !self.topic_state.given_topic_rebound
+        {
             self.write_back_element_source(
                 code,
                 src,
@@ -537,6 +572,8 @@ impl Interpreter {
         self.topic_state.topic_source_var = saved_topic_source;
         self.topic_state.topic_container_source = saved_container_source;
         self.topic_state.element_source = None;
+        self.topic_state.given_topic_rebound = saved_topic_rebound;
+        self.topic_state.given_topic_depth -= 1;
         self.stack.push(last);
         *ip = end;
         Ok(())

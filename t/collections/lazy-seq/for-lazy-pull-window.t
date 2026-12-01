@@ -6,7 +6,13 @@ use Test;
 # that the windowed pull must keep: interleaving, chunking, the cache that
 # later reads see, and error / override handling.
 
-plan 18;
+plan 19;
+
+{
+    my @seen;
+    for gather { for 1..* { take $_ } } { @seen.push($_); last if $_ == 3 }
+    is @seen.join(' '), '1 2 3', 'a resumed take can leave the inner loop body at its end';
+}
 
 {
     my @log;

@@ -4,7 +4,7 @@ use Test;
 # out-of-band and tags it with the variable only where a Pair is built.
 # Every callee that needs the container must still get it.
 
-plan 14;
+plan 16;
 
 sub plain(:$x) { $x }
 sub vee(:$v) { $v }
@@ -23,15 +23,18 @@ rw(x => $v);
 is $v, 10, 'an rw named parameter writes through';
 raw(x => $v);
 is $v, 20, 'a raw named parameter writes through';
+cap(x => $v);
+is $v, 40, 'a capture writes through after an is raw named binding';
 slurp(x => $v);
 is $v, 30, 'a named slurpy writes through';
 cap(x => $v);
-todo 'a capture write after an is raw bind is lost, #19530';
-is $v, 40, 'a capture writes through';
+is $v, 40, 'a capture still writes through after a later named slurpy binding';
 
 my $x = 5;
 rw(:$x);
 is $x, 10, ':$x into an rw named parameter';
+cap(x => $x);
+is $x, 40, 'a capture writes through after an is rw named binding';
 
 my int $n = 3;
 is typed(x => $n), "Int", 'a native int variable binds a typed named parameter';

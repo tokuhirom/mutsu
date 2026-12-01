@@ -1,6 +1,6 @@
 use Test;
 
-plan 3;
+plan 5;
 
 # #8815: a role's `submethod` -- private or public -- must be composed into
 # the consuming class's own method table just like any other role method.
@@ -42,4 +42,25 @@ plan 3;
     class C4 does R4 { }
     C4.new;
     is @order.elems, 1, 'role BUILD submethod runs exactly once, not double-invoked via the flat method table';
+}
+
+{
+    my $destroyed = 0;
+    role R5 { submethod DESTROY { $destroyed++ } }
+    class C5 does R5 { }
+    my @objects = (^3).map({ C5.new });
+    @objects = ();
+    $*VM.request-garbage-collection for ^3;
+    is $destroyed, 3, 'a role-composed DESTROY runs in v6.d when the class has none';
+}
+
+{
+    my @called;
+    role R6 { submethod DESTROY { @called.push: 'role' } }
+    class C6 does R6 { submethod DESTROY { @called.push: 'class' } }
+    my @objects = (^3).map({ C6.new });
+    @objects = ();
+    $*VM.request-garbage-collection for ^3;
+    is @called.join(' '), 'class class class',
+        'a class DESTROY overrides the role-composed one in v6.d';
 }

@@ -266,6 +266,16 @@ impl<'a> ReceiverPlace<'a> {
                         *slot = new.clone();
                     }
                 } else {
+                    // A named rw loop parameter can hold the source element's
+                    // shared cell in its local slot. Replace the cell's value,
+                    // leaving both the loop parameter and the element aliased.
+                    if let Some(code) = code
+                        && let Some(slot) = interp.locals_get_by_name(code, name)
+                        && let crate::value::ValueView::ContainerRef(cell) = slot.view()
+                    {
+                        Value::store_through_cell(&cell, &new);
+                        return;
+                    }
                     interp.env_mut().insert((*name).to_string(), new.clone());
                 }
                 if let Some(code) = code {

@@ -140,6 +140,7 @@ impl Interpreter {
                         break;
                     }
                 }
+                let has_class_destroy = destroy_def.is_some();
                 if let Some(method_def) = destroy_def {
                     let invocant = Value::make_instance_without_destroy_with_id(
                         item.class_name,
@@ -158,9 +159,10 @@ impl Interpreter {
                         current_attrs = updated;
                     }
                 }
-                // Under v6.e+, call DESTROY submethods from composed roles
-                // (in reverse order: role submethods after the class's own DESTROY)
-                if is_6e {
+                // In v6.d, a class's own DESTROY overrides a role-composed
+                // submethod. In v6.e+, both run, with role submethods after
+                // the class's own DESTROY in reverse composition order.
+                if is_6e || !has_class_destroy {
                     let role_order = self.ordered_role_submethods_for_class(mro_class, "DESTROY");
                     // DESTROY order is reverse of BUILD: role submethods after class
                     for (role_name, method_def) in role_order.into_iter().rev() {

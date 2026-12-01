@@ -1,0 +1,1 @@
+Array attribute assignment now resets `Nil` elements from a slurpy list to the attribute's element default. Untyped attributes use `Any`, typed attributes use their element type, and `is default(...)` attributes use their declared default. The source list retains its `Nil` elements.
