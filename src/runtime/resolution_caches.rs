@@ -494,6 +494,10 @@ pub(crate) struct ResolutionCaches {
     /// See that function for why the type half is an address and not a
     /// `Symbol`.
     pub(crate) native_lever_a_override_cache: rustc_hash::FxHashMap<(usize, Symbol), bool>,
+    /// `Interpreter::pair_accessor_overridden`'s memo: the registry method
+    /// generation it was filled under and, for `.key` and `.value` on a plain
+    /// Pair, the augment probe's answer.
+    pub(crate) pair_accessor_override: (u64, [Option<bool>; 2]),
     /// Memoized `(class, method) -> does this name have >= 2 structural dispatch
     /// candidates across the MRO` (counting overloads BEFORE arg-matching).
     /// `false` means the name resolves to at most one candidate, so
