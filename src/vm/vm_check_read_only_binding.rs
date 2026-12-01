@@ -81,14 +81,40 @@ impl Interpreter {
 
     /// The binding's own kind for consumers that do not need an error value.
     /// `Some(None)` means the binding was explicitly decided writable.
+    ///
+    /// The walk of [`Self::binding_chain_decision`] without its values: a
+    /// cell's decision is an atomic of the cell itself, so the walk reads it
+    /// in place and copies a cell's content only when it is the next cell of
+    /// the chain. A cell holding a plain value -- the whole chain, for the
+    /// usual one-cell binding -- is read under its lock without a clone.
     // Cost: O(c), c = cells on the chain, bounded by `MAX_BINDING_CHAIN`.
     pub(crate) fn binding_chain_readonly_kind(
         binding: &Value,
     ) -> Option<Option<crate::ast::ReadonlyKind>> {
-        match Self::binding_chain_decision(binding.clone())? {
-            FreeVarBinding::Readonly(kind, _) => Some(Some(kind)),
-            FreeVarBinding::Writable => Some(None),
+        let mut next: Option<Value> = None;
+        let mut writable = false;
+        for _ in 0..MAX_BINDING_CHAIN {
+            let cur = next.as_ref().unwrap_or(binding);
+            let ValueView::ContainerRef(cell) = cur.view() else {
+                break;
+            };
+            match cell.binding_decision() {
+                Some(Some(kind)) => return Some(Some(kind)),
+                Some(None) => writable = true,
+                None => {}
+            }
+            let inner = {
+                let held = cell
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if !held.is_container_ref() {
+                    break;
+                }
+                held.clone()
+            };
+            next = Some(inner);
         }
+        writable.then_some(None)
     }
 
     /// The decision recorded along the binding-cell chain starting at
