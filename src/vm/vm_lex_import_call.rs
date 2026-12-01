@@ -200,7 +200,7 @@ impl Interpreter {
             );
             crate::spec_gate::note_change();
             let mut next_ip = ip + 1;
-            let result = self.exec_one(
+            let result = self.exec_one_single(
                 code,
                 &mut next_ip,
                 compiled_fns,

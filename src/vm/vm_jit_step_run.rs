@@ -80,7 +80,7 @@ pub(super) unsafe extern "C" fn step_run(
     super::vm_jit_helpers::panic_boundary(|| {
         for op_idx in from as usize..to as usize {
             let mut ip = op_idx;
-            let r = interp.exec_one(
+            let r = interp.exec_one_single(
                 code,
                 &mut ip,
                 fns,
