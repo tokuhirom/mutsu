@@ -32,7 +32,14 @@ impl Compiler {
     ///
     /// Cost: O(s), s = enclosing lexical scopes.
     pub(super) fn enclosing_declared_type_at_site(&self, name: &str) -> Option<String> {
-        self.in_closure_body.then_some(())?;
+        if !self.in_closure_body
+            || !self
+                .enclosing_scopes
+                .iter()
+                .any(|frame| frame.has_future_sigilless(name))
+        {
+            return None;
+        }
         self.enclosing_scopes
             .iter()
             .rev()
