@@ -325,8 +325,10 @@ impl Interpreter {
         }
 
         if let Some(slot) = self.multi_dim_slot_ref(&target, &dims)? {
+            // The one-leaf list is a slice lvalue like any other: flagged at
+            // its producer, as `bound_slice_array` flags the others.
             self.stack.push(if assoc_scalar_slice {
-                Value::array(vec![slot.into_container_ref()])
+                Value::array(vec![slot.into_container_ref()]).with_bound_slice_flag()
             } else {
                 slot
             });

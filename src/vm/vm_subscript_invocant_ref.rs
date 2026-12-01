@@ -535,7 +535,13 @@ impl Interpreter {
             return None;
         }
         let index = self.stack[n - 1].clone();
-        let target = self.stack[n - 2].clone();
+        // A scalar holding the container (`$h{'a', 'b'}`, a chained
+        // `%d<a>{'x', 'y'}`) selects from the container it holds.
+        let target = if self.stack[n - 2].is_container_ref() {
+            self.stack[n - 2].deref_container()
+        } else {
+            self.stack[n - 2].clone()
+        };
         let keys: Vec<Value> = match index.view() {
             ValueView::Array(items, _) => items.to_vec(),
             ValueView::Range(..)

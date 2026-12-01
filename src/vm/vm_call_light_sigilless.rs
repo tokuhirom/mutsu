@@ -298,7 +298,7 @@ impl Interpreter {
 
     /// An Array the general binder treats as a multi-dimensional slice
     /// lvalue (a list of element cells), which binds writable element-wise.
-    // Cost: O(1) for a non-Array; O(n), n = elements, otherwise.
+    // Cost: O(1).
     fn light_sigilless_array_is_slice(value: &Value) -> bool {
         value.as_array_data().is_some() && crate::runtime::types::is_multidim_slice_cells(value)
     }

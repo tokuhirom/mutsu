@@ -14,31 +14,22 @@ use super::*;
 /// `pair_as_positional` for `.first`/etc. over Hash/Pair elements) is passed,
 /// it must bind to such a plain param positionally rather than be siphoned off
 /// as a named argument.
-/// Whether `value` is a multi-dimensional slice lvalue produced by
-/// `MultiDimIndexBindRef` for a subscript with a slice dimension — a plain,
-/// non-empty list whose elements are ALL shared `ContainerRef` cells (one per
-/// selected leaf). A raw `\target` bound to such a value is writable: a later
-/// `target = v` distributes the RHS element-wise through the cells.
+/// Whether `value` is a slice lvalue: a list of shared `ContainerRef` cells,
+/// one per selected leaf, that a subscript with a slice dimension produced for
+/// a bind (`MultiDimIndexBindRef`, `f(@a[0, 2])`, #13786). A raw `\target`
+/// bound to such a value is writable: a later `target = v` distributes the
+/// RHS element-wise through the cells.
 ///
-/// It walks the argument's elements, which another thread may be pushing to
-/// (an array passed to a routine from several `start` blocks), so the walk
-/// excludes structural writers (ADR-0068, #13016).
-///
-/// A one-dimensional slice argument (`f(@a[0, 2])`, #13786) arrives already
-/// flagged by its producer ([`crate::value::Value::bound_slice_array`]), which
-/// identifies it without reading its contents, an empty selection included.
-// Cost: O(1) for a flagged slice; O(n), n = the array's elements, otherwise
-// (the walk stops at the first non-cell).
+/// Every producer flags the list it makes ([`crate::value::Value::bound_slice_array`]),
+/// so the flag alone answers, an empty selection included. The contents are
+/// not a signal: an ordinary Array whose elements are all cells (every element
+/// a `for` loop's rw topic has been bound to) is not a slice, and reading it as
+/// one re-homed each such Array in a flagged copy on every bind -- a copy no
+/// type-check memo could key, so JSON::Fast's `jsonify` took the full check
+/// for every `nqp::istype` of every array it wrote after the first.
+// Cost: O(1).
 pub(crate) fn is_multidim_slice_cells(value: &crate::value::Value) -> bool {
-    let crate::value::ValueView::Array(items, ..) = value.view() else {
-        return false;
-    };
-    if value.is_bound_slice() {
-        return true;
-    }
-    let _structure =
-        crate::value::container_lock::ContainerStructGuard::acquire_for(None, value);
-    !items.is_empty() && items.iter().all(crate::value::Value::is_container_ref)
+    matches!(value.view(), crate::value::ValueView::Array(..)) && value.is_bound_slice()
 }
 
 /// A parameter as raku spells it in an error message. `ParamDef::name` carries
