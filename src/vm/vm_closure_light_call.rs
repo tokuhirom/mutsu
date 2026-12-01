@@ -85,7 +85,7 @@ impl Interpreter {
     /// that decode: such a body binds no `is rw` parameter, so nothing reads
     /// them.
     // Cost: O(p + u + a), as `try_call_closure_light`, a = the call site's
-    // argument descriptors.
+    // argument descriptors plus the items a `|slip` argument spreads into.
     pub(super) fn try_value_call_closure_light(
         &mut self,
         code: &CompiledCode,
@@ -119,9 +119,31 @@ impl Interpreter {
             return None;
         }
         let kinds = Self::stack_arg_kinds(code, arg_sources_idx);
-        if kinds.named || kinds.slip {
+        if kinds.named {
             return None;
         }
+        // A `|slip` argument (`f(|$A[1..3])`) is spread into positionals
+        // exactly as the ordinary value call spreads it
+        // (`spread_call_args_by_syntax`), into a copy: the stack stays as it
+        // was until the call is admitted. A spread item the slip marked as a
+        // named argument (a Pair) declines.
+        let spread = if kinds.slip {
+            let (args, _) = Self::spread_call_args_by_syntax(
+                code,
+                self.stack[start..].to_vec(),
+                arg_sources_idx,
+                None,
+            );
+            if args
+                .iter()
+                .any(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+            {
+                return None;
+            }
+            Some(args)
+        } else {
+            None
+        };
         let sources_any = Self::arg_sources_name_any(code, arg_sources_idx);
         let param_syms = data.param_name_syms();
         let bind = self.closure_light_admits(
@@ -129,10 +151,13 @@ impl Interpreter {
             &cc,
             shape,
             param_syms,
-            &self.stack[start..],
+            spread.as_deref().unwrap_or(&self.stack[start..]),
             sources_any,
         )?;
-        let base = self.bind_closure_light(bind, arity, |me, i| me.stack[start + i].clone())?;
+        let base = match &spread {
+            Some(args) => self.bind_closure_light(bind, args.len(), |_, i| args[i].clone())?,
+            None => self.bind_closure_light(bind, arity, |me, i| me.stack[start + i].clone())?,
+        };
         self.stack.truncate(start - 1);
         // The closure entry's own unit switch (`call_compiled_closure_with_topic`)
         // and `use fatal` scope (`call_compiled_closure_at`).
