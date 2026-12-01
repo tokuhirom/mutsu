@@ -183,3 +183,75 @@ impl NanBox {
         f(guard.repr.as_mut().expect("set above"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn array_word(data: &Gc<ArrayData>) -> NanBox {
+        NanBox::from_repr(ValueRepr::Array(data.clone(), ArrayKind::Array))
+    }
+
+    #[test]
+    fn an_edit_through_the_node_leaves_the_word_and_its_reference() {
+        let data = Gc::new(ArrayData::default());
+        let mut word = array_word(&data);
+        let before = word.bits();
+        word.with_repr_mut(|repr| {
+            // Lent, not cloned and not vacated: the place's one reference.
+            assert_eq!(data.strong_count(), 2);
+            let ValueRepr::Array(items, _) = repr else {
+                panic!("decoded as {repr:?}");
+            };
+            assert!(Gc::ptr_eq(items, &data));
+        });
+        assert_eq!(word.bits(), before);
+        assert_eq!(data.strong_count(), 2);
+        drop(word);
+        assert_eq!(data.strong_count(), 1);
+    }
+
+    #[test]
+    fn a_changed_payload_is_written_back_and_the_old_one_released() {
+        let old = Gc::new(ArrayData::default());
+        let new = Gc::new(ArrayData::default());
+        let mut word = array_word(&old);
+        word.with_repr_mut(|repr| {
+            *repr = ValueRepr::Array(new.clone(), ArrayKind::List);
+        });
+        assert_eq!(old.strong_count(), 1, "the edit dropped the old payload once");
+        assert_eq!(new.strong_count(), 2);
+        match word.into_repr() {
+            ValueRepr::Array(back, kind) => {
+                assert!(Gc::ptr_eq(&back, &new));
+                assert_eq!(kind, ArrayKind::List);
+            }
+            other => panic!("decoded as {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_unwinding_edit_leaves_the_value_in_place() {
+        let data = Gc::new(ArrayData::default());
+        let mut word = array_word(&data);
+        let before = word.bits();
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            word.with_repr_mut(|_| panic!("edit failed"));
+        }));
+        assert!(unwound.is_err());
+        assert_eq!(word.bits(), before);
+        assert_eq!(data.strong_count(), 2, "neither released nor duplicated");
+    }
+
+    #[test]
+    fn a_boxed_kind_still_round_trips_through_the_vacating_path() {
+        let mut word = NanBox::from_repr(ValueRepr::Range(1, 5));
+        assert!(!decode_moves_payload(word.bits()));
+        word.with_repr_mut(|repr| {
+            if let ValueRepr::Range(_, end) = repr {
+                *end = 9;
+            }
+        });
+        assert!(matches!(word.into_repr(), ValueRepr::Range(1, 9)));
+    }
+}
