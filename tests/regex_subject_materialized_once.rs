@@ -99,3 +99,38 @@ fn literal_subst_slow_path_publishes_one_subject_for_every_match() {
          t/regex/subst/subst-slow-path-linear.t)"
     );
 }
+
+/// A short line matched against several patterns in a row, and one constant
+/// matched in a loop: 400 `~~` over 200 lines' worth of short subjects. The
+/// subject cache only keeps long subjects, so before the short-subject memo
+/// each `~~` collected its subject's chars again (one target per match, ~600
+/// here). Mutating the subject in between must still match the new text.
+const SHORT_SUBJECT_PROGRAM: &str = r#"
+my @lines = (^100).map({ "line $_ price=4{$_}kg" });
+my $n = 0;
+for @lines -> $l {
+    $n++ if $l ~~ / \d+ 'kg' /;
+    $n++ if $l ~~ / 'price=' /;
+    $n++ if $l ~~ / <?after '='> \d /;
+}
+for ^100 { $n++ if "hello world 42" ~~ / \d+ / }
+my $s = "ab";
+$n++ if $s ~~ / b $ /;
+$s ~= "c";
+$n++ if $s ~~ / c $ /;
+$n++ unless $s ~~ / b $ /;
+say $n;
+"#;
+
+#[test]
+fn a_short_subject_matched_repeatedly_is_collected_once() {
+    let (stdout, targets) = run_counting_match_targets(SHORT_SUBJECT_PROGRAM);
+    assert_eq!(stdout, "403", "the matches no longer answer what they did");
+    // One per line and one for the constant, plus the mutated string's two
+    // payloads: ~104. Per-match collection would be ~400.
+    assert!(
+        targets <= 130,
+        "match_targets={targets} over 403 matches of short subjects — a \
+         repeated `~~` on one short payload collects its chars per match again"
+    );
+}
