@@ -225,11 +225,12 @@ impl Interpreter {
     // one readonly-set probe.
     #[inline]
     pub(super) fn for_topic_slot_is_readonly_value(&self, code: &CompiledCode, slot: u32) -> bool {
-        code.locals_sym.get(slot as usize) == Some(&crate::symbol::wk::for_topic())
-            && self
-                .locals
-                .get(slot as usize)
-                .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
+        code.locals_sym.get(slot as usize).is_some_and(|sym| {
+            *sym == crate::symbol::wk::for_topic() || *sym == crate::symbol::wk::loop_topic()
+        }) && self
+            .locals
+            .get(slot as usize)
+            .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
             && self.is_readonly("_")
     }
 
