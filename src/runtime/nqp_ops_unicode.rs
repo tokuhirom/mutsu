@@ -134,9 +134,10 @@ fn value_name_code(name: &str) -> Option<i64> {
     }) {
         return Some(PROP_SCRIPT);
     }
-    crate::builtins::unicode_blocks::BLOCK_VALUE_NAMES
-        .iter()
-        .any(|names| names.iter().any(|n| name_matches(name, n)))
+    (0..crate::builtins::unicode_blocks::BLOCK_COUNT)
+        .any(|i| {
+            crate::builtins::unicode_blocks::block_value_names(i).any(|n| name_matches(name, n))
+        })
         .then_some(PROP_BLOCK)
 }
 
@@ -248,9 +249,11 @@ fn value_code(op: &str, code: i64, name: &str) -> Result<i64, RuntimeError> {
                 .iter()
                 .position(|&(short, long)| name_matches(name, short) || name_matches(name, long))
                 .map_or(0, |i| i as i64),
-            Prop::Block => crate::builtins::unicode_blocks::BLOCK_VALUE_NAMES
-                .iter()
-                .position(|names| names.iter().any(|n| name_matches(name, n)))
+            Prop::Block => (0..crate::builtins::unicode_blocks::BLOCK_COUNT)
+                .position(|i| {
+                    crate::builtins::unicode_blocks::block_value_names(i)
+                        .any(|n| name_matches(name, n))
+                })
                 .map_or(0, |i| i as i64 + 1),
             // A binary property's only value name is its own name (or an
             // alias of it), which is the value 1 (measured: `unipvalcode` of
@@ -323,7 +326,7 @@ pub(super) fn call_nqp_unicode_op(op: &str, args: &[Value]) -> Option<Result<Val
                     Some(Prop::Block) => u32::try_from(cp)
                         .ok()
                         .and_then(crate::builtins::unicode_blocks::block_index)
-                        .map_or("No_Block", |i| crate::builtins::unicode_blocks::BLOCKS[i].2),
+                        .map_or("No_Block", crate::builtins::unicode_blocks::block_name),
                     _ => "",
                 })
             })
