@@ -753,7 +753,7 @@ impl Interpreter {
                         let varref_name =
                             raw_arg.and_then(|a| varref_from_value(a).map(|(name, _)| name));
                         let source_readonly = match varref_name {
-                            Some(name) => name != "self" && self.name_is_readonly_binding(&name),
+                            Some(name) => self.name_is_readonly_binding(&name),
                             None => arg_idx
                                 .and_then(|idx| {
                                     self.pending_call_arg_sources
