@@ -243,12 +243,20 @@ impl Interpreter {
             && self.is_readonly("_")
     }
 
-    /// Whether the sigiled variable `sym` in local `slot` is a readonly binding: bound to a value
-    /// (`my $i := 5`, `my $y := $readonly-param`) or a readonly alias (a
-    /// pointy `for` parameter). It has no container to hand on, so a callee
-    /// receives its value and an `is rw` parameter refuses it, as rakudo does
-    /// (ADR-19693 D2, #19694). The verdict is the one the assignment check
+    /// Whether the sigiled variable `sym` in local `slot` is bound straight to
+    /// a value (`my $i := 5`): it has no container to hand on, so a callee
+    /// receives its value, an `is rw` parameter refuses it and a multi's
+    /// `is rw` candidate does not match it, as in rakudo (ADR-19693 D2,
+    /// #19694). The verdict is the one the assignment check
     /// (`exec_check_read_only_op_gated`) reaches for the same name.
+    ///
+    /// A readonly *alias* ([`ReadonlyKind::Alias`]: a readonly parameter, a
+    /// pointy `for` parameter) is not handed on. The binders already refuse
+    /// it by name (#19713), and a bind of it (`my $c := $ro`) must keep the
+    /// alias, so that `$c = 3` still reports a readonly variable rather than
+    /// an immutable value.
+    ///
+    /// [`ReadonlyKind::Alias`]: crate::ast::ReadonlyKind::Alias
     // Cost: O(1) when the gates clear; else O(c) for a binding cell's chain,
     // c bounded by `MAX_BINDING_CHAIN`, plus one readonly-set probe.
     pub(super) fn wrap_source_readonly_binding(
@@ -273,7 +281,9 @@ impl Interpreter {
         }
         if crate::value::readonly_binding_cells_possible() {
             match self.slot_rebind_decision(slot) {
-                Some(FreeVarBinding::Readonly(..)) => return true,
+                Some(FreeVarBinding::Readonly(kind, _)) => {
+                    return kind != crate::ast::ReadonlyKind::Alias;
+                }
                 Some(FreeVarBinding::Writable) => return false,
                 None => {}
             }
@@ -282,7 +292,8 @@ impl Interpreter {
         // assignment check. A value-bound slot may still hold a cell (mutsu's
         // representation of the bind), which is not a container the program
         // can write through.
-        self.is_readonly_sym(sym)
+        self.readonly_kind_sym(sym)
+            .is_some_and(|kind| kind != crate::ast::ReadonlyKind::Alias)
             && !self
                 .locals
                 .get(slot as usize)
