@@ -2181,15 +2181,26 @@ impl Interpreter {
                         // those delegate to what the override yields rather
                         // than to the raw storage (the interpreter-entry twin
                         // in `methods_call_dispatch.rs` does the same).
-                        let storage =
-                            match self.positional_subclass_iteration_source(&target, method) {
-                                Some(source) => source?,
-                                None => attributes
-                                    .as_map()
-                                    .get(crate::symbol::wk::array_storage())
-                                    .cloned()
-                                    .unwrap_or(Value::real_array(Vec::new())),
-                            };
+                        let iteration_source =
+                            self.positional_subclass_iteration_source(&target, method);
+                        let raw_storage = iteration_source.is_none();
+                        let storage = match iteration_source {
+                            Some(source) => source?,
+                            None => attributes
+                                .as_map()
+                                .get(crate::symbol::wk::array_storage())
+                                .cloned()
+                                .unwrap_or(Value::real_array(Vec::new())),
+                        };
+                        // The element producers hand out the backing array's own
+                        // element containers, as for a plain `Array` (#19736).
+                        if raw_storage
+                            && let Some(produced) =
+                                self.try_element_container_producer(&storage, method, &args)
+                        {
+                            self.stack.push(produced);
+                            return Ok(());
+                        }
                         // For mutating methods, delegate and return the result
                         // (the actual mutation is handled in the mut path)
                         if !skip_native
