@@ -80,11 +80,11 @@ impl Compiler {
     /// A readonly scalar read, possibly parenthesized.
     // Cost: O(d), d = the depth of the lexical scope chain.
     fn readonly_bind_source(&self, rhs: &Expr) -> bool {
-        match rhs {
-            Expr::Grouped(inner) => self.readonly_bind_source(inner),
-            Expr::Var(src) => self.is_readonly_scalar_param(src),
-            _ => false,
+        let mut rhs = rhs;
+        while let Expr::Grouped(inner) = rhs {
+            rhs = inner;
         }
+        matches!(rhs, Expr::Var(src) if self.is_readonly_scalar_param(src))
     }
 
     /// A `$` variable's name as the AST spells it: no sigil, no twigil, no
