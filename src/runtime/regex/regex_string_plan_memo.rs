@@ -122,7 +122,11 @@ impl Interpreter {
         });
         let plain = match known {
             Some((false, _)) => return StringPlan::Full,
-            Some((true, Some(plan))) => return StringPlan::Plan(plan),
+            Some((true, Some(plan))) => {
+                // A plan cache hit, as `parse_regex`'s would have been.
+                crate::vm::vm_stats::record_regex_parse_cache(true);
+                return StringPlan::Plan(plan);
+            }
             Some((true, None)) => true,
             None => {
                 Self::parse_anchored_single_subrule(pattern).is_none()
