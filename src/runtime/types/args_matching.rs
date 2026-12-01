@@ -752,17 +752,22 @@ impl Interpreter {
                     if (is_varref || has_arg_source) && !is_container && !is_proxy {
                         let varref_name =
                             raw_arg.and_then(|a| varref_from_value(a).map(|(name, _)| name));
-                        let source_readonly = match varref_name {
-                            Some(name) => self.name_is_readonly_binding(&name),
-                            None => arg_idx
+                        let source_name = varref_name.as_deref().or_else(|| {
+                            arg_idx
                                 .and_then(|idx| {
                                     self.pending_call_arg_sources
                                         .as_ref()
                                         .and_then(|sources| sources.get(idx))
                                         .and_then(|name| name.as_deref())
                                 })
-                                .is_some_and(|name| self.name_is_readonly_binding(name)),
-                        };
+                        });
+                        // The invocant is a frame fixture, not a caller variable.
+                        // Its source spelling can look like a VarRef even though
+                        // the binder cannot alias it to an `is rw` parameter.
+                        let frame_self = source_name == Some("self")
+                            && self.frame_fixture_value(crate::symbol::wk::self_()).is_some();
+                        let source_readonly = frame_self
+                            || source_name.is_some_and(|name| self.name_is_readonly_binding(name));
                         if source_readonly {
                             return Ok(false);
                         }
