@@ -57,10 +57,7 @@ impl CellEdit {
     /// Start editing what `cell` holds.
     // Cost: O(1): one mutex acquisition and one refcount increment.
     pub(crate) fn begin(cell: Gc<ContainerCell>) -> Self {
-        let value = cell
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let value = cell.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let before = value.nanbox_bits();
         Self {
             cell,
@@ -68,7 +65,6 @@ impl CellEdit {
             value,
         }
     }
-
 }
 
 impl Drop for CellEdit {
@@ -185,7 +181,10 @@ mod tests {
 
     fn array_cell() -> (Gc<ContainerCell>, Gc<ArrayData>) {
         let node = Gc::new(ArrayData::default());
-        let value = Value::from_repr(crate::value::ValueRepr::Array(node.clone(), ArrayKind::Array));
+        let value = Value::from_repr(crate::value::ValueRepr::Array(
+            node.clone(),
+            ArrayKind::Array,
+        ));
         (Gc::new(ContainerCell::new(value)), node)
     }
 
@@ -212,13 +211,20 @@ mod tests {
         let (cell, old) = array_cell();
         let new = Gc::new(ArrayData::default());
         let mut edit = CellEdit::begin(cell.clone());
-        *edit = Value::from_repr(crate::value::ValueRepr::Array(new.clone(), ArrayKind::Array));
+        *edit = Value::from_repr(crate::value::ValueRepr::Array(
+            new.clone(),
+            ArrayKind::Array,
+        ));
         // A reader cloning the slot during the edit gets the old container,
         // with a reference of its own.
         let seen = cell.lock().unwrap().clone();
         drop(edit);
         assert!(matches!(seen.view(), ValueView::Array(n, _) if Gc::ptr_eq(&n, &old)));
-        assert_eq!(old.strong_count(), 2, "ours and the reader's: the slot let go");
+        assert_eq!(
+            old.strong_count(),
+            2,
+            "ours and the reader's: the slot let go"
+        );
         drop(seen);
         assert_eq!(old.strong_count(), 1);
         let now = cell.lock().unwrap().clone();

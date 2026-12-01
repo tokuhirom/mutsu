@@ -1940,7 +1940,9 @@ impl Interpreter {
                     // would detach the bind by overwriting the cell with a fresh
                     // hash — see `my %h := %g; %h{'x'|'y'} = v`).
                     if !matches!(
-                        self.place_root_mut(place, &var_name).as_deref_mut().map(|c| c.view()),
+                        self.place_root_mut(place, &var_name)
+                            .as_deref_mut()
+                            .map(|c| c.view()),
                         Some(ValueView::Hash(_))
                     ) {
                         self.place_env_insert(place, &var_name, Value::hash(ValueMap::default()));
@@ -1954,7 +1956,8 @@ impl Interpreter {
                 } else if let Some(idx_usize) = Self::index_to_usize(key) {
                     // For array variables with junction index, use numeric indices
                     // (descend through any `:=`-bound cell, same as the hash arm).
-                    self.place_root_mut(place, &var_name).as_deref_mut()
+                    self.place_root_mut(place, &var_name)
+                        .as_deref_mut()
                         .and_then(|container| {
                             container.with_array_mut(|items, _| -> Result<(), RuntimeError> {
                                 let arr = crate::value::gc_data_mut(items);
@@ -3033,8 +3036,9 @@ impl Interpreter {
                 // root found above is not the env entry itself (#14637).
                 let mut vivified_root: Option<Value> = None;
                 let mut root_cell_addr: Option<usize> = None;
-                if let Some(container) =
-                    self.place_root_mut_tracked(place, &var_name, &mut root_cell_addr).as_deref_mut()
+                if let Some(container) = self
+                    .place_root_mut_tracked(place, &var_name, &mut root_cell_addr)
+                    .as_deref_mut()
                 {
                     // ADR-0068 §2/§4 step 2: this is the element store the
                     // name-keyed cross-thread lane hands the write to when the
@@ -4503,7 +4507,8 @@ impl Interpreter {
         }
         let mut nested_cell_addr: Option<usize> = None;
         if let Some(handled) = self
-            .place_root_mut_tracked(place, &var_name, &mut nested_cell_addr).as_deref_mut()
+            .place_root_mut_tracked(place, &var_name, &mut nested_cell_addr)
+            .as_deref_mut()
             .and_then(|container| {
                 // An `is Array` subclass root is mutated through its backing
                 // storage, shared with the instance (#12907).
@@ -4696,7 +4701,8 @@ impl Interpreter {
         }
         // Same ADR-0068 §4 step 3 exclusion as the array-outer arm above.
         let mut nested_cell_addr: Option<usize> = None;
-        self.place_root_mut_tracked(place, &var_name, &mut nested_cell_addr).as_deref_mut()
+        self.place_root_mut_tracked(place, &var_name, &mut nested_cell_addr)
+            .as_deref_mut()
             .and_then(|container| {
                 // An `is Hash` subclass root is mutated through its backing
                 // storage, shared with the instance (#12907).
