@@ -398,70 +398,9 @@ impl Interpreter {
         // grows instead of deadlocking. If no thread can be had for it at all
         // (ADR-0123), the promise breaks with a catchable X::AdHoc.
         let reject_promise = promise.clone();
+        let task = super::start_task::StartTask::new(thread_interp, block, promise);
         crate::runtime::worker_pool::submit_or_reject(
-            move || {
-                // CP-3 collapse: the thread's cloned Interpreter *is* the VM — run the
-                // block on it directly instead of wrapping it in a sub-VM.
-                let mut thread_interp = thread_interp;
-                let forked_with = thread_interp.adopt_worker_warm_caches();
-                promise.set_thread_id(crate::runtime::current_mutsu_thread_id());
-                // Worker bodies run via `call_value` without the main thread's
-                // `run_top` panic boundary, so guard them here: a Rust panic in
-                // user code becomes a catchable broken-Promise error (X::AdHoc)
-                // instead of silently killing the thread (hanging `await`) or
-                // aborting the process.
-                let result =
-                    crate::vm::guard_worker_panic(|| thread_interp.call_value(block, vec![]));
-                thread_interp.leave_worker_warm_caches(forked_with);
-                match result {
-                    Ok(result) => {
-                        let output = std::mem::take(&mut thread_interp.output_sink_mut().output);
-                        let stderr =
-                            std::mem::take(&mut thread_interp.output_sink_mut().stderr_output);
-                        // Release the worker's own references (frames,
-                        // registers, lexicals) before the awaiter can see the
-                        // result: dropped after `keep`, they could be the last
-                        // references to it, and its DESTROYs would then be
-                        // queued on this worker instead of the awaiter
-                        // (#19546).
-                        drop(thread_interp);
-                        promise.keep(result, output, stderr);
-                    }
-                    Err(e) => {
-                        let output = std::mem::take(&mut thread_interp.output_sink_mut().output);
-                        let stderr =
-                            std::mem::take(&mut thread_interp.output_sink_mut().stderr_output);
-                        let error_val = if let Some(ex) = e.exception {
-                            *ex
-                        } else {
-                            Value::str(e.message.into_owned())
-                        };
-                        promise.break_with(error_val.clone(), output, stderr);
-                        // Already sunk and unobserved: the program dies of it now,
-                        // from this worker (#9767). A user `uncaught_handler`
-                        // replaces that default below.
-                        if crate::runtime::native_methods::state_scheduler::get_uncaught_handler()
-                            .is_none()
-                            && let Some(unhandled) = promise.take_unhandled_break()
-                        {
-                            let _ = thread_interp.die_of_unhandled_break(unhandled);
-                        }
-                        // Call uncaught_handler if set, running in a helper thread
-                        // so we don't block the promise thread.
-                        if let Some(handler) =
-                            crate::runtime::native_methods::state_scheduler::get_uncaught_handler()
-                        {
-                            let handler_interp = thread_interp.clone_for_thread();
-                            let ex_val = error_val;
-                            // Pooled (ADR-0020 slice 3): short one-shot callback.
-                            crate::runtime::worker_pool::submit(move || {
-                                let mut handler_interp = handler_interp;
-                                let _ = handler_interp.call_value(handler, vec![ex_val]);
-                            });
-                        }
-                    }
-                }
-            },
+            move || task.run(),
             move |err| {
                 let error_val = err
                     .to_runtime_error()

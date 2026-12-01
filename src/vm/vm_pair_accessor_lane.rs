@@ -49,6 +49,14 @@ impl Interpreter {
     /// from `self`, is ruled out by the site's static verdict. Pushes the
     /// answer and returns `Some` when the lane answered, `None` (nothing
     /// changed) otherwise.
+    ///
+    /// It runs first at the site, in front of every other layer, so a
+    /// `.key`/`.value` pays for none of their probes. None of them answers
+    /// such a call differently: the out-of-band named and lazy named layers
+    /// need arguments (`named_spec_idx` is `None` and the arity 0 here), the
+    /// site cache and the constructor front take only an instance receiver or
+    /// `.new`, the `.VAR` check only `.VAR`, and the scalar-row and site lanes
+    /// answer from the same built-in `Pair` row when they answer at all.
     // Cost: O(1).
     pub(super) fn try_pair_accessor_site_front(
         &mut self,
@@ -61,11 +69,16 @@ impl Interpreter {
             target_name_idx,
             modifier_idx: None,
             quoted: false,
+            named_spec_idx: None,
             ..
         } = code.ops[ip]
         else {
             return None;
         };
+        // Every other method leaves here, before any state is read.
+        if !crate::sym_in!(code.const_sym(name_idx), "key" | "value") {
+            return None;
+        }
         if !self.pending_rw_writeback_sources.is_empty()
             || !self.pending_local_updates.is_empty()
             || !Self::method_site_static_ok(code, ip)
@@ -83,6 +96,9 @@ impl Interpreter {
         self.sync_source_line(code, ip);
         crate::vm::vm_stats::record_method_dispatch();
         self.caches.ctor_lane_candidate = None;
+        // The site cache arms each site it sees for the dispatch to record;
+        // this call never reached it, so no earlier site's arm may stay set.
+        self.caches.method_site_ic_site = None;
         Some(match result {
             Ok(value) => {
                 self.stack.push(value);
@@ -148,34 +164,30 @@ impl Interpreter {
             return None;
         }
         let target = self.stack.last()?;
-        if !matches!(
-            target.view(),
-            ValueView::Pair(..) | ValueView::ValuePair(..)
-        ) || target.quanthash_weight_source().is_some()
-        {
+        if !target.is_any_pair_value() || target.quanthash_weight_source().is_some() {
             return None;
         }
-        let target = target.clone();
         let target_name = Self::const_str(code, target_name_idx);
         // For a plain built-in receiver such as a Pair, `user_shadows_builtin`
         // is exactly this `augment` probe (its `_` arm; `key`/`value` are no
         // MOP pseudo-method, and its deferral early-out only answers `false`),
         // so it is not asked a second time.
-        if self.shared_array_lane_applies(target_name, &target)
-            || self.native_lever_a_user_override_sym(&target, name)
+        if self.shared_array_lane_applies(target_name, target)
+            || self.pair_accessor_overridden(name)
         {
             return None;
         }
         // The checks above leave only the built-in `Pair` row to answer, so
         // call it directly: the generic method-table walk that would find it
-        // cost ~3,000 instructions a call.
-        let want_ref = self.accessor_ref_pending;
-        let value = if want_ref {
-            pair_value_ref(&target).map(Ok)
+        // cost ~3,000 instructions a call. The row reads the receiver where it
+        // sits; it is popped once the row has answered.
+        let target = self.stack.last()?;
+        let value = if self.accessor_ref_pending {
+            pair_value_ref(target).map(Ok)
         } else if name == crate::sym!("key") {
-            crate::builtins::method_table::pair_key_row(&target, &[])
+            crate::builtins::method_table::pair_key_row(target, &[])
         } else {
-            crate::builtins::method_table::pair_value_row(&target, &[])
+            crate::builtins::method_table::pair_value_row(target, &[])
         }?;
         self.stack.pop();
         self.accessor_ref_pending = false;
@@ -184,5 +196,36 @@ impl Interpreter {
         self.dispatch.method_dispatch_pure = true;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "pair-accessor-lane");
         Some(value)
+    }
+
+    /// Whether a user `augment` takes `.key` (`name`) or `.value` from the
+    /// built-in `Pair` row: [`Self::native_lever_a_user_override_sym`] for the
+    /// Pair on top of the stack, memoized per registry method generation.
+    ///
+    /// For a plain Pair the probe's answer is its `(Pair, name)` cache entry
+    /// unless a native-base bypass is active, which can only turn it into
+    /// `false`. So an answer probed with no bypass active is remembered, and a
+    /// remembered `false` stands for every later call of the generation; a
+    /// remembered `true`, or no answer yet, probes again.
+    // Cost: O(1) on a remembered `false`; else the probe, O(1) amortized.
+    fn pair_accessor_overridden(&mut self, name: Symbol) -> bool {
+        let generation = self.registry().method_generation;
+        let idx = usize::from(name == crate::sym!("value"));
+        let (memo_generation, answers) = self.caches.pair_accessor_override;
+        if memo_generation == generation && answers[idx] == Some(false) {
+            return false;
+        }
+        let Some(target) = self.stack.last().cloned() else {
+            return true;
+        };
+        let answer = self.native_lever_a_user_override_sym(&target, name);
+        if self.dispatch.native_base_bypass.is_none() {
+            let memo = &mut self.caches.pair_accessor_override;
+            if memo.0 != generation {
+                *memo = (generation, [None, None]);
+            }
+            memo.1[idx] = Some(answer);
+        }
+        answer
     }
 }
