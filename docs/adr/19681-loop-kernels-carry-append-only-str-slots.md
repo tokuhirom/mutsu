@@ -1,7 +1,7 @@
 # ADR-19681: Loop kernels carry append-only `Str` slots, rolled back by truncation on a bail
 
 - **Status**: Accepted (maintainer (via orchestrator chat, 2026-11-29); recorded in [#19687](https://github.com/tokuhirom/mutsu/pull/19687#issuecomment-7264817526); proposed 2026-11-29)
-- **Amendment D6** (the run holds the buffer): Proposed 2026-12-01. It revises D2 and takes up an alternative §6 rejected.
+- **Amendment D6** (the run holds the buffer): Accepted (maintainer (via orchestrator chat, 2026-12-01); recorded in [#19745](https://github.com/tokuhirom/mutsu/pull/19745#issuecomment-7302098753); proposed 2026-12-01). It revises D2 and takes up an alternative §6 rejected.
 - **Issue**: [#19681](https://github.com/tokuhirom/mutsu/issues/19681)
 - **Related**:
   - [ADR-19288](19288-native-int-num-kernels.md): native kernels. This ADR answers its §6 open
@@ -129,7 +129,7 @@ included. Nothing is reconstructed mid-iteration, so this is bail-and-rerun, not
   to the helper directly, or appending ASCII literals inline after one uniqueness check per
   iteration, would cut it further; measure it before adding either.
 
-## Amendment 2026-12-01 (Proposed): D6, the run holds the slot's buffer
+## Amendment 2026-12-01 (Accepted): D6, the run holds the slot's buffer
 
 ### Context
 
