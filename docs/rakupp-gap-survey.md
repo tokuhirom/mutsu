@@ -468,8 +468,8 @@ rakupp's 0.78 ms. The remainder is roughly 31 Ir of kernel loop (counter, snapsh
 A second follow-up made the helper's steady state a leaf. It inlines the unique-flat-buffer push
 into the helper entry, moves every other shape to a cold path, and has the `Str` probe test the
 word's tag with one masked compare instead of `classify`. That brings the loop to **~95 Ir per
-iteration**. The local release-build `string-concat@section` median went from ~2.35 ms to
-~1.56 ms (rakupp ~1.0 ms on the same container). What is left is ~31 Ir of kernel loop and
+iteration**. The fastest local release-build `string-concat@section` run went from ~1.85 ms to
+~1.51 ms (rakupp ~1.0 ms on the same container). What is left is ~31 Ir of kernel loop and
 ~64 Ir of helper. The largest single item in the helper is `Arc::get_mut`'s weak-count
 compare-exchange: few instructions, but a locked operation.
 

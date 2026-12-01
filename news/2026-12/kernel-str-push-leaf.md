@@ -16,5 +16,5 @@ goes through that probe.
 
 The loop now costs ~95 instructions per iteration, down from ~142 (callgrind,
 150k/300k iterations). On a 4-core container, with release builds of the same
-tree, the local `string-concat@section` median dropped from ~2.35 ms to
-~1.56 ms, against rakupp v5.9.0's ~1.0 ms (#19681).
+tree, the fastest local `string-concat@section` run dropped from ~1.85 ms to
+~1.51 ms, against rakupp v5.9.0's ~1.0 ms (#19681).
