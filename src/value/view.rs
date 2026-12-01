@@ -1227,6 +1227,26 @@ impl Value {
         detached
     }
 
+    /// The container an `@` variable's list assignment stores: like
+    /// [`Value::copy_for_list_assignment`], but the result never keeps holes
+    /// or an `is default(...)` it did not declare, also when the array is
+    /// unshared. An unshared array reaching an assignment is a temporary
+    /// (`my @c = @a.clone`, `my @p = $s.split(" ")`): it becomes the
+    /// variable's container as is, with only its hole/default metadata
+    /// settled in place (#10360).
+    // Cost: O(1) for an unshared container without holes or a default; O(e),
+    // e = elements, otherwise.
+    pub(crate) fn into_list_assignment_container(self) -> Value {
+        let mut detached = self.copy_for_list_assignment();
+        detached.with_array_mut(|items, kind| {
+            if *kind != ArrayKind::Shaped && (items.initialized.is_some() || items.default.is_some())
+            {
+                Gc::make_mut(items).settle_for_list_assignment();
+            }
+        });
+        detached
+    }
+
     /// Run `f` on the hash payload if this is exactly a `Hash`.
     /// Returns `None` (without calling `f`) otherwise.
     #[inline]

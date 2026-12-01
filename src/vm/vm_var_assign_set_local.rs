@@ -2226,7 +2226,7 @@ impl Interpreter {
                         // containers, so bound refs must be snapshotted.
                         // The popped RHS is moved, not cloned: a temporary list
                         // (`my @a = $str.split(...)`) is then this target's only
-                        // holder, so `copy_for_list_assignment` below keeps it
+                        // holder, so `into_list_assignment_container` below keeps it
                         // instead of copying it element by element. A source
                         // another holder still has (`my @b = @a`) is copied
                         // there as before. Its Nil-ness was read above.
@@ -3638,7 +3638,7 @@ impl Interpreter {
             return Err(err);
         }
         // Moved, not cloned: a second holder would make every later
-        // copy-on-write test on the stored container (`copy_for_list_assignment`
+        // copy-on-write test on the stored container (`into_list_assignment_container`
         // below) see it as shared and copy it element by element. A bind reads
         // the value back from the slot, which the next block leaves untouched
         // for a bind.
@@ -3774,7 +3774,7 @@ impl Interpreter {
             // The copy is a list assignment's result: no holes and none of the
             // source's `is default` (#10360).
             self.locals[idx] = if name.starts_with('@') {
-                cur.copy_for_list_assignment()
+                cur.into_list_assignment_container()
             } else {
                 Self::detach_shared_container(cur)
             };
