@@ -248,29 +248,44 @@ impl FirstSet {
         mask[0] |= 1u64 << (b'\r' & 63);
         let ascii_rejected_before =
             |j: usize| j >= from && chars[j].is_ascii() && !self.contains(chars[j]);
-        // The loop below only `continue`s past an ASCII character the mask
-        // rejects, so it may start at the first position that is not one.
-        // When the mask is a few runs of characters (a literal's first
-        // character, a short alternation's, `\d`), that position is found a
-        // block at a time with a branch-free test the compiler vectorizes.
-        let start = match ascii_runs(&mask) {
-            Some(runs) => first_not_rejected(chars, from, last, runs),
-            None => from,
-        };
-        for i in start..=last {
+        // The walk below only steps past an ASCII character the mask
+        // rejects, so a run of those may be skipped whole. After a few in a
+        // row (a sparse set: a literal's first character, a short
+        // alternation's, `\d`), and when the mask is a few runs of
+        // characters, the next position that is not one is found a block at
+        // a time with a branch-free test the compiler vectorizes. A dense set
+        // stops the walk before it gets that far and never pays for it.
+        let mut runs: Option<Option<[(u32, u32); 4]>> = None;
+        let mut rejected = 0usize;
+        let mut i = from;
+        while i <= last {
             let cp = chars[i] as u32;
             if cp < 128 {
-                if mask[(cp >> 6) as usize] & (1u64 << (cp & 63)) != 0 && self.admits_at(chars, i) {
-                    return Some(i);
+                if mask[(cp >> 6) as usize] & (1u64 << (cp & 63)) != 0 {
+                    if self.admits_at(chars, i) {
+                        return Some(i);
+                    }
+                } else {
+                    rejected += 1;
+                    if rejected == SWEEP_AFTER
+                        && let Some(runs) = *runs.get_or_insert_with(|| ascii_runs(&mask))
+                    {
+                        rejected = 0;
+                        i = first_not_rejected(chars, i + 1, last, runs);
+                        continue;
+                    }
                 }
+                i += 1;
                 continue;
             }
+            rejected = 0;
             if i > from && ascii_rejected_before(i - 1) && self.admits_at(chars, i - 1) {
                 return Some(i - 1);
             }
             if self.admits_at(chars, i) {
                 return Some(i);
             }
+            i += 1;
         }
         let after = last + 1;
         if after < chars.len()
@@ -297,31 +312,31 @@ impl FirstSet {
 /// Block size of [`first_not_rejected`]'s sweep (as `regex_prefilter_find`'s).
 const SWEEP_BLOCK: usize = 32;
 
+/// Consecutive rejected ASCII characters [`FirstSet::find_admitted`] walks
+/// before it sweeps.
+const SWEEP_AFTER: usize = 8;
+
 /// The ASCII characters `mask` holds as at most four runs of consecutive code
 /// points, each `(first, last - first)`, padded to four by repeating one;
 /// `None` when they need more runs. A literal's first character, a short
 /// alternation of literals and `\d` (each with the `\r` the scan adds) take
 /// a few.
-// Cost: O(1) (128 bits, visited once).
+// Cost: O(1): a few word operations, and one step per run (at most four).
 fn ascii_runs(mask: &[u64; 2]) -> Option<[(u32, u32); 4]> {
+    let bits = (u128::from(mask[1]) << 64) | u128::from(mask[0]);
+    // A run starts at each set bit whose lower neighbour is clear.
+    let mut starts = bits & !(bits << 1);
+    if starts.count_ones() > 4 {
+        return None;
+    }
     let mut runs = [(0u32, 0u32); 4];
     let mut n = 0;
-    let bit = |cp: u32| mask[(cp >> 6) as usize] & (1u64 << (cp & 63)) != 0;
-    let mut cp = 0u32;
-    while cp < 128 {
-        if !bit(cp) {
-            cp += 1;
-            continue;
-        }
-        let first = cp;
-        while cp < 128 && bit(cp) {
-            cp += 1;
-        }
-        if n == runs.len() {
-            return None;
-        }
-        runs[n] = (first, cp - 1 - first);
+    while starts != 0 {
+        let first = starts.trailing_zeros();
+        let len = (bits >> first).trailing_ones();
+        runs[n] = (first, len - 1);
         n += 1;
+        starts &= starts - 1;
     }
     // Callers always include `\r`, so there is at least one run.
     let first = runs[0];
