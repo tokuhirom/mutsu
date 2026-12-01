@@ -256,6 +256,7 @@ mod vm_nqp_istype_site;
 mod vm_operator_values;
 pub(crate) mod vm_phase_step_lean;
 mod vm_pseudo_method_lane;
+mod vm_push_s_lexfree;
 mod vm_role_default_pun;
 mod vm_scalar_row_front;
 mod vm_seq_count_only;

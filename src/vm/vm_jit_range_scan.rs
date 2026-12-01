@@ -20,6 +20,13 @@ pub(super) fn scan_range(
         .enumerate()
         .map(|(k, op)| (start + k, op))
     {
+        // A `push_s` run's shim may continue after the run's `NqpOp`
+        // (`vm_jit_compile::push_s_lexfree_skip`), so that op is a target.
+        if matches!(op, OpCode::GetLexFree { .. })
+            && let Some(skip) = super::vm_jit_compile::push_s_lexfree_skip(code, i, end)
+        {
+            targets.insert(skip);
+        }
         if noarg_shim(op).is_some() || step_supported(op) {
             continue;
         }
