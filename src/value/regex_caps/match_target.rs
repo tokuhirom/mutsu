@@ -155,6 +155,24 @@ thread_local! {
 }
 
 thread_local! {
+    /// The chars last built for a short `Str` payload (one under
+    /// [`SUBJECT_CACHE_MIN_BYTES`]), keyed by the payload's allocation: see
+    /// [`MatchTarget::of_short_subject`].
+    static LAST_SHORT: std::cell::RefCell<Option<LastShort>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The one short subject [`MatchTarget::of_short_subject`] remembers.
+struct LastShort {
+    /// The payload, held weakly: it never keeps the text alive, and while it
+    /// exists the allocation it points at cannot be freed and reused by
+    /// another payload.
+    subject: std::sync::Weak<crate::value::StrBody>,
+    chars: Arc<[char]>,
+    ascii: bool,
+}
+
+thread_local! {
     /// The subject a regex entry point is matching right now, pinned by
     /// [`MatchTarget::pin_subject`] for the duration of one match so the
     /// engine's [`MatchTarget::new`] on its `&str` builds from the payload
@@ -252,7 +270,7 @@ impl MatchTarget {
         let target = match Self::cached(text) {
             Some(hit) => hit,
             None => match Self::pinned(text) {
-                Some(subject) => Self::build(subject),
+                Some(subject) => Self::of_short_subject(subject),
                 None => Self::build(Arc::new(text.to_string().into())),
             },
         };
@@ -293,7 +311,7 @@ impl MatchTarget {
     // `subject`, to collect its chars once.
     pub(crate) fn of_subject(subject: &Arc<crate::value::StrBody>) -> Self {
         if subject.len() < SUBJECT_CACHE_MIN_BYTES {
-            return Self::build(Arc::clone(subject));
+            return Self::of_short_subject(Arc::clone(subject));
         }
         if let Some(hit) = Self::cached(subject.as_str()) {
             return hit;
@@ -371,6 +389,45 @@ impl MatchTarget {
                 })
             })
         })
+    }
+
+    /// The target for a `Str` payload, sharing the chars built for it when it
+    /// is the same payload as the previous call's. A line matched against
+    /// several patterns in a row (`$l ~~ /a/; $l ~~ /b/`), or one constant
+    /// matched in a loop, collects its chars once instead of once per match.
+    ///
+    /// A hit is an identity test, as in [`Self::cached`]: the memo holds the
+    /// previous payload's `Weak`, which keeps that allocation from being freed
+    /// and reused, so an equal address is the same payload. A `Str` payload
+    /// is never mutated behind a live `Weak` (`str_appended_nfc` needs
+    /// `Arc::get_mut`, which refuses), so its chars are still the ones built.
+    /// Only the chars are shared: the run state (cursor class, mark-stripped
+    /// view) is the target's own, as for any other build.
+    // Cost: O(1) on a hit; otherwise O(n), n = chars of `subject`, to build.
+    fn of_short_subject(subject: Arc<crate::value::StrBody>) -> Self {
+        let hit = LAST_SHORT.with(|last| {
+            last.borrow()
+                .as_ref()
+                .filter(|last| std::ptr::eq(last.subject.as_ptr(), Arc::as_ptr(&subject)))
+                .map(|last| (Arc::clone(&last.chars), last.ascii))
+        });
+        if let Some((chars, ascii)) = hit {
+            return Self {
+                text: subject,
+                chars,
+                ascii,
+                run: RunState::new(StrippedSlot::Own(std::sync::OnceLock::new())),
+            };
+        }
+        let target = Self::build(subject);
+        LAST_SHORT.with(|last| {
+            *last.borrow_mut() = Some(LastShort {
+                subject: Arc::downgrade(&target.text),
+                chars: Arc::clone(&target.chars),
+                ascii: target.ascii,
+            });
+        });
+        target
     }
 
     fn build(text: Arc<crate::value::StrBody>) -> Self {

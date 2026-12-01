@@ -29,7 +29,9 @@ pub(super) fn clty(k: K) -> types::Type {
         // The row index a grid's first subscript applied.
         K::Row(_) => types::I64,
         // A placeholder word, and a `"prefix$i"` key's Int.
-        K::StrConst(_) | K::IntKey(_) | K::StrItem | K::Sunk => types::I64,
+        K::StrConst(_) | K::IntKey(_) | K::IntWrap(..) | K::StrSlot(_) | K::StrItem | K::Sunk => {
+            types::I64
+        }
     }
 }
 
@@ -259,6 +261,7 @@ impl Em<'_, '_> {
                     let v = self.b.ins().iconst(types::I64, i64::from(*s));
                     stack.push((v, K::Arr(*s)));
                 }
+                OpCode::GetLocal(s) if self.is_str_slot(*s) => stack.push(self.str_slot_read(*s)),
                 OpCode::GetLocal(s) | OpCode::GetLocalMetaAssign { slot: s, .. } => {
                     let (v, k) = *self.vars.get(s)?;
                     stack.push((self.b.use_var(v), K::of(k)));
@@ -382,13 +385,9 @@ impl Em<'_, '_> {
                     let none = self.b.ins().iconst(types::I64, 0);
                     stack.push((none, K::StrConst(*c)));
                 }
-                OpCode::StringConcat(2) => {
-                    let (y, _) = stack.pop()?;
-                    let (_, x) = stack.pop()?;
-                    let K::StrConst(c) = x else {
-                        return None;
-                    };
-                    stack.push((y, K::IntKey(c)));
+                OpCode::StringConcat(n @ (2 | 3)) => {
+                    let v = super::vm_loop_kernel_emit_str::interpolation(&mut stack, *n)?;
+                    stack.push(v);
                 }
                 OpCode::LoadConst(c) => {
                     let (k, iv, fv) = num_const(self.code, *c)?;
@@ -531,10 +530,8 @@ impl Em<'_, '_> {
                 | OpCode::MarkArrayShareSource(_)
                 | OpCode::SetVarDynamic { .. } => {}
                 OpCode::ConcatAssignLocal(s, _) => {
-                    let (_, K::StrConst(c)) = stack.pop()? else {
-                        return None;
-                    };
-                    self.str_append(*s, c)?;
+                    let (v, k) = stack.pop()?;
+                    self.str_concat_assign(*s, v, k)?;
                 }
                 OpCode::SetLocal(s) | OpCode::SetLocalDecl { slot: s, .. } => {
                     let (v, _) = stack.pop()?;

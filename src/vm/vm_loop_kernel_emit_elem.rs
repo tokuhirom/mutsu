@@ -52,6 +52,9 @@ pub(super) struct ElemSigs {
     pub(super) incdec_item: SigRef,
     /// `(interp, code, slot, key, flags) -> status`.
     pub(super) incdec_int: SigRef,
+    /// `(interp, ctx, slot, operand, len) -> new len, or -1`: the `Str` slot
+    /// appends whose byte count the helper decides (`vm_kernel_str`).
+    pub(super) str_push: SigRef,
     /// Offset of the `Str` list's items pointer in the loop context.
     pub(super) items_offset: i32,
     /// Offsets of the interpreter and code pointers in the loop context.
@@ -77,7 +80,7 @@ impl Em<'_, '_> {
     }
 
     /// Bail unless the helper's `status` is OK.
-    fn guard_status(&mut self, status: ClValue) {
+    pub(super) fn guard_status(&mut self, status: ClValue) {
         let ok = self.b.ins().icmp_imm_s(
             IntCC::Equal,
             status,
@@ -416,22 +419,6 @@ impl Em<'_, '_> {
         };
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
-    }
-
-    /// `$s ~= "lit"` on the append-only `Str` slot `slot` (`SlotKind::StrLen`,
-    /// whose variable is the buffer's byte length): the helper pushes constant
-    /// `c` after checking the buffer is still that long, and the length moves
-    /// by the literal's bytes. A decline bails before anything is appended.
-    pub(super) fn str_append(&mut self, slot: u32, c: u32) -> Option<()> {
-        let added = super::vm_kernel_str::str_append_const(self.code, c)?;
-        let (var, _) = *self.vars.get(&slot)?;
-        let len = self.b.use_var(var);
-        let idx = self.b.ins().iconst(types::I64, c as i64);
-        let f = super::vm_kernel_str::kernel_str_append as *const () as usize;
-        self.store_via(f, slot, idx, len, K::Int);
-        let len = self.b.ins().iadd_imm_s(len, added as i64);
-        self.b.def_var(var, len);
-        Some(())
     }
 
     /// A store helper `f` on `slot`; a decline bails.

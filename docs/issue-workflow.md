@@ -99,7 +99,7 @@ The goal follows from why the issue was filed; there are three shapes:
 
 | Filed because | Goal | Read from | Met when |
 | --- | --- | --- | --- |
-| mutsu is slower than rakudo on a workload | the ratio the filer wants, e.g. "faster than rakudo" or "under 5x rakudo" | the named `bench-history.tsv` row on the `bench-data` branch (same-runner raku ratio), or a named script run against `raku` on the same box | the latest `main` row is at or under the threshold |
+| mutsu is slower than rakudo on a workload | the ratio the filer wants, e.g. "faster than rakudo" or "under 5x rakudo" | the named row of the bench CI `wall` series on the `bench-data` branch (`scripts/bench-data.py cat wall`) (same-runner raku ratio), or a named script run against `raku` on the same box | the latest `main` row is at or under the threshold |
 | a change made mutsu slower (a regression) | back to the pre-regression speed | the same bench row, before and after the offending commit (name both hashes) | the latest `main` row is within noise of the baseline — **within 3%** unless the issue names another tolerance |
 | an operation's complexity is worse than it should be (a `Rakudo: O(..)` / `MoarVM: O(..)` suffix, or an order visibly wrong for the algorithm) | the correct order, e.g. `O(1)` per call instead of `O(n)` | the family's `scripts/*-complexity-check.sh` case, or a scaling repro that doubles `n` | the measured growth matches the target order and the `// Cost:` suffix is gone. **A constant-factor speedup does not meet an order goal** — fix the algorithm, not the constant. |
 
@@ -136,7 +136,7 @@ much work it is.
 
 | Label | Meaning |
 | --- | --- |
-| `tier:S` | Soundness. Silent data loss, hangs, wrong answers with no diagnostic. Also every `ecosystem` issue (a distribution's own test file fails, hangs, times out or is flaky against raku), and every `bench-history.tsv` row where mutsu is slower than rakudo (user decisions, 2026-11-22). |
+| `tier:S` | Soundness. Silent data loss, hangs, wrong answers with no diagnostic. Also every `ecosystem` issue (a distribution's own test file fails, hangs, times out or is flaky against raku), and every row of the bench CI `wall` series where mutsu is slower than rakudo (user decisions, 2026-11-22). |
 | `tier:B` | Broad correctness — a whole language construct, or a large slowdown that still passes. |
 | `tier:N` | Narrow correctness, diagnostics, permissiveness. |
 | `tier:icebox` | Not in the queue. **Why** it is not is a separate label — see the icebox-reason axis below, which every `tier:icebox` issue also carries. |

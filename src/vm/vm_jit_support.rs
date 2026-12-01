@@ -1,7 +1,7 @@
 //! Tier A opcode support tables (ADR-0004 §2.3): which opcodes the JIT can
 //! translate, and through which shim. Split out of `vm_jit_compile.rs` purely
 //! by size; the acceptance rules are unchanged — a chunk containing any
-//! opcode outside these tables (and the explicit arms in `compile_chunk`)
+//! opcode outside these tables (and the explicit arms in `compile_chunk_in`)
 //! bails out and stays on the interpreter forever.
 
 use super::vm_jit_helpers as helpers;

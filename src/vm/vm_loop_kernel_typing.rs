@@ -156,6 +156,11 @@ impl Walk<'_> {
                 OpCode::GetLocal(s) if self.elem_reads.iter().any(|e| e.0 == *s) => {
                     stack.push(K::Arr(*s));
                 }
+                // `$s ~= $sep`: an append-only `Str` slot read only as the
+                // text of another slot's append (`vm_kernel_str`, #19751).
+                OpCode::GetLocal(s) if self.t.slot_kind.get(s) == Some(&SlotKind::StrLen) => {
+                    stack.push(K::StrSlot(*s));
+                }
                 OpCode::GetLocal(s) | OpCode::GetLocalMetaAssign { slot: s, .. } => {
                     stack.push(K::of(self.readable(*s)?));
                 }
@@ -263,15 +268,11 @@ impl Walk<'_> {
                         return None;
                     }
                 }
-                // `"prefix$i"`: a `Str` constant and an `Int`, only as a hash
-                // key (see `K::IntKey`).
-                OpCode::StringConcat(2) => {
-                    let y = stack.pop()?;
-                    let x = stack.pop()?;
-                    match (x, y) {
-                        (K::StrConst(c), K::Int) => stack.push(K::IntKey(c)),
-                        _ => return None,
-                    }
+                // `"prefix$i"` / `"<$i>"`: `Str` constants around an `Int`,
+                // only as a hash key or a `Str` slot's append.
+                OpCode::StringConcat(n @ (2 | 3)) => {
+                    let k = super::vm_kernel_str::interpolation_typed(&mut stack, *n)?;
+                    stack.push(k);
                 }
                 OpCode::SinkPopAssign => {
                     stack.pop()?.slot_kind()?;

@@ -1325,30 +1325,11 @@ impl Interpreter {
         } else {
             val
         };
-        // `c[0] = x` / `c<key> = x` on a Capture whose element is the caller's
-        // container (a `|c` parameter fed an `is rw` argument, `\($a)`): write through the
-        // cell and keep the Capture, rather than falling through to the
-        // generic store that rebuilds it as a plain Array and severs the
-        // caller's variable (#12521).
         if !bind_mode
-            && let Some(target) = self
-                .place_get_sym(place, &var_name, var_sym)
-                .map(|value| value.deref_container())
-            && let ValueView::Capture { positional, named } = target.view()
-            && let Some(elem) = (if is_positional {
-                let i = crate::runtime::utils::to_int(&idx);
-                (i >= 0)
-                    .then_some(i as usize)
-                    .and_then(|i| positional.get(i))
-            } else {
-                named.get(&idx.to_string_value())
-            })
-            && elem.is_container_ref()
+            && let Some(result) =
+                self.try_capture_element_store(place, &var_name, var_sym, &idx, is_positional, &val)
         {
-            let mut slot = elem.clone();
-            Value::assign_element_slot(&mut slot, val.clone());
-            self.stack.push(val);
-            return Ok(());
+            return result;
         }
         // `$vec[1] = x` / `$vec[1]--` on an `is Array` subclass instance held in
         // a scalar: write into the backing `__mutsu_array_storage` element in
@@ -2103,6 +2084,15 @@ impl Interpreter {
                     keys.len().max(1)
                 };
                 let vals = self.assignment_rhs_values_bounded(&val, needed)?;
+                // Assignment reads each RHS element before writing any LHS
+                // slot. A Slip can carry live slice cells for `is rw` call
+                // arguments, so snapshot their values before an overlapping
+                // slice assignment changes the source cells.
+                let vals = if bind_mode {
+                    vals
+                } else {
+                    vals.into_iter().map(Value::into_deref).collect()
+                };
                 // A Nil assigned to a slice slot resets it to the container's
                 // default, exactly like the single-element store above
                 // (`@a[0,1] = Nil, 5` stores `Any`, not `Nil`).

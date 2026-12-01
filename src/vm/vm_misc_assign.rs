@@ -1067,6 +1067,7 @@ impl Interpreter {
         slot: u32,
         named_arg: bool,
         captures_topic: bool,
+        scalar_bind_source: bool,
     ) -> Result<(), RuntimeError> {
         if code.const_sym(name_idx).as_str().starts_with('.')
             && self.stack.last().is_some_and(Value::is_proxy_value)
@@ -1076,7 +1077,14 @@ impl Interpreter {
             self.stack.push(fetched);
             return Ok(());
         }
-        self.exec_wrap_var_ref_op(code, name_idx, slot, named_arg, captures_topic);
+        self.exec_wrap_var_ref_op(
+            code,
+            name_idx,
+            slot,
+            named_arg,
+            captures_topic,
+            scalar_bind_source,
+        );
         Ok(())
     }
 
@@ -1090,6 +1098,7 @@ impl Interpreter {
         slot: u32,
         named_arg: bool,
         captures_topic: bool,
+        scalar_bind_source: bool,
     ) {
         // A readonly sigilless term has no container to hand on: its value is
         // what a callee or a bind receives, and it is readonly there by
@@ -1111,6 +1120,10 @@ impl Interpreter {
         // readonly marker): an `is rw` parameter must refuse it, not box
         // the caller's slot (#17677).
         if self.marked_readonly_term(code, slot, sym) {
+            return;
+        }
+        // Nor has a `$` variable bound to a value or a readonly alias (#19694).
+        if self.hand_on_readonly_binding_value(code, sym, slot) {
             return;
         }
         let mut value = self.stack.pop().unwrap_or(Value::NIL);
@@ -1185,6 +1198,7 @@ impl Interpreter {
             // a call argument) passes the value.
             || (sym == crate::sym!("_")
                 && (self.scalar_bind_context().get()
+                    || scalar_bind_source
                     // A Pair or out-of-band named argument from a writable
                     // `given $scalar` topic captures the source's cell. Plain
                     // value consumers still get the topic's value.
@@ -1244,7 +1258,7 @@ impl Interpreter {
                 self.stack.pop();
                 self.stack.push(cell);
             }
-            None => self.exec_wrap_var_ref_op(code, name_idx, u32::MAX, false, false),
+            None => self.exec_wrap_var_ref_op(code, name_idx, u32::MAX, false, false, false),
         }
     }
 

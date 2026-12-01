@@ -905,12 +905,7 @@ impl Interpreter {
                             // container, and raku aliases it --
                             // `my Int $x; my $p = Pair.new("k", $x);
                             // $p.value = 5` leaves `$x` at 5.
-                            self.capture_var_cell_boxing_type_objects(
-                                code,
-                                name.as_str(),
-                                inner,
-                                slot_hint,
-                            )
+                            self.capture_rw_arg_cell(code, name.as_str(), inner, slot_hint)
                         } else {
                             inner
                         }
@@ -2039,6 +2034,27 @@ impl Interpreter {
                             .get(crate::symbol::wk::array_storage())
                             .cloned()
                             .unwrap_or(Value::real_array(Vec::new()));
+                        // `.values`/`.kv`/`.pairs`/`.reverse`/`.sort`/`.Seq` hand
+                        // out the backing array's own element containers, as
+                        // for a plain `Array` (#19736).
+                        if let Some(produced) = self
+                            .try_positional_subclass_element_producer(cn, &storage, method, &args)
+                        {
+                            crate::vm::vm_stats::record_dispatch_entry_outcome(
+                                "callmethodmut",
+                                "element-container-producer",
+                            );
+                            self.stack.push(produced);
+                            return Ok(());
+                        }
+                        if let Some(list_source) =
+                            self.positional_subclass_list_source(cn, &storage, method)
+                            && let Some(result) =
+                                self.try_native_method(&list_source, method_sym, &args)
+                        {
+                            self.stack.push(result?);
+                            return Ok(());
+                        }
                         // Interpreter-native fast path: simple mutators on the plain
                         // untyped backing array are performed in Rust and the
                         // updated storage written back, with no interpreter

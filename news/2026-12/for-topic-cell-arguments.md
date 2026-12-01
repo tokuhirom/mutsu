@@ -1,0 +1,1 @@
+Calls to an `is rw` pointy block and scalar `:=` bindings now keep a `for` topic's element cell when the topic is stored in a local slot or read through `$_`. Writes reach each source array element across iterations, including a Seq bound to a sigilless term.

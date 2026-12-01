@@ -167,6 +167,45 @@ pub(super) unsafe extern "C" fn get_local_or_borrowed_call(
     })
 }
 
+/// `OpCode::GetLexFree` at `op_idx`, the start of a `push_s` run onto a
+/// captured `str` array (`vm_push_s_lexfree`): [`JIT_STATUS_SKIP`] when the
+/// whole run was answered here (the generated code continues after its
+/// `NqpOp`), otherwise the `GetLexFree` itself, as `step` runs it.
+pub(super) unsafe extern "C" fn get_lex_free_or_push_s(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    op_idx: u32,
+    fns: *const CompiledFns,
+) -> u32 {
+    // SAFETY: the generated code passes the live interpreter, the chunk it was
+    // compiled from and its function table, exactly as for `step`.
+    let (interp, code, fns) = unsafe { (&mut *interp, &*code, &*fns) };
+    panic_boundary(|| {
+        let mut ip = op_idx as usize;
+        let Some(&OpCode::GetLexFree { slot, name_idx, .. }) = code.ops.get(ip) else {
+            return JIT_STATUS_ERR;
+        };
+        interp.current_code = code as *const CompiledCode as usize;
+        if interp
+            .try_push_s_lexfree(code, slot, name_idx, ip)
+            .is_some()
+        {
+            return JIT_STATUS_SKIP;
+        }
+        let r = interp.exec_one_single(
+            code,
+            &mut ip,
+            fns,
+            crate::vm::vm_poll::DispatchPolls::enter(code),
+        );
+        interp.current_code = code as *const CompiledCode as usize;
+        match r {
+            Ok(()) => JIT_STATUS_OK,
+            Err(e) => park_err(interp, e),
+        }
+    })
+}
+
 /// The METAOP_ASSIGN identity seed of `OpCode::MetaAssignIdentity` and of the
 /// fused `OpCode::GetLocalMetaAssign`, for the two *infallible* identities
 /// (`Zero` / `One`) — the overwhelmingly common ones, and the reason this is a
@@ -428,7 +467,7 @@ pub(super) unsafe extern "C" fn step(
     let (interp, code, fns) = unsafe { (&mut *interp, &*code, &*fns) };
     panic_boundary(|| {
         let mut ip = op_idx as usize;
-        let r = interp.exec_one(
+        let r = interp.exec_one_single(
             code,
             &mut ip,
             fns,

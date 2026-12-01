@@ -2032,6 +2032,8 @@ impl Interpreter {
                     ));
                 }
             }
+            // Read before the generic arm below moves `raw_popped` out.
+            let raw_was_nil = raw_popped.is_nil();
             let mut assigned = if is_constant {
                 // `constant @x` stores a List, not an Array.
                 // Explicit Arrays ([1,2,3]) are preserved.
@@ -2222,7 +2224,16 @@ impl Interpreter {
                         // Resolve bound-element sentinels before coercing to
                         // array.  Assignment (not binding) creates new
                         // containers, so bound refs must be snapshotted.
-                        let other = self.resolve_bound_array_elements(raw_popped.clone());
+                        // The popped RHS is moved, not cloned: a temporary list
+                        // (`my @a = $str.split(...)`) is then this target's only
+                        // holder, so `into_list_assignment_container` below keeps it
+                        // instead of copying it element by element. A source
+                        // another holder still has (`my @b = @a`) is copied
+                        // there as before. Its Nil-ness was read above.
+                        let other = self.resolve_bound_array_elements(std::mem::replace(
+                            &mut raw_popped,
+                            Value::NIL,
+                        ));
                         if Self::is_destructure_staging_temp(name) {
                             runtime::utils::coerce_to_staging_array(other)
                         } else {
@@ -2256,7 +2267,7 @@ impl Interpreter {
             }
             // `@a = Nil` resets to the *outgoing container's* own
             // `is default(...)` -- see `array_assign_nil_container_default`.
-            if !is_bind && raw_popped.is_nil() {
+            if !is_bind && raw_was_nil {
                 let old = self.locals[idx].clone();
                 assigned = self.array_assign_nil_container_default(name, &old, assigned);
             }
@@ -3626,7 +3637,12 @@ impl Interpreter {
         {
             return Err(err);
         }
-        self.locals[idx] = val.clone();
+        // Moved, not cloned: a second holder would make every later
+        // copy-on-write test on the stored container (`into_list_assignment_container`
+        // below) see it as shared and copy it element by element. A bind reads
+        // the value back from the slot, which the next block leaves untouched
+        // for a bind.
+        self.locals[idx] = val;
         // When assigning (not binding) to an untyped hash/array variable, drop
         // container type metadata still attached to the assigned value. The
         // value may share its backing `Arc` with a typed source container
@@ -3654,10 +3670,11 @@ impl Interpreter {
         if is_bind
             && (name.starts_with('%') || name.starts_with('@'))
             && !matches!(
-                val.view(),
+                self.locals[idx].view(),
                 ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
             )
         {
+            let val = self.locals[idx].clone();
             // An untyped RHS (`@a := [1]`) clears a type left by an earlier
             // bind; the declared constraint survives in the lane either way.
             // Not for a container-trait declaration's internal bind marker
@@ -3757,7 +3774,7 @@ impl Interpreter {
             // The copy is a list assignment's result: no holes and none of the
             // source's `is default` (#10360).
             self.locals[idx] = if name.starts_with('@') {
-                cur.copy_for_list_assignment()
+                cur.into_list_assignment_container()
             } else {
                 Self::detach_shared_container(cur)
             };

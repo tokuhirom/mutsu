@@ -366,9 +366,9 @@ impl Trace for LazyList {
     }
 }
 
-/// A closure's captured `env` and `.assume`d args hold `Value`s that can close
-/// a cycle (a recursive closure captures itself; two closures capture each
-/// other). Second-wave migration (§11 step 9).
+/// A closure's captured `env`, upvalues and `.assume`d args hold `Value`s that
+/// can close a cycle (a recursive closure captures itself; two closures
+/// capture each other). Second-wave migration (§11 step 9).
 impl Trace for SubData {
     fn trace(&self, visit: &mut dyn FnMut(&ErasedGc)) {
         // The captured env's overlay map is `Arc`-shared across every closure
@@ -406,6 +406,10 @@ impl Trace for SubData {
         for v in self.assumed_named.values() {
             v.gc_trace(visit);
         }
+        // A slot-addressed capture may live only here, not in `env`.
+        for v in self.upvalues.iter().flatten() {
+            v.gc_trace(visit);
+        }
     }
     fn drop_gc_edges(&mut self) {
         // Sever only a uniquely-owned overlay, mirroring `trace`: a shared map
@@ -425,6 +429,7 @@ impl Trace for SubData {
         }
         self.assumed_positional.clear();
         self.assumed_named.clear();
+        self.upvalues.clear();
     }
 }
 
@@ -791,6 +796,9 @@ impl SubData {
             visitor.visit_value(v);
         }
         visit_map_values(visitor, &self.assumed_named);
+        for v in self.upvalues.iter().flatten() {
+            visitor.visit_value(v);
+        }
     }
 }
 

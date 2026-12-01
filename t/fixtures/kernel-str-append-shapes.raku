@@ -28,6 +28,17 @@ sub snow() { my $s = 'é'; for ^1000 { $s ~= '☃' }; "$s.chars(),$s.codes(),{$s
 snow() for ^3;
 say "snow={snow()}";
 
+# Literal widths around the helper's immediate: up to 7 bytes travel packed
+# in the call (ASCII and a multi-byte 7-byte literal), 8 and more through the
+# constant pool.
+sub widths() {
+    my $s = '';
+    for ^500 { $s ~= 'abcdefg'; $s ~= 'abcdefgh'; $s ~= 'é☃é' }
+    "$s.chars(),$s.codes(),{$s.substr(15, 3)}"
+}
+widths() for ^3;
+say "widths={widths()}";
+
 # A combining literal composes across the join: not a kernel shape.
 sub combine() { my $s = 'e'; for ^40 { $s ~= "\x[301]" }; "$s.chars(),$s.codes()" }
 combine() for ^3;
@@ -70,6 +81,22 @@ say "mixed={mixed()}";
 sub nested() { my $s = ''; for ^60 { for ^50 { $s ~= 'yz' } }; $s.chars }
 nested() for ^3;
 say "nested={nested()}";
+
+# Two append-only slots in one loop: the run holds one slot's buffer at a
+# time (ADR-19681 D6), so alternating appends put one back and take the other.
+sub two-slots() {
+    my $a = ''; my $b = 'b';
+    for ^3000 { $a ~= 'x'; $b ~= 'yz' }
+    "$a.chars(),$b.chars(),{$b.substr(0, 3)}"
+}
+two-slots() for ^3;
+say "two-slots={two-slots()}";
+
+# Long enough to cross several back-edge polls, each of which puts the held
+# buffer back into its slot before the next append takes it out again.
+sub polls() { my $s = 'p'; for ^20000 { $s ~= 'ab' }; "$s.chars(),{$s.substr(39995)}" }
+polls() for ^3;
+say "polls={polls()}";
 
 # A while loop.
 sub while-loop() { my $s = ''; my $i = 0; while $i < 3000 { $s ~= 'w'; $i = $i + 1 }; $s.chars }

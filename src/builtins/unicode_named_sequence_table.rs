@@ -10,13 +10,21 @@
 /// Look up a Unicode named character sequence (the caller upper-cases the
 /// name before calling).
 pub(crate) fn lookup_named_sequence(upper_name: &str) -> Option<&'static str> {
-    TABLE
-        .binary_search_by_key(&upper_name, |&(name, _)| name)
+    NAMES
+        .binary_search(upper_name)
         .ok()
-        .map(|i| TABLE[i].1)
+        .map(|i| SEQUENCES.get(i))
 }
 
-static TABLE: &[(&str, &str)] = &[
+use crate::packed_strs::{PackedStrs, keys, packed_strs, seconds};
+
+static NAMES: PackedStrs = packed_strs!(&keys(&TABLE));
+static SEQUENCES: PackedStrs = packed_strs!(&seconds(&TABLE));
+
+/// The table as written; only the compiler reads it. The binary holds
+/// [`NAMES`] and [`SEQUENCES`], with no `&str` pointer per entry for the
+/// loader to relocate (#19798).
+const TABLE: [(&str, &str); 461] = [
     ("ARABIC SEQUENCE NOON WITH KEHEH", "\u{0646}\u{06A9}"),
     (
         "ARABIC SEQUENCE YEH WITH HAMZA ABOVE WITH AE",

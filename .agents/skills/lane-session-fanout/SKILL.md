@@ -54,10 +54,11 @@ environment, `AGENTS.md` and the skills, so the prompt only needs the lane-speci
    until the lane has no workable slice left, the user stops it or a genuine blocker occurs; when
    it does stop it posts a short status note on the issue, and the child never starts its own
    successor (`mutsu-ticket-flow`, "Stopping mid-campaign"). **Do not stop
-   on a context estimate**: a session cannot see its own token use, and children that tried
-   stopped at 16-35% (2026-10-14). Say in the prompt that the window is 1,000,000 tokens and
-   that the parent watches `context_usage`; the parent sends "wrap up" (`send_message`) when a
-   child passes **60%** (600k), and only then does the child finish its current PR and stop.
+   on context use** (maintainer decision, 2026-12-01): a session cannot see its own token use,
+   children that tried stopped at 16-35% (2026-10-14), and auto-compaction handles a full window.
+   The parent does not send "wrap up" for high context either. Instead, after each merge the child
+   posts a short progress/handover note on its issue (what landed, the numbers, the next step), so
+   the knowledge survives a compaction or a crash.
 5. Replies to the user in Japanese; repository artifacts in English.
 6. **Builds are slow here and that is normal; never give up on one.** A remote container has ~4
    cores and an empty `target/`: the cold debug build takes 5-10 minutes and `scripts/dev gate`
@@ -69,8 +70,10 @@ environment, `AGENTS.md` and the skills, so the prompt only needs the lane-speci
 Why several tickets per session and not one: a fresh container has an empty `target/`, so every
 new session pays a full build plus the `AGENTS.md`/skill read-in, and a lane's tickets touch
 nearby files, so ticket 2 is cheaper than ticket 1. Measured on 2026-10-11: ~150k of 1M tokens
-and ~30-45 min per ticket. The 60% stop exists because cache-read cost and stale assumptions
-grow with context, not because five is magic. The maintainer is on a Claude Max plan, so the
+and ~30-45 min per ticket. A restart costs more than a compaction (a cold build, the read-in,
+and the context a handover note drops), so a child keeps its lane through auto-compaction. It is
+relaunched only when its lane or theme changes, it failed, its container died, or it is clearly
+going in circles after a compaction. The maintainer is on a Claude Max plan, so the
 `cost_usd` that `get_session` returns is a relative size, not a bill: never put dollar amounts
 in a report; give context use and status.
 
@@ -100,7 +103,7 @@ A child that finishes cleanly does **not** report back to the parent. So:
 
 ### Relaunching
 
-`completed` does **not** mean the lane is finished. The reasons differ (5-ticket cap, 60% context,
+`completed` does **not** mean the lane is finished. The reasons differ (5-ticket cap, a crash,
 "needs a design first", "no workable issue"), and the summary does not always say which. Before
 relaunching a `completed` child:
 
@@ -113,7 +116,7 @@ relaunching a `completed` child:
    report, and the status note it posted on the carrier or issue). Tell the child which
    comment to read first; if there is none, the carrier issue and its ADR are enough.
 4. **Model.** Same model as before, except: if the previous session stopped because the next
-   item needs a design (not because of the cap or the 60% rule), a sonnet child tends to stop
+   item needs a design (not because of the cap or a crash), a sonnet child tends to stop
    at the same place (method-table reverted a slice and stopped; nqp stopped at the `p6*` ops
    and `ctxouter`). Then *propose* opus to the user, and launch it when they agree. Do not
    switch on your own.
@@ -128,8 +131,8 @@ next-issue instruction with `send_message`; that keeps its warm `target/`.
 
 ## 4. Report to the user
 
-Per lane: model, session id, current issue/PR, bucket, context use (`context_usage`: a child
-nearing 60% will stop soon). Name anything a child flagged as unverified. No dollar amounts (see
+Per lane: model, session id, current issue/PR, bucket, context use (`context_usage`, for information
+only: a child continues through auto-compaction). Name anything a child flagged as unverified. No dollar amounts (see
 section 2). One short summary per check-in, not a stream of status lines. Say which lanes are
 free (no session, no `working` issue) and which have nothing but icebox left.
 

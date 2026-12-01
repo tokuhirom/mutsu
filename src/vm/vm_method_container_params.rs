@@ -313,7 +313,7 @@ impl Interpreter {
     }
 
     /// The bind of an argument that names no variable.
-    // Cost: O(1); O(n) for an Array argument, n = its elements.
+    // Cost: O(1).
     fn method_container_value_bind(arg: &Value) -> Option<MethodContainerBind> {
         match arg.view() {
             ValueView::ContainerRef(_) => {

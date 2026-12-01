@@ -552,7 +552,11 @@ impl Interpreter {
             return Ok(Value::str(rendered));
         }
         if self.delegates_to_array_storage(&target, method)
-            && let ValueView::Instance { attributes, .. } = target.view()
+            && let ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } = target.view()
         {
             // A subclass that overrides `iterator` decides every method raku
             // defines through the Iterable protocol, so those delegate to what
@@ -565,6 +569,19 @@ impl Interpreter {
                 .get(crate::symbol::wk::array_storage())
                 .cloned()
                 .unwrap_or_else(|| Value::real_array(Vec::new()));
+            // The element producers hand out the backing array's own element
+            // containers, as the opcode twin does (#19736).
+            if let Some(produced) = self.try_positional_subclass_element_producer(
+                class_name.as_str(),
+                &storage,
+                method,
+                &args,
+            ) {
+                return Ok(produced);
+            }
+            let storage = self
+                .positional_subclass_list_source(class_name.as_str(), &storage, method)
+                .unwrap_or(storage);
             return self.call_method_with_values(storage, method, args);
         }
         // Scalar-native-backed instance delegation, the interpreter-entry

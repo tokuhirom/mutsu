@@ -112,7 +112,7 @@ impl Interpreter {
             right = if named {
                 self.capture_named_arg_cell(code, source_name, inner, slot_hint)
             } else {
-                self.capture_var_cell_boxing_type_objects(code, source_name, inner, slot_hint)
+                self.capture_rw_arg_cell(code, source_name, inner, slot_hint)
             };
         }
         (left, right)

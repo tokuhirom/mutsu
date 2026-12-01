@@ -33,6 +33,16 @@ impl Interpreter {
         Some(answer)
     }
 
+    /// The site's remembered answer for `v` (decontainerized, neither a
+    /// `VarRef` nor a `Proxy`), or `None` when it has none: a pure read that
+    /// runs nothing and reports nothing, so a hit needs no bookkeeping.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn nqp_istype_site_hit(&self, v: &Value, site: &NqpIsTypeSite) -> Option<bool> {
+        let kind = Self::type_memo_builtin_kind(v)?;
+        site.cached(self.registry_write_generation(), kind)
+    }
+
     /// The built-in kind the type-check memo keys `v` by, if any.
     // Cost: O(1).
     fn type_memo_builtin_kind(v: &Value) -> Option<Symbol> {

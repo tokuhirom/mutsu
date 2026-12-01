@@ -3,11 +3,11 @@ use super::*;
 /// What a call site's argument descriptor says about its arguments
 /// ([`Interpreter::stack_arg_kinds`]).
 #[derive(Clone, Copy, Default)]
-pub(super) struct CallArgKinds {
+pub(crate) struct CallArgKinds {
     /// A syntactically named argument (ADR-0021).
-    pub(super) named: bool,
+    pub(crate) named: bool,
     /// A `|EXPR` argument-list interpolation (ADR-0054).
-    pub(super) slip: bool,
+    pub(crate) slip: bool,
 }
 use crate::symbol::Symbol;
 
@@ -108,7 +108,7 @@ impl Interpreter {
     /// by the time the positional-light binder sees the value.
     // Cost: O(a), a = the call's compiled arguments.
     #[inline]
-    pub(super) fn stack_arg_kinds(
+    pub(crate) fn stack_arg_kinds(
         code: &CompiledCode,
         arg_sources_idx: Option<u32>,
     ) -> CallArgKinds {
@@ -187,6 +187,39 @@ impl Interpreter {
             Some((*names).clone()),
         );
         (args, sources.map(std::sync::Arc::new))
+    }
+
+    /// `args` with each `|slip` position the call site's descriptor marks
+    /// spread into its items, as [`Self::spread_call_args_by_syntax`] spreads
+    /// them for a call site whose sources are not needed. Allocates only the
+    /// result.
+    // Cost: O(a + s), a = arguments, s = the spread items.
+    pub(super) fn spread_slip_args(
+        code: &CompiledCode,
+        arg_sources_idx: Option<u32>,
+        args: &[Value],
+    ) -> Vec<Value> {
+        let descriptor =
+            arg_sources_idx.and_then(|idx| match code.constants[idx as usize].view() {
+                ValueView::Array(items, ..) => Some(items),
+                _ => None,
+            });
+        let mut out = Vec::with_capacity(args.len() + 4);
+        for (i, arg) in args.iter().enumerate() {
+            let slip_at = descriptor
+                .as_ref()
+                .and_then(|items| items.get(i))
+                .is_some_and(|item| matches!(item.view(), ValueView::Bool(true)));
+            match arg.view() {
+                ValueView::Slip(items) if slip_at => {
+                    for item in items.iter() {
+                        Self::append_slip_item(&mut out, item);
+                    }
+                }
+                _ => out.push(arg.clone()),
+            }
+        }
+        out
     }
 
     pub(super) fn spread_call_args_by_syntax(
@@ -421,13 +454,17 @@ impl Interpreter {
                 has_slip: Self::decode_arg_slip_positions_at(code, idx).is_some(),
             })
         })?;
-        // A sigilless parameter its light frame's record keeps as readonly is
-        // a value, not a variable, exactly like a readonly term (filtered
+        // A sigilless parameter the executing frame's record keeps as readonly
+        // is a value, not a variable, exactly like a readonly term (filtered
         // above, at decode time): its source entry is dropped for this call
-        // (#19455). Only a call that passes one pays for the copy.
+        // by the slot's bit, whichever binder bound the frame (#19455,
+        // ADR-19693 D2). Only a call that passes one pays for the copy.
         let mut readonly_sources: Option<Vec<crate::symbol::Symbol>> = None;
         for &(name, slot) in &decode.slots {
-            if self.light_sigilless_slot_mark(code, slot as usize) == Some(true) {
+            if self.light_sigilless_slot_mark(code, slot as usize) == Some(true)
+                || (name.as_str() == "_"
+                    && self.name_is_readonly_binding_for(name.as_str(), Some(name)))
+            {
                 readonly_sources.get_or_insert_with(Vec::new).push(name);
                 continue;
             }
@@ -457,7 +494,7 @@ impl Interpreter {
     /// what `decode_arg_sources` would report as a `Some` -- answered from the
     /// descriptor without decoding (allocating) the names.
     // Cost: O(a), a = arguments of the call site.
-    pub(super) fn arg_sources_name_any(code: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
+    pub(crate) fn arg_sources_name_any(code: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
         let Some(idx) = arg_sources_idx else {
             return false;
         };

@@ -13,7 +13,7 @@
 #
 # WHY THIS EXISTS, and why it is not a replacement for scripts/bench-ci.sh.
 #
-# The wall-clock series in bench-history.tsv has a measured noise floor of
+# The wall-clock series (`wall/` on bench-data) has a measured noise floor of
 # 16-33% (median |change| between consecutive recorded main commits, all 48
 # series; p90 29-96%). Its own regression alarm fires at 1.5x, which is INSIDE
 # that p90 for most rows: it rings on noise and stays silent through a genuine

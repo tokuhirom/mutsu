@@ -306,6 +306,7 @@ impl Interpreter {
             list: list.map_or(std::ptr::null(), <[i64]>::as_ptr),
             items: items.map_or(std::ptr::null(), <[Value]>::as_ptr),
             elem_views,
+            str_held: super::vm_kernel_str::HeldStr::NONE,
         };
         LOOP_KERNEL_ENTRIES.fetch_add(1, Relaxed);
         // SAFETY: `info.entry` is a finalized loop kernel compiled for this
@@ -322,6 +323,9 @@ impl Interpreter {
             );
             f(&mut ctx, buf.as_mut_ptr())
         };
+        // A `Str` buffer the run still holds goes back into its slot before
+        // anything reads the slot (the bail's rollback included).
+        ctx.str_held.put_back(self);
         let iterations = buf[1];
         // The carried slots back, through the ordinary store, where they moved.
         for (i, &(slot, kind)) in info.carried.iter().enumerate() {

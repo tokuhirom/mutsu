@@ -1,0 +1,1 @@
+Hash `.list` and `.List` now expose Pairs whose values retain the hash element containers. Raw parameters bound to those values can assign through to the hash, including when the old value is an Array. Scalar-backed Pair values also keep their source cells when passed through raw parameters.

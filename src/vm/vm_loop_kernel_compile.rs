@@ -62,6 +62,10 @@ pub(super) struct LoopCtx {
     /// (`vm_kernel_elem::kernel_elem_view`); the array read helpers index them
     /// instead of resolving the slot per access.
     pub(super) elem_views: [super::vm_kernel_elem::ElemView; super::vm_kernel_elem::ELEM_VIEWS],
+    /// The buffer of the append-only `Str` slot the run is appending to,
+    /// moved out of the slot for the run (`vm_kernel_str`, ADR-19681 D6).
+    /// Every exit, poll and general-path append puts it back.
+    pub(super) str_held: super::vm_kernel_str::HeldStr,
 }
 
 const CTX_POLL: i32 = 0;
@@ -72,7 +76,13 @@ const CTX_LIST: i32 = std::mem::offset_of!(LoopCtx, list) as i32;
 extern "C" fn loop_poll(ctx: *mut LoopCtx) {
     // SAFETY: `ctx` is the `LoopCtx` the entry point passed in, live on its
     // Rust frame for the whole native run.
-    unsafe { (*ctx).poll = LOOP_POLL_EVERY };
+    // A poll is the one point in a run where anything but the region runs,
+    // so a `Str` buffer the run holds goes back into its slot first
+    // (ADR-19681 D6); the next append takes it out again.
+    unsafe {
+        (*ctx).poll = LOOP_POLL_EVERY;
+        (*ctx).str_held.put_back(&mut *(*ctx).interp);
+    }
     crate::vm::vm_poll::poll(crate::gc::SafepointKind::Backedge, 0);
 }
 
@@ -134,6 +144,14 @@ fn build(
         b.import_signature(sig)
     };
     let elem = super::vm_loop_kernel_emit_elem::ElemSigs {
+        str_push: {
+            let mut sig = cranelift_codegen::ir::Signature::new(module.isa().default_call_conv());
+            for t in [ptr, ptr, types::I32, types::I64, types::I64] {
+                sig.params.push(AbiParam::new(t));
+            }
+            sig.returns.push(AbiParam::new(types::I64));
+            b.import_signature(sig)
+        },
         read: elem_sig(&mut b, ptr),
         store_int: elem_sig(&mut b, types::I64),
         store_num: elem_sig(&mut b, types::F64),

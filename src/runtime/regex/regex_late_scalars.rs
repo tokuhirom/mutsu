@@ -41,7 +41,7 @@ const PATTERN_SCALARS_MAX: usize = 4096;
 
 /// [`scalars_in_pattern`]'s names, memoized by text ([`PATTERN_SCALARS`]).
 // Cost: O(n) to hash the text, n = its length; O(n) for the scan on a miss.
-fn pattern_scalars(text: &str) -> std::rc::Rc<[String]> {
+pub(super) fn pattern_scalars(text: &str) -> std::rc::Rc<[String]> {
     if !text.contains('$') {
         return std::rc::Rc::from(Vec::new());
     }
@@ -253,10 +253,7 @@ impl super::super::Interpreter {
         mut names: Vec<String>,
     ) -> std::borrow::Cow<'a, str> {
         for name in pattern_scalars(pattern).iter() {
-            if !names.contains(name)
-                && self.late_scalar_reads_at_match_time(name, true)
-                && !self.is_compile_time_constant_scalar(name)
-            {
+            if !names.contains(name) && self.scalar_marked_for_match_time(name) {
                 names.push(name.clone());
             }
         }

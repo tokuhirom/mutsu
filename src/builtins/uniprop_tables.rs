@@ -4,7 +4,7 @@
 /// Unicode Block lookup.
 pub(super) fn unicode_block(ch: char) -> String {
     crate::builtins::unicode_blocks::block_index(ch as u32)
-        .map_or("No_Block", |i| crate::builtins::unicode_blocks::BLOCKS[i].2)
+        .map_or("No_Block", crate::builtins::unicode_blocks::block_name)
         .to_string()
 }
 

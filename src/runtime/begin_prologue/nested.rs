@@ -329,7 +329,7 @@ impl Walker<'_> {
         if !reads_cell {
             return;
         }
-        let slot = next_slot("__begin_value_");
+        let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
         if self.lift(&body, Some(&slot), &PhaserKind::Begin) {
             *expr = slot_read(slot);
         }

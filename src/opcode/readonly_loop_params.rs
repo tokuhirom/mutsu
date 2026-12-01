@@ -52,7 +52,7 @@ impl CompiledCode {
 
     /// Whether a `WrapVarRef` of this chunk or of a nested closure names `sym`.
     // Cost: O(O), O = ops of this chunk and its nested closures.
-    fn wraps_var_named(&self, sym: Symbol) -> bool {
+    pub(super) fn wraps_var_named(&self, sym: Symbol) -> bool {
         self.ops.iter().any(|op| {
             matches!(op, OpCode::WrapVarRef { name_idx, .. }
                 if self.constants.get(*name_idx as usize).is_some()

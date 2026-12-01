@@ -32,11 +32,20 @@ pub(super) fn with_engine<R>(f: impl FnOnce(&mut JITModule, u64) -> Option<R>) -
     })
 }
 
-/// Compile `code` to a native Tier A body. `None` = bailout (unsupported
-/// opcode, or an internal Cranelift failure): the caller marks the chunk so
-/// it is never scanned again.
-pub(super) fn compile_chunk(code: &CompiledCode, arms: &SiteArms) -> Option<JitEntryFn> {
-    compile_range(code, 0, code.ops.len(), arms)
+/// Compile `code` to a native Tier A body in `tier` (a call-count-triggered
+/// chunk starts in the fast tier and moves up, `vm_jit::try_enter`). `None` =
+/// bailout (unsupported opcode, or an internal Cranelift failure): the caller
+/// marks the chunk so it is never scanned again.
+// Cost: O(n) Cranelift work, n = the chunk's opcodes.
+pub(super) fn compile_chunk_in(
+    code: &CompiledCode,
+    arms: &SiteArms,
+    tier: super::vm_jit_engine::Tier,
+) -> Option<JitEntryFn> {
+    let targets = super::vm_jit_range_scan::scan_range(code, 0, code.ops.len())?;
+    let addr = build_tier(code, 0, code.ops.len(), &targets, arms, None, tier)?;
+    // SAFETY: as in `compile_range`.
+    Some(unsafe { std::mem::transmute::<*const u8, JitEntryFn>(addr) })
 }
 
 /// The method-site arms of a compilation, by op index
@@ -92,6 +101,14 @@ pub(super) fn compile_range_driver(
 pub(super) fn borrow_call_skip(code: &CompiledCode, i: usize, end: usize) -> Option<usize> {
     let skip = code.borrow_call_site(i)?.call_ip as usize + 1;
     (skip <= end).then_some(skip)
+}
+
+/// The op after the `GetLexFree{@out}; LoadConst|GetLexFree; NqpOp{push_s}`
+/// run starting at `i` (`vm_push_s_lexfree`), when the run lies inside the
+/// range `[.., end]` being compiled: the SKIP target of its shim.
+// Cost: O(1).
+pub(super) fn push_s_lexfree_skip(code: &CompiledCode, i: usize, end: usize) -> Option<usize> {
+    (super::vm_push_s_lexfree::push_s_lexfree_shape(code, i) && i + 3 <= end).then_some(i + 3)
 }
 
 /// Static half of the Tier B `GetLocal` fast-path eligibility (ADR-0004
@@ -168,7 +185,27 @@ fn build(
     arms: &SiteArms,
     driver: Option<()>,
 ) -> Option<*const u8> {
-    let tier = tier_for(end - start);
+    build_tier(
+        code,
+        start,
+        end,
+        targets,
+        arms,
+        driver,
+        tier_for(end - start),
+    )
+}
+
+/// [`build`] in an explicit tier.
+fn build_tier(
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+    targets: &std::collections::HashSet<usize>,
+    arms: &SiteArms,
+    driver: Option<()>,
+    tier: super::vm_jit_engine::Tier,
+) -> Option<*const u8> {
     with_tier(tier, |engine| {
         build_in(engine, tier, code, (start, end), targets, arms, driver)
     })
@@ -476,6 +513,27 @@ fn build_in(
                     sigs.s_code_u32,
                     helpers::get_local_or_borrowed_call as *const () as usize,
                     &[interp, codep, opidx],
+                )?;
+                let is_skip = b.ins().icmp_imm_u(
+                    cranelift_codegen::ir::condcodes::IntCC::Equal,
+                    status,
+                    super::vm_jit::JIT_STATUS_SKIP as i64,
+                );
+                let next = b.create_block();
+                b.ins().brif(is_skip, block_at[&skip], &[], next, &[]);
+                b.switch_to_block(next);
+                check_status(&mut b, status);
+            }
+            OpCode::GetLexFree { .. } if let Some(skip) = push_s_lexfree_skip(code, i, end) => {
+                // A `push_s` of a string onto a captured `str` array
+                // (`vm_push_s_lexfree`): the shim either runs the whole run
+                // (SKIP: continue after the `NqpOp`) or this `GetLexFree`.
+                let opidx = b.ins().iconst(types::I32, i as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_call,
+                    helpers::get_lex_free_or_push_s as *const () as usize,
+                    &[interp, codep, opidx, fnsp],
                 )?;
                 let is_skip = b.ins().icmp_imm_u(
                     cranelift_codegen::ir::condcodes::IntCC::Equal,

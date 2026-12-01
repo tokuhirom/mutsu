@@ -48,6 +48,7 @@ impl Encode for CompiledCode {
             param_locals,
             readonly_code_params,
             readonly_loop_params,
+            fixed_container_locals,
             // A compile-time scratch list, consumed by `compute_needs_env_sync`.
             readonly_loop_param_candidates: _,
             lex_scopes,
@@ -177,6 +178,7 @@ impl Encode for CompiledCode {
             local_read_plain: _,
             native_int_step_slots: _,
             env_free_decl_slots: _,
+            stmt_pool_closure_len: _,
             borrow_call_sites: _,
             rebound_slots,
             rebound_free_names,
@@ -199,6 +201,7 @@ impl Encode for CompiledCode {
             stmt_pool_bodies: _,
             stmt_pool_signatures: _,
             arg_source_decodes: _,
+            sigilless_param_slots: _,
             #[cfg(feature = "jit")]
                 jit: _,
         } = self;
@@ -234,6 +237,7 @@ impl Encode for CompiledCode {
         encode_sym_set(param_locals, encoder)?;
         encode_sym_set(readonly_code_params, encoder)?;
         encode_sym_set(readonly_loop_params, encoder)?;
+        encode_sym_set(fixed_container_locals, encoder)?;
         lex_scopes.encode(encoder)?;
         closure_compiled_codes.encode(encoder)?;
         compiled_fns.encode(encoder)?;
@@ -395,6 +399,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             param_locals: decode_set(decoder)?,
             readonly_code_params: decode_set(decoder)?,
             readonly_loop_params: decode_set(decoder)?,
+            fixed_container_locals: decode_set(decoder)?,
             readonly_loop_param_candidates: Vec::new(),
             lex_scopes: Decode::decode(decoder)?,
             closure_compiled_codes: Decode::decode(decoder)?,
@@ -528,6 +533,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             local_read_plain: Default::default(),
             native_int_step_slots: Default::default(),
             env_free_decl_slots: Default::default(),
+            stmt_pool_closure_len: Default::default(),
             borrow_call_sites: Default::default(),
             rebound_slots: Decode::decode(decoder)?,
             rebound_free_names: Decode::decode(decoder)?,
@@ -550,6 +556,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             stmt_pool_bodies: Default::default(),
             stmt_pool_signatures: Default::default(),
             arg_source_decodes: Default::default(),
+            sigilless_param_slots: Default::default(),
             #[cfg(feature = "jit")]
             jit: Default::default(),
         })

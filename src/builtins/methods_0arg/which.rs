@@ -71,6 +71,14 @@ pub(crate) fn which_of(target: &Value) -> Value {
     if target.is_container_ref() {
         return which_of(&target.deref_container());
     }
+    // Every `.VAR` element read builds a distinct Scalar descriptor, while
+    // `.WHICH` names the cell that all of those descriptors reflect.
+    if let Some(id) = crate::value::which_id::reflected_element_cell_id(target) {
+        return objat_instance(
+            Value::str(format!("Scalar|{}", crate::value::which_id::shown(id))),
+            false,
+        );
+    }
     // A plain Str's identity is `Str|<text>`. The ValueObjAt keeps the
     // invocant itself (shared) and renders that text only when it is
     // read -- see `AttrMap::objat_which`.
@@ -336,6 +344,12 @@ pub(crate) fn which_of(target: &Value) -> Value {
         ValueView::Hash(map) => {
             format!("Hash|{}", crate::value::which_id::shown(map.which_id.get()))
         }
+        // A reflected element is the same Scalar cell seen through every
+        // alias, including a scalar variable bound to that element.
+        ValueView::ContainerView(cell) => format!(
+            "Scalar|{}",
+            crate::value::which_id::shown(cell.identity_id())
+        ),
         // A `but`-mixed object keeps the identity of the object it wraps under
         // the mixin's own type name (`G+{R}|<id>`, rakudo's format).
         // A mixed-in TYPE OBJECT is keyed like the composed class its

@@ -147,7 +147,7 @@ fn name_index(method: Symbol) -> Option<usize> {
         Ok(Some(idx)) if idx != UNKNOWN => return (idx != NO_NAME).then_some(usize::from(idx)),
         _ => {}
     }
-    let found = NAMES.binary_search(&method.as_str()).ok();
+    let found = NAMES.binary_search(method.as_str()).ok();
     let marker = found.map_or(NO_NAME, |idx| idx as u16);
     // A thread that is being torn down has no memo; the answer stands without it.
     let _ = NAME_MEMO.try_with(|memo| {
@@ -267,7 +267,7 @@ fn revision_names() -> &'static [bool] {
             .iter()
             .filter(|row| row.flags.contains(RowFlags::REVISION_E))
         {
-            if let Ok(idx) = NAMES.binary_search(&row.name) {
+            if let Ok(idx) = NAMES.binary_search(row.name) {
                 with[idx] = true;
             }
         }
@@ -483,7 +483,7 @@ pub(crate) fn class_method_owner(owner: &str) -> bool {
 /// introspection asks of an owner (ADR-14032).
 // Cost: O(k), k = rows named `method`.
 pub(crate) fn owner_has_row(owner: &str, method: &str) -> bool {
-    NAMES.binary_search(&method).is_ok_and(|name| {
+    NAMES.binary_search(method).is_ok_and(|name| {
         rows_named(name)
             .iter()
             .any(|&id| ALL[usize::from(id)].owner == owner && ALL[usize::from(id)].flags.in_force())

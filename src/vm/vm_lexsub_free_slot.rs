@@ -64,11 +64,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let filled = self.locals.get(slot as usize).is_some_and(|v| !v.is_nil());
         if filled {
-            // Borrowed, not cloned: only the content leaves the slot.
-            let val = (self.lex_free_guards_hold_at(code, name_idx, kind))
-                .then(|| self.locals[slot as usize].deref_clone())
-                .filter(|val| Self::lex_free_servable(val, kind));
-            if let Some(val) = val {
+            if let Some(val) = self.lex_free_filled_read(code, slot, name_idx, kind) {
                 self.stack.push(val);
                 *ip += 1;
                 return Ok(());
@@ -92,6 +88,39 @@ impl Interpreter {
             }
         }
         self.exec_lex_free_by_name(code, name_idx, kind, ip)
+    }
+
+    /// Whether a `GetLexFree` of `slot` is served from the slot: it is
+    /// filled, and no probe that runs ahead of the alias can answer instead
+    /// (`lex_free_guards_hold_at`). Its content still has to be servable.
+    // Cost: as `lex_free_guards_hold_at`.
+    #[inline]
+    pub(super) fn lex_free_slot_served(
+        &self,
+        code: &CompiledCode,
+        slot: u32,
+        name_idx: u32,
+        kind: LexFreeKind,
+    ) -> bool {
+        self.locals.get(slot as usize).is_some_and(|v| !v.is_nil())
+            && self.lex_free_guards_hold_at(code, name_idx, kind)
+    }
+
+    /// The value a `GetLexFree` of a filled `slot` pushes when the slot
+    /// serves it; `None` when the by-name read has to answer instead.
+    // Cost: as `lex_free_guards_hold_at`, plus one cell read.
+    #[inline]
+    pub(super) fn lex_free_filled_read(
+        &self,
+        code: &CompiledCode,
+        slot: u32,
+        name_idx: u32,
+        kind: LexFreeKind,
+    ) -> Option<Value> {
+        // Borrowed, not cloned: only the content leaves the slot.
+        self.lex_free_slot_served(code, slot, name_idx, kind)
+            .then(|| self.locals[slot as usize].deref_clone())
+            .filter(|val| Self::lex_free_servable(val, kind))
     }
 
     /// The first read of a call of an enclosing scope's sigil-less constant:
@@ -184,7 +213,7 @@ impl Interpreter {
     /// aggregate the plain container the by-name opcode passes through.
     // Cost: O(1).
     #[inline]
-    fn lex_free_servable(val: &Value, kind: LexFreeKind) -> bool {
+    pub(super) fn lex_free_servable(val: &Value, kind: LexFreeKind) -> bool {
         if val.is_nil() || val.is_lazy_thunk_value() || val.is_container_ref() {
             return false;
         }

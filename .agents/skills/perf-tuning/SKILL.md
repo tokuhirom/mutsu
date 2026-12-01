@@ -158,7 +158,7 @@ whole-function granularity; `alloc_scope!` is what you want for a region smaller
 ### 1a. Whole-benchmark allocation counts, tracked per commit
 
 `scripts/bench-det.sh` prints `benchmark  instructions  allocations`, and the bench CI appends both
-to `bench-det-history.tsv` on `bench-data` (the trend page has an `allocations` metric button).
+to the det series on `bench-data` (`python3 scripts/bench-data.py cat det`; the trend page has an `allocations` metric button).
 The allocation count is the call count of the libc allocator entry points, read out of the *same*
 callgrind profile as the instruction count — so it costs nothing extra, and it is at least as
 reproducible as the instruction count. Measured over repeated runs of one binary: `bench-hash` gave
@@ -358,7 +358,8 @@ the ratio.
   count.
 - When a percentage's denominator includes something the steady state does not do, say that too.
 - **Numbers in `PLAN.md` / `news/` come from the bench CI, not local runs** ([docs/benchmarks.md](../../../docs/benchmarks.md) has the noise classes).
-  `git show origin/bench-data:bench-history.tsv` — appended on every main push, median of 7 runs
+  `git fetch origin bench-data && python3 scripts/bench-data.py cat wall` (add `--since YYYY-MM`
+  to skip the archived months) — appended hourly, median of 7 runs
   plus a same-runner raku ratio that normalizes runner speed — citing the main commit hash the
   row belongs to. The `<bench>+jit` rows are the JIT-on series (the default since J5,
   2026-07-13); the plain rows pin `MUTSU_JIT=off` as the interpreter baseline. **Ratios against rakudo and

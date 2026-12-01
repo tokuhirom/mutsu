@@ -13,6 +13,19 @@ mod sort_merge;
 mod squish_env;
 mod tail_rotate;
 mod thread_ops;
+// The browser build has no OS threads to reap: its tasks run when joined.
+#[cfg(not(target_arch = "wasm32"))]
+mod thread_reap;
+#[cfg(target_arch = "wasm32")]
+mod thread_reap {
+    pub(super) fn note_thread_body_finished(_thread_id: u64) {}
+    pub(crate) fn reap_finished_threads(_wait_exiting: bool) {}
+    pub(super) fn take_reaped(_thread_id: u64) -> Option<bool> {
+        None
+    }
+    pub(crate) fn settle_threads_at_exit() {}
+}
+pub(crate) use thread_reap::{reap_finished_threads, settle_threads_at_exit};
 mod unique_squish;
 pub(crate) use unique_squish::distinct_adverbs;
 

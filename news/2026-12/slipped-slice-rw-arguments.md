@@ -1,0 +1,1 @@
+Slipping a finite array slice into a call now preserves the selected elements' containers. An `is rw` parameter can write through `|@a[0,]` or `|@a[0, 2]`, including when the Slip is flattened after later arguments are evaluated.

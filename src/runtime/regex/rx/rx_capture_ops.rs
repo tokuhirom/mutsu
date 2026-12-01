@@ -134,6 +134,17 @@ impl Interpreter {
                 // where it does and holds none of the enclosing captures, but
                 // its code reads and writes the enclosing `:my` lexicals.
                 let run = |interp: &mut Interpreter, from: usize, end: Option<usize>| {
+                    // A straight body (literals and classes, the usual
+                    // look-around) has one possible end and no code to write
+                    // a lexical with: its atoms answer it without a nested
+                    // run. With enclosing `:my` lexicals the run keeps
+                    // handing them back, so it is taken as before.
+                    if body.straight && vars.is_none() {
+                        let found = interp.rx_straight_end(body, chars, from, pkg)?;
+                        return end
+                            .is_none_or(|end| end == found)
+                            .then(RegexCaptures::default);
+                    }
                     let mut seed = RegexCaptures {
                         match_from: from,
                         ..Default::default()

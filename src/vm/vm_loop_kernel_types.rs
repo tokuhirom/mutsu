@@ -15,6 +15,8 @@
 use super::*;
 use crate::opcode::kernel_slot::{ElemSlot, SlotKind};
 
+pub(super) use super::vm_loop_kernel_k::{K, k_is_pending};
+
 /// Which loop the region belongs to.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum LoopShape {
@@ -81,33 +83,6 @@ impl LoopShape {
     }
 }
 
-/// The kind of an abstract stack entry.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum K {
-    Int,
-    Num,
-    Bool,
-    /// An array or hash local about to be subscripted (`@a` before `[$i]`):
-    /// only an `Index` consumes it.
-    Arr(u32),
-    /// A grid's row index already applied (`@g[$i]` before `[$j]`), carrying
-    /// `$i`: only a second `Index` consumes it.
-    Row(u32),
-    /// A `Str` constant (`"key-"` in `"key-$i"`): only an interpolation of it
-    /// and one `Int` consumes it.
-    StrConst(u32),
-    /// The interpolation of the `Str` constant at this index and an `Int`
-    /// (`"key-$i"`), carrying the `Int`: only a hash store's key consumes it,
-    /// and the store's helper writes the key's text itself.
-    IntKey(u32),
-    /// A `Str` list loop's variable, carrying the item's index: only a hash
-    /// element's `++`/`--` consumes it, as the key.
-    StrItem,
-    /// The result of a hash element's `++`/`--`, which only a `SinkPop`
-    /// consumes: its value is never read.
-    Sunk,
-}
-
 /// What a read element slot holds, settled at kernel entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ElemShape {
@@ -135,48 +110,6 @@ pub(super) fn carried_code(k: SlotKind) -> u8 {
 /// The variant-key code of a read element slot's shape and kind.
 pub(super) fn elem_code(shape: ElemShape, k: SlotKind) -> u8 {
     2 + 2 * shape as u8 + k as u8
-}
-
-impl K {
-    pub(super) fn of(kind: SlotKind) -> K {
-        match kind {
-            SlotKind::Int => K::Int,
-            SlotKind::Num => K::Num,
-            // Never read as a value: the typing pass declines every read of an
-            // append-only `Str` slot (`Walk::readable`).
-            SlotKind::StrLen => K::Sunk,
-        }
-    }
-
-    /// The slot kind a value of this kind stores as; `None` for a comparison
-    /// result or an array.
-    pub(super) fn slot_kind(self) -> Option<SlotKind> {
-        match self {
-            K::Int => Some(SlotKind::Int),
-            K::Num => Some(SlotKind::Num),
-            K::Bool
-            | K::Arr(_)
-            | K::Row(_)
-            | K::StrConst(_)
-            | K::IntKey(_)
-            | K::StrItem
-            | K::Sunk => None,
-        }
-    }
-
-    /// Whether this is an `Int` or a `Num`.
-    pub(super) fn numeric(self) -> bool {
-        self.slot_kind().is_some()
-    }
-}
-
-/// Whether this kind may not sit on the stack across a join: an aggregate
-/// about to be subscripted, or a string piece about to be joined or keyed.
-pub(super) fn k_is_pending(k: &K) -> bool {
-    matches!(
-        k,
-        K::Arr(_) | K::Row(_) | K::StrConst(_) | K::IntKey(_) | K::StrItem | K::Sunk
-    )
 }
 
 /// Whether constant `idx` is a `Str` (the prefix of a `"key-$i"` key).
@@ -451,6 +384,7 @@ pub(super) fn carried_slots(
                 | OpCode::BitShiftRight
                 | OpCode::Index { .. }
                 | OpCode::StringConcat(2)
+                | OpCode::StringConcat(3)
                 | OpCode::SinkPop(..)
                 | OpCode::SinkPopAssign
                 | OpCode::NumLt

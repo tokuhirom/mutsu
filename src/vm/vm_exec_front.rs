@@ -45,10 +45,13 @@ impl Interpreter {
             }
             // Cost: O(l) on a filled slot, l = names of the running `for` parameters;
             // otherwise the by-name read `kind` names (see `vm_lexsub_free_slot.rs`).
-            OpCode::GetLexFree { .. } => self.exec_get_lex_free_at(code, ip),
-            // Cost: O(1) on a site hit; otherwise the general `nqp::istype` op's cost
-            // (src/vm/vm_nqp_istype_site.rs).
-            OpCode::NqpIsTypeC(site) => self.exec_nqp_istype_c_at(code, site, ip),
+            // Starting a `push_s` of a string onto a `str` array, O(1) amortized
+            // for the whole run (`vm_push_s_lexfree.rs`).
+            OpCode::GetLexFree { .. } => self.exec_get_lex_free_at(code, ip, true),
+            // Cost: O(1) on a site hit (with a `JumpIfFalse` after it, for both:
+            // src/vm/vm_istype_branch.rs); otherwise the general `nqp::istype`
+            // op's cost (src/vm/vm_nqp_istype_site.rs).
+            OpCode::NqpIsTypeC(site) => self.exec_nqp_istype_c_at(code, site, ip, true),
             // Cost: O(1) (a user `Bool` method costs its call).
             OpCode::JumpIfFalse(target) => self.exec_jump_if_false_at(*target, ip),
             // Cost: O(1); at a borrowable call shape holding an instance,
@@ -88,11 +91,15 @@ impl Interpreter {
     /// from the front they would be a seventh argument, which travels on the
     /// stack and would give the front a frame.
     // Cost: as `GetLexFree`'s arm in `exec_one_front`.
+    ///
+    /// `fuse`: whether the arm may answer the run of ops after it
+    /// (`vm_push_s_lexfree.rs`); false from [`Self::exec_one_single`].
     #[inline(never)]
-    fn exec_get_lex_free_at(
+    pub(super) fn exec_get_lex_free_at(
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,
+        fuse: bool,
     ) -> Result<(), RuntimeError> {
         let &OpCode::GetLexFree {
             slot,
@@ -104,18 +111,39 @@ impl Interpreter {
                 "internal: exec_get_lex_free_at reached on another opcode",
             ));
         };
+        // `nqp::push_s(@out, ...)` onto a captured `str` array in one step
+        // (`vm_push_s_lexfree.rs`).
+        if fuse
+            && kind == crate::opcode::LexFreeKind::Array
+            && matches!(code.ops.get(*ip + 2), Some(OpCode::NqpOp { .. }))
+            && let Some(next) = self.try_push_s_lexfree(code, slot, name_idx, *ip)
+        {
+            *ip = next;
+            return Ok(());
+        }
         self.exec_get_lex_free_op(code, slot, name_idx, kind, ip)
     }
 
     /// `NqpIsTypeC`, then the step past it.
+    ///
+    /// `fuse`: whether the arm may answer a `JumpIfFalse` after it too
+    /// (`vm_istype_branch.rs`); false from [`Self::exec_one_single`].
     // Cost: as `NqpIsTypeC`'s arm in `exec_one_front`.
     #[inline(never)]
-    fn exec_nqp_istype_c_at(
+    pub(super) fn exec_nqp_istype_c_at(
         &mut self,
         code: &CompiledCode,
         site: &crate::nqp_istype_site::NqpIsTypeSite,
         ip: &mut usize,
+        fuse: bool,
     ) -> Result<(), RuntimeError> {
+        if fuse
+            && let Some(&OpCode::JumpIfFalse(target)) = code.ops.get(*ip + 1)
+            && let Some(next) = self.try_istype_branch(site, *ip, target)
+        {
+            *ip = next;
+            return Ok(());
+        }
         self.exec_nqp_istype_site(code, *ip, site)?;
         *ip += 1;
         Ok(())

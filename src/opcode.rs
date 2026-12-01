@@ -6,6 +6,7 @@ mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
     ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
 };
+mod fixed_container_locals;
 #[cfg(feature = "jit")]
 pub(crate) mod kernel_slot;
 mod lexsub_free_slots;
@@ -18,6 +19,7 @@ mod reflective_names;
 mod regex_code_writes;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
 mod role_body_outer_refs;
+mod stmt_pool_closures;
 mod upvalue_index_fuse;
 
 pub(crate) use attribute_decl::{AttrDeclChunks, CompiledAttrDecl};
@@ -3334,6 +3336,8 @@ pub(crate) enum OpCode {
     /// ...): a slice receiver (`@a[0..1].map({ $_ = 6 })`) is then the `List`
     /// of the selected elements' own cells, as Rakudo's slice is a `List` of
     /// the Array's Scalars, so a write through `$_` reaches the Array (#17401).
+    /// A slipped slice argument (`f(|@a[0,])`) uses the same producer to pass
+    /// those cells to `is rw` parameters after `MakeSlip` spreads them.
     IndexInvocantRef {
         is_positional: bool,
         vivify: bool,
@@ -7362,6 +7366,13 @@ pub(crate) struct CompiledCode {
     /// Filled by `compute_needs_env_sync` from
     /// `readonly_loop_param_candidates`.
     pub(crate) readonly_loop_params: rustc_hash::FxHashSet<Symbol>,
+    /// The `@`/`%` locals whose binding nothing can change after their
+    /// declaration (or parameter binding): a closure created here may capture
+    /// the container itself, as `readonly_code_params` does for `&`/`$`
+    /// parameters (ADR-12529 §2.1, #19693). The container is still mutable;
+    /// every in-place write reaches the captured handle. Filled by
+    /// `compute_fixed_container_locals`.
+    pub(crate) fixed_container_locals: rustc_hash::FxHashSet<Symbol>,
     /// Compile-time scratch for `readonly_loop_params`: each readonly loop
     /// parameter's name and slot, recorded when the loop is compiled and
     /// filtered once the chunk's locals and ops are final.
@@ -8460,6 +8471,10 @@ pub(crate) struct CompiledCode {
     /// Lazily-built static half of the env-free declaration predicate per
     /// local slot (see [`CompiledCode::env_free_decl_static`]).
     pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
+    /// Lazily-built: the `stmt_pool` length when every pool body was a
+    /// compiled closure literal, else `usize::MAX` (see
+    /// [`CompiledCode::stmt_pool_runs_by_name`]).
+    pub(crate) stmt_pool_closure_len: std::sync::OnceLock<usize>,
     /// Lazily-built borrowable method-call shapes, sorted by the `GetLocal`
     /// each starts at (see [`CompiledCode::borrow_call_site`], ADR-19599 D1).
     pub(crate) borrow_call_sites: std::sync::OnceLock<borrow_call_sites::BorrowCallSites>,
@@ -8569,6 +8584,9 @@ pub(crate) struct CompiledCode {
     /// same on every execution, so they are decoded once rather than
     /// re-allocated (a vector and a `String` per named argument) per call.
     pub(crate) arg_source_decodes: std::sync::OnceLock<ArgSourceDecodes>,
+    /// Lazily-built `(slot, readonly-marker key)` of each sigilless parameter
+    /// of this routine body (see [`Self::sigilless_param_slots`]).
+    pub(crate) sigilless_param_slots: std::sync::OnceLock<Box<[(u32, Symbol)]>>,
     /// Per-chunk JIT hotness counter and compiled-entry cache (ADR-0004 J1).
     #[cfg(feature = "jit")]
     pub(crate) jit: JitCodeState,
@@ -9083,6 +9101,7 @@ impl CompiledCode {
             param_locals: rustc_hash::FxHashSet::default(),
             readonly_code_params: rustc_hash::FxHashSet::default(),
             readonly_loop_params: rustc_hash::FxHashSet::default(),
+            fixed_container_locals: rustc_hash::FxHashSet::default(),
             readonly_loop_param_candidates: Vec::new(),
             lex_scopes: Vec::new(),
             closure_compiled_codes: Vec::new(),
@@ -9213,6 +9232,7 @@ impl CompiledCode {
             local_read_plain: std::sync::OnceLock::new(),
             native_int_step_slots: std::sync::OnceLock::new(),
             env_free_decl_slots: std::sync::OnceLock::new(),
+            stmt_pool_closure_len: std::sync::OnceLock::new(),
             borrow_call_sites: std::sync::OnceLock::new(),
             rebound_slots: Vec::new(),
             rebound_free_names: Vec::new(),
@@ -9235,6 +9255,7 @@ impl CompiledCode {
             stmt_pool_bodies: std::sync::OnceLock::new(),
             stmt_pool_signatures: std::sync::OnceLock::new(),
             arg_source_decodes: std::sync::OnceLock::new(),
+            sigilless_param_slots: std::sync::OnceLock::new(),
             #[cfg(feature = "jit")]
             jit: JitCodeState::default(),
         }
@@ -9472,6 +9493,37 @@ impl CompiledCode {
             // The pool grew after the side table was sized: decode uncached.
             None => decode().map(std::borrow::Cow::Owned),
         }
+    }
+
+    /// The local slot of each sigilless parameter in `params` (this body's own
+    /// signature) that has one, with the interned
+    /// `__mutsu_sigilless_readonly::<name>` key the general binder writes for
+    /// it. Built once per body, on the first call that asks; a name declared
+    /// twice in the body has no single slot and is left out.
+    // Cost: O(1) after the first call; the first is O(p * l), p = params,
+    // l = locals.
+    pub(crate) fn sigilless_param_slots(
+        &self,
+        params: &[crate::ast::ParamDef],
+    ) -> &[(u32, Symbol)] {
+        self.sigilless_param_slots.get_or_init(|| {
+            params
+                .iter()
+                .filter(|pd| pd.sigilless && !pd.name.is_empty())
+                .filter_map(|pd| {
+                    let storage = pd.storage_name();
+                    let sym = Symbol::lookup(&storage)?;
+                    let slot = self.locals_sym.iter().position(|&s| s == sym)?;
+                    if self.dup_named_locals.get(slot).copied().unwrap_or(true) {
+                        return None;
+                    }
+                    Some((
+                        slot as u32,
+                        crate::meta_ns::MetaNs::SigillessReadonly.key(sym),
+                    ))
+                })
+                .collect()
+        })
     }
 
     pub(crate) fn closure_body_arc(&self, idx: usize) -> std::sync::Arc<Vec<Stmt>> {
@@ -10120,27 +10172,6 @@ impl CompiledCode {
             && !self.needs_reflective_capture
     }
 
-    /// Whether every `stmt_pool` body is a closure literal whose compiled body
-    /// is what runs (`MakeAnonSub` with a compiled code): such a body reads this
-    /// chunk's locals through its upvalues, which `free_var_syms` accounts
-    /// for, never by name. Any other stashed body (a `gather`, an enum or
-    /// subset declaration, a phaser) runs by name against the live env.
-    // Cost: O(o + p), o = ops, p = `stmt_pool` slots.
-    fn stmt_pool_only_compiled_closures(&self) -> bool {
-        if self.stmt_pool.is_empty() {
-            return true;
-        }
-        let mut compiled = vec![false; self.stmt_pool.len()];
-        for op in &self.ops {
-            if let OpCode::MakeAnonSub(idx, Some(_), _) = op
-                && let Some(seen) = compiled.get_mut(*idx as usize)
-            {
-                *seen = true;
-            }
-        }
-        compiled.into_iter().all(|seen| seen)
-    }
-
     /// Whether this chunk declares slot `idx`'s variable itself — see
     /// [`crate::binding_desc::BindingDesc::declared_here`]. `false` for a slot
     /// with no descriptor (a hand-built chunk).
@@ -10184,12 +10215,22 @@ impl CompiledCode {
             // recursive caller's marker into the callee, which then skips its
             // own declaration and reads the caller's container (#14498).
             let is_decl_marker = sym.with_str(|n| n.starts_with("__do_decl_init_"));
+            // A topicalizer's own slot (`__mutsu_given_topic` /
+            // `__mutsu_for_topic`, ADR-19613) and a `with`'s once-evaluated
+            // condition temp (`__with_tmp_N`) are compiler temporaries this
+            // chunk writes before it reads them, under names no binding in a
+            // caller ever has. Seeded by name, every call walked the whole
+            // env chain once per such slot to find nothing (#8673:
+            // `JSON::Fast`'s `jsonify` has seven). A nested closure that names
+            // one keeps the seed, as for a `my` variable.
+            let is_compiler_temp = crate::symbol::wk::is_topic_slot_sym(*sym)
+                || sym.with_str(crate::with_desugar::is_tmp_name);
+            let not_shared = !self.param_locals.contains(sym)
+                && !self.free_var_syms.contains(sym)
+                && !self.free_var_writes.contains(sym);
             desc.fresh_local = is_decl_marker
-                || (desc.declared_here
-                    && self.my_declared_sym.contains(sym)
-                    && !self.param_locals.contains(sym)
-                    && !self.free_var_syms.contains(sym)
-                    && !self.free_var_writes.contains(sym));
+                || (is_compiler_temp && not_shared)
+                || (desc.declared_here && self.my_declared_sym.contains(sym) && not_shared);
         }
     }
 
@@ -10417,6 +10458,8 @@ impl CompiledCode {
         // needs_env_sync early returns below), so the global flag is set even for
         // loop/block or zero-local frames.
         self.scan_reflective_name_access();
+        // After the scan: it reads `needs_reflective_capture`.
+        self.compute_fixed_container_locals();
         // Conservative fallback: code that runs inline control-flow bodies with
         // their own env/locals juggling (for/while/loop bodies, which the
         // loop-phaser desugaring threads state through by name via `env`, e.g.
@@ -11036,12 +11079,13 @@ impl CompiledCode {
     // Cost: O(1).
     #[inline]
     pub(crate) fn mirrors_all_params(&self) -> bool {
-        // A body stashed in `stmt_pool` runs by name against the live env (phasers
-        // of a `map` block, anonymous subs, trait arguments, enum/subset
-        // declarations ...), so it can name any lexical of this chunk.
+        // A body stashed in `stmt_pool` that runs by name against the live env
+        // (phasers of a `map` block, trait arguments, enum/subset declarations
+        // ...) can name any lexical of this chunk; a closure literal with a
+        // compiled body reads its upvalues instead (#19751).
         NON_EVAL_REFLECTIVE_SEEN.load(Ordering::Relaxed)
             || self.needs_reflective_capture
-            || !self.stmt_pool.is_empty()
+            || self.stmt_pool_runs_by_name()
     }
 
     /// Whether every `SymbolicDeref` of this chunk is spelled
@@ -13193,7 +13237,12 @@ impl CompiledCode {
             .filter(|sym| !self.for_loop_param_syms.contains(sym))
             .filter(|sym| {
                 sym.with_str(|s| {
-                    crate::env::is_user_lexical_or_term_key(s)
+                    // A lifted `BEGIN <expr>`'s value slot is a unit-level
+                    // scalar the prologue assigns once, before anything that
+                    // could capture it runs: a plain read-only outer lexical,
+                    // though its internal name is not a user's.
+                    (crate::env::is_user_lexical_or_term_key(s)
+                        || crate::anon_names::is_begin_value_slot(s))
                         && !s.starts_with('&')
                         && !own.contains(s)
                         // `%$h` / `@$a` read through `GetHashVar("%h")`, which
@@ -16301,4 +16350,7 @@ pub(crate) struct RegexLiteralFacts {
     /// The pattern embeds code (`$( )`, `<{ }>`, or a `{ }` block that is not
     /// a quantifier range).
     pub(crate) has_code: bool,
+    /// Matching the literal's source tree can run no user code
+    /// (`RegexTree::runs_no_user_code`); `false` when it has no tree.
+    pub(crate) runs_no_user_code: bool,
 }

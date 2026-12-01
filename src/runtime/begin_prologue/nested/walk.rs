@@ -124,7 +124,7 @@ impl Walker<'_> {
                 // A BEGIN that ends its block is the block's value. The value
                 // of a type's body is not observable.
                 let is_tail = is_tail && !self.directly_in_package();
-                let slot = is_tail.then(|| next_slot("__begin_value_"));
+                let slot = is_tail.then(|| next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX));
                 let lifted = self.lift(body, slot.as_deref(), &PhaserKind::Begin);
                 self.begin_scope = 0;
                 if lifted {
@@ -346,7 +346,7 @@ impl Walker<'_> {
                 kind: PhaserKind::Begin,
                 body,
             } => {
-                let slot = next_slot("__begin_value_");
+                let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
                 if self.lift(body, Some(&slot), &PhaserKind::Begin) {
                     *expr = slot_read(slot);
                 }

@@ -1,0 +1,1 @@
+Named subs now follow a native array lexical when its declaring routine rebinds the array with `:=`. Their free-variable alias shares a binding cell with the declaring slot, so later calls mutate the new array through either a method or an `nqp::` operation.

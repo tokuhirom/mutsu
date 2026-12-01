@@ -1688,11 +1688,21 @@ impl Interpreter {
                         self.env.insert_through(var_name.to_string(), shared);
                     }
                     // Also update attribute env variables so compiled method
-                    // writeback picks up the change (e.g. $.cnt += 4 inside a method)
-                    self.env
-                        .insert(format!("!{}", attr_key), assigned_value.clone());
-                    self.env
-                        .insert(format!(".{}", attr_key), assigned_value.clone());
+                    // writeback picks up the change (e.g. $.cnt += 4 inside a
+                    // method). Only an attribute variable that is already
+                    // bound is updated: outside a method body nothing reads
+                    // the names, and a copy stashed there kept the assigned
+                    // value alive until the next store under the same name.
+                    // That extra holder made a shared `Seq` body hide a
+                    // self-referencing gather's cycle from a collect in
+                    // between, and nothing offered the cycle again once the
+                    // stash was overwritten (#19698).
+                    for sigil in ['!', '.'] {
+                        let key = format!("{sigil}{attr_key}");
+                        if self.env.contains_key(&key) {
+                            self.env.insert(key, assigned_value.clone());
+                        }
+                    }
                 }
                 return Ok(assigned_value);
             }

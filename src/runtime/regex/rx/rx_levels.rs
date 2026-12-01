@@ -57,9 +57,18 @@ impl Levels {
     /// Reset to a single, empty pattern level whose match starts at `from`.
     // Cost: O(l + j), l = levels, j = journal entries left from the last run.
     pub(super) fn reset(&mut self, from: usize) {
-        self.stack.truncate(1);
-        self.journal.clear();
-        self.collected.clear();
+        // Guarded: a run that opened no level and took no choice point (the
+        // common one-step match or failure) leaves all three empty, and this
+        // runs once per engine entry.
+        if self.stack.len() > 1 {
+            self.stack.truncate(1);
+        }
+        if !self.journal.is_empty() {
+            self.journal.clear();
+        }
+        if !self.collected.is_empty() {
+            self.collected.clear();
+        }
         match self.stack.first_mut() {
             Some(store) => store.reset_empty(from),
             None => self.stack.push(CapStore::new(RegexCaptures {
@@ -75,6 +84,29 @@ impl Levels {
         self.stack
             .last()
             .expect("the pattern level is never closed")
+    }
+
+    /// Move the pattern level's captures out: the run's own match, when the
+    /// run ends with it (nothing can rewind into the level afterwards, and
+    /// the next run resets it).
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn take_top(&mut self) -> RegexCaptures {
+        // The pattern level is never closed, so the stack is never empty.
+        self.stack
+            .last_mut()
+            .map(CapStore::take_caps)
+            .unwrap_or_default()
+    }
+
+    /// File the grammar instance the run's own pattern owns on the pattern
+    /// level's captures, when the run ends with its match (unjournaled:
+    /// nothing rewinds past that).
+    // Cost: O(1).
+    pub(super) fn set_top_cursor(&mut self, cursor: crate::value::Value) {
+        if let Some(store) = self.stack.last_mut() {
+            store.caps_mut().set_cursor(cursor);
+        }
     }
 
     /// A choice point's journal position.

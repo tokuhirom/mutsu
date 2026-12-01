@@ -134,6 +134,7 @@ impl Interpreter {
         topic_readonly: bool,
         hash_keys: Option<&[String]>,
         items: &[Value],
+        live: Option<&Value>,
     ) -> ForElementAlias {
         // The compiler names the source's slot on the loop spec for a plain
         // `for $a`; for a source that reaches the loop through an expression
@@ -174,7 +175,14 @@ impl Interpreter {
             return ForElementAlias::None;
         }
         let Some(source) = container_binding else {
-            return ForElementAlias::None;
+            // A method result such as a sigilless parameter's `.list` can be
+            // the original mutable Array even though it has no source name.
+            // The live iterator reads this very array by index, so its cells
+            // can be captured directly without reconstructing provenance.
+            return live
+                .filter(|array| Self::array_is_aliasable(array, None))
+                .map(|array| ForElementAlias::ArrayValue(array.clone()))
+                .unwrap_or(ForElementAlias::None);
         };
         // `@a`, and `@a.list`, which re-tags the array itself: both iterate a
         // real array's elements in order, so iteration position names element
@@ -545,7 +553,11 @@ impl Interpreter {
     ///
     /// Returns the `Array` value itself (sharing its `Gc`), so a promotion
     /// through it lands in the container every holder observes.
-    fn resolve_for_source_array(&self, code: &CompiledCode, source: &str) -> Option<Value> {
+    pub(super) fn resolve_for_source_array(
+        &self,
+        code: &CompiledCode,
+        source: &str,
+    ) -> Option<Value> {
         if let Some(bare) = source.strip_prefix('$') {
             let raw = self
                 .find_local_slot(code, bare)
@@ -556,47 +568,6 @@ impl Interpreter {
             return Some(raw.deref_container().into_descalarized());
         }
         Some(self.get_env_with_main_alias(source)?.deref_container())
-    }
-
-    /// Whether a `for` loop's tagged source holds VALUES rather than element
-    /// containers: an immutable `List`/`ItemList`, or an object backed by a VM
-    /// array (`IterationBuffer` and its subclasses, `is repr('VMArray')`).
-    ///
-    /// Such a slot is not a `Scalar`, so an item iterated out of it is not
-    /// assignable unless the item is itself a container (a list built from
-    /// variables, `($a, $b)`, keeps those containers; ValueList/Tuple:
-    /// `$_ = 42 for @tuple` dies in raku). The decision is per item at the bind
-    /// site, so a source holding both stays partly writable.
-    ///
-    /// Resolved from the source's runtime value, not from how the loop was
-    /// written: `for $l.list`, `for @l` over a parameter bound to a `List`, and
-    /// `for @l.kv` all reach the same answer, which the compiler's syntactic
-    /// `source_items_are_bare` cannot give.
-    // Cost: O(1).
-    pub(super) fn for_source_is_value_sequence(
-        &self,
-        code: &CompiledCode,
-        source: Option<&str>,
-        slot: Option<u32>,
-    ) -> bool {
-        let Some(name) = source else {
-            return false;
-        };
-        // A frame-local `@a` lives in its slot, not in env.
-        slot.and_then(|s| self.locals.get(s as usize))
-            .filter(|v| !v.is_nil())
-            .map(Value::deref_container)
-            .or_else(|| self.resolve_for_source_array(code, name))
-            .is_some_and(|v| Self::is_value_sequence(&v))
-    }
-
-    /// The shape test behind [`Interpreter::for_source_is_value_sequence`].
-    // Cost: O(1).
-    fn is_value_sequence(v: &Value) -> bool {
-        match v.view() {
-            ValueView::Array(_, kind) => kind.is_immutable_list(),
-            _ => crate::runtime::nqp_ops_list::is_iteration_buffer(v),
-        }
     }
 
     /// Whether a `for` loop's tagged `%`-source is a real mutable `Hash`

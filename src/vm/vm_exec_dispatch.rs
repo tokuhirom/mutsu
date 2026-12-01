@@ -175,12 +175,15 @@ impl Interpreter {
         err
     }
 
-    /// Execute the op at `ip`.
+    /// Execute the op at `ip`, for a loop that runs ops in sequence: an arm
+    /// may answer a run of ops starting at `ip` and leave `ip` after the run
+    /// (`vm_istype_branch.rs`). A caller that must run exactly one op uses
+    /// [`Self::exec_one_single`].
     ///
     /// `_polls` is the entry of the loop that runs `code`: only
     /// `DispatchPolls::enter(code)` builds one, so no op runs in a loop that
-    /// did not report its code (ADR-18012 S1's code watch). `exec_one` is the
-    /// only caller of the per-op dispatch.
+    /// did not report its code (ADR-18012 S1's code watch). `exec_one` and
+    /// [`Self::exec_one_single`] are the only callers of the per-op dispatch.
     // Cost: O(1) wrapper around `exec_one_dispatch` (a pending-where probe); the error
     // path attaches a backtrace, O(s), s = routine-stack depth.
     pub(crate) fn exec_one(
@@ -196,6 +199,45 @@ impl Interpreter {
         // `Result` through its by-value parameter and back was ~36
         // instructions per executed op (#12151). The success path decides it
         // here and moves nothing.
+        if result.is_ok() {
+            return Ok(());
+        }
+        self.exec_one_failed(code, at, ip, result)
+    }
+
+    /// [`Self::exec_one`] for a caller that runs exactly the op at `ip`: a
+    /// JIT shim (`step`, `step_run`), whose generated code goes on to the op
+    /// after it, and a lexical-import prefix that runs the op it guards. An
+    /// interpreter loop may let one op's arm answer a run of the ops after it
+    /// (`vm_istype_branch.rs`); these callers must not, so here every arm
+    /// runs its own op only and leaves `ip` where that op does.
+    // Cost: as [`Self::exec_one`].
+    #[inline(always)]
+    pub(crate) fn exec_one_single(
+        &mut self,
+        code: &CompiledCode,
+        ip: &mut usize,
+        compiled_fns: &CompiledFns,
+        _polls: crate::vm::vm_poll::DispatchPolls,
+    ) -> Result<(), RuntimeError> {
+        let at = *ip;
+        // The arms that look ahead, told not to. Every other arm runs its own
+        // op only; with the per-op diagnostics on, an arm declines by itself
+        // and the diagnosed path below runs it.
+        let result = match &code.ops[*ip] {
+            OpCode::NqpIsTypeC(site) if crate::vm::vm_op_diag::per_op_diagnostics_known_off() => {
+                crate::alloc_scope_dyn!(crate::alloc_stats::opcode_label(&code.ops[*ip]));
+                // As `exec_one_front` does for every op.
+                self.current_code = code as *const CompiledCode as usize;
+                self.exec_nqp_istype_c_at(code, site, ip, false)
+            }
+            OpCode::GetLexFree { .. } if crate::vm::vm_op_diag::per_op_diagnostics_known_off() => {
+                crate::alloc_scope_dyn!(crate::alloc_stats::opcode_label(&code.ops[*ip]));
+                self.current_code = code as *const CompiledCode as usize;
+                self.exec_get_lex_free_at(code, ip, false)
+            }
+            _ => self.exec_one_dispatch(code, ip, compiled_fns),
+        };
         if result.is_ok() {
             return Ok(());
         }
@@ -3211,12 +3253,25 @@ impl Interpreter {
                             | OpCode::CaptureRwArgCell
                     )
                 );
+                // A scalar `:=` declaration marks the bind only after its
+                // source has been evaluated. At this WrapVarRef the topic
+                // still needs its element cell, even though the mark has not
+                // executed yet (#19738).
+                let scalar_bind_source = matches!(
+                    code.ops.get(*ip + 1..*ip + 4),
+                    Some([
+                        OpCode::MarkBindContext,
+                        OpCode::MarkVarDeclContext,
+                        OpCode::MarkScalarBindContext
+                    ])
+                );
                 self.exec_wrap_var_ref_op_fetching(
                     code,
                     *name_idx,
                     *slot,
                     named_arg,
                     captures_topic,
+                    scalar_bind_source,
                 )?;
                 *ip += 1;
             }
@@ -7621,7 +7676,7 @@ impl Interpreter {
                         Some((name, _, _)) => {
                             // A light-bound sigilless parameter answers from
                             // its frame's record (#19455).
-                            if let Some(readonly) = self.light_sigilless_sym_mark(name) {
+                            if let Some(readonly) = self.light_sigilless_sym_mark(code, name) {
                                 return !readonly;
                             }
                             return !name.with_str(|s| {
