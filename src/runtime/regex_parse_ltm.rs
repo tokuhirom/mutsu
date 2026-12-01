@@ -1651,6 +1651,14 @@ impl Interpreter {
             crate::vm::vm_stats::record_regex_parse_cache(true);
             return Some(cached);
         }
+        use super::regex_value_keyed_parse::KeyedBy;
+        // Its parse read only `<$var>` values, and they are still bound.
+        if let Some((cached, _)) =
+            self.value_keyed_parse_lookup(KeyedBy::Source, package, pattern, tok_gen, false)
+        {
+            crate::vm::vm_stats::record_regex_parse_cache(true);
+            return Some(cached);
+        }
         let (interpolated, consulted) = match self.interpolate_regex_scalars_traced(pattern) {
             Ok(s) => s,
             Err(e) => {
@@ -1678,8 +1686,18 @@ impl Interpreter {
         }
         // A pattern that splices a Regex value (`<$rx>`) is stored keyed by the
         // value's identity as well (`regex_value_keyed_parse`).
-        if let Some(cached) = self.value_keyed_parse_lookup(package, &interpolated, tok_gen) {
+        if let Some((cached, reads)) = self.value_keyed_parse_lookup(
+            KeyedBy::Interpolated,
+            package,
+            &interpolated,
+            tok_gen,
+            !consulted,
+        ) {
             crate::vm::vm_stats::record_regex_parse_cache(true);
+            if let Some(reads) = reads {
+                let source = pattern.to_owned();
+                Self::value_keyed_store_reads(KeyedBy::Source, package, source, tok_gen, &reads, &cached);
+            }
             return Some(cached);
         }
         crate::vm::vm_stats::record_regex_parse_cache(false);
@@ -1698,7 +1716,11 @@ impl Interpreter {
             .with(|flag| flag.replace(false));
         if ambient_read {
             if let Some(ref p) = parsed {
-                Self::value_keyed_parse_store(package, interpolated, tok_gen, reads, p);
+                if !consulted {
+                    let source = pattern.to_owned();
+                    Self::value_keyed_parse_store(KeyedBy::Source, package, source, tok_gen, &reads, p);
+                }
+                Self::value_keyed_parse_store(KeyedBy::Interpolated, package, interpolated, tok_gen, &reads, p);
             }
         } else if !consulted && let Some(ref p) = parsed {
             Self::pure_dynamic_parse_store(package, pattern, tok_gen, p);

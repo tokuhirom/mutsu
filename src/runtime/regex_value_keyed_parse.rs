@@ -62,6 +62,34 @@ thread_local! {
     /// replaces it.
     static VALUE_KEYED_PARSE_CACHE: RefCell<KeyedCache> =
         RefCell::new(rustc_hash::FxHashMap::default());
+
+    /// The same trees keyed by the pattern text *before* interpolation, for a
+    /// text whose interpolation pre-pass read no variable (only the parse's
+    /// `<$var>` arm did): a hit skips the pre-pass and its output allocation
+    /// on every match of `$s ~~ / <$rx> /` (#19684).
+    static SOURCE_KEYED_PARSE_CACHE: RefCell<KeyedCache> =
+        RefCell::new(rustc_hash::FxHashMap::default());
+}
+
+/// A value-keyed hit: the tree, and the reads it depends on when asked for.
+pub(crate) type KeyedHit = (Arc<RegexPattern>, Option<Box<[ValueRead]>>);
+
+/// Which text a value-keyed parse is stored under.
+#[derive(Clone, Copy)]
+pub(crate) enum KeyedBy {
+    /// The pattern text after the interpolation pre-pass.
+    Interpolated,
+    /// The pattern text before it, when the pre-pass read nothing.
+    Source,
+}
+
+impl KeyedBy {
+    fn cache(self) -> &'static std::thread::LocalKey<RefCell<KeyedCache>> {
+        match self {
+            KeyedBy::Interpolated => &VALUE_KEYED_PARSE_CACHE,
+            KeyedBy::Source => &SOURCE_KEYED_PARSE_CACHE,
+        }
+    }
 }
 
 /// Record a read the window cannot key by (any ambient read other than
@@ -158,16 +186,18 @@ impl Interpreter {
     }
 
     /// The tree stored for `text` in `package`, if the variables it read are
-    /// still bound to the same values. A hit inside an enclosing window records
-    /// those reads there.
+    /// still bound to the same values, with those reads when `want_reads`. A
+    /// hit inside an enclosing window records the reads there.
     // Cost: O(r) expected, r = the entry's reads (an env lookup each).
     pub(super) fn value_keyed_parse_lookup(
         &self,
+        by: KeyedBy,
         package: Symbol,
         text: &str,
         tok_gen: u64,
-    ) -> Option<Arc<RegexPattern>> {
-        let (pattern, reads) = VALUE_KEYED_PARSE_CACHE.with(|c| {
+        want_reads: bool,
+    ) -> Option<KeyedHit> {
+        by.cache().with(|c| {
             let cache = c.borrow();
             let entry = cache.get(&package)?.get(text)?;
             if entry.tok_gen != tok_gen
@@ -178,29 +208,45 @@ impl Interpreter {
             {
                 return None;
             }
-            Some((Arc::clone(&entry.pattern), entry.reads.clone()))
-        })?;
-        PARSE_READS.with(|r| {
-            if let Some(window) = r.borrow_mut().as_mut() {
-                window.reads.extend(reads.iter().cloned());
-            }
-        });
-        Some(pattern)
+            PARSE_READS.with(|r| {
+                if let Some(window) = r.borrow_mut().as_mut() {
+                    window.reads.extend(entry.reads.iter().cloned());
+                }
+            });
+            Some((
+                Arc::clone(&entry.pattern),
+                want_reads.then(|| entry.reads.clone()),
+            ))
+        })
     }
 
     /// Store a parse whose window recorded only keyed reads.
     // Cost: O(1) amortized.
     pub(super) fn value_keyed_parse_store(
+        by: KeyedBy,
         package: Symbol,
         text: String,
         tok_gen: u64,
-        reads: ParseReads,
+        reads: &ParseReads,
         pattern: &Arc<RegexPattern>,
     ) {
         if reads.unkeyed || reads.reads.is_empty() {
             return;
         }
-        VALUE_KEYED_PARSE_CACHE.with(|c| {
+        Self::value_keyed_store_reads(by, package, text, tok_gen, &reads.reads, pattern);
+    }
+
+    /// Store `pattern` under `text`, valid while `reads` still hold.
+    // Cost: O(r) amortized, r = the reads (one clone each).
+    pub(super) fn value_keyed_store_reads(
+        by: KeyedBy,
+        package: Symbol,
+        text: String,
+        tok_gen: u64,
+        reads: &[ValueRead],
+        pattern: &Arc<RegexPattern>,
+    ) {
+        by.cache().with(|c| {
             let mut cache = c.borrow_mut();
             let bucket = cache.entry(package).or_default();
             if bucket.len() >= VALUE_KEYED_PARSE_CACHE_MAX {
@@ -210,7 +256,7 @@ impl Interpreter {
                 text,
                 KeyedEntry {
                     tok_gen,
-                    reads: reads.reads.into_boxed_slice(),
+                    reads: reads.into(),
                     pattern: Arc::clone(pattern),
                 },
             );
