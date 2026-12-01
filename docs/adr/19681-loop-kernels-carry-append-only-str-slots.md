@@ -1,6 +1,7 @@
 # ADR-19681: Loop kernels carry append-only `Str` slots, rolled back by truncation on a bail
 
 - **Status**: Accepted (maintainer (via orchestrator chat, 2026-11-29); recorded in [#19687](https://github.com/tokuhirom/mutsu/pull/19687#issuecomment-7264817526); proposed 2026-11-29)
+- **Amendment D6** (the run holds the buffer): Accepted (maintainer (via orchestrator chat, 2026-12-01); recorded in [#19745](https://github.com/tokuhirom/mutsu/pull/19745#issuecomment-7302098753); proposed 2026-12-01). It revises D2 and takes up an alternative §6 rejected.
 - **Issue**: [#19681](https://github.com/tokuhirom/mutsu/issues/19681)
 - **Related**:
   - [ADR-19288](19288-native-int-num-kernels.md): native kernels. This ADR answers its §6 open
@@ -127,6 +128,78 @@ included. Nothing is reconstructed mid-iteration, so this is bail-and-rerun, not
   constant and the slot), the length check and a one-byte `memcpy`. Passing the literal's bytes
   to the helper directly, or appending ASCII literals inline after one uniqueness check per
   iteration, would cut it further; measure it before adding either.
+
+## Amendment 2026-12-01 (Accepted): D6, the run holds the slot's buffer
+
+### Context
+
+After #19699 and #19734 the append helper costs ~64 instructions per one-byte append. One
+instruction dominates its wall-clock time: `Arc::get_mut`, which every in-place append uses to
+learn that the slot holds its buffer alone. It locks the weak count with a compare-exchange, and it
+must, because a `Weak<StrBody>` can exist (the grapheme-index cache and regex match targets hold
+them). Measured outside mutsu, `Arc::get_mut` plus a one-byte push takes ~10.5 ns per append,
+against ~3 ns for the push alone. 150k appends spend ~1.1 ms of the ~1.5 ms
+`string-concat@section` in that one instruction.
+
+### Decision
+
+D2 changes. The string no longer stays in its slot for the whole run.
+
+- **The first append of a run takes the buffer out.** When the slot holds a flat buffer of the
+  expected length alone (one `Arc::get_mut`), `Value::take_unique_flat_str` moves the `String` out
+  and leaves the slot an empty flat `Str`. The run's `LoopCtx` holds the buffer
+  (`vm_kernel_str::HeldStr`).
+- **Every later append to that slot is a plain `String` push** on the held buffer, after the same
+  length check. No reference count is asked.
+- **The buffer goes back into its slot** (`Value::restore_taken_str`) at every point where
+  anything but the region could look at the slot:
+  - the run's end, normal or bailed. The put-back comes before D3's rollback, which then truncates
+    the slot as before.
+  - every poll (`loop_poll`), the one point in a run where non-region code runs (GC safepoint,
+    profiler);
+  - every append the held buffer cannot serve (another `Str` slot, an unexpected length), before
+    the general path runs.
+- **The general path is unchanged.** A shared buffer, a strand list or a slice is copied once by
+  the shared primitive (ADR-0117). The copy is unique, so the next append takes it.
+
+This needs no `unsafe`. Nothing can observe the slot while the buffer is out, for the same reasons
+D1 gives: the region's only op on the slot is the append, D1's entry gates exclude env mirrors,
+attributes, shared cells and Proxies, and the poll puts the buffer back first. If a future change
+broke that, a reader would see `""` (wrong, but memory-safe), and the put-back would find the slot
+no longer the unique empty `Str` it left. Debug builds assert at that point; release builds keep
+the text by storing a fresh `Str`.
+
+§6 rejected "carry the string in the kernel as an owned buffer" because "the kernel would then
+hold a `Value` across its back-edge polls, which ADR-19288 D4 rules out". This design holds a
+`String`, not a `Value`, and puts it back before each poll. D4's premise ("a kernel frame holds no
+`Value`, so it can park and a collection can run under it") still holds.
+
+### Measurements
+
+Local 4-core container, `string-concat@section`, 21 runs, two interleaved rounds:
+
+| binary | min (ms) | median (ms) |
+| --- | ---: | ---: |
+| #19734 (release) | 1.42 – 1.44 | 1.53 – 1.55 |
+| D6, owned buffer (profiling build) | **0.51 – 0.53** | 0.56 – 0.82 |
+| rakupp v5.9.0, same container | ~0.97 | ~1.00 |
+
+Callgrind: ~95 → **~71 Ir** per iteration.
+
+### Alternatives
+
+- **A per-run uniqueness proof** (#19741). The string stays in its slot. The first append's
+  `Arc::get_mut` records the body's address in `LoopCtx`, and later appends to the same address
+  read the body through an `unsafe` accessor without the counts; a poll or the general path drops
+  the proof. Rejected: it **narrows the memory-safety margin** (the same admission argument, if
+  ever broken, becomes undefined behaviour instead of a visible empty string), and **the safe
+  design above has the same effect**. It measured 0.79 – 0.88 ms (min) and ~110 Ir.
+- **Checking the counts with plain loads** (`strong_count == 1 && weak_count == 0`) on every
+  append. Unsound: a `Weak` on another thread can upgrade between the two loads, which is why
+  `Arc::get_mut` locks the weak count.
+- **A `Str` body without a weak count** (a `triomphe`-style `Arc`). `Weak<StrBody>` has real
+  users (the grapheme index, regex match targets), so this would be a representation change
+  (ADR-0120), far larger than this gap.
 
 ## 6. Alternatives considered
 

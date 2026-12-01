@@ -22,6 +22,7 @@
 //!   are untouched and the prefix is exactly the earlier string.
 
 use super::vm_kernel_elem::{KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK};
+use super::vm_loop_kernel_compile::LoopCtx;
 use super::*;
 use crate::value::StrAppendPlan;
 use std::borrow::Cow;
@@ -48,30 +49,78 @@ impl Interpreter {
     }
 }
 
-/// `$s ~= "lit"`: push `code`'s constant `index` onto the `Str` in local
-/// `slot`, which the kernel knows to be `len` bytes long. Declines with no
-/// mutation when the slot no longer holds a `Str` of that length or the
+/// The buffer of an append-only `Str` slot that a kernel run has moved out of
+/// the slot (ADR-19681 D6).
+///
+/// `Arc::get_mut` locks the weak count with a compare-exchange, and on a
+/// one-byte append that single serializing instruction costs more than
+/// everything else. So the run asks it once: the first append moves the
+/// slot's flat buffer out (`Value::take_unique_flat_str`, which leaves the
+/// slot an empty `Str`), and every later append to that slot is a plain
+/// `String` push on the buffer held here. Nothing is `unsafe`: if anything
+/// read the slot while the buffer is out, it would see `""`, not freed
+/// memory, and the put-back would notice (`Value::restore_taken_str`).
+///
+/// The buffer goes back into its slot at every point where anything but the
+/// region could look at the slot: the run's end (normal or bailed, before
+/// the rollback), every poll, and every append the held buffer cannot serve
+/// (another slot, an unexpected length), before the general path runs.
+pub(crate) struct HeldStr {
+    /// The local slot the buffer belongs to; `u32::MAX` when none is held.
+    slot: u32,
+    buf: String,
+}
+
+impl HeldStr {
+    /// Nothing held: every run's context starts with this.
+    pub(super) const NONE: HeldStr = HeldStr {
+        slot: u32::MAX,
+        buf: String::new(),
+    };
+
+    /// Move the held buffer, if any, back into its slot.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn put_back(&mut self, vm: &mut Interpreter) {
+        if self.slot == u32::MAX {
+            return;
+        }
+        let slot = std::mem::replace(&mut self.slot, u32::MAX);
+        let buf = std::mem::take(&mut self.buf);
+        match vm.locals.get_mut(slot as usize) {
+            Some(v) => v.restore_taken_str(buf),
+            None => debug_assert!(false, "a held Str buffer's slot is gone"),
+        }
+    }
+}
+
+/// `$s ~= "lit"`: push the run's code's constant `index` onto the `Str` in
+/// local `slot`, which the kernel knows to be `len` bytes long. Declines with
+/// no mutation when the slot no longer holds a `Str` of that length or the
 /// constant is not a `Str`. A literal of at most [`SHORT_LIT_MAX`] bytes
 /// goes through [`kernel_str_append_short`] instead.
 ///
 /// # Safety
-/// `interp` and `code` are the live interpreter and chunk the kernel entry
-/// received, `kernel_str_slot_ok` answered true for this slot at this entry,
-/// and no other borrow of the interpreter is live during the call.
+/// `interp` is the live interpreter and `ctx` the live loop context of the
+/// kernel run making the call, `kernel_str_slot_ok` answered true for this
+/// slot at the run's entry, and no other borrow of either is live during the
+/// call.
 // Cost: amortized O(m), m = the constant's bytes.
 pub(super) unsafe extern "C" fn kernel_str_append(
     interp: *mut Interpreter,
-    code: *const CompiledCode,
+    ctx: *mut LoopCtx,
     slot: u32,
     index: i64,
     len: i64,
 ) -> u32 {
-    // SAFETY: see the function's safety contract.
-    let (vm, code) = unsafe { (&mut *interp, &*code) };
+    // SAFETY: see the function's safety contract; `ctx.code` is the chunk
+    // the run's entry received, live for the whole run.
+    let (vm, ctx) = unsafe { (&mut *interp, &mut *ctx) };
+    let code = unsafe { &*ctx.code };
     let Some(ValueView::Str(suffix)) = code.constants.get(index as usize).map(Value::view) else {
         return KERNEL_ELEM_DECLINE;
     };
-    kernel_str_push(vm, slot, &suffix, len)
+    kernel_str_push(vm, &mut ctx.str_held, slot, &suffix, len)
 }
 
 /// The longest literal [`kernel_str_append_short`] carries in its immediate:
@@ -102,19 +151,19 @@ pub(super) fn pack_short_lit(text: &str) -> Option<i64> {
 // Cost: amortized O(m), m = the literal's bytes (at most 7).
 pub(super) unsafe extern "C" fn kernel_str_append_short(
     interp: *mut Interpreter,
-    _code: *const CompiledCode,
+    ctx: *mut LoopCtx,
     slot: u32,
     packed: i64,
     len: i64,
 ) -> u32 {
     // SAFETY: see the function's safety contract.
-    let vm = unsafe { &mut *interp };
+    let (vm, ctx) = unsafe { (&mut *interp, &mut *ctx) };
     let word = packed.to_le_bytes();
     let n = (word[7] as usize).min(SHORT_LIT_MAX);
     // SAFETY: `pack_short_lit` copied the whole of a `&str` of `n` bytes
     // into `word[..n]`, so those bytes are valid UTF-8.
     let text = unsafe { std::str::from_utf8_unchecked(&word[..n]) };
-    kernel_str_push(vm, slot, text, len)
+    kernel_str_push(vm, &mut ctx.str_held, slot, text, len)
 }
 
 /// Push the admitted literal `text` onto the `Str` in local `slot`, which the
@@ -122,35 +171,52 @@ pub(super) unsafe extern "C" fn kernel_str_append_short(
 // Cost: amortized O(m), m = bytes of `text`; O(n) once when the slot's
 // buffer is shared or a strand list, n = bytes already held.
 #[inline(always)]
-fn kernel_str_push(vm: &mut Interpreter, slot: u32, text: &str, len: i64) -> u32 {
-    // The steady state of an accumulation, a flat buffer the slot holds
-    // alone, is handled here without a call frame of its own; every other
-    // shape goes to the out-of-line general path.
-    if let Some(v) = vm.locals.get_mut(slot as usize)
-        && v.try_push_direct_in_place_at(len as usize, text)
-    {
+fn kernel_str_push(
+    vm: &mut Interpreter,
+    held: &mut HeldStr,
+    slot: u32,
+    text: &str,
+    len: i64,
+) -> u32 {
+    // The steady state: the run already holds this slot's buffer.
+    if held.slot == slot && held.buf.len() as i64 == len {
+        crate::value::append_direct(&mut held.buf, text);
         return KERNEL_ELEM_OK;
     }
-    kernel_str_push_general(vm, slot, text, len)
+    kernel_str_take(vm, held, slot, text, len)
 }
 
-/// [`kernel_str_push`] for every shape but a unique flat buffer of the
-/// expected length: a shared buffer or strand list is copied once, a slot
-/// that no longer holds a `Str` of that length declines.
+/// [`kernel_str_push`] when the run does not hold this slot's buffer: put
+/// back whatever it holds, then take this slot's buffer when the slot holds
+/// a flat one of the expected length alone, or append through the general
+/// path.
 // Cost: amortized O(m), m = bytes of `text`; O(n) when the buffer is copied,
 // n = bytes already held.
 #[cold]
 #[inline(never)]
-fn kernel_str_push_general(vm: &mut Interpreter, slot: u32, text: &str, len: i64) -> u32 {
+fn kernel_str_take(
+    vm: &mut Interpreter,
+    held: &mut HeldStr,
+    slot: u32,
+    text: &str,
+    len: i64,
+) -> u32 {
+    held.put_back(vm);
     let Some(v) = vm.locals.get_mut(slot as usize) else {
         return KERNEL_ELEM_DECLINE;
     };
+    if let Some(mut buf) = v.take_unique_flat_str(len as usize) {
+        crate::value::append_direct(&mut buf, text);
+        *held = HeldStr { slot, buf };
+        return KERNEL_ELEM_OK;
+    }
     if !matches!(v.view(), ValueView::Str(s) if s.len() as i64 == len) {
         return KERNEL_ELEM_DECLINE;
     }
     // Admitted literals append unchanged (`str_append_const`), which is the
     // plan `StrAppendPlan::for_suffix` gives them; built directly, the
-    // per-append classification is skipped.
+    // per-append classification is skipped. The copy this makes is unique,
+    // so the next append takes it.
     let plan = StrAppendPlan::Direct(Cow::Borrowed(text));
     if !v.try_append_str_nfc_in_place(&plan) {
         let lhs = std::mem::replace(v, Value::NIL);
