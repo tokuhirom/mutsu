@@ -803,6 +803,7 @@ impl Interpreter {
             topic_readonly,
             hash_keys_for_writeback.as_deref(),
             alias_items,
+            live,
         );
         // The base decisions; each iteration retires them for itself only when
         // the element really was promoted (see the bind site below).
