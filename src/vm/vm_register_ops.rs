@@ -1581,6 +1581,8 @@ impl Interpreter {
                     .filter(|value| value.is_container_ref());
                 // Resolve the creating frame's current binding: an inherited
                 // captured cell, then own local slot, then the enclosing env.
+                // Whether `resolved` is this frame's own slot of `sym`.
+                let mut from_own_slot = false;
                 let resolved = if let Some(val) = inherited_cell {
                     val.clone()
                 } else if let Some(slot) = self.resolve_capture_slot(
@@ -1591,7 +1593,16 @@ impl Interpreter {
                     *sym,
                 ) && let Some(val) = self.locals.get(slot)
                 {
+                    from_own_slot = code.locals_sym.get(slot) == Some(sym);
                     val.clone()
+                } else if let Some(j) = code.upvalue_syms.iter().position(|s| s == sym)
+                    && let Some(Some(val)) = self.upvalues.get(j)
+                    && sym.with_str(|s| s.starts_with(['@', '%']))
+                    && Self::is_frozen_container(val)
+                {
+                    // The creating closure froze this container itself (a
+                    // fixed binding of an enclosing frame, below): hand it on.
+                    return Some(val.clone());
                 } else if sym.with_str(|s| s.starts_with('&'))
                     && let Some(j) = code.upvalue_syms.iter().position(|s| s == sym)
                     && let Some(Some(val)) = self.upvalues.get(j)
@@ -1635,6 +1646,17 @@ impl Interpreter {
                             || code.readonly_loop_params.contains(sym)
                             || (code.free_var_syms.contains(sym)
                                 && self.lexsub_alias_is_readonly_snapshot(*sym, &resolved))))
+                    // An `@`/`%` local whose binding nothing changes after its
+                    // declaration (`fixed_container_locals`): the container is
+                    // the binding, and every in-place write reaches it.
+                    || (from_own_slot
+                        && code.fixed_container_locals.contains(sym)
+                        && Self::is_frozen_container(&resolved))
+                    // A lifted `BEGIN <expr>`'s unit-level value slot: the
+                    // prologue assigns it once, before any routine of the unit
+                    // runs, and nothing writes it after.
+                    || (!resolved.is_nil()
+                        && sym.with_str(crate::anon_names::is_begin_value_slot))
                 {
                     Some(resolved)
                 } else {
@@ -1642,6 +1664,14 @@ impl Interpreter {
                 }
             })
             .collect()
+    }
+
+    /// A plain Array or Hash: the shapes [`Self::capture_upvalues`] freezes
+    /// for a fixed `@`/`%` binding. A lazy list or a cell is excluded (a lazy
+    /// array's slot is rewritten when it reifies; a cell is frozen anyway).
+    // Cost: O(1).
+    fn is_frozen_container(value: &Value) -> bool {
+        matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
     }
 
     /// Whether the scalar env-key name `s` carries a type/`where` constraint

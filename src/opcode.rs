@@ -6,6 +6,7 @@ mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
     ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
 };
+mod fixed_container_locals;
 #[cfg(feature = "jit")]
 pub(crate) mod kernel_slot;
 mod lexsub_free_slots;
@@ -7363,6 +7364,13 @@ pub(crate) struct CompiledCode {
     /// Filled by `compute_needs_env_sync` from
     /// `readonly_loop_param_candidates`.
     pub(crate) readonly_loop_params: rustc_hash::FxHashSet<Symbol>,
+    /// The `@`/`%` locals whose binding nothing can change after their
+    /// declaration (or parameter binding): a closure created here may capture
+    /// the container itself, as `readonly_code_params` does for `&`/`$`
+    /// parameters (ADR-12529 §2.1, #19693). The container is still mutable;
+    /// every in-place write reaches the captured handle. Filled by
+    /// `compute_fixed_container_locals`.
+    pub(crate) fixed_container_locals: rustc_hash::FxHashSet<Symbol>,
     /// Compile-time scratch for `readonly_loop_params`: each readonly loop
     /// parameter's name and slot, recorded when the loop is compiled and
     /// filtered once the chunk's locals and ops are final.
@@ -9091,6 +9099,7 @@ impl CompiledCode {
             param_locals: rustc_hash::FxHashSet::default(),
             readonly_code_params: rustc_hash::FxHashSet::default(),
             readonly_loop_params: rustc_hash::FxHashSet::default(),
+            fixed_container_locals: rustc_hash::FxHashSet::default(),
             readonly_loop_param_candidates: Vec::new(),
             lex_scopes: Vec::new(),
             closure_compiled_codes: Vec::new(),
@@ -10447,6 +10456,8 @@ impl CompiledCode {
         // needs_env_sync early returns below), so the global flag is set even for
         // loop/block or zero-local frames.
         self.scan_reflective_name_access();
+        // After the scan: it reads `needs_reflective_capture`.
+        self.compute_fixed_container_locals();
         // Conservative fallback: code that runs inline control-flow bodies with
         // their own env/locals juggling (for/while/loop bodies, which the
         // loop-phaser desugaring threads state through by name via `env`, e.g.
@@ -13224,7 +13235,12 @@ impl CompiledCode {
             .filter(|sym| !self.for_loop_param_syms.contains(sym))
             .filter(|sym| {
                 sym.with_str(|s| {
-                    crate::env::is_user_lexical_or_term_key(s)
+                    // A lifted `BEGIN <expr>`'s value slot is a unit-level
+                    // scalar the prologue assigns once, before anything that
+                    // could capture it runs: a plain read-only outer lexical,
+                    // though its internal name is not a user's.
+                    (crate::env::is_user_lexical_or_term_key(s)
+                        || crate::anon_names::is_begin_value_slot(s))
                         && !s.starts_with('&')
                         && !own.contains(s)
                         // `%$h` / `@$a` read through `GetHashVar("%h")`, which
