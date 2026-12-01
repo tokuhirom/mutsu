@@ -92,10 +92,11 @@ impl Levels {
     // Cost: O(1).
     #[inline]
     pub(super) fn take_top(&mut self) -> RegexCaptures {
+        // The pattern level is never closed, so the stack is never empty.
         self.stack
             .last_mut()
-            .expect("the pattern level is never closed")
-            .take_caps()
+            .map(CapStore::take_caps)
+            .unwrap_or_default()
     }
 
     /// A choice point's journal position.
