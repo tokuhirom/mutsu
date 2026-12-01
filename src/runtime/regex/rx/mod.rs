@@ -390,6 +390,12 @@ pub(crate) struct RxProgram {
     pub(super) has_code: bool,
     /// Whether the program holds a `Call` op, so a run of it may switch frames.
     pub(super) has_call: bool,
+    /// The program is straight: one-grapheme atoms (`Atom`) one after another,
+    /// then `Match`. Such a run takes no choice point, captures nothing and
+    /// runs no code, so its one possible end is its atoms matched in order
+    /// (`rx_straight_end`), which a look-around body answers without entering
+    /// a nested run.
+    pub(super) straight: bool,
     /// One per `|`: its token (in `toks`) and each branch's first op.
     pub(super) ltm_alts: Vec<LtmAltTable>,
     /// Per-atom printable-ASCII acceptance sets, each probed the first time

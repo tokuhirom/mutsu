@@ -18,7 +18,7 @@
 //! before testing the character; the probe below reproduces them by testing
 //! `c` at the start of `[c, ' ']`.
 
-use super::RxProgram;
+use super::{RxOp, RxProgram};
 use crate::runtime::Interpreter;
 use crate::runtime::regex_types::{ClassItem, RegexAtom};
 use crate::symbol::Symbol;
@@ -118,6 +118,31 @@ impl Interpreter {
             return (set & (1u128 << c) != 0).then_some(pos + 1);
         }
         self.rx_consume_atom(program, i, chars, pos, pkg)
+    }
+
+    /// Where the straight `program` ([`RxProgram::straight`]) ends when run
+    /// from `start`, if it matches: its atoms tested one after another by
+    /// [`Self::rx_atom_at`], the test its `Atom` ops make in a run. A straight
+    /// run has no choice point to return to, so this is the run's one end,
+    /// found without the run's entry (a scratch, a capture level).
+    // Cost: O(k) on ASCII text, O(k * g) otherwise, k = the program's atoms,
+    // g = a grapheme's length.
+    pub(super) fn rx_straight_end(
+        &mut self,
+        program: &RxProgram,
+        chars: &[char],
+        start: usize,
+        pkg: Symbol,
+    ) -> Option<usize> {
+        debug_assert!(program.straight);
+        let mut pos = start;
+        for op in &program.ops {
+            match *op {
+                RxOp::Atom(i) => pos = self.rx_atom_at(program, i as usize, chars, pos, pkg)?,
+                _ => break,
+            }
+        }
+        Some(pos)
     }
 
     /// `program.atoms[i]` at `pos` past the ASCII fast path. In a markless

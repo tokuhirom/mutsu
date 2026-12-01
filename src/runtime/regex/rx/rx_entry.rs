@@ -129,6 +129,29 @@ impl Interpreter {
         self.rx_match_first_in(pattern, chars, start, pkg, true)
     }
 
+    /// The end of [`Self::rx_match_first`] for a pattern whose program is
+    /// straight (`RxProgram::straight`), answered by its atoms without the
+    /// run: `Some(end)` as that call's end, the inner `None` for no match. The
+    /// outer `None` when the pattern is not one this answers (not compiled
+    /// straight, `:m`, or matched while an LTM prefix is measured), and the
+    /// caller makes the call instead.
+    // Cost: O(k) on ASCII text, k = the pattern's atoms, as `rx_straight_end`.
+    pub(in crate::runtime::regex) fn rx_match_straight_end(
+        &mut self,
+        pattern: &RegexPattern,
+        chars: &[char],
+        start: usize,
+        pkg: Symbol,
+    ) -> Option<Option<usize>> {
+        if pattern.ignore_mark
+            || super::super::regex_helpers::LTM_DECLARATIVE_MODE.with(std::cell::Cell::get)
+        {
+            return None;
+        }
+        let program = program_for(pattern).filter(|p| p.straight)?;
+        Some(self.rx_straight_end(program, chars, start, pkg))
+    }
+
     /// [`Self::rx_match_first`] for the position-only matcher
     /// (`regex_match_end_from_in_pkg`), which treats a code atom as an inert
     /// zero-width pass: it probes a pattern without running the user's code.
