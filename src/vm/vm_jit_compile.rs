@@ -32,15 +32,10 @@ pub(super) fn with_engine<R>(f: impl FnOnce(&mut JITModule, u64) -> Option<R>) -
     })
 }
 
-/// Compile `code` to a native Tier A body. `None` = bailout (unsupported
-/// opcode, or an internal Cranelift failure): the caller marks the chunk so
-/// it is never scanned again.
-pub(super) fn compile_chunk(code: &CompiledCode, arms: &SiteArms) -> Option<JitEntryFn> {
-    compile_range(code, 0, code.ops.len(), arms)
-}
-
-/// [`compile_chunk`] in the given tier rather than the one its size picks
-/// (the tier-up of a call-count-triggered chunk, `vm_jit::try_enter`).
+/// Compile `code` to a native Tier A body in `tier` (a call-count-triggered
+/// chunk starts in the fast tier and moves up, `vm_jit::try_enter`). `None` =
+/// bailout (unsupported opcode, or an internal Cranelift failure): the caller
+/// marks the chunk so it is never scanned again.
 // Cost: O(n) Cranelift work, n = the chunk's opcodes.
 pub(super) fn compile_chunk_in(
     code: &CompiledCode,
