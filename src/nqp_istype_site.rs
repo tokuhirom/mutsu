@@ -27,6 +27,7 @@
 
 use crate::symbol::Symbol;
 use crate::value::Value;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 
 /// Cached answers per site. A dispatcher's site sees a handful of receiver
 /// kinds (`Str`, `Int`, `Hash`, an itemized `Array`, ...).
@@ -39,15 +40,35 @@ pub(crate) struct NqpIsTypeSite {
     pub(crate) ty: Value,
     /// The type object's name: the memo's type key.
     pub(crate) type_name: Symbol,
-    cache: std::sync::Mutex<SiteCache>,
+    cache: SiteCache,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+/// The site's ways, read without a lock: a hit is a handful of loads.
+///
+/// A way is two words, the registry write generation and the packed
+/// `(receiver kind, answer)`, so a reader could see one way's halves from two
+/// different writes. A sequence counter rules that out (a seqlock built from
+/// atomics only): a writer makes it odd, stores the words, and makes it even
+/// again; a reader takes the counter before and after its loads and keeps an
+/// answer only when both reads saw the same even value. A writer that finds
+/// the counter odd, or loses the race to make it odd, skips its store -- the
+/// cache is only a copy of the memo, so a skipped store costs a later miss,
+/// never a wrong answer.
+#[derive(Debug, Default)]
 struct SiteCache {
-    /// `(registry write generation, receiver kind, answer)`.
-    ways: [Option<(u64, Symbol, bool)>; WAYS],
-    /// The way the next miss overwrites.
-    next: u8,
+    /// Even when no write is in flight; `seq / 2` counts the writes, and picks
+    /// the way the next write replaces.
+    seq: AtomicU32,
+    /// Registry write generation each way's answer is valid for.
+    generations: [AtomicU64; WAYS],
+    /// `kind.raw() << 2 | answer << 1 | 1`; 0 is an empty way.
+    entries: [AtomicU64; WAYS],
+}
+
+/// A way's packed `(receiver kind, answer)` word.
+// Cost: O(1).
+fn pack(kind: Symbol, answer: bool) -> u64 {
+    (u64::from(kind.raw()) << 2) | (u64::from(answer) << 1) | 1
 }
 
 impl NqpIsTypeSite {
@@ -56,31 +77,54 @@ impl NqpIsTypeSite {
         Self {
             ty: Value::package(type_name),
             type_name,
-            cache: std::sync::Mutex::new(SiteCache::default()),
+            cache: SiteCache::default(),
         }
     }
 
     /// The remembered answer for receiver kind `kind` under `generation`.
     // Cost: O(WAYS), WAYS = 4.
+    #[inline]
     pub(crate) fn cached(&self, generation: u64, kind: Symbol) -> Option<bool> {
-        let cache = self.cache.lock().ok()?;
-        cache
-            .ways
-            .iter()
-            .flatten()
-            .find(|(g, k, _)| *g == generation && *k == kind)
-            .map(|(_, _, answer)| *answer)
+        let cache = &self.cache;
+        let before = cache.seq.load(Ordering::Acquire);
+        if before & 1 != 0 {
+            return None;
+        }
+        let want = pack(kind, false);
+        let mut answer = None;
+        for i in 0..WAYS {
+            let entry = cache.entries[i].load(Ordering::Relaxed);
+            if entry & !2 == want && cache.generations[i].load(Ordering::Relaxed) == generation {
+                answer = Some(entry & 2 != 0);
+                break;
+            }
+        }
+        fence(Ordering::Acquire);
+        if cache.seq.load(Ordering::Relaxed) != before {
+            return None;
+        }
+        answer
     }
 
     /// Remember `answer` for `kind` under `generation`, replacing the oldest
-    /// way.
+    /// way. Skipped when another write is in flight.
     // Cost: O(1).
     pub(crate) fn remember(&self, generation: u64, kind: Symbol, answer: bool) {
-        if let Ok(mut cache) = self.cache.lock() {
-            let i = usize::from(cache.next) % WAYS;
-            cache.ways[i] = Some((generation, kind, answer));
-            cache.next = ((i + 1) % WAYS) as u8;
+        let cache = &self.cache;
+        let seq = cache.seq.load(Ordering::Relaxed);
+        if seq & 1 != 0
+            || cache
+                .seq
+                .compare_exchange(seq, seq.wrapping_add(1), Ordering::Acquire, Ordering::Relaxed)
+                .is_err()
+        {
+            return;
         }
+        fence(Ordering::Release);
+        let i = (seq / 2) as usize % WAYS;
+        cache.generations[i].store(generation, Ordering::Relaxed);
+        cache.entries[i].store(pack(kind, answer), Ordering::Relaxed);
+        cache.seq.store(seq.wrapping_add(2), Ordering::Release);
     }
 }
 
