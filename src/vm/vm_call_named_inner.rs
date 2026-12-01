@@ -316,6 +316,7 @@ impl Interpreter {
         }
 
         self.locals.refill_slots(cf.code.locals.len());
+        self.record_bound_sigilless_verdicts(&cf.code, &cf.param_defs);
         // `locals_sym` is the pre-interned twin of `locals` (empty only for a
         // hand-built chunk that never ran `compute_locals_sym`); reading the
         // seed values through it saves one string intern per local per call.

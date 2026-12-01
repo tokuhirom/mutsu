@@ -111,4 +111,34 @@ impl Interpreter {
         caps.finish_span(start, end);
         Some(caps)
     }
+
+    /// Every leftmost, non-overlapping match of `parsed` in `target`, as
+    /// `(start, end)` char spans handed to `on_span` until it answers
+    /// `false`, in one engine entry for the whole subject: `.split(rx)`'s
+    /// walk when it reports no separator `Match`. Spans are what
+    /// [`Self::regex_match_parsed_from_target`] would find searching from 0,
+    /// then from each match's end (one char further after an empty match).
+    ///
+    /// `false`, having reported nothing, when the pattern needs that
+    /// per-match entry instead: an anchored or `:ignoremark` pattern, a code
+    /// block (it must run, and a span walk would not run it), a `<(` / `)>`
+    /// capture marker (it narrows the reported span), LTM measurement.
+    // Cost: O(n) positions scanned plus the engine's work at each admitted
+    // start, n = chars of the subject.
+    pub(crate) fn regex_spans_from_target(
+        &mut self,
+        parsed: &RegexPattern,
+        target: &MatchTarget,
+        on_span: impl FnMut(usize, usize) -> bool,
+    ) -> bool {
+        if parsed.anchor_start || parsed.ignore_mark {
+            return false;
+        }
+        let pkg = self.current_package_sym();
+        let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
+        let chars = target.chars();
+        let starts = regex_scan_positions(self, parsed, chars, 0, pkg);
+        self.rx_scan_spans_with(parsed, chars, starts, pkg, true, on_span)
+            .is_some()
+    }
 }

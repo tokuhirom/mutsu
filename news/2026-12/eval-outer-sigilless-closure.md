@@ -1,0 +1,1 @@
+`EVAL` inside a closure now sees sigilless terms in its lexical outer scope. Calls from the evaluated code preserve each term's argument source, so `is rw` rejects readonly values and writes through mutable containers.

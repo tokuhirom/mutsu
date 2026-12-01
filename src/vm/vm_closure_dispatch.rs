@@ -1270,6 +1270,7 @@ impl Interpreter {
         }
 
         self.locals.refill_slots(cc.locals.len());
+        self.record_bound_sigilless_verdicts(cc, &data.param_defs);
         for (i, local_name) in cc.locals.iter().enumerate() {
             // An attribute local (`$!t`) reads `self`'s attribute cell
             // (`read_self_attr_cell_slot`), and a capture never holds one. Past

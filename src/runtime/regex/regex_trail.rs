@@ -107,17 +107,39 @@ impl CapStore {
             names,
             rare,
         } = &mut self.caps;
-        named.clear();
-        positional.clear();
+        // Each clear is guarded: a run that captured nothing, or whose
+        // captures were moved out (`take_caps`), leaves them empty, and an
+        // engine entry happens once per admitted start position.
+        if !named.is_empty() {
+            named.clear();
+        }
+        if !positional.is_empty() {
+            positional.clear();
+        }
         *span_from = 0;
         *to = 0;
         *capture_start = None;
         *capture_end = None;
         *match_from = from;
-        *ast = None;
+        if ast.is_some() {
+            *ast = None;
+        }
         *names = Default::default();
-        *rare = None;
-        self.trail.clear();
+        if rare.is_some() {
+            *rare = None;
+        }
+        if !self.trail.is_empty() {
+            self.trail.clear();
+        }
+    }
+
+    /// Move the accumulated captures out, leaving empty ones: the run that
+    /// built them is over and the store is reset before its next use
+    /// (`reset_empty`), so the result need not be a copy.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn take_caps(&mut self) -> RegexCaptures {
+        std::mem::take(&mut self.caps)
     }
 
     /// Read access to the accumulated captures (backrefs, code assertions,

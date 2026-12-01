@@ -8569,6 +8569,9 @@ pub(crate) struct CompiledCode {
     /// same on every execution, so they are decoded once rather than
     /// re-allocated (a vector and a `String` per named argument) per call.
     pub(crate) arg_source_decodes: std::sync::OnceLock<ArgSourceDecodes>,
+    /// Lazily-built `(slot, readonly-marker key)` of each sigilless parameter
+    /// of this routine body (see [`Self::sigilless_param_slots`]).
+    pub(crate) sigilless_param_slots: std::sync::OnceLock<Box<[(u32, Symbol)]>>,
     /// Per-chunk JIT hotness counter and compiled-entry cache (ADR-0004 J1).
     #[cfg(feature = "jit")]
     pub(crate) jit: JitCodeState,
@@ -9235,6 +9238,7 @@ impl CompiledCode {
             stmt_pool_bodies: std::sync::OnceLock::new(),
             stmt_pool_signatures: std::sync::OnceLock::new(),
             arg_source_decodes: std::sync::OnceLock::new(),
+            sigilless_param_slots: std::sync::OnceLock::new(),
             #[cfg(feature = "jit")]
             jit: JitCodeState::default(),
         }
@@ -9472,6 +9476,37 @@ impl CompiledCode {
             // The pool grew after the side table was sized: decode uncached.
             None => decode().map(std::borrow::Cow::Owned),
         }
+    }
+
+    /// The local slot of each sigilless parameter in `params` (this body's own
+    /// signature) that has one, with the interned
+    /// `__mutsu_sigilless_readonly::<name>` key the general binder writes for
+    /// it. Built once per body, on the first call that asks; a name declared
+    /// twice in the body has no single slot and is left out.
+    // Cost: O(1) after the first call; the first is O(p * l), p = params,
+    // l = locals.
+    pub(crate) fn sigilless_param_slots(
+        &self,
+        params: &[crate::ast::ParamDef],
+    ) -> &[(u32, Symbol)] {
+        self.sigilless_param_slots.get_or_init(|| {
+            params
+                .iter()
+                .filter(|pd| pd.sigilless && !pd.name.is_empty())
+                .filter_map(|pd| {
+                    let storage = pd.storage_name();
+                    let sym = Symbol::lookup(&storage)?;
+                    let slot = self.locals_sym.iter().position(|&s| s == sym)?;
+                    if self.dup_named_locals.get(slot).copied().unwrap_or(true) {
+                        return None;
+                    }
+                    Some((
+                        slot as u32,
+                        crate::meta_ns::MetaNs::SigillessReadonly.key(sym),
+                    ))
+                })
+                .collect()
+        })
     }
 
     pub(crate) fn closure_body_arc(&self, idx: usize) -> std::sync::Arc<Vec<Stmt>> {
@@ -10184,12 +10219,22 @@ impl CompiledCode {
             // recursive caller's marker into the callee, which then skips its
             // own declaration and reads the caller's container (#14498).
             let is_decl_marker = sym.with_str(|n| n.starts_with("__do_decl_init_"));
+            // A topicalizer's own slot (`__mutsu_given_topic` /
+            // `__mutsu_for_topic`, ADR-19613) and a `with`'s once-evaluated
+            // condition temp (`__with_tmp_N`) are compiler temporaries this
+            // chunk writes before it reads them, under names no binding in a
+            // caller ever has. Seeded by name, every call walked the whole
+            // env chain once per such slot to find nothing (#8673:
+            // `JSON::Fast`'s `jsonify` has seven). A nested closure that names
+            // one keeps the seed, as for a `my` variable.
+            let is_compiler_temp = crate::symbol::wk::is_topic_slot_sym(*sym)
+                || sym.with_str(crate::with_desugar::is_tmp_name);
+            let not_shared = !self.param_locals.contains(sym)
+                && !self.free_var_syms.contains(sym)
+                && !self.free_var_writes.contains(sym);
             desc.fresh_local = is_decl_marker
-                || (desc.declared_here
-                    && self.my_declared_sym.contains(sym)
-                    && !self.param_locals.contains(sym)
-                    && !self.free_var_syms.contains(sym)
-                    && !self.free_var_writes.contains(sym));
+                || (is_compiler_temp && not_shared)
+                || (desc.declared_here && self.my_declared_sym.contains(sym) && not_shared);
         }
     }
 

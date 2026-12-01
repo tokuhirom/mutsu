@@ -89,8 +89,9 @@ impl Value {
             super::StrBody::Flat(buf) => append_nfc(buf, plan),
             // As in `str_appended_nfc`: a unique strand list is flattened
             // first (ADR-0120 §2.6), and the appends after it are in place.
-            // A slice is copied out the same way: its base is shared.
-            super::StrBody::Lazy(_) | super::StrBody::Slice(_) => {
+            // A slice is copied out the same way: its base is shared. An
+            // inline body has no buffer to grow.
+            super::StrBody::Lazy(_) | super::StrBody::Slice(_) | super::StrBody::Inline(_) => {
                 let mut buf = body.take_flat();
                 append_nfc(&mut buf, plan);
                 *body = super::StrBody::Flat(buf);
@@ -99,27 +100,40 @@ impl Value {
         true
     }
 
-    /// Push `text` onto this `Str` where it stands, when this value holds the
-    /// only reference to a flat buffer exactly `len` bytes long: `true` when
-    /// appended, `false` with `self` untouched otherwise (the caller then
-    /// takes [`Self::try_append_str_nfc_in_place`] or the copying path).
+    /// Move the buffer out of a `Str` that holds a flat buffer exactly `len`
+    /// bytes long alone, leaving it an empty flat buffer: `None`, with `self`
+    /// untouched, for anything else. [`Self::restore_taken_str`] puts it back.
     ///
-    /// The caller guarantees `text` is a [`StrAppendPlan::Direct`] suffix
-    /// whose join cannot compose (a loop kernel's admitted literal,
-    /// ADR-19681), so this is `append_nfc`'s `Direct` arm reached with one
-    /// payload probe instead of a `view` plus a body probe.
-    // Cost: amortized O(m), m = bytes of `text`; O(1) to decline.
+    /// A loop kernel appends to the taken `String` for a whole run without
+    /// asking the reference counts per append (ADR-19681 D6); while it is
+    /// out, the value reads as the empty string, never as freed memory.
+    // Cost: O(1).
     #[cfg(feature = "jit")]
-    pub(crate) fn try_push_direct_in_place_at(&mut self, len: usize, text: &str) -> bool {
+    #[inline]
+    pub(crate) fn take_unique_flat_str(&mut self, len: usize) -> Option<String> {
         match self.0.str_body_mut() {
-            Some(super::StrBody::Flat(buf)) if buf.len() == len => {
-                append_nfc(
-                    buf,
-                    &StrAppendPlan::Direct(std::borrow::Cow::Borrowed(text)),
+            Some(super::StrBody::Flat(buf)) if buf.len() == len => Some(std::mem::take(buf)),
+            _ => None,
+        }
+    }
+
+    /// Put back a buffer [`Self::take_unique_flat_str`] took out of this
+    /// value. When the value is no longer the unique empty flat `Str` the
+    /// take left (something read or replaced it meanwhile, which the kernel
+    /// admission rules out), it becomes a fresh `Str` of `buf`, so the text
+    /// is never lost; debug builds assert the expected shape.
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    pub(crate) fn restore_taken_str(&mut self, buf: String) {
+        match self.0.str_body_mut() {
+            Some(super::StrBody::Flat(slot)) if slot.is_empty() => *slot = buf,
+            _ => {
+                debug_assert!(
+                    false,
+                    "a taken Str buffer's value was read or replaced while it was out"
                 );
-                true
+                *self = Value::str(buf);
             }
-            _ => false,
         }
     }
 
@@ -296,19 +310,48 @@ mod tests {
 
     #[test]
     #[cfg(feature = "jit")]
-    fn push_direct_at_appends_only_to_a_unique_flat_buffer_of_that_length() {
+    fn take_unique_flat_str_moves_out_only_a_unique_flat_buffer_of_that_length() {
         let mut v = Value::str("ab".to_string());
-        assert!(v.try_push_direct_in_place_at(2, "c"));
-        assert!(v.try_push_direct_in_place_at(3, "d☃"));
-        assert_eq!(v.to_string_value(), "abcd☃");
         // A length the caller did not expect: untouched.
-        assert!(!v.try_push_direct_in_place_at(2, "x"));
-        assert_eq!(v.to_string_value(), "abcd☃");
-        // A shared buffer: untouched, so the caller copies.
+        assert_eq!(v.take_unique_flat_str(3), None);
+        assert_eq!(v.to_string_value(), "ab");
+        // Taken: the value reads as the empty string while the buffer is out.
+        let mut buf = v.take_unique_flat_str(2).expect("unique flat buffer");
+        assert_eq!(v.to_string_value(), "");
+        buf.push_str("c☃");
+        v.restore_taken_str(buf);
+        assert_eq!(v.to_string_value(), "abc☃");
+        // A shared buffer is never taken, so an alias keeps its text.
         let alias = v.clone();
-        assert!(!v.try_push_direct_in_place_at(7, "x"));
-        assert_eq!(alias.to_string_value(), "abcd☃");
-        assert!(!Value::int(3).try_push_direct_in_place_at(0, "x"));
+        assert_eq!(v.take_unique_flat_str(5), None);
+        assert_eq!(alias.to_string_value(), "abc☃");
+        assert_eq!(Value::int(3).take_unique_flat_str(0), None);
+    }
+    /// The probe tests a word's tag with one masked compare; no other kind's
+    /// word, including the other `Arc<String>`-backed kind and every int or
+    /// num page, may pass it.
+    #[test]
+    #[cfg(feature = "jit")]
+    fn take_unique_flat_str_refuses_every_non_str_word() {
+        let others = [
+            Value::int(0),
+            Value::int(-1),
+            Value::int(i64::MIN),
+            Value::num(0.0),
+            Value::num(-0.0),
+            Value::num(f64::NAN),
+            Value::num(f64::INFINITY),
+            Value::num(f64::NEG_INFINITY),
+            Value::regex("ab".to_string()),
+            Value::NIL,
+        ];
+        for mut v in others {
+            let before = format!("{v:?}");
+            assert_eq!(v.take_unique_flat_str(0), None, "{before}");
+            assert_eq!(v.take_unique_flat_str(2), None, "{before}");
+        }
+        let mut empty = Value::str(String::new());
+        assert_eq!(empty.take_unique_flat_str(0).as_deref(), Some(""));
     }
 
     #[test]

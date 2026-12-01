@@ -3211,12 +3211,25 @@ impl Interpreter {
                             | OpCode::CaptureRwArgCell
                     )
                 );
+                // A scalar `:=` declaration marks the bind only after its
+                // source has been evaluated. At this WrapVarRef the topic
+                // still needs its element cell, even though the mark has not
+                // executed yet (#19738).
+                let scalar_bind_source = matches!(
+                    code.ops.get(*ip + 1..*ip + 4),
+                    Some([
+                        OpCode::MarkBindContext,
+                        OpCode::MarkVarDeclContext,
+                        OpCode::MarkScalarBindContext
+                    ])
+                );
                 self.exec_wrap_var_ref_op_fetching(
                     code,
                     *name_idx,
                     *slot,
                     named_arg,
                     captures_topic,
+                    scalar_bind_source,
                 )?;
                 *ip += 1;
             }
@@ -7621,7 +7634,7 @@ impl Interpreter {
                         Some((name, _, _)) => {
                             // A light-bound sigilless parameter answers from
                             // its frame's record (#19455).
-                            if let Some(readonly) = self.light_sigilless_sym_mark(name) {
+                            if let Some(readonly) = self.light_sigilless_sym_mark(code, name) {
                                 return !readonly;
                             }
                             return !name.with_str(|s| {

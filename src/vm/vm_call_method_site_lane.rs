@@ -92,6 +92,10 @@ impl Interpreter {
         crate::vm::vm_stats::record_method_dispatch();
         self.set_pending_call_arg_sources(None);
         self.pending_call_arg_source_slots.clear();
+        // An inert scalar receiver answered under an accessor-ref request
+        // (`f(.key.Str)` into a sigilless parameter) consumes it, as the full
+        // path does: left set, it would reach the next call made anywhere.
+        self.accessor_ref_pending = false;
         self.caches.ctor_lane_candidate = None;
         self.dispatch.method_dispatch_pure = true;
         match self.settle_native_warning(answer.result) {

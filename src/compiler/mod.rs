@@ -1195,6 +1195,8 @@ mod type_decl_value;
 pub(crate) use hoist_nested_types::nested_type_decls;
 pub(crate) use package_runtime_body::CLASS_LEXICAL;
 mod param_chunks;
+mod readonly_scalar_binds;
+mod rebound_scalars;
 mod regex_qq_thunks;
 pub(crate) mod routine_scans;
 mod static_call_args;
@@ -1930,6 +1932,11 @@ pub(crate) struct Compiler {
     /// reaches the name's slot (a body `my`, an inline loop or block
     /// parameter, see `alloc_local`) removes the name.
     readonly_scalar_params: std::collections::HashSet<String>,
+    /// The scalar names the compilation unit rebinds with `:=` anywhere
+    /// ([`rebound_scalars::rebound_scalars`], scanned once per unit and shared
+    /// by its nested compilers). A `my $x := <value>` declaration is readonly
+    /// as a call argument only while nothing rebinds `$x` (ADR-19693 D2).
+    rebound_scalars: std::sync::Arc<rebound_scalars::ReboundScalars>,
     /// The enclosing routines' [`Self::readonly_scalar_params`], seen by a nested
     /// closure body: a captured readonly parameter stays one there (#14209).
     enclosing_readonly_scalar_params: std::collections::HashSet<String>,
@@ -2423,6 +2430,7 @@ impl Compiler {
             enclosing_noncontainer_bound_vars: std::collections::HashSet::new(),
             decont_scalar_params: std::collections::HashSet::new(),
             readonly_scalar_params: std::collections::HashSet::new(),
+            rebound_scalars: Default::default(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
@@ -3277,6 +3285,7 @@ impl Compiler {
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
+        sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
         // Hand down every sigilless binding visible here (this frame's own plus
         // the ones it inherited) so a nested closure recognizes a bare reference
         // to an enclosing `\thing` / `my \x` as a lexical capture, not a bareword.
@@ -4188,6 +4197,17 @@ impl Compiler {
             Expr::BareWord(name) if self.names_sigilless_binding(name) => {
                 Some(crate::runtime::term_names::term_key(name))
             }
+            // An EVAL unit has no slot map for its caller. Its by-name
+            // bareword read can still resolve a caller's sigilless term, so
+            // the argument source must name the same term-namespace binding.
+            Expr::BareWord(name)
+                if self.in_eval_unit
+                    && self.eval_outer_term_names.contains(name.as_str())
+                    && !self.class_names_current_scope.contains(name.as_str())
+                    && !self.lexical_types_in_scope.contains(name.as_str()) =>
+            {
+                Some(crate::runtime::term_names::term_key(name))
+            }
             // A core type name is a type reference, not a variable: `A(Any)` /
             // `A(Int)` is a coercion literal, which the call checks by the
             // argument having no variable source.
@@ -4406,12 +4426,15 @@ impl Compiler {
     }
 
     /// Whether `name` is a readonly `$` parameter of the routine being compiled,
-    /// or of an enclosing one that this body captures without rebinding it.
-    // Cost: O(1).
+    /// or of an enclosing one that this body captures without rebinding it, or
+    /// a scalar bound to a value or to a readonly alias
+    /// ([`Self::scope_readonly_scalar`]).
+    // Cost: O(d), d = the depth of the lexical scope chain.
     pub(super) fn is_readonly_scalar_param(&self, name: &str) -> bool {
         self.readonly_scalar_params.contains(name)
             || (self.enclosing_readonly_scalar_params.contains(name)
                 && !self.local_map.contains_key(name))
+            || self.scope_readonly_scalar(name)
     }
 
     /// Whether `expr` reads a readonly `$` parameter of the routine being
@@ -5451,6 +5474,7 @@ impl Compiler {
         // order (for example, `constant time = int64` used by a sub body).
         self.seed_type_aliases(stmts);
         self.seed_outer_write_names(stmts);
+        self.rebound_scalars = std::sync::Arc::new(rebound_scalars::rebound_scalars(stmts));
         if !self.fold_root {
             return self.compile_unit(stmts);
         }

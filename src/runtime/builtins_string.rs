@@ -1,4 +1,5 @@
 use super::*;
+use crate::builtins::split::{SplitOpts, SplitSink};
 
 impl Interpreter {
     // chr / ord / chrs / ords / unival / univals removed (Slice 6.3 / Category A
@@ -15,7 +16,7 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        use crate::builtins::split::{SplitOpts, apply_split_opts, parse_split_limit};
+        use crate::builtins::split::parse_split_limit;
 
         let (positional, mut opts) = SplitOpts::from_args(&args);
         if positional.is_empty() {
@@ -30,10 +31,9 @@ impl Interpreter {
         }
 
         let base = crate::value::str_iter::shared_text(&target);
-        let parts =
-            self.split_with_splitter(&base, &splitter, opts.limit, opts.reports_matches())?;
-        let result = apply_split_opts(parts, &opts, &base);
-        Ok(Value::seq(result))
+        let mut sink = SplitSink::new(&opts, &base);
+        self.split_with_splitter(&base, &splitter, &opts, &mut sink)?;
+        Ok(Value::seq(sink.finish()))
     }
 
     /// Handle split() function with full support for regex splitters.
@@ -41,7 +41,7 @@ impl Interpreter {
         &mut self,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        use crate::builtins::split::{SplitOpts, apply_split_opts, parse_split_limit};
+        use crate::builtins::split::parse_split_limit;
 
         let (positional, mut opts) = SplitOpts::from_args(&args);
         if positional.len() < 2 {
@@ -57,26 +57,28 @@ impl Interpreter {
         }
 
         let base = crate::value::str_iter::shared_text(&target);
-        let parts =
-            self.split_with_splitter(&base, &splitter, opts.limit, opts.reports_matches())?;
-        let result = apply_split_opts(parts, &opts, &base);
-        Ok(Value::seq(result))
+        let mut sink = SplitSink::new(&opts, &base);
+        self.split_with_splitter(&base, &splitter, &opts, &mut sink)?;
+        Ok(Value::seq(sink.finish()))
     }
 
-    /// Core split implementation that handles string, regex, and list splitters.
+    /// Core split implementation that handles string, regex, and list
+    /// splitters, delivering every piece to `sink`.
     fn split_with_splitter(
         &mut self,
         text: &str,
         splitter: &Value,
-        limit: Option<usize>,
-        want_matches: bool,
-    ) -> Result<Vec<(Piece, Option<SplitMatch>)>, RuntimeError> {
-        match splitter.view() {
+        opts: &SplitOpts,
+        sink: &mut SplitSink<'_>,
+    ) -> Result<(), RuntimeError> {
+        let limit = opts.limit;
+        let want_matches = opts.reports_matches();
+        let parts = match splitter.view() {
             ValueView::Regex(pattern) => {
-                self.split_by_regex(text, &pattern, limit, want_matches)
+                return self.split_by_regex(text, &pattern, limit, want_matches, sink);
             }
             ValueView::RegexWithAdverbs(a) => {
-                self.split_by_regex(text, &a.pattern, limit, want_matches)
+                return self.split_by_regex(text, &a.pattern, limit, want_matches, sink);
             }
             ValueView::Array(items, _) => {
                 // Check if any item is a regex
@@ -87,21 +89,21 @@ impl Interpreter {
                     )
                 });
                 if has_regex {
-                    self.split_by_regex_list(text, &items, limit, want_matches)
+                    self.split_by_regex_list(text, &items, limit, want_matches)?
                 } else {
                     let strings: Vec<String> = items.iter().map(|v| v.to_string_value()).collect();
-                    Ok(crate::builtins::split::split_by_strings(
-                        text, &strings, limit,
-                    ))
+                    crate::builtins::split::split_by_strings(text, &strings, limit)
                 }
             }
             _ => {
                 let sep = splitter.to_string_value();
                 // The one string splitter the pure cascade uses too: it
                 // matches only at grapheme boundaries.
-                Ok(crate::builtins::split::split_by_string(text, &sep, limit))
+                crate::builtins::split::split_by_string(text, &sep, limit)
             }
-        }
+        };
+        sink.extend(parts);
+        Ok(())
     }
 
     /// Build the `Match` object a `:v`/`:kv`/`:p` split reports for one regex
@@ -123,21 +125,22 @@ impl Interpreter {
     /// split never shows them, so none is built.
     // Cost: O(n + k) plus the engine's per-match cost, n = chars of the invocant,
     // k = pieces; one shared MatchTarget, each separator Match shares it (O(1)),
-    // and each piece is a slice of the invocant (no copy).
+    // and each piece is a slice of the invocant or a short inline copy. Each
+    // piece goes to `sink` as it is found, with no intermediate piece list.
     fn split_by_regex(
         &mut self,
         text: &str,
         pattern: &str,
         limit: Option<usize>,
         want_matches: bool,
-    ) -> Result<Vec<(Piece, Option<SplitMatch>)>, RuntimeError> {
+        sink: &mut SplitSink<'_>,
+    ) -> Result<(), RuntimeError> {
         if limit == Some(0) {
-            return Ok(Vec::new());
+            return Ok(());
         }
-        let mut result = Vec::new();
         if text.is_empty() {
-            result.push((Piece::Range(0, 0), None));
-            return Ok(result);
+            sink.push(Piece::Range(0, 0), None);
+            return Ok(());
         }
         // One target for the whole walk. Each `MatchTarget` copies the subject
         // and its char vector, so building one per separator made a regex split
@@ -154,6 +157,36 @@ impl Interpreter {
         let mut splits_done = 0;
         let mut pos = 0; // current segment start
         let mut search_from = 0; // where to start searching for next match
+
+        // No separator `Match` to build: the spans alone decide the pieces, so
+        // the whole walk is one engine entry, as `.comb` does it (#19685).
+        // The spans are the ones the loop below would find, separator by
+        // separator; a pattern that answers differently is declined there.
+        if !want_matches
+            && max_splits != Some(0)
+            && let Some(parsed) = &parsed
+            && self.regex_spans_from_target(parsed, &target, |from, to| {
+                sink.push(
+                    Piece::Range(bytes.byte_of(pos), bytes.byte_of(from)),
+                    Some(SplitMatch {
+                        from,
+                        to,
+                        matched: Value::NIL,
+                        splitter_index: 0,
+                        is_regex: true,
+                        match_obj: None,
+                    }),
+                );
+                splits_done += 1;
+                pos = if from == to { from } else { to };
+                max_splits.is_none_or(|max| splits_done < max)
+            })
+        {
+            if pos <= n_chars {
+                sink.push(Piece::Range(bytes.byte_of(pos), text.len()), None);
+            }
+            return Ok(());
+        }
 
         loop {
             if let Some(max) = max_splits
@@ -182,7 +215,7 @@ impl Interpreter {
             let (from, to) = (caps.from, caps.to);
             let segment = Piece::Range(bytes.byte_of(pos), bytes.byte_of(from));
             let match_obj = want_matches.then(|| self.split_separator_match(caps, text));
-            result.push((
+            sink.push(
                 segment,
                 Some(SplitMatch {
                     from,
@@ -194,7 +227,7 @@ impl Interpreter {
                     is_regex: true,
                     match_obj,
                 }),
-            ));
+            );
             splits_done += 1;
             if from == to {
                 // Zero-width match: next segment starts at from,
@@ -208,9 +241,9 @@ impl Interpreter {
         }
 
         if pos <= n_chars {
-            result.push((Piece::Range(bytes.byte_of(pos), text.len()), None));
+            sink.push(Piece::Range(bytes.byte_of(pos), text.len()), None);
         }
-        Ok(result)
+        Ok(())
     }
 
     /// Split by a list of splitters (mix of string and regex).

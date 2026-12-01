@@ -299,11 +299,12 @@ impl Interpreter {
         let mut scratch = SCRATCH.with(|s| s.borrow_mut().pop()).unwrap_or_default();
         // A program with no call never builds a frame: its loop is compiled
         // without the frame machinery.
-        let result = if program.has_call {
+        let end = if program.has_call {
             self.rx_run_in::<true>(program, chars, start, pkg, goal, seed, &mut scratch)
         } else {
             self.rx_run_in::<false>(program, chars, start, pkg, goal, seed, &mut scratch)
         };
+        let result = end.map(|end| (end, scratch.levels.take_top()));
         SCRATCH.with(|s| s.borrow_mut().push(scratch));
         result
     }
