@@ -128,7 +128,7 @@ impl Interpreter {
     /// and log it the same way the `:let` persistence below does, so the
     /// smartmatch/match-operator call site's `writeback_match_locals`
     /// reconciles the caller's compiled local slot.
-    fn persist_embedded_my_decls(
+    pub(super) fn persist_embedded_my_decls(
         &mut self,
         caps: &RegexCaptures,
         already_handled: &HashSet<String>,
@@ -205,7 +205,7 @@ impl Interpreter {
         result
     }
 
-    fn regex_match_with_parsed_captures(
+    pub(super) fn regex_match_with_parsed_captures(
         &mut self,
         parsed: &RegexPattern,
         text: &str,
@@ -277,6 +277,9 @@ impl Interpreter {
         pattern: &str,
         text: &str,
     ) -> Option<RegexCaptures> {
+        if let Some(result) = self.match_with_memoized_string_plan(pattern, text) {
+            return result;
+        }
         if let Some(raw_name) = Self::parse_anchored_single_subrule(pattern) {
             let spec = Self::parse_named_regex_lookup_spec(&raw_name);
             let arg_values = if spec.arg_exprs.is_empty() {
