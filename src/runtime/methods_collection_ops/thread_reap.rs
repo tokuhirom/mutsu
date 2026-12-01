@@ -35,7 +35,8 @@ pub(super) fn note_thread_body_finished(thread_id: u64) {
 
 /// What a registry held for a queued id.
 enum Lookup {
-    /// The thread has exited and its handle is taken out.
+    /// The thread has exited (or the caller waits for it to) and its handle
+    /// is taken out.
     Finished(crate::thread_compat::JoinHandle<()>),
     /// It queued its id but is still exiting (thread-local destructors).
     Exiting,
@@ -50,11 +51,15 @@ fn take_if_finished(
     wait_exiting: bool,
 ) -> Lookup {
     let mut handles = registry.lock().unwrap_or_else(PoisonError::into_inner);
-    match handles.get(&thread_id) {
-        Some(handle) if wait_exiting || handle.is_finished() => {
-            Lookup::Finished(handles.remove(&thread_id).expect("checked above"))
-        }
-        Some(_) => Lookup::Exiting,
+    let exiting = match handles.get(&thread_id) {
+        Some(handle) => !(wait_exiting || handle.is_finished()),
+        None => return Lookup::Gone,
+    };
+    if exiting {
+        return Lookup::Exiting;
+    }
+    match handles.remove(&thread_id) {
+        Some(handle) => Lookup::Finished(handle),
         None => Lookup::Gone,
     }
 }
