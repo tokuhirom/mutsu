@@ -189,6 +189,38 @@ impl Interpreter {
         (args, sources.map(std::sync::Arc::new))
     }
 
+    /// `args` with each `|slip` position the call site's descriptor marks
+    /// spread into its items, as [`Self::spread_call_args_by_syntax`] spreads
+    /// them for a call site whose sources are not needed. Allocates only the
+    /// result.
+    // Cost: O(a + s), a = arguments, s = the spread items.
+    pub(super) fn spread_slip_args(
+        code: &CompiledCode,
+        arg_sources_idx: Option<u32>,
+        args: &[Value],
+    ) -> Vec<Value> {
+        let descriptor = arg_sources_idx.and_then(|idx| match code.constants[idx as usize].view() {
+            ValueView::Array(items, ..) => Some(items),
+            _ => None,
+        });
+        let mut out = Vec::with_capacity(args.len() + 4);
+        for (i, arg) in args.iter().enumerate() {
+            let slip_at = descriptor
+                .as_ref()
+                .and_then(|items| items.get(i))
+                .is_some_and(|item| matches!(item.view(), ValueView::Bool(true)));
+            match arg.view() {
+                ValueView::Slip(items) if slip_at => {
+                    for item in items.iter() {
+                        Self::append_slip_item(&mut out, item);
+                    }
+                }
+                _ => out.push(arg.clone()),
+            }
+        }
+        out
+    }
+
     pub(super) fn spread_call_args_by_syntax(
         code: &CompiledCode,
         raw_args: Vec<Value>,

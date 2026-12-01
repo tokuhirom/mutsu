@@ -128,12 +128,7 @@ impl Interpreter {
         // was until the call is admitted. A spread item the slip marked as a
         // named argument (a Pair) declines.
         let spread = if kinds.slip {
-            let (args, _) = Self::spread_call_args_by_syntax(
-                code,
-                self.stack[start..].to_vec(),
-                arg_sources_idx,
-                None,
-            );
+            let args = Self::spread_slip_args(code, arg_sources_idx, &self.stack[start..]);
             if args
                 .iter()
                 .any(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
