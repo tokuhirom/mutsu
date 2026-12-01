@@ -12,15 +12,20 @@ use crate::symbol::Symbol;
 
 /// The leading atom of a program shaped `X{min,} tail` with `min >= 1`, no
 /// upper bound, and a `tail` that only tests one-grapheme atoms (possibly
-/// repeated) and the subject's end, then matches.
+/// repeated) and the subject's end, then matches. The run may sit inside a
+/// capture group or an alias (`(\w+) '=' (\d+)`, `$<k>=[\w+] '='`): the ops
+/// that record a capture's span (`Mark`, `PosBase` before the run and
+/// anywhere in `tail`, `CloseCapture` of a group that holds no capture of its
+/// own, `Named`) never fail and decide nothing about whether the match
+/// succeeds, only what a successful one captures.
 ///
 /// For such a program a start `p` that fails makes every start `q` that is
 /// the cursor after some iteration of `p`'s `X` run fail too: from `q` the
 /// run reaches the same end, so it offers `tail` a subset of the positions
 /// `p` offered (it has at least one iteration fewer, and `min >= 1` means the
 /// positions `p` offered include every one `q` could), and `tail` holds
-/// nothing that reads the start, a capture or the code's result, so it
-/// answers the same at the same position.
+/// nothing that reads the start, a capture or the code's result to decide
+/// anything, so it answers the same at the same position.
 // Cost: O(t), t = the ops, bounded by `LEAD_RUN_MAX_OPS`.
 fn leading_run(program: &RxProgram) -> Option<u32> {
     /// A longer program is not worth the analysis for a prune that only helps
@@ -29,24 +34,32 @@ fn leading_run(program: &RxProgram) -> Option<u32> {
     if program.ops.len() > LEAD_RUN_MAX_OPS || program.has_call || program.has_code {
         return None;
     }
+    let lead = program.lead_pc as usize;
     let RxOp::AtomRun {
         atom,
         min,
         max: u32::MAX,
         ..
-    } = program.ops[0]
+    } = program.ops[lead]
     else {
         return None;
     };
     if min == 0 {
         return None;
     }
-    program.ops[1..]
+    program.ops[lead + 1..]
         .iter()
         .all(|op| {
             matches!(
                 op,
-                RxOp::Atom(_) | RxOp::AtomRun { .. } | RxOp::AssertEnd | RxOp::Match
+                RxOp::Atom(_)
+                    | RxOp::AtomRun { .. }
+                    | RxOp::AssertEnd
+                    | RxOp::Match
+                    | RxOp::Mark(_)
+                    | RxOp::PosBase(_)
+                    | RxOp::CloseCapture { nested: false, .. }
+                    | RxOp::Named { .. }
             )
         })
         .then_some(atom)
