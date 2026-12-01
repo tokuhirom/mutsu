@@ -550,6 +550,58 @@ accordingly, and prefer instruction and I1-miss counts from cachegrind over one 
 Shrinking the per-match code footprint (#19683) is the durable fix, because it takes these rows
 off that edge.
 
+## bench-string vs Raku++ v5.9.0 (2026-12-01, `main` `03c26484`)
+
+CI's `bench-string@section+jit` was 1.43x Raku++ (Xeon 6975P). The workload has three loops,
+measured separately as warm sections (local, 4-core container, profiling build, JIT on, rakupp
+v5.9.0 in a `bwrap --unshare-net` sandbox):
+
+| loop | mutsu | rakupp |
+|---|---:|---:|
+| `$s = $s ~ "x"` × 10k | 0.18 ms | 0.10 ms |
+| `my @parts = $str.split(" "); @parts.join("-")` × 1k | 6.17 ms | 4.53 ms |
+| `"hello world 42 foo" ~~ /\d+/` × 5k | 6.55 ms | 4.80 ms |
+
+The concatenation loop is the ADR-19681 kernel and no longer matters here. Instructions per
+iteration (callgrind, the difference between an N and a 2N run, so startup and one-time JIT
+compilation cancel):
+
+| loop | mutsu | rakupp |
+|---|---:|---:|
+| split/join | 39.7k | 32.0k |
+| regex match | 8.27k | 8.2k |
+
+**split/join** (#19748). Splitting is ~6.1k of the 39.7k (#19685 covers its allocations). The
+rest was two costs outside it:
+
+- `List.join` spent ~11.2k on nine words. It walked the receiver for a zero-denominator
+  Rational, again for a `Proxy`, then probed each element with `str_needs_dispatch` (a recursive
+  walk with a `HashSet`, ~337 Ir per element), and copied each element into a `String` before
+  the join copied it again. None of these can find anything in a list of plain `Str`, so such a
+  list is now joined in place with `str_prim::join_str_values` (ADR-0117's shared primitive).
+  That is ~2.2k.
+- `my @parts = <list>` copied the new array element by element (~1.5k). `exec_set_local_op_inner`
+  stored the value with a clone that it kept alive to the end of the store, so
+  `copy_for_list_assignment` always saw the container as shared. The value is now moved into the
+  slot. A list another holder can reach (`my @b = @a`) is still copied, and a list assignment
+  still settles holes and an undeclared `is default` in place.
+
+That brings split/join to **~29.2k Ir per iteration**, below rakupp's 32.0k. Interleaved warm
+sections (median of 15, same container):
+
+| row | before | after | rakupp |
+|---|---:|---:|---:|
+| bench-string@section | 12.97 ms | 11.73 ms | 9.66 ms |
+| split/join loop | 6.17 ms | 4.58 ms | 4.53 ms |
+| regex loop | 6.55 ms | 6.51 ms | 4.80 ms |
+
+**regex** is what remains. mutsu runs the same number of instructions as rakupp per match, and
+still takes ~35% longer. This is the short-subject regex group of the section above: the cost is
+the I-cache footprint of one match, not its instruction count. Of the 8.27k, ~2.8k is the engine
+(`regex_match_with_captures_value`), and ~2.9k is the smartmatch wrapper: `$/` binding
+(`assign_routine_owned`, ~650), `Match` construction (~460), and `MatchTarget::new`, which
+rebuilds the subject's `Arc<[char]>` on every match (~420).
+
 ## Reproducing
 
 ```bash
