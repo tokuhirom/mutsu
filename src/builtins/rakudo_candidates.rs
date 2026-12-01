@@ -253,7 +253,10 @@ mod tests {
                  pub(crate) static CORE_SUB_NAMES: PackedStrs = packed_strs!(&[\n{list}]);\n"
             );
             std::fs::write(
-                concat!(env!("CARGO_MANIFEST_DIR"), "/src/builtins/rakudo_core_sub_names.rs"),
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/src/builtins/rakudo_core_sub_names.rs"
+                ),
                 text,
             )
             .expect("write rakudo_core_sub_names.rs");
