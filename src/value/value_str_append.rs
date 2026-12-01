@@ -89,8 +89,9 @@ impl Value {
             super::StrBody::Flat(buf) => append_nfc(buf, plan),
             // As in `str_appended_nfc`: a unique strand list is flattened
             // first (ADR-0120 §2.6), and the appends after it are in place.
-            // A slice is copied out the same way: its base is shared.
-            super::StrBody::Lazy(_) | super::StrBody::Slice(_) => {
+            // A slice is copied out the same way: its base is shared. An
+            // inline body has no buffer to grow.
+            super::StrBody::Lazy(_) | super::StrBody::Slice(_) | super::StrBody::Inline(_) => {
                 let mut buf = body.take_flat();
                 append_nfc(&mut buf, plan);
                 *body = super::StrBody::Flat(buf);
@@ -110,13 +111,11 @@ impl Value {
     /// payload probe instead of a `view` plus a body probe.
     // Cost: amortized O(m), m = bytes of `text`; O(1) to decline.
     #[cfg(feature = "jit")]
+    #[inline(always)]
     pub(crate) fn try_push_direct_in_place_at(&mut self, len: usize, text: &str) -> bool {
         match self.0.str_body_mut() {
             Some(super::StrBody::Flat(buf)) if buf.len() == len => {
-                append_nfc(
-                    buf,
-                    &StrAppendPlan::Direct(std::borrow::Cow::Borrowed(text)),
-                );
+                super::value_str_append_nfc::append_direct(buf, text);
                 true
             }
             _ => false,
@@ -309,6 +308,34 @@ mod tests {
         assert!(!v.try_push_direct_in_place_at(7, "x"));
         assert_eq!(alias.to_string_value(), "abcd☃");
         assert!(!Value::int(3).try_push_direct_in_place_at(0, "x"));
+    }
+
+    /// The probe tests a word's tag with one masked compare; no other kind's
+    /// word, including the other `Arc<String>`-backed kind and every int or
+    /// num page, may pass it.
+    #[test]
+    #[cfg(feature = "jit")]
+    fn push_direct_at_refuses_every_non_str_word() {
+        let others = [
+            Value::int(0),
+            Value::int(-1),
+            Value::int(i64::MIN),
+            Value::num(0.0),
+            Value::num(-0.0),
+            Value::num(f64::NAN),
+            Value::num(f64::INFINITY),
+            Value::num(f64::NEG_INFINITY),
+            Value::regex("ab".to_string()),
+            Value::NIL,
+        ];
+        for mut v in others {
+            let before = format!("{v:?}");
+            assert!(!v.try_push_direct_in_place_at(0, "x"), "{before}");
+            assert!(!v.try_push_direct_in_place_at(2, "x"), "{before}");
+        }
+        let mut empty = Value::str(String::new());
+        assert!(empty.try_push_direct_in_place_at(0, "x"));
+        assert_eq!(empty.to_string_value(), "x");
     }
 
     #[test]

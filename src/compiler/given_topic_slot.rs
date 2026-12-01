@@ -269,3 +269,43 @@ impl super::Compiler {
 /// The `$_` mapping an enclosing scope had, restored on leaving a body;
 /// `None` when entering the body changed nothing.
 pub(super) struct TopicSlotScope(Option<Option<u32>>);
+
+#[cfg(test)]
+mod tests {
+    use crate::compiler::Compiler;
+
+    /// A `with` condition temp and a slot-closed topicalizer's topic slot are
+    /// fresh locals: a call opens them empty instead of looking each one up
+    /// in the caller's env by name (#8673).
+    #[test]
+    fn with_temp_and_topic_slots_are_fresh() {
+        let src = "sub j(\\obj) {\n    with obj {\n        if $_ > 1 { j($_ - 1) }\n        \
+                   given $_ * 2 { say $_ }\n    }\n}\nj(3);\n";
+        let (stmts, _) = crate::parse_dispatch::parse_source(src).expect("source parses");
+        let (_, fns) = Compiler::new().compile(&stmts);
+        let cf = fns
+            .values()
+            .find(|cf| cf.code.locals.iter().any(|l| l.starts_with("__with_tmp_")))
+            .expect("`j` declares a with temp");
+        let temps: Vec<(String, bool)> = cf
+            .code
+            .locals
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| {
+                name.starts_with("__with_tmp_") || crate::symbol::is_topic_slot_name(name)
+            })
+            .map(|(i, name)| (name.clone(), cf.code.is_fresh_local(i)))
+            .collect();
+        assert!(
+            temps
+                .iter()
+                .any(|(n, _)| crate::symbol::is_topic_slot_name(n)),
+            "the bodies are slot-closed: {temps:?}"
+        );
+        assert!(
+            temps.iter().all(|(_, fresh)| *fresh),
+            "every temp is fresh: {temps:?}"
+        );
+    }
+}
