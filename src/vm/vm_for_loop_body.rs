@@ -1219,7 +1219,8 @@ impl Interpreter {
                 // it is never a bare value whatever the source's static shape says
                 // (`for %tied.keys` over a tie whose `keys` yields Proxies).
                 let topic_is_proxy_item = matches!(item.view(), ValueView::Proxy { .. });
-                let bare_item = !aliased
+                let bare_item = container_binding.is_none()
+                    && !aliased
                     && !item.is_container_ref()
                     && !item.is_varref()
                     && !topic_is_proxy_item;
