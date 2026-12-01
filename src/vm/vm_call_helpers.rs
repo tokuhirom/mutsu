@@ -427,11 +427,7 @@ impl Interpreter {
         // (#19455). Only a call that passes one pays for the copy.
         let mut readonly_sources: Option<Vec<crate::symbol::Symbol>> = None;
         for &(name, slot) in &decode.slots {
-            // So is a `$` variable bound to a value or a readonly alias
-            // (ADR-19693 D2, #19694): its `WrapVarRef` passed the value.
-            if self.light_sigilless_slot_mark(code, slot as usize) == Some(true)
-                || self.wrap_source_readonly_binding(code, name, slot)
-            {
+            if self.light_sigilless_slot_mark(code, slot as usize) == Some(true) {
                 readonly_sources.get_or_insert_with(Vec::new).push(name);
                 continue;
             }
