@@ -415,7 +415,8 @@ const INDIRECT_LOOKUP_NAMES: &[&str] = &[
 /// `&`, with an optional twigil) contributes every prefix that ends at a `-` /
 /// `'` / `::` boundary as well as its full spelling (the evaluator decides
 /// where `$a-b` ends, not this scan), and an `<ident` / `<.ident` / `<&ident`
-/// subrule contributes `&ident`. With `code` set (the text embeds code) every
+/// subrule contributes `&ident` (a look-around's `before`/`after` keyword is
+/// not a subrule). With `code` set (the text embeds code) every
 /// bare identifier contributes both its plain spelling (a sigilless variable,
 /// `self`) and `&ident` (a lexical routine), and the second result reports an
 /// indirect lookup -- an [`INDIRECT_LOOKUP_NAMES`] word, `::(...)` or
@@ -441,6 +442,22 @@ fn scan_source_names(src: &str, code: bool) -> (Vec<String>, bool) {
         let c = chars[i].1;
         let (sigil, start) = match c {
             '$' | '@' | '%' | '&' => (Some(c), i + 1),
+            // A look-around (`<?before …>`, `<!after …>`, `<before …>`) is
+            // parsed into a look-around atom whatever is in scope, so its
+            // keyword names no routine: skip it and scan the body. Not in
+            // code, where `<before` may be a `<` before a call.
+            '<' if !code
+                && let Some(head) = crate::runtime::regex_parse_core::lookaround_keyword(
+                    &src[byte_at(i + 1)..],
+                )
+                .map(|(_, _, head)| head) =>
+            {
+                let body = byte_at(i + 1) + head;
+                while byte_at(i) < body {
+                    i += 1;
+                }
+                continue;
+            }
             '<' => (None, i + 1),
             // A bare identifier, in code: a word start not glued onto an
             // identifier to its left.
@@ -540,6 +557,29 @@ mod tests {
         for want in ["&word", "&ws", "&helper", "rx"] {
             assert!(n.iter().any(|x| x == want), "missing {want} in {n:?}");
         }
+    }
+
+    #[test]
+    fn a_lookaround_keyword_is_not_a_subrule() {
+        // The parser makes these look-around atoms whatever `&before` /
+        // `&after` mean in scope; their bodies are scanned as usual.
+        for p in [
+            "<?before 'kg'>",
+            "<!after \\d>",
+            "<before x>",
+            "<.after y>",
+            "<?!before\nz>",
+        ] {
+            assert!(names(p).is_empty(), "{p}: {:?}", names(p));
+        }
+        let n = names("<?after $x> <!before <word>>");
+        for want in ["x", "&word"] {
+            assert!(n.iter().any(|x| x == want), "missing {want} in {n:?}");
+        }
+        assert!(!n.iter().any(|x| x == "&after" || x == "&before"), "{n:?}");
+        // Without a body it is an ordinary call.
+        assert!(names("<?before>").iter().any(|x| x == "&before"));
+        assert!(names("<&after>").iter().any(|x| x == "&after"));
     }
 
     #[test]

@@ -242,7 +242,7 @@ pub(crate) fn declared_regex_var_names(pattern: &str) -> std::collections::HashS
 /// `?`/`!`/`.` prefix, the keyword and the whitespace separating it from the
 /// body. That separator may be a newline, not just a space: YAMLish's
 /// `block-string` writes its lookahead across several source lines.
-pub(super) fn lookaround_keyword(inner: &str) -> Option<(bool, bool, usize)> {
+pub(crate) fn lookaround_keyword(inner: &str) -> Option<(bool, bool, usize)> {
     // `<?!before …>` is the negative form spelled with both prefixes.
     let (negated, prefix_len) = match inner.as_bytes() {
         [b'?', b'!', ..] => (true, 2),
