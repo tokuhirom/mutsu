@@ -207,6 +207,7 @@ impl Interpreter {
             return base.fresh_regex_code_object();
         }
         let scope = (!scope.is_empty()).then(|| std::sync::Arc::new(scope));
+        let topic_only = scope.is_none();
         match base.view() {
             ValueView::Regex(p) => {
                 let closure = Value::regex_closure(
@@ -215,13 +216,17 @@ impl Interpreter {
                     // An anonymous declarator term's signature rides on the value;
                     // attaching the defining scope must not drop it.
                     base.regex_signature(),
-                    // The source tree survives whole: its code blocks are the
-                    // ones the phaser lift rewrote (#10550), and a plain
-                    // scalar it interpolates is read where the cursor reaches
-                    // it (`VarInterp`), from the scope installed for the
-                    // match, so the per-tree plan memo serves every match
-                    // (#19684).
-                    base.regex_source_tree_arc(),
+                    // A topic-only capture changes nothing about the pattern, so
+                    // its source tree survives whole. So does the tree of a
+                    // pattern that interpolates no name: its code blocks are
+                    // the ones the phaser lift rewrote (#10550), and the
+                    // pattern text still spells the phasers it took out.
+                    base.regex_source_tree_arc().filter(|tree| {
+                        topic_only
+                            || tree.contains_array_interpolation()
+                            || tree.contains_regex_value_interpolation()
+                            || tree.interpolation_names().is_empty()
+                    }),
                     topic,
                     base.regex_declared_source_arc(),
                 );
