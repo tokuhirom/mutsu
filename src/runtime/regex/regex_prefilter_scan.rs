@@ -145,7 +145,9 @@ impl Iterator for ScanPositions<'_> {
                 last,
             } => {
                 let set = prefilter.first.as_ref()?;
-                let Some(candidate) = set.find_admitted(chars, *pos, *last) else {
+                let Some(candidate) =
+                    set.find_admitted_swept(chars, *pos, *last, prefilter.first_sweep)
+                else {
                     *pos = *last + 1;
                     return None;
                 };
