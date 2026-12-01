@@ -90,6 +90,19 @@ impl Interpreter {
         if itemized {
             return vec![Value::hash_with_data_itemized(gc.clone(), true)];
         }
+        // A bare-valued Hash (slurpy `*%_`, Match captures) and an immutable
+        // Map hold their values without Scalar containers, so the iteration
+        // Pair's value is the stored value itself, exactly as rakudo's
+        // `nqp::iterval` hands it out. A live `HashEntryRef` there reads as a
+        // container: `for %_ { for .value { ... } }` then iterated a Hash
+        // value once as an item instead of over its pairs (#19814). A slot
+        // that does hold a `:=`-bound cell keeps it, as it is a container.
+        if gc.bare_values || gc.declared_type.as_deref() == Some("Map") {
+            return gc
+                .iter()
+                .map(|(k, v)| Value::value_pair(gc.typed_key(k), v.clone()))
+                .collect();
+        }
         // ADR-0021 I2: data-minted pairs default positional.
         gc.keys()
             .map(|k| {
