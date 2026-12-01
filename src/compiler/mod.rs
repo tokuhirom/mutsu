@@ -4197,6 +4197,17 @@ impl Compiler {
             Expr::BareWord(name) if self.names_sigilless_binding(name) => {
                 Some(crate::runtime::term_names::term_key(name))
             }
+            // An EVAL unit has no slot map for its caller. Its by-name
+            // bareword read can still resolve a caller's sigilless term, so
+            // the argument source must name the same term-namespace binding.
+            Expr::BareWord(name)
+                if self.in_eval_unit
+                    && self.eval_outer_term_names.contains(name.as_str())
+                    && !self.class_names_current_scope.contains(name.as_str())
+                    && !self.lexical_types_in_scope.contains(name.as_str()) =>
+            {
+                Some(crate::runtime::term_names::term_key(name))
+            }
             // A core type name is a type reference, not a variable: `A(Any)` /
             // `A(Int)` is a coercion literal, which the call checks by the
             // argument having no variable source.
