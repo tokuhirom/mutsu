@@ -1125,6 +1125,8 @@ impl Interpreter {
         for item in new_data.live_mut().iter_mut() {
             Self::replace_array_refs_in_value(item, new_ptr, old_gc, kind, &mut seen);
         }
+        // The refill is the same object: it keeps the container's identity.
+        new_data.which_id.inherit(&old_gc.which_id);
         // SAFETY: single audited aliased in-place write; `new_data` is a fresh
         // clone and no borrow into `old_gc`'s contents is live across the write.
         unsafe {
@@ -1473,6 +1475,8 @@ impl Interpreter {
                 *v = Value::hash_with_data(old_gc.clone());
             }
         }
+        // The refill is the same object: it keeps the container's identity.
+        new_data.which_id.inherit(&old_gc.which_id);
         // SAFETY: as above — single audited aliased in-place write.
         unsafe {
             *crate::value::gc_contents_mut(old_gc) = new_data;
