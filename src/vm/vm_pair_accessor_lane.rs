@@ -19,9 +19,9 @@
 //!   probes look for;
 //! * not a QuantHash weight carrier (a Pair from a mutable Bag's `.pairs`,
 //!   whose `.value` reads the live weight, `quanthash_weight_pair_value`);
-//! * nothing replaces the built-in row: no declaration of the program shadows
-//!   it (`user_shadows_builtin`), no augment of `Pair`
-//!   (`native_lever_a_user_override_sym`), no wrap chain, no user
+//! * nothing replaces the built-in row: no augment of `Pair`
+//!   (`native_lever_a_user_override_sym`, which is all `user_shadows_builtin`
+//!   asks of a plain built-in receiver), no wrap chain, no user
 //!   `^find_method`, no accessor-ref request, and the variable is not a
 //!   binding several threads share.
 //!
@@ -120,12 +120,12 @@ impl Interpreter {
         }
         let target = target.clone();
         let target_name = Self::const_str(code, target_name_idx);
+        // For a plain built-in receiver such as a Pair, `user_shadows_builtin`
+        // is exactly this `augment` probe (its `_` arm; `key`/`value` are no
+        // MOP pseudo-method, and its deferral early-out only answers `false`),
+        // so it is not asked a second time.
         if self.shared_array_lane_applies(target_name, &target)
             || self.native_lever_a_user_override_sym(&target, name)
-            || !matches!(
-                self.user_shadows_builtin(&target, name, &[], false),
-                Ok(false)
-            )
         {
             return None;
         }

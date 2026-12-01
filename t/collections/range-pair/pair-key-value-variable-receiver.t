@@ -60,3 +60,4 @@ plan 10;
     my $q = 'n' => Nil;
     ok $q.value === Nil, '.value of a Nil-valued Pair';
 }
+
