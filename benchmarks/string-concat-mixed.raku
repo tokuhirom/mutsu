@@ -3,10 +3,12 @@
 # Str held in a variable, a short interpolated piece. This loop does all three
 # per iteration, so the row measures the `~=` path for an Int operand, a Str
 # variable operand and a freshly built Str operand (ADR-19681 §5, #19681).
+# 10,000 iterations (30,000 appends) keep it as cheap as string-concat under
+# callgrind; when it was added, mutsu's time grew 4x per doubling of the count.
 sub workload() {
     my $s = '';
     my $sep = ',';
-    for ^30000 -> $i {
+    for ^10000 -> $i {
         $s ~= $i;
         $s ~= $sep;
         $s ~= "<$i>";
