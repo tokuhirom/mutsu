@@ -158,6 +158,36 @@ impl Interpreter {
         let mut pos = 0; // current segment start
         let mut search_from = 0; // where to start searching for next match
 
+        // No separator `Match` to build: the spans alone decide the pieces, so
+        // the whole walk is one engine entry, as `.comb` does it (#19685).
+        // The spans are the ones the loop below would find, separator by
+        // separator; a pattern that answers differently is declined there.
+        if !want_matches
+            && max_splits != Some(0)
+            && let Some(parsed) = &parsed
+            && self.regex_spans_from_target(parsed, &target, |from, to| {
+                sink.push(
+                    Piece::Range(bytes.byte_of(pos), bytes.byte_of(from)),
+                    Some(SplitMatch {
+                        from,
+                        to,
+                        matched: Value::NIL,
+                        splitter_index: 0,
+                        is_regex: true,
+                        match_obj: None,
+                    }),
+                );
+                splits_done += 1;
+                pos = if from == to { from } else { to };
+                max_splits.is_none_or(|max| splits_done < max)
+            })
+        {
+            if pos <= n_chars {
+                sink.push(Piece::Range(bytes.byte_of(pos), text.len()), None);
+            }
+            return Ok(());
+        }
+
         loop {
             if let Some(max) = max_splits
                 && splits_done >= max
