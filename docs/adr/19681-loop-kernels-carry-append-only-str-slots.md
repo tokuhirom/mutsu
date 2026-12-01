@@ -186,9 +186,20 @@ Local 4-core container, `string-concat@section`, 21 runs, two interleaved rounds
 
 Callgrind: ~95 → **~71 Ir** per iteration.
 
-An `unsafe` alternative kept the string in the slot and recorded a per-run proof that the slot's
-body is unique. Later appends then read the body without the counts. It measured 0.79 – 0.88 ms
-(min) and ~110 Ir, so it is slower than this design as well as `unsafe`. It is not adopted.
+### Alternatives
+
+- **A per-run uniqueness proof** (#19741). The string stays in its slot. The first append's
+  `Arc::get_mut` records the body's address in `LoopCtx`, and later appends to the same address
+  read the body through an `unsafe` accessor without the counts; a poll or the general path drops
+  the proof. Rejected: it **narrows the memory-safety margin** (the same admission argument, if
+  ever broken, becomes undefined behaviour instead of a visible empty string), and **the safe
+  design above has the same effect**. It measured 0.79 – 0.88 ms (min) and ~110 Ir.
+- **Checking the counts with plain loads** (`strong_count == 1 && weak_count == 0`) on every
+  append. Unsound: a `Weak` on another thread can upgrade between the two loads, which is why
+  `Arc::get_mut` locks the weak count.
+- **A `Str` body without a weak count** (a `triomphe`-style `Arc`). `Weak<StrBody>` has real
+  users (the grapheme index, regex match targets), so this would be a representation change
+  (ADR-0120), far larger than this gap.
 
 ## 6. Alternatives considered
 
