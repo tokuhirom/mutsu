@@ -199,10 +199,11 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
         args: &[Value],
     ) -> Vec<Value> {
-        let descriptor = arg_sources_idx.and_then(|idx| match code.constants[idx as usize].view() {
-            ValueView::Array(items, ..) => Some(items),
-            _ => None,
-        });
+        let descriptor =
+            arg_sources_idx.and_then(|idx| match code.constants[idx as usize].view() {
+                ValueView::Array(items, ..) => Some(items),
+                _ => None,
+            });
         let mut out = Vec::with_capacity(args.len() + 4);
         for (i, arg) in args.iter().enumerate() {
             let slip_at = descriptor
