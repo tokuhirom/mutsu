@@ -1254,6 +1254,17 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
+        if let Some(value) = self.try_pair_value_ref_call(
+            &target,
+            method_sym,
+            want_ref,
+            args.len(),
+            modifier,
+            quoted,
+        ) {
+            self.stack.push(value);
+            return Ok(());
+        }
         if method == "message"
             && args.is_empty()
             && let ValueView::Instance { attributes, .. } = target.view()
