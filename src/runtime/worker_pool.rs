@@ -481,6 +481,23 @@ pub(crate) fn enter_blocking() -> BlockingGuard {
     BlockingGuard
 }
 
+/// Whether a `start` body may park on an `await` and be resubmitted when the
+/// promise resolves (ADR-17790): only on a native build running the shared
+/// pool. Thread-per-task (`MUTSU_POOL=off`) keeps the blocking `await` it is
+/// the A/B reference for, and wasm32's cooperative scheduler already runs a
+/// waiting task's dependencies inline.
+// Cost: O(1).
+pub(crate) fn can_park_tasks() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        native::pool_enabled()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        false
+    }
+}
+
 /// Run `task` on a pooled worker thread. The task may run arbitrary user VM
 /// code (workers reserve the deep-recursion stack) and may block indefinitely
 /// (`await`, channel receive) — the pool grows instead of deadlocking. There
