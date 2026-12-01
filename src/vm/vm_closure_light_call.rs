@@ -135,7 +135,13 @@ impl Interpreter {
             let args: Vec<Value> =
                 Self::spread_slip_args(code, arg_sources_idx, &self.stack[start..])
                     .into_iter()
-                    .map(|a| if a.is_container_ref() { a.deref_container() } else { a })
+                    .map(|a| {
+                        if a.is_container_ref() {
+                            a.deref_container()
+                        } else {
+                            a
+                        }
+                    })
                     .collect();
             if args
                 .iter()
