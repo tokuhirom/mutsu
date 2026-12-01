@@ -295,8 +295,13 @@ impl FirstSet {
             Some(set) => first_not_rejected(chars, from, last, set),
             None => from,
         };
-        for i in start..=last {
-            let cp = chars[i] as u32;
+        // A slice walk: no per-step bounds check, and none of
+        // `RangeInclusive`'s exhaustion bookkeeping, on what is the scan's
+        // innermost loop over the whole subject.
+        let window = chars.get(start..=last).unwrap_or(&[]);
+        for (k, &c) in window.iter().enumerate() {
+            let i = start + k;
+            let cp = c as u32;
             if cp < 128 {
                 if mask[(cp >> 6) as usize] & (1u64 << (cp & 63)) != 0 && self.admits_at(chars, i) {
                     return Some(i);
