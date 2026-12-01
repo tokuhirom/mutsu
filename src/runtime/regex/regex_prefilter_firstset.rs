@@ -244,14 +244,28 @@ impl FirstSet {
         if self.mark_skewed {
             return (from..=last).find(|&i| self.admits_at(chars, i));
         }
-        let mut mask = self.ascii;
-        mask[0] |= 1u64 << (b'\r' & 63);
+        // The ASCII characters the loop must stop at: the set's own, plus
+        // `\r` (it may start the `\r\n` cluster).
+        let stop = (self.ascii[0] as u128 | ((self.ascii[1] as u128) << 64)) | (1u128 << b'\r');
         let ascii_rejected_before =
             |j: usize| j >= from && chars[j].is_ascii() && !self.contains(chars[j]);
-        for i in from..=last {
-            let cp = chars[i] as u32;
-            if cp < 128 {
-                if mask[(cp >> 6) as usize] & (1u64 << (cp & 63)) != 0 && self.admits_at(chars, i) {
+        if from > last {
+            return None;
+        }
+        let window = &chars[from..=last];
+        let mut k = 0;
+        // Each pass skips the run of ASCII characters the set rejects in one
+        // tight loop (a compare and a bit test per character, no bounds
+        // checks), then decides the character it stopped at exactly as the
+        // position-by-position walk would.
+        while let Some(off) = window[k..].iter().position(|&c| {
+            let cp = c as u32;
+            cp >= 128 || (stop >> cp) & 1 != 0
+        }) {
+            let i = from + k + off;
+            k += off + 1;
+            if chars[i].is_ascii() {
+                if self.admits_at(chars, i) {
                     return Some(i);
                 }
                 continue;
