@@ -465,6 +465,14 @@ without `memcpy`. The loop is down to **~138 Ir per iteration**, and the local
 rakupp's 0.78 ms. The remainder is roughly 31 Ir of kernel loop (counter, snapshot, call setup),
 ~55 Ir of helper (payload probe, `Arc::get_mut`, length check) and ~30 Ir of push.
 
+A second follow-up made the helper's steady state a leaf. It inlines the unique-flat-buffer push
+into the helper entry, moves every other shape to a cold path, and has the `Str` probe test the
+word's tag with one masked compare instead of `classify`. That brings the loop to **~95 Ir per
+iteration**. The local release-build `string-concat@section` median went from ~2.35 ms to
+~1.56 ms (rakupp ~1.0 ms on the same container). What is left is ~31 Ir of kernel loop and
+~64 Ir of helper. The largest single item in the helper is `Arc::get_mut`'s weak-count
+compare-exchange: few instructions, but a locked operation.
+
 ## Regex rows vs Raku++ v5.9.0, JIT on (2026-11-29, `main` `3f3eae13`)
 
 The six regex rows on CI's `@section+jit` series (Xeon 6975P, 2026-11-29 21:42Z), with
