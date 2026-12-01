@@ -7,19 +7,19 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.6%** (1334/1339) |
-| file parity | 99.9% (5167/5173) |
+| **dist parity** (published headline) | **99.7%** (1336/1340) |
+| file parity | 99.9% (5177/5181) |
 | assertion parity | 100.0% |
-| accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
+| accepted divergences (out of the KPI, ADR-0130) | 14 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 14 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `blocked_load` | 3 |
-| `green` | 1334 |
-| `no_baseline` | 332 |
-| `partial` | 5 |
+| `blocked_load` | 4 |
+| `green` | 1336 |
+| `no_baseline` | 331 |
+| `partial` | 4 |
 | out of scope (`exclude.txt`, any status) | 14 |
 
 ## Regressed since the previous ledger
@@ -28,7 +28,7 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-- `PDF` 0.6.17: green → partial (2 files lost parity: `t/cos-tie-entry.t`, `t/indobj-stream.t`)
+- `PURL` 0.0.17: green → partial (1 file lost parity: `t/01-basic.rakutest`)
 
 ## Distributions
 
@@ -485,7 +485,7 @@ lost parity (a file rakudo now fails is not counted).
 | `DSL::Translators` | 0.1.2 | no_baseline | — |
 | `Duck::CSV` | 0.0.2 | green | 1/1 |
 | `Duckie` | 0.0.16 | green | 1/1 |
-| `Duckula` | 0.53.0 | blocked_load | — |
+| `Duckula` | 0.59.1 | blocked_load | — |
 | `EBNF::Grammar` | 0.1.6 | green | 5/5 |
 | `EC` | 0.6.6 | green | 4/4 |
 | `ECMA262Regex` | 1.2 | green | 3/3 |
@@ -699,7 +699,7 @@ lost parity (a file rakudo now fails is not counted).
 | `HTML::Strip` | 0.1.3 | green | 1/1 |
 | `HTML::Tag` | 0.1.2 | green | 4/4 |
 | `HTML::Template` | 0.0.1 | green | 3/3 |
-| `HTTP::Core` | 0.1.0 | green | 2/2 |
+| `HTTP::Core` | 0.1.0 | green | 1/1 |
 | `HTTP::Easy` | 1.3 | green | 1/1 |
 | `HTTP::HPACK` | 1.0.3 | green | 2/2 |
 | `HTTP::RequestTarget::Raw` | 0.1.0 | green | 1/1 |
@@ -947,7 +947,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Markup::Calendar` | 0.2.3 | green | 2/2 |
 | `Marpa` | 1.0.1 | green | 1/1 |
 | `Marrow` | 0.1.5 | green | 2/2 |
-| `Math::Angle` | 0.1.2 | no_baseline | — |
+| `Math::Angle` | 0.1.3 | green | 3/3 |
 | `Math::Arrow` | 0.1.1 | green | 1/1 |
 | `Math::BijectiveBase` | 0.0.1 | green | 1/1 |
 | `Math::Combinatorics` | 0.0.8 | green | 1/1 |
@@ -1014,7 +1014,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Mathematica::Serializer` | 0.2.1 | green | 3/3 |
 | `MCP` | 0.33.6 | green | 10/10 |
 | `MCP::Client` | 0.6.2 | green | 25/25 |
-| `MCP::Server` | 0.7.2 | green | 24/24 |
+| `MCP::Server` | 0.7.2 | green | 23/23 |
 | `MCP::Server::Tool::Ask` | 0.1.5 | green | 5/5 |
 | `MCP::Server::Tool::FileSystem` | 0.3.6 | no_baseline | — |
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
@@ -1104,6 +1104,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Net::Snapcast` | 0.0.6 | green | 1/1 |
 | `Net::Whois` | 0.0.3 | green | 4/4 |
 | `Net::Whois::Async` | 0.1.1 | green | 6/6 |
+| `Netease::MusicBox` | 0.4.2 | blocked_load | — |
 | `Netstring` | 0.0.4 | green | 2/2 |
 | `Nimala::Raku-LSP` | 1.0.2 | green | 1/1 |
 | `Node::Ethereum::Keccak256::Native` | 0.0.7 | no_baseline | — |
@@ -1197,7 +1198,7 @@ lost parity (a file rakudo now fails is not counted).
 | `paths` | 10.3 | green | 1/1 |
 | `PatternMatching` | 0.1.2 | green | 2/2 |
 | `PB-Lottery` | 0.0.1 | green | 8/8 |
-| `PDF` | 0.6.17 | partial | 29/31 |
+| `PDF` | 0.6.17 | green | 31/31 |
 | `PDF::API6` | 0.2.12 | no_baseline | — |
 | `PDF::Class` | 0.6.0 | green | 2/2 |
 | `PDF::Combiner` | 0.0.1 | no_baseline | — |
@@ -1271,7 +1272,7 @@ lost parity (a file rakudo now fails is not counted).
 | `PSGI` | 1.2.3 | green | 2/2 |
 | `PSpec` | 4.0.1 | green | 1/1 |
 | `PublicSuffix` | 0.1.20250910 | green | 2/2 |
-| `PURL` | 0.0.17 | green | 3/3 |
+| `PURL` | 0.0.17 | partial | 2/3 |
 | `Pyrint` | 0.1.0 | no_baseline | — |
 | `python::itertools` | 1.0.3 | green | 1/1 |
 | `Pythonic::Str` | 1.001001 | green | 2/2 |
@@ -1307,7 +1308,7 @@ lost parity (a file rakudo now fails is not counted).
 | `RakudoContainerfileBuilder` | 1.0.0 | no_baseline | — |
 | `RakudoPrereq` | 1.001005 | green | 2/2 |
 | `Rakuest` | 0.8.2 | green | 5/5 |
-| `Rakuish` | 0.156.0 | green | 35/35 |
+| `Rakuish` | 0.161.4 | green | 43/43 |
 | `RakuPM` | 1.1.6 | green | 27/27 |
 | `RakuPMVerifyTmp` | 0.1.1 | green | 1/1 |
 | `RakupodObject` | 0.0.7 | no_baseline | — |
@@ -1324,7 +1325,7 @@ lost parity (a file rakudo now fails is not counted).
 | `ReadWriteLock` | 0.3.3 | green | 2/2 |
 | `RealDentalCosts::API` | 0.1.0 | no_baseline | — |
 | `Recipe::Parser` | 0.0.1 | green | 19/19 |
-| `Red` | 0.2.17 | partial | 136/137 |
+| `Red` | 0.2.17 | green | 137/137 |
 | `Red::Driver::DuckDB` | 0.0.6 | green | 1/1 |
 | `Red::Driver::MySQL` | 0.0.5 | green | 9/9 |
 | `Red::Driver::Pg` | 0.0.3 | green | 4/4 |
@@ -1431,7 +1432,7 @@ lost parity (a file rakudo now fails is not counted).
 | `static` | 0.0.1 | green | 14/14 |
 | `Staticish` | 0.0.9 | green | 4/4 |
 | `Statistics` | 0.0.6 | no_baseline | — |
-| `Statistics::Distributions` | 0.1.8 | green | 4/4 |
+| `Statistics::Distributions` | 0.1.8 | green | 3/3 |
 | `Statistics::LinearRegression` | 1.1.2 | green | 1/1 |
 | `Stomp` | 0.1.0 | green | 4/4 |
 | `Storable::Lite` | 0.0.2 | green | 2/2 |
