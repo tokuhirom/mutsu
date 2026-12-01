@@ -19,12 +19,13 @@ use crate::token_kind::MetaAssignIdentity;
 
 impl Interpreter {
     /// Execute `$local ~= <rhs>` with the RHS already on the stack.
-    // Cost: amortized O(m) on the in-place path, m = chars of the RHS (including a
-    // slot mirrored to env, e.g. one declared inside `given`/`when`, and a private
-    // attribute slot whose `self` cell is released alongside it); O(n + m) on the
-    // fallback (a Proxy, a constrained attribute, a string still held elsewhere,
-    // or a non-Str side), n = chars already accumulated. A variable captured by a
-    // closure is appended in place by `AtomicCompoundVar` instead.
+    // Cost: amortized O(m) on the in-place path, m = chars of the RHS (a `Str`,
+    // or an `Int`'s digits; including a slot mirrored to env, e.g. one declared
+    // inside `given`/`when`, and a private attribute slot whose `self` cell is
+    // released alongside it); O(n + m) on the fallback (a Proxy, a constrained
+    // attribute, a string still held elsewhere, or a side neither `Str` nor
+    // `Int`), n = chars already accumulated. A variable captured by a closure is
+    // appended in place by `AtomicCompoundVar` instead.
     pub(super) fn exec_concat_assign_local_op(
         &mut self,
         code: &CompiledCode,
@@ -145,7 +146,9 @@ impl Interpreter {
     ///
     /// Every condition here is a correctness gate, not a heuristic:
     ///
-    /// - **Both sides plain `Str`.** An allomorph or mixin views as `Mixin`, a
+    /// - **A plain `Str` slot and a plain `Str` or `Int` operand.** An `Int`
+    ///   is appended as its decimal text (ASCII, so never composing). An
+    ///   allomorph or mixin views as `Mixin`, a
     ///   user object needs `.Stringy` dispatch, an undefined LHS needs the
     ///   METAOP_ASSIGN identity seed — none of which this path performs.
     /// - **Any `Str` suffix, normalized in bounded time.** The result must
@@ -174,14 +177,31 @@ impl Interpreter {
         idx: usize,
         rhs: &Value,
     ) -> Result<bool, RuntimeError> {
-        let ValueView::Str(suffix) = rhs.view() else {
+        // An `Int` operand is appended as its decimal text, written on the
+        // stack by the same `IntDecimal` `str_prim::concat` uses, under the
+        // gate `infix_concat`'s plain-operand path asks of it: no user
+        // `^find_method` could answer its stringification differently
+        // (#19751). Declining it here sends `$s ~= $i` through the general
+        // path, whose read of the slot shares the buffer, so the append
+        // becomes a strand list that the next in-place append flattens: an
+        // O(n) copy per iteration.
+        let digits;
+        let suffix: &str = if let Some(body) = rhs.as_str_body() {
+            body.as_str()
+        } else if let Some(n) = rhs.as_int() {
+            if crate::runtime::find_method_intercept::any_user_find_method() {
+                return Ok(false);
+            }
+            digits = crate::builtins::str_prim::IntDecimal::of(n);
+            digits.as_str()
+        } else {
             return Ok(false);
         };
         let Some(mirror_sym) = self.concat_in_place_gates(code, idx) else {
             return Ok(false);
         };
         // -- committed --
-        let plan = crate::value::StrAppendPlan::for_suffix(suffix.as_str());
+        let plan = crate::value::StrAppendPlan::for_suffix(suffix);
         let Some(sym) = mirror_sym else {
             // The slot is the buffer's only holder in the steady state of an
             // accumulation, so it is grown where it stands; a buffer another
