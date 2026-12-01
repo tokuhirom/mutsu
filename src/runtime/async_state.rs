@@ -137,6 +137,8 @@ pub(crate) struct AsyncState {
     /// start at 0, so the first call claims a block (see `take_invocation_id`).
     pub(crate) next_invocation_id: u64,
     pub(crate) invocation_id_block_end: u64,
+    /// A `start` body's park/resume state (ADR-17790).
+    pub(crate) task_park: super::start_task::TaskPark,
 }
 
 impl AsyncState {

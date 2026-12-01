@@ -313,6 +313,18 @@ impl Interpreter {
                 "Must specify a Promise or list of Promises to await",
             ));
         }
+        // ADR-17790: the `start` body's own `await` parks instead of blocking.
+        if let Some(armed) = self.async_state.task_park.armed.take()
+            && armed.call_depth == self.call_frames.len()
+            && let Some(on) = self.await_park_target(args)
+        {
+            let park = &mut self.async_state.task_park;
+            park.parked_on = Some(on);
+            park.parked_stack = Some(armed.stack);
+            return Err(RuntimeError::new(
+                crate::runtime::start_task::AWAIT_PARK_SIGNAL,
+            ));
+        }
         // ADR-0058: `await (^10).map({ start { … } })` hands us a Seq whose
         // callback has not run yet — the Promises only exist once it does.
         self.reify_map_grep_seq_args(args)?;
@@ -409,6 +421,49 @@ impl Interpreter {
         } else {
             Ok(Value::array(results))
         }
+    }
+
+    /// The promise an `await` of `args` parks on (ADR-17790): the first
+    /// unresolved one, when every argument is a Promise or a list of them.
+    /// `None` -- block, as always -- when one is anything else (a lazy Seq
+    /// would be reified, a Channel received from), when all are resolved, or
+    /// while the task holds a `Lock`: the lock is the thread's, and a parked
+    /// task may resume on another one.
+    // Cost: O(a), a = the arguments and the items of list arguments.
+    fn await_park_target(&self, args: &[Value]) -> Option<crate::value::SharedPromise> {
+        if self.in_critical_section() {
+            return None;
+        }
+        let mut target = None;
+        let mut note = |v: &Value| -> bool {
+            let v = v.unwrap_varref().deref_container();
+            match v.view() {
+                ValueView::Promise(shared) => {
+                    if target.is_none() && !shared.is_resolved() {
+                        target = Some(shared.clone());
+                    }
+                    true
+                }
+                _ => false,
+            }
+        };
+        for arg in args {
+            let arg = arg.unwrap_varref().deref_container();
+            match arg.view() {
+                ValueView::Promise(_) => {
+                    if !note(&arg) {
+                        return None;
+                    }
+                }
+                ValueView::Array(items, ..) => {
+                    if !items.iter().all(&mut note) {
+                        return None;
+                    }
+                }
+                _ => return None,
+            }
+        }
+        target
     }
 
     fn unwrap_async_status_result(value: Value) -> Result<Value, RuntimeError> {
