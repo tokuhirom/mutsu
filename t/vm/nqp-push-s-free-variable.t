@@ -10,7 +10,7 @@ use nqp;
 # captured scalar, a value that is not a `Str` (coerced by the general op),
 # a used result, and a list that is not an `array[str]`.
 
-plan 8;
+plan 11;
 
 sub build(@words, :$sep = ',') {
     my str @out;
@@ -72,3 +72,32 @@ is Collector.run, 'p-q-', 'from a closure stored in a variable';
 my @threads = (^4).map: -> $t { start { build(("t$t" xx 50).List) } };
 is-deeply @threads.map({ .result.chars }).List, (50 * 5 - 1 xx 4).List,
     'concurrent callers each build their own array';
+
+# The JIT's fast tier runs straight-line ops through the `step` and
+# `step_run` shims, one op per call; a `GetLexFree` there must not answer the
+# run after it, or the generated code appends a second time.
+my $program = q:to/END/;
+    use nqp;
+    sub build(@words) {
+        my str @out;
+        my $comma = ',';
+        sub add(\w --> Nil) {
+            nqp::push_s(@out, '[');
+            nqp::push_s(@out, w);
+            nqp::push_s(@out, ']');
+            nqp::push_s(@out, $comma);
+        }
+        for @words { add($_); nqp::push_s(@out, '|') }
+        nqp::join('', @out)
+    }
+    my $s;
+    $s = build(<a b>) for ^50;
+    say $s;
+    END
+my %fast = %*ENV, MUTSU_JIT_FAST_TIER_OPS => '0', MUTSU_JIT_THRESHOLD => '1';
+my $run = run($*EXECUTABLE, '-e', $program, :out, :err, :env(%fast));
+my $out = $run.out.slurp(:close);
+my $err = $run.err.slurp(:close);
+is $run.exitcode, 0, 'the appends run under the fast JIT tier';
+is $err, '', 'without an error';
+is $out, "[a],|[b],|\n", 'and append each string once';

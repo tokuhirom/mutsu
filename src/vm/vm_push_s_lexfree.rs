@@ -8,40 +8,84 @@
 //! GetLexFree{@out}         ; push a clone of the array the slot's cell holds
 //! LoadConst(Str)           ; or GetLexFree{$scalar}: the string to append
 //! NqpOp{push_s, 2}         ; append, leaving the string as the result
-//! SinkPop*                 ; usually: drop the result
 //! ```
 //!
 //! The array handle is cloned onto the stack only to be dropped again by the
 //! append: two reference-count round trips of a GC node (with the cycle
-//! collector's drop bookkeeping) plus three more dispatches, per string
+//! collector's drop bookkeeping), plus two more dispatches, per string
 //! appended. JSON::Fast appends three or more strings per value it encodes.
 //!
 //! When the `GetLexFree` arm sees this run, [`Interpreter::try_push_s_lexfree`]
 //! appends through the array the slot's cell holds, borrowed under the cell's
-//! own lock (`Value::with_deref`), so no handle is cloned or dropped. It
-//! answers only when every op would take the fast path it takes on its own:
-//! both free-variable reads are served from their filled slots under the same
-//! guards (`GetLexFree`), the value is a `Str` (a constant, or a scalar's
-//! content), and the array is a plain `array[str]` list store
-//! (`push_s_onto_list_store`, the same condition and the same append). The
-//! effects that path has besides the append are applied in the same order:
-//! the `NqpOp` arm's source-line sync, the callsite-line clear and dispatch
-//! tally, and the sink's own source-line sync. The `use fatal` check has
-//! nothing to explode on: neither operand is a `Failure`. Anything else
-//! declines before touching any state, and the ops run one at a time.
+//! own lock (`Value::with_deref`), so no handle is cloned or dropped, and
+//! pushes the string as the op's result. It answers only when every op would
+//! take the fast path it takes on its own: both free-variable reads are
+//! served from their filled slots under the same guards (`GetLexFree`), the
+//! value is a `Str` (a constant, or a scalar's content), and the array is a
+//! plain `array[str]` list store (`push_s_onto_list_store`: the same
+//! condition and the same append). The `NqpOp` arm's other effects are
+//! applied in the same order: its source-line sync, then the callsite-line
+//! clear and the dispatch tally. Its `use fatal` check has nothing to explode
+//! on, since neither operand is a `Failure`. Anything else -- including the
+//! per-op diagnostics or the profiler being on, both of which count ops one
+//! by one -- declines before touching any state, and the ops run one at a
+//! time.
 //!
-//! Evaluation order is unchanged: the value operand is a constant or a plain
-//! read, so nothing runs between the two reads that could rebind either
-//! variable.
+//! As for `vm_istype_branch.rs`, answering the run at its first op equals
+//! running its ops in sequence when the caller runs ops in sequence (the
+//! JIT's `step` shims enter through `Interpreter::exec_one_single`, where the
+//! arm does not look ahead; the JIT compiles a run of this shape to its own
+//! shim, `get_lex_free_or_push_s`, and branches past the run when the shim
+//! answered it, as for a borrowed call) and no range ends inside the run: neither a `LoadConst` nor a
+//! `GetLexFree` followed by an op that takes two operands, nor that op
+//! itself, can begin a range, which starts a statement or expression of its
+//! own. The sink usually after the run is left to run as itself, because it
+//! can belong to the code after a range (a `for` body's last statement keeps
+//! its value, and the loop statement's own sink follows the body). Evaluation
+//! order is unchanged: the value operand is a constant or a plain read, so
+//! nothing runs between the two reads that could rebind either variable.
 
 use super::*;
 use crate::opcode::LexFreeKind;
 
+/// The `nqp::push_s` op's id, resolved once.
+// Cost: O(1) after the first call.
+fn push_s_id() -> Option<u16> {
+    static PUSH_S: std::sync::OnceLock<Option<u16>> = std::sync::OnceLock::new();
+    *PUSH_S.get_or_init(|| crate::runtime::nqp_op_ids::nqp_op_id("push_s"))
+}
+
+/// Whether the ops at `ip` have the shape [`Interpreter::try_push_s_lexfree`]
+/// answers: `GetLexFree{Array}; LoadConst|GetLexFree{Scalar}; NqpOp{push_s,
+/// 2}`. Its run then ends at `ip + 3`. The JIT reads it to branch past the
+/// run when its shim answered it (`vm_jit_compile::push_s_lexfree_skip`).
+// Cost: O(1).
+pub(super) fn push_s_lexfree_shape(code: &CompiledCode, ip: usize) -> bool {
+    matches!(
+        code.ops.get(ip),
+        Some(OpCode::GetLexFree {
+            kind: LexFreeKind::Array,
+            ..
+        })
+    ) && matches!(
+        code.ops.get(ip + 1),
+        Some(
+            OpCode::LoadConst(_)
+                | OpCode::GetLexFree {
+                    kind: LexFreeKind::Scalar,
+                    ..
+                }
+        )
+    ) && matches!(
+        code.ops.get(ip + 2),
+        Some(&OpCode::NqpOp { id, arity: 2 }) if Some(id) == push_s_id()
+    )
+}
+
 impl Interpreter {
     /// Run a `GetLexFree{@out}; LoadConst|GetLexFree; NqpOp{push_s}` run
-    /// starting at `ip`, with an optional sink after it; the ip after the
-    /// run, or `None` (with no state touched) when any op would leave its
-    /// fast path.
+    /// starting at `ip`: the ip after the run, or `None` (with no state
+    /// touched) when any op would leave its fast path.
     // Cost: O(1) amortized (one append).
     #[inline(never)]
     pub(super) fn try_push_s_lexfree(
@@ -51,12 +95,10 @@ impl Interpreter {
         name_idx: u32,
         ip: usize,
     ) -> Option<usize> {
-        static PUSH_S: std::sync::OnceLock<Option<u16>> = std::sync::OnceLock::new();
-        let push_s = (*PUSH_S.get_or_init(|| crate::runtime::nqp_op_ids::nqp_op_id("push_s")))?;
-        let &OpCode::NqpOp { id, arity: 2 } = code.ops.get(ip + 2)? else {
-            return None;
-        };
-        if id != push_s || !crate::vm::vm_op_diag::per_op_diagnostics_known_off() {
+        if !push_s_lexfree_shape(code, ip)
+            || !crate::vm::vm_op_diag::per_op_diagnostics_known_off()
+            || crate::vm::vm_poll::profiler_armed()
+        {
             return None;
         }
         // The string: a `Str` constant, or a free scalar served from its slot.
@@ -98,16 +140,7 @@ impl Interpreter {
         self.sync_source_line(code, ip + 2);
         loan_env!(self, set_pending_callsite_line(None));
         crate::vm::vm_stats::record_function_dispatch();
-        match code.ops.get(ip + 3) {
-            // `exec_sink_pop_at` on a built-in scalar: sync the line, drop it.
-            Some(OpCode::SinkPop(..) | OpCode::SinkPopCall(_) | OpCode::SinkPopKeepProxy(..)) => {
-                self.sync_source_line(code, ip + 3);
-                Some(ip + 4)
-            }
-            _ => {
-                self.stack.push(val);
-                Some(ip + 3)
-            }
-        }
+        self.stack.push(val);
+        Some(ip + 3)
     }
 }

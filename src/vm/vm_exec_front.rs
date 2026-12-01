@@ -47,7 +47,7 @@ impl Interpreter {
             // otherwise the by-name read `kind` names (see `vm_lexsub_free_slot.rs`).
             // Starting a `push_s` of a string onto a `str` array, O(1) amortized
             // for the whole run (`vm_push_s_lexfree.rs`).
-            OpCode::GetLexFree { .. } => self.exec_get_lex_free_at(code, ip),
+            OpCode::GetLexFree { .. } => self.exec_get_lex_free_at(code, ip, true),
             // Cost: O(1) on a site hit (with a `JumpIfFalse` after it, for both:
             // src/vm/vm_istype_branch.rs); otherwise the general `nqp::istype`
             // op's cost (src/vm/vm_nqp_istype_site.rs).
@@ -91,11 +91,15 @@ impl Interpreter {
     /// from the front they would be a seventh argument, which travels on the
     /// stack and would give the front a frame.
     // Cost: as `GetLexFree`'s arm in `exec_one_front`.
+    ///
+    /// `fuse`: whether the arm may answer the run of ops after it
+    /// (`vm_push_s_lexfree.rs`); false from [`Self::exec_one_single`].
     #[inline(never)]
-    fn exec_get_lex_free_at(
+    pub(super) fn exec_get_lex_free_at(
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,
+        fuse: bool,
     ) -> Result<(), RuntimeError> {
         let &OpCode::GetLexFree {
             slot,
@@ -109,7 +113,8 @@ impl Interpreter {
         };
         // `nqp::push_s(@out, ...)` onto a captured `str` array in one step
         // (`vm_push_s_lexfree.rs`).
-        if kind == crate::opcode::LexFreeKind::Array
+        if fuse
+            && kind == crate::opcode::LexFreeKind::Array
             && matches!(code.ops.get(*ip + 2), Some(OpCode::NqpOp { .. }))
             && let Some(next) = self.try_push_s_lexfree(code, slot, name_idx, *ip)
         {
