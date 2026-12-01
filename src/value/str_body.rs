@@ -13,11 +13,15 @@
 //! string (`.split`) shares the invocant's buffer instead of copying it, as
 //! MoarVM's substring strands do (#19201).
 //!
+//! [`StrBody::Inline`] holds a short string inside the body itself, so a short
+//! `Str` built from a copy is one allocation (the `Arc` around the body) rather
+//! than two (the `Arc` and a `String` buffer), like MoarVM's in-situ strings.
+//!
 //! `StrBody` derefs to `str`, so every reader keeps reading a `&str`
 //! exactly as before; only the producers below build strands and slices.
 //!
 //! Invariants:
-//! - A strand's base is always a [`StrBody::Flat`] body, so a strand list is
+//! - A strand's base is always a flat, inline or slice body, so a strand list is
 //!   one level deep: flattening or dropping never recurses, and no chain of
 //!   intermediate results stays alive.
 //! - A strand list has at most [`MAX_STRANDS`] entries (MoarVM's bound);
@@ -50,6 +54,49 @@ pub enum StrBody {
     Lazy(Box<LazyStr>),
     /// A byte range of another body, sharing its buffer.
     Slice(StrSlice),
+    /// A short string stored in the body itself (no buffer allocation).
+    Inline(InlineStr),
+}
+
+/// The most bytes an [`InlineStr`] holds: what fits beside its length byte
+/// without making a [`StrBody`] larger than its `Flat`/`Slice` variants.
+pub(crate) const INLINE_MAX: usize = 30;
+
+/// A string of at most [`INLINE_MAX`] bytes stored in place.
+#[derive(Clone, Copy)]
+pub struct InlineStr {
+    len: u8,
+    buf: [u8; INLINE_MAX],
+}
+
+impl InlineStr {
+    /// `s` stored in place, or `None` when it is longer than [`INLINE_MAX`].
+    ///
+    /// Cost: O(m), m = bytes of `s` (at most [`INLINE_MAX`]).
+    #[inline]
+    pub(crate) fn new(s: &str) -> Option<Self> {
+        let len = s.len();
+        if len > INLINE_MAX {
+            return None;
+        }
+        let mut buf = [0u8; INLINE_MAX];
+        buf[..len].copy_from_slice(s.as_bytes());
+        Some(InlineStr {
+            len: len as u8,
+            buf,
+        })
+    }
+
+    /// The string.
+    ///
+    /// Cost: O(1).
+    #[inline]
+    pub(crate) fn as_str(&self) -> &str {
+        // SAFETY: `buf[..len]` was copied whole from a `&str` in `new` and is
+        // never written afterwards (`InlineStr` exposes no mutation), so it is
+        // valid UTF-8.
+        unsafe { std::str::from_utf8_unchecked(&self.buf[..self.len as usize]) }
+    }
 }
 
 /// The substring form of a [`StrBody`]: `base[start..end]`.
@@ -110,7 +157,8 @@ impl StrBody {
         }
     }
 
-    /// `base[start..end]` (byte offsets on `char` boundaries) as a body: a
+    /// `base[start..end]` (byte offsets on `char` boundaries) as a body: an
+    /// [`StrBody::Inline`] copy when it is at most [`INLINE_MAX`] bytes, a
     /// [`StrBody::Slice`] sharing `base`'s buffer when that is worth it,
     /// otherwise a flat copy.
     ///
@@ -126,6 +174,13 @@ impl StrBody {
         let len = end - start;
         if len == 0 {
             return StrBody::Flat(String::new());
+        }
+        // A short piece lives in the body itself: one allocation, no hop
+        // through the base on read, and no base kept alive (#19685).
+        if len <= INLINE_MAX
+            && let Some(inline) = InlineStr::new(&base.as_str()[start..end])
+        {
+            return StrBody::Inline(inline);
         }
         let (root, offset) = match &**base {
             StrBody::Slice(sl) => (&sl.base, sl.start),
@@ -149,7 +204,7 @@ impl StrBody {
     /// body: a flat buffer, or a strand list whose flattening is cached.
     fn reads_in_place(&self) -> bool {
         match self {
-            StrBody::Flat(_) => true,
+            StrBody::Flat(_) | StrBody::Inline(_) => true,
             StrBody::Lazy(l) => l.flat.get().is_some(),
             StrBody::Slice(_) => false,
         }
@@ -160,7 +215,7 @@ impl StrBody {
     fn flat_buf(&self) -> Option<&String> {
         match self {
             StrBody::Flat(s) => Some(s),
-            StrBody::Lazy(_) | StrBody::Slice(_) => None,
+            StrBody::Lazy(_) | StrBody::Slice(_) | StrBody::Inline(_) => None,
         }
     }
 
@@ -173,6 +228,7 @@ impl StrBody {
             StrBody::Flat(s) => s.len(),
             StrBody::Lazy(l) => l.len,
             StrBody::Slice(sl) => sl.end - sl.start,
+            StrBody::Inline(i) => i.len as usize,
         }
     }
 
@@ -193,7 +249,7 @@ impl StrBody {
     pub(crate) fn first_char(&self) -> Option<char> {
         match self {
             StrBody::Flat(s) => s.chars().next(),
-            StrBody::Slice(_) => self.as_str().chars().next(),
+            StrBody::Slice(_) | StrBody::Inline(_) => self.as_str().chars().next(),
             StrBody::Lazy(l) => l
                 .strands
                 .iter()
@@ -205,7 +261,7 @@ impl StrBody {
     /// Number of strands a concatenation needs to reference this body.
     fn strand_count(&self) -> usize {
         match self {
-            StrBody::Flat(_) | StrBody::Slice(_) => 1,
+            StrBody::Flat(_) | StrBody::Slice(_) | StrBody::Inline(_) => 1,
             StrBody::Lazy(l) => l.strands.len(),
         }
     }
@@ -252,7 +308,7 @@ impl StrBody {
             match &***part {
                 // A slice reads in O(1) without recursing, so it is as good a
                 // strand base as a flat body.
-                StrBody::Flat(_) | StrBody::Slice(_) => strands.push(Strand {
+                StrBody::Flat(_) | StrBody::Slice(_) | StrBody::Inline(_) => strands.push(Strand {
                     base: Arc::clone(part),
                     reps: 1,
                 }),
@@ -278,6 +334,7 @@ impl StrBody {
             StrBody::Flat(s) => std::mem::take(s),
             StrBody::Lazy(l) => l.flat.take().unwrap_or_else(|| l.flatten()),
             StrBody::Slice(sl) => sl.base.as_str()[sl.start..sl.end].to_owned(),
+            StrBody::Inline(i) => i.as_str().to_owned(),
         };
         *self = StrBody::Flat(String::new());
         flat
@@ -330,6 +387,7 @@ impl Deref for StrBody {
             // The base reads in place (flat or a cached flattening), so this
             // is one hop.
             StrBody::Slice(sl) => &sl.base.as_str()[sl.start..sl.end],
+            StrBody::Inline(i) => i.as_str(),
         }
     }
 }
@@ -449,7 +507,7 @@ mod tests {
                 assert_eq!(l.strands.len(), 4);
                 assert!(l.strands.iter().all(|s| s.base.flat_buf().is_some()));
             }
-            StrBody::Flat(_) | StrBody::Slice(_) => panic!("expected strands"),
+            _ => panic!("expected strands"),
         }
         assert_eq!(abab.as_str(), "xxxxyzxxxxyz");
     }
@@ -474,21 +532,22 @@ mod tests {
 
     #[test]
     fn slice_shares_the_base_buffer() {
-        let base = flat("alpha beta gamma");
-        let body = StrBody::slice_of(&base, 6, 10);
+        let base = flat("alpha beta gamma delta epsilon zeta eta");
+        let body = StrBody::slice_of(&base, 6, 39);
         assert!(matches!(body, StrBody::Slice(_)));
-        assert_eq!(body.as_str(), "beta");
-        assert_eq!(body.byte_len(), 4);
+        assert_eq!(body.as_str(), "beta gamma delta epsilon zeta eta");
+        assert_eq!(body.byte_len(), 33);
         assert_eq!(body.first_char(), Some('b'));
         assert_eq!(Arc::strong_count(&base), 2);
     }
 
     #[test]
     fn slice_of_a_slice_rebases() {
-        let base = flat("0123456789");
-        let outer = Arc::new(StrBody::slice_of(&base, 2, 8));
-        let inner = StrBody::slice_of(&outer, 1, 3);
-        assert_eq!(inner.as_str(), "34");
+        let text = "0123456789".repeat(8);
+        let base = flat(&text);
+        let outer = Arc::new(StrBody::slice_of(&base, 2, 78));
+        let inner = StrBody::slice_of(&outer, 1, 41);
+        assert_eq!(inner.as_str(), &text[3..43]);
         match &inner {
             StrBody::Slice(sl) => assert!(Arc::ptr_eq(&sl.base, &base)),
             _ => panic!("expected a slice"),
@@ -500,26 +559,48 @@ mod tests {
         let base = flat("x");
         assert!(matches!(StrBody::slice_of(&base, 0, 0), StrBody::Flat(ref s) if s.is_empty()));
         let big = flat(&"y".repeat(SLICE_SHARE_MAX_BASE + 1));
-        assert!(matches!(StrBody::slice_of(&big, 0, 3), StrBody::Flat(_)));
+        let small = StrBody::slice_of(&big, 0, INLINE_MAX + 3);
+        assert!(matches!(small, StrBody::Flat(_)));
         let half = StrBody::slice_of(&big, 0, SLICE_SHARE_MAX_BASE / 2);
         assert!(matches!(half, StrBody::Slice(_)));
     }
 
     #[test]
+    fn short_pieces_are_inline() {
+        // The inline form must not make every `Str` payload larger.
+        assert_eq!(
+            std::mem::size_of::<StrBody>(),
+            std::mem::size_of::<StrSlice>() + 8
+        );
+        let small = flat("héllo wörld");
+        let piece = StrBody::slice_of(&small, 1, 7);
+        assert!(matches!(piece, StrBody::Inline(_)));
+        assert_eq!(piece.as_str(), "éllo ");
+        assert_eq!(piece.byte_len(), 6);
+        let big = flat(&"z".repeat(SLICE_SHARE_MAX_BASE + 1));
+        let edge = StrBody::slice_of(&big, 0, INLINE_MAX);
+        assert!(matches!(edge, StrBody::Inline(_)));
+        assert_eq!(edge.as_str().len(), INLINE_MAX);
+        let over = StrBody::slice_of(&big, 0, INLINE_MAX + 1);
+        assert!(matches!(over, StrBody::Flat(_)));
+        let mut owned = StrBody::slice_of(&small, 0, 5);
+        assert_eq!(owned.take_flat(), "héll");
+    }
+
+    #[test]
     fn piece_of_an_unflattened_strand_list_is_copied() {
-        let lazy = Arc::new(StrBody::repeated(&flat("ab"), 3));
-        let piece = StrBody::slice_of(&lazy, 1, 4);
+        let lazy = Arc::new(StrBody::repeated(&flat("ab"), 30));
+        let piece = StrBody::slice_of(&lazy, 1, 40);
         assert!(matches!(piece, StrBody::Flat(_)));
-        assert_eq!(piece.as_str(), "bab");
+        assert_eq!(piece.as_str(), &"ba".repeat(20)[..39]);
     }
 
     #[test]
     fn piece_of_a_flattened_strand_list_is_shared() {
-        let lazy = Arc::new(StrBody::repeated(&flat("ab"), 3));
-        assert_eq!(lazy.as_str(), "ababab");
-        let piece = StrBody::slice_of(&lazy, 1, 4);
+        let lazy = Arc::new(StrBody::repeated(&flat("ab"), 30));
+        assert_eq!(lazy.as_str(), "ab".repeat(30));
+        let piece = StrBody::slice_of(&lazy, 1, 40);
         assert!(matches!(piece, StrBody::Slice(_)));
-        assert_eq!(piece.as_str(), "bab");
         let inner = StrBody::slice_of(&Arc::new(piece), 1, 2);
         assert_eq!(inner.as_str(), "a");
     }

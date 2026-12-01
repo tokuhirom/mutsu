@@ -142,7 +142,8 @@ pub(crate) struct SplitMatch {
 /// One piece of a split, before it becomes a `Str`.
 pub(crate) enum Piece {
     /// A byte range of the split invocant (on `char` boundaries). It becomes a
-    /// [`StrBody::Slice`] sharing the invocant's buffer, not a copy (#19201).
+    /// [`StrBody::Slice`] sharing the invocant's buffer (#19201), or an
+    /// inline copy when it is short (#19685), via [`StrBody::slice_of`].
     Range(usize, usize),
     /// A piece built some other way (the codepoint-walking paths).
     Owned(String),
@@ -477,6 +478,67 @@ fn push_separator_info(result: &mut Vec<Value>, m: &SplitMatch, opts: &SplitOpts
     }
 }
 
+/// Where a split's pieces go: each `(piece, separator)` is turned into its
+/// result values (the piece's `Str` plus whatever `:v`/`:k`/`:kv`/`:p`
+/// report) as soon as the splitter finds it, so a walk that does not know its
+/// piece count up front never buffers its raw pieces first (#19685).
+pub(crate) struct SplitSink<'a> {
+    opts: &'a SplitOpts,
+    base: &'a Arc<StrBody>,
+    out: Vec<Value>,
+}
+
+impl<'a> SplitSink<'a> {
+    // Cost: O(1).
+    pub(crate) fn new(opts: &'a SplitOpts, base: &'a Arc<StrBody>) -> Self {
+        SplitSink {
+            opts,
+            base,
+            out: Vec::new(),
+        }
+    }
+
+    /// Room for `pieces` more pieces' values.
+    // Cost: O(1) amortized (one reservation).
+    fn reserve_pieces(&mut self, pieces: usize) {
+        // Without :v/:k/:kv/:p there is one value per piece; with them, at
+        // most two more per separator, so the first case is sized exactly.
+        let per_piece = if self.opts.reports_matches() || self.opts.k {
+            3
+        } else {
+            1
+        };
+        self.out.reserve(pieces.saturating_mul(per_piece));
+    }
+
+    /// One piece and the separator after it (`None` after the last piece).
+    // Cost: O(1) for a shared or inline piece; O(m) when [`StrBody::slice_of`]
+    // copies, m = bytes of the piece.
+    pub(crate) fn push(&mut self, segment: Piece, match_info: Option<SplitMatch>) {
+        if !(self.opts.skip_empty && segment.is_empty()) {
+            self.out.push(segment.into_value(self.base));
+        }
+        if let Some(m) = &match_info {
+            push_separator_info(&mut self.out, m, self.opts);
+        }
+    }
+
+    /// Every piece of an already-collected split.
+    // Cost: O(k), k = pieces.
+    pub(crate) fn extend(&mut self, parts: Vec<(Piece, Option<SplitMatch>)>) {
+        self.reserve_pieces(parts.len());
+        for (segment, match_info) in parts {
+            self.push(segment, match_info);
+        }
+    }
+
+    /// The result values, in order.
+    // Cost: O(1).
+    pub(crate) fn finish(self) -> Vec<Value> {
+        self.out
+    }
+}
+
 /// Apply split options to raw split results.
 // Cost: O(k), k = pieces: each piece shares the invocant's buffer (no copy).
 pub(crate) fn apply_split_opts(
@@ -484,31 +546,9 @@ pub(crate) fn apply_split_opts(
     opts: &SplitOpts,
     base: &Arc<StrBody>,
 ) -> Vec<Value> {
-    // Without :v/:k/:kv/:p there is one value per piece; with them, at most
-    // two more per separator, so the first case is sized exactly.
-    let separators_reported = opts.v || opts.k || opts.kv || opts.p;
-    let mut result = Vec::with_capacity(if separators_reported {
-        parts.len() * 3
-    } else {
-        parts.len()
-    });
-
-    for (segment, match_info) in parts {
-        if opts.skip_empty && segment.is_empty() {
-            if let Some(m) = &match_info {
-                push_separator_info(&mut result, m, opts);
-            }
-            continue;
-        }
-
-        result.push(segment.into_value(base));
-
-        if let Some(m) = &match_info {
-            push_separator_info(&mut result, m, opts);
-        }
-    }
-
-    result
+    let mut sink = SplitSink::new(opts, base);
+    sink.extend(parts);
+    sink.finish()
 }
 
 /// Get the list of string splitters from a value (single string or array of strings).
