@@ -17,6 +17,10 @@ pub(crate) fn value_which_key(value: &Value) -> String {
         // object under the same string, or a later `ensure_object_hash_which_keys`
         // re-keys the entry and the lookups miss.
         ValueView::Scalar(inner) => value_which_key(inner),
+        ValueView::ContainerView(cell) => format!(
+            "Scalar|{}",
+            crate::value::which_id::shown(cell.identity_id())
+        ),
         ValueView::Int(n) => format!("Int|{}", n),
         ValueView::BigInt(n) => format!("Int|{}", *n),
         ValueView::Num(n) => format!("Num|{}", n),

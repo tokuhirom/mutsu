@@ -37,6 +37,15 @@ use std::sync::{Mutex, OnceLock, Weak};
 
 use crate::value::Value;
 
+impl crate::value::ContainerCell {
+    /// The address identity shared by a scalar variable and its element aliases
+    /// (ADR-0057). The GC never moves a live cell.
+    // Cost: O(1).
+    pub(crate) fn identity_id(&self) -> u64 {
+        self as *const Self as usize as u64
+    }
+}
+
 /// Offset added to every id when it is SHOWN in a `.WHICH` string.
 ///
 /// Rakudo's `.WHICH` of a reference object carries an address-sized number

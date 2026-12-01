@@ -16,6 +16,7 @@ mod io_path_subclass;
 mod attr_build_defaults;
 mod attr_env_keys;
 mod builtins;
+mod runtime_element_var_meta;
 mod builtins_accessor_elem_in_place;
 mod builtins_atomic;
 mod builtins_atomic_attr;

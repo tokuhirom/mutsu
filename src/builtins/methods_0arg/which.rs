@@ -336,6 +336,12 @@ pub(crate) fn which_of(target: &Value) -> Value {
         ValueView::Hash(map) => {
             format!("Hash|{}", crate::value::which_id::shown(map.which_id.get()))
         }
+        // A reflected element is the same Scalar cell seen through every
+        // alias, including a scalar variable bound to that element.
+        ValueView::ContainerView(cell) => format!(
+            "Scalar|{}",
+            crate::value::which_id::shown(cell.identity_id())
+        ),
         // A `but`-mixed object keeps the identity of the object it wraps under
         // the mixin's own type name (`G+{R}|<id>`, rakudo's format).
         // A mixed-in TYPE OBJECT is keyed like the composed class its
