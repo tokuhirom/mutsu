@@ -941,9 +941,14 @@ impl Registry {
     // Cost: O(t), t = registered type keys.
     fn build_lexical_type_names(&self) -> LexicalTypeNameIndex {
         let mut index: LexicalTypeNameIndex = rustc_hash::FxHashMap::default();
+        // Only the class overlay: a built-in catalogue class's name never
+        // holds the NUL a lexical type's key does, and walking the catalogue
+        // probed the overlay for each of its ~450 rows on every rebuild
+        // (~1M instructions per `use Test`, #19821).
         for key in self
             .classes
-            .keys()
+            .iter_overlay()
+            .map(|(key, _)| key)
             .chain(self.roles.keys())
             .chain(self.enum_types.keys())
             .chain(self.subsets.keys())
