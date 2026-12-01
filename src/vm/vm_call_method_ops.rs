@@ -2195,12 +2195,19 @@ impl Interpreter {
                         // The element producers hand out the backing array's own
                         // element containers, as for a plain `Array` (#19736).
                         if raw_storage
-                            && let Some(produced) =
-                                self.try_element_container_producer(&storage, method, &args)
+                            && let Some(produced) = self.try_positional_subclass_element_producer(
+                                cn, &storage, method, &args,
+                            )
                         {
                             self.stack.push(produced);
                             return Ok(());
                         }
+                        let storage = if raw_storage {
+                            self.positional_subclass_list_source(cn, &storage, method)
+                                .unwrap_or(storage)
+                        } else {
+                            storage
+                        };
                         // For mutating methods, delegate and return the result
                         // (the actual mutation is handled in the mut path)
                         if !skip_native

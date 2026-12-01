@@ -1,0 +1,1 @@
+Element-producing methods on a `List` subclass now preserve List item semantics even though the subclass uses array-shaped backing storage. Iterating over `.values`, `.reverse`, or `.sort` exposes bare immutable items and rejects writes to the loop topic; `Array` subclasses continue to expose writable element containers.

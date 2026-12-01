@@ -80,7 +80,7 @@ use super::*;
 /// The `.kv` output is a **flat** `key, cell, key, cell, …` list, because the
 /// loop chunks it by two. Only the value slot is a container: a key is never one
 /// in raku, the same asymmetry that keeps `.antipairs` off this path.
-const ELEMENT_PRODUCERS: [&str; 6] = ["Seq", "values", "reverse", "sort", "kv", "pairs"];
+pub(super) const ELEMENT_PRODUCERS: [&str; 6] = ["Seq", "values", "reverse", "sort", "kv", "pairs"];
 
 impl Interpreter {
     /// Read the current weight behind a carrier Pair. Its stored value remains
