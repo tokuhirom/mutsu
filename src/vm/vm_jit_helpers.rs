@@ -186,7 +186,10 @@ pub(super) unsafe extern "C" fn get_lex_free_or_push_s(
             return JIT_STATUS_ERR;
         };
         interp.current_code = code as *const CompiledCode as usize;
-        if interp.try_push_s_lexfree(code, slot, name_idx, ip).is_some() {
+        if interp
+            .try_push_s_lexfree(code, slot, name_idx, ip)
+            .is_some()
+        {
             return JIT_STATUS_SKIP;
         }
         let r = interp.exec_one_single(

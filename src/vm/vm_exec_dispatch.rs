@@ -231,9 +231,7 @@ impl Interpreter {
                 self.current_code = code as *const CompiledCode as usize;
                 self.exec_nqp_istype_c_at(code, site, ip, false)
             }
-            OpCode::GetLexFree { .. }
-                if crate::vm::vm_op_diag::per_op_diagnostics_known_off() =>
-            {
+            OpCode::GetLexFree { .. } if crate::vm::vm_op_diag::per_op_diagnostics_known_off() => {
                 crate::alloc_scope_dyn!(crate::alloc_stats::opcode_label(&code.ops[*ip]));
                 self.current_code = code as *const CompiledCode as usize;
                 self.exec_get_lex_free_at(code, ip, false)
