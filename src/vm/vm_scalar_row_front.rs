@@ -23,7 +23,7 @@
 //! (`CompiledCode::method_sites`, filled by the lane under the current
 //! registry write generation) and only a `Handler::Pure` row, through
 //! `method_table::invoke_on_inert_scalar`, the lane's own call for such a
-//! receiver. It checks the lane's per-call guard (no accessor-ref marker, no
+//! receiver. It checks the lane's per-call guard (no
 //! pending rw writeback or caller-local update, no user `^find_method`, no
 //! wrap chain that may reach the receiver) and the site's static verdict. A
 //! row answer that is a warning or an error is left to the lane, which
@@ -54,8 +54,7 @@ impl Interpreter {
         ) {
             return None;
         }
-        if self.accessor_ref_pending
-            || !self.pending_rw_writeback_sources.is_empty()
+        if !self.pending_rw_writeback_sources.is_empty()
             || !self.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || !Self::method_site_static_ok(code, ip)
@@ -79,6 +78,30 @@ impl Interpreter {
         };
         self.finish_scalar_row_front(code, value);
         Some(Ok(()))
+    }
+
+    /// Whether `receiver` is an inert scalar: a plain `Str`, `Int`, `Num`,
+    /// `Rat`, `FatRat`, `Complex` or `Bool` value, not a mixin, allomorph,
+    /// container or instance (the shapes the front answers for).
+    ///
+    /// A call on one ignores a pending accessor-ref request (an argument
+    /// bound to a sigilless or `is rw` parameter: `str-escape(.key.Str)`).
+    /// The request asks a user accessor, a wrapped accessor or a native
+    /// struct field for its container (`try_fast_accessor_read`,
+    /// `try_wrapped_accessor_container`), and a built-in row of an inert
+    /// scalar is none of those: the full path, too, consumes the request and
+    /// answers the row's value. A user method that replaces the row (an
+    /// augment) is a different row, which the site memo's registry write
+    /// generation rules out, and a wrap is asked separately
+    /// (`wrap_chains_may_reach`).
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn is_inert_scalar_receiver(receiver: &Value) -> bool {
+        use crate::value::DispatchShape as S;
+        matches!(
+            receiver.dispatch_shape(),
+            Some(S::Str | S::Int | S::Num | S::Rat | S::FatRat | S::Complex | S::Bool)
+        )
     }
 
     /// The method-name constant of a call the front may answer: a 0-arg
@@ -120,6 +143,9 @@ impl Interpreter {
         self.caches.ctor_lane_candidate = None;
         self.caches.method_site_ic_site = None;
         self.dispatch.method_dispatch_pure = true;
+        // The accessor-ref request, if any, is consumed: see
+        // [`Self::is_inert_scalar_receiver`].
+        self.accessor_ref_pending = false;
         if let Some(top) = self.stack.last_mut() {
             *top = value;
         }

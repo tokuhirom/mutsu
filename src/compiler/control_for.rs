@@ -446,6 +446,21 @@ impl Compiler {
         for name in param.iter().chain(params.iter()) {
             self.readonly_scalar_params.remove(name.as_str());
         }
+        // A readonly single `-> $p` parameter has no container of its own: a
+        // call argument `$p` in the body is a value, so an `is rw` parameter
+        // refuses it at the call site (ADR-19693 D2). It is readonly for the
+        // body only; after the loop the name is the enclosing binding again.
+        let readonly_loop_param = param
+            .as_ref()
+            .filter(|p| {
+                self.loop_param_is_readonly(p, has_rw || has_copy || has_raw)
+                    && param_def.as_ref().is_none_or(|d| !d.sigilless)
+                    && !super::for_topic_alias::param_rebound(&loop_body, p)
+            })
+            .cloned();
+        if let Some(p) = &readonly_loop_param {
+            self.readonly_scalar_params.insert(p.clone());
+        }
         // The VM carries a loop parameter's type in `ForLoopSpec` for bind-time
         // checking, but the compiler's call-site provenance mask also needs to
         // know that a native loop parameter is native when it is passed to a
@@ -868,6 +883,9 @@ impl Compiler {
             }
         } else {
             self.compile_scope_restored_loop_body(&loop_body, body, is_statement_modifier);
+        }
+        if let Some(p) = &readonly_loop_param {
+            self.readonly_scalar_params.remove(p.as_str());
         }
         for (name, old) in loop_param_types {
             if let Some(old) = old {

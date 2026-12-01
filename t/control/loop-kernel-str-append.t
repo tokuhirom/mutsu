@@ -1,5 +1,5 @@
 # A loop kernel carries a `Str` slot the body only appends literals to
-# (`$s ~= 'x'`, ADR-19681): the string stays in its slot, the kernel's word
+# (`$s ~= 'x'`, ADR-19681): the run holds the slot's buffer (D6), the kernel's word
 # is its byte length, and a bail truncates the bailed iteration's appends off
 # before the generic rerun. It must leave exactly what the generic loop
 # leaves, and refuse every shape it cannot undo or that reads the string.
@@ -39,7 +39,7 @@ ok $stats ~~ / 'compiles=' (\d+) .* 'entries=' (\d+) .* 'bails=' (\d+) / && $0 >
 
 my %got = $on-out.lines.map({ .split('=', 2) }).map({ .[0] => .[1] });
 is-deeply
-    %got<plain reassign bail snow widths combine alias int-seed undef-seed typed reads captured mixed nested while>.List,
+    %got<plain reassign bail snow widths combine alias int-seed undef-seed typed reads captured mixed nested two-slots polls while>.List,
     ('5000', '6001', '300,1267650600228229401496703205376', '1001,1001,é☃☃', '9000,9000,é☃é', '1,40',
-     'a,2001', '2001,5x', '2000', '2000', '2001000', '2000', '3000,4498500', '6000', '3000').List,
+     'a,2001', '2001,5x', '2000', '2000', '2001000', '2000', '3000,4498500', '6000', '3000,6001,byz', '40001,ababab', '3000').List,
     'the transcript carries the expected answers';

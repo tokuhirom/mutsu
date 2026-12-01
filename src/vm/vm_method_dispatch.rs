@@ -764,6 +764,7 @@ impl Interpreter {
             }
         }
         self.locals.refill_slots(cc.locals.len());
+        self.record_bound_sigilless_verdicts(cc, &method_def.param_defs);
         // The names were interned when the chunk was built (`locals_sym`), so the
         // per-call seed is an array read, not an interner round trip per local.
         for i in 0..cc.locals.len() {
@@ -2312,6 +2313,7 @@ impl Interpreter {
             }
         }
         self.locals.refill_slots(cc.locals.len());
+        self.record_bound_sigilless_verdicts(cc, &method_def.param_defs);
 
         {
             let attrs_guard = attrs_cell.as_ref().map(|c| c.as_map());

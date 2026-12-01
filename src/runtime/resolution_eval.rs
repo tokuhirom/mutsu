@@ -261,7 +261,11 @@ impl Interpreter {
         compiler.static_class_hidden = self.current_class_is_hidden();
         if is_eval_unit {
             compiler.mark_as_eval_unit();
-            compiler.seed_eval_outer_term_names(self.env().iter().filter_map(|(key, _)| {
+            // A closure's lexical outer may live in a parent env tier. The
+            // EVAL compiler needs its term namespace there too when recording
+            // argument sources for `is rw` calls (#19755).
+            let lexical_env = self.env().flattened_static_view();
+            compiler.seed_eval_outer_term_names(lexical_env.iter().filter_map(|(key, _)| {
                 crate::term_names::term_spelling(key.as_str()).map(str::to_string)
             }));
             compiler.eval_unit_lax = body

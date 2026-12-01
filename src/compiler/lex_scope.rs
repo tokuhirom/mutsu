@@ -48,6 +48,11 @@ pub(crate) struct ScopeFrame {
     /// lookup of a type resolves through it at compile time (#18213).
     /// Compile-time only, like `scalar_types`.
     types: HashMap<String, String>,
+    /// The plain scalars this scope binds with no container of their own: a
+    /// `my $x := <value>` or a `my $x := <readonly alias>` that nothing
+    /// rebinds (ADR-19693 D2). A call argument naming one is a value.
+    /// Compile-time only, like `scalar_types`.
+    readonly_scalars: std::collections::HashSet<String>,
 }
 
 impl ScopeFrame {
@@ -83,6 +88,24 @@ impl ScopeFrame {
     // Cost: O(|name|).
     pub(crate) fn scalar_type(&self, name: &str) -> Option<Option<&str>> {
         self.scalar_types.get(name).map(Option::as_deref)
+    }
+
+    /// Record whether this scope's declaration of the plain scalar `name` is
+    /// bound with no container of its own (see `readonly_scalars`). A later
+    /// declaration of the same name in the same scope replaces the verdict.
+    // Cost: O(|name|).
+    pub(crate) fn record_readonly_scalar(&mut self, name: &str, readonly: bool) {
+        if readonly {
+            self.readonly_scalars.insert(name.to_string());
+        } else {
+            self.readonly_scalars.remove(name);
+        }
+    }
+
+    /// Whether this scope's declaration of `name` has no container of its own.
+    // Cost: O(|name|).
+    pub(crate) fn readonly_scalar(&self, name: &str) -> bool {
+        self.readonly_scalars.contains(name)
     }
 
     /// Note that this scope's statement list declares `name` somewhere.
@@ -130,6 +153,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             predeclared: std::collections::HashSet::new(),
             future_sigilless: std::collections::HashSet::new(),
             types: HashMap::new(),
+            readonly_scalars: std::collections::HashSet::new(),
         }
     }
 }

@@ -58,6 +58,12 @@ survey = "cross-cutting-cause-1-startup-page-faults"
 issues = [19197]
 survey = "cross-cutting-cause-1-startup-page-faults"
 
+["string-concat-mixed"]
+issues = [19751]
+
+["string-concat-mixed@section"]
+issues = [19751]
+
 ["word-count"]
 issues = [19197, 7549]
 survey = "word-count"

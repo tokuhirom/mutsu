@@ -82,6 +82,22 @@ sub nested() { my $s = ''; for ^60 { for ^50 { $s ~= 'yz' } }; $s.chars }
 nested() for ^3;
 say "nested={nested()}";
 
+# Two append-only slots in one loop: the run holds one slot's buffer at a
+# time (ADR-19681 D6), so alternating appends put one back and take the other.
+sub two-slots() {
+    my $a = ''; my $b = 'b';
+    for ^3000 { $a ~= 'x'; $b ~= 'yz' }
+    "$a.chars(),$b.chars(),{$b.substr(0, 3)}"
+}
+two-slots() for ^3;
+say "two-slots={two-slots()}";
+
+# Long enough to cross several back-edge polls, each of which puts the held
+# buffer back into its slot before the next append takes it out again.
+sub polls() { my $s = 'p'; for ^20000 { $s ~= 'ab' }; "$s.chars(),{$s.substr(39995)}" }
+polls() for ^3;
+say "polls={polls()}";
+
 # A while loop.
 sub while-loop() { my $s = ''; my $i = 0; while $i < 3000 { $s ~= 'w'; $i = $i + 1 }; $s.chars }
 while-loop() for ^3;

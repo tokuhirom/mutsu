@@ -297,6 +297,11 @@ impl Interpreter {
             }
             return self.finish_method_site_lane(code, ip, answer);
         }
+        // `$p.key` / `$p.value` on a plain Pair, which has no method-site
+        // shape (`vm_pair_accessor_lane`).
+        if let Some(result) = self.try_pair_accessor_site_front(code, ip) {
+            return result;
+        }
         // The Iterator protocol on a built-in iterator (`vm_iterator_site_lane`).
         if let Some(row) = self.try_iterator_site_lane(code, ip) {
             #[cfg(debug_assertions)]

@@ -639,7 +639,10 @@ impl Interpreter {
         }
         // A light-bound sigilless parameter of the executing frame keeps its
         // verdict in the frame's record, not in an env marker (#19455).
-        if let Some(verdict) = name_sym.and_then(|sym| self.light_sigilless_sym_mark(sym)) {
+        if let Some(verdict) = name_sym.and_then(|sym| {
+            self.running_code()
+                .and_then(|code| self.light_sigilless_sym_mark(code, sym))
+        }) {
             return verdict;
         }
         if !crate::env::sigilless_readonly_keys_possible() {

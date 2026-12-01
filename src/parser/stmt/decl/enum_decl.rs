@@ -9,41 +9,20 @@ use crate::symbol::Symbol;
 use crate::value::Value;
 use crate::value::ValueView;
 
-/// Record an enum's value names, so later parsing knows each is a *complete*
-/// nullary term rather than a possible listop head (see
-/// [`is_user_declared_enum_value`](crate::parser::stmt::simple::is_user_declared_enum_value)).
-///
-/// The `__DYNAMIC__` placeholder the computed-body forms emit is not a value
-/// name, and a value spelled like a parser keyword is left alone for the same
-/// reason declaration helpers do.
-fn register_enum_values(variants: &[(String, Option<Expr>)]) {
-    for (name, _) in variants {
-        if name == "__DYNAMIC__" || name.is_empty() {
-            continue;
-        }
-        super::super::simple::register_user_enum_value(name);
-    }
-}
+mod static_names;
+use static_names::{collect_dynamic_enum_value_names, register_enum_values, static_enum_strings};
 
-/// Collect literal names supplied by top-level `slip` entries in a dynamic
-/// parenthesized enum body. The runtime still evaluates the complete body, but
-/// the parser needs these names before the following statements are parsed so
-/// they are treated as complete enum-value terms.
-fn collect_dynamic_enum_value_names(body: &Expr, out: &mut Vec<String>) {
-    let Expr::ArrayLiteral(items) = body.peel_parens() else {
-        return;
-    };
-    for item in items {
-        let Expr::Call { name, args, .. } = item.peel_parens() else {
-            continue;
-        };
-        if name.resolve() != "slip" {
-            continue;
-        }
-        for arg in args {
-            collect_literal_enum_value_names(arg, out);
+fn dynamic_enum_value_names(body: &Expr) -> Vec<String> {
+    let mut names = static_enum_strings(body).unwrap_or_default();
+    if let Expr::ArrayLiteral(items) = body.peel_parens() {
+        for item in items {
+            if let Some((name, _)) = enum_variant_from_expr(item.clone()) {
+                names.push(name);
+            }
         }
     }
+    collect_dynamic_enum_value_names(body, &mut names);
+    names
 }
 
 /// The value names an enum declaration's variants introduce. A computed
@@ -53,44 +32,13 @@ fn collect_dynamic_enum_value_names(body: &Expr, out: &mut Vec<String>) {
 // Cost: O(v), v = variants (elements of a computed body).
 pub(crate) fn enum_value_names(variants: &[(String, Option<Expr>)]) -> Vec<String> {
     match variants {
-        [(name, Some(body))] if name == "__DYNAMIC__" => {
-            let mut names = Vec::new();
-            if let Expr::ArrayLiteral(items) = body.peel_parens() {
-                for item in items {
-                    if let Some((name, _)) = enum_variant_from_expr(item.clone()) {
-                        names.push(name);
-                    }
-                }
-            }
-            collect_dynamic_enum_value_names(body, &mut names);
-            names
-        }
+        [(name, Some(body))] if name == "__DYNAMIC__" => dynamic_enum_value_names(body),
         _ => variants.iter().map(|(name, _)| name.clone()).collect(),
     }
 }
 
-fn collect_literal_enum_value_names(expr: &Expr, out: &mut Vec<String>) {
-    match expr.peel_parens() {
-        Expr::Literal(value) | Expr::LiteralSrc(value, _) => {
-            if let Some(name) = value.as_str()
-                && !out.iter().any(|existing| existing == name)
-            {
-                out.push(name.to_string());
-            }
-        }
-        Expr::ArrayLiteral(items) | Expr::BracketArray(items, _) => {
-            for item in items {
-                collect_literal_enum_value_names(item, out);
-            }
-        }
-        _ => {}
-    }
-}
-
 fn register_dynamic_enum_values(body: &Expr) {
-    let mut names = Vec::new();
-    collect_dynamic_enum_value_names(body, &mut names);
-    for name in names {
+    for name in dynamic_enum_value_names(body) {
         super::super::simple::register_user_enum_value(&name);
     }
 }

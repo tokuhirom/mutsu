@@ -51,6 +51,11 @@ impl Cur<'_> {
 }
 
 impl Interpreter {
+    /// Run `root` at `start` over `scratch`, answering the end of the match
+    /// `goal` asks for. A `Goal::First` / `Goal::End` match leaves its
+    /// captures in `scratch.levels`' pattern level, for a caller that wants
+    /// them to move out with `Levels::take_top`; a span-only caller never
+    /// touches them and the next run resets them.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn rx_run_in<const FRAMES: bool>(
         &mut self,
@@ -61,7 +66,7 @@ impl Interpreter {
         mut goal: Goal<'_>,
         seed: Option<RegexCaptures>,
         scratch: &mut Scratch,
-    ) -> Option<(usize, RegexCaptures)> {
+    ) -> Option<usize> {
         // The closure scopes this run installs (`rx_scope`).
         let mut scopes = super::rx_scope::Scopes::default();
         let Scratch {
@@ -76,12 +81,21 @@ impl Interpreter {
             ltm_order,
             first_run,
         } = scratch;
+        // Guarded clears: this prologue runs once per admitted start, and a
+        // run that took no choice point leaves these empty.
         regs.clear();
         regs.resize(root.nregs, 0);
         reg_trail.clear();
-        stack.clear();
-        fmarks.clear();
-        frames.clear();
+        if !stack.is_empty() {
+            stack.clear();
+        }
+        // Only a frame-running loop fills these, and it empties them on exit.
+        if FRAMES {
+            fmarks.clear();
+            frames.clear();
+        } else {
+            debug_assert!(fmarks.is_empty() && frames.is_empty());
+        }
         ends.clear();
         levels.reset(start);
         if let Some(seed) = seed {
@@ -121,6 +135,16 @@ impl Interpreter {
                     snap.set_cursor(cursor.clone());
                 }
                 snap
+            }};
+        }
+        // A match that ends the run leaves its captures in the pattern level,
+        // for the caller that wants them to move out (`Levels::take_top`):
+        // file the grammar instance the run's own pattern owns on them first.
+        macro_rules! root_file_cursor {
+            () => {{
+                if FRAMES && let Some(cursor) = root_cursor.borrow().as_ref() {
+                    levels.set_top_cursor(cursor.clone());
+                }
             }};
         }
         // What a choice point pushed now rewinds to.
@@ -1051,11 +1075,15 @@ impl Interpreter {
                     // not copied.
                     RxOp::Match => match if FRAMES { frame } else { None } {
                         None => match &mut goal {
-                            Goal::First => break 'run Some((pos, root_snapshot!())),
-                            Goal::FirstEnd => break 'run Some((pos, RegexCaptures::default())),
+                            Goal::First => {
+                                root_file_cursor!();
+                                break 'run Some(pos);
+                            }
+                            Goal::FirstEnd => break 'run Some(pos),
                             Goal::End(end) => {
                                 if pos == *end {
-                                    break 'run Some((pos, root_snapshot!()));
+                                    root_file_cursor!();
+                                    break 'run Some(pos);
                                 }
                                 false
                             }

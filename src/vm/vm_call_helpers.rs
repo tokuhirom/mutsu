@@ -421,10 +421,11 @@ impl Interpreter {
                 has_slip: Self::decode_arg_slip_positions_at(code, idx).is_some(),
             })
         })?;
-        // A sigilless parameter its light frame's record keeps as readonly is
-        // a value, not a variable, exactly like a readonly term (filtered
+        // A sigilless parameter the executing frame's record keeps as readonly
+        // is a value, not a variable, exactly like a readonly term (filtered
         // above, at decode time): its source entry is dropped for this call
-        // (#19455). Only a call that passes one pays for the copy.
+        // by the slot's bit, whichever binder bound the frame (#19455,
+        // ADR-19693 D2). Only a call that passes one pays for the copy.
         let mut readonly_sources: Option<Vec<crate::symbol::Symbol>> = None;
         for &(name, slot) in &decode.slots {
             if self.light_sigilless_slot_mark(code, slot as usize) == Some(true)

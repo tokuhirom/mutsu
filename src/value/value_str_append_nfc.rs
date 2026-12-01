@@ -139,16 +139,28 @@ pub(crate) fn nfc_join_window(buf: &str) -> Option<usize> {
 /// stays out of line.
 // Cost: amortized O(m) for `Direct`, m = bytes of the suffix; O(w + m) for
 // `Join`, w = the join window (bounded by `JOIN_WINDOW_LIMIT`, else O(n)).
-#[inline]
+#[inline(always)]
 pub(crate) fn append_nfc(buf: &mut String, plan: &StrAppendPlan<'_>) {
     match plan {
-        StrAppendPlan::Direct(text) => match text.as_bytes() {
-            // A one-byte `str` is ASCII; pushing it skips `push_str`'s
-            // `memcpy` call, which costs more than the byte itself.
-            &[b] => buf.push(b as char),
-            _ => buf.push_str(text),
-        },
+        StrAppendPlan::Direct(text) => append_direct(buf, text),
         StrAppendPlan::Join(suffix) => append_join(buf, suffix),
+    }
+}
+
+/// `append_nfc`'s `Direct` arm: push `text`, whose join with `buf` cannot
+/// compose, unchanged. Callers that already know the plan is `Direct` (a
+/// loop kernel's admitted literal, ADR-19681) call it without building one.
+///
+/// Always inlined: on an accumulation's hot path the push is a capacity
+/// check and a store, and a call frame around it costs more than the byte.
+// Cost: amortized O(m), m = bytes of `text`.
+#[inline(always)]
+pub(crate) fn append_direct(buf: &mut String, text: &str) {
+    match text.as_bytes() {
+        // A one-byte `str` is ASCII; pushing it skips `push_str`'s
+        // `memcpy` call, which costs more than the byte itself.
+        &[b] => buf.push(b as char),
+        _ => buf.push_str(text),
     }
 }
 

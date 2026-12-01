@@ -23,9 +23,10 @@
 //! * the registry write generation is the snapshot's, so the memo would
 //!   still hold this row (the lane's augment probe and row resolution are
 //!   functions of the registry);
-//! * the front's per-call guard holds: no accessor-ref marker, no pending rw
-//!   writeback or caller-local update, no user `^find_method`, no wrap chain
-//!   that may reach the receiver;
+//! * the front's per-call guard holds: no pending rw writeback or
+//!   caller-local update, no user `^find_method`, no wrap chain that may
+//!   reach the receiver (an accessor-ref marker is consumed, as the front
+//!   consumes it for an inert scalar);
 //! * the handler answers a value, not a warning or an error.
 //!
 //! Anything else runs the generic helper's path from the unchanged stack, so
@@ -109,7 +110,6 @@ impl Interpreter {
         };
         if !shape_ok
             || self.registry_write_generation() != arm.write_generation
-            || self.accessor_ref_pending
             || !self.pending_rw_writeback_sources.is_empty()
             || !self.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
