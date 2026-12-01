@@ -110,13 +110,11 @@ impl Value {
     /// payload probe instead of a `view` plus a body probe.
     // Cost: amortized O(m), m = bytes of `text`; O(1) to decline.
     #[cfg(feature = "jit")]
+    #[inline(always)]
     pub(crate) fn try_push_direct_in_place_at(&mut self, len: usize, text: &str) -> bool {
         match self.0.str_body_mut() {
             Some(super::StrBody::Flat(buf)) if buf.len() == len => {
-                append_nfc(
-                    buf,
-                    &StrAppendPlan::Direct(std::borrow::Cow::Borrowed(text)),
-                );
+                super::value_str_append_nfc::append_direct(buf, text);
                 true
             }
             _ => false,

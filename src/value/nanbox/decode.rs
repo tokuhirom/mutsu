@@ -32,6 +32,7 @@ impl NanBox {
     /// what lets an append skip the move-out / decode / re-encode / store-back
     /// round trip `into_repr` + `from_repr` would cost.
     // Cost: O(1).
+    #[inline]
     pub(in crate::value) fn str_body_mut(&mut self) -> Option<&mut crate::value::StrBody> {
         let bits = self.0.get();
         if !matches!(classify(bits), Classified::Kind(Kind::Str)) {
