@@ -1,6 +1,6 @@
 use Test;
 
-plan 4;
+plan 5;
 
 my @one = 1, 2;
 my $set = -> $x is rw { $x = 9 };
@@ -20,3 +20,7 @@ is-deeply @deferred, [7, 2], 'a deferred slip keeps the element container';
 my @values = 3, 4;
 my $read = -> $x { $x + 1 };
 is $read(|@values[0,]), 4, 'a readonly parameter still reads the element value';
+
+my @overlap = 1, 2, 3;
+@overlap[0..1] = (Nil, |@overlap[0..^1]);
+is-deeply @overlap, [Any, 1, 3], 'slice assignment snapshots slipped source cells';
