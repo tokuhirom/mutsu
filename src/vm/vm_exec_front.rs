@@ -55,7 +55,7 @@ impl Interpreter {
             // O(a) plus the borrowed call's lane, a = operands (ADR-19599 D1).
             // Followed by `NqpIsTypeC; JumpIfFalse`, O(1) for all three on a
             // site hit (`vm_istype_branch.rs`).
-            OpCode::GetLocal(idx) => self.exec_get_local_at(code, *idx, ip),
+            OpCode::GetLocal(idx) => self.exec_get_local_at(code, *idx, ip, true),
             // Cost: O(1).
             OpCode::LoadConst(idx) => self.exec_load_const_at(code, *idx, ip),
             // Cost: O(1) for a payload-free word or a built-in scalar; otherwise as
@@ -137,12 +137,16 @@ impl Interpreter {
 
     /// `GetLocal` of slot `idx`, then the step past it.
     // Cost: as `GetLocal`'s arm in `exec_one_front`.
+    ///
+    /// `fuse`: whether the arm may answer the run of ops after it
+    /// (`vm_istype_branch.rs`); false from [`Self::exec_one_single`].
     #[inline(never)]
-    fn exec_get_local_at(
+    pub(super) fn exec_get_local_at(
         &mut self,
         code: &CompiledCode,
         idx: u32,
         ip: &mut usize,
+        fuse: bool,
     ) -> Result<(), RuntimeError> {
         // The receiver read of a borrowable method call holding an instance
         // runs the call on the borrowed slots (ADR-19599 D1).
@@ -151,7 +155,8 @@ impl Interpreter {
             return Ok(());
         }
         // `if nqp::istype($local, Type)` in one step (`vm_istype_branch.rs`).
-        if matches!(code.ops.get(*ip + 1), Some(OpCode::NqpIsTypeC(_)))
+        if fuse
+            && matches!(code.ops.get(*ip + 1), Some(OpCode::NqpIsTypeC(_)))
             && let Some(next) = self.try_istype_branch(code, idx, *ip)
         {
             *ip = next;

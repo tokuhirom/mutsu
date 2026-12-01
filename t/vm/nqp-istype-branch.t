@@ -11,7 +11,7 @@ use nqp;
 # asked repeatedly, so both the cache-filling first pass and the cached ones
 # run.
 
-plan 9;
+plan 12;
 
 sub classify($v) {
     my $x = $v;
@@ -100,3 +100,36 @@ my @g = is-cool(1), is-cool(1);
 my $late = EVAL 'class LateCool is Cool { }; LateCool.new';
 @g.push: is-cool($late), is-cool(1);
 is @g.join(' '), 'Cool Cool Cool Cool', 'answers stay right across a registry change';
+
+# The JIT's fast tier runs straight-line ops through the `step` and
+# `step_run` shims, one op per call, and its generated code goes on to the
+# next op itself. A `GetLocal` there must not answer the run after it: done
+# once, the `NqpIsTypeC` then ran again on an empty stack ("Interpreter stack
+# underflow in NqpOp").
+my $program = q:to/END/;
+    use nqp;
+    sub classify($v) {
+        my $x = $v;
+        my $r;
+        if    nqp::istype($x, Bool) { $r = 'B' }
+        elsif nqp::istype($x, Int)  { $r = 'I' }
+        elsif nqp::istype($x, Str)  { $r = 'S' }
+        else                        { $r = '.' }
+        $r
+    }
+    my @vals = True, 1, 'a', 1.5;
+    my $s = '';
+    for ^200 -> $i {
+        my $x = @vals[$i % 4];
+        if nqp::istype($x, Int) { $s ~= 'i' } elsif nqp::istype($x, Str) { $s ~= 's' } else { $s ~= '-' }
+        $s ~= classify($x);
+    }
+    say $s.substr(0, 16), ' ', $s.chars;
+    END
+my %fast = %*ENV, MUTSU_JIT_FAST_TIER_OPS => '0', MUTSU_JIT_THRESHOLD => '1';
+my $run = run($*EXECUTABLE, '-e', $program, :out, :err, :env(%fast));
+my $out = $run.out.slurp(:close);
+my $err = $run.err.slurp(:close);
+is $run.exitcode, 0, 'the chain runs under the fast JIT tier';
+is $err, '', 'without an error';
+is $out, "iBiIsS-.iBiIsS-. 400\n", 'and branches as the interpreter does';

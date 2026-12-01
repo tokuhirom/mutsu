@@ -23,9 +23,29 @@
 //! compute, and nothing else they do is observable: a site hit syncs no source
 //! line, and the jump's operand is an `Int`, never a `Failure`. Anything else
 //! (a cache miss, a container the site must look through further, the per-op
-//! diagnostics switched on) declines before touching any state, and the three
-//! ops run one at a time as before. A jump into the middle of the run lands on
-//! an op that runs on its own, so the fusion needs no static proof.
+//! diagnostics or the profiler switched on) declines before touching any
+//! state, and the three ops run one at a time as before.
+//!
+//! Answering the run at its first op is the same as running its three ops in
+//! sequence, which needs two things of the caller:
+//!
+//! - **It runs ops in sequence.** An interpreter loop does
+//!   (`Interpreter::exec_one`). A caller that runs exactly one op and goes on
+//!   by itself -- the JIT's `step` and `step_run` shims, whose generated code
+//!   continues with the next op, and a lexical-import prefix -- uses
+//!   `Interpreter::exec_one_single`, where the `GetLocal` arm never looks
+//!   ahead.
+//! - **The loop would not stop before the jump.** A loop running a range of a
+//!   compound op stops at the range's end, where the next range or the code
+//!   after the compound op begins. Neither `NqpIsTypeC` nor `JumpIfFalse` can
+//!   be the first op of such a range: each consumes a value pushed before it,
+//!   and a range starts a statement or expression of its own. The three ops
+//!   are the condition and the branch of one `if`/`elsif`/`?? !!`, emitted
+//!   together.
+//!
+//! A jump from elsewhere into the middle of the run lands on an op that runs
+//! on its own, so the run needs no static proof that it is never entered
+//! there.
 
 use super::*;
 
@@ -46,8 +66,11 @@ impl Interpreter {
         else {
             return None;
         };
-        // The trace and the opcode histogram count ops one by one.
-        if !crate::vm::vm_op_diag::per_op_diagnostics_known_off() {
+        // The trace and the opcode histogram count ops one by one, and so
+        // does the profiler's line table (it polls before every op).
+        if !crate::vm::vm_op_diag::per_op_diagnostics_known_off()
+            || crate::vm::vm_poll::profiler_armed()
+        {
             return None;
         }
         let idx = idx as usize;
@@ -57,14 +80,14 @@ impl Interpreter {
             // `HashEntryRef` inside is read once more there; leave it to it.
             let inner = slot.deref_clone();
             if matches!(inner.view(), ValueView::HashEntryRef { .. })
-                || inner.as_varref().is_some()
+                || inner.is_varref()
                 || inner.is_proxy_value()
             {
                 return None;
             }
             self.nqp_istype_site_hit(&inner, site)?
         } else {
-            if slot.as_varref().is_some() || slot.is_proxy_value() {
+            if slot.is_varref() || slot.is_proxy_value() {
                 return None;
             }
             self.nqp_istype_site_hit(slot, site)?
