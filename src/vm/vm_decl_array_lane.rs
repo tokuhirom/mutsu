@@ -183,9 +183,21 @@ impl Interpreter {
         let mut stored = contents.into_list_assignment_container();
         stored.stamp_descriptor_name(name);
         if synced {
-            // The general store's mirror write for a sigiled local whose env
-            // entry is not a cell to detach.
-            self.set_env_with_main_alias(name, stored.clone());
+            // The env mirror of a fresh `my @x`. The general store writes it
+            // with `set_env_with_main_alias`, whose alias maintenance cost
+            // ~2.9k instructions here (five name interns among it) and none
+            // of whose branches applies to this declaration:
+            // * the compunit and `our` redirects serve writes to an existing
+            //   variable; a `my` declaration is a new binding of this routine
+            //   (as `set_env_plain_lexical` documents for a plain scalar);
+            // * the process-dynamic, twigil, operator and `Main::`/`OUR::`
+            //   forms need a `*` twigil, `::` or an `&infix:<..>` spelling,
+            //   which a `simple_array_local` name does not have;
+            // * the write-through into an env `ContainerRef` was declined
+            //   above.
+            // What is left is the carrier log, the placeholder probe and one
+            // symbol-keyed insert: `set_env_plain_lexical`.
+            self.set_env_plain_lexical(name, Some(sym), stored.clone());
         }
         self.locals[idx] = stored;
         Ok(true)
