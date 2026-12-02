@@ -90,7 +90,19 @@ jit = [
 # KEEP (a): resolves a `\p{..}` Unicode property class to its codepoint
 # ranges (`builtins::unicode_prop_class`), so property tests are a binary
 # search with no regex engine (#10439). It has no dependencies of its own.
-regex-syntax = "0.8"
+# TRIM: only the Unicode property tables are used. `unicode-case` (simple case
+# folding, for `(?i)` patterns this crate never parses) is off: its 2,938-row
+# `(char, &[char])` table was 70 KB of `.data.rel.ro` the loader relocated at
+# every start (#19798).
+regex-syntax = { version = "0.8", default-features = false, features = [
+    "std",
+    "unicode-age",
+    "unicode-bool",
+    "unicode-gencat",
+    "unicode-perl",
+    "unicode-script",
+    "unicode-segment",
+] }
 # KEEP (a): Int/Rat/FatRat big-integer arithmetic.
 num-bigint = { version = "0.5", features = ["serde"] }
 # KEEP: the numeric traits num-bigint is built on. Already a transitive dep.
