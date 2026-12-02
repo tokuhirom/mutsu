@@ -334,8 +334,8 @@ impl RuntimeError {
     pub fn hint(&self) -> Option<&str> {
         self.cold.as_ref().and_then(|c| c.hint.as_deref())
     }
-    /// The compile-time errors reported together with this one (see
-    /// [`RuntimeErrorCold::grouped`]).
+    /// The other compile-time errors reported together with this one, in
+    /// source order: the rest of rakudo's `X::Comp::Group` of sorrows.
     pub fn grouped(&self) -> &[RuntimeError] {
         self.cold.as_ref().map_or(&[], |c| c.grouped.as_slice())
     }
