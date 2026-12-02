@@ -7,7 +7,7 @@ use Test;
 # A sigilless `\x` parameter does the same (stage 3b). Every expected
 # value was checked against rakudo.
 
-plan 27;
+plan 28;
 
 sub inc($x is rw, *@rest) { $x++ }
 sub set-to($x is rw, $v, *@) { $x = $v }
@@ -187,4 +187,10 @@ sub raw-set($x is raw, $v, *@) { $x = $v }
         $d
     }
     is g(), 11, 'a captured variable keeps one container across rw calls and closure writes';
+}
+
+{
+    my $foo;
+    my $test = -> $arg is rw { $foo =:= $arg };
+    ok $test($foo), 'an rw parameter is =:= to the captured caller variable';
 }

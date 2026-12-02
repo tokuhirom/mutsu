@@ -105,13 +105,18 @@ impl Interpreter {
         // the root comparison below to find. Distinct cells may still be one
         // container (a `:=` binding cell over another), so only the positive
         // answer is decided here.
+        // A free variable (no local slot) is its captured cell in the env: an
+        // `is rw` parameter bound to the caller's own cell is that container.
         let slot_cell = |name: &str, slot: u32| {
-            (slot != crate::opcode::NO_LOCAL_SLOT)
+            let local = (slot != crate::opcode::NO_LOCAL_SLOT)
                 .then_some(slot as usize)
-                .or_else(|| self.find_local_slot(code, name))
-                .and_then(|slot| self.locals.get(slot))
-                .filter(|v| matches!(v.view(), ValueView::ContainerRef(_)))
-                .cloned()
+                .or_else(|| self.find_local_slot(code, name));
+            match local {
+                Some(slot) => self.locals.get(slot),
+                None => self.env().get(name),
+            }
+            .filter(|v| matches!(v.view(), ValueView::ContainerRef(_)))
+            .cloned()
         };
         if let (Some(a), Some(b)) = (
             slot_cell(left_name, left_slot),
