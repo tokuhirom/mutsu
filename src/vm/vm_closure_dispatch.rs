@@ -393,9 +393,8 @@ impl Interpreter {
             .filter(|_| topic_alias_cell.is_none())
             .and_then(|source| {
                 args.first().and_then(Value::varref_slot).or_else(|| {
-                    Symbol::lookup(source).and_then(|sym| {
-                        self.pending_call_arg_source_slots.get(&sym).copied()
-                    })
+                    Symbol::lookup(source)
+                        .and_then(|sym| self.pending_call_arg_source_slots.get(&sym).copied())
                 })
             });
         let (mut args, callsite_line) = self.sanitize_call_args_owned(args);
