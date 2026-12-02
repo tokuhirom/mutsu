@@ -81,6 +81,24 @@ impl Interpreter {
         answer
     }
 
+    /// [`Self::lexsub_alias_slot_sym`] as an owned value, reading the
+    /// alias through the frame's static link when the name is interned.
+    // Cost: as `lexsub_alias_binding_linked`, then one latest-cell probe.
+    pub(crate) fn lexsub_alias_slot_owned(
+        &self,
+        name: &str,
+        name_sym: Option<Symbol>,
+    ) -> Option<Value> {
+        let Some(sym) = name_sym else {
+            return self.lexsub_alias_slot_sym(name, None).cloned();
+        };
+        if self.active_loop_param_shadows(name) {
+            return None;
+        }
+        self.lexsub_alias_binding_linked(name, sym)
+            .or_else(|| self.lexsub_alias_slot_sym(name, Some(sym)).cloned())
+    }
+
     /// `alias` read through the link of the frame at `depth` (invocation
     /// `invocation`): its own, its caller's when that tier binds `alias` too,
     /// or a fresh walk that records one.

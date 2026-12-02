@@ -237,7 +237,7 @@ impl Interpreter {
         // its ADR-0024 bucket. Either is fixed for the call; a module's
         // file-scope store is not (a `:=` there replaces the cell).
         let cell = if lexsub {
-            self.lexsub_alias_slot_sym(name, Some(name_sym))?.clone()
+            self.lexsub_alias_slot_owned(name, Some(name_sym))?
         } else {
             let cell = self
                 .active_unit_lexical_entry()
