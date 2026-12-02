@@ -105,11 +105,22 @@ pub(crate) struct ArmedAwait {
     /// the frame's base: resuming re-runs the op on it.
     pub(crate) stack: Vec<Value>,
     pub(crate) frame_base: usize,
-    /// Armed by a routine call op (`CallFunc`), not a closure call op: only
-    /// a compiled routine's frame may claim it. A closure a builtin calls on
-    /// the routine call's behalf (`map`'s block) is entered at the same depth,
-    /// and must not.
-    pub(crate) routine: bool,
+    /// Which kind of call op armed it, so only that kind of callee may claim
+    /// it. A closure a builtin calls on a routine or method call's behalf
+    /// (`map`'s block) is entered at the same depth, and must not.
+    pub(crate) kind: CallKind,
+}
+
+/// The kind of call op an [`ArmedAwait`] came from, and the kind of frame
+/// that may claim it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum CallKind {
+    /// `CallOnValue` / `CallOnCodeVar`: a closure.
+    Closure,
+    /// `CallFunc` / `CallFuncNamed`: a compiled routine.
+    Routine,
+    /// `CallMethod` / `CallMethodMut`: a compiled method.
+    Method,
 }
 
 /// Who a parkable frame belongs to: a closure (by its block's id; the root
@@ -155,10 +166,15 @@ pub(crate) fn is_take_call(cc: &CompiledCode, op: &OpCode) -> bool {
 }
 
 /// `CompiledCode::task_park_shape` bits.
-const SHAPE_PARKABLE: u8 = 1;
-const SHAPE_AWAITS: u8 = 2;
-const SHAPE_CALLS_CLOSURES: u8 = 4;
-const SHAPE_CALLS_ROUTINES: u8 = 8;
+pub(crate) struct ParkShape;
+
+impl ParkShape {
+    pub(crate) const PARKABLE: u8 = 1;
+    pub(crate) const AWAITS: u8 = 2;
+    pub(crate) const CALLS_CLOSURES: u8 = 4;
+    pub(crate) const CALLS_ROUTINES: u8 = 8;
+    pub(crate) const CALLS_METHODS: u8 = 16;
+}
 
 /// A block's park shape, settled once per code object. The frame can be
 /// parked and rebuilt when its whole state is the instruction, the local
@@ -166,9 +182,9 @@ const SHAPE_CALLS_ROUTINES: u8 = 8;
 /// marks, phasers or call temporaries. A frame that keeps state elsewhere
 /// runs to completion on its thread, with every `await` under it blocking.
 // Cost: O(n), n = the body's ops, once per code object; O(1) after.
-fn park_shape(cc: &CompiledCode) -> u8 {
+pub(crate) fn park_shape(cc: &CompiledCode) -> u8 {
     *cc.task_park_shape.get_or_init(|| {
-        let mut shape = SHAPE_PARKABLE;
+        let mut shape = ParkShape::PARKABLE;
         for op in cc.ops.iter() {
             match op {
                 OpCode::LetSave { .. }
@@ -185,9 +201,12 @@ fn park_shape(cc: &CompiledCode) -> u8 {
                 | OpCode::SetCallTemp(..)
                 | OpCode::GetCallTempRaw(..) => return 0,
                 OpCode::CallOnValue { .. } | OpCode::CallOnCodeVar { .. } => {
-                    shape |= SHAPE_CALLS_CLOSURES;
+                    shape |= ParkShape::CALLS_CLOSURES;
                 }
-                op if is_await_call(cc, op) => shape |= SHAPE_AWAITS,
+                op if is_await_call(cc, op) => shape |= ParkShape::AWAITS,
+                OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } => {
+                    shape |= ParkShape::CALLS_METHODS;
+                }
                 OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. }
                     if cc
                         .constants
@@ -197,7 +216,7 @@ fn park_shape(cc: &CompiledCode) -> u8 {
                             !crate::builtin_functions::is_builtin_function(name)
                         }) =>
                 {
-                    shape |= SHAPE_CALLS_ROUTINES;
+                    shape |= ParkShape::CALLS_ROUTINES;
                 }
                 _ => {}
             }
@@ -207,14 +226,19 @@ fn park_shape(cc: &CompiledCode) -> u8 {
 }
 
 /// Whether a `start` body may be a task root: its frame can park, and it
-/// awaits, or calls a closure or a routine that might. (A call of a name the
+/// awaits, or calls a closure, a routine or a method that might. (A call of a name the
 /// builtin table knows is not counted: a parkable root's ranges stay out of
 /// the JIT, which a body that only calls builtins would pay for nothing.)
 // Cost: O(1) after the first call per code object.
 pub(crate) fn body_can_park(cc: &CompiledCode) -> bool {
     let shape = park_shape(cc);
-    shape & SHAPE_PARKABLE != 0
-        && shape & (SHAPE_AWAITS | SHAPE_CALLS_CLOSURES | SHAPE_CALLS_ROUTINES) != 0
+    shape & ParkShape::PARKABLE != 0
+        && shape
+            & (ParkShape::AWAITS
+                | ParkShape::CALLS_CLOSURES
+                | ParkShape::CALLS_ROUTINES
+                | ParkShape::CALLS_METHODS)
+            != 0
 }
 
 /// Whether a closure or routine a parkable frame calls may join the replayed
@@ -333,7 +357,7 @@ impl StartTask {
             return None;
         };
         let cc = data.compiled_code.as_ref()?;
-        body_can_park(cc).then_some(data.id)
+        (body_can_park(cc) && self.interp.code_reaches_await(cc)).then_some(data.id)
     }
 
     /// Run the body on this worker until it finishes, and resolve the

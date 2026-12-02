@@ -587,6 +587,10 @@ impl Interpreter {
             }
             return Ok(None);
         }
+        // The executing package's own routine is an inner lexical (#19979).
+        if let Some(def) = self.own_package_routine_over_unit_private(name, name_sym) {
+            return Ok(Some(def));
+        }
         // A compunit-private top-level routine of the unit currently executing
         // wins over every package entry: it is a lexical of that compunit, and
         // the shared registry may hold an unrelated same-named routine

@@ -953,6 +953,12 @@ impl Interpreter {
                     | "BUILD"
                     | "BUILDALL"
                     | "TWEAK"
+                // `Array` declares no key protocol: an `is Array` instance's
+                // `.AT-KEY` / `.EXISTS-KEY` is `Any`'s, which names the
+                // receiver's own type (`Type MyA does not support associative
+                // indexing.`), not the storage's (#19942).
+                    | "AT-KEY"
+                    | "EXISTS-KEY"
             )
     }
 
@@ -1329,6 +1335,18 @@ impl Interpreter {
             let of = crate::value::lookup_container_constraint(&cell)
                 .unwrap_or_else(|| "Mu".to_string());
             self.stack.push(Value::package(Symbol::intern(&of)));
+            return Ok(());
+        }
+        // `.name` of a reflected cell (`r($q).VAR.name`, a call that returned
+        // the caller's container) is the declared name of the variable the cell
+        // is the container of, as `.VAR.name` on the variable itself answers
+        // (#19967). A cell no declaration named keeps the generic lane.
+        if method == "name"
+            && args.is_empty()
+            && let ValueView::ContainerView(cell) = target.view()
+            && let Some(name) = cell.descriptor_name()
+        {
+            self.stack.push(Value::str(name.resolve()));
             return Ok(());
         }
         // A method invocant that is a first-class element container

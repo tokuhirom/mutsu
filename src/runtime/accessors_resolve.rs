@@ -395,6 +395,22 @@ impl Interpreter {
         Value::sub_value(crate::gc::Gc::new(next))
     }
 
+    /// Mark `dispatcher` as the whole family a block-scoped `use` bound
+    /// ([`crate::symbol::wk::multi_dispatch_lexical_family`]): `.candidates`
+    /// then lists its captured candidates only (#19950).
+    // Cost: O(e), e = entries of the dispatcher's env (one copy).
+    pub(crate) fn with_lexical_family_marker(dispatcher: Value) -> Value {
+        let ValueView::Sub(data) = dispatcher.view() else {
+            return dispatcher;
+        };
+        let mut next: crate::value::SubData = (**data).clone();
+        next.env.insert_sym(
+            crate::symbol::wk::multi_dispatch_lexical_family(),
+            Value::TRUE,
+        );
+        Value::sub_value(crate::gc::Gc::new(next))
+    }
+
     /// `dispatcher` (a [`Self::sub_value_from_multi_candidates`] value over
     /// user candidates of the built-in operator `name`, `infix:<+>`) falling
     /// back to the operator itself when no captured candidate accepts a call

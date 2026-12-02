@@ -563,6 +563,13 @@ impl Interpreter {
                     self.env.insert(callable_name, value.clone());
                 } else {
                     self.env.insert(name.clone(), value.clone());
+                    // A type parameter carries its capture marker, as a
+                    // class's composed bindings do: the body's subs read
+                    // `T` through it (#19980).
+                    if let Some((marker, flag)) = Self::role_type_capture_marker(name, value) {
+                        saved_role_params.push((marker.clone(), self.env.get(&marker).cloned()));
+                        self.env.insert(marker, flag);
+                    }
                 }
             }
             // A lone non-multi private method has nothing to fall through to:
@@ -702,6 +709,28 @@ impl Interpreter {
             // gets none of them bound: the call can then take the method fast
             // path (#16215).
             let mut def = def;
+            // A trait on the role's method wrapped it (`method m() is
+            // probe(...)` whose handler calls `.wrap`): a punned role's call
+            // enters that chain, as a class composing the role does (#19944).
+            if self.has_any_wrap_chains()
+                && let Some(result) = self.check_method_wrap_chain(
+                    role_name,
+                    Symbol::intern(role_name),
+                    lookup_name,
+                    &def,
+                    target,
+                    &args,
+                )
+            {
+                for (name, previous) in saved_role_params.iter().rev() {
+                    if let Some(prev) = previous {
+                        self.env.insert(name.clone(), prev.clone());
+                    } else {
+                        self.env.remove(name);
+                    }
+                }
+                return Some(result);
+            }
             let light = key_decided
                 && def
                     .compiled_code

@@ -4,7 +4,7 @@ use Test;
 # compile error: nothing in the unit runs, and the error points at the call.
 # Expected texts are rakudo 2026.11's.
 
-plan 38;
+plan 39;
 
 sub run-code(Str $code) {
     my $p = run $*EXECUTABLE, '-e', $code, :out, :err;
@@ -107,6 +107,8 @@ for q[sub f(Int:D $x) {}; f("a")],
     q[sub f(Int $x is rw) {}; f("a")],
     q[sub f(Str() $x) { print "" }; f(1)],
     q[sub f($n, :$a) {}; f(1, 2)],
+    # A defaulted positional: too many positionals is the binder's to report.
+    q[sub s($a, $b = 1) {}; s(1, 2, 3)],
     q[multi f(Int $x) {}; multi f($x) { print "" }; f("a")],
     q[sub f(Int $x) {}; f(<a>)],
     q[sub f(Int $x) {}; f(qw/a/)],

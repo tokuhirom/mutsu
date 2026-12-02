@@ -267,6 +267,17 @@ impl Interpreter {
                 out.extend(names);
                 return false;
             }
+            // A `sub EXPORT` hook module the EVAL's pre-run already ran: its
+            // import set is the maps the hook returned plus its stashes, read
+            // from the run rather than predicted from the source (#13441).
+            let preran = self.module.eval_prerun_modules.contains(module);
+            if preran
+                && let Some(names) =
+                    self.preran_hook_import_names(module, tags.unwrap_or_default())
+            {
+                out.extend(names);
+                return false;
+            }
             // TODO: a module not loaded before the check (a `need`, a `use`
             // the parse or the pre-run kept in position) is still predicted
             // from its source; #13441 retires this once every `use` runs ahead.
@@ -274,7 +285,6 @@ impl Interpreter {
             // an import region the registry's short-name lookup does not read
             // (`use NativeCall; sub f(Pointer $p)`), so the exported
             // declarations of its source count, and only those.
-            let preran = self.module.eval_prerun_modules.contains(module);
             // Its hook, if any, already ran: the import set is known.
             collect_use_declared_type_names(self, module, &lib_dirs, preran, out) && !preran
         };

@@ -64,8 +64,16 @@ impl Interpreter {
             // by the time a later importer asks, the registry has only the
             // family's other candidates, and `&trait_mod:<is>.candidates` would
             // be missing the one the dispatcher was built around.
-            if let Some(ValueView::Str(disp_name)) =
-                data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
+            // A family a block-scoped `use` bound is its captured candidates
+            // alone: the registry's candidates of the name include an outer
+            // family the import hides (#19950).
+            let lexical_family = data
+                .env
+                .get_sym(crate::symbol::wk::multi_dispatch_lexical_family())
+                .is_some();
+            if !lexical_family
+                && let Some(ValueView::Str(disp_name)) =
+                    data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
             {
                 let name_based =
                     self.routine_candidate_subs(&data.package.resolve(), disp_name.as_str());

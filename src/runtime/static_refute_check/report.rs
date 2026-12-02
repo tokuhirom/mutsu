@@ -129,10 +129,13 @@ pub(super) fn grouped(mut errors: Vec<RuntimeError>) -> Result<(), RuntimeError>
     if errors.len() <= 1 {
         return errors.pop().map_or(Ok(()), Err);
     }
-    let sorrows: Vec<Value> = errors
+    // rakudo's group holds the last refutation as its panic and the ones
+    // before it as sorrows.
+    let mut sorrows: Vec<Value> = errors
         .iter()
         .filter_map(|e| e.exception.as_deref().cloned())
         .collect();
+    let panic = sorrows.pop();
     let message = errors
         .iter()
         .map(|e| e.message.to_string())
@@ -141,7 +144,7 @@ pub(super) fn grouped(mut errors: Vec<RuntimeError>) -> Result<(), RuntimeError>
     let mut first = errors.remove(0);
     first.exception = Some(Box::new(Value::make_comp_group(
         message.clone(),
-        None,
+        panic,
         sorrows,
         Vec::new(),
     )));

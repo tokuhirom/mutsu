@@ -2760,10 +2760,15 @@ fn lower_method_literal(names: &NameScope, node: &RakuAstNode) -> Result<Expr, R
     if !flags.export_tags.is_empty() || flags.assoc.is_some() || flags.precedence.is_some() {
         return Err(unsupported(node));
     }
-    let mut body = lower_routine_stmts(
-        names,
-        named_child_or_positional(named_child(node, "body")?)?,
-    )?;
+    let body_node = named_child(node, "body")?;
+    // A body that is only `{*}`: the nameless stand-in a slang's action takes
+    // for a `proto` declarator at parse time (ADR-19903, #19949), whose body
+    // re-dispatches as rakudo's `{*}` does.
+    let mut body = if body_node.class == RakuAstClass::OnlyStar {
+        vec![Stmt::Expr(Expr::onlystar_dispatch())]
+    } else {
+        lower_routine_stmts(names, named_child_or_positional(body_node)?)?
+    };
     super::routine_source::retain(names, node, &mut body)?;
     let declarator = if node.class == RakuAstClass::Submethod {
         crate::ast::RoutineDeclarator::Submethod
