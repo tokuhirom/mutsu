@@ -155,10 +155,14 @@ pub(crate) fn is_take_call(cc: &CompiledCode, op: &OpCode) -> bool {
 }
 
 /// `CompiledCode::task_park_shape` bits.
-const SHAPE_PARKABLE: u8 = 1;
-const SHAPE_AWAITS: u8 = 2;
-const SHAPE_CALLS_CLOSURES: u8 = 4;
-const SHAPE_CALLS_ROUTINES: u8 = 8;
+pub(crate) struct ParkShape;
+
+impl ParkShape {
+    pub(crate) const PARKABLE: u8 = 1;
+    pub(crate) const AWAITS: u8 = 2;
+    pub(crate) const CALLS_CLOSURES: u8 = 4;
+    pub(crate) const CALLS_ROUTINES: u8 = 8;
+}
 
 /// A block's park shape, settled once per code object. The frame can be
 /// parked and rebuilt when its whole state is the instruction, the local
@@ -166,9 +170,9 @@ const SHAPE_CALLS_ROUTINES: u8 = 8;
 /// marks, phasers or call temporaries. A frame that keeps state elsewhere
 /// runs to completion on its thread, with every `await` under it blocking.
 // Cost: O(n), n = the body's ops, once per code object; O(1) after.
-fn park_shape(cc: &CompiledCode) -> u8 {
+pub(crate) fn park_shape(cc: &CompiledCode) -> u8 {
     *cc.task_park_shape.get_or_init(|| {
-        let mut shape = SHAPE_PARKABLE;
+        let mut shape = ParkShape::PARKABLE;
         for op in cc.ops.iter() {
             match op {
                 OpCode::LetSave { .. }
@@ -185,9 +189,9 @@ fn park_shape(cc: &CompiledCode) -> u8 {
                 | OpCode::SetCallTemp(..)
                 | OpCode::GetCallTempRaw(..) => return 0,
                 OpCode::CallOnValue { .. } | OpCode::CallOnCodeVar { .. } => {
-                    shape |= SHAPE_CALLS_CLOSURES;
+                    shape |= ParkShape::CALLS_CLOSURES;
                 }
-                op if is_await_call(cc, op) => shape |= SHAPE_AWAITS,
+                op if is_await_call(cc, op) => shape |= ParkShape::AWAITS,
                 OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. }
                     if cc
                         .constants
@@ -197,7 +201,7 @@ fn park_shape(cc: &CompiledCode) -> u8 {
                             !crate::builtin_functions::is_builtin_function(name)
                         }) =>
                 {
-                    shape |= SHAPE_CALLS_ROUTINES;
+                    shape |= ParkShape::CALLS_ROUTINES;
                 }
                 _ => {}
             }
@@ -213,8 +217,8 @@ fn park_shape(cc: &CompiledCode) -> u8 {
 // Cost: O(1) after the first call per code object.
 pub(crate) fn body_can_park(cc: &CompiledCode) -> bool {
     let shape = park_shape(cc);
-    shape & SHAPE_PARKABLE != 0
-        && shape & (SHAPE_AWAITS | SHAPE_CALLS_CLOSURES | SHAPE_CALLS_ROUTINES) != 0
+    shape & ParkShape::PARKABLE != 0
+        && shape & (ParkShape::AWAITS | ParkShape::CALLS_CLOSURES | ParkShape::CALLS_ROUTINES) != 0
 }
 
 /// Whether a closure or routine a parkable frame calls may join the replayed
@@ -333,7 +337,7 @@ impl StartTask {
             return None;
         };
         let cc = data.compiled_code.as_ref()?;
-        body_can_park(cc).then_some(data.id)
+        (body_can_park(cc) && self.interp.code_reaches_await(cc)).then_some(data.id)
     }
 
     /// Run the body on this worker until it finishes, and resolve the

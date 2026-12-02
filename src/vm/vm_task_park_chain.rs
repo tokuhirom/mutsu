@@ -53,9 +53,9 @@ impl Interpreter {
             // A closure always runs in a call frame of its own, so a
             // closure that did not join cannot be mistaken for one that did:
             // it needs no barrier.
-            match self.take_armed_call(false, 1, || {
-                crate::runtime::start_task::frame_can_replay(&data.param_defs, code)
-            }) {
+            let can_replay = crate::runtime::start_task::frame_can_replay(&data.param_defs, code)
+                && self.code_reaches_await(code);
+            match self.take_armed_call(false, 1, || can_replay) {
                 Some(call) => Some(call),
                 None => return TaskRootClaim::No,
             }
@@ -94,6 +94,7 @@ impl Interpreter {
         let caller = self.take_armed_call(true, usize::from(own_call_frame), || {
             crate::runtime::start_task::frame_can_replay(&cf.param_defs, &cf.code)
         });
+        let caller = caller.filter(|_| self.code_reaches_await(&cf.code));
         if caller.is_none() {
             let frames = self.call_frames.len();
             self.async_state.task_park.active.push(ActiveFrame {
