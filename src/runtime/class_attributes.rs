@@ -71,7 +71,10 @@ impl ClassAttributes {
     fn materialize(&self, class: Symbol) -> Declared {
         let mut attrs = self.attrs.clone();
         let mut built = self.built.clone();
-        built.extend(super::builtin_exception_attrs::declare(class.as_str(), &mut attrs));
+        built.extend(super::builtin_exception_attrs::declare(
+            class.as_str(),
+            &mut attrs,
+        ));
         Declared { attrs, built }
     }
 
@@ -104,6 +107,17 @@ impl ClassAttributes {
     pub(crate) fn without_table_mut(&mut self) -> &mut Vec<ClassAttributeDef> {
         if self.is_deferred() {
             &mut self.attrs
+        } else {
+            self
+        }
+    }
+
+    /// What [`Self::without_table_mut`] would hand out, for a reader deciding
+    /// whether to write at all.
+    // Cost: O(1).
+    pub(crate) fn without_table(&self) -> &Vec<ClassAttributeDef> {
+        if self.is_deferred() {
+            &self.attrs
         } else {
             self
         }
@@ -200,6 +214,11 @@ mod tests {
         assert!(attrs.iter().any(|a| a.name == "feature"));
         assert!(!attrs.is_deferred());
         // Once declared, the write sees the whole list.
-        assert!(attrs.without_table_mut().iter().any(|a| a.name == "feature"));
+        assert!(
+            attrs
+                .without_table_mut()
+                .iter()
+                .any(|a| a.name == "feature")
+        );
     }
 }
