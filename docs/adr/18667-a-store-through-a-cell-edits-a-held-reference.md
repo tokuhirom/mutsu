@@ -1,6 +1,6 @@
 # ADR-18667: A store through a cell edits a held reference, never the cell's slot
 
-- **Status**: Proposed (2026-12-02, awaiting the maintainer)
+- **Status**: Accepted (2026-12-02, by the maintainer)
 - Date: 2026-12-02
 - Issue: [#18667](https://github.com/tokuhirom/mutsu/issues/18667) (ThreadSanitizer data
   races in `t/concurrency`)
