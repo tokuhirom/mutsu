@@ -459,7 +459,7 @@ impl Compiler {
         stmts
             .iter()
             .map(|stmt| {
-                let id = Self::eval_unit_set_id(Self::lexical_use_set_id(stmt)?);
+                let id = Self::eval_unit_set_id(Self::block_lexical_use_set_id(stmt)?);
                 let local = local_multis.get_or_insert_with(|| Self::block_multi_names(stmts));
                 Some(Self::with_block_multis(id, local))
             })
