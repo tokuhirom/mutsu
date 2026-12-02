@@ -327,6 +327,9 @@ pub(crate) fn stmt_list_with_mode(
     stmt_list_inner(input, allow_mainline_capture, emit_setline, suppressed)
 }
 
+/// The statements a statement list makes room for before it parses any.
+const STMT_LIST_INITIAL_CAPACITY: usize = 8;
+
 fn stmt_list_inner(
     input: &str,
     allow_mainline_capture: bool,
@@ -346,7 +349,10 @@ fn stmt_list_inner(
     if let Some(wrapped) = crate::parser::stmt::simple::statementlist_wrapper(input, suppressed) {
         return wrapped;
     }
-    let mut stmts = Vec::new();
+    // Room for a typical block's statements up front: growing a `Vec<Stmt>`
+    // one doubling at a time copied the (large) statements each time, ~2.5%
+    // of a script's parse (#19807).
+    let mut stmts = Vec::with_capacity(STMT_LIST_INITIAL_CAPACITY);
     let mut rest = input;
     let mut saw_compunit_declarator = false;
     // Whether the previous statement's parse stopped short of its own `;`
