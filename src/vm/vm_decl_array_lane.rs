@@ -184,8 +184,13 @@ impl Interpreter {
         stored.stamp_descriptor_name(name);
         if synced {
             // The general store's mirror write for a sigiled local whose env
-            // entry is not a cell to detach.
-            self.set_env_with_main_alias(name, stored.clone());
+            // entry is not a cell to detach. A routine's own declaration is
+            // its binding, never the compunit's same-named variable (#19887).
+            if code.is_routine || code.declared_in_routine {
+                self.set_env_routine_own(name, stored.clone());
+            } else {
+                self.set_env_with_main_alias(name, stored.clone());
+            }
         }
         self.locals[idx] = stored;
         Ok(true)
