@@ -614,6 +614,13 @@ impl Interpreter {
         let mut fresh_params: Vec<String> = Vec::new();
         for (param_name, param_value) in role_param_values {
             if type_capture_names.contains(param_name) {
+                // A type capture is the body's binding too: put back what the
+                // composing scope held under `::T`'s name once the body ran,
+                // or a later `role T` of that scope reads the capture (#19980).
+                match self.env.get(param_name) {
+                    Some(prior) => shadowed_params.push((param_name.clone(), prior.clone())),
+                    None => fresh_params.push(param_name.clone()),
+                }
                 self.bind_type_capture(param_name, param_value);
             } else {
                 if let Some(prior) = self.env.get(param_name) {
@@ -1046,11 +1053,10 @@ impl Interpreter {
                 }
             }
         }
-        // Remove type capture markers (but keep the variables
-        // created by the deferred stmts for method closures)
+        // Remove type capture markers; the captures themselves are put back
+        // with the value parameters below.
         for param_name in role_param_values.keys() {
             self.env.remove(&Self::type_capture_marker_key(param_name));
-            // Don't remove the param name itself - methods may need it
         }
         for (param_name, prior) in shadowed_params {
             self.env.insert(param_name, prior);
