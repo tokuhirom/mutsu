@@ -685,6 +685,9 @@ impl Interpreter {
                 attributes
                     .insert_if_absent("filename".to_string(), Value::str(compile_name.clone()));
                 attributes.insert_if_absent("file".to_string(), Value::str(compile_name));
+                // It is a compile-time error, which `X::Comp.gist` reports as
+                // `===SORRY!===` with its position (#19994).
+                attributes.insert_if_absent("is-compile-time".to_string(), Value::TRUE);
                 // rakudo's compile failure carries the backtrace of the `EVAL`
                 // call that compiled it (under the compiler's own frames), so
                 // `.backtrace` is defined; it is not a runtime one (#19242).
@@ -700,6 +703,9 @@ impl Interpreter {
                 let exception = e.exception_value_with_backtrace(|| {
                     Some(self.build_backtrace_value_with_runtime(false))
                 });
+                if let ValueView::Instance { attributes, .. } = exception.view() {
+                    attributes.insert_if_absent("is-compile-time".to_string(), Value::TRUE);
+                }
                 e.exception = Some(Box::new(exception));
             }
         }
