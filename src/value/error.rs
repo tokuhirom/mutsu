@@ -137,6 +137,10 @@ impl BacktraceText {
 
 #[derive(Debug, Default)]
 pub struct RuntimeErrorCold {
+    /// The other compile-time errors reported together with this one, in
+    /// source order: rakudo's `X::Comp::Group` of several sorrows, each
+    /// rendered with its own position (`error_render::format_parse_error`).
+    pub grouped: Vec<RuntimeError>,
     /// Parse-error classification (set only for parse failures).
     pub code: Option<RuntimeErrorCode>,
     /// 1-based source line of a parse failure.
@@ -330,6 +334,11 @@ impl RuntimeError {
     pub fn hint(&self) -> Option<&str> {
         self.cold.as_ref().and_then(|c| c.hint.as_deref())
     }
+    /// The compile-time errors reported together with this one (see
+    /// [`RuntimeErrorCold::grouped`]).
+    pub fn grouped(&self) -> &[RuntimeError] {
+        self.cold.as_ref().map_or(&[], |c| c.grouped.as_slice())
+    }
     pub fn leave_callable_id(&self) -> Option<u64> {
         self.cold.as_ref().and_then(|c| c.leave_callable_id)
     }
@@ -427,6 +436,9 @@ impl RuntimeError {
     }
     pub(crate) fn set_hint(&mut self, v: Option<String>) {
         self.cold_mut().hint = v;
+    }
+    pub(crate) fn set_grouped(&mut self, v: Vec<RuntimeError>) {
+        self.cold_mut().grouped = v;
     }
     pub(crate) fn set_leave_callable_id(&mut self, v: Option<u64>) {
         self.cold_mut().leave_callable_id = v;
