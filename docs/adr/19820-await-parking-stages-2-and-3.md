@@ -1,6 +1,6 @@
 # ADR-19820: How ADR-17790's stages 2 and 3 park an `await` (resume records for loops and `try`; trampolined Raku calls, amending ADR-0100)
 
-- **Status**: Proposed (2026-12-01; two decisions for the maintainer, §2 and §3)
+- **Status**: Accepted (maintainer decision 2026-12-02, on #19831: as recommended)
 - **Deciders**: tokuhirom, Claude
 - **Context**: [#19820](https://github.com/tokuhirom/mutsu/issues/19820) carries the remaining stages of
   [ADR-17790](17790-await-parks-a-heap-continuation.md). Stage 1 (#19828) parks an `await`
@@ -146,10 +146,13 @@ each also fixes the same gap in `gather`.
 - **Stopping at stage 2**: leaves server-style code (`await` in a handler a pipeline calls)
   blocking. The ADR-17790 decision already chose to go further.
 
-## 4. Open questions for the maintainer
+## 4. Decision (maintainer, 2026-12-02, on #19831)
 
-1. Stage 2: **(A) resume records**, or **(B) in-frame loops** as ADR-17790 §5 wrote?
-2. Stage 3: **trampoline inside task roots first**, with the ADR-0100 amendment (§3.1 item 4,
-   a frame-count cap that raises the same catchable error)?
-3. Which entry point goes first after closures: named subs (`Async::Workers`-style helpers)
-   or methods (Cro handlers are mostly methods and closures)?
+1. **Stage 2 takes (A)**: an `await` parks through the existing resume records, made exact
+   for `await`. It covers a statement-level `await` in `for` and `try`, gated by the barrier
+   count. The records fix also fixes #19830. (B), in-frame loops for every frame, is
+   reconsidered only together with stage 3.
+2. **Stage 3 is approved as §3 describes**: trampolined Raku calls, first inside task roots.
+   ADR-0100 is amended: a trampolined call uses no native stack, and the frame chain's
+   frame-count cap raises the same catchable "Too deep recursion (out of stack space)".
+3. **Order of the entry points**: closures first, then named subs, then methods.
