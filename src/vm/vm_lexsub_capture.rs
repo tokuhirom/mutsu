@@ -116,9 +116,9 @@ impl Interpreter {
     // Cost: O(1).
     fn routine_is_program_scoped(routine: &Value) -> bool {
         matches!(routine.view(), ValueView::Sub(data)
-            if data.compiled_routine.as_ref().is_some_and(|cf| {
-                cf.code.outer_is_unit && !cf.code.declared_in_block
-            }))
+        if data.compiled_routine.as_ref().is_some_and(|cf| {
+            cf.code.outer_is_unit && !cf.code.declared_in_block
+        }))
     }
 
     /// `val`, the code object the declaring `code` just resolved for its own
