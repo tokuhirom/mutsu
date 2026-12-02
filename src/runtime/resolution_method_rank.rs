@@ -203,8 +203,9 @@ impl Interpreter {
     }
 
     /// Whether `class_name` has user candidates for `method_name` and every one
-    /// is a `multi` declared above the level that declares the built-in (never
-    /// a candidate of its dispatcher), or of only a capture / slurpies, while the receiver has a
+    /// is declared above the level that declares the built-in (a plain method
+    /// is never reached from below it, a `multi` never joins its dispatcher),
+    /// or is a `multi` of only a capture / slurpies, while the receiver has a
     /// built-in of that name declared at the user candidates' level or below
     /// (`Any.map` against an augment of `Any`; not `Mu.say`, whose invocant is
     /// wider than the augmented `Any`): no user candidate can win a call,
@@ -244,12 +245,16 @@ impl Interpreter {
                 if def.is_private {
                     continue;
                 }
-                if !def.is_multi {
-                    return false;
-                }
+                // A user method on an ancestor of the built-in class that
+                // declares the method itself is not reached from below it,
+                // whether it is a `multi` or not: `Pair` declares `key`, so an
+                // augmented `Any.key` is not `(a => 1).key` (#19815).
                 if declared_level.is_some_and(|declared| level > declared) {
                     any = true;
                     continue;
+                }
+                if !def.is_multi {
+                    return false;
                 }
                 if !Self::candidate_is_slurpy_only(def) || level < builtin_level {
                     return false;
