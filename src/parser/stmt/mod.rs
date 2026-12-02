@@ -134,75 +134,88 @@ pub(super) fn statement_memo_stats() -> (usize, usize, usize) {
 /// Statement parser function type.
 type StmtParser = fn(&str) -> PResult<'_, Stmt>;
 
+/// A statement parser and the leading words it can start with.
+///
+/// A parser listed with words takes its first step as `keyword(w, input)` for
+/// one of them and otherwise fails softly, touching no state: on a statement
+/// whose leading word is none of them it would fail without looking further,
+/// so [`statement`] skips it (#19807). `ANY` is a parser that may start
+/// anywhere (a sigil, a label, a block, a dynamically registered declarator,
+/// or a head that does more than one keyword test).
+type GatedParser = (StmtParser, &'static [&'static str]);
+
+/// The leading words of a parser that is always tried.
+const ANY: &[&str] = &[];
+
 /// Dispatch table for statement parsers.
 /// Each parser is tried in order until one succeeds.
 /// Order is critical — do not reorder without careful consideration.
-const STMT_PARSERS: &[StmtParser] = &[
-    decl::use_stmt,
-    decl::import_stmt,
-    decl::no_stmt,
-    decl::need_stmt,
-    class::unit_module_stmt,
-    decl::my_decl,
-    decl::constant_stmt,
-    class::augment_class_decl,
-    class::anon_class_decl,
-    class::class_decl,
-    class::native_decl,
-    class::declare_decl,
-    class::role_decl,
-    class::grammar_decl,
-    class::module_decl,
-    decl::subset_decl,
-    decl::anon_enum_decl,
-    decl::enum_decl,
-    decl::has_decl,
-    class::does_decl,
-    class::trusts_decl,
-    class::proto_decl,
-    sub::anon_multi_check,
-    sub::sub_decl,
-    sub::method_decl,
-    sub::submethod_decl,
-    class::token_decl,
-    simple::say_stmt,
-    simple::put_stmt,
-    simple::print_stmt,
-    simple::note_stmt,
-    control::if_stmt,
-    control::unless_stmt,
-    control::with_stmt,
-    control::labeled_loop_stmt,
-    control::foreach_stmt,
-    control::race_for_stmt,
-    control::hyper_for_stmt,
-    control::for_stmt,
-    control::while_stmt,
-    control::until_stmt,
-    control::loop_stmt,
-    control::repeat_stmt,
-    control::given_stmt,
-    control::when_stmt,
-    control::default_stmt,
-    simple::return_stmt,
-    simple::goto_stmt,
-    simple::last_stmt,
-    simple::next_stmt,
-    simple::redo_stmt,
-    simple::die_stmt,
-    simple::take_stmt,
-    simple::catch_stmt,
-    simple::control_stmt,
-    simple::phaser_stmt,
-    control::react_stmt,
-    control::whenever_stmt,
-    class::package_decl,
-    class::also_trait_stmt,
-    simple::let_stmt,
-    simple::temp_stmt,
-    simple::known_call_stmt,
-    assign_stmt,
-    simple::block_stmt,
+const STMT_PARSERS: &[GatedParser] = &[
+    (decl::use_stmt, &["use"]),
+    (decl::import_stmt, &["import"]),
+    (decl::no_stmt, &["no"]),
+    (decl::need_stmt, &["need"]),
+    (class::unit_module_stmt, &["unit"]),
+    (decl::my_decl, ANY),
+    (decl::constant_stmt, ANY),
+    (class::augment_class_decl, &["augment"]),
+    (class::anon_class_decl, &["anon"]),
+    (class::class_decl, &["class"]),
+    (class::native_decl, &["native"]),
+    (class::declare_decl, ANY),
+    (class::role_decl, &["role"]),
+    (class::grammar_decl, ANY),
+    (class::module_decl, &["module"]),
+    (decl::subset_decl, &["subset"]),
+    (decl::anon_enum_decl, &["anon"]),
+    (decl::enum_decl, &["enum"]),
+    (decl::has_decl, &["has", "HAS"]),
+    (class::does_decl, &["does"]),
+    (class::trusts_decl, &["trusts"]),
+    (class::proto_decl, &["proto"]),
+    (sub::anon_multi_check, ANY),
+    (sub::sub_decl, ANY),
+    (sub::method_decl, ANY),
+    (sub::submethod_decl, ANY),
+    (class::token_decl, ANY),
+    (simple::say_stmt, &["say"]),
+    (simple::put_stmt, &["put"]),
+    (simple::print_stmt, &["print"]),
+    (simple::note_stmt, &["note"]),
+    (control::if_stmt, &["if"]),
+    (control::unless_stmt, &["unless"]),
+    (control::with_stmt, &["with", "without"]),
+    (control::labeled_loop_stmt, ANY),
+    (control::foreach_stmt, &["foreach"]),
+    (control::race_for_stmt, &["race"]),
+    (control::hyper_for_stmt, &["hyper"]),
+    (control::for_stmt, ANY),
+    (control::while_stmt, &["while"]),
+    (control::until_stmt, &["until"]),
+    (control::loop_stmt, &["loop"]),
+    (control::repeat_stmt, &["repeat"]),
+    (control::given_stmt, &["given"]),
+    (control::when_stmt, &["when"]),
+    (control::default_stmt, &["default"]),
+    (simple::return_stmt, ANY),
+    (simple::goto_stmt, &["goto"]),
+    (simple::last_stmt, &["last"]),
+    (simple::next_stmt, &["next"]),
+    (simple::redo_stmt, &["redo"]),
+    (simple::die_stmt, &["fail", "die"]),
+    (simple::take_stmt, ANY),
+    (simple::catch_stmt, &["CATCH"]),
+    (simple::control_stmt, &["CONTROL"]),
+    (simple::phaser_stmt, ANY),
+    (control::react_stmt, &["react"]),
+    (control::whenever_stmt, &["whenever"]),
+    (class::package_decl, ANY),
+    (class::also_trait_stmt, &["also"]),
+    (simple::let_stmt, &["let"]),
+    (simple::temp_stmt, &["temp"]),
+    (simple::known_call_stmt, ANY),
+    (assign_stmt, ANY),
+    (simple::block_stmt, ANY),
 ];
 
 fn statement(input: &str) -> PResult<'_, Stmt> {
@@ -297,8 +310,20 @@ fn statement(input: &str) -> PResult<'_, Stmt> {
     let mut best_error = BestError::default();
     let mut early_success: Option<(&str, Stmt)> = None;
 
-    // Try each statement parser in order
-    for parser in STMT_PARSERS {
+    // Try each statement parser in order, skipping the keyword-led ones
+    // whose keyword the statement does not start with (see `GatedParser`).
+    // Their errors only matter when no parser succeeds; they are then made
+    // and offered in the table's order, so the error is the one trying
+    // every parser would have reported.
+    let lead = statement_lead_word(input);
+    let mut failed: Vec<(usize, PError)> = Vec::new();
+    for (i, &(parser, leads)) in STMT_PARSERS.iter().enumerate() {
+        if let Some(lead) = lead
+            && !leads.is_empty()
+            && !leads.contains(&lead)
+        {
+            continue;
+        }
         match parser(input) {
             Ok(r) => {
                 early_success = Some(r);
@@ -310,7 +335,7 @@ fn statement(input: &str) -> PResult<'_, Stmt> {
                     STMT_MEMO.store(input, &result);
                     return result;
                 }
-                best_error.offer(err, input_len);
+                failed.push((i, err));
             }
         }
     }
@@ -325,6 +350,9 @@ fn statement(input: &str) -> PResult<'_, Stmt> {
                 if err.is_fatal() {
                     Err(err)
                 } else {
+                    // Only now are the table's errors read: an expression
+                    // statement that parses never needs them.
+                    offer_in_table_order(input, lead, failed, &mut best_error);
                     best_error.offer(err, input_len);
                     Err(best_error
                         .into_error()
@@ -347,6 +375,45 @@ fn statement(input: &str) -> PResult<'_, Stmt> {
         STMT_ANON_STATES_TLS.with(|m| m.borrow_mut().insert(key, minted));
     }
     result
+}
+
+/// The word a statement starts with, as `keyword` delimits one (the longest
+/// run of identifier bytes), or `None` while an `L10N` vocabulary may let
+/// `keyword` match another spelling, which turns the gating off.
+// Cost: O(w), w = length of the leading word.
+fn statement_lead_word(input: &str) -> Option<&str> {
+    if simple::l10n_active() {
+        return None;
+    }
+    let len = input
+        .bytes()
+        .take_while(|&b| super::helpers::is_ident_char(Some(b)))
+        .count();
+    Some(&input[..len])
+}
+
+/// Offer the errors of a statement no parser matched, in the table's order:
+/// the ones tried (`failed`, with their table index) and the ones skipped for
+/// their leading word, whose soft keyword failure is made here.
+// Cost: O(p), p = statement parsers.
+fn offer_in_table_order(
+    input: &str,
+    lead: Option<&str>,
+    failed: Vec<(usize, PError)>,
+    best_error: &mut BestError,
+) {
+    let input_len = input.len();
+    let mut failed = failed.into_iter().peekable();
+    for (i, &(parser, leads)) in STMT_PARSERS.iter().enumerate() {
+        if let Some((_, err)) = failed.next_if(|(at, _)| *at == i) {
+            best_error.offer(err, input_len);
+            continue;
+        }
+        let skipped = lead.is_some_and(|lead| !leads.is_empty() && !leads.contains(&lead));
+        if skipped && let Err(err) = parser(input) {
+            best_error.offer(err, input_len);
+        }
+    }
 }
 
 /// A statement written with modifiers, which the modifier parser records only
@@ -432,3 +499,5 @@ mod tests_2;
 mod tests_3;
 #[cfg(test)]
 mod tests_4;
+#[cfg(test)]
+mod tests_lead_dispatch;
