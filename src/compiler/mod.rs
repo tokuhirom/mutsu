@@ -2812,10 +2812,13 @@ impl Compiler {
     fn alloc_fresh_local(&mut self, name: &str) -> u32 {
         let slot = self.code.locals.len() as u32;
         self.code.locals.push(name.to_string());
-        let flags = crate::binding_desc::BindingFlags::new(
+        let mut flags = crate::binding_desc::BindingFlags::new(
             Self::is_plain_lexical_name(name),
             Self::is_simple_scalar_store_name(name),
         );
+        if Self::is_simple_array_store_name(name) {
+            flags.note_simple_array_local();
+        }
         self.code
             .binding_descs
             .push(crate::binding_desc::BindingDesc::new(flags));
@@ -2844,6 +2847,17 @@ impl Compiler {
     /// package-qualified env keys on every store) and a compiler-synthesised
     /// anonymous container slot (`__ANON_HASH__`, which `is_plain_lexical_name`
     /// only rejects as a *prefix*).
+    /// A plain `@` lexical: `@` followed by a name
+    /// [`Self::is_simple_scalar_store_name`] admits. See
+    /// `BindingFlags::simple_array_local`.
+    /// A plain `@` lexical the array declaration lane may store into. A
+    /// desugaring temp (`@__destructure_tmp__`, any `__`-led name) is not a
+    /// user `Array`: its store keeps the source list's own itemization.
+    pub(crate) fn is_simple_array_store_name(name: &str) -> bool {
+        name.strip_prefix('@')
+            .is_some_and(|bare| !bare.starts_with("__") && Self::is_simple_scalar_store_name(bare))
+    }
+
     pub(crate) fn is_simple_scalar_store_name(name: &str) -> bool {
         Self::is_plain_lexical_name(name)
             && !crate::runtime::utils::has_anon_marker(name)

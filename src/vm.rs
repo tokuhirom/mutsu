@@ -554,6 +554,7 @@ mod vm_attribute_meta_row;
 mod vm_bind_decl_lane;
 mod vm_chained_slice_bind;
 mod vm_code_var_infix_lane;
+mod vm_decl_array_lane;
 mod vm_decl_lane;
 mod vm_exec_front;
 mod vm_hash_element_cell;
