@@ -302,6 +302,13 @@ pub(crate) fn installs_at_parse() -> bool {
     with_loader(|loader| loader.installs_at_parse()).unwrap_or(false)
 }
 
+/// Whether this thread has a loader reachable for the parse in progress (see
+/// [`with_loader`]): a `use` the parser reaches may load at parse time.
+// Cost: O(1).
+pub(crate) fn loader_reachable() -> bool {
+    with_loader(|_| ()).is_some()
+}
+
 /// Run `call` on this thread's innermost loader, if one is reachable: none
 /// while a `NoExecuteGuard` is held, none for a parse that pushed no loader or
 /// a suppressing entry.

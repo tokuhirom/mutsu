@@ -222,6 +222,14 @@ pub(in crate::parser) fn activate_slang_module(
     if crate::parser::no_execute::no_execute() {
         return Ok(Vec::new());
     }
+    // An export scan of a module the program's parse-time loader then loads
+    // only predicts what the module provides: the module's own compile
+    // activates its slangs in process, and the load reads its exports from
+    // the loaded unit, so the prediction does not start an activation
+    // interpreter for them (ADR-17558 §7.10).
+    if super::module_exports::in_export_scan_before_parse_time_load() {
+        return Ok(Vec::new());
+    }
     // No recursive activation: the activation sub-interpreter's own parses
     // (the slang module chain) must not spawn further activation threads.
     if std::thread::current().name()
