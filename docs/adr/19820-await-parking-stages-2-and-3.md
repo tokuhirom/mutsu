@@ -240,3 +240,13 @@ Stages 3a (closures) and 3b (named subs) settled four points the amendment left 
   reachability check that resolves a callee's routine calls and recurses, memoized per code
   object. It is filed as #19922 and is due with stage 3c (methods), which widens the
   exposure.
+- **Reachability (#19922, 2026-12-02).** The refinement landed as
+  `Interpreter::code_reaches_await` (`runtime/task_park_reach.rs`). A frame reaches an `await`
+  if it awaits or calls a closure, or if a routine it calls by name reaches one. The name
+  resolves the way `resolve_function` sees it; every candidate of a multi counts; frame-lexical
+  routines and names with no compiled body count as reaching. The walk is cut off at depth 64,
+  and each result is memoized per code object once final: a "no" found inside a cycle is
+  settled at the cycle's entry. It gates both the task root and every callee. The example above
+  is back at 618M Ir. A wrong answer only trades speed: a frame that joins needlessly runs
+  interpreted, and an `await` under a frame that should have joined blocks its thread, as it
+  did before ADR-17790.
