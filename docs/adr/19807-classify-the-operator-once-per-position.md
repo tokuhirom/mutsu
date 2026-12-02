@@ -1,8 +1,8 @@
 # ADR-19807: Classify the operator once per position, and climb precedence over it
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-02, maintainer approval of the direction and the staged migration)
 
-## Decision requested
+## Summary
 
 Should the expression parser stop letting each precedence level probe the source
 text for its own operators, and instead:
@@ -28,9 +28,8 @@ text for its own operators, and instead:
 - The permissive custom-infix rules (`parse_custom_infix_word`) and several
   context-sensitive operators need careful porting.
 
-**Question for the maintainer:** accept this direction and let it proceed in the
-staged migration below, or keep the per-level structure and stop #19807 at its
-current ~1,000 Ir per source byte?
+**Decided (2026-12-02):** the maintainer accepted this direction. It proceeds in the
+staged migration below, one measured stage at a time.
 
 ## Context
 
@@ -65,7 +64,7 @@ level, and fails at every one of them. On `bench-threads-serial` (66 lines):
 Each probe is cheap. Their number is the cost, and no single function is above ~6% of
 the parse any more.
 
-## Decision (proposed)
+## Decision
 
 1. **An operator token classifier.**
    - Input: a position, the grammar's operator tables (built-in plus user-declared,
