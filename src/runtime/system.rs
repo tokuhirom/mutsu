@@ -377,7 +377,7 @@ impl Interpreter {
                         return Err(refusal);
                     }
                 };
-                self.validate_and_run_eval_unit(stmts, false)
+                self.validate_and_run_eval_unit(stmts, false, Some(src))
             }
             Err(parse_err) => {
                 // BEGIN blocks should execute even when a later parse error occurs.
@@ -402,6 +402,7 @@ impl Interpreter {
         &mut self,
         stmts: Vec<Stmt>,
         lowered: bool,
+        source: Option<&str>,
     ) -> Result<Value, RuntimeError> {
         // A lowered tree was not parsed here: when its imports follow a
         // `use lib` they are unknown until it runs.
@@ -442,6 +443,7 @@ impl Interpreter {
             self.module.eval_prerun_modules.clear();
             self.module.eval_prerun_sets.clear();
             validated?;
+            self.check_eval_static_refutations(&stmts, source)?;
             self.run_eval_unit_stmts(stmts)
         });
         if let Some(region) = prerun_region {
