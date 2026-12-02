@@ -5,7 +5,7 @@ use Test;
 # role's body runs once. A bare declaration's static half (`my $o;` split off
 # `my $o = ...`) is not code, so it no longer shells the later class ahead of
 # the earlier ones.
-plan 4;
+plan 5;
 
 my @log;
 BEGIN @log = ();
@@ -24,3 +24,15 @@ is @log.join(","), "RC,Inner,Outer,RP",
 ok L ~~ Outer, 'the composition still happened';
 is $o, 42, 'the earlier initializer still ran';
 nok $p.defined, 'a bare declaration still declares';
+
+# A role's `proto method` trait runs once, when the role declares it, not
+# again for each class that composes the role.
+multi sub trait_mod:<is>(Method:D \meth, :$tagged!) {
+    @GLOBAL::traits.push: $*PACKAGE.^name ~ ":" ~ meth.name;
+}
+role RT {
+    proto method pt(|) is tagged {*}
+    multi method pt(Str) { 1 }
+}
+class T does RT { }
+is @GLOBAL::traits.join(","), "RT:pt", 'a role proto method trait runs once';
