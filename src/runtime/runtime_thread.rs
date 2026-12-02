@@ -348,7 +348,7 @@ impl Interpreter {
         // temporary bindings from) still saw the stale, pre-push cell
         // contents, so the pushed elements vanished the moment the loop's
         // env restore ran (#8503).
-        if let Some(slot) = self.env_root_descended_mut(key)
+        if let Some(slot) = self.env_root_descended_mut(key).as_deref_mut()
             && matches!(slot.view(), ValueView::Array(..))
         {
             // The node is extended in place and other threads may hold the same

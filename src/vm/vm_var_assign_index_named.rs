@@ -1940,12 +1940,14 @@ impl Interpreter {
                     // would detach the bind by overwriting the cell with a fresh
                     // hash — see `my %h := %g; %h{'x'|'y'} = v`).
                     if !matches!(
-                        self.place_root_mut(place, &var_name).map(|c| c.view()),
+                        self.place_root_mut(place, &var_name)
+                            .as_deref_mut()
+                            .map(|c| c.view()),
                         Some(ValueView::Hash(_))
                     ) {
                         self.place_env_insert(place, &var_name, Value::hash(ValueMap::default()));
                     }
-                    if let Some(container) = self.place_root_mut(place, &var_name) {
+                    if let Some(container) = self.place_root_mut(place, &var_name).as_deref_mut() {
                         let _ = container.with_hash_mut(|hash| {
                             let h = crate::value::gc_data_mut(hash);
                             h.insert(k, v);
@@ -1955,6 +1957,7 @@ impl Interpreter {
                     // For array variables with junction index, use numeric indices
                     // (descend through any `:=`-bound cell, same as the hash arm).
                     self.place_root_mut(place, &var_name)
+                        .as_deref_mut()
                         .and_then(|container| {
                             container.with_array_mut(|items, _| -> Result<(), RuntimeError> {
                                 let arr = crate::value::gc_data_mut(items);
@@ -1980,7 +1983,7 @@ impl Interpreter {
             ValueView::LazyList(_) if is_positional && var_name.starts_with('@') => {
                 let vals = self.assignment_rhs_values(&val)?;
                 let top_tree = self.build_slice_key_tree(&idx)?;
-                if let Some(container) = self.place_root_mut(place, &var_name)
+                if let Some(container) = self.place_root_mut(place, &var_name).as_deref_mut()
                     && matches!(container.view(), ValueView::Array(..))
                 {
                     let boundary_len = if let ValueView::Array(items, ..) = container.view() {
@@ -2150,7 +2153,7 @@ impl Interpreter {
                 // @a`) so an array slice assignment mutates the shared inner
                 // Array (every alias observes it) instead of falling through to
                 // the hash-slice path below.
-                if let Some(container) = self.place_root_mut(place, &var_name)
+                if let Some(container) = self.place_root_mut(place, &var_name).as_deref_mut()
                     && matches!(container.view(), ValueView::Array(..))
                 {
                     let is_shaped = crate::runtime::utils::is_shaped_array(container);
@@ -3033,8 +3036,9 @@ impl Interpreter {
                 // root found above is not the env entry itself (#14637).
                 let mut vivified_root: Option<Value> = None;
                 let mut root_cell_addr: Option<usize> = None;
-                if let Some(container) =
-                    self.place_root_mut_tracked(place, &var_name, &mut root_cell_addr)
+                if let Some(container) = self
+                    .place_root_mut_tracked(place, &var_name, &mut root_cell_addr)
+                    .as_deref_mut()
                 {
                     // ADR-0068 §2/§4 step 2: this is the element store the
                     // name-keyed cross-thread lane hands the write to when the
@@ -4460,7 +4464,7 @@ impl Interpreter {
             // unit slot, a capture cell): vivify an undefined one there too, as
             // the same node, so the store lands where the variable is read
             // (#14647).
-            if let Some(root) = self.place_root_mut(place, &var_name)
+            if let Some(root) = self.place_root_mut(place, &var_name).as_deref_mut()
                 && matches!(
                     root.deref_container().descalarize().view(),
                     ValueView::Nil | ValueView::Package(_)
@@ -4504,6 +4508,7 @@ impl Interpreter {
         let mut nested_cell_addr: Option<usize> = None;
         if let Some(handled) = self
             .place_root_mut_tracked(place, &var_name, &mut nested_cell_addr)
+            .as_deref_mut()
             .and_then(|container| {
                 // An `is Array` subclass root is mutated through its backing
                 // storage, shared with the instance (#12907).
@@ -4697,6 +4702,7 @@ impl Interpreter {
         // Same ADR-0068 §4 step 3 exclusion as the array-outer arm above.
         let mut nested_cell_addr: Option<usize> = None;
         self.place_root_mut_tracked(place, &var_name, &mut nested_cell_addr)
+            .as_deref_mut()
             .and_then(|container| {
                 // An `is Hash` subclass root is mutated through its backing
                 // storage, shared with the instance (#12907).
@@ -5296,45 +5302,32 @@ impl Interpreter {
         }
     }
 
-    /// Follow `current` through any chain of `:=`-bound container cells
-    /// (`ContainerRef`), returning a raw pointer to the innermost held value.
+    /// Follow `root` through any chain of `:=`-bound container cells
+    /// (`ContainerRef`), returning the innermost cell: the one whose value a
+    /// store through `root` mutates. `None` when `root` holds no cell.
     ///
-    /// SAFETY: the pointer derived from the cell's mutex data stays valid after
-    /// the transient guard drops because the held `Value` is owned by the `Arc`,
-    /// which the caller keeps alive; no aliasing borrow into that `Value` may be
-    /// live while the returned pointer is used. (Cross-thread sharing of the same
-    /// cell is the tracked, pre-existing gap documented in `aliased_mut.rs`.)
+    /// `first_cell` receives the address of the OUTERMOST cell stepped
+    /// through. That address is the identity two threads reaching one
+    /// container have in common (ADR-0068 §2): each thread's env holds its own
+    /// clone of the `Value`, and the container node behind it is copied by
+    /// `Gc::make_mut` the moment it is aliased, but the cell is one
+    /// `Gc<ContainerCell>` shared by every alias. So it is what the store-side
+    /// exclusion is keyed on.
+    ///
+    /// Only `root` (the caller's own slot) is read directly; every later hop
+    /// is read under its cell's mutex (#18667). The cell found is not
+    /// escaped: [`crate::value::PlaceMut`] edits it (see `value::cell_edit`).
     ///
     /// Cycle-safety (Phase 4): a self-referential bind can make a cell
     /// transitively hold a `ContainerRef` back to itself. A normal cell holds a
     /// Hash/Array (the loop stops immediately); only a cell-holding-cell chain
-    /// can loop. Bound the descent depth and stop on overflow so a cyclic bind
-    /// terminates instead of hanging.
-    pub(crate) unsafe fn descend_container_ref(current: *mut Value) -> *mut Value {
-        unsafe { Self::descend_container_ref_tracked(current, &mut None) }
-    }
-
-    /// [`descend_container_ref`](Self::descend_container_ref), additionally
-    /// reporting the address of the OUTERMOST `ContainerRef` cell it stepped
-    /// through (`None` when the root was not celled).
-    ///
-    /// That address is the identity two threads reaching one container have in
-    /// common (ADR-0068 §2): each thread's env holds its own clone of the
-    /// `Value`, and the container node behind it is copied by `Gc::make_mut`
-    /// the moment it is aliased — but the cell is one `Gc<ContainerCell>`
-    /// shared by every alias. Since this function derives a raw pointer INTO
-    /// the cell's mutex data and then drops the guard, that shared slot is
-    /// exactly what a concurrent writer races on, so it is also exactly what
-    /// the store-side exclusion must be keyed on.
-    pub(crate) unsafe fn descend_container_ref_tracked(
-        current: *mut Value,
+    /// can loop. The descent is bounded so a cyclic bind terminates.
+    // Cost: O(c), c = cells on the chain, at most 256.
+    pub(crate) fn descend_container_cells(
+        root: &Value,
         first_cell: &mut Option<usize>,
-    ) -> *mut Value {
+    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
         const MAX_DESCENT: usize = 256;
-        // The cell a hop leads to. Only the ROOT (the caller's own slot) is
-        // read through `current`; every later hop is read through its cell's
-        // guard, so the walk never reads a cell's slot with its mutex released
-        // while another thread's `store` replaces it (#18667, TSan).
         let next_cell = |value: &Value| match value.view() {
             ValueView::ContainerRef(cell) => Some(cell.clone()),
             // A scalar assignment from an array/hash variable preserves
@@ -5348,30 +5341,72 @@ impl Interpreter {
             },
             _ => None,
         };
-        let Some(mut cell) = next_cell(unsafe { &*current }) else {
-            return current;
-        };
+        let mut cell = next_cell(root)?;
         for _ in 0..MAX_DESCENT {
             if first_cell.is_none() {
                 *first_cell = Some(crate::gc::Gc::as_ptr(&cell) as usize);
             }
-            let guard = cell
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(inner) = next_cell(&guard) {
-                drop(guard);
-                cell = inner;
-                continue;
+            let inner = next_cell(
+                &cell
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            match inner {
+                Some(inner) => cell = inner,
+                None => return Some(cell),
             }
-            // The last hop: the pointer outlives the guard (the caller writes
-            // through it with the mutex released), so the cell stops
-            // publishing its value lock-free for good (ADR-8069,
-            // `value::cell_publish`).
-            return guard.escape_slot();
         }
-        cell.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .escape_slot()
+        Some(cell)
+    }
+
+    /// The place a store through the variable slot `root` mutates: the slot
+    /// itself, or the value of the cell its `:=` chain ends at (see
+    /// [`Self::descend_container_cells`] and `value::cell_edit`).
+    ///
+    /// # Safety
+    ///
+    /// `root` must be valid for `'a`, and no other reference into it may be
+    /// used while the returned place is.
+    // Cost: O(c), c = cells on the chain.
+    pub(crate) unsafe fn place_mut_from_root<'a>(
+        root: *mut Value,
+        first_cell: &mut Option<usize>,
+    ) -> crate::value::PlaceMut<'a> {
+        // SAFETY: `root` is valid (this function's contract); the shared
+        // borrow ends before the place takes it.
+        let cell = Self::descend_container_cells(unsafe { &*root }, first_cell);
+        // SAFETY: `root` is valid for `'a` and unaliased (this function's
+        // contract), and it holds the chain that keeps `cell` alive.
+        unsafe { crate::value::PlaceMut::new(root, cell) }
+    }
+
+    /// One level of a raw-pointer walk (`exec_index_assign_deep_nested_op_body`):
+    /// the value a store through `current` mutates. When that is a cell's value
+    /// edited on another thread's behalf ([`crate::value::PlaceMut::Held`]),
+    /// the edit is kept in `held`, which publishes it when the walk drops it,
+    /// and the pointer returned points into it. Each edit is pinned: the
+    /// pointer must stay valid while `held` grows.
+    ///
+    /// # Safety
+    ///
+    /// `current` must be valid and unaliased for as long as `held` lives, and
+    /// `held` must be dropped before whatever owns `current` is.
+    // Cost: O(c), c = cells on the chain.
+    pub(crate) unsafe fn descend_place_held(
+        current: *mut Value,
+        held: &mut Vec<std::pin::Pin<Box<crate::value::cell_edit::CellEdit>>>,
+    ) -> *mut Value {
+        // SAFETY: per this function's contract.
+        match unsafe { Self::place_mut_from_root(current, &mut None) }.into_edit() {
+            Err(value) => std::ptr::from_mut(value),
+            Ok(edit) => {
+                held.push(Box::pin(edit));
+                match held.last_mut() {
+                    Some(edit) => std::ptr::from_mut::<Value>(&mut **edit),
+                    None => current,
+                }
+            }
+        }
     }
 
     /// Read a root variable for index-assignment, descending through any
@@ -5390,38 +5425,40 @@ impl Interpreter {
     /// the unit-lexical store is consulted FIRST here, mirroring
     /// `get_env_with_main_alias`'s read-side precedence.
     ///
-    /// SAFETY: the returned reference points into the cell's mutex data, kept
-    /// alive by the `Arc` stored in env (or in `unit_lexicals`), and no other
-    /// borrow into that data may be live while it is held (see
-    /// `descend_container_ref`).
-    pub(crate) fn env_root_descended_mut(&mut self, var_name: &str) -> Option<&mut Value> {
+    /// The returned place is the variable's own slot, or an edit of the value
+    /// of the `:=`-bound cell the variable holds (see
+    /// [`Self::place_mut_from_root`] and `value::cell_edit`).
+    pub(crate) fn env_root_descended_mut(
+        &mut self,
+        var_name: &str,
+    ) -> Option<crate::value::PlaceMut<'_>> {
         self.env_root_descended_mut_tracked(var_name, &mut None)
     }
 
     /// [`env_root_descended_mut`](Self::env_root_descended_mut), additionally
     /// reporting the outermost `ContainerRef` cell the descent stepped through.
-    /// See [`descend_container_ref_tracked`](Self::descend_container_ref_tracked)
+    /// See [`descend_container_cells`](Self::descend_container_cells)
     /// for why a caller that is about to mutate the container wants it.
     pub(crate) fn env_root_descended_mut_tracked(
         &mut self,
         var_name: &str,
         cell_addr: &mut Option<usize>,
-    ) -> Option<&mut Value> {
+    ) -> Option<crate::value::PlaceMut<'_>> {
         // A qualified variable of a package not merged here is mutated in its
         // own store, never in the module's container (#13942).
         if let Some(key) = self.unmerged_our_var_key(var_name) {
             let root = self.env_mut().get_mut_sym(key)? as *mut Value;
             // SAFETY: `root` points into an env entry, which nothing else
             // borrows while the returned reference is held (see
-            // `descend_container_ref`).
-            let descended = unsafe { Self::descend_container_ref_tracked(root, cell_addr) };
-            // SAFETY: `descended` was derived from `root` just above.
-            return Some(unsafe { &mut *descended });
+            // `place_mut_from_root`).
+            // SAFETY: as above, `root` is valid and unaliased while the place lives.
+            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
         }
         if let Some(root) = self.unit_lexical_slot_mut(var_name, None) {
             let root = root as *mut Value;
-            let descended = unsafe { Self::descend_container_ref_tracked(root, cell_addr) };
-            return Some(unsafe { &mut *descended });
+            // SAFETY: `root` points into a store nothing else borrows while the
+            // place lives.
+            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
         }
         // An `our @a`/`our %h` of the running routine's own package lives under
         // the package-qualified mirror, not under the bare env key (which
@@ -5431,8 +5468,9 @@ impl Interpreter {
         // own container. See `vm_our_package_vars`.
         if let Some(root) = self.our_package_container_mut(var_name) {
             let root = root as *mut Value;
-            let descended = unsafe { Self::descend_container_ref_tracked(root, cell_addr) };
-            return Some(unsafe { &mut *descended });
+            // SAFETY: `root` points into a store nothing else borrows while the
+            // place lives.
+            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
         }
         // The sigil-less twin of the redirect above: an `our $a = [...]` is a
         // scalar-held container whose mutating methods reach here under the
@@ -5442,8 +5480,9 @@ impl Interpreter {
         // chokepoint now mirrors the read chokepoint exactly.
         if let Some(root) = self.our_package_scalar_mut(var_name) {
             let root = root as *mut Value;
-            let descended = unsafe { Self::descend_container_ref_tracked(root, cell_addr) };
-            return Some(unsafe { &mut *descended });
+            // SAFETY: `root` points into a store nothing else borrows while the
+            // place lives.
+            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
         }
         // `@E::a` through `constant E = A::B` mutates `@A::B::a` (#11315).
         if !self.env().contains_key(var_name)
@@ -5453,10 +5492,9 @@ impl Interpreter {
             let root = root as *mut Value;
             // SAFETY: as for the redirects above — `root` points into a value
             // owned by env or `our_vars`, which nothing else borrows while the
-            // returned reference is held (see `descend_container_ref`).
-            let descended = unsafe { Self::descend_container_ref_tracked(root, cell_addr) };
-            // SAFETY: `descended` was derived from `root` just above.
-            return Some(unsafe { &mut *descended });
+            // returned reference is held (see `place_mut_from_root`).
+            // SAFETY: as above, `root` is valid and unaliased while the place lives.
+            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
         }
         // A package-block `my @a`/`my %h` read by one of the block's routines
         // resolves to the package store when the frame's env does not hold the
@@ -5473,14 +5511,14 @@ impl Interpreter {
             let root = self.env_mut().get_mut_sym(pin)? as *mut Value;
             // SAFETY: `root` points into this frame's env entry, which holds
             // the cell and which nothing else borrows while the returned
-            // reference is held (see `descend_container_ref`).
-            let descended = unsafe { Self::descend_container_ref_tracked(root, cell_addr) };
-            // SAFETY: `descended` was derived from `root` just above.
-            return Some(unsafe { &mut *descended });
+            // reference is held (see `place_mut_from_root`).
+            // SAFETY: as above, `root` is valid and unaliased while the place lives.
+            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
         }
         let root = self.env_mut().get_mut(var_name)? as *mut Value;
-        let descended = unsafe { Self::descend_container_ref_tracked(root, cell_addr) };
-        Some(unsafe { &mut *descended })
+        // SAFETY: `root` points into an env entry nothing else borrows while
+        // the place lives.
+        Some(unsafe { Self::place_mut_from_root(root, cell_addr) })
     }
 
     /// The stored root of the package variable an alias resolved to: its live
@@ -6073,6 +6111,11 @@ impl Interpreter {
         // stable as the vector grows, and holding the `Value` keeps the `Gc`
         // node `current` points into alive for the rest of the walk.
         let mut object_step_containers: Vec<Box<Value>> = Vec::new();
+        // Cell values this walk edits once a second mutator exists, published
+        // when the walk returns (see `descend_place_held`). Declared after
+        // `object_step_containers`, so it is dropped first.
+        let mut held_places: Vec<std::pin::Pin<Box<crate::value::cell_edit::CellEdit>>> =
+            Vec::new();
 
         // Binding through a newly vivified intermediate receives a value;
         // binding through an existing slot can preserve its source Scalar.
@@ -6085,7 +6128,9 @@ impl Interpreter {
 
             // Descend through any `:=`-bound container cell at this level so the
             // traversal/assignment reaches the shared, held container.
-            current = unsafe { Self::descend_container_ref(current) };
+            // SAFETY: `current` points into `root`'s chain, a held edit or
+            // `object_step_containers`, all alive until `held_places` drops.
+            current = unsafe { Self::descend_place_held(current, &mut held_places) };
 
             // ADR-0067 slice 4: this level is a user-defined object, so the step
             // through it is its own `AT-KEY`/`AT-POS` — called in lvalue mode,

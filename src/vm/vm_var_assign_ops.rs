@@ -983,7 +983,7 @@ impl Interpreter {
         drop(current);
         match rebuilt {
             Some(updated) => {
-                if let Some(container) = self.env_root_descended_mut(var_name) {
+                if let Some(mut container) = self.env_root_descended_mut(var_name) {
                     *container = updated;
                 }
             }
