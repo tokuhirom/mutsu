@@ -120,6 +120,11 @@ pub(crate) struct Prefilter {
     /// `first`'s [`FirstSet::sweep_set`], worked out once for the pattern
     /// rather than on every candidate search.
     pub(super) first_sweep: Option<[char; 4]>,
+    /// The byte searcher for `prefix` (or, without one, `inner`'s literal)
+    /// over an all-ASCII subject, built on the first long ASCII scan: a `:g`
+    /// loop scans once per match, and building it per scan would cost more
+    /// than a short gap's search (`regex_prefilter_ascii`).
+    ascii_finder: std::sync::OnceLock<Option<Arc<memchr::memmem::Finder<'static>>>>,
 }
 
 impl Prefilter {
@@ -142,7 +147,23 @@ impl Prefilter {
             first,
             chain,
             min_len,
+            ascii_finder: std::sync::OnceLock::new(),
         }
+    }
+
+    /// [`Self::ascii_finder`]'s searcher, built on first use.
+    // Cost: O(m) on the first call, m = the literal's length; O(1) after.
+    pub(super) fn ascii_finder(&self) -> Option<Arc<memchr::memmem::Finder<'static>>> {
+        self.ascii_finder
+            .get_or_init(|| {
+                let literal = match (&self.prefix, &self.inner) {
+                    (Some(prefix), _) => prefix,
+                    (None, Some(inner)) => &inner.literal,
+                    (None, None) => return None,
+                };
+                AsciiScan::finder(literal)
+            })
+            .clone()
     }
 }
 
@@ -286,7 +307,7 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::LiteralPrefix,
             offered,
         );
-        let ascii = ascii_text().map(|t| Box::new(AsciiScan::literal(t, prefix)));
+        let ascii = ascii_text().map(|t| AsciiScan::literal(t, prefilter.ascii_finder()));
         return ScanPositions::Literal {
             chars,
             prefilter,
@@ -304,7 +325,7 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::LiteralPrefix,
             offered,
         );
-        let ascii = ascii_text().map(|t| Box::new(AsciiScan::literal(t, &needle)));
+        let ascii = ascii_text().map(|t| AsciiScan::literal(t, AsciiScan::finder(&needle)));
         return ScanPositions::Needle {
             chars,
             needle,
@@ -328,7 +349,7 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::InnerLiteral,
             offered,
         );
-        let ascii = ascii_text().map(|t| Box::new(AsciiScan::literal(t, &inner.literal)));
+        let ascii = ascii_text().map(|t| AsciiScan::literal(t, prefilter.ascii_finder()));
         return with_chain(
             ScanPositions::Inner {
                 chars,
@@ -358,8 +379,7 @@ pub(crate) fn regex_scan_positions<'c>(
         );
         let ascii = prefilter
             .first_sweep
-            .and_then(|set| AsciiScan::set(ascii_text()?, set))
-            .map(Box::new);
+            .and_then(|set| AsciiScan::set(ascii_text()?, set));
         return with_chain(
             ScanPositions::FirstChar {
                 chars,

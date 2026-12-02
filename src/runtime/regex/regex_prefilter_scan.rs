@@ -26,7 +26,7 @@ pub(crate) enum ScanPositions<'c> {
         last: usize,
         /// The subject's bytes and the search over them, when the subject
         /// is a long all-ASCII one (`regex_prefilter_ascii`).
-        ascii: Option<Box<AsciiScan>>,
+        ascii: Option<AsciiScan>,
     },
     /// Positions where the value of the pattern's leading `$var` occurs: the
     /// variable was read once for the whole scan (nothing in a code-free
@@ -39,7 +39,7 @@ pub(crate) enum ScanPositions<'c> {
         last: usize,
         /// The subject's bytes and the search over them, when the subject
         /// is a long all-ASCII one (`regex_prefilter_ascii`).
-        ascii: Option<Box<AsciiScan>>,
+        ascii: Option<AsciiScan>,
     },
     /// Positions whose character is in the pattern's first-character set.
     FirstChar {
@@ -50,7 +50,7 @@ pub(crate) enum ScanPositions<'c> {
         last: usize,
         /// The subject's bytes and the search over them, when the subject
         /// is a long all-ASCII one (`regex_prefilter_ascii`).
-        ascii: Option<Box<AsciiScan>>,
+        ascii: Option<AsciiScan>,
     },
     /// Positions consistent with an occurrence of the pattern's required
     /// *inner* literal — each occurrence at `p` admits the window
@@ -73,7 +73,7 @@ pub(crate) enum ScanPositions<'c> {
         exhausted: bool,
         /// The subject's bytes and the search over them, when the subject
         /// is a long all-ASCII one (`regex_prefilter_ascii`).
-        ascii: Option<Box<AsciiScan>>,
+        ascii: Option<AsciiScan>,
     },
     /// `inner` re-filtered by the pattern's ADR-0099 §5 NFA chain (see
     /// [`super::regex_prefilter::Prefilter::chain`]) — a purely additive
@@ -174,7 +174,7 @@ impl Iterator for ScanPositions<'_> {
                     *pos,
                     *last,
                     prefilter.first_sweep,
-                    ascii.as_deref(),
+                    ascii.as_ref(),
                 ) else {
                     *pos = *last + 1;
                     return None;

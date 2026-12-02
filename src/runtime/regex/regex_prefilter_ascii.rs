@@ -23,7 +23,7 @@ pub(super) const ASCII_SCAN_MIN: usize = 256;
 pub(crate) enum AsciiSearch {
     /// A literal's occurrences. `None`: the literal holds a non-ASCII
     /// character, so it occurs nowhere in an ASCII subject.
-    Literal(Option<Finder<'static>>),
+    Literal(Option<Arc<Finder<'static>>>),
     /// The next character of a set of at most three bytes (padded by
     /// repeating one).
     Set { bytes: [u8; 3], len: usize },
@@ -36,16 +36,21 @@ pub(crate) struct AsciiScan {
 }
 
 impl AsciiScan {
-    /// A scan for `needle`'s occurrences.
+    /// The searcher for `needle`'s occurrences in an ASCII subject: `None`
+    /// when it holds a non-ASCII character and so occurs in none. A pattern's
+    /// fixed literal builds it once (`Prefilter::ascii_finder`).
     // Cost: O(m), m = needle.len() (the searcher's setup).
-    pub(super) fn literal(text: Arc<StrBody>, needle: &[char]) -> Self {
-        let finder = needle
-            .iter()
-            .all(char::is_ascii)
-            .then(|| {
-                let bytes: Vec<u8> = needle.iter().map(|&c| c as u8).collect();
-                Finder::new(&bytes).into_owned()
-            });
+    pub(super) fn finder(needle: &[char]) -> Option<Arc<Finder<'static>>> {
+        needle.iter().all(char::is_ascii).then(|| {
+            let bytes: Vec<u8> = needle.iter().map(|&c| c as u8).collect();
+            Arc::new(Finder::new(&bytes).into_owned())
+        })
+    }
+
+    /// A scan for the occurrences of the literal `finder` searches for
+    /// ([`Self::finder`]).
+    // Cost: O(1).
+    pub(super) fn literal(text: Arc<StrBody>, finder: Option<Arc<Finder<'static>>>) -> Self {
         AsciiScan {
             text,
             search: AsciiSearch::Literal(finder),
@@ -146,7 +151,7 @@ mod tests {
             let text = Arc::new(StrBody::from(s.clone()));
             for n in needles {
                 let needle: Vec<char> = n.chars().collect();
-                let scan = AsciiScan::literal(Arc::clone(&text), &needle);
+                let scan = AsciiScan::literal(Arc::clone(&text), AsciiScan::finder(&needle));
                 for (from, last) in [(0, usize::MAX), (0, 5), (7, 200), (299, 300), (400, 10)] {
                     assert_eq!(
                         scan.find_literal(needle.len(), from, last),
