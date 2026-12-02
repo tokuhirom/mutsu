@@ -74,7 +74,7 @@ impl Interpreter {
         if parsed.anchor_start && from_pos != 0 {
             return None;
         }
-        if super::rx::ignoremark_strips_subject(&parsed) {
+        if super::rx::ignoremark_strips_subject(parsed) {
             let stripped = target.stripped();
             let stripped_chars = stripped.chars();
             let stripped_parsed = strip_marks_pattern(parsed);

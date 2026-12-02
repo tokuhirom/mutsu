@@ -218,7 +218,7 @@ impl Interpreter {
         // pattern literals, match on stripped forms, then map positions back.
         // Every recorded span (including sub-captures) is remapped from the
         // stripped space so captured text derives from the original subject.
-        if super::rx::ignoremark_strips_subject(&parsed) {
+        if super::rx::ignoremark_strips_subject(parsed) {
             return self.regex_match_ignoremark_captures(parsed, &target, pkg);
         }
 
