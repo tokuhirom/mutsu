@@ -67,18 +67,11 @@ impl Interpreter {
         });
         // A declarator production's action works on the code object or
         // package it declares (`$method.meta-object does Tallied`, EEL's
-        // `pattern`, a `FOREIGN-LANG` package). In the program's own parse the
-        // object is minted at parse time and the unit adopts it (ADR-19903).
-        // TODO: a module's own compile, which may be precompiled, keeps the
-        // activation interpreter's host and the unit's replay of its actions
-        // (ADR-17243) until precompilation can carry minted objects
-        // (ADR-19903 §2.5, §5).
-        if hosted
-            && !super::compile_time_begin::is_program_parse()
-            && rules.iter().any(|rule| declares_through_host(&rule.name))
-        {
-            return Ok(());
-        }
+        // `pattern`, a `FOREIGN-LANG` package): the object is minted at parse
+        // time and the unit adopts it (ADR-19903). A module whose compile does
+        // that is not cached (`decl_plan::compile_class_body_plan`), so no
+        // precompiled form has to carry the minted object (§5).
+
         let mut declarators: Vec<_> = self
             .regex_state
             .defined_slang_declarators
@@ -152,16 +145,4 @@ impl Interpreter {
             exports: Vec::new(),
         })
     }
-}
-
-/// Whether `rule`, a production a slang overrides, is a declarator whose action
-/// the unit replays against the object it declares (`routine-declarator`,
-/// `scope-declarator`, `package-declarator`): see `load_activating_slang`.
-// Cost: O(n), n = length of `rule`.
-fn declares_through_host(rule: &str) -> bool {
-    let category = rule.split(':').next().unwrap_or(rule);
-    matches!(
-        category,
-        "routine-declarator" | "scope-declarator" | "package-declarator" | "package_declarator"
-    )
 }
