@@ -1414,7 +1414,6 @@ impl Interpreter {
         if pushed_samewith_context {
             self.push_samewith_callable_context(Value::sub_value(data.clone()));
         }
-        let mut ip = 0;
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
         let mut fail_bypass = false;
@@ -1429,8 +1428,7 @@ impl Interpreter {
         // (`vm_task_park`); a resumed one continues where it parked.
         let claim = self.claim_task_root(data, cc, saved_stack_depth);
         let task_frame = !matches!(claim, super::vm_task_park::TaskRootClaim::No);
-        let is_task_root;
-        (ip, is_task_root) = self.task_frame_start(claim, saved_stack_depth);
+        let (mut ip, is_task_root) = self.task_frame_start(claim, saved_stack_depth);
         while ip < cc.ops.len() {
             // JIT entry (ADR-0004 J2): same hook as vm_call_named_inner.rs — at
             // body start, run the whole body natively when the chunk is hot and

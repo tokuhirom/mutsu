@@ -328,6 +328,18 @@ impl Interpreter {
         self.async_state.task_park.armed_call = self.armable_snapshot(code, false);
     }
 
+    /// Whether a parkable frame's routine call site is armed: the routine it
+    /// enters must run where it can join the chain (not in TRIR).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn task_routine_call_armed(&self) -> bool {
+        self.async_state
+            .task_park
+            .armed_call
+            .as_ref()
+            .is_some_and(|call| call.routine)
+    }
+
     // Cost: O(1).
     #[inline]
     pub(super) fn disarm_task_root_call(&mut self) {
