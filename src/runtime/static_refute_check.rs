@@ -63,6 +63,19 @@ struct Site<'ast> {
     args: Vec<&'ast Expr>,
     /// The innermost statement holding the call.
     span: SrcSpan,
+    /// The nested scopes around the call, outermost first (the unit's own
+    /// scope is not listed), and the call's place in source order.
+    scopes: Vec<u32>,
+    order: u32,
+}
+
+/// A `sub` declared in a nested scope (a block, a routine body), which
+/// shadows a routine of its name for the calls that see it.
+struct InnerSub<'ast> {
+    name: &'ast str,
+    scope: u32,
+    order: u32,
+    stmt: &'ast Stmt,
 }
 
 /// What one walk over the unit collects.
@@ -96,6 +109,17 @@ struct Survey<'ast> {
     sites: Vec<Site<'ast>>,
     /// The span of the statement the walk is in.
     span: SrcSpan,
+    /// The scope the walk is in, innermost last: the unit's own scope is 0,
+    /// and every statement list the walk enters is a new one. Statements
+    /// are numbered in source order.
+    scopes: Vec<u32>,
+    next_scope: u32,
+    order: u32,
+    /// Every `sub` declared in a nested scope.
+    inner_subs: Vec<InnerSub<'ast>>,
+    /// How often each name is declared as a method, at any depth: a method
+    /// is no routine a call by name reaches.
+    methods: HashMap<String, usize>,
     /// The flat parameter names of the declaration being walked, which the
     /// walk reports before the same parameters' `ParamDef`s: a parameter
     /// is one declaration, counted once. Cleared at every statement and
@@ -107,22 +131,41 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
         self.flat.clear();
         let outer = self.span;
+        let scope = if self.scopes.is_empty() {
+            0
+        } else {
+            self.next_scope += 1;
+            self.next_scope
+        };
+        self.scopes.push(scope);
         walk_stmts(self, body);
+        self.scopes.pop();
         self.span = outer;
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         self.flat.clear();
+        self.order += 1;
         match stmt {
             Stmt::SetLine(_, span) if *span != SrcSpan::NONE => self.span = *span,
             Stmt::Call { name, args, .. } => {
                 if let Some(args) = static_call_args(args) {
-                    self.sites.push(Site {
+                    self.push_site(name.as_str(), args);
+                }
+            }
+            Stmt::SubDecl { name, .. } => {
+                let scope = self.scopes.last().copied().unwrap_or(0);
+                if scope != 0 {
+                    self.inner_subs.push(InnerSub {
                         name: name.as_str(),
-                        args,
-                        span: self.span,
+                        scope,
+                        order: self.order,
+                        stmt,
                     });
                 }
+            }
+            Stmt::MethodDecl { name, .. } => {
+                *self.methods.entry(name.to_string()).or_insert(0) += 1;
             }
             _ => {}
         }
@@ -137,11 +180,7 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
         if let Expr::Call { name, args, .. } = expr
             && let Some(args) = static_expr_args(args)
         {
-            self.sites.push(Site {
-                name: name.as_str(),
-                args,
-                span: self.span,
-            });
+            self.push_site(name.as_str(), args);
         }
         walk_expr(self, expr);
     }
@@ -191,6 +230,54 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
             }
             _ => {}
         }
+    }
+}
+
+impl<'ast> Survey<'ast> {
+    // Cost: O(d), d = nesting depth of the call.
+    fn push_site(&mut self, name: &'ast str, args: Vec<&'ast Expr>) {
+        self.sites.push(Site {
+            name,
+            args,
+            span: self.span,
+            scopes: self.scopes.get(1..).unwrap_or_default().to_vec(),
+            order: self.order,
+        });
+    }
+
+    /// Which declaration a call of `site` reaches, when a nested scope
+    /// around it declares the name (rakudo's optimizer judges the call
+    /// against that one): `Some(None)` when the call cannot be judged (a
+    /// `multi` there joins the outer candidates; a declaration that cannot be
+    /// judged), `Some(Some(params))` for an `only` sub it can judge, `None`
+    /// when the call reaches the unit's own declaration. A nested
+    /// declaration the call comes before is not the one rakudo's optimizer
+    /// sees: the call is judged against the next one out.
+    // Cost: O(d * i), d = nesting depth, i = nested `sub` declarations.
+    fn inner_callee(&self, site: &Site<'ast>) -> Option<Option<&'ast [ParamDef]>> {
+        for &scope in site.scopes.iter().rev() {
+            let here: Vec<&InnerSub<'ast>> = self
+                .inner_subs
+                .iter()
+                .filter(|sub| sub.scope == scope && sub.name == site.name)
+                .collect();
+            if here.is_empty() {
+                continue;
+            }
+            let judged: Vec<Option<(bool, &'ast [ParamDef])>> =
+                here.iter().map(|sub| judgeable_sub(sub.stmt)).collect();
+            if judged.iter().any(|j| j.is_none_or(|(multi, _)| multi)) {
+                return Some(None);
+            }
+            if !here.iter().any(|sub| sub.order < site.order) {
+                continue;
+            }
+            return Some(match judged.as_slice() {
+                [Some((false, params))] => Some(*params),
+                _ => None,
+            });
+        }
+        None
     }
 }
 
@@ -261,8 +348,20 @@ impl Interpreter {
         let typed_vars = typed_vars(&survey);
         let mut errors: Vec<RuntimeError> = Vec::new();
         for (index, site) in survey.sites.iter().enumerate() {
-            let Some((rules, candidates)) = callees.get(site.name) else {
+            if survey.code_vars.contains(site.name) {
                 continue;
+            }
+            let inner;
+            let (rules, candidates) = match survey.inner_callee(site) {
+                Some(None) => continue,
+                Some(Some(params)) => {
+                    inner = (Rules::Only, vec![params]);
+                    (&inner.0, &inner.1)
+                }
+                None => match callees.get(site.name) {
+                    Some((rules, candidates)) => (rules, candidates),
+                    None => continue,
+                },
             };
             let Some(args) = site
                 .args
@@ -416,37 +515,19 @@ fn callees<'ast>(
     let mut traited: HashSet<&str> = HashSet::new();
     for stmt in stmts {
         match stmt {
-            Stmt::SubDecl {
-                name,
-                name_expr: None,
-                param_defs,
-                signature_alternates,
-                multi,
-                custom_traits,
-                ..
-            } if signature_alternates.is_empty() => {
-                // A user trait runs at BEGIN time and can rewrite the signature
-                // (Deps' `is injected` makes every parameter optional); `__`
-                // traits are mutsu's internal markers.
-                let core = |t: &String, core: &[&str]| core.contains(&t.as_str());
-                if !custom_traits
-                    .iter()
-                    .all(|(t, _)| t.starts_with("__") || core(t, CORE_TRAITS))
-                    || !param_defs
-                        .iter()
-                        .flat_map(|p| &p.traits)
-                        .all(|t| core(t, CORE_PARAM_TRAITS))
-                {
+            Stmt::SubDecl { name, .. } => {
+                let Some((multi, params)) = judgeable_sub(stmt) else {
                     traited.insert(name.as_str());
-                }
-                let rules = if *multi { Rules::Multi } else { Rules::Only };
+                    continue;
+                };
+                let rules = if multi { Rules::Multi } else { Rules::Only };
                 let entry = found.entry(name.as_str()).or_insert((rules, Vec::new()));
                 if entry.0 != rules {
                     entry.1.clear();
                     entry.0 = Rules::Only;
                     continue;
                 }
-                entry.1.push(param_defs.as_slice());
+                entry.1.push(params);
             }
             Stmt::ProtoDecl { name, .. } => *protos.entry(name.as_str()).or_insert(0) += 1,
             _ => {}
@@ -471,7 +552,44 @@ fn callees<'ast>(
                     && !Interpreter::is_test_function_name(name)
             }
         };
-        whole && declared == candidates.len() + protos && !survey.code_vars.contains(*name)
+        // The unit's own declarations: every declaration of the name, less
+        // the `sub`s in nested scopes (judged per call, `Survey::inner_callee`)
+        // and the methods (which no call by name reaches).
+        let nested = survey.inner_subs.iter().filter(|sub| sub.name == *name).count()
+            + survey.methods.get(*name).copied().unwrap_or(0);
+        whole
+            && declared.checked_sub(nested) == Some(candidates.len() + protos)
+            && !survey.code_vars.contains(*name)
     });
     found
+}
+
+/// A `sub` declaration the pass can judge, as whether it is a `multi` and
+/// its parameters: a plain name, one signature, and no user trait. A user
+/// trait runs at BEGIN time and can rewrite the signature (Deps' `is
+/// injected` makes every parameter optional); `__` traits are mutsu's
+/// internal markers.
+// Cost: O(t + p), t = traits, p = parameters.
+fn judgeable_sub(stmt: &Stmt) -> Option<(bool, &[ParamDef])> {
+    let Stmt::SubDecl {
+        name_expr: None,
+        param_defs,
+        signature_alternates,
+        multi,
+        custom_traits,
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    let core = |t: &String, core: &[&str]| core.contains(&t.as_str());
+    let plain = signature_alternates.is_empty()
+        && custom_traits
+            .iter()
+            .all(|(t, _)| t.starts_with("__") || core(t, CORE_TRAITS))
+        && param_defs
+            .iter()
+            .flat_map(|p| &p.traits)
+            .all(|t| core(t, CORE_PARAM_TRAITS));
+    plain.then_some((*multi, param_defs.as_slice()))
 }
