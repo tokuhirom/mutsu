@@ -294,8 +294,10 @@ impl Compiler {
             .and_then(|s| Self::is_definite_return_spec(s))
             .unwrap_or(false);
         let mut sub_compiler = Compiler::new();
-        // A routine nested in a fatal scope fatalizes its call results too.
-        sub_compiler.fatalize_calls = self.fatalize_active();
+        // A routine nested in a fatal scope fatalizes its call results too,
+        // and so does one whose own body holds `use fatal` anywhere.
+        sub_compiler.fatalize_calls =
+            self.fatalize_active() || Self::scope_declares_use_fatal(body);
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
@@ -1496,8 +1498,10 @@ impl Compiler {
         let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
         let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
         let mut sub_compiler = Compiler::new();
-        // A closure nested in a fatal scope fatalizes its call results too.
-        sub_compiler.fatalize_calls = self.fatalize_active();
+        // A closure nested in a fatal scope fatalizes its call results too,
+        // and so does one whose own body holds `use fatal` anywhere.
+        sub_compiler.fatalize_calls =
+            self.fatalize_active() || Self::scope_declares_use_fatal(body);
         sub_compiler.rw_tail = rw_tail;
         sub_compiler.rw_tail_block = rw_tail_block;
         if rw_tail_block {

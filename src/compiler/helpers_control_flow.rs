@@ -1305,14 +1305,6 @@ impl Compiler {
         });
         // Compile main body (last Stmt::Expr/Call leaves value on stack)
         let mut main_leaves_value = false;
-        // Whether the trailing value is a bare container read (`$f`, `@a`,
-        // `%h`) rather than a freshly computed value -- see
-        // `Compiler::stmt_value_is_bare_container_read`. Raku's optimizer
-        // never actually forces a pure variable mention, so a trailing bare
-        // variable holding an unhandled Failure must not retroactively
-        // explode it here either (`try { $f }` where `$f` was made without
-        // `use fatal` lives, even though `$f` is textually the try's tail).
-        let mut tail_is_bare_container_read = false;
         // A braced `try { ... }` (`traps`) is an inlined block like a bare
         // one, so a `FIRST` in it runs on every entry from a phaser scope
         // (#17992). An implicit try region is a callable body or a block's
@@ -1376,7 +1368,6 @@ impl Compiler {
                         // routine's lvalue return (ADR-0059 Slice 2).
                         self.compile_routine_tail_expr(expr);
                         main_leaves_value = true;
-                        tail_is_bare_container_read = Self::stmt_value_is_bare_container_read(expr);
                         continue;
                     } else if let Stmt::Call { name, args, .. } = stmt {
                         self.compile_tail_stmt_call_value(*name, args);
@@ -1456,11 +1447,9 @@ impl Compiler {
         // CATCH returns its tail Failure as a value
         // (`sub { CATCH {...}; Failure.new }` is that Failure; Red's
         // `automatic-transaction` returns one). A tail the CATCH follows is
-        // sunk in place above, which throws it. Skipped entirely for a
-        // bare-container-read tail (see above) — there is nothing to force,
-        // so omitting the check is exactly equivalent to emitting it with the
-        // check disabled.
-        if traps && !tail_is_bare_container_read {
+        // sunk in place above, which throws it. A bare variable tail counts
+        // too: rakudo's `try { $f }` throws an unhandled `$f` (#19910).
+        if traps {
             self.code.emit(OpCode::ThrowIfFailure);
         }
         // Jump over catch/control on success.

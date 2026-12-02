@@ -1116,15 +1116,6 @@ impl Interpreter {
                             // it here — the result array's static readers (`.flat`,
                             // `for`) can't run the VM to force a nested pipe.
                             let val = vm.reify_finite_pipe_value(val)?;
-                            // Under `use fatal`, a Failure produced by the map
-                            // callback must throw immediately rather than be
-                            // collected silently — e.g. `"a".map: *.Int` inside a
-                            // `use fatal` scope should surface X::Str::Numeric.
-                            if vm.module.fatal_mode
-                                && let Some(err) = vm.failure_to_runtime_error_if_unhandled(&val)
-                            {
-                                return Err(err);
-                            }
                             push_map_value(produced, val);
                         }
                         // v6.e `next VALUE` / `last VALUE`: the value is the

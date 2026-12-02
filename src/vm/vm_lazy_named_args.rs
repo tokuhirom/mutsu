@@ -70,7 +70,7 @@ impl Interpreter {
         }
         let taken = self.take_lazy_named_values(code, base);
         Some(self.in_method_call(|vm| {
-            vm.call_method_mut_site_around(code, ip, arity, target_name_idx, target_slot, |vm| {
+            vm.call_method_mut_site_around(code, ip, target_name_idx, target_slot, |vm| {
                 if let Some(result) = vm.try_ctor_early_lane(
                     code,
                     code.const_sym(name_idx),

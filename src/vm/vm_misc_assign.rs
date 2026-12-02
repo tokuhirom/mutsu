@@ -660,12 +660,6 @@ impl Interpreter {
             // (`my $x is default(Nil)` stays Nil, `is default(42)` becomes 42).
             val = def.clone();
         }
-        if self.module.lexical_fatal_mode
-            && !name.contains("__mutsu_")
-            && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
-        {
-            return Err(err);
-        }
         // Validate/coerce against a scalar type constraint. Nil resets to the
         // type object; a non-Nil value that violates the constraint throws
         // X::TypeCheck::Assignment (e.g. `infix:<=>($int, "foo")`), matching the

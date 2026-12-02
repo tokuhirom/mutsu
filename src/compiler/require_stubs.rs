@@ -40,11 +40,13 @@ pub(crate) fn static_require_targets(stmts: &[Stmt]) -> Vec<String> {
 }
 
 /// Whether `body` is the body of a statement-prefix `try STMT`. That form
-/// carries its statement as the one bare `Stmt::Expr` and opens no scope; a
-/// braced `try { ... }` is a block of its own, whose statements start with a
-/// line marker.
+/// carries its one statement and opens no scope: an expression, or the
+/// statement a modifier made of it (`try push @x, $_ for @y` is a `Stmt::For`,
+/// #19910). A braced `try { ... }` is a block of its own, whose statements
+/// start with a line marker.
+// Cost: O(1).
 pub(crate) fn is_prefix_try_body(body: &[Stmt]) -> bool {
-    matches!(body, [Stmt::Expr(_)])
+    matches!(body, [stmt] if !matches!(stmt, Stmt::SetLine(..)))
 }
 
 /// The walk of [`static_require_targets`] (ADR-0137 visitor).

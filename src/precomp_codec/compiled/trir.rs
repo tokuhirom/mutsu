@@ -24,7 +24,6 @@ impl Encode for TrChunk {
             calls,
             methods,
             def_file: _,
-            captured_fatal_mode,
             is_hidden_from_backtrace,
             return_check,
             inline_regions,
@@ -40,7 +39,6 @@ impl Encode for TrChunk {
         name.encode(encoder)?;
         calls.encode(encoder)?;
         methods.encode(encoder)?;
-        captured_fatal_mode.encode(encoder)?;
         is_hidden_from_backtrace.encode(encoder)?;
         return_check.encode(encoder)?;
         inline_regions.encode(encoder)?;
@@ -66,7 +64,6 @@ impl Decode<DecodeCtx> for TrChunk {
             calls: Decode::decode(decoder)?,
             methods: Decode::decode(decoder)?,
             def_file: Default::default(),
-            captured_fatal_mode: Decode::decode(decoder)?,
             is_hidden_from_backtrace: Decode::decode(decoder)?,
             return_check: Decode::decode(decoder)?,
             inline_regions: Decode::decode(decoder)?,
