@@ -90,6 +90,13 @@ impl std::fmt::Debug for CellGuard<'_> {
 
 impl Drop for CellGuard<'_> {
     // Cost: O(1).
+    //
+    // `#[inline]`: a store through a cell drops one guard, and the body is
+    // one relaxed load while no second mutator thread lives. Without the
+    // hint, whether a caller in another codegen unit inlines it depends on
+    // how the crate happens to be partitioned, which moved a store-heavy
+    // benchmark by ~1% on an unrelated parser change (#19860).
+    #[inline]
     fn drop(&mut self) {
         // Runs before the `MutexGuard` field is dropped, so the slot is still
         // held: no other writer can change it between this read and the store.
