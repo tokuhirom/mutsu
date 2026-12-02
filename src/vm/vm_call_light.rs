@@ -1163,7 +1163,12 @@ impl Interpreter {
             self.link_frame_to_code_unit(&cf.code);
         }
         let body_outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut ip = 0;
+            // ADR-19820 §5: a routine a parkable frame calls may join the chain
+            // of parkable frames (`vm_task_park`); a resumed one continues where
+            // it parked.
+            let task_claim = self.claim_routine_frame(cf, saved_stack_depth, false);
+            let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
+            let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
             let mut result = Ok(());
             let mut explicit_return: Option<Value> = None;
             let mut explicit_from_method = false;
@@ -1177,6 +1182,7 @@ impl Interpreter {
                 // (explicit return / fail / error travel as `Err`), so it
                 // threads through the same match arms below.
                 let step = if ip == 0
+                    && !is_task_root
                     && let Some(r) =
                         crate::vm::vm_jit::try_enter(self, &cf.code, compiled_fns, polls)
                 {
@@ -1254,6 +1260,9 @@ impl Interpreter {
                         break;
                     }
                     Err(e) => {
+                        if is_task_root && Self::is_await_park(&e) {
+                            self.park_routine_frame(cf, ip);
+                        }
                         loan_env!(self, restore_let_saves(let_mark));
                         result = Err(e);
                         break;
@@ -1264,6 +1273,9 @@ impl Interpreter {
                 }
             }
             self.current_code = frame_caller_code;
+            if task_frame {
+                self.leave_task_frame(&result);
+            }
             (result, explicit_return, fail_bypass, explicit_from_method)
         }));
         let (result, explicit_return, fail_bypass, explicit_from_method) = match body_outcome {

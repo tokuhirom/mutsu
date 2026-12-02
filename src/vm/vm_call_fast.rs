@@ -249,7 +249,12 @@ impl Interpreter {
         let let_mark = self.let_saves_len();
         // Frame-less path: roll back the line the body's ops advanced to manually.
         let saved_line = self.cur_source_line;
-        let mut ip = 0;
+        // ADR-19820 §5: a routine a parkable frame calls may join the chain
+        // of parkable frames (`vm_task_park`); a resumed one continues where
+        // it parked.
+        let task_claim = self.claim_routine_frame(cf, saved_stack_depth, false);
+        let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
+        let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
         let mut fail_bypass = false;
@@ -261,6 +266,7 @@ impl Interpreter {
             // Tier A-compilable; the native outcome threads through the same
             // match arms below.
             let step = if ip == 0
+                && !is_task_root
                 && let Some(r) = crate::vm::vm_jit::try_enter(self, &cf.code, compiled_fns, polls)
             {
                 ip = cf.code.ops.len();
@@ -318,6 +324,9 @@ impl Interpreter {
                     break;
                 }
                 Err(e) => {
+                    if is_task_root && Self::is_await_park(&e) {
+                        self.park_routine_frame(cf, ip);
+                    }
                     loan_env!(self, restore_let_saves(let_mark));
                     result = Err(e);
                     break;
@@ -328,6 +337,9 @@ impl Interpreter {
             }
         }
         self.current_code = frame_caller_code;
+        if task_frame {
+            self.leave_task_frame(&result);
+        }
 
         let ret_val = if result.is_ok() {
             if self.stack.len() > saved_stack_depth {

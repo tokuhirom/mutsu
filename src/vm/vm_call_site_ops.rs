@@ -41,7 +41,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         self.sync_source_line(code, ip);
-        // ADR-17790/ADR-19820: a parkable `start` body's own `await`.
+        // ADR-17790/ADR-19820: a parkable frame's `await`, or a call of a
+        // routine that may join the chain of parkable frames.
         self.arm_task_root_await(code, ip);
         let r = match &code.ops[ip] {
             OpCode::CallFunc {
@@ -93,6 +94,7 @@ impl Interpreter {
             }
             _ => unreachable!("exec_call_func_site on a non-CallFunc opcode"),
         };
+        self.disarm_task_root_call();
         r.map_err(|mut e| {
             if Self::is_await_park(&e) {
                 // The loops and `try` regions the park unwinds through re-enter
