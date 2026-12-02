@@ -371,10 +371,16 @@ impl Interpreter {
         let mut inner_ip = body_start;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
         while inner_ip < end {
-            // A `given` body is a nested range that cannot resume (ADR-19820).
-            self.enter_task_range();
+            // A `given` body is a nested range that cannot resume (ADR-19820);
+            // counted only while a parkable `start` body runs here.
+            let counted = self.async_state.task_park.active.is_some();
+            if counted {
+                self.enter_task_range();
+            }
             let step = self.exec_one_backedge_polled(code, &mut inner_ip, compiled_fns, polls);
-            self.leave_task_range();
+            if counted {
+                self.leave_task_range();
+            }
             if let Err(e) = step {
                 if e.is_succeed() {
                     self.stack.truncate(stack_base);

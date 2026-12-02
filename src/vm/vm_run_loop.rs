@@ -1133,23 +1133,12 @@ impl Interpreter {
         entry_poll: bool,
     ) -> Result<(), RuntimeError> {
         // A nested range: an `await` inside parks only when the construct
-        // running it can resume it (`TaskPark::ranges`).
-        self.enter_task_range();
-        let r = self.run_range_from_inner(code, from, start, end, compiled_fns, entry_poll);
-        self.leave_task_range();
-        r
-    }
-
-    // Cost: as `run_range_from`.
-    fn run_range_from_inner(
-        &mut self,
-        code: &CompiledCode,
-        from: usize,
-        start: usize,
-        end: usize,
-        compiled_fns: &CompiledFns,
-        entry_poll: bool,
-    ) -> Result<(), RuntimeError> {
+        // running it can resume it (`TaskPark::ranges`). Counted only while a
+        // parkable `start` body runs on this interpreter.
+        let counted = self.async_state.task_park.active.is_some();
+        if counted {
+            self.enter_task_range();
+        }
         let mut ip = from;
         // Same poll placement as the outer loop (`vm_poll::DispatchPolls`);
         // `entry_poll` is false for a loop's condition/step range and when
@@ -1197,12 +1186,18 @@ impl Interpreter {
                     poll_due = ip <= op_ip;
                     continue;
                 }
+                if counted {
+                    self.leave_task_range();
+                }
                 return Err(e);
             }
             poll_due = ip <= op_ip;
             if self.is_halted() {
                 break;
             }
+        }
+        if counted {
+            self.leave_task_range();
         }
         Ok(())
     }
