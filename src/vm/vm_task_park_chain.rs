@@ -1,0 +1,233 @@
+//! The chain of parkable frames of a `start` task (ADR-19820 §5): how a
+//! closure or routine frame claims its place in the chain on entry, and how
+//! a resumed one is rebuilt. The arming, parking and resume records are in
+//! `vm_task_park`.
+
+use super::*;
+use crate::runtime::start_task::{ActiveFrame, ArmedAwait, FrameKey, ParkedFrame};
+
+/// The most frames a task's chain of parkable frames holds. A frame called
+/// deeper is a barrier: an `await` under it blocks. Parkable frames run
+/// interpreted, and a resume replays the chain, so a deep recursion inside a
+/// `start` body keeps the JIT's stack depth (ADR-17392) and a bounded resume
+/// cost by not joining past this.
+const MAX_TASK_CHAIN: usize = 256;
+
+/// What a closure or routine frame claimed on entry.
+pub(crate) enum TaskRootClaim {
+    /// This frame is not parkable, and no chain is active.
+    No,
+    /// This frame is not parkable, but a chain is active: it is on the chain
+    /// as a barrier ([`ActiveFrame::code`] 0), left as a parkable frame is.
+    Barrier,
+    /// A parkable frame (the task root, or a replay-safe closure a parkable
+    /// frame called) on its first run.
+    Fresh,
+    /// A parkable frame rebuilding the frame it parked.
+    Resume(Box<ParkedFrame>),
+}
+
+impl Interpreter {
+    /// Claim a place in the task's chain of parkable frames, when the
+    /// closure frame entering is the `start` block itself (the root), or a
+    /// replay-safe closure called from a parkable frame's armed call site
+    /// (ADR-19820 §5). On a resume, the frame takes the next saved frame of
+    /// the chain, which must be its own.
+    // Cost: O(1), plus `frame_can_replay`'s O(p) for a called closure.
+    pub(super) fn claim_task_root(
+        &mut self,
+        data: &crate::value::SubData,
+        code: &CompiledCode,
+        stack_base: usize,
+    ) -> TaskRootClaim {
+        let park = &mut self.async_state.task_park;
+        let caller = if park.active.is_empty() {
+            match park.root.take_if(|root| root.sub_id == data.id) {
+                Some(root) => {
+                    park.resume_chain = root.resume;
+                    None
+                }
+                None => return TaskRootClaim::No,
+            }
+        } else {
+            // A closure always runs in a call frame of its own, so a
+            // closure that did not join cannot be mistaken for one that did:
+            // it needs no barrier.
+            match self.take_armed_call(false, 1, || {
+                crate::runtime::start_task::frame_can_replay(&data.param_defs, code)
+            }) {
+                Some(call) => Some(call),
+                None => return TaskRootClaim::No,
+            }
+        };
+        self.join_task_chain(FrameKey::Closure(data.id), code, stack_base, caller)
+    }
+
+    /// [`Self::claim_task_root`] for a compiled routine's frame (a named
+    /// sub): it joins the chain when a parkable frame's routine call site
+    /// called it and it is replay-safe; any other routine entered while a
+    /// chain is active is a barrier. `stack_base` is where its operand stack
+    /// starts, and `own_call_frame` whether its call path pushed a call frame
+    /// (the light paths do not). On a resume the frame is rebuilt here.
+    // Cost: O(1) when no task root is active; else O(p) + O(l + s) on a
+    // resume (see `restore_parked_frame`), p = parameters.
+    #[inline]
+    pub(super) fn claim_routine_frame(
+        &mut self,
+        cf: &CompiledFunction,
+        stack_base: usize,
+        own_call_frame: bool,
+    ) -> TaskRootClaim {
+        if self.async_state.task_park.active.is_empty() {
+            return TaskRootClaim::No;
+        }
+        self.claim_routine_frame_cold(cf, stack_base, own_call_frame)
+    }
+
+    #[cold]
+    fn claim_routine_frame_cold(
+        &mut self,
+        cf: &CompiledFunction,
+        stack_base: usize,
+        own_call_frame: bool,
+    ) -> TaskRootClaim {
+        let caller = self.take_armed_call(true, usize::from(own_call_frame), || {
+            crate::runtime::start_task::frame_can_replay(&cf.param_defs, &cf.code)
+        });
+        if caller.is_none() {
+            let frames = self.call_frames.len();
+            self.async_state.task_park.active.push(ActiveFrame {
+                frames,
+                code: 0,
+                stack_base,
+                barrier_base: 0,
+                caller: None,
+            });
+            return TaskRootClaim::Barrier;
+        }
+        self.join_task_chain(Self::routine_key(cf), &cf.code, stack_base, caller)
+    }
+
+    /// The op a closure or routine frame's body starts at, after
+    /// [`Self::claim_task_root`] or [`Self::claim_routine_frame`] answered
+    /// `claim`: a resumed frame is
+    /// rebuilt here. Also answers whether the frame is parkable.
+    // Cost: O(1), or O(l + s) on a resume (see `restore_parked_frame`).
+    #[inline]
+    pub(super) fn task_frame_start(
+        &mut self,
+        claim: TaskRootClaim,
+        saved_stack_depth: usize,
+    ) -> (usize, bool) {
+        match claim {
+            TaskRootClaim::No | TaskRootClaim::Barrier => (0, false),
+            TaskRootClaim::Fresh => (0, true),
+            TaskRootClaim::Resume(frame) => {
+                (self.restore_parked_frame(frame, saved_stack_depth), true)
+            }
+        }
+    }
+
+    /// A routine frame's key in the chain.
+    // Cost: O(1).
+    pub(super) fn routine_key(cf: &CompiledFunction) -> FrameKey {
+        FrameKey::Routine(Arc::as_ptr(&cf.code) as usize)
+    }
+
+    /// The call site armed for a callee entered right below it, if this
+    /// frame is that callee (`routine`: armed by a routine call op, not a
+    /// closure call op) and `can_replay`. Any callee entered takes the arm,
+    /// so only the first frame a call op enters may join the chain: a
+    /// builtin that calls a block again and again re-runs from its start on a
+    /// resume, which is exact only while it is in its first call.
+    // Cost: O(1) plus `can_replay`.
+    fn take_armed_call(
+        &mut self,
+        routine: bool,
+        frames_pushed: usize,
+        can_replay: impl FnOnce() -> bool,
+    ) -> Option<ArmedAwait> {
+        let frames = self.call_frames.len();
+        let park = &mut self.async_state.task_park;
+        let chain_full = park.active.len() >= MAX_TASK_CHAIN;
+        let mut call = park.armed_call.take().filter(|call| {
+            call.call_depth + frames_pushed == frames
+                && call.routine == routine
+                && !chain_full
+                && can_replay()
+        })?;
+        call.stack = std::mem::take(&mut self.async_state.task_park.arm_scratch);
+        Some(call)
+    }
+
+    /// Push the frame entering onto the chain of parkable frames, and pop
+    /// its saved frame on a resume.
+    // Cost: O(1).
+    fn join_task_chain(
+        &mut self,
+        key: FrameKey,
+        code: &CompiledCode,
+        stack_base: usize,
+        caller: Option<ArmedAwait>,
+    ) -> TaskRootClaim {
+        let frames = self.call_frames.len();
+        let park = &mut self.async_state.task_park;
+        park.active.push(ActiveFrame {
+            frames,
+            code: code.ops.as_ptr() as usize,
+            stack_base,
+            barrier_base: park.ranges - park.capable,
+            caller,
+        });
+        match park.resume_chain.pop() {
+            Some(frame) if frame.key == key => TaskRootClaim::Resume(Box::new(frame)),
+            // The chain cannot be followed (it was not this frame that parked
+            // below here): drop the rest, and run this frame fresh. Its
+            // caller re-ran the call it parked at, so this is the call it made.
+            Some(_) => {
+                park.resume_chain.clear();
+                TaskRootClaim::Fresh
+            }
+            None => TaskRootClaim::Fresh,
+        }
+    }
+
+    /// The parkable frame claimed by [`Self::claim_task_root`] is leaving.
+    /// When it parked, its caller (if any) saves itself next, from the
+    /// operand stack its call site armed.
+    // Cost: O(1).
+    #[cold]
+    #[inline(never)]
+    pub(super) fn leave_task_root(&mut self, parked: bool) {
+        let park = &mut self.async_state.task_park;
+        let Some(frame) = park.active.pop() else {
+            return;
+        };
+        if parked && let Some(caller) = frame.caller {
+            park.parked_stack = Some(caller.stack);
+            park.parked_frame_base = caller.frame_base;
+        }
+    }
+
+    /// Rebuild a parkable frame from `frame` over the one the call just
+    /// opened, and answer the instruction to continue at: the `await` or call
+    /// op that parked, or the outermost loop or `try` op it parked in, which
+    /// resumes from the records handed back here.
+    // Cost: O(l + s), l = the frame's locals, s = its saved operand stack.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn restore_parked_frame(
+        &mut self,
+        frame: Box<ParkedFrame>,
+        saved_stack_depth: usize,
+    ) -> usize {
+        let frame = *frame;
+        self.locals.refill_from(&frame.locals);
+        *self.locals.verdicts_mut() = frame.verdicts;
+        self.stack.truncate(saved_stack_depth);
+        self.stack.extend(frame.stack);
+        *self.env_mut() = frame.env;
+        self.async_state.gather_for_loop_resume = frame.loop_resume;
+        frame.ip
+    }
+}
