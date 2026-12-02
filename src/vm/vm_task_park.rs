@@ -34,6 +34,13 @@ use crate::runtime::start_task::{
     AWAIT_PARK_SIGNAL, ActiveFrame, ArmedAwait, FrameKey, ParkedFrame, is_await_call, is_take_call,
 };
 
+/// The most frames a task's chain of parkable frames holds. A frame called
+/// deeper is a barrier: an `await` under it blocks. Parkable frames run
+/// interpreted, and a resume replays the chain, so a deep recursion inside a
+/// `start` body keeps the JIT's stack depth (ADR-17392) and a bounded resume
+/// cost by not joining past this.
+const MAX_TASK_CHAIN: usize = 256;
+
 /// What a closure or routine frame claimed on entry.
 pub(crate) enum TaskRootClaim {
     /// This frame is not parkable, and no chain is active.
@@ -169,8 +176,13 @@ impl Interpreter {
         can_replay: impl FnOnce() -> bool,
     ) -> Option<ArmedAwait> {
         let frames = self.call_frames.len();
-        self.async_state.task_park.armed_call.take().filter(|call| {
-            call.call_depth + frames_pushed == frames && call.routine == routine && can_replay()
+        let park = &mut self.async_state.task_park;
+        let chain_full = park.active.len() >= MAX_TASK_CHAIN;
+        park.armed_call.take().filter(|call| {
+            call.call_depth + frames_pushed == frames
+                && call.routine == routine
+                && !chain_full
+                && can_replay()
         })
     }
 

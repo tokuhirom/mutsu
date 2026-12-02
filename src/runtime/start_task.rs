@@ -213,14 +213,16 @@ pub(crate) fn body_can_park(cc: &CompiledCode) -> bool {
 }
 
 /// Whether a closure or routine a parkable frame calls may join the replayed
-/// chain (ADR-19820 §5.3): its frame can park, and re-running its prologue
-/// (binding `params`) on a resume is unobservable. That holds when no parameter has a default other
+/// chain (ADR-19820 §5.3): its frame can park and has something to park on
+/// (an `await`, or a call that may reach one: a frame that cannot keeps the
+/// JIT), and re-running its prologue (binding `params`) on a resume is
+/// unobservable. That holds when no parameter has a default other
 /// than a literal, a `where` clause, a sub-signature, a shape or a trait with
 /// an argument -- each of which could run code at binding time. (Phasers,
 /// `ENTER` and `FIRST` included, already fail the park shape.)
 // Cost: O(1) after the first call per code object, plus O(p), p = parameters.
 pub(crate) fn frame_can_replay(params: &[crate::ast::ParamDef], cc: &CompiledCode) -> bool {
-    park_shape(cc) & SHAPE_PARKABLE != 0
+    body_can_park(cc)
         && params.iter().all(|pd| {
             matches!(
                 pd.default,
