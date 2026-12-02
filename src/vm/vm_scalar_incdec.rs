@@ -50,6 +50,31 @@ impl Interpreter {
         }
     }
 
+    /// A scalar `++`/`--` opcode's whole arm: the narrow int step
+    /// ([`Self::exec_native_int_step`]) inline, so a proven slot pays no call
+    /// into the generic op, then the generic op and its `state` publish.
+    // Cost: O(1) on the narrow step; as `exec_scalar_incdec_op` otherwise.
+    #[inline(always)]
+    pub(super) fn exec_scalar_incdec_arm(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+        k: IncDec,
+    ) -> Result<(), RuntimeError> {
+        // A proven slot is never `state`, so it has nothing to publish.
+        if let Some(slot) = slot
+            && self.exec_native_int_step(code, slot as usize, k)
+        {
+            return Ok(());
+        }
+        self.exec_scalar_incdec_op(code, name_idx, slot, k)?;
+        if let Some(slot) = slot {
+            self.publish_state_local(code, slot);
+        }
+        Ok(())
+    }
+
     /// The four scalar `++`/`--` opcodes. A scalar attribute is read-modify-
     /// written through its cell (Phase 3 Stage 2).
     // Cost: O(1) for a local or an env scalar; O(d) for `$CALLER::x`, d = frames
@@ -86,7 +111,7 @@ impl Interpreter {
     /// and promotes an untyped one), or when a process-wide store spoiler is
     /// raised; the generic body then runs as before.
     // Cost: O(1).
-    #[inline]
+    #[inline(always)]
     pub(super) fn exec_native_int_step(
         &mut self,
         code: &CompiledCode,
@@ -106,7 +131,7 @@ impl Interpreter {
         }) else {
             return false;
         };
-        if !self.set_local_scalar_fast_metadata_clear_except_type(code, slot) {
+        if !self.narrow_step_metadata_clear(code, slot) {
             return false;
         }
         let new = Value::int(new);

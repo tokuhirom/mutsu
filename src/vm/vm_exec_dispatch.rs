@@ -5376,7 +5376,7 @@ impl Interpreter {
             // -- Postfix operators --
             // Cost: O(1).
             OpCode::PostIncrement(name_idx, slot) => {
-                self.exec_scalar_incdec_op(
+                self.exec_scalar_incdec_arm(
                     code,
                     *name_idx,
                     *slot,
@@ -5385,14 +5385,11 @@ impl Interpreter {
                         prefix: false,
                     },
                 )?;
-                if let Some(slot) = slot {
-                    self.publish_state_local(code, *slot);
-                }
                 *ip += 1;
             }
             // Cost: O(1).
             OpCode::PostDecrement(name_idx, slot) => {
-                self.exec_scalar_incdec_op(
+                self.exec_scalar_incdec_arm(
                     code,
                     *name_idx,
                     *slot,
@@ -5401,9 +5398,6 @@ impl Interpreter {
                         prefix: false,
                     },
                 )?;
-                if let Some(slot) = slot {
-                    self.publish_state_local(code, *slot);
-                }
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key.
@@ -5624,7 +5618,7 @@ impl Interpreter {
             // -- Prefix increment/decrement --
             // Cost: O(1).
             OpCode::PreIncrement(name_idx, slot) => {
-                self.exec_scalar_incdec_op(
+                self.exec_scalar_incdec_arm(
                     code,
                     *name_idx,
                     *slot,
@@ -5633,14 +5627,11 @@ impl Interpreter {
                         prefix: true,
                     },
                 )?;
-                if let Some(slot) = slot {
-                    self.publish_state_local(code, *slot);
-                }
                 *ip += 1;
             }
             // Cost: O(1).
             OpCode::PreDecrement(name_idx, slot) => {
-                self.exec_scalar_incdec_op(
+                self.exec_scalar_incdec_arm(
                     code,
                     *name_idx,
                     *slot,
@@ -5649,9 +5640,6 @@ impl Interpreter {
                         prefix: true,
                     },
                 )?;
-                if let Some(slot) = slot {
-                    self.publish_state_local(code, *slot);
-                }
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key.

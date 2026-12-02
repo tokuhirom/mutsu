@@ -416,6 +416,16 @@ impl Interpreter {
         self.metadata_clear_except_type_impl::<false>(code, idx)
     }
 
+    /// [`Self::set_local_scalar_fast_metadata_clear_except_type`] for a slot
+    /// [`CompiledCode::native_int_step_slot`] proved: that proof settles every
+    /// static term `LEAN` skips except the chunk's `our` locals, asked here.
+    /// Inlined into the `++`/`--` arm.
+    // Cost: O(1).
+    #[inline(always)]
+    pub(super) fn narrow_step_metadata_clear(&self, code: &CompiledCode, idx: usize) -> bool {
+        code.our_locals.is_empty() && self.metadata_clear_except_type_impl::<true>(code, idx)
+    }
+
     /// [`Self::set_local_scalar_fast_metadata_clear_except_type`], with the
     /// terms a `vm_lean_store_slot::LeanStoreSlot` settled at JIT compile time skipped when
     /// `LEAN` (see [`Self::exec_set_local_scalar_lean`]).
