@@ -14,6 +14,19 @@ impl NanBox {
         NanBox(pack_gc(Kind::Uni, crate::gc::Gc::new(u)))
     }
 
+    /// The word of an `Int`: packed inline when it fits the 48-bit payload,
+    /// boxed otherwise. The inline case is a shift and a mask, so it does not
+    /// go through [`Self::from_repr`]'s full encode (#19294).
+    // Cost: O(1); one allocation for a value outside the 48-bit range.
+    #[inline(always)]
+    pub(in crate::value) fn from_int(v: i64) -> NanBox {
+        if small_int_fits(v) {
+            NanBox(pack_small_int(v))
+        } else {
+            Self::from_repr(ValueRepr::Int(v))
+        }
+    }
+
     pub(in crate::value) fn from_repr(repr: ValueRepr) -> NanBox {
         let word = match repr {
             ValueRepr::Int(v) => {

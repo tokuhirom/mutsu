@@ -280,17 +280,10 @@ pub(crate) struct MethodRow {
     pub(crate) named: &'static [&'static str],
 }
 
+/// The test-side twin of [`super::PackedRow::arities`], for the rows the
+/// families declare.
+#[cfg(test)]
 impl MethodRow {
-    /// Bind ordinary named parameters by value; capture relays keep cells.
-    // Cost: O(n + k), n = named arguments, k = copied key bytes. Rakudo: O(n) -- see #9252.
-    pub(super) fn bind_named<'a>(&self, args: &'a [Value]) -> std::borrow::Cow<'a, [Value]> {
-        if self.flags.contains(RowFlags::RAW_NAMED) {
-            std::borrow::Cow::Borrowed(args)
-        } else {
-            crate::value::call_args::read_named_args(args)
-        }
-    }
-
     /// The arities the table registers the row at: its own, or for a slurpy
     /// row every one from its own up to 7.
     // Cost: O(1).
@@ -299,37 +292,6 @@ impl MethodRow {
             self.arity..=7
         } else {
             self.arity..=self.arity
-        }
-    }
-
-    /// The error the type object `type_name` gets from this row, when its
-    /// invocant is `:D` ([`RowFlags::DEFINITE`], [`RowFlags::DEFINITE_MULTI`]);
-    /// `None` when the row says nothing about a type object, so the call goes
-    /// on to the next candidate.
-    // Cost: O(n), n = chars of the message.
-    pub(crate) fn type_object_refusal(&self, type_name: &str) -> Option<RuntimeError> {
-        if self.flags.contains(RowFlags::DEFINITE) {
-            Some(RuntimeError::parameter_invalid_concreteness(
-                self.owner, type_name, self.name, "self", true, true,
-            ))
-        } else if self.flags.contains(RowFlags::IMMUTABLE) {
-            Some(
-                crate::runtime::methods_signature_errors::make_x_immutable_error(
-                    self.name, self.owner,
-                ),
-            )
-        } else if self.flags.contains(RowFlags::DEFINITE_MULTI) {
-            Some(
-                crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
-                    self.name,
-                    type_name,
-                    false,
-                    "",
-                    &[],
-                ),
-            )
-        } else {
-            None
         }
     }
 }

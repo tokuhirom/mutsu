@@ -67,6 +67,7 @@
 
 use super::super::*;
 use super::regex_prefilter_analysis::{Analyzer, Derivation, derive};
+use super::regex_prefilter_ascii::{ASCII_SCAN_MIN, AsciiScan};
 use super::regex_prefilter_chain::{Chain, build_chain};
 use super::regex_prefilter_firstset::FirstSet;
 use super::regex_prefilter_inner::{InnerLiteral, required_inner_literal};
@@ -119,6 +120,11 @@ pub(crate) struct Prefilter {
     /// `first`'s [`FirstSet::sweep_set`], worked out once for the pattern
     /// rather than on every candidate search.
     pub(super) first_sweep: Option<[char; 4]>,
+    /// The byte searcher for `prefix` (or, without one, `inner`'s literal)
+    /// over an all-ASCII subject, built on the first long ASCII scan: a `:g`
+    /// loop scans once per match, and building it per scan would cost more
+    /// than a short gap's search (`regex_prefilter_ascii`).
+    ascii_finder: std::sync::OnceLock<Option<Arc<memchr::memmem::Finder<'static>>>>,
 }
 
 impl Prefilter {
@@ -141,7 +147,23 @@ impl Prefilter {
             first,
             chain,
             min_len,
+            ascii_finder: std::sync::OnceLock::new(),
         }
+    }
+
+    /// [`Self::ascii_finder`]'s searcher, built on first use.
+    // Cost: O(m) on the first call, m = the literal's length; O(1) after.
+    pub(super) fn ascii_finder(&self) -> Option<Arc<memchr::memmem::Finder<'static>>> {
+        self.ascii_finder
+            .get_or_init(|| {
+                let literal = match (&self.prefix, &self.inner) {
+                    (Some(prefix), _) => prefix,
+                    (None, Some(inner)) => &inner.literal,
+                    (None, None) => return None,
+                };
+                AsciiScan::finder(literal)
+            })
+            .clone()
     }
 }
 
@@ -267,6 +289,12 @@ pub(crate) fn regex_scan_positions<'c>(
     // once, not about how far the caller happened to iterate before an early
     // return.
     let offered = chars.len().saturating_sub(from).saturating_add(1);
+    // A long all-ASCII subject is searched by bytes (`regex_prefilter_ascii`).
+    let ascii_text = || {
+        (chars.len() >= ASCII_SCAN_MIN)
+            .then(|| super::regex_helpers::current_ascii_subject(chars))
+            .flatten()
+    };
 
     if let Some(prefix) = prefilter.prefix.as_deref() {
         // A match must both contain the prefix at its start and be long
@@ -279,11 +307,13 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::LiteralPrefix,
             offered,
         );
+        let ascii = ascii_text().map(|t| AsciiScan::literal(t, prefilter.ascii_finder()));
         return ScanPositions::Literal {
             chars,
             prefilter,
             pos: from,
             last,
+            ascii,
         };
     }
 
@@ -295,11 +325,13 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::LiteralPrefix,
             offered,
         );
+        let ascii = ascii_text().map(|t| AsciiScan::literal(t, AsciiScan::finder(&needle)));
         return ScanPositions::Needle {
             chars,
             needle,
             pos: from,
             last,
+            ascii,
         };
     }
 
@@ -317,6 +349,7 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::InnerLiteral,
             offered,
         );
+        let ascii = ascii_text().map(|t| AsciiScan::literal(t, prefilter.ascii_finder()));
         return with_chain(
             ScanPositions::Inner {
                 chars,
@@ -326,6 +359,7 @@ pub(crate) fn regex_scan_positions<'c>(
                 search: from,
                 window_end: None,
                 exhausted: false,
+                ascii,
             },
             chars,
             prefilter,
@@ -343,12 +377,16 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::FirstCharSet,
             offered,
         );
+        let ascii = prefilter
+            .first_sweep
+            .and_then(|set| AsciiScan::set(ascii_text()?, set));
         return with_chain(
             ScanPositions::FirstChar {
                 chars,
                 prefilter: Arc::clone(&prefilter),
                 pos: from,
                 last,
+                ascii,
             },
             chars,
             prefilter,

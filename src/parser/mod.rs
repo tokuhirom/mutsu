@@ -132,6 +132,7 @@ mod parse_result;
 mod pod_delimited;
 mod primary;
 mod quote_shadow;
+mod quoted_char;
 mod sink_describe;
 pub(crate) mod sink_warn;
 pub(crate) mod soft_sorry;

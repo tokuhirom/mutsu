@@ -5,7 +5,7 @@
 //! positional ones, once, whichever entry the call came through. The checks a
 //! row's handler used to repeat (or silently skip) live here.
 
-use super::{Handler, MethodRow, Named, Receiver, ReceiverPlace, RowFlags, RowId, mutating, row};
+use super::{Handler, Named, PackedRow, Receiver, ReceiverPlace, RowFlags, RowId, mutating, row};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{DispatchShape, RuntimeError, Value};
@@ -21,7 +21,7 @@ type Answer = (Result<Value, RuntimeError>, bool);
 // Cost: O(n + k) plus the handler, n = named args, k = key bytes. Rakudo: O(n) -- see #9252.
 #[inline]
 fn call(
-    row: &MethodRow,
+    row: &PackedRow,
     interp: Option<&mut Interpreter>,
     target: &Value,
     positional: &[Value],
@@ -38,9 +38,9 @@ fn call(
     // A `.pick`/`.roll` row with no interpreter cannot run user code, so it
     // is a leaf read too: it reads the live receiver under the stripe instead
     // of a whole-node snapshot (ADR-0068 §22).
-    let sample_leaf = crate::value::container_read::is_element_sample_read(row.name)
+    let sample_leaf = crate::value::container_read::is_element_sample_read(row.name())
         && !row.handler.needs_interp();
-    let leaf_read = sample_leaf || crate::value::container_read::is_leaf_structure_read(row.name);
+    let leaf_read = sample_leaf || crate::value::container_read::is_leaf_structure_read(row.name());
     let _read_exclusion = if crate::value::container_lock::multi_mutator_threads_live() && leaf_read
     {
         crate::value::container_lock::ContainerStructGuard::acquire_for(None, target)
@@ -56,7 +56,7 @@ fn call(
     let snapshot = if sample_leaf {
         None
     } else {
-        crate::value::container_read::snapshot_read_receiver(row.name, target)
+        crate::value::container_read::snapshot_read_receiver(row.name(), target)
     };
     let target = snapshot.as_ref().unwrap_or(target);
     let answer = match row.handler {
@@ -84,7 +84,7 @@ fn call(
     // stack truncated its text; raise instead of answering with it.
     answer.map(|(result, rerunnable)| {
         let result =
-            result.map(|value| super::native_array_result::retype(target, row.name, value));
+            result.map(|value| super::native_array_result::retype(target, row.name(), value));
         (crate::value::render_guard::check_render(result), rerunnable)
     })
 }
@@ -94,13 +94,13 @@ fn call(
 /// `row` is one of `Any`'s methods written on `self.iterator`; `None` for every
 /// other row or receiver.
 // Cost: O(1) for any row but `Any`'s; O(m) name scan otherwise, m = 18.
-fn iterated_receiver(row: &MethodRow, target: &Value) -> Option<Value> {
-    if row.owner != "Any" {
+fn iterated_receiver(row: &PackedRow, target: &Value) -> Option<Value> {
+    if row.owner() != "Any" {
         return None;
     }
     let pairs = super::io_path_parts_pairs(target)?;
     super::ANY_VIA_ITERATOR
-        .contains(&row.name)
+        .contains(&row.name())
         .then(|| Value::array(pairs))
 }
 
@@ -330,7 +330,7 @@ pub(crate) fn invoke_mut(
             let profile = interp.format_call_arg_profile(args);
             return Some(Err(
                 crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
-                    row(id).name,
+                    row(id).name(),
                     &type_name.resolve(),
                     false,
                     &profile,
@@ -448,7 +448,7 @@ pub(crate) fn admits(id: RowId, args: &[Value]) -> bool {
 }
 
 #[inline]
-fn admits_row(row: &MethodRow, args: &[Value]) -> bool {
+fn admits_row(row: &PackedRow, args: &[Value]) -> bool {
     if row.flags.contains(RowFlags::INDEX_ARG) {
         // Any other index is bound through its `.Int` (`index_arg`).
         args.iter()
@@ -492,7 +492,7 @@ fn dispatch(
             // A `%?RESOURCES` entry shares the `IO::Path` rows but answers a short
             // list of them (#16206).
             Some(id)
-                if super::row(id).owner == "IO::Path"
+                if super::row(id).owner() == "IO::Path"
                     && super::distribution_resource::declines(target, method) =>
             {
                 return None;
@@ -898,7 +898,7 @@ pub(crate) fn answer_shapeless(
     // `Cool`'s text methods are `self.Str.METHOD`: an instance with a `Str`
     // method of its own is read through it, not through its built-in string
     // form (`class C is Cool { method Str { "cool " } }; C.new.uc` is `COOL `).
-    if row(id).owner == "Cool"
+    if row(id).owner() == "Cool"
         && cool_text_for_shapeless(method.as_str())
         && let crate::value::ValueView::Instance { class_name, .. } = target.view()
         && let Some(interp) = interp.as_deref_mut()
@@ -940,7 +940,7 @@ pub(crate) fn answer_shapeless(
     // `Cool.UInt` reads `$*TOLERANCE` for a `Complex` (§9.92); the other rows
     // found here are pure.
     let interp = interp.filter(|_| {
-        row(id).owner == "Mu"
+        row(id).owner() == "Mu"
             || method == crate::sym!("ACCEPTS")
             || shapeless_name_bits(method) & name_bits::COERCE != 0
             // An interpreter row has no answer without one (a count-taking
@@ -1458,11 +1458,11 @@ pub(crate) fn shapeless_row(
 /// declines.
 // Cost: O(a) for a names the row binds; otherwise O(a * k * n), k = rows named
 // the method, n = names each declares.
-fn bind_named(row: &MethodRow, named: Vec<Value>) -> Option<Vec<Value>> {
+fn bind_named(row: &PackedRow, named: Vec<Value>) -> Option<Vec<Value>> {
     if named.iter().all(|pair| names_declared(row, pair)) {
         return Some(named);
     }
-    let method = Symbol::intern(row.name);
+    let method = Symbol::intern(row.name());
     let mut bound = Vec::with_capacity(named.len());
     for pair in named {
         if names_declared(row, &pair) {
@@ -1481,7 +1481,7 @@ fn bind_named(row: &MethodRow, named: Vec<Value>) -> Option<Vec<Value>> {
 
 /// Whether the named argument `pair` is one `row` binds.
 // Cost: O(n), n = names the row declares.
-fn names_declared(row: &MethodRow, pair: &Value) -> bool {
+fn names_declared(row: &PackedRow, pair: &Value) -> bool {
     if row.flags.contains(RowFlags::ANY_NAMED) {
         return true;
     }

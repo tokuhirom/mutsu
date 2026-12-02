@@ -1598,6 +1598,16 @@ impl Value {
         self.0.is_container_ref()
     }
 
+    /// Whether an element store may overwrite this word in place, decided
+    /// from its kind tag without building a view: the element's own container
+    /// (a cell, a `Scalar`, a `Proxy`, a variable reference) takes the store
+    /// itself, and a `Pair` may be a binding marker its view has to settle.
+    // Cost: O(1).
+    #[inline(always)]
+    pub(crate) fn element_store_shape(&self) -> nanbox::ElementStoreShape {
+        self.0.element_store_shape()
+    }
+
     /// Whether this `ContainerRef` holder carries the itemized flavour.
     pub fn container_ref_is_itemized(&self) -> bool {
         self.0.is_container_ref_itemized() || self.0.is_container_ref_bound_itemized()

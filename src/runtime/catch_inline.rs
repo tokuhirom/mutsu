@@ -32,7 +32,12 @@ impl Interpreter {
     /// `succeed` — have their own routing and must never be diverted into a CATCH
     /// handler here.
     pub(crate) fn is_inline_catchable(err: &RuntimeError) -> bool {
-        err.control.is_none() && err.return_value.is_none() && !err.is_leave
+        err.control.is_none()
+            && err.return_value.is_none()
+            && !err.is_leave
+            // A `start` body parking at an `await` (ADR-17790) is a suspension,
+            // not an exception: no CATCH may see it.
+            && !Self::is_await_park(err)
     }
 
     /// Whether the method named by `name_idx` is a *resumable throw site* — a

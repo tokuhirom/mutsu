@@ -9,12 +9,13 @@ use crate::value::DispatchShape;
 /// effects, and the debug cross-check cannot apply a mutation twice.
 #[test]
 fn a_mut_row_is_found_by_no_shape() {
-    for row in rows().filter(|row| row.handler.is_mut()) {
+    for (id, row) in rows().enumerate().filter(|(_, row)| row.handler.is_mut()) {
+        let packed = super::super::row(super::super::RowId::from_bits(id as u16));
         let name = Symbol::intern(row.name);
         for shape in DispatchShape::ALL {
             for arity in row.arities() {
                 assert!(
-                    lookup(shape, name, arity).is_none_or(|found| !std::ptr::eq(found, row)),
+                    lookup(shape, name, arity).is_none_or(|found| !std::ptr::eq(found, packed)),
                     "{}.{} (a Mut row) is reachable by the {shape:?} shape",
                     row.owner,
                     row.name,

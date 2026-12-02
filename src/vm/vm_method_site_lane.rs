@@ -436,8 +436,8 @@ impl Interpreter {
             "the method-table lane disagrees with the full call path for .{} \
              (row owner {}) at ip {ip} -- a probe the lane skips now claims this call\n  \
              lane: {lane:?}\n  full: {full_rendered:?}",
-            method_table::row(answer.row).name,
-            method_table::row(answer.row).owner,
+            method_table::row(answer.row).name(),
+            method_table::row(answer.row).owner(),
         );
         let _ = code;
         full

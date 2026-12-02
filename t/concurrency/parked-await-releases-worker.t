@@ -10,7 +10,7 @@ use Test;
 #
 # Each case runs in a child process, so a limit or a hang stays there.
 
-plan 9;
+plan 11;
 
 my $exe = $*EXECUTABLE.absolute;
 
@@ -110,8 +110,8 @@ else {
     is-deeply ($rc, $out), (0, "Broken\nTrue"), 'a broken awaited promise breaks the start';
 }
 
-# 6. An `await` the body cannot park at (inside a loop, a `try`, a called
-#    sub) still works, by blocking.
+# 6. An `await` in a loop, a `try` or a called sub works, whether it parks
+#    (a `for`, a `try`: ADR-19820 §2) or blocks (a called sub).
 {
     my ($rc, $out) = run-child(q:to/CODE/);
         my @p = Promise.new xx 3;
@@ -187,4 +187,55 @@ else {
         say $!.message;
         CODE
     is-deeply ($rc, $out), (0, "200\nlate"), 'a 200-task await chain, and a die after resuming';
+}
+
+# 10. ADR-19820 stage 2: an `await` inside a `for` loop (over a list or an
+#     integer range, nested, mid-expression, with next/last) and inside a
+#     `try` region parks; one inside `while` or `given` blocks. A CATCH never
+#     sees the park itself, only a broken promise.
+{
+    my ($rc, $out) = run-child(q:to/CODE/);
+        my @p = Promise.new xx 6;
+        my @t;
+        @t.push: start { my @r; for @p[0..2] -> $q { my $v = await $q; @r.push($v) }; @r.join(',') };
+        @t.push: start { my $s = 0; for ^3 -> $i { $s += 10 * await @p[$i] }; $s };
+        @t.push: start { my @r; for ^2 -> $i { for ^2 -> $j { @r.push("$i$j:" ~ await @p[$i + $j]) } }; @r.join(' ') };
+        @t.push: start { my $x = try { (await @p[3]) + 1 }; $x };
+        @t.push: start { my $r = try { await @p[5]; 'no' } // 'caught'; $r };
+        @t.push: start { try { CATCH { default { print "inner caught {.message};" } }; await @p[5] }; 'after' };
+        @t.push: start { my @r; for ^4 -> $i { next if $i == 1; last if $i == 3; @r.push(await @p[$i]) }; @r.join(',') };
+        @t.push: start { my $n = 0; my $s = 0; while $n < 2 { $s += await @p[$n]; $n++ }; given 1 { $s += await @p[$_] }; $s };
+        sleep 0.1;
+        .keep($++ + 1) for @p[0..4];
+        @p[5].break('bad');
+        say (await @t).raku;
+        CODE
+    is-deeply ($rc, $out),
+        (0, 'inner caught bad;("1,2,3", 60, "00:1 01:2 10:2 11:3", 5, "caught", "after", "1,3", 5)'),
+        'awaits inside for loops and try regions';
+}
+
+# 11. 300 tasks parked inside a `for` loop's `try` hold no threads.
+if $has-proc {
+    my ($rc, $out) = run-child(q:to/CODE/);
+        my $starter = Promise.new;
+        my (@ready, @worker);
+        for ^300 -> $id {
+            @ready.push: my $ready = Promise.new;
+            @worker.push: start {
+                my $s = 0;
+                for ^2 -> $k { $ready.keep if $k == 0; try { $s += await $starter } }
+                $s + $id
+            }
+        }
+        await @ready;
+        sleep 0.2;
+        say '/proc/self/task'.IO.dir.elems < 64;
+        $starter.keep(1);
+        say (await @worker).sum;
+        CODE
+    is-deeply ($rc, $out), (0, "True\n45450"), '300 tasks parked in a loop hold no threads';
+}
+else {
+    skip 'no /proc/self/task', 1;
 }

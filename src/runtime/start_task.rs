@@ -32,16 +32,32 @@ pub(crate) struct TaskPark {
     /// of the block whose frame is the task root, and the frame to resume.
     /// The block's frame claims it on entry.
     pub(crate) root: Option<TaskRoot>,
-    /// Armed by the task-root frame right before it executes an `await`
-    /// call, and taken by the first `await` builtin that runs. That one may
-    /// park only if it runs at the depth recorded here, i.e. it is the call
-    /// the root frame made, not one nested in a routine `await` resolved to.
+    /// The claimed task root while its frame runs.
+    pub(crate) active: Option<ActiveRoot>,
+    /// Nested interpreter ranges entered and not yet left
+    /// (`run_range_from`, a `given` body), and how many of them belong to a
+    /// construct that can resume one of its iterations exactly (a `for` over
+    /// a list or an integer range, a `try` region). An `await` may park only
+    /// while every range between it and the task root is such a construct's
+    /// (ADR-19820 §2).
+    pub(crate) ranges: i64,
+    pub(crate) capable: i64,
+    /// Armed by the task-root frame's `await` call site, and taken by the
+    /// first `await` builtin that runs. That one may park only if it runs at
+    /// the depth recorded here, i.e. it is the call the root frame made, not
+    /// one nested in a routine `await` resolved to.
     pub(crate) armed: Option<ArmedAwait>,
     /// The unresolved promise the parking `await` waits for.
     pub(crate) parked_on: Option<crate::value::SharedPromise>,
-    /// The armed operand stack of the parking `await`, handed back to the
-    /// root frame to save.
+    /// The armed operand stack of the parking `await` (from the frame's base,
+    /// [`Self::parked_frame_base`]). Each construct the park unwinds through
+    /// splits its own part off the top ([`Self::body_stacks`]); what is left
+    /// is the root frame's.
     pub(crate) parked_stack: Option<Vec<Value>>,
+    pub(crate) parked_frame_base: usize,
+    /// The operand stacks of the constructs a park unwound through,
+    /// innermost first; a resume hands them back outermost first.
+    pub(crate) body_stacks: Vec<Vec<Value>>,
     /// The saved frame of a body that parked.
     pub(crate) parked_frame: Option<ParkedFrame>,
 }
@@ -52,22 +68,38 @@ pub(crate) struct TaskRoot {
     pub(crate) resume: Option<ParkedFrame>,
 }
 
+/// See [`TaskPark::active`]: the root frame's call depth and code, and
+/// `ranges - capable` when it was claimed.
+#[derive(Clone, Copy)]
+pub(crate) struct ActiveRoot {
+    pub(crate) frames: usize,
+    pub(crate) code: usize,
+    pub(crate) barrier_base: i64,
+}
+
 /// See [`TaskPark::armed`].
 pub(crate) struct ArmedAwait {
     pub(crate) call_depth: usize,
     /// The root frame's operand stack before the `await` op ran, arguments
-    /// included: resuming re-runs the op on it.
+    /// included, from the frame's base: resuming re-runs the op on it.
     pub(crate) stack: Vec<Value>,
+    pub(crate) frame_base: usize,
 }
 
 /// A parked body's frame.
 pub(crate) struct ParkedFrame {
-    /// The `await` call op, re-run on resume.
+    /// The op to continue at: the `await` call op, re-run on resume, or the
+    /// outermost loop/`try` op the park unwound through, re-entered with
+    /// [`Self::loop_resume`].
     pub(crate) ip: usize,
     pub(crate) locals: Vec<Value>,
     pub(crate) verdicts: crate::runtime::locals::SlotVerdicts,
     pub(crate) stack: Vec<Value>,
     pub(crate) env: crate::env::Env,
+    /// The resume records of the loops and `try` regions the park unwound
+    /// through (the records a lazy `gather` suspends with, ADR-19820 §2).
+    pub(crate) loop_resume: Option<crate::value::ForLoopResumeState>,
+    pub(crate) body_stacks: Vec<Vec<Value>>,
 }
 
 /// Whether `op` is a call of the `await` routine.
@@ -176,7 +208,9 @@ impl StartTask {
         thread_interp.leave_worker_warm_caches(forked_with);
         let park = &mut thread_interp.async_state.task_park;
         park.root = None;
+        park.active = None;
         park.armed = None;
+        park.parked_stack = None;
         let parked_on = park.parked_on.take();
         let parked_frame = park.parked_frame.take();
         match result {

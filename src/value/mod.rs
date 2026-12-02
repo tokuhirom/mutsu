@@ -699,6 +699,7 @@ mod rakuast_replace_body;
 pub(crate) mod shaped_array;
 pub(crate) mod shaped_hash;
 pub(crate) use nanbox::CONTAINER_CELLS;
+pub(crate) use nanbox::ElementStoreShape;
 #[cfg(feature = "jit")]
 pub(crate) use nanbox::jit_words;
 pub(crate) mod buf_bytes;
@@ -3335,7 +3336,7 @@ impl Value {
 
     #[inline]
     pub(in crate::value) fn Int(v: i64) -> Value {
-        Value::from_repr(ValueRepr::Int(v))
+        Value(nanbox::NanBox::from_int(v))
     }
     #[inline]
     pub(in crate::value) fn BigInt(v: Arc<NumBigInt>) -> Value {

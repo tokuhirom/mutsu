@@ -113,6 +113,11 @@ impl Interpreter {
                     .and_then(|s| s.loop_ip())
                     .filter(|lip| *lip > body_start && *lip < loop_end)
             });
+        // A parked `await` resuming in this body gets the body's operand stack
+        // back before its first iteration re-enters (ADR-19820 §2).
+        if nested_entry.is_some() {
+            self.resume_body_stack();
+        }
 
         // Pre-mark readonly before the loop to avoid per-iteration HashSet
         // insertions. The for loop parameter is readonly for the duration.
@@ -181,7 +186,11 @@ impl Interpreter {
         #[cfg(feature = "jit")]
         let mut kernel_try_at = Some(i);
         // The body's native entry, looked up once rather than per iteration.
-        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(body_start, loop_end);
+        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(
+            body_start,
+            loop_end,
+            self.in_task_root_frame(code),
+        );
         // Only a loop with source variables writes its item back.
         let writes_back = !spec.source_var_names.is_empty();
         // A loop whose parameter lives only in its slot, with nothing else to
@@ -189,7 +198,9 @@ impl Interpreter {
         // (`vm_jit_loop_driver`): the loop itself runs natively.
         #[cfg(feature = "jit")]
         let mut driver = super::vm_jit_loop_driver::DriverSlot::new(
-            spec.param_slot_only
+            // A parkable `start` body's own loops stay interpreted (ADR-19820).
+            !self.in_task_root_frame(code)
+                && spec.param_slot_only
                 && !spec.is_rw
                 && param_name.is_some()
                 && code.state_locals.is_empty()
@@ -358,8 +369,16 @@ impl Interpreter {
                     }
                     Err(e)
                         if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
+                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL
+                            || Self::is_await_park(&e) =>
                     {
+                        // A parked `await` (ADR-19820) re-runs its own op on
+                        // resume, with this body's operand stack handed back;
+                        // a `take` continues right after itself.
+                        let parked_await = Self::is_await_park(&e);
+                        if parked_await {
+                            self.split_parked_body_stack(stack_base);
+                        }
                         // Save for-loop state for gather coroutine resumption.
                         // A state already in the slot belongs to a loop nested
                         // inside this body: chain it (and re-enter the CURRENT
@@ -384,7 +403,8 @@ impl Interpreter {
                         if take_site.is_some() {
                             e.set_take_suspend_site(None);
                         }
-                        let resume_body_ip = take_site.map(|(_, t)| t + 1);
+                        let resume_body_ip =
+                            take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
                         self.async_state.gather_for_loop_resume =
                             Some(crate::value::ForLoopResumeState::IntRange {
                                 current: if nested.is_some() || resume_body_ip.is_some() {
