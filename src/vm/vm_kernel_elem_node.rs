@@ -50,38 +50,6 @@ pub(super) fn with_plain_array_node<R>(
     }
 }
 
-/// [`with_plain_array_node`] handing `f` the node's `Gc` handle, for a
-/// helper that writes the node in place: the same checks, no refcount bump.
-// Cost: O(1) plus `f` (one uncontended cell lock for a cell).
-#[inline(always)]
-pub(super) fn with_plain_array_gc<R>(
-    interp: &Interpreter,
-    slot: u32,
-    f: impl FnOnce(&crate::gc::Gc<ArrayData>) -> Option<R>,
-) -> Option<R> {
-    let word = interp.locals.get(slot as usize)?;
-    match word.view() {
-        ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray) => {
-            array_node_served(&items).then_some(())?;
-            f(&items)
-        }
-        ValueView::ContainerRef(cell) => {
-            if word.container_ref_is_itemized() {
-                return None;
-            }
-            let inner = cell.lock().ok()?;
-            match inner.view() {
-                ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray) => {
-                    array_node_served(&items).then_some(())?;
-                    f(&items)
-                }
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
 /// The array node the slot holds, in its own word or inside its binding cell,
 /// when the node is one the lane serves ([`array_node_served`]).
 // Cost: O(1) (one refcount bump; one uncontended cell lock for a cell).

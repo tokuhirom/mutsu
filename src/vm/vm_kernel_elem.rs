@@ -115,7 +115,7 @@ pub(super) fn process_latches_clear(interp: &Interpreter, positional: bool) -> b
 }
 
 pub(super) use super::vm_kernel_elem_node::{
-    array_node_served, plain_array_node, with_plain_array_gc, with_plain_array_node,
+    array_node_served, plain_array_node, with_plain_array_node,
 };
 
 /// The identity of the array node the slot holds, when the lane serves it:
@@ -253,73 +253,6 @@ pub(super) unsafe extern "C" fn kernel_elem_read_num_view(
     }
 }
 
-/// Write `value` at `index` of the slot's array when the slot takes a plain
-/// store there (in range, or exactly one past the end), as the lean
-/// `IndexAssignLocal` store does. Nothing is written on a decline.
-// Cost: O(1) amortized.
-#[inline(always)]
-fn store_element(interp: &Interpreter, slot: u32, index: i64, value: Value) -> u32 {
-    let Ok(i) = usize::try_from(index) else {
-        return KERNEL_ELEM_DECLINE;
-    };
-    // The node is borrowed, not cloned: a refcount bump and drop per store
-    // was a sizable share of the store's cost.
-    with_plain_array_gc(interp, slot, |items| {
-        if !Interpreter::element_slot_takes_plain_store(items, i) {
-            return None;
-        }
-        // SAFETY: audited aliased in-place container write (see
-        // `value::aliased_mut`), the one the lean `IndexAssignLocal` store
-        // makes. No borrow into this node's contents is live across the
-        // write: `items` is the handle in the slot's word (or in its cell,
-        // whose lock is held for the closure), and the checks above have
-        // ended their borrows; no second mutator thread exists
-        // (`kernel_elem_entry_ok` checked `multi_mutator_threads_live`, and
-        // only code the kernel does not run could start one), so this thread
-        // is the only writer of the node.
-        let data: &mut ArrayData = unsafe { crate::value::gc_contents_mut(items) };
-        data.store_element(i, value);
-        Some(())
-    })
-    .map_or(KERNEL_ELEM_DECLINE, |()| KERNEL_ELEM_OK)
-}
-
-/// `@a[$i] = $v` for an `Int` value.
-///
-/// # Safety
-/// `interp` and `code` are the live interpreter and chunk the kernel entry
-/// received, and `kernel_elem_entry_ok` answered true for this slot at this
-/// kernel entry. No other borrow of the interpreter is live during the call.
-// Cost: O(1) amortized.
-pub(super) unsafe extern "C" fn kernel_elem_store_int(
-    interp: *mut Interpreter,
-    _code: *const CompiledCode,
-    slot: u32,
-    index: i64,
-    value: i64,
-) -> u32 {
-    // SAFETY: see the function's safety contract.
-    let vm = unsafe { &*interp };
-    store_element(vm, slot, index, Value::int(value))
-}
-
-/// `@a[$i] = $v` for a `Num` value.
-///
-/// # Safety
-/// As [`kernel_elem_store_int`].
-// Cost: O(1) amortized.
-pub(super) unsafe extern "C" fn kernel_elem_store_num(
-    interp: *mut Interpreter,
-    _code: *const CompiledCode,
-    slot: u32,
-    index: i64,
-    value: f64,
-) -> u32 {
-    // SAFETY: see the function's safety contract.
-    let vm = unsafe { &*interp };
-    store_element(vm, slot, index, Value::num(value))
-}
-
 /// Append `value` to the slot's array when the lean push
 /// (`vm_data_push_lean`) would: an ordinary `Array` (not a `List` or an
 /// itemized array), not a row view or a bound slice, with the node checks
@@ -359,7 +292,9 @@ fn push_element(interp: &Interpreter, slot: u32, value: Value) -> u32 {
 /// helper shares the store signature.
 ///
 /// # Safety
-/// As [`kernel_elem_store_int`].
+/// `interp` and `code` are the live interpreter and chunk the kernel entry
+/// received, and `kernel_elem_entry_ok` answered true for this slot at this
+/// kernel entry. No other borrow of the interpreter is live during the call.
 // Cost: O(1) amortized.
 pub(super) unsafe extern "C" fn kernel_elem_push_int(
     interp: *mut Interpreter,
@@ -376,7 +311,7 @@ pub(super) unsafe extern "C" fn kernel_elem_push_int(
 /// `@a.push($v)` for a `Num` value.
 ///
 /// # Safety
-/// As [`kernel_elem_store_int`].
+/// As [`kernel_elem_push_int`].
 // Cost: O(1) amortized.
 pub(super) unsafe extern "C" fn kernel_elem_push_num(
     interp: *mut Interpreter,
@@ -392,6 +327,9 @@ pub(super) unsafe extern "C" fn kernel_elem_push_num(
 
 #[cfg(test)]
 mod tests {
+    use super::super::vm_kernel_elem_store::{
+        StoreNode, StoreNodes, kernel_elem_store_int, kernel_elem_store_num,
+    };
     use super::*;
 
     /// The mainline of `src`, with the slot and store name operand of its
@@ -450,8 +388,18 @@ mod tests {
     }
 
     fn store_int(interp: &mut Interpreter, slot: u32, index: i64, value: i64) -> u32 {
-        // SAFETY: a live interpreter; `code` is unused.
-        unsafe { kernel_elem_store_int(interp, std::ptr::null(), slot, index, value) }
+        store_with(interp, slot, |nodes| {
+            // SAFETY: `nodes` was built just now from handles that outlive
+            // the call, over an array nothing else touches meanwhile.
+            unsafe { kernel_elem_store_int(nodes, std::ptr::null(), slot, index, value) }
+        })
+    }
+
+    /// `f` called with the store table a kernel entry would build for
+    /// `slot`; a slot holding no served array gets an empty table.
+    fn store_with(interp: &Interpreter, slot: u32, f: impl FnOnce(*const StoreNode) -> u32) -> u32 {
+        let held = StoreNodes::resolve(interp, &[(slot, false)]).unwrap_or_default();
+        f(held.table().as_ptr())
     }
 
     fn elements(interp: &Interpreter, slot: u32) -> Vec<Value> {
@@ -518,8 +466,10 @@ mod tests {
         // One past the end appends; the next read sees the new length.
         assert_eq!(store_int(&mut interp, slot, 3, 8), KERNEL_ELEM_OK);
         assert_eq!(read_int(&mut interp, slot, 3), Some(8));
-        // SAFETY: as `store_int`.
-        let status = unsafe { kernel_elem_store_num(&mut interp, std::ptr::null(), slot, 0, 1.5) };
+        let status = store_with(&interp, slot, |nodes| {
+            // SAFETY: as `store_int`.
+            unsafe { kernel_elem_store_num(nodes, std::ptr::null(), slot, 0, 1.5) }
+        });
         assert_eq!(status, KERNEL_ELEM_OK);
         assert_eq!(read_num(&mut interp, slot, 0), Some(1.5));
         let before = elements(&interp, slot);
