@@ -5,7 +5,7 @@ use Test;
 # second (#19861). A single substitution still publishes the Match's own
 # captures. Every expected value was checked against rakudo.
 
-plan 12;
+plan 14;
 
 my $t = "a1 b22 c333";
 
@@ -36,3 +36,12 @@ is ~$0, 'a', 'a single .subst publishes the Match\'s captures';
 $t.subst(/ (\w) $<n>=(\d+) /, 'x', :g);
 is $<n>.exception.message, 'Type List does not support associative indexing.',
     '$<n> after :g subscripts the List';
+
+# After a closure substitution and then a `:g` one, `$0` is the `:g` List's
+# first Match, read through `$/` (no numbered entry is published per match).
+{
+    my $x = "abc".subst(/(b)/, { $0 ~ $0 });
+    "abcb".subst(/(b)/, 'X', :g);
+    is ~$0, 'b', '$0 after a closure .subst then a :g .subst';
+    is $1.from, 3, '$1 is the second Match of the :g List';
+}
