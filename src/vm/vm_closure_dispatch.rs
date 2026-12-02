@@ -1425,6 +1425,16 @@ impl Interpreter {
         let mut handled_let_saves = false;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(cc);
         let frame_caller_code = self.current_code;
+        // ADR-17790: a `start` body's own frame may park on an `await`
+        // (`vm_task_park`); a resumed one continues where it parked.
+        let is_task_root = match self.claim_task_root(data.id) {
+            super::vm_task_park::TaskRootClaim::No => false,
+            super::vm_task_park::TaskRootClaim::Fresh => true,
+            super::vm_task_park::TaskRootClaim::Resume(frame) => {
+                ip = self.restore_parked_frame(frame, saved_stack_depth);
+                true
+            }
+        };
         while ip < cc.ops.len() {
             // JIT entry (ADR-0004 J2): same hook as vm_call_named_inner.rs — at
             // body start, run the whole body natively when the chunk is hot and
@@ -1434,11 +1444,15 @@ impl Interpreter {
             // paths, so without this hook a closure-shaped hot loop never
             // entered the JIT at all.
             let step = if ip == 0
+                && !is_task_root
                 && let Some(r) = crate::vm::vm_jit::try_enter(self, cc, compiled_fns, polls)
             {
                 ip = cc.ops.len();
                 r
             } else {
+                if is_task_root {
+                    self.arm_task_root_await(cc, ip, saved_stack_depth);
+                }
                 self.exec_one_backedge_polled(cc, &mut ip, compiled_fns, polls)
             };
             match step {
@@ -1572,6 +1586,9 @@ impl Interpreter {
                     break;
                 }
                 Err(e) => {
+                    if is_task_root && Self::is_await_park(&e) {
+                        self.park_task_root_frame(cc, ip);
+                    }
                     loan_env!(self, restore_let_saves(let_mark));
                     handled_let_saves = true;
                     result = Err(e);

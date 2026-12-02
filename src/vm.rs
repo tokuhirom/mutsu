@@ -264,6 +264,7 @@ mod vm_str_coercion_lane;
 mod vm_str_eq_local_const;
 mod vm_string_concat_user;
 mod vm_take_method_lane;
+mod vm_task_park;
 mod vm_trailing_sub_decl;
 pub(crate) mod vm_user_new_forward;
 pub(crate) mod vm_user_new_lane;

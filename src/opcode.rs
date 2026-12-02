@@ -8537,6 +8537,10 @@ pub(crate) struct CompiledCode {
     /// (#8335, `light_closure_shape`); settled on the first call.
     pub(crate) light_closure_shape:
         std::sync::OnceLock<Option<crate::light_closure_shape::LightClosureShape>>,
+    /// Whether a `start` body with this code can park its frame on an
+    /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
+    /// the first `start` of it.
+    pub(crate) task_park_shape: std::sync::OnceLock<bool>,
     /// Memo of [`Self::capture_hidden_set`].
     pub(crate) capture_hidden_set: std::sync::OnceLock<Option<Arc<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built list of the env keys a closure capture probes by name
@@ -9244,6 +9248,7 @@ impl CompiledCode {
             local_sym_set: std::sync::OnceLock::new(),
             mentioned_name_set: std::sync::OnceLock::new(),
             light_closure_shape: std::sync::OnceLock::new(),
+            task_park_shape: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             body_name_tokens: std::sync::OnceLock::new(),
