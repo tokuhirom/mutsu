@@ -178,12 +178,14 @@ impl Interpreter {
         let frames = self.call_frames.len();
         let park = &mut self.async_state.task_park;
         let chain_full = park.active.len() >= MAX_TASK_CHAIN;
-        park.armed_call.take().filter(|call| {
+        let mut call = park.armed_call.take().filter(|call| {
             call.call_depth + frames_pushed == frames
                 && call.routine == routine
                 && !chain_full
                 && can_replay()
-        })
+        })?;
+        call.stack = std::mem::take(&mut self.async_state.task_park.arm_scratch);
+        Some(call)
     }
 
     /// Push the frame entering onto the chain of parkable frames, and pop
@@ -277,18 +279,45 @@ impl Interpreter {
     /// every range it runs in can resume (see the module docs).
     // Cost: O(s), s = the frame's operand stack.
     fn armable_snapshot(&self, code: &CompiledCode, routine: bool) -> Option<ArmedAwait> {
-        let frame = self.task_root_frame_here(code)?;
-        let park = &self.async_state.task_park;
-        if park.ranges - park.capable != frame.barrier_base {
-            return None;
-        }
-        let frame_base = frame.stack_base;
+        let frame_base = self.armable_frame_base(code)?;
         Some(ArmedAwait {
             call_depth: self.call_frames.len(),
             stack: self.stack[frame_base..].to_vec(),
             frame_base,
             routine,
         })
+    }
+
+    /// The current frame's stack base, when a site in `code` may park: it is
+    /// in the innermost parkable frame's own code, and every range it runs in
+    /// can resume (see the module docs).
+    // Cost: O(1).
+    fn armable_frame_base(&self, code: &CompiledCode) -> Option<usize> {
+        let frame = self.task_root_frame_here(code)?;
+        let park = &self.async_state.task_park;
+        (park.ranges - park.capable == frame.barrier_base).then_some(frame.stack_base)
+    }
+
+    /// Arm a call op of `code` (see [`TaskPark::armed_call`]), its snapshot
+    /// in the reused [`TaskPark::arm_scratch`].
+    // Cost: O(s), s = the frame's operand stack; no allocation once the
+    // buffer has grown.
+    fn arm_call(&mut self, code: &CompiledCode, routine: bool) {
+        let Some(frame_base) = self.armable_frame_base(code) else {
+            self.async_state.task_park.armed_call = None;
+            return;
+        };
+        let call_depth = self.call_frames.len();
+        let park = &mut self.async_state.task_park;
+        park.arm_scratch.clear();
+        park.arm_scratch
+            .extend_from_slice(&self.stack[frame_base..]);
+        park.armed_call = Some(ArmedAwait {
+            call_depth,
+            stack: Vec::new(),
+            frame_base,
+            routine,
+        });
     }
 
     /// At the `CallFunc` / `CallFuncNamed` op `ip` of `code`, in a parkable
@@ -323,7 +352,7 @@ impl Interpreter {
             .and_then(Value::as_str)
             .is_none_or(crate::builtin_functions::is_builtin_function);
         if !builtin {
-            self.async_state.task_park.armed_call = self.armable_snapshot(code, true);
+            self.arm_call(code, true);
         }
     }
 
@@ -337,7 +366,7 @@ impl Interpreter {
         if self.async_state.task_park.active.is_empty() {
             return;
         }
-        self.async_state.task_park.armed_call = self.armable_snapshot(code, false);
+        self.arm_call(code, false);
     }
 
     /// Whether a parkable frame's routine call site is armed: the routine it
@@ -356,7 +385,9 @@ impl Interpreter {
     #[inline]
     pub(super) fn disarm_task_root_call(&mut self) {
         if !self.async_state.task_park.active.is_empty() {
-            self.async_state.task_park.armed_call = None;
+            let park = &mut self.async_state.task_park;
+            park.armed_call = None;
+            park.arm_scratch.clear();
         }
     }
 

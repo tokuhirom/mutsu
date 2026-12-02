@@ -57,6 +57,11 @@ pub(crate) struct TaskPark {
     /// closure or routine entered right below it joins the chain and keeps it, to hand back to
     /// its caller if it parks (ADR-19820 §5).
     pub(crate) armed_call: Option<ArmedAwait>,
+    /// The operand-stack snapshot of [`Self::armed_call`], kept here rather
+    /// than in it: the buffer is reused from one armed call to the next, and
+    /// moved into the arm only when a callee joins the chain, so a parkable
+    /// frame's call that joins nothing allocates nothing.
+    pub(crate) arm_scratch: Vec<Value>,
     /// The unresolved promise the parking `await` waits for.
     pub(crate) parked_on: Option<crate::value::SharedPromise>,
     /// The armed operand stack of the frame now saving itself (from the
@@ -308,6 +313,7 @@ impl StartTask {
         park.resume_chain.clear();
         park.armed = None;
         park.armed_call = None;
+        park.arm_scratch.clear();
         park.parked_stack = None;
         let parked_on = park.parked_on.take();
         let parked_frames = std::mem::take(&mut park.parked_frames);
