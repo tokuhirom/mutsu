@@ -209,6 +209,40 @@ my @g = 1, 2; @g.DELETE-POS(1); say @g; say @g.elems;
   delete to shorten the array.
 - Refs: [#10985](https://github.com/tokuhirom/mutsu/issues/10985).
 
+### B8. `<sym>` in a `:sym<...>` candidate captures `$<sym>`
+
+raku-doc's own example (`Language/grammars.rakudoc`, the `<sym>` section):
+
+```raku
+grammar Foo {
+    token TOP { <letter>+ }
+    proto token letter {*}
+          token letter:sym<R> { <sym> }
+          token letter:sym<a> { <sym> }
+          token letter:sym<k> { <sym> }
+          token letter:sym<u> { <sym> }
+          token letter:sym<*> {   .   }
+}.parse("I ♥ Raku", actions => class {
+    method TOP($/) { make $<letter>.grep(*.<sym>).join }
+}).made.say;
+
+grammar G { proto token a {*}; token a:sym<bar> { <sym> } }
+my $m = G.parse("bar", :rule<a>);
+say $m<sym>; say $m.hash.keys;
+```
+
+- raku (2026.11, RakuAST frontend): an empty line, then `Nil` and `()`. It
+  makes `<sym>` an uncaptured literal of the sym text, so `$<sym>` is `Nil`
+  everywhere: in the match, through a parent rule, and inside the action method.
+- mutsu: `Raku`, then `｢bar｣` and `(sym)`.
+- Reason: raku-doc documents the capture, and the legacy frontend had it.
+  Grammars read `~$<sym>` in their actions, so this looks like a RakuAST
+  regression. Roast pins neither behaviour: no roast file reads `$<sym>`, and
+  `S05-grammar/protos.t`, `protoregex.t` and `action-stubs.t` use `<sym>` only
+  as a matcher. Maintainer decision of 2026-12-02, option (b) of #18697.
+- Test: `t/grammar/grammar-proto-sym-token-sets-sym.t`.
+- Refs: [#18697](https://github.com/tokuhirom/mutsu/issues/18697).
+
 ## C. Rakudo artefacts and quirks mutsu does not copy
 
 ### C1. A block's operator `multi` sees the scope's outer lexicals
