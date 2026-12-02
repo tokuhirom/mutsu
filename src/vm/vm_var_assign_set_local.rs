@@ -873,6 +873,11 @@ impl Interpreter {
         if self.exec_set_local_decl_fast(code, idx) {
             return Ok(());
         }
+        // A plain `my @x = <list>` declaration whose slot is its variable's
+        // only home (see `vm_decl_array_lane`).
+        if self.exec_set_local_decl_array_fast(code, idx)? {
+            return Ok(());
+        }
         // The same for a `$` scalar's `my $x := <value>` declaration (see
         // `exec_set_local_bind_decl_fast`).
         if self.exec_set_local_bind_decl_fast(code, idx) {

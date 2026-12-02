@@ -78,6 +78,23 @@ impl Compiler {
                 return;
             }
         }
+        // The routine's own trait arguments (`is native($lib, $version)`,
+        // `is DEPRECATED($msg)`, any user `trait_mod:<is>` argument) are
+        // evaluated at registration against the declaring frame's env too
+        // (#19878).
+        for &decl_idx in plan_idxs {
+            let Some(crate::opcode::CompiledDeclPlanRef::Sub(plan_idx)) =
+                self.code.decl_plans.get(decl_idx as usize)
+            else {
+                return;
+            };
+            let plan = &self.code.sub_decl_plans[*plan_idx as usize];
+            for (_, arg) in &plan.custom_traits {
+                if self.decl_arg_reads(arg.as_ref(), &mut names).is_none() {
+                    return;
+                }
+            }
+        }
         self.record_bounded_lazy_decl(plan_idxs, names);
     }
 

@@ -25,6 +25,11 @@ pub(super) fn right_chain<'a>(
     let mut pending: Vec<(Expr, String)> = Vec::new();
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
         let Some((meta, op, len)) = try_bracket_op_at_level(r, level) else {
             break;
         };

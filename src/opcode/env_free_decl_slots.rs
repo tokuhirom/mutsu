@@ -19,6 +19,15 @@ pub(crate) const ENV_FREE_DECL_OK: u8 = 1;
 pub(crate) const ENV_FREE_DECL_LEAN_TERM: u8 = 2;
 /// The slot is a `lean_bound_term_slot`.
 pub(crate) const ENV_FREE_DECL_LEAN_BOUND: u8 = 4;
+/// The static checks hold for a plain `@` lexical
+/// (`BindingFlags::simple_array_local`), which only the `my @x = <list>` lane
+/// asks. Kept apart from [`ENV_FREE_DECL_OK`], whose readers serve `$`
+/// scalars.
+pub(crate) const ENV_FREE_DECL_ARRAY: u8 = 8;
+/// With [`ENV_FREE_DECL_ARRAY`]: the slot is mirrored into the env
+/// (`needs_env_sync`), so the lane writes that mirror as the general store
+/// does. Every other static check holds.
+pub(crate) const ENV_FREE_DECL_ARRAY_SYNCED: u8 = 16;
 
 impl CompiledCode {
     /// The memoized static facts of slot `idx` for a non-`:=`-scalar
@@ -47,13 +56,19 @@ impl CompiledCode {
         if lean_bound {
             bits |= ENV_FREE_DECL_LEAN_BOUND;
         }
-        if !lean_term && self.simple_scalar_local_desc(idx).is_none() {
+        let array = !lean_term
+            && self
+                .binding_descs
+                .get(idx)
+                .is_some_and(|d| d.flags.simple_array_local());
+        if !lean_term && !array && self.simple_scalar_local_desc(idx).is_none() {
             return bits;
         }
         // Nothing reads the slot by name, and no sibling slot shares the name.
-        if self.needs_env_sync.get(idx).copied().unwrap_or(true)
-            || self.dup_named_locals.get(idx).copied().unwrap_or(true)
-        {
+        // A plain `@` slot read by name is still served: its lane writes the
+        // env mirror too (`ENV_FREE_DECL_ARRAY_SYNCED`).
+        let synced = self.needs_env_sync.get(idx).copied().unwrap_or(true);
+        if (synced && !array) || self.dup_named_locals.get(idx).copied().unwrap_or(true) {
             return bits;
         }
         // The chunk-static half of `mirrors_all_params` (its process latch is
@@ -75,6 +90,15 @@ impl CompiledCode {
         {
             return bits;
         }
-        bits | ENV_FREE_DECL_OK
+        bits | if array {
+            ENV_FREE_DECL_ARRAY
+                | if synced {
+                    ENV_FREE_DECL_ARRAY_SYNCED
+                } else {
+                    0
+                }
+        } else {
+            ENV_FREE_DECL_OK
+        }
     }
 }
