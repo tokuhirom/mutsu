@@ -872,11 +872,19 @@ impl Interpreter {
         Ok(crate::builtins::str_prim::concat(left, &right))
     }
 
-    /// A `Str`, `Int` or `Num`: an operand every preparation step of infix
-    /// `~` leaves unchanged.
+    /// A `Str`, `Int` or `Num`, or an unforced plain `Match` (a capture
+    /// variable such as a substitution block's `$0`): an operand every
+    /// preparation step of infix `~` leaves unchanged. A Match stringifies to
+    /// its matched text without being materialized (`to_string_value`).
     // Cost: O(1) — a tag probe, plus one view for a non-`Str`.
     fn plain_concat_operand(v: &Value) -> bool {
-        v.is_str_value() || matches!(v.view(), ValueView::Int(_) | ValueView::Num(_))
+        if v.is_str_value() {
+            return true;
+        }
+        if v.is_unforced_plain_match() {
+            return true;
+        }
+        matches!(v.view(), ValueView::Int(_) | ValueView::Num(_))
     }
 
     /// Whether `v` is a Blob or a holder that may wrap one: the only values

@@ -4340,6 +4340,17 @@ impl Interpreter {
                                             })
                                             .cloned()
                                     });
+                                // A free variable of the calling code (the
+                                // compiler proved it is not one of its locals)
+                                // lives only in that captured cell: the
+                                // parameter binds it, so there is no slot to
+                                // resync and nothing to write back by name.
+                                if existing.is_some()
+                                    && caller_topic_cell.is_none()
+                                    && args[positional_idx].varref_slot() == Some(u32::MAX)
+                                {
+                                    rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
+                                }
                                 value = match existing {
                                     Some(cell) => cell,
                                     // A sigilless caller variable (`my \hit = ...`)

@@ -373,7 +373,7 @@ impl Interpreter {
         while inner_ip < end {
             // A `given` body is a nested range that cannot resume (ADR-19820);
             // counted only while a parkable `start` body runs here.
-            let counted = self.async_state.task_park.active.is_some();
+            let counted = !self.async_state.task_park.active.is_empty();
             if counted {
                 self.enter_task_range();
             }

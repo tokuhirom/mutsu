@@ -181,6 +181,10 @@ impl Interpreter {
     fn free_var_changed(entry: Option<&Value>, now: Option<&Value>) -> bool {
         match (entry, now) {
             (None, None) => false,
+            // The same binding is unchanged; checking it first also keeps a
+            // lazy Match (a substitution block's `$0`) unforced, as `view()`
+            // would materialize it.
+            (Some(a), Some(b)) if a.same_binding(b) => false,
             (Some(a), Some(b)) => {
                 std::mem::discriminant(&a.view()) != std::mem::discriminant(&b.view()) || a != b
             }
@@ -1427,7 +1431,7 @@ impl Interpreter {
         let frame_caller_code = self.current_code;
         // ADR-17790: a `start` body's own frame may park on an `await`
         // (`vm_task_park`); a resumed one continues where it parked.
-        let is_task_root = match self.claim_task_root(data.id, cc) {
+        let is_task_root = match self.claim_task_root(data, cc) {
             super::vm_task_park::TaskRootClaim::No => false,
             super::vm_task_park::TaskRootClaim::Fresh => true,
             super::vm_task_park::TaskRootClaim::Resume(frame) => {
@@ -1584,7 +1588,7 @@ impl Interpreter {
                 }
                 Err(e) => {
                     if is_task_root && Self::is_await_park(&e) {
-                        self.park_task_root_frame(cc, ip);
+                        self.park_task_root_frame(data, cc, ip);
                     }
                     loan_env!(self, restore_let_saves(let_mark));
                     handled_let_saves = true;
@@ -1597,6 +1601,10 @@ impl Interpreter {
             }
         }
         self.current_code = frame_caller_code;
+        if is_task_root {
+            let parked = result.as_ref().is_err_and(Self::is_await_park);
+            self.leave_task_root(parked);
+        }
 
         // Explicit drop (not left to fall out of scope) to restore
         // `current_package` here, at exactly the point the old manual

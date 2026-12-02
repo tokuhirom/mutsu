@@ -2603,6 +2603,7 @@ impl RegexParser<'_> {
                                             ignore_case,
                                         ),
                                         ignore_case,
+                                        ignore_mark,
                                     )
                                 } else if chars.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
                                     // \x followed by hex digits without brackets
@@ -2616,6 +2617,7 @@ impl RegexParser<'_> {
                                         super::regex_parse_escape::codepoint_escape_atom(
                                             RegexAtom::Literal(c),
                                             ignore_case,
+                                            ignore_mark,
                                         )
                                     } else {
                                         continue;
@@ -2640,6 +2642,7 @@ impl RegexParser<'_> {
                                             ignore_case,
                                         ),
                                         ignore_case,
+                                        ignore_mark,
                                     )
                                 } else if chars.peek().is_some_and(|c| ('0'..='7').contains(c)) {
                                     // \o followed by octal digits without brackets
@@ -2653,6 +2656,7 @@ impl RegexParser<'_> {
                                         super::regex_parse_escape::codepoint_escape_atom(
                                             RegexAtom::Literal(c),
                                             ignore_case,
+                                            ignore_mark,
                                         )
                                     } else {
                                         continue;
@@ -2683,6 +2687,7 @@ impl RegexParser<'_> {
                                                 items: vec![ClassItem::Char(c)],
                                             }),
                                             ignore_case,
+                                            ignore_mark,
                                         )
                                     } else {
                                         continue;
@@ -2701,6 +2706,7 @@ impl RegexParser<'_> {
                                                 items: vec![ClassItem::Char(c)],
                                             }),
                                             ignore_case,
+                                            ignore_mark,
                                         )
                                     } else {
                                         continue;
@@ -2744,6 +2750,7 @@ impl RegexParser<'_> {
                                             ignore_case,
                                         ),
                                         ignore_case,
+                                        ignore_mark,
                                     )
                                 } else {
                                     RegexAtom::Literal('c')
@@ -2771,6 +2778,7 @@ impl RegexParser<'_> {
                                                 items: vec![ClassItem::Char(c)],
                                             }),
                                             ignore_case,
+                                            ignore_mark,
                                         )
                                     } else {
                                         continue;
@@ -2801,6 +2809,7 @@ impl RegexParser<'_> {
                                                 items: vec![ClassItem::Char(c)],
                                             }),
                                             ignore_case,
+                                            ignore_mark,
                                         )
                                     } else {
                                         continue;
@@ -2819,6 +2828,7 @@ impl RegexParser<'_> {
                                                 items: vec![ClassItem::Char(c)],
                                             }),
                                             ignore_case,
+                                            ignore_mark,
                                         )
                                     } else {
                                         continue;
@@ -4750,6 +4760,9 @@ impl RegexParser<'_> {
                             return None;
                         }
                         let needs_capture_scope = ignore_case || sigspace || ratchet || ignore_mark;
+                        // `(:!m …)` inside `:m`: a mark-exact level (#18847).
+                        let mark_exact =
+                            ignore_mark && Interpreter::group_opens_mark_exact(&group_pattern);
                         if alternatives.len() > 1 {
                             let mut alt_patterns = Vec::new();
                             for (alt_idx, alt) in alternatives.iter().enumerate() {
@@ -4771,7 +4784,7 @@ impl RegexParser<'_> {
                                     if ratchet {
                                         scoped.push_str(":ratchet ");
                                     }
-                                    if ignore_mark {
+                                    if ignore_mark && !mark_exact {
                                         scoped.push_str(":m ");
                                     }
                                     if sigspace {
@@ -4784,7 +4797,11 @@ impl RegexParser<'_> {
                                     self.parse_regex_with_mode(alt, mode)
                                 };
                                 if let Some(p) = parsed_alt {
-                                    alt_patterns.push(p);
+                                    alt_patterns.push(if mark_exact {
+                                        super::regex_parse_escape::mark_exact_level(p)
+                                    } else {
+                                        p
+                                    });
                                 }
                             }
                             if alt_patterns.len() == 1 {
@@ -4815,7 +4832,7 @@ impl RegexParser<'_> {
                                     anchor_start: false,
                                     anchor_end: false,
                                     ignore_case,
-                                    ignore_mark,
+                                    ignore_mark: ignore_mark && !mark_exact,
                                     derived: Default::default(),
                                 };
                                 RegexAtom::CaptureGroup(group_pat)
@@ -4845,7 +4862,11 @@ impl RegexParser<'_> {
                                 self.parse_regex_with_mode(&group_pattern, mode)
                             };
                             if let Some(p) = parsed_group {
-                                RegexAtom::CaptureGroup(p)
+                                RegexAtom::CaptureGroup(if mark_exact {
+                                    super::regex_parse_escape::mark_exact_level(p)
+                                } else {
+                                    p
+                                })
                             } else {
                                 continue;
                             }
@@ -4901,6 +4922,10 @@ impl RegexParser<'_> {
                             || sigspace
                             || ratchet
                             || ignore_mark;
+                        // `[:!m …]` inside `:m`: a mark-exact level, all of
+                        // whose branches compare marks (#18847).
+                        let mark_exact =
+                            ignore_mark && Interpreter::group_opens_mark_exact(&group_pattern);
                         if alternatives.len() > 1 {
                             let mut alt_patterns = Vec::new();
                             for (alt_idx, alt) in alternatives.iter().enumerate() {
@@ -4922,7 +4947,7 @@ impl RegexParser<'_> {
                                     if ratchet {
                                         scoped.push_str(":ratchet ");
                                     }
-                                    if ignore_mark {
+                                    if ignore_mark && !mark_exact {
                                         scoped.push_str(":m ");
                                     }
                                     // In sigspace mode, preserve trailing whitespace so it
@@ -4937,18 +4962,35 @@ impl RegexParser<'_> {
                                     self.parse_regex_with_mode(alt, mode)
                                 };
                                 if let Some(p) = parsed_alt {
-                                    alt_patterns.push(p);
+                                    alt_patterns.push(if mark_exact {
+                                        super::regex_parse_escape::mark_exact_level(p)
+                                    } else {
+                                        p
+                                    });
                                 }
                             }
                             if alt_patterns.len() == 1 {
                                 // Only one real alternative remained after dropping the
                                 // leading null: treat it as a plain non-capturing group.
                                 RegexAtom::Group(alt_patterns.into_iter().next().unwrap())
-                            } else if bracket_is_sequential {
-                                RegexAtom::SequentialAlternation(alt_patterns)
                             } else {
-                                try_collapse_alternation_to_charclass(&alt_patterns)
-                                    .unwrap_or(RegexAtom::Alternation(alt_patterns))
+                                let atom = if bracket_is_sequential {
+                                    RegexAtom::SequentialAlternation(alt_patterns)
+                                } else {
+                                    try_collapse_alternation_to_charclass(&alt_patterns)
+                                        .unwrap_or(RegexAtom::Alternation(alt_patterns))
+                                };
+                                if mark_exact {
+                                    // One exact level around the whole choice, which
+                                    // a collapse into a character class keeps.
+                                    let mut group = RegexPattern::single_token(atom);
+                                    group.ignore_case = ignore_case || bracket_ignore_case;
+                                    RegexAtom::Group(super::regex_parse_escape::mark_exact_level(
+                                        group,
+                                    ))
+                                } else {
+                                    atom
+                                }
                             }
                         } else {
                             let parsed_group = if needs_scope {
@@ -4975,7 +5017,11 @@ impl RegexParser<'_> {
                                 self.parse_regex_with_mode(&group_pattern, mode)
                             };
                             if let Some(p) = parsed_group {
-                                RegexAtom::Group(p)
+                                RegexAtom::Group(if mark_exact {
+                                    super::regex_parse_escape::mark_exact_level(p)
+                                } else {
+                                    p
+                                })
                             } else {
                                 continue;
                             }

@@ -29,64 +29,80 @@ pub(crate) const AWAIT_PARK_SIGNAL: &str = "__mutsu_await_park__";
 #[derive(Default)]
 pub(crate) struct TaskPark {
     /// Set by [`StartTask::run`] for the duration of the body's call: the id
-    /// of the block whose frame is the task root, and the frame to resume.
-    /// The block's frame claims it on entry.
+    /// of the block whose frame is the task root, and the chain of frames to
+    /// resume. The block's frame claims it on entry.
     pub(crate) root: Option<TaskRoot>,
-    /// The claimed task root while its frame runs.
-    pub(crate) active: Option<ActiveRoot>,
+    /// The parkable frames running now, outermost (the task root) first: the
+    /// root, and each frame it called from a parkable call site whose callee
+    /// is replay-safe (ADR-19820 §5).
+    pub(crate) active: Vec<ActiveFrame>,
+    /// The saved frames a resume still has to rebuild, innermost first: each
+    /// frame entered along the replayed chain pops the last one.
+    pub(crate) resume_chain: Vec<ParkedFrame>,
     /// Nested interpreter ranges entered and not yet left
     /// (`run_range_from`, a `given` body), and how many of them belong to a
     /// construct that can resume one of its iterations exactly (a `for` over
     /// a list or an integer range, a `try` region). An `await` may park only
-    /// while every range between it and the task root is such a construct's
-    /// (ADR-19820 §2).
+    /// while every range between it and its parkable frame is such a
+    /// construct's (ADR-19820 §2).
     pub(crate) ranges: i64,
     pub(crate) capable: i64,
-    /// Armed by the task-root frame's `await` call site, and taken by the
-    /// first `await` builtin that runs. That one may park only if it runs at
-    /// the depth recorded here, i.e. it is the call the root frame made, not
-    /// one nested in a routine `await` resolved to.
+    /// Armed by a parkable frame's `await` call site, and taken by the first
+    /// `await` builtin that runs. That one may park only if it runs at the
+    /// depth recorded here, i.e. it is the call the frame made, not one nested
+    /// in a routine `await` resolved to.
     pub(crate) armed: Option<ArmedAwait>,
+    /// Armed by a parkable frame's closure call site: the frame's operand
+    /// stack before the call, arguments included. A replay-safe closure
+    /// entered right below it joins the chain and keeps it, to hand back to
+    /// its caller if it parks (ADR-19820 §5).
+    pub(crate) armed_call: Option<ArmedAwait>,
     /// The unresolved promise the parking `await` waits for.
     pub(crate) parked_on: Option<crate::value::SharedPromise>,
-    /// The armed operand stack of the parking `await` (from the frame's base,
-    /// [`Self::parked_frame_base`]). Each construct the park unwinds through
+    /// The armed operand stack of the frame now saving itself (from the
+    /// frame's base, [`Self::parked_frame_base`]): the `await`'s, then each
+    /// caller's call-site snapshot. Each construct the park unwinds through
     /// splits its own part off the top into its resume record; what is left
-    /// is the root frame's.
+    /// is the frame's.
     pub(crate) parked_stack: Option<Vec<Value>>,
     pub(crate) parked_frame_base: usize,
-    /// The saved frame of a body that parked.
-    pub(crate) parked_frame: Option<ParkedFrame>,
+    /// The frames a park saved, innermost first.
+    pub(crate) parked_frames: Vec<ParkedFrame>,
 }
 
 /// See [`TaskPark::root`].
 pub(crate) struct TaskRoot {
     pub(crate) sub_id: u64,
-    pub(crate) resume: Option<ParkedFrame>,
+    /// Innermost first (see [`TaskPark::resume_chain`]).
+    pub(crate) resume: Vec<ParkedFrame>,
 }
 
-/// See [`TaskPark::active`]: the root frame's call depth and code, and
-/// `ranges - capable` when it was claimed.
-#[derive(Clone, Copy)]
-pub(crate) struct ActiveRoot {
+/// See [`TaskPark::active`]: a parkable frame's call depth and code,
+/// `ranges - capable` when it was entered, and, for a frame its caller
+/// entered from a parkable call site, that call site's operand stack.
+pub(crate) struct ActiveFrame {
     pub(crate) frames: usize,
     pub(crate) code: usize,
     pub(crate) barrier_base: i64,
+    pub(crate) caller: Option<ArmedAwait>,
 }
 
-/// See [`TaskPark::armed`].
+/// See [`TaskPark::armed`] and [`TaskPark::armed_call`].
 pub(crate) struct ArmedAwait {
     pub(crate) call_depth: usize,
-    /// The root frame's operand stack before the `await` op ran, arguments
-    /// included, from the frame's base: resuming re-runs the op on it.
+    /// The frame's operand stack before the op ran, arguments included, from
+    /// the frame's base: resuming re-runs the op on it.
     pub(crate) stack: Vec<Value>,
     pub(crate) frame_base: usize,
 }
 
-/// A parked body's frame.
+/// A parked frame.
 pub(crate) struct ParkedFrame {
-    /// The op to continue at: the `await` call op, re-run on resume, or the
-    /// outermost loop/`try` op the park unwound through, re-entered with
+    /// The block whose frame this is; the frame entered on resume must be
+    /// the same one.
+    pub(crate) sub_id: u64,
+    /// The op to continue at: the `await` or call op, re-run on resume, or
+    /// the outermost loop/`try` op the park unwound through, re-entered with
     /// [`Self::loop_resume`].
     pub(crate) ip: usize,
     pub(crate) locals: Vec<Value>,
@@ -114,15 +130,20 @@ pub(crate) fn is_take_call(cc: &CompiledCode, op: &OpCode) -> bool {
             Some("take" | "take-rw")))
 }
 
-/// Whether a block's frame can be parked and rebuilt: it calls `await`, and
-/// its whole state is the instruction, the local slots, the operand stack
-/// and the env. A body that keeps frame state elsewhere -- `let`/`temp`
-/// saves, readonly marks, phasers, call temporaries -- runs to completion on
-/// its thread, with every `await` blocking.
-// Cost: O(n), n = the body's ops; settled once per code object.
-pub(crate) fn body_can_park(cc: &CompiledCode) -> bool {
+/// `CompiledCode::task_park_shape` bits.
+const SHAPE_PARKABLE: u8 = 1;
+const SHAPE_AWAITS: u8 = 2;
+const SHAPE_CALLS_CLOSURES: u8 = 4;
+
+/// A block's park shape, settled once per code object. The frame can be
+/// parked and rebuilt when its whole state is the instruction, the local
+/// slots, the operand stack and the env: no `let`/`temp` saves, readonly
+/// marks, phasers or call temporaries. A frame that keeps state elsewhere
+/// runs to completion on its thread, with every `await` under it blocking.
+// Cost: O(n), n = the body's ops, once per code object; O(1) after.
+fn park_shape(cc: &CompiledCode) -> u8 {
     *cc.task_park_shape.get_or_init(|| {
-        let mut awaits = false;
+        let mut shape = SHAPE_PARKABLE;
         for op in cc.ops.iter() {
             match op {
                 OpCode::LetSave { .. }
@@ -137,13 +158,46 @@ pub(crate) fn body_can_park(cc: &CompiledCode) -> bool {
                 | OpCode::FirstPhaser { .. }
                 | OpCode::PhaserEnd { .. }
                 | OpCode::SetCallTemp(..)
-                | OpCode::GetCallTempRaw(..) => return false,
-                op if is_await_call(cc, op) => awaits = true,
+                | OpCode::GetCallTempRaw(..) => return 0,
+                OpCode::CallOnValue { .. } | OpCode::CallOnCodeVar { .. } => {
+                    shape |= SHAPE_CALLS_CLOSURES;
+                }
+                op if is_await_call(cc, op) => shape |= SHAPE_AWAITS,
                 _ => {}
             }
         }
-        awaits
+        shape
     })
+}
+
+/// Whether a `start` body may be a task root: its frame can park, and it
+/// awaits, or calls a closure that might.
+// Cost: O(1) after the first call per code object.
+pub(crate) fn body_can_park(cc: &CompiledCode) -> bool {
+    let shape = park_shape(cc);
+    shape & SHAPE_PARKABLE != 0 && shape & (SHAPE_AWAITS | SHAPE_CALLS_CLOSURES) != 0
+}
+
+/// Whether a closure a parkable frame calls may join the replayed chain
+/// (ADR-19820 §5.3): its frame can park, and re-running its prologue on a
+/// resume is unobservable. That holds when no parameter has a default other
+/// than a literal, a `where` clause, a sub-signature, a shape or a trait with
+/// an argument -- each of which could run code at binding time. (Phasers,
+/// `ENTER` and `FIRST` included, already fail the park shape.)
+// Cost: O(1) after the first call per code object, plus O(p), p = parameters.
+pub(crate) fn closure_can_replay(data: &crate::value::SubData, cc: &CompiledCode) -> bool {
+    park_shape(cc) & SHAPE_PARKABLE != 0
+        && data.param_defs.iter().all(|pd| {
+            matches!(
+                pd.default,
+                None | Some(crate::ast::Expr::Literal(_) | crate::ast::Expr::LiteralSrc(..))
+            ) && pd.where_constraint.is_none()
+                && pd.sub_signature.is_none()
+                && pd.outer_sub_signature.is_none()
+                && pd.code_signature.is_none()
+                && pd.shape_constraints.is_none()
+                && pd.trait_args.is_empty()
+        })
 }
 
 /// One `start` block's work: run `block` on `interp` and resolve `promise`
@@ -152,8 +206,9 @@ pub(crate) struct StartTask {
     interp: Interpreter,
     block: Value,
     promise: crate::value::SharedPromise,
-    /// The body's frame while it is parked on an `await`.
-    parked: Option<ParkedFrame>,
+    /// The body's chain of frames while it is parked on an `await`,
+    /// innermost first.
+    parked: Vec<ParkedFrame>,
 }
 
 impl StartTask {
@@ -166,7 +221,7 @@ impl StartTask {
             interp,
             block,
             promise,
-            parked: None,
+            parked: Vec::new(),
         }
     }
 
@@ -190,7 +245,7 @@ impl StartTask {
     pub(crate) fn run(mut self) {
         let root = self.parkable_sub_id().map(|sub_id| TaskRoot {
             sub_id,
-            resume: self.parked.take(),
+            resume: std::mem::take(&mut self.parked),
         });
         let Self {
             interp: mut thread_interp,
@@ -213,18 +268,20 @@ impl StartTask {
         thread_interp.leave_worker_warm_caches(forked_with);
         let park = &mut thread_interp.async_state.task_park;
         park.root = None;
-        park.active = None;
+        park.active.clear();
+        park.resume_chain.clear();
         park.armed = None;
+        park.armed_call = None;
         park.parked_stack = None;
         let parked_on = park.parked_on.take();
-        let parked_frame = park.parked_frame.take();
+        let parked_frames = std::mem::take(&mut park.parked_frames);
         match result {
-            Err(e) if e.message == AWAIT_PARK_SIGNAL => match (parked_on, parked_frame) {
-                (Some(on), Some(frame)) => Self {
+            Err(e) if e.message == AWAIT_PARK_SIGNAL => match parked_on {
+                Some(on) if !parked_frames.is_empty() => Self {
                     interp: thread_interp,
                     block,
                     promise,
-                    parked: Some(frame),
+                    parked: parked_frames,
                 }
                 .wait_for(on),
                 // A park the root frame did not record cannot be resumed.

@@ -567,6 +567,7 @@ mod vm_index_var_ref;
 mod vm_index_zero_chain;
 #[cfg(feature = "jit")]
 mod vm_lean_store_slot;
+mod vm_list_slice_entry;
 mod vm_method_value;
 mod vm_mixin_type_new;
 mod vm_multidim_level_read;

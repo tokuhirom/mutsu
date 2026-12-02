@@ -6,6 +6,7 @@
 //! lazy Seqs, itemized indices, ...) before it reaches the `(Array, Range)`
 //! arm, about 4k instructions for a three-element slice. A plain immutable
 //! `List`, or an itemized one, sliced by an in-range `Int` Range of values
+//! (none of them a variable's container, which the slice keeps: #19883)
 //! takes none of those detours: its answer is the selected elements, as a
 //! `List`.
 
@@ -52,6 +53,13 @@ impl Interpreter {
                 crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
             (first..=last)
                 .map(|i| {
+                    // A List element that is a variable's container stays
+                    // that container in a slice (`slice_array_entry`,
+                    // #19883), which `plain_positional_read` would read
+                    // through: the general path hands it back.
+                    if items.get(i as usize).is_some_and(|v| v.is_container_ref()) {
+                        return None;
+                    }
                     items.plain_positional_read(kind, i).filter(|v| {
                         !v.is_container_ref() && !matches!(v.view(), ValueView::Scalar(_))
                     })

@@ -77,6 +77,31 @@ pub(super) fn markless_program_for(pattern: &RegexPattern) -> Option<&Arc<RxProg
         .as_ref()
 }
 
+/// The markless program a whole-`:m` `pattern` with a mark-exact level runs
+/// as over the subject itself (#18847): the stripped subject the other `:m`
+/// patterns run over no longer holds the marks such a level compares. `None`
+/// for a pattern that is not `:m`, has no such level, or whose levels the
+/// markless compile does not cover; that pattern keeps the stripped run.
+// Cost: O(1) once compiled; the first call strips and compiles, O(t).
+pub(in crate::runtime::regex) fn exact_markless_program(
+    pattern: &RegexPattern,
+) -> Option<&Arc<RxProgram>> {
+    if !pattern.ignore_mark {
+        return None;
+    }
+    let stripped = super::super::regex_helpers::strip_marks_pattern_keep_exact(pattern)?;
+    markless_program_for(stripped)
+}
+
+/// Whether a match of `pattern` runs over the mark-stripped subject, the
+/// way a whole-`:m` pattern does unless [`exact_markless_program`] runs it
+/// over the subject itself. The entry points that strip the subject before
+/// they scan it ask this.
+// Cost: as `exact_markless_program`.
+pub(in crate::runtime::regex) fn ignoremark_strips_subject(pattern: &RegexPattern) -> bool {
+    pattern.ignore_mark && exact_markless_program(pattern).is_none()
+}
+
 pub(super) fn program_for(pattern: &RegexPattern) -> Option<&Arc<RxProgram>> {
     pattern
         .derived
@@ -185,10 +210,24 @@ impl Interpreter {
         }
         let program = program_or_raise(pattern)?;
         crate::vm::vm_stats_regex_vm::record_regex_vm_run();
+        self.rx_run_first(&program, chars, start, pkg, allow_code)
+    }
+
+    /// The first match of `program` at `start`; without `allow_code`, its code
+    /// atoms are inert zero-width passes.
+    // Cost: the match itself.
+    fn rx_run_first(
+        &mut self,
+        program: &RxProgram,
+        chars: &[char],
+        start: usize,
+        pkg: Symbol,
+        allow_code: bool,
+    ) -> Option<(usize, RegexCaptures)> {
         let inert = !allow_code && program.has_code;
         let saved =
             inert.then(|| super::super::regex_helpers::CODE_ATOMS_INERT.with(|f| f.replace(true)));
-        let result = self.rx_run(&program, chars, start, pkg, None);
+        let result = self.rx_run(program, chars, start, pkg, None);
         if let Some(saved) = saved {
             super::super::regex_helpers::CODE_ATOMS_INERT.with(|f| f.set(saved));
         }
@@ -232,6 +271,9 @@ impl Interpreter {
         pkg: Symbol,
         allow_code: bool,
     ) -> Option<(usize, RegexCaptures)> {
+        if let Some(program) = exact_markless_program(pattern) {
+            return self.rx_run_first(&Arc::clone(program), chars, start, pkg, allow_code);
+        }
         let target = ignoremark_target(chars);
         let mut run = |interp: &mut Interpreter, stripped: &RegexPattern, chars: &[char]| {
             interp
@@ -256,6 +298,16 @@ impl Interpreter {
         pkg: Symbol,
         stop_at_full: bool,
     ) -> Vec<(usize, RegexCaptures)> {
+        if let Some(program) = exact_markless_program(pattern) {
+            let program = Arc::clone(program);
+            let mut ends = Vec::new();
+            let goal = Goal::Ends {
+                out: &mut ends,
+                stop_at_full,
+            };
+            self.rx_run_goal(&program, chars, start, pkg, goal);
+            return ends;
+        }
         let target = ignoremark_target(chars);
         let mut run = |interp: &mut Interpreter, stripped: &RegexPattern, chars: &[char]| {
             interp.rx_match_ends(stripped, chars, 0, pkg, stop_at_full)

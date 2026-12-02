@@ -8550,7 +8550,7 @@ pub(crate) struct CompiledCode {
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
-    pub(crate) task_park_shape: std::sync::OnceLock<bool>,
+    pub(crate) task_park_shape: std::sync::OnceLock<u8>,
     /// Memo of [`Self::capture_hidden_set`].
     pub(crate) capture_hidden_set: std::sync::OnceLock<Option<Arc<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built list of the env keys a closure capture probes by name
@@ -10952,6 +10952,12 @@ impl CompiledCode {
                 // reads a stale value and the accumulation is lost (roast
                 // S04-phasers/interpolate.t: END sees `E`, not `BCIE`).
                 OpCode::PhaserEnd { .. } | OpCode::CheckPhaser { .. } => true,
+                // An `augment` installs its methods from the stashed AST and
+                // compiles them when called, so their reads and writes of this
+                // frame's lexicals go by name through env, as a lazy sub
+                // body's do (#19795: `augment class Str { method bump {
+                // $n++ } }` left a slot-only `$n` at 0).
+                OpCode::AugmentClass { .. } => true,
                 _ => false,
             });
             // A frame that installs a CONTROL handler (every one runs INLINE at a

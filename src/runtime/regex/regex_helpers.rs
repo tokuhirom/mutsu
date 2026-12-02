@@ -418,17 +418,63 @@ pub(super) fn strip_marks_char(ch: char) -> Vec<char> {
 /// once per candidate while scanning a document; keeping the derived tree on
 /// the cached pattern removes that second per-invocation traversal as well.
 pub(super) fn strip_marks_pattern(pattern: &RegexPattern) -> Arc<RegexPattern> {
-    Arc::clone(
-        pattern
-            .derived
-            .stripped
-            .get_or_init(|| Arc::new(strip_marks_pattern_uncached(pattern))),
-    )
+    Arc::clone(pattern.derived.stripped.get_or_init(|| {
+        Arc::new(strip_marks_pattern_uncached(pattern, &MarkStrip::default()))
+    }))
 }
 
-fn strip_marks_pattern_uncached(pattern: &RegexPattern) -> RegexPattern {
+/// [`strip_marks_pattern`], but a mark-exact level (`exact_mark`: `[:!m á]`,
+/// `\x[E1]` inside `:m`) is kept as written, so a markless program compiled
+/// from it compares that level's marks (#18847). `None` when the pattern has
+/// no such level, and the plain stripped form is the whole answer.
+// Cost: O(t) on the first call, t = the pattern's tokens; O(1) after.
+pub(super) fn strip_marks_pattern_keep_exact(pattern: &RegexPattern) -> Option<&Arc<RegexPattern>> {
+    pattern
+        .derived
+        .stripped_exact
+        .get_or_init(|| {
+            let strip = MarkStrip {
+                keep_exact: true,
+                kept: std::cell::Cell::new(false),
+            };
+            let stripped = strip_marks_pattern_uncached(pattern, &strip);
+            strip.kept.get().then(|| Arc::new(stripped))
+        })
+        .as_ref()
+}
+
+/// [`strip_marks_pattern_keep_exact`], or the plain stripped form when there
+/// is no mark-exact level.
+// Cost: as `strip_marks_pattern_keep_exact`.
+pub(super) fn strip_marks_keep_exact_or_all(pattern: &RegexPattern) -> Arc<RegexPattern> {
+    strip_marks_pattern_keep_exact(pattern)
+        .cloned()
+        .unwrap_or_else(|| strip_marks_pattern(pattern))
+}
+
+/// How a strip treats a mark-exact level, and whether it kept one.
+#[derive(Default)]
+struct MarkStrip {
+    keep_exact: bool,
+    kept: std::cell::Cell<bool>,
+}
+
+fn strip_marks_pattern_uncached(pattern: &RegexPattern, strip: &MarkStrip) -> RegexPattern {
+    if strip.keep_exact
+        && pattern
+            .derived
+            .exact_mark
+            .load(std::sync::atomic::Ordering::Relaxed)
+    {
+        strip.kept.set(true);
+        return pattern.clone();
+    }
     RegexPattern {
-        tokens: pattern.tokens.iter().map(strip_marks_token).collect(),
+        tokens: pattern
+            .tokens
+            .iter()
+            .map(|t| strip_marks_token(t, strip))
+            .collect(),
         anchor_start: pattern.anchor_start,
         anchor_end: pattern.anchor_end,
         ignore_case: pattern.ignore_case,
@@ -437,9 +483,9 @@ fn strip_marks_pattern_uncached(pattern: &RegexPattern) -> RegexPattern {
     }
 }
 
-fn strip_marks_token(token: &RegexToken) -> RegexToken {
+fn strip_marks_token(token: &RegexToken, strip: &MarkStrip) -> RegexToken {
     RegexToken {
-        atom: strip_marks_atom(&token.atom),
+        atom: strip_marks_atom(&token.atom, strip),
         quant: token.quant.clone(),
         named_capture: token.named_capture.clone(),
         secondary_named_capture: token.secondary_named_capture.clone(),
@@ -449,7 +495,7 @@ fn strip_marks_token(token: &RegexToken) -> RegexToken {
         frugal: token.frugal,
         separator: token.separator.as_ref().map(|s| {
             Box::new(RegexSeparatorSpec {
-                pattern: strip_marks_pattern_uncached(&s.pattern),
+                pattern: strip_marks_pattern_uncached(&s.pattern, strip),
                 allow_trailing: s.allow_trailing,
             })
         }),
@@ -517,7 +563,8 @@ fn wrap_capture_isolated_atom(
     }
 }
 
-fn strip_marks_atom(atom: &RegexAtom) -> RegexAtom {
+fn strip_marks_atom(atom: &RegexAtom, strip: &MarkStrip) -> RegexAtom {
+    let sub = |p: &RegexPattern| strip_marks_pattern_uncached(p, strip);
     match atom {
         RegexAtom::Literal(ch) => {
             let bases = strip_marks_char(*ch);
@@ -551,30 +598,30 @@ fn strip_marks_atom(atom: &RegexAtom) -> RegexAtom {
             let stripped: String = name.nfd().filter(|c| !is_combining_mark(*c)).collect();
             RegexAtom::Named(stripped.into())
         }
-        RegexAtom::Group(p) => RegexAtom::Group(strip_marks_pattern_uncached(p)),
-        RegexAtom::CaptureGroup(p) => RegexAtom::CaptureGroup(strip_marks_pattern_uncached(p)),
+        RegexAtom::Group(p) => RegexAtom::Group(sub(p)),
+        RegexAtom::CaptureGroup(p) => RegexAtom::CaptureGroup(sub(p)),
         RegexAtom::CaptureIsolatedGroup(p) => {
-            RegexAtom::CaptureIsolatedGroup(strip_marks_pattern_uncached(p))
+            RegexAtom::CaptureIsolatedGroup(sub(p))
         }
         RegexAtom::CaptureIsolatedGroupScoped(p, scope) => {
-            RegexAtom::CaptureIsolatedGroupScoped(strip_marks_pattern_uncached(p), scope.clone())
+            RegexAtom::CaptureIsolatedGroupScoped(sub(p), scope.clone())
         }
         RegexAtom::Alternation(alts) => {
-            RegexAtom::Alternation(alts.iter().map(strip_marks_pattern_uncached).collect())
+            RegexAtom::Alternation(alts.iter().map(sub).collect())
         }
         RegexAtom::SequentialAlternation(alts) => RegexAtom::SequentialAlternation(
-            alts.iter().map(strip_marks_pattern_uncached).collect(),
+            alts.iter().map(sub).collect(),
         ),
         RegexAtom::Conjunction(branches) => {
-            RegexAtom::Conjunction(branches.iter().map(strip_marks_pattern_uncached).collect())
+            RegexAtom::Conjunction(branches.iter().map(sub).collect())
         }
         RegexAtom::GoalMatch {
             goal,
             inner,
             goal_text,
         } => RegexAtom::GoalMatch {
-            goal: strip_marks_pattern_uncached(goal),
-            inner: strip_marks_pattern_uncached(inner),
+            goal: sub(goal),
+            inner: sub(inner),
             goal_text: goal_text.clone(),
         },
         RegexAtom::Lookaround {
@@ -582,7 +629,7 @@ fn strip_marks_atom(atom: &RegexAtom) -> RegexAtom {
             negated,
             is_behind,
         } => RegexAtom::Lookaround {
-            pattern: strip_marks_pattern_uncached(pattern),
+            pattern: sub(pattern),
             negated: *negated,
             is_behind: *is_behind,
         },
