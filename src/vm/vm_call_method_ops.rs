@@ -953,6 +953,12 @@ impl Interpreter {
                     | "BUILD"
                     | "BUILDALL"
                     | "TWEAK"
+                // `Array` declares no key protocol: an `is Array` instance's
+                // `.AT-KEY` / `.EXISTS-KEY` is `Any`'s, which names the
+                // receiver's own type (`Type MyA does not support associative
+                // indexing.`), not the storage's (#19942).
+                    | "AT-KEY"
+                    | "EXISTS-KEY"
             )
     }
 
