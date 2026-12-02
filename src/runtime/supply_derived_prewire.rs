@@ -44,7 +44,12 @@ impl Interpreter {
         done_cb: &mut Option<Value>,
         delay_seconds: f64,
     ) -> Option<Value> {
-        Self::register_outer_tap_with_do_callbacks(attrs, emitter_supplier_id, tap_cb, delay_seconds);
+        Self::register_outer_tap_with_do_callbacks(
+            attrs,
+            emitter_supplier_id,
+            tap_cb,
+            delay_seconds,
+        );
         if let Some(done) = done_cb.take() {
             register_supplier_done_callback(emitter_supplier_id, done);
         }
