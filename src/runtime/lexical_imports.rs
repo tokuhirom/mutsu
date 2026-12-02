@@ -576,7 +576,8 @@ impl Interpreter {
                         dispatcher
                     }
                 } else {
-                    dispatcher
+                    // The family is the import's candidates alone (#19950).
+                    Self::with_lexical_family_marker(dispatcher)
                 };
                 Some(LexicalImport::Code(match capture.protos.get(&name) {
                     Some(proto) => self.with_dispatch_proto(dispatcher, proto),
