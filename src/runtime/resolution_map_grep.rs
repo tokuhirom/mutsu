@@ -468,6 +468,7 @@ impl Interpreter {
             compiler.seed_topic_local();
         }
         if let Some(origin) = data.compiled_code.as_deref() {
+            compiler.seed_fatalize_calls(origin.fatalize_calls);
             compiler.seed_amp_shadowed_calls_from(origin);
             // The `&`-lexicals the block was written under: a closure nested
             // in the recompiled body must still capture a callee named after
@@ -524,6 +525,7 @@ impl Interpreter {
         // element's container (`.map({ %h<a> })` yields bindable element
         // containers, #16919), as `rw_tail` compiles it for an `is rw` routine.
         compiler.compile_tail_subscript_as_container();
+        compiler.compile_tail_local_var_as_container(&normalized_body);
         let (mut code, mut fns) = compiler.compile(&normalized_body);
         if let Some(origin) = data.compiled_code.as_deref() {
             crate::compiler::frame_lexical_inherit::inherit_frame_lexical_routines(
@@ -616,6 +618,7 @@ impl Interpreter {
         // Same as the map/grep recompile: keep the enclosing `&`-lexicals
         // visible to closures nested in the gather body (#12384).
         if let Some(origin) = analysis_cc.as_deref() {
+            compiler.seed_fatalize_calls(origin.fatalize_calls);
             compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
             compiler.seed_enclosing_terms_from(origin);
             compiler.seed_lexical_import_chain_from(origin);

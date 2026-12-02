@@ -27,6 +27,7 @@
 //! promise; nothing is ever stranded.
 
 use super::*;
+use crate::gc::ErasedGc;
 use crate::runtime::native_methods::SupplyTicket;
 use std::cell::RefCell;
 
@@ -37,6 +38,63 @@ pub(crate) enum Subscriber {
     Callback(PromiseWaiter, Option<u64>),
     /// An `await` parked on the promise, by its wake ticket.
     Wake(u64),
+    /// A callback whose captured state the cycle collector can see (#19819):
+    /// a parked `start` task, which holds the frame the promise may be
+    /// reachable from.
+    Traced(Box<dyn TracedWaiter>),
+}
+
+/// A promise subscriber that reports its `Gc` edges to the cycle collector
+/// (#19819, ADR-17790 gate 2).
+///
+/// [`Self::trace`] must visit only handles the waiter **exclusively owns**:
+/// trial deletion frees a node whose every handle it was shown, so a handle
+/// reported but owned elsewhere would free a live node. Leaving a handle out is
+/// always safe; the node just looks externally referenced and survives.
+pub(crate) trait TracedWaiter: Send {
+    /// Visit the `Gc` handles this waiter exclusively owns.
+    fn trace(&self, visit: &mut dyn FnMut(&ErasedGc));
+    /// The callback to run when the promise resolves.
+    fn into_waiter(self: Box<Self>) -> PromiseWaiter;
+}
+
+/// Subscribers a collect detached from a garbage promise. Dropping one drops
+/// whatever its waiter owns (a parked task's whole `Interpreter`), which must
+/// not happen while the world is stopped: the drop could wait on a lock a
+/// stopped mutator holds. [`drop_detached_subscribers`] drops them after the
+/// collect.
+static DETACHED: std::sync::Mutex<Vec<Subscriber>> = std::sync::Mutex::new(Vec::new());
+
+/// Hand `subscribers` of a reclaimed promise to [`drop_detached_subscribers`].
+// Cost: O(n), n = subscribers.
+pub(crate) fn detach_subscribers(subscribers: Vec<Subscriber>) {
+    if subscribers.is_empty() {
+        return;
+    }
+    DETACHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(subscribers);
+}
+
+/// Drop the subscribers collects detached; called once a collect has
+/// released the world. A dropped parked task never resumes, so its `LEAVE`
+/// phasers do not run (ADR-17790 §6, as on rakudo).
+// Cost: O(n), n = detached subscribers, plus their drops.
+pub(crate) fn drop_detached_subscribers() {
+    let detached = std::mem::take(&mut *DETACHED.lock().unwrap_or_else(|e| e.into_inner()));
+    drop(detached);
+}
+
+impl Subscriber {
+    /// Visit the `Gc` handles this subscriber exclusively owns. A plain
+    /// callback's captures are opaque, so it reports none.
+    // Cost: O(1) for a callback or wake; a traced waiter's own cost.
+    pub(crate) fn gc_trace(&self, visit: &mut dyn FnMut(&ErasedGc)) {
+        if let Self::Traced(waiter) = self {
+            waiter.trace(visit);
+        }
+    }
 }
 
 /// The outcome a resolution hands to its subscribers.
@@ -64,6 +122,7 @@ fn reserve(subscribers: Vec<Subscriber>) -> Vec<Ready> {
                 group.map(crate::runtime::native_methods::reserve_supply_serialize),
             ),
             Subscriber::Wake(ticket) => Ready::Wake(ticket),
+            Subscriber::Traced(waiter) => Ready::Callback(waiter.into_waiter(), None),
         })
         .collect()
 }
@@ -408,6 +467,20 @@ impl SharedPromise {
     /// thread wake-up latency.
     pub(crate) fn on_resolve(&self, waiter: PromiseWaiter) -> bool {
         self.on_resolve_in_supply_group(waiter, None)
+    }
+
+    /// [`Self::on_resolve`] for a waiter the cycle collector traces while it
+    /// is queued (#19819).
+    // Cost: O(1) while Planned; the waiter's own run otherwise.
+    pub(crate) fn on_resolve_traced(&self, waiter: Box<dyn TracedWaiter>) -> bool {
+        let (lock, _) = &*self.inner;
+        let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if state.status == "Planned" {
+            state.waiters.push(Subscriber::Traced(waiter));
+            return false;
+        }
+        drop(state);
+        self.on_resolve(waiter.into_waiter())
     }
 
     /// [`Self::on_resolve`], for a waiter whose effect is a reaction of the

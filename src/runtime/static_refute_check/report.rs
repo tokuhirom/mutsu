@@ -59,8 +59,9 @@ fn word_occurrences(text: &str, name: &str) -> Vec<usize> {
                             .next()
                             .is_some_and(char::is_alphabetic))
             };
-            !before.is_some_and(|c| word_char(c) || matches!(c, '$' | '@' | '%' | '&' | '.' | '!' | '-' | '\'' | ':'))
-                && !after.is_some_and(joins_after)
+            !before.is_some_and(|c| {
+                word_char(c) || matches!(c, '$' | '@' | '%' | '&' | '.' | '!' | '-' | '\'' | ':')
+            }) && !after.is_some_and(joins_after)
         })
         .collect()
 }
@@ -82,7 +83,10 @@ pub(super) fn refutation_error(
         .collect();
     let call = format!("Calling {name}({})", arg_types.join(", "));
     let message = match rules {
-        Rules::Only => format!("{call} will never work with declared signature {}", signatures[0]),
+        Rules::Only => format!(
+            "{call} will never work with declared signature {}",
+            signatures[0]
+        ),
         Rules::Multi => format!(
             "{call} will never work with any of these multi signatures:\n    {}",
             signatures.join("\n    ")
@@ -90,7 +94,10 @@ pub(super) fn refutation_error(
     };
     let signature = signatures.join("\n");
     let line = 1 + source[..at].matches('\n').count();
-    let column = 1 + source[..at].rsplit('\n').next().map_or(0, |l| l.chars().count());
+    let column = 1 + source[..at]
+        .rsplit('\n')
+        .next()
+        .map_or(0, |l| l.chars().count());
     let pos = source[..at].chars().count();
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(message.clone()));
@@ -113,4 +120,31 @@ pub(super) fn refutation_error(
         attrs,
     )));
     err
+}
+
+/// The refuted calls as one error: the call itself when there is one, else
+/// rakudo's `X::Comp::Group` of them, each keeping its own position.
+// Cost: O(e), e = refuted calls.
+pub(super) fn grouped(mut errors: Vec<RuntimeError>) -> Result<(), RuntimeError> {
+    if errors.len() <= 1 {
+        return errors.pop().map_or(Ok(()), Err);
+    }
+    let sorrows: Vec<Value> = errors
+        .iter()
+        .filter_map(|e| e.exception.as_deref().cloned())
+        .collect();
+    let message = errors
+        .iter()
+        .map(|e| e.message.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut first = errors.remove(0);
+    first.exception = Some(Box::new(Value::make_comp_group(
+        message.clone(),
+        None,
+        sorrows,
+        Vec::new(),
+    )));
+    first.set_grouped(errors);
+    Err(first)
 }

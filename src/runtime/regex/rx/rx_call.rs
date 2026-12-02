@@ -20,7 +20,7 @@ use crate::runtime::regex::regex_dynparams::{
     ANY_DYNAMIC_TOKEN_PARAM, ANY_RULE_READS_ROUTINE, SavedDynParams, regex_args_need_window,
 };
 use crate::runtime::regex::regex_helpers::{
-    grammar_dynvar_scope_pop, grammar_dynvar_scope_push, strip_marks_pattern,
+    grammar_dynvar_scope_pop, grammar_dynvar_scope_push, strip_marks_keep_exact_or_all,
 };
 use crate::runtime::regex_types::{NamedAtom, RegexAtom, RegexCaptures};
 use crate::symbol::Symbol;
@@ -420,7 +420,7 @@ impl Interpreter {
         if candidates.iter().any(|(parsed, _, _)| parsed.ignore_mark) {
             if let [(parsed, sub_pkg, None)] = &candidates[..]
                 && self.subrule_cannot_left_reenter(spec.lookup_sym, pkg)
-                && let stripped = strip_marks_pattern(parsed)
+                && let stripped = strip_marks_keep_exact_or_all(parsed)
                 && let Some(program) = program_for(&stripped)
             {
                 let markless = markless_program_for(&stripped).cloned();

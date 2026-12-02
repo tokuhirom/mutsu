@@ -16,13 +16,22 @@ impl Interpreter {
     /// token definitions belong to the grammar's logical type identity.
     // Cost: O(1) expected after the qualified name's first memoized split/build.
     pub(in crate::runtime) fn qualified_token_identity(&self, name: Symbol) -> Symbol {
-        if let Some((owner, member)) = crate::qualified::split_qualified(name)
-            && let Some(identity) = self.registry().compound_binding_identities.get(&owner)
+        let Some((owner, member)) = crate::qualified::split_qualified(name) else {
+            return name;
+        };
+        // A `my grammar G` has a declaration-specific storage identity such as
+        // `G\0<id>`. Its public `G` binding lives in the lexical type namespace,
+        // so resolve that binding before looking for a package name.
+        if let Some(ValueView::Package(identity)) =
+            self.lexical_type_binding_sym(owner).as_ref().map(Value::view)
         {
-            crate::qualified::qualified(*identity, member)
-        } else {
-            name
+            return crate::qualified::qualified(identity, member);
         }
+        self.registry()
+            .compound_binding_identities
+            .get(&owner)
+            .map(|identity| crate::qualified::qualified(*identity, member))
+            .unwrap_or(name)
     }
 
     pub(in crate::runtime) fn clear_pending_goal_failure() {

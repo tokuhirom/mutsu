@@ -1080,6 +1080,7 @@ mod adverb_interp;
 mod amp_scope;
 mod attr_aggregate_slot;
 mod deferred_slip;
+mod fatalize;
 mod lazy_named_arg;
 mod method_named_args;
 mod mu_bind_decl;
@@ -1242,6 +1243,17 @@ pub(crate) struct Compiler {
     /// `CompiledFunction::captured_fatal_mode` at each sub/method body's own
     /// compile site.
     fatal_pragma_active: bool,
+    /// Whether the code being compiled is lexically inside a `try` block's
+    /// body (rakudo's `set-fatalize-failures`), including nested closures
+    /// and routines, so each call result passes `OpCode::FatalizeCallResult`
+    /// (#18624). `use fatal` (`fatal_pragma_active`) does the same.
+    fatalize_calls: bool,
+    /// The expressions (by address) whose call result is NOT fatalized: the
+    /// direct operand of a truth or definedness test (`r() || 5`,
+    /// `if r() {}`, `!r()`, `defined r()`), as in rakudo. Filled only in a
+    /// fatal scope, by the expression or statement that consumes the operand,
+    /// and drained when the operand is compiled.
+    fatalize_exempt: Vec<usize>,
     /// ADR-8751 stage 1: the lexical import set ids of the `use`-blocks
     /// enclosing the code being compiled, outermost first. A bareword call
     /// compiled while it is non-empty gets an `OpCode::LexImportCall`
@@ -1786,6 +1798,10 @@ pub(crate) struct Compiler {
     /// subscripts) denotes a container; every other tail is an ordinary value.
     /// A `.map` block's tail is such a tail (#16919).
     rw_tail_elems_only: bool,
+    /// With `rw_tail_elems_only`: the plain `my` scalars the body declares at
+    /// its top level, whose bare tail is the variable's container (a
+    /// recompiled `.map` block, #17094).
+    rw_tail_fresh_vars: std::collections::HashSet<String>,
     /// A plain Block / pointy block body (not a routine): its bare variable or
     /// subscript tail (`{ $x }`, `{ @a[0] }`, `{ $_ }`) is the container it
     /// denotes, as for an `is rw` routine, but no other tail shape is
@@ -2310,6 +2326,8 @@ impl Compiler {
             local_map: HashMap::new(),
             loop_exit_guards: Vec::new(),
             fatal_pragma_active: false,
+            fatalize_calls: false,
+            fatalize_exempt: Vec::new(),
             lexical_import_chain: Vec::new(),
             import_region_chain: Vec::new(),
             lexical_set_decl_mark: HashMap::new(),
@@ -2409,6 +2427,7 @@ impl Compiler {
             rw_return_operand: false,
             rw_tail: false,
             rw_tail_elems_only: false,
+            rw_tail_fresh_vars: std::collections::HashSet::new(),
             rw_tail_block: false,
             tail_raw_receiver: false,
             sigilless_bind_verdicts: 0,

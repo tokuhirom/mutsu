@@ -4306,6 +4306,17 @@ impl Interpreter {
                             // alias to the caller's name would send it to a
                             // by-name lookup that this frame cannot answer.
                             self.env.remove_sym(sigilless_alias_key(&storage_name));
+                            // A sigilless parameter bound here is writable:
+                            // the arms above may have marked it read-only for
+                            // want of an env entry under the caller's name,
+                            // and a nested call relaying it would then bind
+                            // a read-only value (#19897).
+                            if pd.sigilless {
+                                self.env.insert_sym_noting(
+                                    crate::runtime::sigilless_readonly_key(&storage_name),
+                                    Value::FALSE,
+                                );
+                            }
                         }
                         if let Some(cell_key) = rw_shared_cell_key.take() {
                             let descriptor = cell_key.clone();

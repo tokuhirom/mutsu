@@ -124,6 +124,7 @@ impl Compiler {
             tok,
             pcs: Box::default(),
             nfa: Default::default(),
+            exact: self.exact,
         });
         self.ops.push(RxOp::LtmAlt(table as u32));
         let suppress_padding = self.quant_alt_depth > 0;

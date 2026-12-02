@@ -41,6 +41,7 @@ mod rx_scan;
 mod rx_scope;
 mod rx_vm;
 
+pub(super) use rx_entry::ignoremark_strips_subject;
 use crate::runtime::regex_types::{RegexAtom, RegexToken};
 
 /// One instruction. Register operands index [`RxProgram::nregs`] registers;
@@ -368,6 +369,13 @@ pub(crate) struct RxProgram {
     pub(super) atoms: Vec<RegexAtom>,
     /// Per atom: whether it is tested under `:i` (its pattern level's flag).
     pub(super) atom_ic: Vec<bool>,
+    /// Per atom: it sits in a mark-exact level (`[:!m …]`, `\x[E1]` in a
+    /// `:m` scope), which a markless program tests on the subject's own
+    /// grapheme, marks included (#18847).
+    pub(super) atom_exact: Vec<bool>,
+    /// A mark-exact level holds an op other than an atom, an assertion, a
+    /// group or a backreference, so no markless program is made of it.
+    pub(super) exact_uncovered: bool,
     /// Compiled for a whole-`:m` rule run as a frame over the caller's own
     /// subject ([`rx_compile::compile_markless`]): every consuming atom tests
     /// the mark-stripped base of the grapheme at `pos` and consumes the whole
@@ -447,4 +455,7 @@ pub(super) struct LtmAltTable {
     /// The NFA of all the branches, measured once per ranking
     /// (`ltm_rank_alternation`).
     pub(super) nfa: super::regex_ltm_nfa::LtmNfaSlots,
+    /// The `|` sits in a mark-exact level (`atom_exact`), so a markless
+    /// program ranks it on the subject itself, marks included.
+    pub(super) exact: bool,
 }

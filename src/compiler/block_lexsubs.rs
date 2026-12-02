@@ -162,4 +162,32 @@ impl Compiler {
         self.rw_tail = true;
         self.rw_tail_elems_only = true;
     }
+
+    /// With [`Self::compile_tail_subscript_as_container`]: a bare tail naming a
+    /// plain `my` scalar the body declares at its top level
+    /// (`.map(-> $k { my $x = 3; $x })`) is that variable's container too, as
+    /// the closure compile hands it out (#17094). Each call declares a fresh
+    /// one, so the containers a chunked map collects never alias. A `state`,
+    /// `our`, dynamic or bound (`:=`) variable, an outer variable, the topic
+    /// and a parameter stay values: the inline loop evaluates several
+    /// elements before they are stored, so one shared container would be
+    /// collected several times (`{ $acc += $_; $acc }`).
+    // Cost: O(s), s = the body's top-level statements.
+    pub(crate) fn compile_tail_local_var_as_container(&mut self, body: &[Stmt]) {
+        self.rw_tail_fresh_vars = body
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::VarDecl {
+                    name,
+                    is_state: false,
+                    is_our: false,
+                    is_dynamic: false,
+                    constant: None,
+                    bind: None,
+                    ..
+                } if !name.starts_with(['@', '%', '&', '\\']) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+    }
 }

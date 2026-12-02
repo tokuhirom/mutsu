@@ -2101,7 +2101,17 @@ impl Interpreter {
     }
 
     pub(crate) fn set_env_with_main_alias(&mut self, name: &str, value: Value) {
-        self.set_env_with_main_alias_inner(name, None, value, false);
+        self.set_env_with_main_alias_inner(name, None, value, false, false);
+    }
+
+    /// The env mirror of a store to a variable the running routine declares
+    /// itself (a typed, `is default` or shaped `@`/`%`, ... that the general
+    /// store takes): the routine's own binding, never the compunit's
+    /// same-named file-scope variable (#19887). As
+    /// [`Self::set_env_with_main_alias`] minus the unit-scope redirect.
+    // Cost: as `set_env_with_main_alias`.
+    pub(super) fn set_env_routine_own(&mut self, name: &str, value: Value) {
+        self.set_env_with_main_alias_inner(name, None, value, false, true);
     }
 
     /// Like [`Self::set_env_with_main_alias`] but for a genuinely FRESH binding — an
@@ -2116,7 +2126,7 @@ impl Interpreter {
     /// declaration's plain lexical name, so sharing the general helper (guarded
     /// by `fresh_binding`) is simpler than duplicating them here.
     pub(super) fn set_env_with_main_alias_fresh_binding(&mut self, name: &str, value: Value) {
-        self.set_env_with_main_alias_inner(name, None, value, true);
+        self.set_env_with_main_alias_inner(name, None, value, true, false);
     }
 
     /// The by-name env write for a *plain lexical* (see
@@ -2171,7 +2181,7 @@ impl Interpreter {
         name_sym: Option<Symbol>,
         value: Value,
     ) {
-        self.set_env_with_main_alias_inner(name, name_sym, value, false);
+        self.set_env_with_main_alias_inner(name, name_sym, value, false, false);
     }
 
     /// Shared body of [`Self::set_env_with_main_alias`] / [`Self::set_env_with_main_alias_sym`]
@@ -2184,6 +2194,7 @@ impl Interpreter {
         name_sym: Option<Symbol>,
         value: Value,
         fresh_binding: bool,
+        routine_own: bool,
     ) {
         // The frame record owns `self`, `?CLASS` and `?ROLE`: a by-name store
         // of one reaches the record, never an env key (ADR-14843). A `self`
@@ -2204,7 +2215,9 @@ impl Interpreter {
         // is running, so the write must not land on the loading scope's env key.
         // `set_env_plain_lexical` deliberately does NOT redirect — a routine's own
         // plain `my` shadowing a compunit lexical is a distinct variable.
-        if self.unit_scope_lexical_write(name, name_sym, &value) {
+        // A routine's own variable is not the compunit's variable of that
+        // name (#19887).
+        if !routine_own && self.unit_scope_lexical_write(name, name_sym, &value) {
             return;
         }
         // Like the read path, a write to a package's declared `our` scalar

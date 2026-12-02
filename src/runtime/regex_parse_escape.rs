@@ -37,20 +37,43 @@ pub(super) fn bracketed_codepoints(
 /// `:i`: rakudo's `CharClass::Specified` names exact codepoints, which `:i`
 /// does not fold (`"A" ~~ /:i \x61/` is `Nil`), unlike a quoted string
 /// holding the same escape (#18777). Outside `:i` the atom is unchanged.
+///
+/// Under `:m` it is mark-exact the same way (`"á" ~~ /:m \x61/` is `Nil`,
+/// `"á" ~~ /:m \x[E1]/` matches): the group is a mark-exact level
+/// ([`mark_exact_level`], #18847).
 // Cost: O(1).
 pub(super) fn codepoint_escape_atom(
     atom: super::RegexAtom,
     ignore_case: bool,
+    ignore_mark: bool,
 ) -> super::RegexAtom {
     use super::{RegexAtom, RegexPattern};
-    if !ignore_case {
+    if !ignore_case && !ignore_mark {
         return atom;
     }
-    match atom {
-        RegexAtom::Group(mut pattern) => {
-            pattern.ignore_case = false;
-            RegexAtom::Group(pattern)
-        }
-        atom => RegexAtom::Group(RegexPattern::single_token(atom)),
-    }
+    let mut pattern = match atom {
+        RegexAtom::Group(pattern) => pattern,
+        atom => RegexPattern::single_token(atom),
+    };
+    pattern.ignore_case = false;
+    pattern.ignore_mark = false;
+    RegexAtom::Group(if ignore_mark {
+        mark_exact_level(pattern)
+    } else {
+        pattern
+    })
+}
+
+/// `pattern`, flagged as a mark-exact level inside a `:m` scope
+/// (`PatternDerived::exact_mark`). The flag goes on derived slots of the
+/// pattern's own: a parsed pattern can share its slots with every other parse
+/// of the same text (the parse cache), which is not a mark-exact level.
+// Cost: O(1).
+pub(super) fn mark_exact_level(mut pattern: super::RegexPattern) -> super::RegexPattern {
+    let derived = crate::runtime::regex_types::PatternDerived::default();
+    derived
+        .exact_mark
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    pattern.derived = std::sync::Arc::new(derived);
+    pattern
 }

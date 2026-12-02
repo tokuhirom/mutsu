@@ -954,6 +954,17 @@ impl Compiler {
     }
 
     pub(super) fn compile_stmt(&mut self, stmt: &Stmt) {
+        // An exemption a statement records for its condition never outlives
+        // it (a rewritten statement compiles a copy of the condition).
+        let exempt_mark = self.fatalize_exempt.len();
+        if self.fatalize_active() {
+            self.note_fatalize_exempt_condition(stmt);
+        }
+        self.compile_stmt_body(stmt);
+        self.fatalize_exempt.truncate(exempt_mark);
+    }
+
+    fn compile_stmt_body(&mut self, stmt: &Stmt) {
         if Self::is_feed_modifier(stmt)
             && let Some(rewritten) = self.hoist_feed_sinks(stmt)
         {

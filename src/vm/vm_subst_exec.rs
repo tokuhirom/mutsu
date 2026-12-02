@@ -416,20 +416,24 @@ impl Interpreter {
     /// environment variables as an ordinary regex match. The `$/` Match is
     /// enough for interpolation and subscripting, but direct reads such as
     /// `~$0` use the numbered environment entry itself.
+    ///
+    /// After a `:g` substitution `$/` is the List of every Match, so `$0` is
+    /// `$/[0]`, the first Match itself, not that Match's first capture
+    /// (#19861). Nothing is published for it: the previous match's capture
+    /// variables are cleared and a `$N` read finds `$/[N]` through
+    /// [`Self::numbered_var_from_match_list`]. Publishing one env entry per
+    /// match grew every later closure's capture walk and every match's
+    /// capture reset with the match count (bench-regex-global).
+    // Cost: O(c), c = the published captures; O(k) for a List `$/`, k = the
+    // capture-shaped names interned so far.
     pub(crate) fn publish_subst_capture_env(&mut self, slash: &Value) {
-        let match_obj = if slash.is_match_instance() {
-            Some(slash.clone())
-        } else {
-            match slash.view() {
-                ValueView::Array(list, _) => {
-                    list.iter().find(|value| value.is_match_instance()).cloned()
-                }
-                _ => None,
+        if !slash.is_match_instance() {
+            if matches!(slash.view(), ValueView::Array(..)) {
+                self.reset_capture_env_vars();
             }
-        };
-        let Some(match_obj) = match_obj else {
             return;
-        };
+        }
+        let match_obj = slash.clone();
 
         if let Some(ValueView::Array(list, _)) = match_obj.match_list().as_ref().map(Value::view) {
             for (index, value) in list.iter().enumerate() {

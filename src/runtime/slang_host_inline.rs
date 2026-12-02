@@ -41,6 +41,12 @@ thread_local! {
     static INLINE_HOOKS: RefCell<Vec<InlineHook>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Whether an in-process slang hook is running on this thread.
+// Cost: O(1).
+pub(crate) fn in_process_hook_running() -> bool {
+    INLINE_HOOKS.with(|hooks| !hooks.borrow().is_empty())
+}
+
 impl Interpreter {
     /// Run the production `request` of a slang this interpreter hosts, with
     /// `back_call` answering the core productions its token reaches back for.
