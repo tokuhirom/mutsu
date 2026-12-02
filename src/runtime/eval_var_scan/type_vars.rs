@@ -17,6 +17,11 @@ impl UndeclaredVars<'_> {
         if sym != wk::role_decl() && sym != wk::class_decl() {
             return None;
         }
+        // The compunit mode judges only uses before a declaration; these
+        // names have none.
+        if self.forward.is_some() {
+            return Some(None);
+        }
         let declared = self.is_declared(name)
             || self.caller_scope_declares(name)
             || self.interp.frame_fixture_value(sym).is_some()
@@ -29,7 +34,9 @@ impl UndeclaredVars<'_> {
     // Cost: O(1).
     pub(super) fn declare_type_body_vars(&mut self, stmt: &Stmt) {
         self.declare(&wk::class_decl().resolve());
-        if matches!(stmt, Stmt::RoleDecl { .. }) {
+        // A package body whose kind the statement does not spell (an
+        // `augment`, a type body's moved run-time part) may be a role's.
+        if !matches!(stmt, Stmt::ClassDecl { .. }) {
             self.declare(&wk::role_decl().resolve());
         }
     }

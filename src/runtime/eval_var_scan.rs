@@ -614,6 +614,7 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 // A type body's run-time statements are moved to a
                 // `PackageRuntimeBody` by the BEGIN prologue.
                 self.in_scope(|v| {
+                    v.declare_type_body_vars(stmt);
                     v.in_lenient_code(|v| v.judging(true, |v| walk_stmt(v, stmt)))
                 })
             }
