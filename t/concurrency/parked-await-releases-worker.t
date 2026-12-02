@@ -10,7 +10,7 @@ use Test;
 #
 # Each case runs in a child process, so a limit or a hang stays there.
 
-plan 13;
+plan 16;
 
 my $exe = $*EXECUTABLE.absolute;
 
@@ -293,6 +293,115 @@ if $has-proc {
         say (await @worker).sum;
         CODE
     is-deeply ($rc, $out), (0, "True\n44850"), '300 tasks parked inside called closures hold no threads';
+}
+else {
+    skip 'no /proc/self/task', 1;
+}
+
+# 14. ADR-19820 stage 3b: an `await` inside a named sub the body calls parks
+#     the same way: through nested subs, from inside a loop, through
+#     recursion, `state`, multi dispatch, `return`, named and defaulted
+#     parameters, a `try`, and a sub calling a closure. A sub whose `where`
+#     clause or default calls a routine is a barrier: its `await` blocks, and
+#     the default runs once. `map`'s block is entered by a builtin, not by the
+#     call site, and is a barrier too.
+{
+    my ($rc, $out) = run-child(q:to/CODE/);
+        my @p = Promise.new xx 4;
+        my $count = 0;
+        sub side { $count++; 7 }
+        sub plain($x) { (await @p[0]) + $x }
+        sub inner { await @p[2] }
+        sub outer($k) { $k ~ inner() }
+        sub byidx($i) { await @p[$i] }
+        sub dflt($x = 5) { (await @p[3]) + $x }
+        sub wh($x where * > 0) { (await @p[3]) + $x }
+        sub sidedflt($x = side()) { (await @p[0]) + $x }
+        sub rec($n) { $n == 0 ?? (await @p[0]) !! rec($n - 1) + 1 }
+        sub st { state $n = 0; $n++; await @p[0]; $n }
+        my @log;
+        sub logged($v) { @log.push("pre$v"); my $r = await @p[1]; @log.push("post$v"); $r }
+        multi mm(Int $x) { (await @p[1]) + $x }
+        multi mm(Str $x) { "s" ~ await @p[1] }
+        sub ret($x) { return (await @p[2]) * $x if $x > 1; 0 }
+        sub viamap { map({ await @p[$_] }, ^3).join(',') }
+        sub named(:$a = 2) { (await @p[1]) + $a }
+        sub viaclosure { my &c = -> $y { await @p[$y] }; c(3) }
+        my @t;
+        @t.push: start { plain(10) };
+        @t.push: start { outer("x") };
+        @t.push: start { my @r; for ^3 -> $i { @r.push(byidx($i)) }; @r.join(',') };
+        @t.push: start { dflt() };
+        @t.push: start { wh(1) };
+        @t.push: start { sidedflt() };
+        @t.push: start { rec(50) };
+        @t.push: start { st() + st() };
+        @t.push: start { logged(1); logged(2); @log.join(',') };
+        @t.push: start { mm(1) ~ mm("a") };
+        @t.push: start { ret(3) + ret(1) };
+        @t.push: start { viamap() };
+        @t.push: start { named() + named(:a(10)) };
+        @t.push: start { viaclosure() };
+        @t.push: start { my $s = 0; try { $s = plain(1) }; $s };
+        sleep 0.1;
+        .keep($++ + 1) for @p;
+        say (await @t).raku;
+        say $count;
+        CODE
+    is-deeply ($rc, $out),
+        (0, qq[(11, "x3", "1,2,3", 9, 5, 8, 51, 3, "pre1,post1,pre2,post2", "3s2", 9, "1,2,3", 16, 4, 2)\n1]),
+        'awaits inside called named subs';
+}
+
+# 15. 300 tasks parked two named subs deep, inside a loop, hold no threads.
+if $has-proc {
+    my ($rc, $out) = run-child(q:to/CODE/);
+        my $starter = Promise.new;
+        my (@ready, @worker);
+        sub waiter($id) { await $starter; $id }
+        sub w($i) { my $s = 0; for ^1 { $s += waiter($i) }; $s }
+        for ^300 -> $id {
+            @ready.push: my $ready = Promise.new;
+            @worker.push: start { $ready.keep; w($id) + 0 }
+        }
+        await @ready;
+        sleep 0.2;
+        say '/proc/self/task'.IO.dir.elems < 64;
+        $starter.keep(1);
+        say (await @worker).sum;
+        CODE
+    is-deeply ($rc, $out), (0, "True\n44850"), '300 tasks parked inside called named subs hold no threads';
+}
+else {
+    skip 'no /proc/self/task', 1;
+}
+
+# 16. #19922: whether a routine joins the chain follows the routines it calls.
+#     An `await` three subs down, or reached only through mutual recursion,
+#     still parks; a routine whose own callees never await (`inc`) does not
+#     join, and the routine around it does only for the call that awaits.
+if $has-proc {
+    my ($rc, $out) = run-child(q:to/CODE/);
+        my $starter = Promise.new;
+        my (@ready, @worker);
+        sub c($i) { await $starter; $i }
+        sub b($i) { c($i) + 0 }
+        sub a($i) { b($i) }
+        sub ping($n, $i) { $n == 0 ?? c($i) !! pong($n - 1, $i) }
+        sub pong($n, $i) { ping($n, $i) }
+        sub inc($x) { $x + 1 }
+        sub work($i) { my $s = 0; for ^10 { $s = inc($s) }; $s + a($i) - 10 }
+        for ^300 -> $id {
+            @ready.push: my $ready = Promise.new;
+            @worker.push: start { $ready.keep; $id %% 2 ?? work($id) !! ping(5, $id) }
+        }
+        await @ready;
+        sleep 0.2;
+        say '/proc/self/task'.IO.dir.elems < 64;
+        $starter.keep(1);
+        say (await @worker).sum;
+        CODE
+    is-deeply ($rc, $out), (0, "True\n44850"), 'an await reached through a call chain or a cycle still parks';
 }
 else {
     skip 'no /proc/self/task', 1;

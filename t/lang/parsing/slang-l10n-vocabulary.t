@@ -12,7 +12,7 @@ use Test;
 # `L10N::Testish` (t/lib/L10N/Testish.rakumod) is a miniature of the generated
 # roles those distributions ship.
 
-plan 15;
+plan 16;
 
 # --- replacement categories: the localized spelling stands in for the keyword.
 my $ast = 'mine $x = 41; $x + 1'.AST('Testish');
@@ -65,3 +65,5 @@ is 'my $y = 5; $y'.AST.EVAL, 5,
 #     for `L10N::Raku` and dies when it is not installed.)
 dies-ok { 'my $z = 6; $z'.AST('NoSuchLanguage') },
     'a slang with no L10N distribution fails loudly';
+throws-like { 'my $z = 6; $z'.AST('NoSuchLanguage') }, X::CompUnit::UnsatisfiedDependency,
+    'and it is the unsatisfied dependency a `use L10N::NoSuchLanguage` raises';

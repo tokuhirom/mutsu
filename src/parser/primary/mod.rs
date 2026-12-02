@@ -429,6 +429,19 @@ pub(in crate::parser) fn restore_source_state(state: SourceState) {
     trivia_runs::restore(state.trivia);
 }
 
+/// Whether the empty-or-not position `input` is the end of the whole source
+/// being parsed, rather than the end of a fragment sliced out of it (an
+/// interpolation block's body). A position outside every known buffer counts
+/// as the end.
+// Cost: O(h), h = leaked heredoc regions, as `source_offset`.
+pub(in crate::parser) fn is_source_end(input: &str) -> bool {
+    if !input.is_empty() {
+        return false;
+    }
+    let len = ORIGINAL_SOURCE.with(|s| s.borrow().len);
+    source_offset(input).is_none_or(|offset| offset >= len)
+}
+
 /// The byte offset in the original source that the parser position `input`
 /// was copied from, following heredoc leaked buffers back to the text they
 /// copy; `None` for a buffer the source never contained. Positions compare in

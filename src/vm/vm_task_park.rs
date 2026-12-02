@@ -31,109 +31,12 @@
 
 use super::*;
 use crate::runtime::start_task::{
-    AWAIT_PARK_SIGNAL, ActiveFrame, ArmedAwait, ParkedFrame, is_await_call, is_take_call,
+    AWAIT_PARK_SIGNAL, ActiveFrame, ArmedAwait, FrameKey, ParkedFrame, is_await_call, is_take_call,
 };
 
-/// What a closure frame claimed on entry.
-pub(crate) enum TaskRootClaim {
-    /// This frame is not parkable.
-    No,
-    /// A parkable frame (the task root, or a replay-safe closure a parkable
-    /// frame called) on its first run.
-    Fresh,
-    /// A parkable frame rebuilding the frame it parked.
-    Resume(Box<ParkedFrame>),
-}
+pub(crate) use super::vm_task_park_chain::TaskRootClaim;
 
 impl Interpreter {
-    /// Claim a place in the task's chain of parkable frames, when the
-    /// closure frame entering is the `start` block itself (the root), or a
-    /// replay-safe closure called from a parkable frame's armed call site
-    /// (ADR-19820 §5). On a resume, the frame takes the next saved frame of
-    /// the chain, which must be its own.
-    // Cost: O(1), plus `closure_can_replay`'s O(p) for a called closure.
-    pub(super) fn claim_task_root(
-        &mut self,
-        data: &crate::value::SubData,
-        code: &CompiledCode,
-    ) -> TaskRootClaim {
-        let frames = self.call_frames.len();
-        let park = &mut self.async_state.task_park;
-        let caller = if park.active.is_empty() {
-            match park.root.take_if(|root| root.sub_id == data.id) {
-                Some(root) => {
-                    park.resume_chain = root.resume;
-                    None
-                }
-                None => return TaskRootClaim::No,
-            }
-        } else {
-            // A callee: entered right below the call site that armed it, and
-            // safe to enter again on a resume.
-            match park.armed_call.take() {
-                Some(call)
-                    if call.call_depth + 1 == frames
-                        && crate::runtime::start_task::closure_can_replay(data, code) =>
-                {
-                    Some(call)
-                }
-                _ => return TaskRootClaim::No,
-            }
-        };
-        park.active.push(ActiveFrame {
-            frames,
-            code: code.ops.as_ptr() as usize,
-            barrier_base: park.ranges - park.capable,
-            caller,
-        });
-        match park.resume_chain.pop() {
-            Some(frame) if frame.sub_id == data.id => TaskRootClaim::Resume(Box::new(frame)),
-            // The chain cannot be followed (it was not this frame that parked
-            // below here): drop the rest, and run this frame fresh. Its
-            // caller re-ran the call it parked at, so this is the call it made.
-            Some(_) => {
-                park.resume_chain.clear();
-                TaskRootClaim::Fresh
-            }
-            None => TaskRootClaim::Fresh,
-        }
-    }
-
-    /// The parkable frame claimed by [`Self::claim_task_root`] is leaving.
-    /// When it parked, its caller (if any) saves itself next, from the
-    /// operand stack its call site armed.
-    // Cost: O(1).
-    pub(super) fn leave_task_root(&mut self, parked: bool) {
-        let park = &mut self.async_state.task_park;
-        let Some(frame) = park.active.pop() else {
-            return;
-        };
-        if parked && let Some(caller) = frame.caller {
-            park.parked_stack = Some(caller.stack);
-            park.parked_frame_base = caller.frame_base;
-        }
-    }
-
-    /// Rebuild a parkable frame from `frame` over the one the call just
-    /// opened, and answer the instruction to continue at: the `await` or call
-    /// op that parked, or the outermost loop or `try` op it parked in, which
-    /// resumes from the records handed back here.
-    // Cost: O(l + s), l = the frame's locals, s = its saved operand stack.
-    pub(super) fn restore_parked_frame(
-        &mut self,
-        frame: Box<ParkedFrame>,
-        saved_stack_depth: usize,
-    ) -> usize {
-        let frame = *frame;
-        self.locals.refill_from(&frame.locals);
-        *self.locals.verdicts_mut() = frame.verdicts;
-        self.stack.truncate(saved_stack_depth);
-        self.stack.extend(frame.stack);
-        *self.env_mut() = frame.env;
-        self.async_state.gather_for_loop_resume = frame.loop_resume;
-        frame.ip
-    }
-
     /// The innermost parkable frame, when `code` running in the current call
     /// frame is its code. Its ranges stay out of the JIT, and its `await`
     /// and closure call sites arm.
@@ -157,33 +60,85 @@ impl Interpreter {
     /// site may park: it is in the innermost parkable frame's own code, and
     /// every range it runs in can resume (see the module docs).
     // Cost: O(s), s = the frame's operand stack.
-    fn armable_snapshot(&self, code: &CompiledCode) -> Option<ArmedAwait> {
-        let frame = self.task_root_frame_here(code)?;
-        let park = &self.async_state.task_park;
-        if park.ranges - park.capable != frame.barrier_base {
-            return None;
-        }
-        let frame_base = self
-            .call_frames
-            .last()
-            .map_or(0, |frame| frame.saved_stack_depth);
+    fn armable_snapshot(&self, code: &CompiledCode, routine: bool) -> Option<ArmedAwait> {
+        let frame_base = self.armable_frame_base(code)?;
         Some(ArmedAwait {
             call_depth: self.call_frames.len(),
             stack: self.stack[frame_base..].to_vec(),
             frame_base,
+            routine,
         })
     }
 
-    /// At the `CallFunc` op `ip` of `code`: arm the `await` builtin when the
-    /// op is an `await` call a parkable frame can park at.
-    // Cost: O(1) when no task root is active; else O(s) at an `await` op, s =
+    /// The current frame's stack base, when a site in `code` may park: it is
+    /// in the innermost parkable frame's own code, and every range it runs in
+    /// can resume (see the module docs).
+    // Cost: O(1).
+    fn armable_frame_base(&self, code: &CompiledCode) -> Option<usize> {
+        let frame = self.task_root_frame_here(code)?;
+        let park = &self.async_state.task_park;
+        (park.ranges - park.capable == frame.barrier_base).then_some(frame.stack_base)
+    }
+
+    /// Arm a call op of `code` (see [`TaskPark::armed_call`]), its snapshot
+    /// in the reused [`TaskPark::arm_scratch`].
+    ///
+    /// [`TaskPark::armed_call`]: crate::runtime::start_task::TaskPark::armed_call
+    /// [`TaskPark::arm_scratch`]: crate::runtime::start_task::TaskPark::arm_scratch
+    // Cost: O(s), s = the frame's operand stack; no allocation once the
+    // buffer has grown.
+    fn arm_call(&mut self, code: &CompiledCode, routine: bool) {
+        let Some(frame_base) = self.armable_frame_base(code) else {
+            self.async_state.task_park.armed_call = None;
+            return;
+        };
+        let call_depth = self.call_frames.len();
+        let park = &mut self.async_state.task_park;
+        park.arm_scratch.clear();
+        park.arm_scratch
+            .extend_from_slice(&self.stack[frame_base..]);
+        park.armed_call = Some(ArmedAwait {
+            call_depth,
+            stack: Vec::new(),
+            frame_base,
+            routine,
+        });
+    }
+
+    /// At the `CallFunc` / `CallFuncNamed` op `ip` of `code`, in a parkable
+    /// frame: arm the `await` builtin when the op is an `await` call the frame
+    /// can park at; else arm the call, so the compiled routine it enters may
+    /// join the chain (ADR-19820 §5). A name the builtin table knows is not
+    /// armed. Disarmed by [`Self::disarm_task_root_call`] once the op is done.
+    // Cost: O(1) when no task root is active; else O(s) at an armed op, s =
     // the frame's operand stack.
     #[inline]
     pub(super) fn arm_task_root_await(&mut self, code: &CompiledCode, ip: usize) {
-        if self.async_state.task_park.active.is_empty() || !is_await_call(code, &code.ops[ip]) {
+        if self.async_state.task_park.active.is_empty() {
             return;
         }
-        self.async_state.task_park.armed = self.armable_snapshot(code);
+        self.arm_call_func_cold(code, ip);
+    }
+
+    #[cold]
+    fn arm_call_func_cold(&mut self, code: &CompiledCode, ip: usize) {
+        let op = &code.ops[ip];
+        if is_await_call(code, op) {
+            self.async_state.task_park.armed = self.armable_snapshot(code, false);
+            return;
+        }
+        let (OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. }) = op
+        else {
+            return;
+        };
+        let builtin = code
+            .constants
+            .get(*name_idx as usize)
+            .and_then(Value::as_str)
+            .is_none_or(crate::builtin_functions::is_builtin_function);
+        if !builtin {
+            self.arm_call(code, true);
+        }
     }
 
     /// At a closure call op (`CallOnValue` / `CallOnCodeVar`) of `code`: arm
@@ -196,14 +151,28 @@ impl Interpreter {
         if self.async_state.task_park.active.is_empty() {
             return;
         }
-        self.async_state.task_park.armed_call = self.armable_snapshot(code);
+        self.arm_call(code, false);
+    }
+
+    /// Whether a parkable frame's routine call site is armed: the routine it
+    /// enters must run where it can join the chain (not in TRIR).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn task_routine_call_armed(&self) -> bool {
+        self.async_state
+            .task_park
+            .armed_call
+            .as_ref()
+            .is_some_and(|call| call.routine)
     }
 
     // Cost: O(1).
     #[inline]
     pub(super) fn disarm_task_root_call(&mut self) {
         if !self.async_state.task_park.active.is_empty() {
-            self.async_state.task_park.armed_call = None;
+            let park = &mut self.async_state.task_park;
+            park.armed_call = None;
+            park.arm_scratch.clear();
         }
     }
 
@@ -226,8 +195,9 @@ impl Interpreter {
         e
     }
 
-    /// A parkable frame of `data` parked while running the op at `ip`: save
-    /// the frame, with the resume records of the constructs it parked in.
+    /// A parkable closure frame of `data` parked while running the op at
+    /// `ip`: save the frame, with the resume records of the constructs it
+    /// parked in.
     // Cost: O(l), l = the frame's locals.
     pub(super) fn park_task_root_frame(
         &mut self,
@@ -235,6 +205,27 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) {
+        self.park_frame(FrameKey::Closure(data.id), code, ip);
+    }
+
+    /// [`Self::park_task_root_frame`] for a compiled routine's frame
+    /// claimed by [`Self::claim_routine_frame`].
+    // Cost: O(l), l = the frame's locals.
+    #[cold]
+    pub(super) fn park_routine_frame(&mut self, cf: &CompiledFunction, ip: usize) {
+        self.park_frame(Self::routine_key(cf), &cf.code, ip);
+    }
+
+    /// A frame [`Self::claim_task_root`] or [`Self::claim_routine_frame`]
+    /// put on the chain (parkable or a barrier) is leaving with `result`.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn leave_task_frame<T>(&mut self, result: &Result<T, RuntimeError>) {
+        self.leave_task_root(result.as_ref().is_err_and(Self::is_await_park));
+    }
+
+    // Cost: O(l), l = the frame's locals.
+    fn park_frame(&mut self, key: FrameKey, code: &CompiledCode, ip: usize) {
         // The call op recorded where a resumable control signal would
         // continue; a park is not one.
         if self.resume_ip == Some((Self::resume_code_fp(code), ip + 1)) {
@@ -247,7 +238,7 @@ impl Interpreter {
         };
         let loop_resume = self.async_state.gather_for_loop_resume.take();
         let frame = ParkedFrame {
-            sub_id: data.id,
+            key,
             ip,
             locals: self.locals.to_vec(),
             verdicts: *self.locals.verdicts(),

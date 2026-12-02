@@ -2296,13 +2296,7 @@ pub fn str_dot_ast_with_slang(
         return str_dot_ast_checked(names, source, unit_check);
     };
     let module = format!("L10N::{slang}");
-    let activation = crate::runtime::slang_activation::run_slang_activation(
-        module.clone(),
-        crate::parser::parser_lib_paths_for_slang(),
-        None,
-        None,
-    )
-    .map_err(|e| RuntimeError::new(format!("Could not find {module}: {e}")))?;
+    let activation = use_l10n_slang(&module)?;
 
     let saved_modes = crate::parser::slang_modes();
     let saved_vocabulary = crate::parser::l10n_vocabulary_for_restore();
@@ -2314,6 +2308,41 @@ pub fn str_dot_ast_with_slang(
     crate::parser::set_l10n_preseed(None);
     crate::parser::restore_slang_state(saved_modes, saved_vocabulary);
     result
+}
+
+/// `use L10N::<slang>` for a `Str.AST($slang)` sub-parse: the interpreter
+/// running the `.AST` call loads the module through its compile-time loader,
+/// as a parse-time `use` would, and hands back the slang the module's
+/// `$*LANG.define_slang` registered (ADR-17558).
+// Cost: O(1) once the module is loaded; its load (once per process) otherwise.
+fn use_l10n_slang(module: &str) -> Result<crate::slang_link::SlangActivation, RuntimeError> {
+    let lib_paths = crate::parser::parser_lib_paths_for_slang();
+    let request = crate::compile_time_loader::UseRequest {
+        module,
+        tags: &[],
+        has_arg: false,
+        literal_args: None,
+        has_condition: false,
+        nested: true,
+        activates_slang: true,
+        package: None,
+        site: crate::compile_time_loader::next_use_site(),
+        lib_paths: &lib_paths,
+    };
+    match crate::compile_time_loader::load_use(&request) {
+        crate::compile_time_loader::LoadOutcome::Loaded => {}
+        crate::compile_time_loader::LoadOutcome::Failed(e) => return Err(e),
+        // The loader takes every module it can resolve; one it cannot find
+        // is rakudo's `X::CompUnit::UnsatisfiedDependency`.
+        crate::compile_time_loader::LoadOutcome::NotTaken => {
+            return Err(RuntimeError::unsatisfied_dependency(module));
+        }
+    }
+    crate::compile_time_loader::slang_activation(module, None).ok_or_else(|| {
+        RuntimeError::new(format!(
+            "Could not find {module}: the module registered no slang"
+        ))
+    })
 }
 
 /// `.gist` / `.raku` / `.Str` of a RakuAST node.

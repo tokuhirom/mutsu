@@ -23,6 +23,7 @@ mod borrow_shapes;
 mod collect;
 mod gc_ptr;
 mod interpreter_thread;
+mod parked;
 mod root_visitor;
 mod safepoint;
 #[cfg(test)]
@@ -44,6 +45,7 @@ pub(crate) use gc_ptr::{
     exit_mutator_worker, gc_contents_mut, gc_enabled,
 };
 pub(crate) use interpreter_thread::register_interpreter_thread;
+pub(crate) use parked::note_shared_edge;
 pub(crate) use root_visitor::{RootVisitor, visit_map_values, visit_opt, visit_slice};
 pub(crate) use safepoint::{
     SafepointKind, armed as gc_safepoints_armed, collect_on_request,

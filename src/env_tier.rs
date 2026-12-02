@@ -452,7 +452,7 @@ impl Tier {
         self.container_ref_keys.get_or_init(|| {
             self.map
                 .iter()
-                .filter(|(_, v)| matches!(v.view(), crate::value::ValueView::ContainerRef(_)))
+                .filter(|(_, v)| v.is_container_ref())
                 .map(|(k, _)| *k)
                 .collect()
         })
