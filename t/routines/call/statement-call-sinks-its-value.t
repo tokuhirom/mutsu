@@ -36,8 +36,14 @@ lives-ok { sub sok { 42 }; sok(); },
     'a bare call to a user sub that succeeds is quiet';
 
 # A handled Failure is not resurrected by the sink.
-lives-ok {
-    my $f = EVAL q{"foo"[2]};
-    $f.defined;     # handles it
-    $f;
-}, 'a Failure that has been handled does not throw when sunk';
+# (Outside a `try`: lives-ok's own `try { $code() }` would FATALIZE the
+# returned Failure, #18624.)
+{
+    my $r = {
+        my $f = EVAL q{"foo"[2]};
+        $f.defined;     # handles it
+        $f;
+        1
+    }();
+    is $r, 1, 'a Failure that has been handled does not throw when sunk';
+}

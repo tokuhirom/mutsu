@@ -294,6 +294,8 @@ impl Compiler {
             .and_then(|s| Self::is_definite_return_spec(s))
             .unwrap_or(false);
         let mut sub_compiler = Compiler::new();
+        // A routine nested in a fatal scope fatalizes its call results too.
+        sub_compiler.fatalize_calls = self.fatalize_active();
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
@@ -1490,6 +1492,8 @@ impl Compiler {
         let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
         let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
         let mut sub_compiler = Compiler::new();
+        // A closure nested in a fatal scope fatalizes its call results too.
+        sub_compiler.fatalize_calls = self.fatalize_active();
         sub_compiler.rw_tail = rw_tail;
         sub_compiler.rw_tail_block = rw_tail_block;
         if rw_tail_block {
@@ -2107,6 +2111,7 @@ impl Compiler {
         // ADR-0050: the definition-site half of the classification, recorded
         // so a carrier recompile of this body can honour it.
         sub_compiler.code.lexically_in_routine = sub_compiler.return_lexically_in_routine();
+        sub_compiler.code.fatalize_calls = sub_compiler.fatalize_calls;
         sub_compiler.code.succeed_passes_through = !Self::body_has_toplevel_when(body);
         // Use the sub_compiler's source line if a SetLine was processed
         // within the body, otherwise fall back to the parent compiler's

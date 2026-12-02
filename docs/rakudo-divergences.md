@@ -485,6 +485,36 @@ say $count;
   [#19513](https://github.com/tokuhirom/mutsu/issues/19513) (a role's `DESTROY`
   never runs, a separate bug).
 
+### C14. `use fatal` in an inlined block still fatalizes call results
+
+Under `use fatal`, rakudo passes each call result through `FATALIZE`, which
+throws a `Failure` even when it was handled. The exception is a `use fatal`
+written in an immediate block that rakudo's optimizer inlines: a bare block, or
+an `if`/`for` body, with no `CATCH` or `LEAVE`. mutsu treats `use fatal` as
+lexical everywhere, so the call result in that block throws too.
+
+```raku
+my $h = Failure.new("h"); $h.so;   # handled
+sub r() { $h }
+{ use fatal; my $x = r(); say "no throw" }
+CATCH { default { say "threw" } }
+```
+
+- raku (rakudo 2026.11, MoarVM, RakuAST frontend): `no throw`. The same
+  block with a `LEAVE { }` added, a closure `{ use fatal; ... }()` or a `sub`
+  throws.
+- mutsu: `threw`.
+
+- Reason: whether a block is inlined is an optimizer detail. Neither roast nor
+  raku-doc ties `use fatal` to it, and roast's `S04-exceptions/fail.t` checks
+  the pragma's lexical effect only in closures, where both agree.
+- Decision: maintainer, 2026-12-02, option (a) on #18624 (`use fatal` is
+  lexical per the docs; the inlined-block behaviour is an optimizer artefact).
+  No roast file depends on it: every roast `use fatal` sits in a closure, a
+  routine or an `EVAL`'d unit.
+- Refs: [#18624](https://github.com/tokuhirom/mutsu/issues/18624)
+  (`src/compiler/fatalize.rs`, `OpCode::FatalizeCallResult`).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

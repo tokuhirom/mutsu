@@ -48,7 +48,26 @@ impl Compiler {
 
     pub(super) fn compile_expr(&mut self, expr: &Expr) {
         self.expr_depth += 1;
+        // In a `try` block or under `use fatal`, a call's Failure result is
+        // thrown (rakudo's FATALIZE, #18624), unless the call is the operand
+        // of a truth or definedness test (`compiler::fatalize`).
+        let exempt_mark = self.fatalize_exempt.len();
+        let fatalize = if self.fatalize_active() {
+            let exempt = self.take_fatalize_exempt(expr);
+            self.note_fatalize_exempt_operand(expr);
+            !exempt && Self::is_fatalizable_call(expr)
+        } else {
+            false
+        };
         self.compile_expr_inner(expr);
+        // A call compiled through a rewritten copy of itself was already
+        // fatalized by the inner compile.
+        if fatalize && !matches!(self.code.ops.last(), Some(OpCode::FatalizeCallResult)) {
+            self.code.emit(OpCode::FatalizeCallResult);
+        }
+        // The operand exemption this expression recorded ends with it.
+        self.fatalize_exempt
+            .truncate(exempt_mark.min(self.fatalize_exempt.len()));
         self.expr_depth -= 1;
     }
 

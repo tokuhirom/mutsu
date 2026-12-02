@@ -239,6 +239,9 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::StateVarInit(..)
             // Always-throwing terminator (records its own resume point)
             | OpCode::Die { .. }
+            // A call result's Failure check under a fatal scope: straight-line,
+            // fallible only by throwing.
+            | OpCode::FatalizeCallResult
             // A native-int `+`/`-`/`*` (`my int $a = $b + $c`): fallible only
             // on a non-Int operand, straight-line (`ip += 1`). Rejecting it
             // left every typed-native loop body on the interpreter (#12151).
