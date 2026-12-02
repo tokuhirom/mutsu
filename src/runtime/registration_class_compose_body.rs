@@ -701,7 +701,9 @@ impl Interpreter {
         // $?CLASS.^attributes` computes each class's own list (SBOM). The
         // class body sets `?CLASS` only after its roles are composed, so
         // without this the body saw the PREVIOUSLY registered class.
-        let fixtures_mark = self.begin_class_scope(Symbol::intern(cx.name));
+        // `$?ROLE` is the role whose body this is (#19926).
+        let fixtures_mark =
+            self.begin_role_body_scope(Symbol::intern(cx.name), Symbol::intern(base_role_name));
         // The `my` variables the body declares: a statement naming one reaches
         // the declared variable, not a package variable of the role.
         let body_lexicals: std::collections::HashSet<String> = role

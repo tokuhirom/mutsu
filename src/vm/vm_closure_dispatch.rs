@@ -378,11 +378,25 @@ impl Interpreter {
         // Resolve an existing source cell while the caller's env is still
         // current. The closure may later install its captured `$_` over that
         // key, which is a different lexical binding from the caller's topic.
-        let topic_alias_cell = topic_alias_source
+        let mut topic_alias_cell = topic_alias_source
             .as_ref()
             .and_then(|source| self.env().get(source))
             .filter(|value| value.is_container_ref())
             .cloned();
+        // The caller's slot of a slot-only source variable, for binding the
+        // topic to that variable's own container through the call-frame
+        // record once the frame is pushed (ADR-19693 §1.2).
+        // An argument that carries no `VarRef` slot is named by the call
+        // site's slot map.
+        let topic_source_slot = topic_alias_source
+            .as_ref()
+            .filter(|_| topic_alias_cell.is_none())
+            .and_then(|source| {
+                args.first().and_then(Value::varref_slot).or_else(|| {
+                    Symbol::lookup(source)
+                        .and_then(|sym| self.pending_call_arg_source_slots.get(&sym).copied())
+                })
+            });
         let (mut args, callsite_line) = self.sanitize_call_args_owned(args);
         if callsite_line.is_some() {
             loan_env!(self, set_pending_callsite_line(callsite_line));
@@ -1078,6 +1092,25 @@ impl Interpreter {
             // `Log::Timeline`'s nested `Task.log: { ... }` blocks (which
             // never touch `$_`) had an outer task's state re-published over
             // the inner one's. Hence `cc.writes_topic`.
+            // A slot-only caller variable is bound in place: its slot becomes
+            // the shared cell the topic aliases, so `{ $_ }($a) =:= $a` and
+            // nothing is installed in the caller's env or written back by
+            // name (ADR-19693 §1.2, #17134).
+            let mut topic_slot_bound = false;
+            if let (Some(source), Some(slot)) = (topic_alias_source.as_ref(), topic_source_slot)
+                && !first.is_container_ref()
+                && !topic_arg_is_bare
+                && !cc.immutable_topic
+                && let Some(cell) = self.caller_slot_promote(source, slot, first)
+            {
+                // The topic IS the caller's variable, whose container names it
+                // (`$_.VAR.name` is `$x`).
+                crate::value::name_container_cell(&cell, source);
+                // A write through `$_` checks the caller variable's type.
+                self.register_container_cell_constraint_for_name(&cell, source);
+                topic_alias_cell = Some(cell);
+                topic_slot_bound = true;
+            }
             let topic = match topic_alias_source {
                 Some(ref source)
                     if cc.writes_topic
@@ -1095,7 +1128,9 @@ impl Interpreter {
                             cell
                         }
                     };
-                    rw_bindings.push(("_".to_string(), source.clone()));
+                    if !topic_slot_bound {
+                        rw_bindings.push(("_".to_string(), source.clone()));
+                    }
                     cell
                 }
                 // A block that only reads `$_` still binds it raw (#11298):
