@@ -190,11 +190,11 @@ fn backtrace_frame_sample() -> Value {
 /// The owner of the row an instance of `shape` dispatches `method` to, or
 /// `"-"` when there is none.
 fn owner_of(shape: DispatchShape, method: Symbol, arity: u8) -> &'static str {
-    lookup(shape, method, arity).map_or("-", |row| row.owner)
+    lookup(shape, method, arity).map_or("-", |row| row.owner())
 }
 
 /// The row an instance of `shape` dispatches `method` to.
-fn lookup(shape: DispatchShape, method: Symbol, arity: u8) -> Option<&'static MethodRow> {
+fn lookup(shape: DispatchShape, method: Symbol, arity: u8) -> Option<&'static super::PackedRow> {
     table::lookup(Receiver::instance(shape), method, arity)
 }
 
@@ -274,7 +274,7 @@ fn no_row_is_registered_twice() {
 /// receiver may fail the method's semantics (for example, summing Hash Pairs).
 #[test]
 fn every_row_is_reached_and_answers() {
-    for row in rows() {
+    for (id, row) in rows().enumerate() {
         // A row that is reached only through its owner (`OWNER_ONLY`, or a
         // `Mut` row, whose one entry is `invoke_mut`) has no shape to find it.
         if row.flags.contains(RowFlags::OWNER_ONLY) || row.handler.is_mut() {
@@ -289,7 +289,7 @@ fn every_row_is_reached_and_answers() {
             ) else {
                 continue;
             };
-            if !std::ptr::eq(found, row) {
+            if !std::ptr::eq(found, table::row(super::RowId::from_bits(id as u16))) {
                 continue;
             }
             reached = true;
