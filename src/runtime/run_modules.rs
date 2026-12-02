@@ -2308,17 +2308,13 @@ impl Interpreter {
                 for (_, qualified) in &aliases {
                     self.record_module_exported_type_alias(module, qualified);
                 }
-                // Also keep them against the module's own name: a later `use` of
-                // this already-loaded module copies from there into ITS importer
-                // (`use_module_with_tags_inner`'s already-loaded branch).
+                // Keep them against the module's own name: each `use` copies
+                // the ones its tags select from there into ITS importer
+                // (`import_exported_type_aliases`), and `need` copies none.
                 let table = crate::runtime::cow_table_mut(&mut self.types.package_type_aliases);
                 let own = table.entry(module.to_string()).or_default();
-                for (short, qualified) in &aliases {
-                    own.entry(short.clone()).or_insert(qualified.clone());
-                }
-                let entry = table.entry(importer_package.clone()).or_default();
                 for (short, qualified) in aliases {
-                    entry.entry(short).or_insert(qualified);
+                    own.entry(short).or_insert(qualified);
                 }
             }
         }
