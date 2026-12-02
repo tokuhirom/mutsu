@@ -5,7 +5,7 @@
 # skips the read. Values are rakudo's.
 use Test;
 
-plan 8;
+plan 10;
 
 my $s = 'user1=a user22=b';
 
@@ -33,4 +33,24 @@ is $s.subst(/ \d+ /, { $/.from }, :g), 'user4=a user12=b', 'its position';
     is $out.trim, '889', 'the replacement ran for every occurrence';
     my $mat = +(($line ~~ / 'match_materializations=' (\d+) /)[0] // -1);
     ok 0 <= $mat < 50, "the occurrence Matches stay lazy ($mat materializations for 200)";
+}
+
+# The same closure literal run again (a loop calling `.subst` per pass): the
+# previous pass left `$0` (a lazy Match) in scope, and the next closure call's
+# capture walk must not decode it either (bench-regex-global).
+{
+    my $script = q:to/END/;
+        my $text = (^40).map({ "w$_" }).join(' ');
+        my $n = 0;
+        for ^10 { $n += $text.subst(/ 'w' (\d+) /, { 'x' ~ $0 }, :g).chars }
+        say $n;
+        END
+    my %env = %*ENV;
+    %env<MUTSU_VM_STATS> = '1';
+    my $proc = run($*EXECUTABLE, '-e', $script, :out, :err, :%env);
+    my $out = $proc.out.slurp(:close);
+    my $line = $proc.err.slurp(:close).lines.first(*.contains('match_materializations=')) // '';
+    is $out.trim, '1490', 'every pass replaced every occurrence';
+    my $mat = +(($line ~~ / 'match_materializations=' (\d+) /)[0] // -1);
+    ok 0 <= $mat < 40, "repeated passes stay lazy ($mat materializations for 400)";
 }

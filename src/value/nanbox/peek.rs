@@ -356,9 +356,15 @@ impl NanBox {
         /// # Safety
         /// `bits` must be a live word packed with an `Arc<T>` payload.
         #[inline]
-        unsafe fn unique<T>(bits: u64) -> bool {
+        unsafe fn unique<T: Send + Sync + 'static>(bits: u64) -> bool {
             let a = ManuallyDrop::new(unsafe { take_arc::<T>(bits) });
-            Arc::strong_count(&a) == 1
+            if Arc::strong_count(&a) == 1 {
+                return true;
+            }
+            // The collector parks the holder until the box is its own again
+            // (`value_gc::uniquely_owned`, #19779).
+            crate::gc::note_shared_edge(&a);
+            false
         }
         // SAFETY (all arms): kind-checked payload types per `payload_op`.
         unsafe {

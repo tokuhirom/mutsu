@@ -419,14 +419,17 @@ impl Interpreter {
     ///
     /// After a `:g` substitution `$/` is the List of every Match, so `$0` is
     /// `$/[0]`, the first Match itself, not that Match's first capture
-    /// (#19861). A List has no named captures to publish.
-    // Cost: O(c), c = the published captures (or matches, for a List `$/`).
+    /// (#19861). Nothing is published for it: the previous match's capture
+    /// variables are cleared and a `$N` read finds `$/[N]` through
+    /// [`Self::numbered_var_from_match_list`]. Publishing one env entry per
+    /// match grew every later closure's capture walk and every match's
+    /// capture reset with the match count (bench-regex-global).
+    // Cost: O(c), c = the published captures; O(k) for a List `$/`, k = the
+    // capture-shaped names interned so far.
     pub(crate) fn publish_subst_capture_env(&mut self, slash: &Value) {
         if !slash.is_match_instance() {
-            if let ValueView::Array(list, _) = slash.view() {
-                for (index, value) in list.iter().enumerate() {
-                    self.env_mut().insert(index.to_string(), value.clone());
-                }
+            if matches!(slash.view(), ValueView::Array(..)) {
+                self.reset_capture_env_vars();
             }
             return;
         }

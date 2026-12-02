@@ -92,7 +92,9 @@ impl Interpreter {
         caller_code: Option<&CompiledCode>,
         compiled_fns: &CompiledFns,
     ) -> Option<Result<Value, RuntimeError>> {
-        if self.any_routine_wrapped() {
+        // A routine a parkable frame's call site armed runs as bytecode, whose
+        // body loop can join the chain of parkable frames (ADR-19820 §5).
+        if self.any_routine_wrapped() || self.task_routine_call_armed() {
             return None;
         }
         let chunk = cf.trir.as_ref()?.clone();
