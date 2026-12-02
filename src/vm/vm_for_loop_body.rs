@@ -197,17 +197,21 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         resume_index: usize,
     ) -> Result<bool, RuntimeError> {
-        self.exec_for_loop_body_from(
-            code,
-            spec,
-            items,
-            live,
-            None,
-            body_start,
-            loop_end,
-            compiled_fns,
-            resume_index,
-        )
+        // Its iterations resume exactly from `ForLoopResumeState::List`, so a
+        // parked `await` in its body may unwind through it (ADR-19820 §2).
+        self.as_resumable_construct(|vm| {
+            vm.exec_for_loop_body_from(
+                code,
+                spec,
+                items,
+                live,
+                None,
+                body_start,
+                loop_end,
+                compiled_fns,
+                resume_index,
+            )
+        })
     }
 
     /// [`Self::exec_for_loop_body`] over one of three item sources: `items`
@@ -379,6 +383,11 @@ impl Interpreter {
         // `when`) piled up one value per pass.
         let stack_base = self.stack.len();
         let mut collected = if spec.collect { Some(Vec::new()) } else { None };
+        // A parked `await` resuming in this body gets the body's operand stack
+        // back before its first iteration re-enters (ADR-19820 §2).
+        if nested_entry.is_some() {
+            self.resume_body_stack();
+        }
         // Collected slots whose value is a CONTAINER, not a snapshot. The
         // emitting site's baked local slot is used to promote the source to a
         // real ContainerRef while the iteration is still being collected.
@@ -855,7 +864,11 @@ impl Interpreter {
             &quanthash_bind_params,
         );
         // The body's native entry, looked up once rather than per iteration.
-        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(body_start, loop_end);
+        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(
+            body_start,
+            loop_end,
+            self.in_task_root_frame(code),
+        );
         'for_loop: loop {
             let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
                 Ok(Some(next)) => next,
@@ -1654,8 +1667,16 @@ impl Interpreter {
                     }
                     Err(e)
                         if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
+                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL
+                            || Self::is_await_park(&e) =>
                     {
+                        // A parked `await` (ADR-19820) re-runs its own op on
+                        // resume, with this body's operand stack handed back;
+                        // a `take` continues right after itself.
+                        let parked_await = Self::is_await_park(&e);
+                        if parked_await {
+                            self.split_parked_body_stack(stack_base);
+                        }
                         // Save for-loop state for gather coroutine resumption.
                         // A state already in the slot belongs to a loop nested
                         // inside this body: chain it (and re-enter the CURRENT
@@ -1682,7 +1703,8 @@ impl Interpreter {
                         if take_site.is_some() {
                             e.set_take_suspend_site(None);
                         }
-                        let resume_body_ip = take_site.map(|(_, t)| t + 1);
+                        let resume_body_ip =
+                            take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
                         // Keep promoted items in the continuation snapshot.  A
                         // resumed gather may have let its consumer mutate an
                         // earlier element before the producer re-enters; the

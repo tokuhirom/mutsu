@@ -75,16 +75,20 @@ impl Interpreter {
                 } => {
                     self.async_state.gather_for_loop_resume = inner.map(|b| *b);
                     self.async_state.gather_resume_body_ip = resume_body_ip;
-                    self.exec_for_loop_int_range(
-                        code,
-                        spec,
-                        current,
-                        end_val,
-                        inclusive,
-                        body_start,
-                        loop_end,
-                        compiled_fns,
-                    )?;
+                    // Its iterations resume exactly from `ForLoopResumeState::IntRange`, so a
+                    // parked `await` in its body may unwind through it (ADR-19820 §2).
+                    self.as_resumable_construct(|vm| {
+                        vm.exec_for_loop_int_range(
+                            code,
+                            spec,
+                            current,
+                            end_val,
+                            inclusive,
+                            body_start,
+                            loop_end,
+                            compiled_fns,
+                        )
+                    })?;
                     *ip = loop_end;
                     return Ok(());
                 }
@@ -216,16 +220,20 @@ impl Interpreter {
             if let Some((start, end_val, inclusive)) = int_range {
                 let body_start = *ip + 1;
                 let loop_end = spec.body_end as usize;
-                self.exec_for_loop_int_range(
-                    code,
-                    spec,
-                    start,
-                    end_val,
-                    inclusive,
-                    body_start,
-                    loop_end,
-                    compiled_fns,
-                )?;
+                // Its iterations resume exactly from `ForLoopResumeState::IntRange`, so a
+                // parked `await` in its body may unwind through it (ADR-19820 §2).
+                self.as_resumable_construct(|vm| {
+                    vm.exec_for_loop_int_range(
+                        code,
+                        spec,
+                        start,
+                        end_val,
+                        inclusive,
+                        body_start,
+                        loop_end,
+                        compiled_fns,
+                    )
+                })?;
                 *ip = loop_end;
                 return Ok(());
             }
@@ -322,17 +330,19 @@ impl Interpreter {
             && let Some(mut stream) = MapGrepStream::claim(&iterable)
         {
             let loop_end = spec.body_end as usize;
-            let result = self.exec_for_loop_body_from(
-                code,
-                spec,
-                &[],
-                None,
-                Some(&mut stream),
-                *ip + 1,
-                loop_end,
-                compiled_fns,
-                0,
-            );
+            let result = self.as_resumable_construct(|vm| {
+                vm.exec_for_loop_body_from(
+                    code,
+                    spec,
+                    &[],
+                    None,
+                    Some(&mut stream),
+                    *ip + 1,
+                    loop_end,
+                    compiled_fns,
+                    0,
+                )
+            });
             result?;
             *ip = loop_end;
             return Ok(());

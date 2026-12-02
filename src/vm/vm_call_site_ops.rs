@@ -41,6 +41,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         self.sync_source_line(code, ip);
+        // ADR-17790/ADR-19820: a parkable `start` body's own `await`.
+        self.arm_task_root_await(code, ip);
         let r = match &code.ops[ip] {
             OpCode::CallFunc {
                 name_idx,
@@ -91,7 +93,16 @@ impl Interpreter {
             }
             _ => unreachable!("exec_call_func_site on a non-CallFunc opcode"),
         };
-        r.inspect_err(|e| self.record_call_resume_point(code, ip, e))
+        r.map_err(|mut e| {
+            if Self::is_await_park(&e) {
+                // The loops and `try` regions the park unwinds through re-enter
+                // at this site and run the `await` again.
+                e.set_take_suspend_site(Some((code.ops.as_ptr() as usize, ip)));
+            } else {
+                self.record_call_resume_point(code, ip, &e);
+            }
+            e
+        })
     }
 
     /// Raku method call sites HLL-ize their result, including `is raw`

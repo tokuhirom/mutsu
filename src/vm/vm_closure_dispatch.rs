@@ -1427,7 +1427,7 @@ impl Interpreter {
         let frame_caller_code = self.current_code;
         // ADR-17790: a `start` body's own frame may park on an `await`
         // (`vm_task_park`); a resumed one continues where it parked.
-        let is_task_root = match self.claim_task_root(data.id) {
+        let is_task_root = match self.claim_task_root(data.id, cc) {
             super::vm_task_park::TaskRootClaim::No => false,
             super::vm_task_park::TaskRootClaim::Fresh => true,
             super::vm_task_park::TaskRootClaim::Resume(frame) => {
@@ -1450,9 +1450,6 @@ impl Interpreter {
                 ip = cc.ops.len();
                 r
             } else {
-                if is_task_root {
-                    self.arm_task_root_await(cc, ip, saved_stack_depth);
-                }
                 self.exec_one_backedge_polled(cc, &mut ip, compiled_fns, polls)
             };
             match step {

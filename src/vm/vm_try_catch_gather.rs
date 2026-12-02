@@ -81,7 +81,14 @@ impl Interpreter {
             .filter(|(cid, t)| *cid == code_id && body.contains(t))
         {
             e.set_take_suspend_site(None);
-            (take_ip + 1, None)
+            // A parked `await` (ADR-19820) runs its own op again; a `take`
+            // continues after itself.
+            let resume_ip = if Self::is_await_park(&e) {
+                take_ip
+            } else {
+                take_ip + 1
+            };
+            (resume_ip, None)
         } else {
             return e;
         };
