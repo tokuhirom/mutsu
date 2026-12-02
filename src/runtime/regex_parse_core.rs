@@ -4973,11 +4973,24 @@ impl RegexParser<'_> {
                                 // Only one real alternative remained after dropping the
                                 // leading null: treat it as a plain non-capturing group.
                                 RegexAtom::Group(alt_patterns.into_iter().next().unwrap())
-                            } else if bracket_is_sequential {
-                                RegexAtom::SequentialAlternation(alt_patterns)
                             } else {
-                                try_collapse_alternation_to_charclass(&alt_patterns)
-                                    .unwrap_or(RegexAtom::Alternation(alt_patterns))
+                                let atom = if bracket_is_sequential {
+                                    RegexAtom::SequentialAlternation(alt_patterns)
+                                } else {
+                                    try_collapse_alternation_to_charclass(&alt_patterns)
+                                        .unwrap_or(RegexAtom::Alternation(alt_patterns))
+                                };
+                                if mark_exact {
+                                    // One exact level around the whole choice, which
+                                    // a collapse into a character class keeps.
+                                    let mut group = RegexPattern::single_token(atom);
+                                    group.ignore_case = ignore_case || bracket_ignore_case;
+                                    RegexAtom::Group(super::regex_parse_escape::mark_exact_level(
+                                        group,
+                                    ))
+                                } else {
+                                    atom
+                                }
                             }
                         } else {
                             let parsed_group = if needs_scope {

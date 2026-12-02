@@ -483,12 +483,16 @@ impl Compiler {
         // Consumed here, so the atoms of a group nested under this one do not
         // inherit it.
         // A markless run decides a mark-exact level's atoms exactly
-        // (`atom_exact`) and its groups by entering them; anything else in
-        // it (a look-around, an alternation, a call) would run markless.
+        // (`atom_exact`), and its groups and `||` branches by compiling them
+        // in place; anything else in it would decide on the stripped view (a
+        // look-around, an LTM-ranked `|`) or run markless (a call).
         if self.exact
             && !matches!(
                 &token.atom,
-                RegexAtom::Group(_) | RegexAtom::CaptureGroup(_) | RegexAtom::Backref(_)
+                RegexAtom::Group(_)
+                    | RegexAtom::CaptureGroup(_)
+                    | RegexAtom::SequentialAlternation(_)
+                    | RegexAtom::Backref(_)
             )
             && !is_consuming(&token.atom)
             && !is_assertion(&token.atom)
