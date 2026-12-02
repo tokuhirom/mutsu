@@ -1316,8 +1316,8 @@ pub(crate) fn shapeless_row(
                 return None;
             }
             let mut owner = None;
-            let subscript =
-                crate::sym_in!(method, "AT-POS" | "EXISTS-POS" | "AT-KEY" | "EXISTS-KEY");
+            let key_subscript = crate::sym_in!(method, "AT-KEY" | "EXISTS-KEY");
+            let subscript = key_subscript || crate::sym_in!(method, "AT-POS" | "EXISTS-POS");
             let mro = interp.class_mro(class_name.as_str());
             let mut exhausted = true;
             for &class in mro.iter() {
@@ -1333,6 +1333,12 @@ pub(crate) fn shapeless_row(
                     && class != any
                     && crate::builtin_types::catalog::builtin_type_mro_strs(class.as_str())
                         .is_some()
+                    // A key's protocol is an `Associative`'s: `is Array`
+                    // reaches `Any.AT-KEY` past its `Positional` storage
+                    // (#19942).
+                    && (!key_subscript
+                        || crate::builtin_types::catalog::builtin_type_roles_strs(class.as_str())
+                            .contains(&"Associative"))
                 {
                     exhausted = false;
                     break;
