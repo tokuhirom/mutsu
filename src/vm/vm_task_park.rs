@@ -82,6 +82,9 @@ impl Interpreter {
 
     /// Arm a call op of `code` (see [`TaskPark::armed_call`]), its snapshot
     /// in the reused [`TaskPark::arm_scratch`].
+    ///
+    /// [`TaskPark::armed_call`]: crate::runtime::start_task::TaskPark::armed_call
+    /// [`TaskPark::arm_scratch`]: crate::runtime::start_task::TaskPark::arm_scratch
     // Cost: O(s), s = the frame's operand stack; no allocation once the
     // buffer has grown.
     fn arm_call(&mut self, code: &CompiledCode, routine: bool) {
