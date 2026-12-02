@@ -757,3 +757,55 @@ fn refcounted_kinds_are_never_payload_free() {
     drop(word);
     assert_eq!(Arc::strong_count(&s), 1);
 }
+
+#[test]
+fn from_int_matches_the_generic_encode_at_every_boundary() {
+    for v in [
+        0,
+        1,
+        -1,
+        SMALL_INT_MAX,
+        SMALL_INT_MIN,
+        SMALL_INT_MAX + 1,
+        SMALL_INT_MIN - 1,
+        i64::MAX,
+        i64::MIN,
+    ] {
+        let fast = NanBox::from_int(v);
+        let generic = NanBox::from_repr(ValueRepr::Int(v));
+        match (fast.into_repr(), generic.into_repr()) {
+            (ValueRepr::Int(a), ValueRepr::Int(b)) => assert_eq!((a, b), (v, v)),
+            other => panic!("decoded as {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn element_store_shape_agrees_with_the_view() {
+    use crate::value::ElementStoreShape;
+    let cell = Gc::new(crate::value::ContainerCell::new(Value::int(1)));
+    let cases: Vec<(Value, ElementStoreShape)> = vec![
+        (Value::int(5), ElementStoreShape::Plain),
+        (Value::num(1.5), ElementStoreShape::Plain),
+        (Value::str_from("x"), ElementStoreShape::Plain),
+        (Value::NIL, ElementStoreShape::Plain),
+        (
+            Value::from_repr(ValueRepr::ContainerRef(
+                cell.clone(),
+                crate::value::ContainerRefFlavor::Plain,
+            )),
+            ElementStoreShape::Container,
+        ),
+        (
+            Value::from_repr(ValueRepr::Scalar(Box::new(Value::int(1)))),
+            ElementStoreShape::Container,
+        ),
+        (
+            Value::pair("k".to_string(), Value::int(1)),
+            ElementStoreShape::Pair,
+        ),
+    ];
+    for (value, shape) in cases {
+        assert_eq!(value.element_store_shape(), shape, "{value:?}");
+    }
+}
