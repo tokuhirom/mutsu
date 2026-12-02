@@ -38,7 +38,7 @@ pub(super) struct Compiler {
     /// Per atom: compiled inside a mark-exact level (`exact_mark`).
     pub(super) atom_exact: Vec<bool>,
     /// Inside a mark-exact level (`[:!m …]` in a `:m` scope).
-    exact: bool,
+    pub(super) exact: bool,
     /// A mark-exact level holds an op a markless run would not decide
     /// exactly (`compile_markless` declines).
     exact_uncovered: bool,
@@ -483,14 +483,16 @@ impl Compiler {
         // Consumed here, so the atoms of a group nested under this one do not
         // inherit it.
         // A markless run decides a mark-exact level's atoms exactly
-        // (`atom_exact`), and its groups and `||` branches by compiling them
-        // in place; anything else in it would decide on the stripped view (a
-        // look-around, an LTM-ranked `|`) or run markless (a call).
+        // (`atom_exact`), its groups and `||` branches by compiling them in
+        // place, and a `|` by ranking it on the subject (`LtmAltTable::exact`);
+        // anything else in it would decide on the stripped view (a
+        // look-around) or run markless (a call).
         if self.exact
             && !matches!(
                 &token.atom,
                 RegexAtom::Group(_)
                     | RegexAtom::CaptureGroup(_)
+                    | RegexAtom::Alternation(_)
                     | RegexAtom::SequentialAlternation(_)
                     | RegexAtom::Backref(_)
             )

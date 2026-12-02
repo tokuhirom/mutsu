@@ -6,7 +6,7 @@ use Test;
 # match still reports the subject's own positions. Expected values are
 # rakudo's.
 
-plan 41;
+plan 47;
 
 sub m($r) { $r ?? ~$r !! 'Nil' }
 
@@ -32,6 +32,12 @@ is m("ab" ~~ /:m [:!m á]+ | ab/), 'ab', 'an alternation around an exact level';
 # `:!m` opens the whole group, every branch included.
 is m("áb" ~~ /:m [:!m x | a] b/), 'Nil', 'a later | branch is exact too';
 is m("bb" ~~ /:m [:!m á | b] b/), 'bb', '... and still matches exactly';
+is m("áb" ~~ /:m [:!m x || a] b/), 'Nil', 'a || branch is exact';
+is m("ab" ~~ /:m [:!m x || a] b/), 'ab', '... and matches its own letter';
+is m("áb" ~~ /:m [:!m xy | a] b/), 'Nil', 'a | that is no character class is exact';
+is m("ab" ~~ /:m [:!m xy | a] b/), 'ab', '... and matches its own letter';
+is m("áéb" ~~ /:m [:!m á <?before é>] . b/), 'áéb', 'a look-ahead in an exact level';
+is m("a" ~~ /:m [:!m á]/), 'Nil', 'an exact level never matches a bare base';
 
 # With :i.
 is m("Á" ~~ /:i :m [:!m a]/), 'Nil', ':i :m with an exact level';

@@ -455,4 +455,7 @@ pub(super) struct LtmAltTable {
     /// The NFA of all the branches, measured once per ranking
     /// (`ltm_rank_alternation`).
     pub(super) nfa: super::regex_ltm_nfa::LtmNfaSlots,
+    /// The `|` sits in a mark-exact level (`atom_exact`), so a markless
+    /// program ranks it on the subject itself, marks included.
+    pub(super) exact: bool,
 }
