@@ -278,9 +278,17 @@ impl Interpreter {
                 out.extend(names);
                 return false;
             }
-            // TODO: a module not loaded before the check (a `need`, a `use`
-            // the parse or the pre-run kept in position) is still predicted
-            // from its source; #13441 retires this once every `use` runs ahead.
+            // A `need` imports nothing: once its module is loaded, the
+            // qualified names it declares are in the registry, where the
+            // checks look them up.
+            if tags.is_none() && self.is_module_loaded(Self::split_dist_selectors(module).0) {
+                return false;
+            }
+            // TODO: a module not loaded before the check (a `use` past a
+            // BEGIN or a `use lib` the pre-run cannot evaluate, a `use` with
+            // arguments, a mainline `use` the parse kept in the prologue) is
+            // still predicted from its source; #13441 retires this once every
+            // `use` runs ahead.
             // A module the EVAL's pre-run already loaded binds its exports in
             // an import region the registry's short-name lookup does not read
             // (`use NativeCall; sub f(Pointer $p)`), so the exported
