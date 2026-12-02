@@ -1861,12 +1861,12 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
             is_our,
         });
     }
-    let tree = RegexTree {
-        body: lower_regex_node(names, body)?,
-        match_immediately: false,
-        adverbs: Vec::new(),
-        declaration_kind: Some(declaration_kind),
-    };
+    let tree = RegexTree::new(
+        lower_regex_node(names, body)?,
+        false,
+        Vec::new(),
+        Some(declaration_kind),
+    );
     let source = tree.to_source();
     let execution_pattern = match node.class {
         RakuAstClass::RegexDeclaration => source,
@@ -4553,12 +4553,12 @@ fn lower_anon_regex_declaration(
     {
         return Err(unsupported(node));
     }
-    let tree = RegexTree {
-        body: lower_regex_node(names, named_child(node, "body")?)?,
-        match_immediately: false,
-        adverbs: Vec::new(),
-        declaration_kind: Some(kind),
-    };
+    let tree = RegexTree::new(
+        lower_regex_node(names, named_child(node, "body")?)?,
+        false,
+        Vec::new(),
+        Some(kind),
+    );
     let pattern = crate::parser::finalize_anon_declarator_pattern(&tree.to_source(), kind);
     let params = node
         .fields
@@ -4680,12 +4680,12 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             let body = named_child(node, "body")?;
             let match_immediately = bool_field(node, "match-immediately")?;
             let lowered_adverbs = super::substitution::lower_match_adverbs(names, node)?;
-            let tree = RegexTree {
-                body: lower_regex_node(names, body)?,
+            let tree = RegexTree::new(
+                lower_regex_node(names, body)?,
                 match_immediately,
-                adverbs: lowered_adverbs.adverbs,
-                declaration_kind: None,
-            };
+                lowered_adverbs.adverbs,
+                None,
+            );
             let value = if is_rx_literal {
                 crate::parser::rx_execution_value(tree.to_source(), &tree.adverbs)
                     .map(|value| value.with_regex_source_tree(tree.clone()))

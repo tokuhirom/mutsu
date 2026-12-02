@@ -492,12 +492,12 @@ pub(super) fn lower_substitution(
             _ => return Err(unsupported(node)),
         }
     }
-    let regex = RegexTree {
-        body: lower_regex_node(names, named_child(node, "pattern")?)?,
-        match_immediately: false,
-        adverbs: Vec::new(),
-        declaration_kind: None,
-    };
+    let regex = RegexTree::new(
+        lower_regex_node(names, named_child(node, "pattern")?)?,
+        false,
+        Vec::new(),
+        None,
+    );
     let (pattern, flags) =
         crate::parser::subst_pattern_source(regex.to_source(), &adverbs, samespace)
             .ok_or_else(|| unsupported(node))?;

@@ -37,6 +37,51 @@ pub(crate) struct RegexTree {
     /// execution lowerer.
     #[serde(default)]
     pub(crate) declaration_kind: Option<RegexDeclKind>,
+    /// A cache the runtime keeps on this tree (see [`TreeMemo`]). Never part
+    /// of the tree's meaning: not serialized, hashed or cloned.
+    #[serde(skip)]
+    pub(crate) memo: TreeMemo,
+}
+
+/// A slot where the runtime caches what it derives from one regex source
+/// tree, so a match finds it without a lookup keyed by the tree. It holds
+/// only data the runtime can recompute from the tree and the pattern text;
+/// reading it, or finding it empty, must never change what a match does.
+/// Whatever is cached validates its own inputs on every use (the regex
+/// runtime keeps its per-package, per-token-generation plan inside and checks
+/// both). The slot is filled at most once (`OnceLock`); a clone of the tree
+/// starts empty, and the tree's hash and serialized form ignore it.
+#[derive(Default)]
+pub(crate) struct TreeMemo(std::sync::OnceLock<std::sync::Arc<dyn std::any::Any + Send + Sync>>);
+
+impl TreeMemo {
+    /// The cached value, when one of type `T` was stored.
+    // Cost: O(1).
+    pub(crate) fn get<T: std::any::Any + Send + Sync>(&self) -> Option<std::sync::Arc<T>> {
+        self.0.get().cloned()?.downcast::<T>().ok()
+    }
+
+    /// Store `value` unless the slot is already filled.
+    // Cost: O(1).
+    pub(crate) fn fill<T: std::any::Any + Send + Sync>(&self, value: std::sync::Arc<T>) {
+        let _ = self.0.set(value);
+    }
+}
+
+impl Clone for TreeMemo {
+    fn clone(&self) -> Self {
+        TreeMemo::default()
+    }
+}
+
+impl std::fmt::Debug for TreeMemo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TreeMemo")
+    }
+}
+
+impl std::hash::Hash for TreeMemo {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
 }
 
 #[derive(
@@ -322,6 +367,23 @@ impl RegexModifierKind {
 }
 
 impl RegexTree {
+    /// A tree with the given parts and an empty [`TreeMemo`].
+    // Cost: O(1).
+    pub(crate) fn new(
+        body: RegexNode,
+        match_immediately: bool,
+        adverbs: Vec<RegexAdverb>,
+        declaration_kind: Option<RegexDeclKind>,
+    ) -> Self {
+        RegexTree {
+            body,
+            match_immediately,
+            adverbs,
+            declaration_kind,
+            memo: TreeMemo::default(),
+        }
+    }
+
     /// Parse the supported source subset whose shape is currently needed by
     /// the RakuAST boundary. Returning `None` is intentional: execution
     /// still receives the original pattern, while the converter reports an
@@ -366,11 +428,13 @@ impl RegexTree {
         };
         let body = parser.parse_alternation(&[])?;
         parser.skip_whitespace();
-        (parser.pos == parser.chars.len()).then_some(Self {
-            body: sequence_for_multichar_literal(body),
-            match_immediately: false,
-            adverbs: Vec::new(),
-            declaration_kind: None,
+        (parser.pos == parser.chars.len()).then(|| {
+            Self::new(
+                sequence_for_multichar_literal(body),
+                false,
+                Vec::new(),
+                None,
+            )
         })
     }
 

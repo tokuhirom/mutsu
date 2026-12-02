@@ -136,6 +136,7 @@ pub(crate) fn walk_regex_tree_mut<V: VisitMut + ?Sized>(v: &mut V, tree: &mut Re
         match_immediately: _,
         adverbs: _,
         declaration_kind: _,
+        memo: _,
     } = tree;
     v.visit_regex_node_mut(body);
 }

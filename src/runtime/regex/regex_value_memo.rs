@@ -94,6 +94,14 @@ pub(crate) fn regex_value_facts(
     tree: &RegexTree,
     pattern: &str,
 ) -> Arc<RegexValueFacts> {
+    // The tree's own slot first: no lookup keyed by the tree. The facts are
+    // a function of the tree and the pattern text, so a slot filled for
+    // another text (a tree shared by two spellings) is passed over.
+    if let Some(facts) = tree.memo.get::<RegexValueFacts>()
+        && facts.pattern == pattern
+    {
+        return facts;
+    }
     let key = std::ptr::from_ref(tree) as usize;
     let hit = TREE_FACTS.with(|table| {
         table
@@ -103,9 +111,11 @@ pub(crate) fn regex_value_facts(
             .map(|(_, facts)| Arc::clone(facts))
     });
     if let Some(facts) = hit {
+        tree.memo.fill(Arc::clone(&facts));
         return facts;
     }
     let facts = Arc::new(derive_facts(tree, pattern));
+    tree.memo.fill(Arc::clone(&facts));
     if let Some(owner) = value.regex_source_tree_arc()
         && std::ptr::eq(Arc::as_ptr(&owner), tree)
     {
