@@ -163,3 +163,42 @@ and a test pins that.
   everything it needs, given that the package's body has not been compiled?
 - **Errors.** A parse that fails after a type object was minted leaves a pending registration.
   The loader must drop it, as it drops a failed load's registrations today.
+
+## Amendment (2026-12-02, #19948) — Proposed: the in-process route only where the replay cannot run
+
+**Status of this amendment:** Proposed, awaiting the maintainer.
+
+Running every declarator slang's actions in process at parse time broke Qwiratry (11 test files)
+and Grammar::BNF's slang test. The cause is ordering, not the minting. Rakudo declares and composes
+a package when the parser closes its body. So a package's HOW runs `compose` right after the
+actions of the productions in its body, and before the next package's actions. mutsu declares and
+composes packages only when the unit runs, after the whole parse.
+
+- **Qwiratry.** Its `transformer` HOW takes, in `compose`, the molds its `mold` actions
+  registered, and clears them. With every action already run at parse time, the first transformer
+  collected the molds of the whole file and the later ones collected none.
+- **Grammar::BNF.** Its package-declarator action installs a grammar over a stub package. mutsu's
+  run-time package registration then re-created the stub.
+
+The run-time replays (ADR-17243, ADR-17741) run each action at its declaration's run-time
+position, just before its package composes, which is rakudo's relative order.
+
+**Decision (proposed).** A declarator slang (a routine-, scope- or package-declarator production)
+whose action roles the unit can name (`slang_replay_roles_known`: Qwiratry's `our` roles,
+Grammar::BNF's package-qualified ones) keeps the activation interpreter and the replay, as before
+#19923. A declarator slang whose action roles are lexical to its module cannot be replayed, since
+the unit cannot compose those roles. Such a slang is hosted in process, and its meta-objects are
+minted and adopted as §2.1–§2.2 describe. Before #19923 these slangs did not work at all, so:
+
+- no shape that worked before #19923 changes;
+- what #19923 newly made work keeps working (`slang-declarator-action-at-parse-time.t`, unchanged).
+
+One shape keeps a known gap: a slang with lexical action roles whose actions feed a custom HOW's
+`compose` still runs ahead of that compose. It failed outright before #19923.
+
+The split follows a mechanical criterion, so both routes stay until packages are declared and
+composed when the parser closes their bodies ([ADR-19959](19959-packages-compose-at-parse-time.md),
+[#19959](https://github.com/tokuhirom/mutsu/issues/19959)). That is now a prerequisite of §2.3:
+with it, every declarator slang is hosted in process and the replays are deleted. The route is
+pinned by `t/lang/parsing/slang-declarator-action-before-compose.t` (replayed, with rakudo's
+order) next to the unchanged `slang-declarator-action-at-parse-time.t` (in process).
