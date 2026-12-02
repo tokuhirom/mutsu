@@ -298,6 +298,15 @@ impl Interpreter {
                 site.name, *rules, candidates, &args, source, at,
             ));
         }
+        // rakudo's refutation is a compile error: its exception does
+        // `X::Comp` (`X::TypeCheck::Argument+{X::Comp}`).
+        for error in &mut errors {
+            if let Some(exception) = error.exception.take() {
+                let comp = Value::package(crate::symbol::Symbol::intern("X::Comp"));
+                let mixed = self.eval_does_values(*exception.clone(), comp);
+                error.exception = Some(Box::new(mixed.unwrap_or(*exception)));
+            }
+        }
         report::grouped(errors)
     }
 
