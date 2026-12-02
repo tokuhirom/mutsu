@@ -1129,15 +1129,17 @@ pub(crate) fn shapeless_row(
             ValueView::Junction { .. } | ValueView::Proxy { .. } | ValueView::Mixin(..) => true,
             // A built-in type object has no keys (`Int.AT-KEY` autovivifies to
             // `Any`, §9.154); another package's stash is `Associative`
-            // (`CORE::<&say>`), and an instance's `{ }` subscript may be a user
-            // `postcircumfix:<{ }>` or a tied store, which the interpreter
-            // resolves first.
+            // (`CORE::<&say>`).
             ValueView::Package(name) => {
                 !positional
                     && name != crate::sym!("Any")
                     && crate::builtin_types::catalog::builtin_type_mro_strs(name.as_str()).is_none()
             }
-            ValueView::Instance { .. } => !positional,
+            // An instance is asked of its class's MRO below: a subclass of a
+            // built-in `Associative` keeps its storage's protocol, and any
+            // other instance reaches `Any`'s (#19942). Without an interpreter
+            // there is no MRO to ask.
+            ValueView::Instance { .. } => !positional && interp.is_none(),
             _ => false,
         }
     {
