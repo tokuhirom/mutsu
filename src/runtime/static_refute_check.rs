@@ -51,6 +51,7 @@ use crate::value::{RuntimeError, Value, ValueView};
 use super::Interpreter;
 
 mod args;
+mod eval_unit;
 mod report;
 use args::{
     static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars,
