@@ -253,8 +253,8 @@ impl Interpreter {
         {
             return None;
         }
-        let binding = match self.lexsub_alias_binding(name, Some(name_sym)) {
-            Some(cell) => cell.clone(),
+        let binding = match self.lexsub_alias_binding_linked(name, name_sym) {
+            Some(cell) => cell,
             // A mainline or bare-block sub: its ADR-0024 capture.
             None => self
                 .active_unit_lexical_entry()

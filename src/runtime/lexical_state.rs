@@ -235,6 +235,9 @@ pub(crate) struct LexicalState {
     /// resolved to, keyed by that call's frame (see
     /// `vm/vm_lexsub_free_cache.rs`). Holds one frame's entries at a time.
     pub(crate) lexsub_free_cache: crate::vm::LexSubFreeCache,
+    /// The static links of the running routine-nested sub frames (see
+    /// `vm/vm_lexsub_link.rs`).
+    pub(crate) lexsub_links: crate::vm::LexSubLinks,
     /// Shared cells for block lexicals captured by an `our`-scoped named sub
     /// declared inside a *bare* block (not a package block). Unlike a `my sub`, an
     /// `our sub` is installed into the package registry and stays callable after
@@ -441,6 +444,7 @@ impl LexicalState {
             lexsub_free_aliases: Default::default(),
             lexsub_latest_cells: Default::default(),
             lexsub_free_cache: Default::default(),
+            lexsub_links: Default::default(),
             escaped_our_lexical_cells: ValueMap::default(),
             escaping_our_lexical_names: Default::default(),
             escaping_our_env_param_names: Default::default(),
@@ -505,6 +509,7 @@ impl LexicalState {
             lexsub_latest_cells: self.lexsub_latest_cells.clone(),
             // Per frame of this interpreter: a thread starts with none.
             lexsub_free_cache: Default::default(),
+            lexsub_links: Default::default(),
             escaped_our_lexical_cells: self.escaped_our_lexical_cells.clone(),
             escaping_our_lexical_names: self.escaping_our_lexical_names.clone(),
             escaping_our_env_param_names: self.escaping_our_env_param_names.clone(),

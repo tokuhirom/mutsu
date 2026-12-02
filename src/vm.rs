@@ -165,6 +165,7 @@ mod vm_lexsub_aliases;
 mod vm_lexsub_capture;
 mod vm_lexsub_free_cache;
 mod vm_lexsub_free_slot;
+mod vm_lexsub_link;
 mod vm_light_aggregate_params;
 mod vm_light_sigilless_marks;
 mod vm_maybe_call_miss_lane;
@@ -178,6 +179,7 @@ pub(crate) use vm_helpers_lazy_adaptor::{is_infinite_operand, is_unbounded_opera
 pub(crate) use vm_hoist_capture_cells::HoistPendingCell;
 pub(crate) use vm_lexsub_aliases::{LexSubAliasTable, LexSubLatestCells};
 pub(crate) use vm_lexsub_free_cache::LexSubFreeCache;
+pub(crate) use vm_lexsub_link::LexSubLinks;
 pub(crate) use vm_method_return_spec::MethodReturnSpecMemo;
 pub(crate) use vm_method_role_bindings::MethodRoleBindingsMemo;
 pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;

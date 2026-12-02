@@ -26,6 +26,7 @@ mod activation_capture;
 mod eval_unit_capture;
 mod frame_scope;
 mod outer_scope;
+mod overlay_node;
 mod rebind;
 mod record_lookup;
 mod routine_owned;
