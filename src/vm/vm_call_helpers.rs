@@ -660,6 +660,11 @@ impl Interpreter {
             && (self.has_declared_function_cached_sym(name, name_sym)
                 || self.has_multi_function_cached_sym(name, name_sym)))
             || self.has_proto_cached_sym(name, name_sym)
+            // A compunit-private routine has left the functions map for its
+            // unit's own table (`runtime/unit_private_routines.rs`), so the
+            // probes above miss it. It is still a user routine, and its raw
+            // or `is rw` parameters still bind the caller's variable (#19897).
+            || self.is_unit_scoped_routine_sym(name_sym)
         {
             raw_args
         } else {
