@@ -13,6 +13,7 @@ The parser now flags such a level when it builds it: a group opened by `:!m`
 `:m` pattern that holds a flagged level runs as its markless program over the
 subject itself. That program already compares each atom's mark-stripped base
 against the stripped base of the subject's grapheme. A flagged level's atoms
-compare the grapheme exactly, marks included. Positions are the subject's own, so
+compare the grapheme exactly, marks included, and a `|` inside one is ranked on
+the subject too. Positions are the subject's own, so
 `.from`, `.to` and the captures around the level need no remapping. A `:m`
 pattern without a flagged level keeps the stripped run it always had.
