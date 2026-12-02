@@ -2108,9 +2108,9 @@ fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
     crate::ast::does_target::mark_does_targets(&name, &mut param_defs, &body);
     // The routine a slang's action worked on at parse time is the method the
     // class installs (ADR-19903).
-    if let Some(stand_in) = crate::runtime::minted_meta_objects::minted_stand_in(node) {
+    if let Some(stand_in) = super::minted::minted_stand_in(node) {
         custom_traits.push((
-            crate::runtime::minted_meta_objects::MINTED_ROUTINE_TRAIT.to_string(),
+            super::minted::MINTED_ROUTINE_TRAIT.to_string(),
             Some(Expr::Literal(stand_in)),
         ));
     }

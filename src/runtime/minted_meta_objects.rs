@@ -10,10 +10,11 @@
 //! (the roles composed into it, their attributes, its stable method-object ids).
 //!
 //! When the stand-in was minted by an in-process hook of the program's parse,
-//! this module records its cell. Lowering then tags the declaration with the
-//! stand-in ([`MINTED_ROUTINE_TRAIT`]), and the class body's registration takes
-//! the stand-in's cell for the method instead of a fresh one. The method the
-//! class installs is then the object the action worked on.
+//! this module records its cell (`rakuast::minted`). Lowering then tags the
+//! declaration with the stand-in (`MINTED_ROUTINE_TRAIT`), and the class body's
+//! registration takes the stand-in's cell for the method instead of a fresh
+//! one. The method the class installs is then the object the action worked
+//! on.
 //!
 //! The record is per thread: the in-process hook, the lowering and the
 //! registration of one program all run on its interpreter's thread. A stand-in
@@ -22,55 +23,17 @@
 //! ADR-19903 §2.5) is not recorded and is never adopted.
 
 use super::*;
-use std::cell::RefCell;
-
-/// The internal trait lowering puts on a declaration whose node holds a minted
-/// stand-in; its argument is the stand-in routine. Internal traits (`__`) are
-/// never applied as user traits.
-pub(crate) const MINTED_ROUTINE_TRAIT: &str = "__mutsu_minted_routine";
-
-thread_local! {
-    /// The cells of the stand-ins in-process hooks minted on this thread.
-    static MINTED: RefCell<Vec<crate::value::RoutineCell>> = const { RefCell::new(Vec::new()) };
-}
-
-/// The cell of `routine`, a routine value or a role mixed into one.
-// Cost: O(1).
-fn routine_cell_of(routine: &Value) -> Option<crate::value::RoutineCell> {
-    let inner = match routine.view() {
-        ValueView::Mixin(inner, _) => (**inner).clone(),
-        _ => routine.clone(),
-    };
-    match inner.view() {
-        ValueView::Sub(data) => Some(data.routine_cell.clone()),
-        _ => None,
-    }
-}
+use crate::rakuast::minted::{MINTED_ROUTINE_TRAIT, record, routine_cell_of};
 
 /// Record `stand_in` as minted, when an in-process hook of the program's
 /// parse is running (see the module docs).
 // Cost: O(1).
 pub(crate) fn note_stand_in(stand_in: &Value) {
-    if !super::slang_host_inline::in_process_hook_running()
-        || !super::compile_time_begin::is_program_parse()
+    if super::slang_host_inline::in_process_hook_running()
+        && super::compile_time_begin::is_program_parse()
     {
-        return;
+        record(stand_in);
     }
-    if let Some(cell) = routine_cell_of(stand_in) {
-        MINTED.with(|minted| minted.borrow_mut().push(cell));
-    }
-}
-
-/// The stand-in a routine node holds, when an in-process hook minted it: what
-/// the declaration adopts.
-// Cost: O(m), m = stand-ins minted on this thread (one per declarator
-// production the program's slangs ran).
-pub(crate) fn minted_stand_in(node: &crate::rakuast::RakuAstNode) -> Option<Value> {
-    let stand_in = node.origin.4.clone()?;
-    let cell = routine_cell_of(&stand_in)?;
-    MINTED
-        .with(|minted| minted.borrow().iter().any(|m| m.same(&cell)))
-        .then_some(stand_in)
 }
 
 /// The cell a declaration with `custom_traits` adopts: its minted stand-in's.
