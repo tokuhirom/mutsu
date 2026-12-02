@@ -981,7 +981,15 @@ impl Compiler {
     }
 
     pub(super) fn compile_routine_tail_expr(&mut self, expr: &Expr) {
-        if self.rw_tail && self.rw_tail_shape_is_container(expr) {
+        if self.rw_tail_block
+            && let Expr::Var(name) = expr
+            && self.block_value_params.contains(name.as_str())
+        {
+            // A plain parameter is read-only: the block hands out a per-call
+            // read-only Scalar around its value, as rakudo does (#17134).
+            self.with_stmt_root(|c| c.compile_expr(expr));
+            self.code.emit(OpCode::ReadonlyParamCell);
+        } else if self.rw_tail && self.rw_tail_shape_is_container(expr) {
             self.compile_return_rw_arg(expr);
         } else if let Expr::Literal(v) = expr
             && matches!(v.view(), crate::value::ValueView::RegexWithAdverbs(_))

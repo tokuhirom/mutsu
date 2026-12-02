@@ -49,6 +49,7 @@ impl Interpreter {
             OpCode::Add
             | OpCode::BoolBitNeg
             | OpCode::DeSlip
+            | OpCode::ReadonlyParamCell
             | OpCode::Decont
             | OpCode::DecontListElems
             | OpCode::DeitemizeForBind
