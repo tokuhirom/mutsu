@@ -1182,6 +1182,32 @@ impl Interpreter {
             }
         }
 
+        // `$ib.AT-POS(i) = v` on an `IterationBuffer`: Rakudo's `AT-POS` is
+        // `is raw` and hands back what the buffer stores, so the assignment
+        // writes through a stored container and refuses a stored value
+        // (`X::Assignment::RO`, #19998). The row is reached through its owner,
+        // as the read is, unless the buffer's class declares `AT-POS` itself.
+        if method == "AT-POS"
+            && method_args.len() == 1
+            && let ValueView::Instance { class_name, .. } = target.view()
+            && crate::runtime::nqp_ops_list::is_iteration_buffer(&target)
+            && self
+                .resolve_method(&class_name.resolve(), method, &method_args, &target)?
+                .is_none()
+            && let Some(result) = crate::builtins::method_table::invoke_owner(
+                self,
+                &["IterationBuffer"],
+                method,
+                &method_args,
+                || target.clone(),
+            )
+        {
+            let result = result?;
+            if let Some(assigned) = self.assign_lvalue_container(&result, value) {
+                return assigned;
+            }
+            return Err(self.assignment_ro_error_for(result));
+        }
         let (class_name, attributes, target_id) = match target.view() {
             ValueView::Instance {
                 class_name,
