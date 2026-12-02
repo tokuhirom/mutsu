@@ -447,20 +447,24 @@ pub(super) fn merge_expected_messages(
 pub(super) struct BestError {
     /// The score of the winning error and the error itself.
     best: Option<(usize, PError)>,
-    /// The descriptions of the later alternatives that tie with `best`, in
-    /// order, not yet deduplicated.
-    tied: Vec<std::borrow::Cow<'static, str>>,
+    /// The description lists of the later alternatives that tie with `best`,
+    /// in order, each moved in whole and none yet deduplicated: an ordered
+    /// choice that ends up matching never reads them, so `offer` copies no
+    /// description (#19807).
+    tied: Vec<super::expected_list::Expected>,
 }
 
 impl BestError {
     /// Offer the error of a failed alternative over an input of `input_len` bytes.
-    // Cost: O(m), m = the candidate's descriptions.
+    // Cost: O(1) plus the candidate's score.
     pub(super) fn offer(&mut self, candidate: PError, input_len: usize) {
         let candidate_score = error_score(&candidate, input_len);
         match &self.best {
             Some((best_score, _)) if candidate_score < *best_score => {}
             Some((best_score, _)) if candidate_score == *best_score => {
-                self.tied.extend(candidate.messages);
+                if !candidate.messages.is_empty() {
+                    self.tied.push(candidate.messages);
+                }
             }
             _ => {
                 self.best = Some((candidate_score, candidate));
@@ -474,7 +478,7 @@ impl BestError {
     // Cost: O(t * m), t = tied descriptions, m = descriptions of the result.
     pub(super) fn into_error(self) -> Option<PError> {
         let (_, mut best) = self.best?;
-        for msg in self.tied {
+        for msg in self.tied.into_iter().flatten() {
             if !best.messages.iter().any(|p| p == &msg) {
                 best.messages.push(msg);
             }
