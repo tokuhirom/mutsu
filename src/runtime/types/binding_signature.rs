@@ -3602,8 +3602,6 @@ impl Interpreter {
                                 if caller_topic_cell.is_none()
                                     && source_name != "_"
                                     && !source_name.starts_with('*')
-                                    && !source_name
-                                        .starts_with(crate::runtime::term_names::TERM_PREFIX)
                                     // A method argument carries no `VarRef` slot;
                                     // the call site's slot map names it.
                                     && let Some(slot) = args[positional_idx].varref_slot().or_else(|| {
@@ -3611,11 +3609,23 @@ impl Interpreter {
                                             .get(&crate::symbol::Symbol::intern(&source_name))
                                             .copied()
                                     })
-                                    && self.caller_slot_promotable(
-                                        &source_name,
-                                        slot,
-                                        &args[positional_idx],
-                                    )
+                                    // A sigilless term is bound only through
+                                    // a cell its slot already holds.
+                                    && if source_name
+                                        .starts_with(crate::runtime::term_names::TERM_PREFIX)
+                                    {
+                                        self.caller_slot_holds_cell(
+                                            &source_name,
+                                            slot,
+                                            &args[positional_idx],
+                                        )
+                                    } else {
+                                        self.caller_slot_promotable(
+                                            &source_name,
+                                            slot,
+                                            &args[positional_idx],
+                                        )
+                                    }
                                 {
                                     rw_caller_slot = Some(slot);
                                     rw_bindings.retain(|(param, _)| param != storage_name.as_ref());

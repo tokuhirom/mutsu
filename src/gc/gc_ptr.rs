@@ -1003,6 +1003,10 @@ impl GcBox<dyn Trace> {
     pub(crate) fn gc_set_color(&self, c: Color) {
         self.header.color.store(c as u8, Ordering::Relaxed);
     }
+    /// Whether the node sits in the candidate buffer.
+    pub(crate) fn gc_buffered(&self) -> bool {
+        self.header.buffered.load(Ordering::Relaxed)
+    }
     /// See [`Trace::acyclic_at_collect`].
     pub(crate) fn gc_acyclic_at_collect(&self) -> bool {
         self.val().acyclic_at_collect()

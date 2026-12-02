@@ -96,6 +96,17 @@ impl Interpreter {
         })
     }
 
+    /// Whether the calling frame's slot of `source` already holds a shared
+    /// cell (see [`Self::caller_slot_index`]). A sigilless term owns no
+    /// Scalar of its own, so its slot is bound only when it already holds
+    /// the container the term was bound to (a light-bound `\c` parameter
+    /// relaying its caller's cell); it is never promoted.
+    // Cost: O(1).
+    pub(crate) fn caller_slot_holds_cell(&self, source: &str, slot: u32, arg: &Value) -> bool {
+        self.caller_slot_index(source, slot, arg)
+            .is_some_and(|index| self.locals.all_slots()[index].is_container_ref())
+    }
+
     /// The calling frame's slot of `source` as a shared cell, promoted in
     /// place when it holds a plain value (ADR-0018's cell, without the env
     /// mirror). `None` when the record does not verifiably describe the

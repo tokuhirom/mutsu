@@ -30,6 +30,12 @@ pub(crate) enum LexicalImport {
 /// the importing block declares itself (`Compiler::with_block_multis`).
 pub(crate) const BLOCK_MULTIS_MARK: &str = "\u{1}multis:";
 
+/// Separates a lexical import set id's import list from the user operator
+/// families (not built-in operators) the importing block extends with a
+/// `multi` of its own (`Compiler::with_block_multis`): the import keeps the
+/// registry path for those rather than binding them in the set (#8751).
+pub(crate) const BLOCK_OPS_MARK: &str = "\u{1}ops:";
+
 /// Leads a lexical import chain that is only the fallback for a bareword call
 /// written above the unit's top-level `use` (see
 /// `Compiler::late_import_chain_idx`): the sets after it answer the call only
@@ -58,7 +64,7 @@ pub(crate) const MODULE_UNIT_MARK: &str = "\u{1}module";
 
 /// The names listed after `mark` in the set id `id`, up to the next mark.
 // Cost: O(n), n = length of `id`.
-pub(super) fn id_section(id: &str, mark: &str) -> HashSet<Symbol> {
+pub(crate) fn id_section(id: &str, mark: &str) -> HashSet<Symbol> {
     id.split_once(mark)
         .map(|(_, rest)| {
             rest.split('\u{1}')
@@ -94,6 +100,9 @@ pub(crate) struct LexicalImportCapture {
     /// The multi families the importing block declares itself: the import
     /// merges with them, so they keep the registry path.
     block_multis: HashSet<Symbol>,
+    /// The user operator families the importing block extends itself
+    /// (`BLOCK_OPS_MARK`): a family the import would bind keeps the registry.
+    block_ops: HashSet<Symbol>,
     /// The core listop families whose candidates extend CORE's dispatch set
     /// (ADR-0044 D1): they keep the registry path.
     core_extending: HashSet<Symbol>,
@@ -145,6 +154,7 @@ impl Interpreter {
     ) -> Option<LexicalImportCapture> {
         let text = id.resolve();
         let block_multis = id_section(&text, BLOCK_MULTIS_MARK);
+        let block_ops = id_section(&text, BLOCK_OPS_MARK);
         let block_vars = id_section(&text, BLOCK_VARS_MARK);
         let importer = self.executing_unit_sym_for_module_load();
         // A module unit's own top-level `use`: its mainline declares these.
@@ -156,6 +166,7 @@ impl Interpreter {
         }
         let capture = LexicalImportCapture {
             block_multis,
+            block_ops,
             core_extending: HashSet::new(),
             block_vars,
             unit: importer,
@@ -275,6 +286,56 @@ impl Interpreter {
                     .contains(&Symbol::intern(&crate::runtime::term_names::term_key(name))))
     }
 
+    /// Whether the importing block declares a `multi` of the family `name`
+    /// itself (`BLOCK_MULTIS_MARK`, or `BLOCK_OPS_MARK` for a user operator).
+    /// Such a family keeps the registry path, where the import still starts a
+    /// new lexical family that hides the enclosing one (#19934).
+    // Cost: O(1).
+    pub(crate) fn import_block_extends_family(&self, name: &str) -> bool {
+        let Some(capture) = self.module.lexical_import_capture.as_ref() else {
+            return false;
+        };
+        let sym = Symbol::intern(name);
+        capture.unit == self.executing_unit_sym_for_module_load()
+            && (capture.block_multis.contains(&sym) || capture.block_ops.contains(&sym))
+    }
+
+    /// The candidates of the family `name` the importing block declared
+    /// itself: the ones its own hoisted `multi` declarations registered since
+    /// its import scope opened (`decl_order_at_open`), in the importing unit.
+    /// `None` when there is no such scope to tell them by, or when the block's
+    /// candidates are not registered yet (an import running at parse time,
+    /// before the block's declarations): the family then keeps the registry
+    /// path, and the block's run-time `use` binds it.
+    // Cost: O(k), k = registry keys of the family.
+    fn block_own_candidates(
+        &self,
+        name: &str,
+    ) -> Option<Vec<std::sync::Arc<crate::ast::FunctionDef>>> {
+        let importer = self.executing_unit_sym_for_module_load();
+        let scope = self
+            .module
+            .import_scope_stack
+            .last()
+            .filter(|scope| scope.unit == importer && scope.region.is_some())?;
+        let opened = scope.decl_order_at_open;
+        let family = crate::qualified::qualified(self.current_package_sym(), Symbol::intern(name));
+        let registry = self.routines();
+        let own: Vec<_> = registry
+            .functions
+            .family_keys(family.as_str())
+            .iter()
+            .filter_map(|key| registry.functions.get(key))
+            .filter(|def| {
+                def.decl_order >= opened
+                    && self.unit_of_source_sym(def.source_file.as_deref().map(Symbol::intern))
+                        == importer
+            })
+            .cloned()
+            .collect();
+        (!own.is_empty()).then_some(own)
+    }
+
     /// Whether the running import binds the multi family `name` (its
     /// candidates `entries`, `proto` its proto if it exported one) lexically
     /// rather than aliasing it into the registry, and if so record the
@@ -303,14 +364,20 @@ impl Interpreter {
             }
             return false;
         }
-        if entries.is_empty()
-            || !entries.iter().all(|(key, _)| key.as_str().contains('/'))
-            || self.module.lexical_import_capture.as_ref().is_some_and(|capture| {
-                capture.block_multis.contains(&Symbol::intern(name))
-            })
-        {
+        if entries.is_empty() || !entries.iter().all(|(key, _)| key.as_str().contains('/')) {
             return false;
         }
+        // The block declares a `multi` of the family itself: its candidates
+        // join the imported family, which hides the enclosing one (rakudo: the
+        // import is the module's proto, and the block's `multi` adds to it).
+        let own = if self.import_block_extends_family(name) {
+            match self.block_own_candidates(name) {
+                Some(own) => own,
+                None => return false,
+            }
+        } else {
+            Vec::new()
+        };
         let importer = self.executing_unit_sym_for_module_load();
         let Some(capture) = self.module.lexical_import_capture.as_mut() else {
             return false;
@@ -324,6 +391,11 @@ impl Interpreter {
         // declaration order Rakudo breaks such ties by.
         let mut defs: Vec<std::sync::Arc<crate::ast::FunctionDef>> =
             entries.iter().map(|(_, def)| std::sync::Arc::clone(def)).collect();
+        for def in own {
+            if !defs.iter().any(|d| std::sync::Arc::ptr_eq(d, &def)) {
+                defs.push(def);
+            }
+        }
         defs.sort_by_key(|def| def.decl_order);
         capture.multi_defs.insert(Symbol::intern(name), defs);
         if proto.is_some() {

@@ -6,7 +6,12 @@
 use super::*;
 
 /// The frame facts a method body run needs.
-pub(super) struct MethodBodyFrame {
+pub(super) struct MethodBodyFrame<'a> {
+    /// The method's parameters and its own code (ADR-19820 §5): what decides
+    /// whether its frame may join a `start` task's chain of parkable frames,
+    /// and the code that keys it there (the body run may be a copy).
+    pub(super) method_params: &'a [crate::ast::ParamDef],
+    pub(super) method_code: &'a CompiledCode,
     /// The class that declares the method and the method's name: a bare
     /// `leave` targets `owner::method`.
     pub(super) owner_sym: Symbol,
@@ -40,16 +45,23 @@ impl Interpreter {
         &mut self,
         cc: &CompiledCode,
         compiled_fns: &CompiledFns,
-        frame: MethodBodyFrame,
+        frame: MethodBodyFrame<'_>,
     ) -> MethodBodyOutcome {
         let MethodBodyFrame {
+            method_params,
+            method_code,
             owner_sym,
             method_sym,
             method_callable_id,
             saved_stack_depth,
             let_mark,
         } = frame;
-        let mut ip = 0;
+        // ADR-19820 §5: a method a parkable frame calls may join the chain
+        // of parkable frames (`vm_task_park`); a resumed one continues where
+        // it parked.
+        let task_claim = self.claim_method_frame(method_params, method_code, cc, saved_stack_depth);
+        let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
+        let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
         let mut fail_bypass = false;
@@ -61,6 +73,7 @@ impl Interpreter {
             // Tier A-compilable; the native outcome threads through the same
             // match arms below.
             let step = if ip == 0
+                && !is_task_root
                 && let Some(r) = crate::vm::vm_jit::try_enter(self, cc, compiled_fns, polls)
             {
                 ip = cc.ops.len();
@@ -129,6 +142,9 @@ impl Interpreter {
                     break;
                 }
                 Err(e) => {
+                    if is_task_root && Self::is_await_park(&e) {
+                        self.park_method_frame(method_code, cc, ip);
+                    }
                     loan_env!(self, restore_let_saves(let_mark));
                     result = Err(e);
                     break;
@@ -139,6 +155,9 @@ impl Interpreter {
             }
         }
         self.current_code = frame_caller_code;
+        if task_frame {
+            self.leave_task_frame(&result);
+        }
         MethodBodyOutcome {
             result,
             explicit_return,

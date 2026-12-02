@@ -1453,7 +1453,6 @@ impl Interpreter {
         if pushed_samewith_context {
             self.push_samewith_callable_context(Value::sub_value(data.clone()));
         }
-        let mut ip = 0;
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
         let mut fail_bypass = false;
@@ -1466,14 +1465,9 @@ impl Interpreter {
         let frame_caller_code = self.current_code;
         // ADR-17790: a `start` body's own frame may park on an `await`
         // (`vm_task_park`); a resumed one continues where it parked.
-        let is_task_root = match self.claim_task_root(data, cc) {
-            super::vm_task_park::TaskRootClaim::No => false,
-            super::vm_task_park::TaskRootClaim::Fresh => true,
-            super::vm_task_park::TaskRootClaim::Resume(frame) => {
-                ip = self.restore_parked_frame(frame, saved_stack_depth);
-                true
-            }
-        };
+        let claim = self.claim_task_root(data, cc, saved_stack_depth);
+        let task_frame = !matches!(claim, super::vm_task_park::TaskRootClaim::No);
+        let (mut ip, is_task_root) = self.task_frame_start(claim, saved_stack_depth);
         while ip < cc.ops.len() {
             // JIT entry (ADR-0004 J2): same hook as vm_call_named_inner.rs — at
             // body start, run the whole body natively when the chunk is hot and
@@ -1636,9 +1630,8 @@ impl Interpreter {
             }
         }
         self.current_code = frame_caller_code;
-        if is_task_root {
-            let parked = result.as_ref().is_err_and(Self::is_await_park);
-            self.leave_task_root(parked);
+        if task_frame {
+            self.leave_task_frame(&result);
         }
 
         // Explicit drop (not left to fall out of scope) to restore

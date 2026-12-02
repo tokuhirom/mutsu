@@ -158,8 +158,11 @@ impl Compiler {
     }
 
     /// The `multi`/`proto` routine names `stmts` (a block body) declares
-    /// directly, sorted. Operators are left out: an operator family keeps
-    /// its registry alias anyway.
+    /// directly, sorted. A built-in operator is left out: its family keeps
+    /// its registry alias or binds through `crate::lexical_builtin_op`. A
+    /// user operator that is no built-in one is kept (#8751): its imported
+    /// family would bind in the block's set, so [`Self::with_block_multis`]
+    /// names it apart and the import keeps the registry path for it.
     // Cost: O(s log s), s = statements of the block.
     pub(crate) fn block_multi_names(stmts: &[Stmt]) -> Vec<String> {
         let mut names: Vec<String> = stmts
@@ -171,7 +174,7 @@ impl Compiler {
                 | Stmt::ProtoDecl { name, .. } => Some(name.resolve()),
                 _ => None,
             })
-            .filter(|name| !name.contains(":<"))
+            .filter(|name| !name.contains(":<") || Self::is_user_only_operator(name))
             .collect();
         names.sort();
         names.dedup();
@@ -184,16 +187,47 @@ impl Compiler {
     /// {...} }` dispatches over M's and the block's candidates of `f`), so
     /// such a family keeps the registry path (ADR-8751 stage 2).
     // Cost: O(n), n = length of the names.
+    ///
+    /// A user operator the block extends goes in a section of its own
+    /// (`BLOCK_OPS_MARK`): only the family binding asks for it, while the
+    /// import still notes the operator's candidates in the set as before.
     pub(crate) fn with_block_multis(id: Symbol, local: &[String]) -> Symbol {
         if local.is_empty() {
             return id;
         }
-        Symbol::intern(&format!(
-            "{}{}{}",
-            id.resolve(),
-            crate::runtime::lexical_imports::BLOCK_MULTIS_MARK,
-            local.join(",")
-        ))
+        let (ops, multis): (Vec<&str>, Vec<&str>) = local
+            .iter()
+            .map(String::as_str)
+            .partition(|name| name.contains(":<"));
+        let mut text = id.resolve().to_string();
+        if !multis.is_empty() {
+            text.push_str(crate::runtime::lexical_imports::BLOCK_MULTIS_MARK);
+            text.push_str(&multis.join(","));
+        }
+        if !ops.is_empty() {
+            text.push_str(crate::runtime::lexical_imports::BLOCK_OPS_MARK);
+            text.push_str(&ops.join(","));
+        }
+        Symbol::intern(&text)
+    }
+
+    /// Whether the set `id` names `name` as a family its block extends with a
+    /// `multi` of its own (`BLOCK_MULTIS_MARK` / `BLOCK_OPS_MARK`).
+    // Cost: O(n), n = length of the id.
+    fn set_extends_family(id: Symbol, name: Symbol) -> bool {
+        use crate::runtime::lexical_imports::{BLOCK_MULTIS_MARK, BLOCK_OPS_MARK, id_section};
+        let text = id.resolve();
+        (text.contains(BLOCK_MULTIS_MARK) || text.contains(BLOCK_OPS_MARK))
+            && (id_section(&text, BLOCK_MULTIS_MARK).contains(&name)
+                || id_section(&text, BLOCK_OPS_MARK).contains(&name))
+    }
+
+    /// Whether the operator routine `name` is a user operator that is no
+    /// built-in one, whose imported multi family binds in a block's set.
+    // Cost: O(m), m = bytes of `name`.
+    fn is_user_only_operator(name: &str) -> bool {
+        !crate::lexical_builtin_op::binds_lexically(name)
+            && crate::runtime::Interpreter::lexically_bindable_operator(name)
     }
 
     /// The lexical import set the `use` statement `stmt` fills: its id as
@@ -237,13 +271,15 @@ impl Compiler {
     }
 
     /// Whether the set `id` is the one for the import list `base_text`: the
-    /// list itself or the list plus the multi families its block declares.
+    /// list itself or the list plus the multi families (or user operator
+    /// families) its block declares.
     // Cost: O(n), n = length of an id.
     fn set_id_matches(id: Symbol, base_text: &str) -> bool {
         let text = id.resolve();
         text.as_str() == base_text
             || text.strip_prefix(base_text).is_some_and(|rest| {
                 rest.starts_with(crate::runtime::lexical_imports::BLOCK_MULTIS_MARK)
+                    || rest.starts_with(crate::runtime::lexical_imports::BLOCK_OPS_MARK)
             })
     }
 
@@ -727,6 +763,12 @@ impl Compiler {
                     && self.last_source_line.is_some_and(|line| line < use_line)
                 {
                     return false;
+                }
+                // A family the block extends with a `multi` of its own is the
+                // set's (the import binds the block's candidates with it,
+                // #19934): the block's declaration does not hide the set.
+                if Self::set_extends_family(*id, name) {
+                    return true;
                 }
                 let mark = self.lexical_set_decl_mark.get(id).copied().unwrap_or(0);
                 !self

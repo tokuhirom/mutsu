@@ -377,7 +377,8 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
 fn collect_cycles_stopped(reason: &str) -> CollectStats {
     let start = Instant::now();
     let entries = take_candidate_entries();
-    if entries.is_empty() {
+    // A parked node (`parked`) can be due with nothing else buffered.
+    if entries.is_empty() && !super::parked::any_due() {
         return CollectStats::default();
     }
 
@@ -417,7 +418,19 @@ fn collect_cycles_stopped(reason: &str) -> CollectStats {
     // With the world stopped, an entry that still upgrades has a live handle
     // in the program: a node whose last handle dropped is already freed, so
     // its entry fails to upgrade and is discarded here.
-    let drained = upgrade_candidates(entries);
+    let mut drained = upgrade_candidates(entries);
+    // A parked node whose shared wrapper is now its own is offered again,
+    // unless it is a candidate already: this drain holds it, or a mutator
+    // buffered it after the drain and the next collect will.
+    let parked_due = super::parked::take_due();
+    if !parked_due.is_empty() {
+        let drained_ids: HashSet<usize> = drained.iter().map(erased_id).collect();
+        drained.extend(
+            parked_due
+                .into_iter()
+                .filter(|n| !n.gc_buffered() && !drained_ids.contains(&erased_id(n))),
+        );
+    }
     // A suspect with no outgoing edge right now cannot be on a cycle
     // (`Trace::acyclic_at_collect`): leave it out of the scan. Its `buffered`
     // flag is already clear, so its next survivor-drop offers it again.
@@ -520,8 +533,10 @@ fn collect_cycles_stopped(reason: &str) -> CollectStats {
             String::new()
         };
         eprintln!(
-            "[mutsu gc] end cycle={cycle} traced={} revived={} reclaimed={reclaimed_nodes}{cycles_field} roots={roots_scanned} pause_ns={pause_ns}",
-            m.traced, m.revived,
+            "[mutsu gc] end cycle={cycle} traced={} revived={} reclaimed={reclaimed_nodes}{cycles_field} roots={roots_scanned} parked={} pause_ns={pause_ns}",
+            m.traced,
+            m.revived,
+            super::parked::len(),
         );
     }
 
@@ -549,8 +564,11 @@ fn seed_scratch_counts(roots: &[ErasedGc]) {
         seen.push(root.clone());
     }
     let mut work: Vec<ErasedGc> = roots.to_vec();
+    // Recording: a node whose trace stops at a shared wrapper is parked until
+    // the wrapper is its own again (`parked`, #19779).
+    let mut recorder = super::parked::Recorder::begin();
     while let Some(node) = work.pop() {
-        node.gc_visit_children(&mut |child| {
+        recorder.trace(&node, &mut |child| {
             if child.gc_color() != Color::White {
                 child.gc_set_color(Color::White);
                 seen.push(child.clone());
@@ -558,6 +576,7 @@ fn seed_scratch_counts(roots: &[ErasedGc]) {
             }
         });
     }
+    drop(recorder);
     drop(work);
     for (i, node) in seen.iter().enumerate() {
         // `seen` holds one handle; a root is also held by `roots`.

@@ -310,6 +310,40 @@ With weak holding:
 - dead entries whose upgrade fails are simply skipped (the header is gone along with the node,
   so it is not touched — not touching it is itself a condition of correctness)
 
+### 5.3 Nodes parked behind a shared `Arc` wrapper (2026-12-02, #19779)
+
+A non-node wrapper that holds `Value`s (a `Seq` body, a `Slip`, a `Junction`'s values, a
+captured regex scope, the shared payload box of a `Scalar`/`Capture`/`Mixin`/...) has no node
+identity, so the collector inlines it into its holder's child list. A wrapper shared by more
+than one holder cannot be inlined (each holder would report its one edge again, over-
+decrementing the child's count), so the trace stops there and the wrapper's contents count as
+externally held (`value_gc::uniquely_owned`). A cycle routed through such a wrapper survives
+that collect, and its holder leaves the buffer like any survivor. When the other holder later
+drops the wrapper, that is a plain `Arc` decrement: no `Gc` survivor-drop happens, nothing
+offers the cycle again, and it leaked until program end.
+
+The collector therefore **parks** such a holder (`gc::parked`):
+
+- **Recording.** `seed_scratch_counts` visits every node it will scan exactly once. While it
+  traces a node, a thread-local sink collects a probe (a `Weak` to the wrapper) for each shared
+  wrapper the trace stops at; a node with any probe is parked under its address, replacing an
+  earlier entry for the same node. The sink is set only inside that walk, so a mutator never
+  records anything.
+- **Re-offering.** Each collect, after the world is stopped, takes every parked node with a
+  wrapper that is now uniquely owned or freed (`strong_count <= 1`) and adds it to the scan's
+  roots, unless it is a candidate already. A collect with an empty buffer still runs when a
+  parked node is due.
+- **Bound.** The park holds `Weak` handles, keyed by node, so it holds at most one entry per
+  live node that a collect found behind a shared wrapper. Every collect drops the entries of
+  dead nodes (and `any_due` makes an otherwise empty collect run to do so). A due entry leaves
+  the park; if the node is still behind a shared wrapper, the scan parks it again.
+- **Soundness.** Parking only offers a node to trial deletion, which still proves garbage before
+  anything is freed. The park is a `Mutex`, read with the world stopped when a strong handle is
+  taken, as the candidate buffer is.
+
+The alternative, promoting these wrappers to real `Gc` nodes, would also recover the cycle; it
+touches every wrapper kind and stays open as a refinement of its own.
+
 ## 6. `clone_for_thread` and cross-thread
 
 ### 6.1 The initial implementation assumes "live shared nodes exist in shared_vars"
