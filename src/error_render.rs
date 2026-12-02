@@ -104,6 +104,19 @@ fn simplify_expected_list(msg: &str) -> String {
 pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) -> String {
     let mut out = String::new();
 
+    // Several sorrows of one compile (rakudo's `X::Comp::Group`): a bare
+    // header, then each error with its own position.
+    if !err.grouped().is_empty() {
+        out.push_str("===SORRY!===\n");
+        for (i, one) in std::iter::once(err).chain(err.grouped()).enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            push_positioned(&mut out, one, source, program_name);
+        }
+        return out;
+    }
+
     out.push_str(&format!(
         "===SORRY!=== Error while compiling {}\n",
         program_name
@@ -120,6 +133,19 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
         return out;
     }
 
+    push_positioned(&mut out, err, source, program_name);
+
+    if let Some(hint) = err.hint() {
+        out.push('\n');
+        out.push_str(hint);
+    }
+
+    out
+}
+
+/// One compile error's message, `at FILE:LINE` and source snippet.
+// Cost: O(s), s = length of `source`.
+fn push_positioned(out: &mut String, err: &RuntimeError, source: &str, program_name: &str) {
     let short_msg = short_parse_message(&err.message);
     out.push_str(&short_msg);
     out.push('\n');
@@ -148,13 +174,6 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
             out.push_str(&format!("{}^", padding));
         }
     }
-
-    if let Some(hint) = err.hint() {
-        out.push('\n');
-        out.push_str(hint);
-    }
-
-    out
 }
 
 /// Render an error exactly as the CLI prints it to stderr (without the

@@ -20,6 +20,7 @@ mod token_defs_memo;
 mod token_render_memo;
 pub(crate) use synth_closure::{install_value_layer_compiler, synthesized_closure_code};
 mod lexical_package_keys;
+mod loaded_export_terms;
 pub(crate) mod minted_meta_objects;
 mod tolerance;
 mod unmerged_package_vars;

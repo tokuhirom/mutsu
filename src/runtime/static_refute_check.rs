@@ -35,7 +35,8 @@
 //!   is a routine written without a signature (its `@_` / placeholders are
 //!   not in its parameter list) or one with a type capture or a sub-signature.
 //!
-//! The error points at the call (`<HERE>`). Its position is found in the text
+//! Every refuted call is reported, as rakudo does: several are one
+//! `X::Comp::Group`, each with its own position. The error points at the call (`<HERE>`). Its position is found in the text
 //! of the innermost statement that holds the call, by matching the calls to
 //! the name in that statement against the name's occurrences there; when the
 //! counts differ the position cannot be told, and the call is left to the
@@ -51,7 +52,9 @@ use super::Interpreter;
 
 mod args;
 mod report;
-use args::{static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars};
+use args::{
+    static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars,
+};
 use report::{call_offset, refutation_error, written_with_word_quote};
 
 /// One call whose arguments are all static-shaped (see [`static_arg`]).
@@ -157,13 +160,13 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
                 }
             }
             NameKind::Module
-                if name != "Test"
-                    && !super::undeclared_routines::module_imports_no_names(name) =>
+                if name != "Test" && !super::undeclared_routines::module_imports_no_names(name) =>
             {
                 self.imports = true;
             }
             NameKind::CodeVar => {
-                self.code_refs.insert(name.trim_start_matches('&').to_string());
+                self.code_refs
+                    .insert(name.trim_start_matches('&').to_string());
             }
             NameKind::VarDecl | NameKind::Param | NameKind::BlockParam => {
                 if let Some(code) = name.strip_prefix('&') {
@@ -210,8 +213,7 @@ fn judged_type<'a>(
     user_types: &HashSet<String>,
     rules: Rules,
 ) -> Option<&'a str> {
-    if param.traits.iter().any(|t| t == "rw") || (rules == Rules::Only && param.default.is_some())
-    {
+    if param.traits.iter().any(|t| t == "rw") || (rules == Rules::Only && param.default.is_some()) {
         return None;
     }
     let declared = param.type_constraint.as_deref().map(|ty| match rules {
@@ -257,6 +259,7 @@ impl Interpreter {
         }
         let callees = callees(stmts, &survey);
         let typed_vars = typed_vars(&survey);
+        let mut errors: Vec<RuntimeError> = Vec::new();
         for (index, site) in survey.sites.iter().enumerate() {
             let Some((rules, candidates)) = callees.get(site.name) else {
                 continue;
@@ -290,9 +293,11 @@ impl Interpreter {
             if written_with_word_quote(source, at + site.name.len(), site.span) {
                 continue;
             }
-            return Err(refutation_error(site.name, *rules, candidates, &args, source, at));
+            errors.push(refutation_error(
+                site.name, *rules, candidates, &args, source, at,
+            ));
         }
-        Ok(())
+        report::grouped(errors)
     }
 
     /// Whether no binding of `args` to `params` can ever succeed, by the
@@ -379,7 +384,13 @@ pub(crate) fn defer_past_check_phase(
 ) -> (Result<(), RuntimeError>, Option<RuntimeError>) {
     let check_phase = prologue_len > 0
         || stmts.iter().any(|stmt| {
-            matches!(stmt, Stmt::Phaser { kind: crate::ast::PhaserKind::Check, .. })
+            matches!(
+                stmt,
+                Stmt::Phaser {
+                    kind: crate::ast::PhaserKind::Check,
+                    ..
+                }
+            )
         });
     match verdict {
         Err(error) if check_phase => (Ok(()), Some(error)),
@@ -418,8 +429,13 @@ fn callees<'ast>(
                 // (Deps' `is injected` makes every parameter optional); `__`
                 // traits are mutsu's internal markers.
                 let core = |t: &String, core: &[&str]| core.contains(&t.as_str());
-                if !custom_traits.iter().all(|(t, _)| t.starts_with("__") || core(t, CORE_TRAITS))
-                    || !param_defs.iter().flat_map(|p| &p.traits).all(|t| core(t, CORE_PARAM_TRAITS))
+                if !custom_traits
+                    .iter()
+                    .all(|(t, _)| t.starts_with("__") || core(t, CORE_TRAITS))
+                    || !param_defs
+                        .iter()
+                        .flat_map(|p| &p.traits)
+                        .all(|t| core(t, CORE_PARAM_TRAITS))
                 {
                     traited.insert(name.as_str());
                 }
