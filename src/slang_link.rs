@@ -101,6 +101,11 @@ pub(crate) struct HookRequest {
     /// The slang's grammar and actions roles, for a host that serves more than
     /// one slang.
     pub(crate) roles: (Vec<Value>, Vec<Value>),
+    /// The package the production stands in (`GLOBAL` at the top level), for
+    /// the resolver of an in-process host: an action binds into the unit's own
+    /// packages there (ADR-19903). `None` for the activation host, whose
+    /// bindings land in scratch packages and are replayed.
+    pub(crate) package: Option<String>,
 }
 
 /// The parser's answer to a host's back-call for a core production.
@@ -177,6 +182,10 @@ impl SlangHost {
                     block,
                     span: None,
                     roles: (grammar_roles.clone(), action_roles.clone()),
+                    package: Some(
+                        crate::parser::statement_package_name()
+                            .unwrap_or_else(|| "GLOBAL".to_string()),
+                    ),
                 };
                 let answer = crate::compile_time_loader::run_slang_hook(
                     request,
@@ -262,6 +271,10 @@ impl SlangHost {
                     block: None,
                     span,
                     roles: (grammar_roles.clone(), action_roles.clone()),
+                    package: Some(
+                        crate::parser::statement_package_name()
+                            .unwrap_or_else(|| "GLOBAL".to_string()),
+                    ),
                 };
                 let answer = crate::compile_time_loader::run_slang_hook(request, &mut |_, _, _| {
                     Err(format!(

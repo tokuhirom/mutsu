@@ -111,6 +111,7 @@ impl Interpreter {
             block,
             span,
             roles,
+            package: None,
         };
         let answer = self.hook_answer(request, true);
         HOST_LINK.with(|l| {
@@ -196,6 +197,7 @@ impl Interpreter {
             block,
             span,
             roles,
+            package,
         } = request;
         let (rule, source) = (rule.as_str(), source.as_str());
         let run = self.slang_host_entry()?;
@@ -223,6 +225,15 @@ impl Interpreter {
                     }
                     if let Some(block) = block {
                         args.push(Value::pair("block".to_string(), block));
+                    }
+                    // An in-process host's resolver binds into the unit's
+                    // own packages (ADR-19903).
+                    if let Some(package) = package {
+                        args.push(Value::pair(
+                            "package".to_string(),
+                            Value::package(Symbol::intern(&package)),
+                        ));
+                        args.push(Value::pair("in-process".to_string(), Value::TRUE));
                     }
                     if let Some(span) = span {
                         args.push(Value::pair(

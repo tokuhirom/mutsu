@@ -144,6 +144,12 @@ impl RoutineCell {
         id
     }
 
+    /// Whether `other` is this routine's cell (a clone of the handle).
+    // Cost: O(1).
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     // Cost: O(1).
     pub(crate) fn note_method_family(&self, owner: Symbol, name: Symbol) {
         let _ = self.0.method_family.set((owner, name));
