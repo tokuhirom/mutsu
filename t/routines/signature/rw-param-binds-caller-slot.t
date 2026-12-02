@@ -7,7 +7,7 @@ use Test;
 # A sigilless `\x` parameter does the same (stage 3b). Every expected
 # value was checked against rakudo.
 
-plan 17;
+plan 18;
 
 sub inc($x is rw, *@rest) { $x++ }
 sub set-to($x is rw, $v, *@) { $x = $v }
@@ -126,4 +126,11 @@ sub raw-set($x is raw, $v, *@) { $x = $v }
     sub w(\x, *@) { x = 5 }
     sub f() { my $e = 1; await start { w($e) }; $e }
     is f(), 5, 'a sigilless parameter written from another thread';
+}
+
+{
+    sub look(\x, *@) { x.VAR.^name }
+    sub w(\x, *@) { x = 5 }
+    sub f() { my $p = 1; look($p); w($p); $p }
+    is f(), 5, 'a write after an earlier raw bind of the same variable';
 }

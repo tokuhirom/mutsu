@@ -23,7 +23,8 @@ impl Interpreter {
     ///   the frame directly below the executing one, not an older call's);
     /// - the slot holds the very binding the argument carries (`same_binding`
     ///   on the `VarRef`'s value: a cell is the same cell, a plain value the
-    ///   same bits);
+    ///   same bits, and a slot already holding a cell may also be handed over
+    ///   as the value in it);
     /// - the slot is slot-only in the caller (`needs_env_sync` is false), and
     ///   the caller's reads of it take the slot-only fast path, so no by-name
     ///   reader of the caller sees a stale mirror.
@@ -65,7 +66,11 @@ impl Interpreter {
         let index = base + slot;
         let current = self.locals.all_slots().get(index)?;
         let carried = crate::runtime::types::unwrap_varref_value(arg.clone());
-        current.same_binding(&carried).then_some(index)
+        // A slot already holding a cell (an earlier rw bind promoted it)
+        // hands its argument over as the cell, or as the value it holds.
+        let same = current.same_binding(&carried)
+            || (current.is_container_ref() && current.deref_container().same_binding(&carried));
+        same.then_some(index)
     }
 
     /// Whether [`Self::caller_slot_promote`] will bind `arg`'s source slot.
