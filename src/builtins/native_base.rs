@@ -216,6 +216,11 @@ pub(crate) fn redirect(target: &Value, method: &str) -> Option<Value> {
     if answered_by_the_instance(method) && !stringifies_as_payload(&payload, method) {
         return None;
     }
+    // A List or Array declares no `AT-KEY`: an `is Array` subclass reaches
+    // `Any.AT-KEY` itself, whose Failure names the subclass (#19892).
+    if method == "AT-KEY" && matches!(payload.view(), ValueView::Array(..)) {
+        return None;
+    }
     (!returns_the_instance(&payload, method)).then_some(payload)
 }
 
