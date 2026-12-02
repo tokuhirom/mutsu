@@ -42,7 +42,11 @@ impl Interpreter {
     /// `name`, as [`Self::lexsub_alias_binding`] answers it, read through the
     /// frame's static link when it has one.
     // Cost: O(1) with a link; otherwise the walk's O(d), d = env chain depth.
-    pub(super) fn lexsub_alias_binding_linked(&self, name: &str, name_sym: Symbol) -> Option<Value> {
+    pub(super) fn lexsub_alias_binding_linked(
+        &self,
+        name: &str,
+        name_sym: Symbol,
+    ) -> Option<Value> {
         if self.lexicals.lexsub_free_aliases.is_empty() || self.active_loop_param_shadows(name) {
             return None;
         }
@@ -117,7 +121,9 @@ impl Interpreter {
         while let Some(last) = links.last() {
             let at = last.depth as usize;
             let live = at <= depth
-                && stack.get(at).is_some_and(|f| f.invocation_id == last.invocation);
+                && stack
+                    .get(at)
+                    .is_some_and(|f| f.invocation_id == last.invocation);
             if live {
                 break;
             }
@@ -148,7 +154,9 @@ impl Interpreter {
             return self.env().get_sym(alias).cloned();
         };
         let cell = tier.overlay_get_sym(alias).cloned();
-        let own = links.last().is_some_and(|last| last.depth as usize == depth);
+        let own = links
+            .last()
+            .is_some_and(|last| last.depth as usize == depth);
         if !own && links.len() < LEXSUB_LINKS_CAP {
             links.push(LexSubLink {
                 invocation,
