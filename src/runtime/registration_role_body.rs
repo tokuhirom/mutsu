@@ -290,10 +290,19 @@ impl Interpreter {
     /// `use Red::ResultSeq`'s `create-resultseq` export: Red's custom HOW calls
     /// that routine while composing a model, before anything has composed the
     /// `Red::ResultSeq` role itself.
+    ///
+    /// A hoisted forward-reference registration runs at the head of the unit,
+    /// before its constants, BEGIN blocks and other compile-time lexicals
+    /// exist. A sub with a user trait waits for the role's in-sequence
+    /// registration then: the trait's argument may read any of them
+    /// (`sub calloc(...) is native(stdlib)`, #19944), and a trait applied at
+    /// the hoist would have read `Any`. The hoist of a plain sub
+    /// (`Compiler::hoist_one_sub_decl`) strips the same traits.
     pub(crate) fn register_role_body_exported_subs(
         &mut self,
         role_name: &str,
         deferred_body_ops: &[crate::opcode::DeferredBodyOp],
+        hoisted: bool,
     ) -> Result<(), RuntimeError> {
         let saved_package = self.current_package().to_string();
         self.set_current_package(role_name.to_string());
@@ -321,6 +330,14 @@ impl Interpreter {
             {
                 continue;
             }
+            if hoisted
+                && let Stmt::SubDecl { custom_traits, .. } = &op.raw
+                && custom_traits
+                    .iter()
+                    .any(|(trait_name, _)| is_user_routine_trait(trait_name))
+            {
+                continue;
+            }
             if let Err(error) = self.run_block_raw(std::slice::from_ref(&op.raw)) {
                 self.set_current_package(saved_package);
                 return Err(error);
@@ -334,4 +351,16 @@ impl Interpreter {
         self.set_current_package(saved_package);
         Ok(())
     }
+}
+
+/// Whether `trait_name` is a user routine trait: one a `trait_mod:<is>`
+/// candidate applies, as opposed to the internal markers and the traits the
+/// registrar reads as metadata (the set `preregister_inline_package_subs`
+/// registers early).
+// Cost: O(1).
+fn is_user_routine_trait(trait_name: &str) -> bool {
+    !trait_name.starts_with("__")
+        && trait_name != "default"
+        && !trait_name.starts_with("DEPRECATED")
+        && trait_name != "hidden-from-USAGE"
 }
