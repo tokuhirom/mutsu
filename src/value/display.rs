@@ -1356,6 +1356,10 @@ impl Value {
     /// the empty string rather than its gist `(Any)`.
     // Cost: O(len of the rendered string).
     pub(crate) fn to_str_context(&self) -> String {
+        // An unforced lazy Match is its matched text; `view()` would force it.
+        if self.is_unforced_plain_match() {
+            return self.to_string_value();
+        }
         match self.view() {
             ValueView::Package(_) => String::new(),
             ValueView::ContainerRef(_) => self.deref_container().to_str_context(),

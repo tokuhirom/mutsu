@@ -9,3 +9,8 @@ an unmatched `(x)?`, therefore read as the empty string, and `$0 // "none"` neve
 shared `Value::pos_slot_value`: a Match, `Nil` for a capture that did not participate, an Array
 for a quantified group. `t/regex/subst/subst-block-capture-vars-are-matches.t` pins it, checked
 against rakudo.
+
+The Matches stay lazy: a closure's free-variable change check compares bindings before decoding
+them, and `~` and Str context stringify an unforced Match from its span. So
+`.subst(rx, { 'x' ~ $0 }, :g)` still materializes no occurrence Match
+(`t/regex/subst/subst-closure-match-stays-lazy.t`).
