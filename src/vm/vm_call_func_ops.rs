@@ -666,7 +666,7 @@ impl Interpreter {
     /// generic call dispatches to that body (#19919).
     // Cost: O(1), the probes of the cache hit.
     #[cfg(feature = "jit")]
-    pub(super) fn light_cache_callee<'f>(
+    pub(super) fn light_cache_callee(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
