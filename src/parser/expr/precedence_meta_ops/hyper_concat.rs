@@ -49,8 +49,9 @@ fn parse_hyper_rhs(input: &str, parent_prec: i32) -> PResult<'_, Expr> {
     let (mut rest, mut left) = replication_expr(input)?;
     loop {
         let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
             break;
         }
         if block_newline_terminates(input, rest, r, &left) {
@@ -90,8 +91,9 @@ pub(crate) fn concat_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = replication_expr(input)?;
     loop {
         let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
             break;
         }
         if block_newline_terminates(input, rest, r, &left) {
@@ -201,8 +203,9 @@ pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = additive_expr(input)?;
     loop {
         let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
             break;
         }
         if block_newline_terminates(input, rest, r, &left) {

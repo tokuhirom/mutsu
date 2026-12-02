@@ -12,11 +12,14 @@
 //! probes would have failed, and a failed probe there ends the level the same
 //! way.
 //!
-//! No built-in infix operator begins with `;`, `)`, `]` or `}`. A user
-//! operator could (`sub infix:<)(>`), so declaring one turns the check off
-//! for the rest of the process ([`note_user_infix_symbol`]). Exactly
-//! `;`/`)`/`]`/`}` themselves are never matched as user infixes
-//! (`is_syntax_conflicting_infix`), but a longer symbol starting with one is.
+//! No built-in infix operator begins with `;`, `)`, `]`, `}` or `{` (a block
+//! after `if $x`), and none tighter than item assignment begins with `,`
+//! ([`no_tight_infix_at`]; `,=` is an assignment, `,` itself the comma
+//! level). A user operator could (`sub infix:<)(>`), so declaring one turns
+//! the check off for the rest of the process ([`note_user_infix_symbol`]).
+//! Exactly `;`/`)`/`]`/`}`/`{`/`,` themselves are never matched as user
+//! infixes (`is_syntax_conflicting_infix`), but a longer symbol starting with
+//! one is.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,18 +27,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Process-wide and never cleared: it only disables the shortcut.
 static USER_INFIX_AT_CLOSER: AtomicBool = AtomicBool::new(false);
 
-/// A byte that closes a statement or a bracket, which no built-in infix
-/// operator begins with.
+/// A byte that closes a statement or a bracket, or opens a block, which no
+/// built-in infix operator begins with.
 // Cost: O(1).
 #[inline]
 const fn is_closer(byte: u8) -> bool {
-    matches!(byte, b';' | b')' | b']' | b'}')
+    matches!(byte, b';' | b')' | b']' | b'}' | b'{')
 }
 
 /// Record a user-declared `infix:<symbol>`.
 // Cost: O(1).
 pub(crate) fn note_user_infix_symbol(symbol: &str) {
-    if symbol.as_bytes().first().is_some_and(|&b| is_closer(b)) {
+    if symbol
+        .as_bytes()
+        .first()
+        .is_some_and(|&b| is_closer(b) || b == b',')
+    {
         USER_INFIX_AT_CLOSER.store(true, Ordering::Relaxed);
     }
 }
@@ -52,17 +59,35 @@ pub(crate) fn no_infix_at(r: &str) -> bool {
     }
 }
 
+/// [`no_infix_at`] for a level tighter than item assignment, where a `,`
+/// cannot start an operator either: it is the comma level's, and `,=` the
+/// assignment level's.
+// Cost: O(1).
+#[inline]
+pub(crate) fn no_tight_infix_at(r: &str) -> bool {
+    match r.as_bytes().first() {
+        None => true,
+        Some(&byte) => {
+            (is_closer(byte) || byte == b',') && !USER_INFIX_AT_CLOSER.load(Ordering::Relaxed)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn closers_and_the_end_admit_no_infix() {
-        for r in ["", ";", "); x", "] + 1", "}\n"] {
+        for r in ["", ";", "); x", "] + 1", "}\n", "{ say 1 }"] {
             assert!(no_infix_at(r), "{r:?}");
+            assert!(no_tight_infix_at(r), "{r:?}");
         }
-        for r in ["+ 1", ", 2", "== 3", "and x", ".foo", "\u{d7} 2", "~ 'x'"] {
+        for r in ["+ 1", "== 3", "and x", ".foo", "\u{d7} 2", "~ 'x'", "= 1"] {
             assert!(!no_infix_at(r), "{r:?}");
+            assert!(!no_tight_infix_at(r), "{r:?}");
         }
+        assert!(!no_infix_at(", 2"));
+        assert!(no_tight_infix_at(", 2"));
     }
 }

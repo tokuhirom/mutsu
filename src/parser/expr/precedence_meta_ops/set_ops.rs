@@ -187,8 +187,9 @@ fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = concat_expr(input)?;
     loop {
         let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
             break;
         }
         if block_newline_terminates(input, rest, r, &left) {
@@ -226,8 +227,9 @@ pub(crate) fn structural_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = junctive_and_set_expr(input)?;
     loop {
         let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
             break;
         }
         if block_newline_terminates(input, rest, r, &left) {

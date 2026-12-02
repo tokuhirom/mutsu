@@ -10,8 +10,9 @@ pub(crate) fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, E
     let mut chaining: Option<&str> = None;
     loop {
         let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
             break;
         }
         let rhs = |s| structural_comparison_expr_mode(s, mode);

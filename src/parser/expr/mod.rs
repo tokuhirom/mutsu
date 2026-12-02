@@ -1,5 +1,5 @@
 mod op_class;
-pub(crate) use op_class::{no_infix_at, note_user_infix_symbol};
+pub(crate) use op_class::{no_infix_at, no_tight_infix_at, note_user_infix_symbol};
 mod operators;
 pub(in crate::parser) use operators::parse_word_logical_op;
 mod postfix;
