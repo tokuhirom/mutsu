@@ -2024,7 +2024,7 @@ impl Interpreter {
                                 break;
                             }
                             let def = self.typed_container_default(&target);
-                            out.push(self.resolve_array_entry(&items, kind, i, def));
+                            out.push(self.slice_array_entry(&items, kind, i, def));
                         } else if !is_lazy_index {
                             out.push(self.typed_container_default(&target));
                         }
@@ -2055,7 +2055,7 @@ impl Interpreter {
                         let default = self.typed_container_default(&source);
                         let mut slice = Vec::new();
                         for i in start..end_excl {
-                            slice.push(self.resolve_array_entry(&items, kind, i, default.clone()));
+                            slice.push(self.slice_array_entry(&items, kind, i, default.clone()));
                         }
                         self.slice_result_value(&source, slice)
                     }
@@ -2080,7 +2080,7 @@ impl Interpreter {
                     let default = self.typed_container_default(&source);
                     let mut slice = Vec::with_capacity(end_excl - start);
                     for i in start..end_excl {
-                        slice.push(self.resolve_array_entry(&items, kind, i, default.clone()));
+                        slice.push(self.slice_array_entry(&items, kind, i, default.clone()));
                     }
                     self.slice_result_value(&source, slice)
                 }
