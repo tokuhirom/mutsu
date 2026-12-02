@@ -201,17 +201,39 @@ pub(crate) fn closure_can_replay(data: &crate::value::SubData, cc: &CompiledCode
 }
 
 impl crate::value::promise_wake::TracedWaiter for StartTask {
-    /// The handles the parked frames own outright: their local slots and
-    /// saved operand stacks, and the task's own handle on its block. The
-    /// task's interpreter and each frame's env are not reported: they may
-    /// share structure with other threads, and a handle left out only keeps
-    /// its node alive (see the trait).
-    // Cost: O(n), n = local slots and stack values of the parked frames.
+    /// The handles the parked frames own outright: their local slots, saved
+    /// operand stacks and loop resume records (iteration items and
+    /// body-relative stacks), and the task's own handle on its block. The
+    /// task's interpreter, each frame's env and a lazy gather's list are not
+    /// reported: they may share structure with other threads, and a handle
+    /// left out only keeps its node alive (see the trait).
+    // Cost: O(n), n = local slots, stack values and resume-record values of
+    // the parked frames.
     fn trace(&self, visit: &mut dyn FnMut(&crate::gc::ErasedGc)) {
         self.block.gc_trace(visit);
         for frame in &self.parked {
             for value in frame.locals.iter().chain(&frame.stack) {
                 value.gc_trace(visit);
+            }
+            let mut resume = frame.loop_resume.as_ref();
+            while let Some(state) = resume {
+                match state {
+                    crate::value::ForLoopResumeState::List {
+                        items, body_stack, ..
+                    } => {
+                        for value in items.iter().chain(body_stack) {
+                            value.gc_trace(visit);
+                        }
+                    }
+                    crate::value::ForLoopResumeState::IntRange { body_stack, .. }
+                    | crate::value::ForLoopResumeState::TryCatch { body_stack, .. } => {
+                        for value in body_stack {
+                            value.gc_trace(visit);
+                        }
+                    }
+                    _ => {}
+                }
+                resume = state.inner_state();
             }
         }
     }
