@@ -41,7 +41,7 @@ pub(crate) enum TaskRootClaim {
     /// A task root on its first run.
     Fresh,
     /// A task root resuming the frame it parked.
-    Resume(ParkedFrame),
+    Resume(Box<ParkedFrame>),
 }
 
 impl Interpreter {
@@ -59,7 +59,7 @@ impl Interpreter {
                     barrier_base: park.ranges - park.capable,
                 });
                 match root.resume {
-                    Some(frame) => TaskRootClaim::Resume(frame),
+                    Some(frame) => TaskRootClaim::Resume(Box::new(frame)),
                     None => TaskRootClaim::Fresh,
                 }
             }
@@ -74,9 +74,10 @@ impl Interpreter {
     // Cost: O(l + s), l = the frame's locals, s = its saved operand stack.
     pub(super) fn restore_parked_frame(
         &mut self,
-        frame: ParkedFrame,
+        frame: Box<ParkedFrame>,
         saved_stack_depth: usize,
     ) -> usize {
+        let frame = *frame;
         self.locals.refill_from(&frame.locals);
         *self.locals.verdicts_mut() = frame.verdicts;
         self.stack.truncate(saved_stack_depth);
