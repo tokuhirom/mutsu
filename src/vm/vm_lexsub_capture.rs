@@ -110,6 +110,17 @@ impl Interpreter {
         Some(self.sub_value_from_function_def((*def).clone()))
     }
 
+    /// Whether `routine` is a code object of a routine declared at the
+    /// program scope: its lexical outer is the unit, not a block or another
+    /// routine.
+    // Cost: O(1).
+    fn routine_is_program_scoped(routine: &Value) -> bool {
+        matches!(routine.view(), ValueView::Sub(data)
+            if data.compiled_routine.as_ref().is_some_and(|cf| {
+                cf.code.outer_is_unit && !cf.code.declared_in_block
+            }))
+    }
+
     /// `val`, the code object the declaring `code` just resolved for its own
     /// nested sub `name`, as a capture of the running activation: each free
     /// variable of the sub that is a local of `code` is boxed into a shared
@@ -223,6 +234,13 @@ impl Interpreter {
             }
             let sibling = self.resolve_code_var_unshadowed(name.as_str());
             if !matches!(sibling.view(), ValueView::Sub(_)) {
+                continue;
+            }
+            // A sibling declared at the program scope is the same routine in
+            // every activation, and the registry keeps it for the whole run:
+            // a by-name call already reaches it. Binding it would only send
+            // every such call through the code-variable path (#19928).
+            if Self::routine_is_program_scoped(&sibling) {
                 continue;
             }
             let sibling = self.capture_lexsub_activation_in(code, sibling, building);
