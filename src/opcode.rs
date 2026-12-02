@@ -4,7 +4,8 @@ pub(crate) use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 mod class_body_free_vars;
 mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
-    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_LEAN_BOUND,
+    ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
 };
 mod fixed_container_locals;
 #[cfg(feature = "jit")]

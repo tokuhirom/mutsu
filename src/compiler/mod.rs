@@ -2854,9 +2854,8 @@ impl Compiler {
     /// desugaring temp (`@__destructure_tmp__`, any `__`-led name) is not a
     /// user `Array`: its store keeps the source list's own itemization.
     pub(crate) fn is_simple_array_store_name(name: &str) -> bool {
-        name.strip_prefix('@').is_some_and(|bare| {
-            !bare.starts_with("__") && Self::is_simple_scalar_store_name(bare)
-        })
+        name.strip_prefix('@')
+            .is_some_and(|bare| !bare.starts_with("__") && Self::is_simple_scalar_store_name(bare))
     }
 
     pub(crate) fn is_simple_scalar_store_name(name: &str) -> bool {

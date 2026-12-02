@@ -91,7 +91,12 @@ impl CompiledCode {
             return bits;
         }
         bits | if array {
-            ENV_FREE_DECL_ARRAY | if synced { ENV_FREE_DECL_ARRAY_SYNCED } else { 0 }
+            ENV_FREE_DECL_ARRAY
+                | if synced {
+                    ENV_FREE_DECL_ARRAY_SYNCED
+                } else {
+                    0
+                }
         } else {
             ENV_FREE_DECL_OK
         }
