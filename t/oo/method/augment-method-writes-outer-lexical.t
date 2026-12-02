@@ -3,10 +3,11 @@ use MONKEY-TYPING;
 
 # A method added by `augment` reads and writes the declaring scope's `my`
 # variables like any other method (#19795). The augment body is installed from
-# its AST and compiled when called, so it reaches them by name; the declaring
-# frame must keep them in its env for the write to land.
+# its AST and compiled when called, so it reaches them by name: the declaring
+# frame keeps a written variable in a shared cell, and keeps the ones the
+# method only reads mirrored in its env.
 
-plan 6;
+plan 7;
 
 my $n = 0;
 augment class Str { method bump-it() { $n++ } }
@@ -32,3 +33,9 @@ sub scope() {
     $inner;
 }
 is scope(), 'abb', 'an augment inside a routine writes that routine\'s variable';
+
+my $r = 1;
+augment class C19795 { method read-it() { $r } }
+$r = 5;
+$r++;
+is C19795.read-it, 6, 'a method augmented onto a user class reads the variable\'s latest value';

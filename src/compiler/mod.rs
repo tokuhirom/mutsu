@@ -1147,6 +1147,7 @@ mod helpers_do_expr;
 mod helpers_dynamic;
 mod helpers_method_body;
 mod literal_index_assign;
+mod method_body_captures;
 mod pending_dynamics;
 mod self_reading_container_decl;
 mod short_circuit;
