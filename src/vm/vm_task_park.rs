@@ -166,7 +166,9 @@ impl Interpreter {
         let Some(stack) = park.parked_stack.as_mut() else {
             return;
         };
-        let at = stack_base.saturating_sub(park.parked_frame_base).min(stack.len());
+        let at = stack_base
+            .saturating_sub(park.parked_frame_base)
+            .min(stack.len());
         let body = stack.split_off(at);
         park.body_stacks.push(body);
     }

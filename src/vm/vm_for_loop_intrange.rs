@@ -429,7 +429,8 @@ impl Interpreter {
                         if take_site.is_some() {
                             e.set_take_suspend_site(None);
                         }
-                        let resume_body_ip = take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
+                        let resume_body_ip =
+                            take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
                         self.async_state.gather_for_loop_resume =
                             Some(crate::value::ForLoopResumeState::IntRange {
                                 current: if nested.is_some() || resume_body_ip.is_some() {

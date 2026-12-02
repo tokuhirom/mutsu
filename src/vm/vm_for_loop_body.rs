@@ -1726,7 +1726,8 @@ impl Interpreter {
                         if take_site.is_some() {
                             e.set_take_suspend_site(None);
                         }
-                        let resume_body_ip = take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
+                        let resume_body_ip =
+                            take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
                         // Keep promoted items in the continuation snapshot.  A
                         // resumed gather may have let its consumer mutate an
                         // earlier element before the producer re-enters; the
