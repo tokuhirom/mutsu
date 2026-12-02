@@ -322,7 +322,6 @@ impl Interpreter {
             park.parked_on = Some(on);
             park.parked_stack = Some(armed.stack);
             park.parked_frame_base = armed.frame_base;
-            park.body_stacks.clear();
             return Err(RuntimeError::new(
                 crate::runtime::start_task::AWAIT_PARK_SIGNAL,
             ));

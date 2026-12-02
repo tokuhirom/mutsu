@@ -49,7 +49,13 @@ impl Interpreter {
             };
             if Self::is_gather_take_limit_signal(&err) {
                 // A coroutine suspension, not an exit: the iteration goes on.
-                return Err(self.park_try_catch_gather_suspend(code, guard_ip, body_end, err));
+                return Err(self.park_try_catch_gather_suspend(
+                    code,
+                    guard_ip,
+                    body_end,
+                    err,
+                    Vec::new(),
+                ));
             }
             if !Self::is_inline_catchable(&err) || err.catch_inline_verdict().is_some() {
                 break err;

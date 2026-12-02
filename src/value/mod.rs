@@ -4112,6 +4112,11 @@ pub(crate) enum ForLoopResumeState {
         code_id: usize,
         loop_ip: usize,
         resume_body_ip: Option<usize>,
+        /// The body-relative operand stack at the suspension point, pushed back
+        /// above the loop's recomputed stack base before the resumed iteration
+        /// continues: what a `take` or parked `await` in the middle of an
+        /// expression leaves under itself (#19830, ADR-19820 §2).
+        body_stack: Vec<Value>,
         inner: Option<Box<ForLoopResumeState>>,
     },
     /// Resume a list-based for loop at the given index.
@@ -4126,6 +4131,11 @@ pub(crate) enum ForLoopResumeState {
         code_id: usize,
         loop_ip: usize,
         resume_body_ip: Option<usize>,
+        /// The body-relative operand stack at the suspension point, pushed back
+        /// above the loop's recomputed stack base before the resumed iteration
+        /// continues: what a `take` or parked `await` in the middle of an
+        /// expression leaves under itself (#19830, ADR-19820 §2).
+        body_stack: Vec<Value>,
         inner: Option<Box<ForLoopResumeState>>,
     },
     /// Resume a lazy-gather for loop at the given element index.
@@ -4174,6 +4184,11 @@ pub(crate) enum ForLoopResumeState {
         code_id: usize,
         loop_ip: usize,
         resume_ip: usize,
+        /// The body-relative operand stack at the suspension point, pushed back
+        /// above the loop's recomputed stack base before the resumed iteration
+        /// continues: what a `take` or parked `await` in the middle of an
+        /// expression leaves under itself (#19830, ADR-19820 §2).
+        body_stack: Vec<Value>,
         inner: Option<Box<ForLoopResumeState>>,
     },
 }
