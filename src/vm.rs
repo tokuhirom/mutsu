@@ -404,6 +404,7 @@ mod vm_kernel_compile;
 mod vm_kernel_elem;
 #[cfg(feature = "jit")]
 mod vm_kernel_elem_node;
+#[cfg(feature = "jit")]
 mod vm_kernel_elem_store;
 #[cfg(feature = "jit")]
 mod vm_kernel_hash;
