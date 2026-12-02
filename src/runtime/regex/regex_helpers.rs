@@ -659,6 +659,25 @@ pub(super) fn current_match_target() -> Option<MatchTarget> {
     CURRENT_MATCH_TARGET.with(|s| s.borrow().last().cloned())
 }
 
+/// The text of the innermost live engine subject, when `chars` is exactly
+/// that subject's char view and the subject is all ASCII: a byte index into
+/// the text is then a char index into `chars`. Any other slice (a
+/// mark-stripped or case-folded copy, a test's bare `[char]`) gets `None`.
+// Cost: O(1).
+pub(super) fn current_ascii_subject(
+    chars: &[char],
+) -> Option<std::sync::Arc<crate::value::StrBody>> {
+    CURRENT_MATCH_TARGET.with(|s| {
+        let s = s.borrow();
+        let target = s.last()?;
+        let own = target.chars();
+        if own.as_ptr() != chars.as_ptr() || own.len() != chars.len() {
+            return None;
+        }
+        target.ascii_text().cloned()
+    })
+}
+
 /// Map a position from stripped char space back to original char space.
 pub(super) fn map_pos(pos: usize, pos_map: &[usize], orig_len: usize) -> usize {
     if pos < pos_map.len() {

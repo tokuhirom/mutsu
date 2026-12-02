@@ -241,7 +241,7 @@ impl FirstSet {
     // Cost: O(n), n = last - from + 1; one load and a bit test per ASCII
     // position the set rejects.
     pub(crate) fn find_admitted(&self, chars: &[char], from: usize, last: usize) -> Option<usize> {
-        self.find_admitted_swept(chars, from, last, None)
+        self.find_admitted_swept(chars, from, last, None, None)
     }
 
     /// The characters [`Self::find_admitted_swept`] sweeps for: the ASCII
@@ -274,15 +274,19 @@ impl FirstSet {
     /// [`Self::find_admitted`], with `sweep` ([`Self::sweep_set`]) letting it
     /// skip a run of rejected ASCII characters a block at a time: the walk
     /// below only steps past an ASCII character the mask rejects, so it may
-    /// start at the first one that is not ASCII or is in `sweep`.
+    /// start at the first one that is not ASCII or is in `sweep`. On an
+    /// all-ASCII subject, `ascii` (a byte search for the same set) finds that
+    /// character instead.
     // Cost: as `find_admitted`; with `sweep`, the rejected run before the
-    // first candidate is tested a block of SWEEP_BLOCK at a time.
+    // first candidate is tested a block of SWEEP_BLOCK at a time, or with
+    // `ascii` at vector speed.
     pub(crate) fn find_admitted_swept(
         &self,
         chars: &[char],
         from: usize,
         last: usize,
         sweep: Option<[char; 4]>,
+        ascii: Option<&super::regex_prefilter_ascii::AsciiScan>,
     ) -> Option<usize> {
         if self.mark_skewed {
             return (from..=last).find(|&i| self.admits_at(chars, i));
@@ -291,9 +295,10 @@ impl FirstSet {
         mask[0] |= 1u64 << (b'\r' & 63);
         let ascii_rejected_before =
             |j: usize| j >= from && chars[j].is_ascii() && !self.contains(chars[j]);
-        let start = match sweep {
-            Some(set) => first_not_rejected(chars, from, last, set),
-            None => from,
+        let start = match (ascii, sweep) {
+            (Some(scan), _) => scan.first_in_set(from, last),
+            (None, Some(set)) => first_not_rejected(chars, from, last, set),
+            (None, None) => from,
         };
         // A slice walk: no per-step bounds check, and none of
         // `RangeInclusive`'s exhaustion bookkeeping, on what is the scan's

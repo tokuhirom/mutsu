@@ -533,6 +533,13 @@ impl MatchTarget {
         &self.chars
     }
 
+    /// The subject's text when it is all ASCII, so a byte index is a char
+    /// index and a byte search answers a char search.
+    // Cost: O(1).
+    pub(crate) fn ascii_text(&self) -> Option<&Arc<crate::value::StrBody>> {
+        self.ascii.then_some(&self.text)
+    }
+
     /// The text of a recorded span as a `Str` value, clamped to the subject
     /// bounds. On an ASCII subject (char index == byte index) it shares the
     /// subject's buffer ([`crate::value::StrBody::slice_of`]); otherwise the

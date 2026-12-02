@@ -744,6 +744,7 @@ dependencies = [
  "libc",
  "libffi",
  "libloading",
+ "memchr",
  "num-bigint",
  "num-integer",
  "num-traits",
