@@ -1298,6 +1298,11 @@ pub(crate) mod wk {
         /// (rakudo: only its candidates exist), so a call none of them accepts
         /// is `X::Multi::NoMatch` rather than the built-in's answer.
         multi_dispatch_proto_shadows_core => "__mutsu_multi_dispatch_proto_shadows_core";
+        /// On the dispatcher a block-scoped `use` bound for an imported multi
+        /// family (ADR-8751 stage 2): its captured candidates are the whole
+        /// family in that scope, so `.candidates` lists them and not the
+        /// registry's candidates of the name, an outer family included (#19950).
+        multi_dispatch_lexical_family => "__mutsu_multi_dispatch_lexical_family";
         /// The `Method` object a `.assuming`-primed method callable invokes
         /// (`$type.^lookup('m').assuming($obj)`), so the call binds its
         /// invocant the way the object's own `CALL-ME` does.

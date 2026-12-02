@@ -620,7 +620,10 @@ impl Interpreter {
             body_fp_cache: std::sync::OnceLock::new(),
             captured_readonly: None,
             body_facts_cache: std::sync::OnceLock::new(),
-            routine_cell: Default::default(),
+            // A proto a slang's action worked on at parse time keeps that
+            // object's cell (ADR-19903, #19949).
+            routine_cell: crate::runtime::minted_meta_objects::adopted_routine_cell(trait_args)
+                .unwrap_or_default(),
         };
         let proto_params = fdef.params.clone();
         let proto_param_defs = fdef.param_defs.clone();

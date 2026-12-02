@@ -826,7 +826,12 @@ impl Interpreter {
         // to where this method was declared, not the caller's state (#11391).
         let saved_lexical_fatal_mode =
             std::mem::replace(&mut self.module.lexical_fatal_mode, cc.method_fatal_pragma);
-        let mut ip = 0;
+        // ADR-19820 §5: a method a parkable frame calls may join the chain of
+        // parkable frames (`vm_task_park`); a resumed one continues where it
+        // parked.
+        let task_claim = self.claim_method_frame(&method_def.param_defs, cc, cc, saved_stack_depth);
+        let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
+        let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
         let mut fail_bypass = false;
@@ -838,6 +843,7 @@ impl Interpreter {
             // Tier A-compilable; the native outcome threads through the same
             // match arms below.
             let step = if ip == 0
+                && !is_task_root
                 && let Some(r) = crate::vm::vm_jit::try_enter(self, cc, compiled_fns, polls)
             {
                 ip = cc.ops.len();
@@ -909,6 +915,9 @@ impl Interpreter {
                     break;
                 }
                 Err(e) => {
+                    if is_task_root && Self::is_await_park(&e) {
+                        self.park_method_frame(cc, cc, ip);
+                    }
                     loan_env!(self, restore_let_saves(let_mark));
                     result = Err(e);
                     break;
@@ -919,6 +928,9 @@ impl Interpreter {
             }
         }
         self.current_code = frame_caller_code;
+        if task_frame {
+            self.leave_task_frame(&result);
+        }
 
         // The return path reads values across frames.
         if marked_frame {
@@ -2516,6 +2528,8 @@ impl Interpreter {
                 cc,
                 compiled_fns,
                 super::vm_method_body_run::MethodBodyFrame {
+                    method_params: &method_def.param_defs,
+                    method_code: cc,
                     owner_sym,
                     method_sym,
                     method_callable_id,

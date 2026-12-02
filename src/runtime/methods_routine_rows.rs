@@ -32,7 +32,8 @@ impl Interpreter {
             )),
             ValueView::Sub(data) => Some(Value::truth(
                 Self::sub_multi_method_dispatcher_name(&data).is_some()
-                    || data.env.contains_key("__mutsu_multi_dispatch_candidates"),
+                    || data.env.contains_key("__mutsu_multi_dispatch_candidates")
+                    || data.routine_cell.is_proto_stand_in(),
             )),
             _ => None,
         }
