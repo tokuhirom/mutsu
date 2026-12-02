@@ -4,7 +4,7 @@ use Test;
 # lexical that nothing reads by name (#19865). These pin what it must store,
 # next to the shapes it has to leave to the general store.
 
-plan 23;
+plan 25;
 
 sub split-join($s) {
     my @parts = $s.split(" ");
@@ -29,6 +29,31 @@ sub fresh-in-loop() {
     @kept;
 }
 is-deeply fresh-in-loop(), [[0, 0], [1, 2], [2, 4]], 'each iteration declares a new array';
+
+sub method-calls-in-loop() {
+    my @out;
+    for ^3 -> $i {
+        my @row = ($i, $i + 1);
+        @row.push($i * 10);
+        @out.push(@row.join(","));
+        @out.push(@row.elems);
+    }
+    @out;
+}
+is-deeply method-calls-in-loop(), ["0,1,0", 3, "1,2,10", 3, "2,3,20", 3],
+    'a declared array a method call reads and mutates by name, per iteration';
+
+sub ref-push-then-mutate() {
+    my @k;
+    for ^2 -> $i {
+        my @row = ($i,);
+        @k.push(@row);
+        @row.push(9);
+    }
+    @k;
+}
+is-deeply ref-push-then-mutate(), [[0, 9], [1, 9]],
+    'a pushed array shares its container with the variable, per iteration';
 
 my @shadow = (9,);
 my @hold;

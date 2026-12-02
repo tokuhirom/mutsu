@@ -14,11 +14,14 @@
 //! * a declaration carrying only its own marks (no bind, rebind, constant,
 //!   shaped declaration, `array_share` or trait initializer);
 //! * a plain `@` lexical whose declaration in this chunk is untyped
-//!   (`DeclaredConstraint::Untyped`) and whose slot is its only home: the
-//!   static env-free checks hold ([`ENV_FREE_DECL_ARRAY`]: no env sync, no
-//!   duplicate name, no reflective capture, no `our`/`state` locals, no
-//!   capture cell) and so do the dynamic ones `env_free_decl_slot` asks, and
-//!   no env holds the name (a reference push shares its cell through it);
+//!   (`DeclaredConstraint::Untyped`): the static env-free checks hold
+//!   ([`ENV_FREE_DECL_ARRAY`]: no duplicate name, no reflective capture, no
+//!   `our`/`state` locals, no capture cell) and so do the dynamic ones
+//!   `env_free_decl_slot` asks. A slot read by name (`needs_env_sync`, which
+//!   every `@x.method` call site sets) also gets the env mirror the general
+//!   store writes, unless the env holds a cell there (a reference push shares
+//!   one), which the general store detaches; a slot nothing reads by name is
+//!   left to the general store whenever the env holds its name at all;
 //! * a right-hand side that is an `Array`/`List`, or a Seq whose values are
 //!   all there or come from a built-in iterator (a user iterator may make the
 //!   target lazy), with no `Nil` element (which decays to the element
@@ -73,18 +76,34 @@ impl Interpreter {
         }
         // A reference push (`@k.push(@row)`) shares a cell with its source
         // through the env, by name, and a later push looks the name up there
-        // first. The general store overwrites that entry on every declaration;
-        // this lane writes only the slot, so it leaves any name the env holds
-        // to the general store. A name never written to an env answers that
-        // from its symbol alone.
+        // first. The general store overwrites that entry on every declaration:
+        // it detaches a `ContainerRef` there, and otherwise writes the mirror
+        // with `set_env_with_main_alias`. A slot read by name
+        // (`ENV_FREE_DECL_ARRAY_SYNCED`) gets that same mirror write below, so
+        // only the detaching case is left to the general store; a slot
+        // nothing reads by name gets no mirror, so the lane leaves any name
+        // the env holds to the general store. A name never written to an env
+        // answers either question from its symbol alone.
         let Some(sym) = code.locals_sym.get(idx).copied() else {
             return Ok(false);
         };
-        if crate::symbol::maybe_env_key(sym) && self.env().contains_key_sym(sym) {
+        let synced =
+            code.env_free_decl_static(idx) & crate::opcode::ENV_FREE_DECL_ARRAY_SYNCED != 0;
+        if crate::symbol::maybe_env_key(sym)
+            && if synced {
+                self.env()
+                    .get_for(name, Some(sym))
+                    .is_some_and(Value::is_container_ref)
+            } else {
+                self.env().contains_key_sym(sym)
+            }
+        {
             return Ok(false);
         }
         let old_gc = match self.locals[idx].view() {
             ValueView::Array(gc, _) => Some((*gc).clone()),
+            // A cell a reference push shared through the slot.
+            ValueView::ContainerRef(_) => return Ok(false),
             _ => None,
         };
         let Some(rhs) = self.stack.last() else {
@@ -141,6 +160,7 @@ impl Interpreter {
         {
             return Ok(false);
         }
+        drop(old_gc);
         // -- committed: from here the store cannot fall back --
         self.stack.pop();
         self.mark_ctx.consume_for_store();
@@ -157,8 +177,16 @@ impl Interpreter {
         {
             self.clear_constant_marker(name);
         }
-        let mut stored = contents;
+        // `my @copy = @src` shares `@src`'s payload until here: the stored
+        // container is detached from every other holder, as the general
+        // store's own list assignment detaches it.
+        let mut stored = contents.into_list_assignment_container();
         stored.stamp_descriptor_name(name);
+        if synced {
+            // The general store's mirror write for a sigiled local whose env
+            // entry is not a cell to detach.
+            self.set_env_with_main_alias(name, stored.clone());
+        }
         self.locals[idx] = stored;
         Ok(true)
     }
