@@ -587,6 +587,21 @@ impl Interpreter {
             }
             return Ok(None);
         }
+        // A routine the executing package declares itself is a lexical of an
+        // inner scope than the compunit's: a role's body `sub q` keeps
+        // answering `q()` from the role's methods when a parametric role of
+        // the same compunit secluded its own `q` as compunit-private (#19979).
+        let cur = self.current_package_sym();
+        if !crate::qualified::is_global_package(cur)
+            && let Some(def) = self
+                .routines()
+                .functions
+                .get(&crate::qualified::qualified(cur, name_sym))
+                .cloned()
+            && self.current_unit_private_routine(name).is_some()
+        {
+            return Ok(Some(def));
+        }
         // A compunit-private top-level routine of the unit currently executing
         // wins over every package entry: it is a lexical of that compunit, and
         // the shared registry may hold an unrelated same-named routine
