@@ -39,12 +39,16 @@ impl Interpreter {
             return None;
         }
         let Some(ForLoopResumeState::TryCatch {
-            resume_ip, inner, ..
+            resume_ip,
+            body_stack,
+            inner,
+            ..
         }) = self.async_state.gather_for_loop_resume.take()
         else {
             unreachable!("checked above");
         };
         self.async_state.gather_for_loop_resume = inner.map(|b| *b);
+        self.async_state.gather_resume_body_stack = body_stack;
         Some(resume_ip)
     }
 
@@ -56,12 +60,15 @@ impl Interpreter {
     /// its ip on this op. A suspension this region cannot locate (one raised
     /// in another code object) propagates untouched, still unseen by CATCH.
     // Cost: O(1).
+    /// `body_stack` is the region body's operand stack at the suspension
+    /// (`suspended_body_stack`), handed back when the region resumes.
     pub(super) fn park_try_catch_gather_suspend(
         &mut self,
         code: &CompiledCode,
         try_ip: usize,
         body_end: usize,
         mut e: RuntimeError,
+        body_stack: Vec<Value>,
     ) -> RuntimeError {
         let code_id = code.ops.as_ptr() as usize;
         let body = (try_ip + 1)..body_end;
@@ -96,6 +103,7 @@ impl Interpreter {
             code_id,
             loop_ip: try_ip,
             resume_ip,
+            body_stack,
             inner,
         });
         e

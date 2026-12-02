@@ -51,13 +51,10 @@ pub(crate) struct TaskPark {
     pub(crate) parked_on: Option<crate::value::SharedPromise>,
     /// The armed operand stack of the parking `await` (from the frame's base,
     /// [`Self::parked_frame_base`]). Each construct the park unwinds through
-    /// splits its own part off the top ([`Self::body_stacks`]); what is left
+    /// splits its own part off the top into its resume record; what is left
     /// is the root frame's.
     pub(crate) parked_stack: Option<Vec<Value>>,
     pub(crate) parked_frame_base: usize,
-    /// The operand stacks of the constructs a park unwound through,
-    /// innermost first; a resume hands them back outermost first.
-    pub(crate) body_stacks: Vec<Vec<Value>>,
     /// The saved frame of a body that parked.
     pub(crate) parked_frame: Option<ParkedFrame>,
 }
@@ -99,7 +96,6 @@ pub(crate) struct ParkedFrame {
     /// The resume records of the loops and `try` regions the park unwound
     /// through (the records a lazy `gather` suspends with, ADR-19820 §2).
     pub(crate) loop_resume: Option<crate::value::ForLoopResumeState>,
-    pub(crate) body_stacks: Vec<Vec<Value>>,
 }
 
 /// Whether `op` is a call of the `await` routine.
@@ -107,6 +103,15 @@ pub(crate) struct ParkedFrame {
 pub(crate) fn is_await_call(cc: &CompiledCode, op: &OpCode) -> bool {
     matches!(op, OpCode::CallFunc { name_idx, .. }
         if cc.constants.get(*name_idx as usize).and_then(Value::as_str) == Some("await"))
+}
+
+/// Whether `op` is a call of `take` / `take-rw` (the expression form; the
+/// statement form is `OpCode::Take`).
+// Cost: O(1).
+pub(crate) fn is_take_call(cc: &CompiledCode, op: &OpCode) -> bool {
+    matches!(op, OpCode::CallFunc { name_idx, .. }
+        if matches!(cc.constants.get(*name_idx as usize).and_then(Value::as_str),
+            Some("take" | "take-rw")))
 }
 
 /// Whether a block's frame can be parked and rebuilt: it calls `await`, and

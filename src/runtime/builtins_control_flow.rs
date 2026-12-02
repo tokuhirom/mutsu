@@ -226,7 +226,14 @@ impl Interpreter {
     // Cost: O(1) amortized (one push onto the gather's buffer).
     pub(super) fn builtin_take_value(&mut self, value: Value) -> Result<Value, RuntimeError> {
         if self.gather_items_len() > 0 {
-            self.take_value(value.clone())?;
+            if let Err(e) = self.take_value(value.clone()) {
+                // A bounded lazy pull suspends here: the resumed expression
+                // continues with what this call returns (#19830).
+                if e.message == Self::LAZY_GATHER_TAKE_LIMIT_SIGNAL {
+                    self.async_state.gather_take_return = Some(value);
+                }
+                return Err(e);
+            }
             Ok(value)
         } else {
             Err(RuntimeError::take_signal(value))

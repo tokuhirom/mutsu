@@ -240,13 +240,10 @@ impl Interpreter {
         match body_result {
             // A lazy-gather take-limit suspension is not an exception: CATCH
             // never sees it and the region does not end (#9585).
-            Err(e) if Self::is_gather_take_limit_signal(&e) => {
-                Err(self.park_try_catch_gather_suspend(code, try_ip, catch_begin, e))
-            }
             // A parked `await` is not an exception either (ADR-19820 §2).
-            Err(e) if Self::is_await_park(&e) => {
-                self.split_parked_body_stack(saved_depth);
-                Err(self.park_try_catch_gather_suspend(code, try_ip, catch_begin, e))
+            Err(e) if Self::is_gather_take_limit_signal(&e) || Self::is_await_park(&e) => {
+                let body_stack = self.suspended_body_stack(&e, code, saved_depth);
+                Err(self.park_try_catch_gather_suspend(code, try_ip, catch_begin, e, body_stack))
             }
             // `fail` lexically inside a routine returns a Failure from that
             // routine: it is a return, not an exception, so a block's CATCH
@@ -658,6 +655,7 @@ impl Interpreter {
                                         try_ip,
                                         catch_begin,
                                         new_err,
+                                        Vec::new(),
                                     ));
                                 }
                                 Err(new_err) => return Err(new_err),

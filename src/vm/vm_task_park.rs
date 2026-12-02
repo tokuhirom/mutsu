@@ -31,7 +31,7 @@
 
 use super::*;
 use crate::runtime::start_task::{
-    AWAIT_PARK_SIGNAL, ActiveRoot, ArmedAwait, ParkedFrame, is_await_call,
+    AWAIT_PARK_SIGNAL, ActiveRoot, ArmedAwait, ParkedFrame, is_await_call, is_take_call,
 };
 
 /// What the task-root frame claimed on entry.
@@ -84,7 +84,6 @@ impl Interpreter {
         self.stack.extend(frame.stack);
         *self.env_mut() = frame.env;
         self.async_state.gather_for_loop_resume = frame.loop_resume;
-        self.async_state.task_park.body_stacks = frame.body_stacks;
         frame.ip
     }
 
@@ -140,7 +139,6 @@ impl Interpreter {
             return;
         };
         let loop_resume = self.async_state.gather_for_loop_resume.take();
-        let body_stacks = std::mem::take(&mut self.async_state.task_park.body_stacks);
         let frame = ParkedFrame {
             ip,
             locals: self.locals.to_vec(),
@@ -148,7 +146,6 @@ impl Interpreter {
             stack,
             env: self.env().clone(),
             loop_resume,
-            body_stacks,
         };
         self.async_state.task_park.parked_frame = Some(frame);
     }
@@ -159,29 +156,56 @@ impl Interpreter {
         e.message == AWAIT_PARK_SIGNAL
     }
 
-    /// A construct whose body starts at `stack_base` is recording its resume
-    /// state for a park: split its part of the armed operand stack off.
-    // Cost: O(s), s = the values split off.
-    pub(super) fn split_parked_body_stack(&mut self, stack_base: usize) {
-        let park = &mut self.async_state.task_park;
-        let Some(stack) = park.parked_stack.as_mut() else {
-            return;
+    /// A construct whose body starts at `stack_base` (in `code`) is recording
+    /// its resume state for the suspension `e`: the body-relative operand
+    /// stack its record carries (#19830, ADR-19820 §2).
+    ///
+    /// - A parked `await`: its part of the armed snapshot, split off the top
+    ///   (the outer constructs and the root frame keep the rest).
+    /// - A `take`: what the body left on the live stack (in the middle of an
+    ///   expression, `10 + take $i` leaves the `10`), plus, when the take is
+    ///   a call in this body, the value it returns. The live stack is cut back
+    ///   to `stack_base`, so an enclosing construct saves only its own part.
+    // Cost: O(s), s = the values saved.
+    pub(super) fn suspended_body_stack(
+        &mut self,
+        e: &RuntimeError,
+        code: &CompiledCode,
+        stack_base: usize,
+    ) -> Vec<Value> {
+        if Self::is_await_park(e) {
+            let park = &mut self.async_state.task_park;
+            let Some(stack) = park.parked_stack.as_mut() else {
+                return Vec::new();
+            };
+            let at = stack_base
+                .saturating_sub(park.parked_frame_base)
+                .min(stack.len());
+            return stack.split_off(at);
+        }
+        // A `take` suspension: what this body left on the live stack, plus,
+        // when the take sits in this body as a call, the value it returns.
+        let take_call = e.take_suspend_site().is_some_and(|(cid, t)| {
+            cid == code.ops.as_ptr() as usize && is_take_call(code, &code.ops[t])
+        });
+        let mut body = if self.stack.len() > stack_base {
+            self.stack.split_off(stack_base)
+        } else {
+            Vec::new()
         };
-        let at = stack_base
-            .saturating_sub(park.parked_frame_base)
-            .min(stack.len());
-        let body = stack.split_off(at);
-        park.body_stacks.push(body);
+        if take_call && let Some(value) = self.async_state.gather_take_return.take() {
+            body.push(value);
+        }
+        body
     }
 
-    /// A construct re-entered from a park's resume record is about to run its
-    /// body from the resume point: give it back the operand stack it held.
-    /// Nothing when no park is being resumed (a `gather` resume).
+    /// A construct re-entered from a resume record is about to run its body
+    /// from the resume point: give it back the operand stack the record
+    /// carried (empty for a statement-level suspension).
     // Cost: O(s), s = the values pushed.
     pub(super) fn resume_body_stack(&mut self) {
-        if let Some(body) = self.async_state.task_park.body_stacks.pop() {
-            self.stack.extend(body);
-        }
+        let body = std::mem::take(&mut self.async_state.gather_resume_body_stack);
+        self.stack.extend(body);
     }
 
     /// Enter / leave a nested interpreter range (see `TaskPark::ranges`).

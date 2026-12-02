@@ -66,6 +66,13 @@ pub(crate) struct AsyncState {
     /// executor: the mid-body ip the resumed iteration's first body run
     /// starts at (see `ForLoopResumeState::resume_body_ip`).
     pub(crate) gather_resume_body_ip: Option<usize>,
+    /// The same hand-off for the record's `body_stack`: pushed by the loop or
+    /// `try` region just before its resumed body continues (#19830).
+    pub(crate) gather_resume_body_stack: Vec<Value>,
+    /// The value a `take` reached by a call (`10 + take $i`) returns, kept
+    /// when that take suspends a lazy pull: the resumed expression continues
+    /// with it on the stack (#19830).
+    pub(crate) gather_take_return: Option<Value>,
     /// Set by `take_value` when a lazy pull's take limit is reached inside a
     /// condition-driven loop (`while`/`until`/C-style `loop`): the suspension
     /// is DEFERRED to that loop's next iteration boundary, where re-entering

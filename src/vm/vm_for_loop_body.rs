@@ -1674,9 +1674,7 @@ impl Interpreter {
                         // resume, with this body's operand stack handed back;
                         // a `take` continues right after itself.
                         let parked_await = Self::is_await_park(&e);
-                        if parked_await {
-                            self.split_parked_body_stack(stack_base);
-                        }
+                        let body_stack = self.suspended_body_stack(&e, code, stack_base);
                         // Save for-loop state for gather coroutine resumption.
                         // A state already in the slot belongs to a loop nested
                         // inside this body: chain it (and re-enter the CURRENT
@@ -1745,6 +1743,7 @@ impl Interpreter {
                                 code_id,
                                 loop_ip: body_start - 1,
                                 resume_body_ip,
+                                body_stack,
                                 inner: nested.map(Box::new),
                             });
                         if let Some(saved) = saved_topic_readonly {

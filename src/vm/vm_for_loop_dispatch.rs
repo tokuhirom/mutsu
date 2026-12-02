@@ -70,11 +70,13 @@ impl Interpreter {
                     end_val,
                     inclusive,
                     resume_body_ip,
+                    body_stack,
                     inner,
                     ..
                 } => {
                     self.async_state.gather_for_loop_resume = inner.map(|b| *b);
                     self.async_state.gather_resume_body_ip = resume_body_ip;
+                    self.async_state.gather_resume_body_stack = body_stack;
                     // Its iterations resume exactly from `ForLoopResumeState::IntRange`, so a
                     // parked `await` in its body may unwind through it (ADR-19820 §2).
                     self.as_resumable_construct(|vm| {
@@ -97,11 +99,13 @@ impl Interpreter {
                     next_index,
                     container_binding,
                     resume_body_ip,
+                    body_stack,
                     inner,
                     ..
                 } => {
                     self.async_state.gather_for_loop_resume = inner.map(|b| *b);
                     self.async_state.gather_resume_body_ip = resume_body_ip;
+                    self.async_state.gather_resume_body_stack = body_stack;
                     self.topic_state.container_ref_var = container_binding.map(|(name, slot)| {
                         (Symbol::intern(&name), slot, Self::resume_code_fp(code))
                     });

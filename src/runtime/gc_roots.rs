@@ -113,10 +113,22 @@ impl Interpreter {
         // `LazyList::visit_gc_children` exists.
         // Walk the whole nested-resume chain: any level may be a List holding
         // Values (see ForLoopResumeState::inner_state).
+        visit_slice(visitor, &self.async_state.gather_resume_body_stack);
+        visit_opt(visitor, &self.async_state.gather_take_return);
         let mut cur = self.async_state.gather_for_loop_resume.as_ref();
         while let Some(state) = cur {
-            if let ForLoopResumeState::List { items, .. } = state {
-                visit_slice(visitor, items);
+            match state {
+                ForLoopResumeState::List {
+                    items, body_stack, ..
+                } => {
+                    visit_slice(visitor, items);
+                    visit_slice(visitor, body_stack);
+                }
+                ForLoopResumeState::IntRange { body_stack, .. }
+                | ForLoopResumeState::TryCatch { body_stack, .. } => {
+                    visit_slice(visitor, body_stack);
+                }
+                _ => {}
             }
             cur = state.inner_state();
         }

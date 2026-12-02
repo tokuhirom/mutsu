@@ -103,7 +103,7 @@ impl Interpreter {
                 Ok(()) => Ok(()),
                 Err(e) if resumable && Self::is_gather_take_limit_signal(&e) => {
                     suspended = true;
-                    Err(self.park_try_catch_gather_suspend(code, do_ip, end, e))
+                    Err(self.park_try_catch_gather_suspend(code, do_ip, end, e, Vec::new()))
                 }
                 Err(e)
                     if e.is_leave

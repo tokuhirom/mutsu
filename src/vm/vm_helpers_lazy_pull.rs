@@ -335,8 +335,17 @@ impl Interpreter {
                         // From inside a compound ForLoop op — keep ip here.
                     } else {
                         // ip points to the Take instruction; advance past it.
+                        // A `take` called in the middle of an expression
+                        // (`10 + take $i`) resumes with the value the call
+                        // returns on the stack (#19830).
+                        if crate::runtime::start_task::is_take_call(&cc, &cc.ops[ip])
+                            && let Some(value) = self.async_state.gather_take_return.take()
+                        {
+                            self.stack.push(value);
+                        }
                         ip += 1;
                     }
+                    self.async_state.gather_take_return = None;
                     break;
                 }
                 Err(e) => {

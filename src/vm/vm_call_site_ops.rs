@@ -99,6 +99,14 @@ impl Interpreter {
                 // at this site and run the `await` again.
                 e.set_take_suspend_site(Some((code.ops.as_ptr() as usize, ip)));
             } else {
+                // A `take` call that suspends a lazy pull, as `OpCode::Take`
+                // does: the iteration resumes right after this call (#19830).
+                if e.message == Self::LAZY_GATHER_TAKE_LIMIT_SIGNAL
+                    && e.take_suspend_site().is_none()
+                    && crate::runtime::start_task::is_take_call(code, &code.ops[ip])
+                {
+                    e.set_take_suspend_site(Some((code.ops.as_ptr() as usize, ip)));
+                }
                 self.record_call_resume_point(code, ip, &e);
             }
             e
