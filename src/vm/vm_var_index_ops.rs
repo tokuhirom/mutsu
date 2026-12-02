@@ -1159,6 +1159,11 @@ impl Interpreter {
         if target.is_proxy_value() {
             target = loan_env!(self, auto_fetch_proxy(&target))?;
         }
+        // An array with a lazy tail reifies what the subscript reads
+        // (ADR-19760); the arms below read the reified `items`.
+        if is_positional {
+            self.reify_array_for_index(&target, &index)?;
+        }
         // A `does Sequence` class with its own `iterator` and no `AT-POS` is
         // subscripted through its elements, as `Any.AT-POS` reads `self.list`
         // (also when it composes `Positional`, which would otherwise make the

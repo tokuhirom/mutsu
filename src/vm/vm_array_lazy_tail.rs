@@ -27,6 +27,7 @@ impl Interpreter {
         let wanted = pulled.saturating_add(missing);
         let fresh = self.lazy_source_window(&list, pulled, wanted)?;
         let exhausted = pulled + fresh.len() < wanted;
+        let fresh = self.array_store_elements(fresh);
         Self::append_from_lazy_tail(array, pulled, fresh, exhausted);
         Ok(())
     }
@@ -44,8 +45,33 @@ impl Interpreter {
         };
         let all = self.force_lazy_list_vm(&list)?;
         let fresh = all.get(pulled..).map(<[Value]>::to_vec).unwrap_or_default();
+        let fresh = self.array_store_elements(fresh);
         Self::append_from_lazy_tail(array, pulled, fresh, true);
         Ok(())
+    }
+
+    /// Reify a lazy-tailed array (or a container holding one) far enough for
+    /// a positional subscript `index` to read from `items`. An index with no
+    /// finite bound (`*-1`, a lazy index list) reifies the whole array, as
+    /// the subscript of an array-context `LazyList` forces it.
+    // Cost: O(1) for an array without a tail; otherwise as `reify_array_to` /
+    // `reify_array_all`, plus O(k) to bound a k-leaf index list.
+    pub(crate) fn reify_array_for_index(
+        &mut self,
+        target: &Value,
+        index: &Value,
+    ) -> Result<(), RuntimeError> {
+        let array = match target.view() {
+            ValueView::ContainerRef(_) => target.deref_container(),
+            _ => target.clone(),
+        };
+        if !array.with_array_inplace(|data, _| data.is_lazy()).unwrap_or(false) {
+            return Ok(());
+        }
+        match Self::index_list_needed(index) {
+            Some(n) => self.reify_array_to(&array, n),
+            None => self.reify_array_all(&array),
+        }
     }
 
     /// The array's tail source, how many elements it has pulled, and how many
@@ -88,6 +114,15 @@ impl Interpreter {
         };
         let end = needed.min(prefix.len());
         Ok(prefix.get(from..end).map(<[Value]>::to_vec).unwrap_or_default())
+    }
+
+    /// The element store of an `Array` applied to elements pulled from its
+    /// tail: a `Nil` decays to the element default and each element is
+    /// itemized (ADR-0040), as every other array store does. The source hands
+    /// out bare values: it is a `Seq`'s source too.
+    // Cost: O(k), k = elements.
+    fn array_store_elements(&mut self, fresh: Vec<Value>) -> Vec<Value> {
+        Self::itemize_lazy_array_elements(self.decay_nil_vec_elements(fresh))
     }
 
     /// Append `fresh`, pulled from the tail after its first `pulled`
