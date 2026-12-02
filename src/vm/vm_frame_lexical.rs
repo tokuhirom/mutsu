@@ -334,13 +334,15 @@ impl Interpreter {
         }
         let start = self.stack.len() - arity;
         let raw_args: Vec<Value> = self.stack.drain(start..).collect();
-        let decoded_sources = if track_sources {
-            self.decode_arg_sources(code, arg_sources_idx)
+        // The names are shared with the call site (decoded once per site),
+        // not cloned per call.
+        let (args, arg_sources) = if track_sources {
+            let decoded = self.decode_arg_sources_shared(code, arg_sources_idx);
+            Self::spread_call_args_by_syntax_shared(code, raw_args, arg_sources_idx, decoded)
         } else {
-            None
+            let (args, _) = Self::spread_call_args_by_syntax(code, raw_args, arg_sources_idx, None);
+            (args, None)
         };
-        let (args, arg_sources) =
-            Self::spread_call_args_by_syntax(code, raw_args, arg_sources_idx, decoded_sources);
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         let arg_sources = arg_sources.filter(|s| s.len() == args.len());
         // `CallFuncNamed` counts the parser's callsite-line marker among its
@@ -374,7 +376,7 @@ impl Interpreter {
         code: &CompiledCode,
         target: &FrameLexicalTarget,
         args: Vec<Value>,
-        arg_sources: Option<Vec<Option<String>>>,
+        arg_sources: Option<super::vm_call_helpers::SharedArgNames>,
         call_has_named: bool,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
@@ -418,12 +420,12 @@ impl Interpreter {
             && !Self::call_shares_container_into_named_scalar_param(
                 cf,
                 &args,
-                arg_sources.as_deref(),
+                arg_sources.as_deref().map(Vec::as_slice),
             )
         {
             self.call_compiled_function_light(cf, &args, compiled_fns, name, name_sym)?
         } else {
-            self.set_pending_call_arg_sources(arg_sources);
+            self.set_pending_call_arg_sources_shared(arg_sources);
             let result =
                 self.call_compiled_function_named(cf, args, compiled_fns, target.package, name_sym);
             self.set_pending_call_arg_sources(None);
@@ -440,7 +442,7 @@ impl Interpreter {
         code: &CompiledCode,
         target: &FrameLexicalTarget,
         args: &[Value],
-        arg_sources: &Option<Vec<Option<String>>>,
+        arg_sources: &Option<super::vm_call_helpers::SharedArgNames>,
         call_has_named: bool,
         compiled_fns: &CompiledFns,
     ) -> Result<Option<Value>, RuntimeError> {

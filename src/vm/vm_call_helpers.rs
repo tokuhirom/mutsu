@@ -112,18 +112,53 @@ impl Interpreter {
         code: &CompiledCode,
         arg_sources_idx: Option<u32>,
     ) -> CallArgKinds {
-        let mut kinds = CallArgKinds::default();
-        let Some(idx) = arg_sources_idx else {
-            return kinds;
-        };
-        let Some(items) = code.constants[idx as usize].as_array_data() else {
-            return kinds;
-        };
-        for item in items.iter() {
-            kinds.named |= Self::arg_source_entry_is_named(item);
-            kinds.slip |= item.as_bool() == Some(true);
-        }
-        kinds
+        arg_sources_idx
+            .and_then(|idx| Self::arg_source_decode_of(code, idx))
+            .map_or_else(CallArgKinds::default, |decode| CallArgKinds {
+                named: decode.has_named,
+                slip: decode.has_slip,
+            })
+    }
+
+    /// The call site's argument-source descriptor at constant `idx`, decoded
+    /// once per site (`CompiledCode::arg_source_decode`): the source names,
+    /// the slotted sources, and whether an argument is named or `|EXPR`.
+    /// `None` when the constant is not a descriptor.
+    // Cost: O(1) after the site's first call; the first is O(a), a = arguments.
+    pub(crate) fn arg_source_decode_of(
+        code: &CompiledCode,
+        idx: u32,
+    ) -> Option<std::borrow::Cow<'_, crate::opcode::ArgSourceDecode>> {
+        code.arg_source_decode(idx as usize, || {
+            let ValueView::Array(items, ..) = code.constants[idx as usize].view() else {
+                return None;
+            };
+            let mut slots: Vec<(crate::symbol::Symbol, u32)> = Vec::new();
+            let names: Vec<Option<String>> = items
+                .iter()
+                .map(|item| {
+                    Self::decode_arg_source_entry(item)
+                        // A readonly sigilless term is a value, not a variable
+                        // a callee may alias or write back to (ADR-17376); its
+                        // `WrapVarRef` passes the value for the same reason.
+                        .filter(|(_, slot)| {
+                            slot.is_none_or(|slot| !code.readonly_term_slot(slot as usize))
+                        })
+                        .map(|(name, slot)| {
+                            if let Some(slot) = slot {
+                                slots.push((crate::symbol::Symbol::intern(&name), slot));
+                            }
+                            name
+                        })
+                })
+                .collect();
+            Some(crate::opcode::ArgSourceDecode {
+                names: std::sync::Arc::new(names),
+                slots,
+                has_slip: items.iter().any(|item| item.as_bool() == Some(true)),
+                has_named: items.iter().any(Self::arg_source_entry_is_named),
+            })
+        })
     }
 
     #[inline]
@@ -425,35 +460,7 @@ impl Interpreter {
         // with no slotted sources leaves it empty (no stale slot from a prior call).
         self.pending_call_arg_source_slots.clear();
         let idx = arg_sources_idx?;
-        let decode = code.arg_source_decode(idx as usize, || {
-            let ValueView::Array(items, ..) = code.constants[idx as usize].view() else {
-                return None;
-            };
-            let mut slots: Vec<(crate::symbol::Symbol, u32)> = Vec::new();
-            let names: Vec<Option<String>> = items
-                .iter()
-                .map(|item| {
-                    Self::decode_arg_source_entry(item)
-                        // A readonly sigilless term is a value, not a variable
-                        // a callee may alias or write back to (ADR-17376); its
-                        // `WrapVarRef` passes the value for the same reason.
-                        .filter(|(_, slot)| {
-                            slot.is_none_or(|slot| !code.readonly_term_slot(slot as usize))
-                        })
-                        .map(|(name, slot)| {
-                            if let Some(slot) = slot {
-                                slots.push((crate::symbol::Symbol::intern(&name), slot));
-                            }
-                            name
-                        })
-                })
-                .collect();
-            Some(crate::opcode::ArgSourceDecode {
-                names: std::sync::Arc::new(names),
-                slots,
-                has_slip: Self::decode_arg_slip_positions_at(code, idx).is_some(),
-            })
-        })?;
+        let decode = Self::arg_source_decode_of(code, idx)?;
         // A sigilless parameter the executing frame's record keeps as readonly
         // is a value, not a variable, exactly like a readonly term (filtered
         // above, at decode time): its source entry is dropped for this call
@@ -560,6 +567,11 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
     ) -> Option<Vec<usize>> {
         let idx = arg_sources_idx?;
+        // The site's memoized flag answers the common no-`|` case without
+        // scanning the descriptor.
+        if !Self::arg_source_decode_of(code, idx).is_some_and(|decode| decode.has_slip) {
+            return None;
+        }
         Self::decode_arg_slip_positions_at(code, idx)
     }
 
