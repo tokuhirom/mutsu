@@ -221,7 +221,7 @@ fn identity_bucket(value: &Value) -> Option<u64> {
         // Every empty Slip is the one `Empty`; any other is `===` only to itself.
         ValueView::Slip(items) => {
             15u8.hash(&mut hasher);
-            if !items.is_empty() {
+            if !items.is_empty_owned() {
                 items.storage_addr().hash(&mut hasher);
             }
         }

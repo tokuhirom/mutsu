@@ -5,7 +5,7 @@ use Test;
 # (its `$!reified` is the buffer), so an element pushed later shows through
 # (#17658, ADR-17658).
 
-plan 10;
+plan 14;
 
 my $ib := IterationBuffer.new;
 $ib.push($_) for 1..3;
@@ -27,3 +27,15 @@ my $taken = $ib.Slip;
 my @copy = 0, $taken;
 $ib.push('w');
 is-deeply @copy, [0, 1, 2, 3, 'z'], 'flattening reads the elements at that moment';
+
+# Each `.Slip` is its own object, as in rakudo.
+{
+    my $b := IterationBuffer.new;
+    $b.push(1);
+    my $x = $b.Slip;
+    my $y = $b.Slip;
+    nok $x === $y, 'two Slips of one buffer are distinct objects';
+    isnt $x.WHICH, $y.WHICH, 'with distinct .WHICH';
+    ok $x === $x, 'a Slip is itself';
+    nok IterationBuffer.new.Slip === Empty, 'an empty buffer\'s Slip is not Empty';
+}

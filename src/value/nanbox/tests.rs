@@ -529,11 +529,15 @@ pub(super) fn every_variant_samples() -> Vec<ValueRepr> {
         ValueRepr::Slip(Arc::new(vec![Value::int(4)]), false),
         ValueRepr::Slip(Arc::new(vec![Value::int(4)]), true),
         ValueRepr::SlipShared(
-            crate::gc::Gc::new(crate::value::ArrayData::new(vec![Value::int(5)])),
+            crate::gc::Gc::new(crate::value::SlipNode::new(crate::gc::Gc::new(
+                crate::value::ArrayData::new(vec![Value::int(5)]),
+            ))),
             false,
         ),
         ValueRepr::SlipShared(
-            crate::gc::Gc::new(crate::value::ArrayData::new(vec![Value::int(5)])),
+            crate::gc::Gc::new(crate::value::SlipNode::new(crate::gc::Gc::new(
+                crate::value::ArrayData::new(vec![Value::int(5)]),
+            ))),
             true,
         ),
         ValueRepr::Version {

@@ -824,7 +824,7 @@ pub(crate) use types::{
     constraint_without_named_args, parametric_role_display_name, parametric_role_name,
     positional_role_args, role_mixin_suffix, what_type_name,
 };
-pub(crate) use slip_items::SlipItems;
+pub(crate) use slip_items::{SlipItems, SlipNode};
 pub use view::ValueView;
 
 /// Get current time as seconds since UNIX epoch. On WASM the host's
@@ -3123,7 +3123,7 @@ pub(in crate::value) enum ValueRepr {
     /// A `Slip` over a shared `ArrayData` node (ADR-17658): the elements are
     /// the node's live elements, so an edit of the node shows through. The
     /// `bool` is the `$`-itemization flag, as for [`ValueRepr::Slip`].
-    SlipShared(crate::gc::Gc<ArrayData>, bool),
+    SlipShared(crate::gc::Gc<SlipNode>, bool),
     LazyList(crate::gc::Gc<LazyList>),
     Version {
         parts: Vec<VersionPart>,
@@ -3470,10 +3470,14 @@ impl Value {
     pub(in crate::value) fn Slip(items: Arc<Vec<Value>>, itemized: bool) -> Value {
         Value::from_repr(ValueRepr::Slip(items, itemized))
     }
-    /// A `Slip` sharing the `ArrayData` node `data` (ADR-17658).
+    /// A new `Slip` sharing the `ArrayData` node `data` (ADR-17658): its own
+    /// object, over `data`'s live elements.
     #[inline]
     pub(crate) fn slip_shared(data: crate::gc::Gc<ArrayData>) -> Value {
-        Value::from_repr(ValueRepr::SlipShared(data, false))
+        Value::from_repr(ValueRepr::SlipShared(
+            crate::gc::Gc::new(SlipNode::new(data)),
+            false,
+        ))
     }
     #[inline]
     pub(in crate::value) fn LazyList(data: crate::gc::Gc<LazyList>) -> Value {

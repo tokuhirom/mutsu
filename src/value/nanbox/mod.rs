@@ -202,8 +202,9 @@ pub(in crate::value) enum Kind {
     /// `VMArray` it is a high-level `Any` with methods.
     VmIterBuf,
     /// A `Slip` sharing an `ArrayData` node (ADR-17658): `IterationBuffer.Slip`
-    /// over the buffer's own storage, so a later push shows through. The same
-    /// `Gc<ArrayData>` payload as the array kinds; views as `ValueView::Slip`.
+    /// over the buffer's own storage, so a later push shows through. The
+    /// payload is a `Gc<SlipNode>` (the shared storage plus this Slip's own
+    /// identity); views as `ValueView::Slip`.
     SlipShared,
     /// [`Kind::SlipShared`], `$`-itemized (as [`Kind::SlipItemized`] is to
     /// [`Kind::Slip`]).
@@ -504,9 +505,10 @@ unsafe fn payload_op(kind: Kind, bits: u64, op: PayloadOp) {
             | Kind::ArrayShaped
             | Kind::ArrayLazy
             | Kind::VmArray
-            | Kind::VmIterBuf
-            | Kind::SlipShared
-            | Kind::SlipSharedItemized => gc_op::<ArrayData>(bits, op),
+            | Kind::VmIterBuf => gc_op::<ArrayData>(bits, op),
+            Kind::SlipShared | Kind::SlipSharedItemized => {
+                gc_op::<crate::value::SlipNode>(bits, op)
+            }
             Kind::BufStorage => gc_op::<BufData>(bits, op),
             Kind::HashPlain | Kind::HashItemized | Kind::VmHash => gc_op::<HashData>(bits, op),
             Kind::SetImm | Kind::SetMut => gc_op::<SetData>(bits, op),

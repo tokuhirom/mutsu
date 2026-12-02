@@ -329,12 +329,14 @@ impl NanBox {
             | Kind::ArrayShaped
             | Kind::ArrayLazy
             | Kind::VmArray
-            | Kind::VmIterBuf
-            | Kind::SlipShared
-            | Kind::SlipSharedItemized => {
-                Some(unsafe { peek_gc::<ArrayData>(bits) }.live_slice_raw())
-            }
-            Kind::Slip | Kind::SlipItemized => Some(&unsafe { peek_arc::<Vec<Value>>(bits) }[..]),
+            | Kind::VmIterBuf => Some(unsafe { peek_gc::<ArrayData>(bits) }.live_slice_raw()),
+            // A shared Slip's payload is a `Gc<SlipNode>` (ADR-17658).
+            Kind::Slip | Kind::SlipItemized | Kind::SlipShared | Kind::SlipSharedItemized => unsafe {
+                match kind {
+                    Kind::Slip | Kind::SlipItemized => Some(&peek_arc::<Vec<Value>>(bits)[..]),
+                    _ => Some(peek_gc::<crate::value::SlipNode>(bits).items()),
+                }
+            },
             Kind::Seq => Some(&unsafe { peek_arc::<crate::value::SeqBody>(bits) }[..]),
             Kind::HyperSeq | Kind::RaceSeq if with_hyper => {
                 Some(&unsafe { peek_arc::<crate::value::SeqBody>(bits) }[..])

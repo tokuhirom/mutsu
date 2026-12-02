@@ -4,8 +4,8 @@ Rakudo builds `IterationBuffer.Slip` as a Slip whose `$!reified` is the buffer i
 
 A Slip can now also share an `ArrayData` node (ADR-17658, option B):
 
-- a new NaN-box kind, `SlipShared` / `SlipSharedItemized`, packs the node with the same `Gc<ArrayData>` helpers the array kinds use, with no new `unsafe` block;
+- a new NaN-box kind, `SlipShared` / `SlipSharedItemized`, packs a small GC node (`SlipNode`: the shared storage plus the Slip's own identity) through the existing `pack_gc` / `take_gc` / `gc_guard` / `gc_op` helpers;
 - `ValueView::Slip` carries `SlipItems`, either an owned `Arc` vector or a shared node, and dereferences to the live element slice, so consumers read both alike;
 - only `IterationBuffer.Slip` makes a shared Slip. Every other Slip keeps its `Arc` storage and cost.
 
-Two Slips of one buffer share an identity (`docs/rakudo-divergences.md` D7).
+Each `.Slip` call is still its own object, as in rakudo: `$ib.Slip === $ib.Slip` is False, each Slip has its own `.WHICH`, and an empty buffer's Slip is not `Empty`.
