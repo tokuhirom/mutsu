@@ -500,13 +500,18 @@ sub r() { $h }
 CATCH { default { say "threw" } }
 ```
 
-- raku: `no throw`. The same block with a `LEAVE { }` added, a closure
-  `{ use fatal; ... }()` or a `sub` throws.
+- raku (rakudo 2026.11, MoarVM, RakuAST frontend): `no throw`. The same
+  block with a `LEAVE { }` added, a closure `{ use fatal; ... }()` or a `sub`
+  throws.
 - mutsu: `threw`.
 
 - Reason: whether a block is inlined is an optimizer detail. Neither roast nor
   raku-doc ties `use fatal` to it, and roast's `S04-exceptions/fail.t` checks
   the pragma's lexical effect only in closures, where both agree.
+- Decision: maintainer, 2026-12-02, option (a) on #18624 (`use fatal` is
+  lexical per the docs; the inlined-block behaviour is an optimizer artefact).
+  No roast file depends on it: every roast `use fatal` sits in a closure, a
+  routine or an `EVAL`'d unit.
 - Refs: [#18624](https://github.com/tokuhirom/mutsu/issues/18624)
   (`src/compiler/fatalize.rs`, `OpCode::FatalizeCallResult`).
 
