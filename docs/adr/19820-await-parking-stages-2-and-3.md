@@ -1,6 +1,8 @@
 # ADR-19820: How ADR-17790's stages 2 and 3 park an `await` (resume records for loops and `try`; trampolined Raku calls, amending ADR-0100)
 
-- **Status**: Accepted (maintainer decision 2026-12-02, on #19831: as recommended)
+- **Status**: Accepted (maintainer decision 2026-12-02, on #19831: as recommended). §3's mechanism
+  for stage 3 is replaced by §5's amendment (frame-chain replay, Accepted 2026-12-02); the ADR-0100
+  amendment is deferred
 - **Deciders**: tokuhirom, Claude
 - **Context**: [#19820](https://github.com/tokuhirom/mutsu/issues/19820) carries the remaining stages of
   [ADR-17790](17790-await-parks-a-heap-continuation.md). Stage 1 (#19828) parks an `await`
@@ -156,3 +158,62 @@ each also fixes the same gap in `gather`.
    ADR-0100 is amended: a trampolined call uses no native stack, and the frame chain's
    frame-count cap raises the same catchable "Too deep recursion (out of stack space)".
 3. **Order of the entry points**: closures first, then named subs, then methods.
+
+## 5. Amendment (2026-12-02, Accepted by the maintainer the same day): stage 3 parks by frame-chain replay
+
+### 5.1 Why §3 is replaced
+
+Starting stage 3 with closures showed what the enter/exit split of §3 costs.
+`call_compiled_closure_in_unit` keeps four RAII guards across its body loop: `PragmaGuard`,
+`MarkContextGuard`, `StateScopeGuard` and `CurrentPackageGuard`. It also keeps about fifteen
+locals there. The guards hold `&mut Interpreter`, so they cannot live in a heap frame record.
+Turning them into explicit restore records gives up the panic-unwind safety they exist for
+(`todo/deep/panic-unwind-leaks-side-channel-call-state.md`), unless the trampoline grows its own
+panic recovery. Repeated over the ten entry points, on the hottest path, that is weeks of work
+for a goal a much smaller design reaches.
+
+### 5.2 Decision
+
+**An `await` in a routine a task root calls parks by replaying the chain of frames that
+leads to it.**
+
+1. **The callee parks as the root does.** When a parkable `await` runs in a frame the task root
+   called, that frame parks exactly as stages 1 and 2 park the root: it saves its ip, locals,
+   operand stack, env and loop/`try` records, then unwinds through its ordinary epilogue.
+2. **Each caller parks at its call op.** A call op in a parkable frame is armed like an `await`
+   site, with an operand-stack snapshot that includes the arguments. When the park signal
+   comes back out of the call, the caller saves its own frame at that call op. This repeats up
+   to the task root, so the parked task holds a chain of saved frames, outermost first.
+3. **Resume replays the chain.** The root frame is rebuilt and re-runs its call op with the
+   saved arguments. The callee's prologue runs again (binding the same arguments), then the
+   callee claims the next saved frame of the chain instead of starting fresh, and so on down to
+   the frame that parked. That frame re-runs its `await` on a promise that is resolved now.
+4. **Order of the entry points**: closures (the `call_compiled_closure_in_unit` body loop),
+   then named subs, then methods. Each needs only the claim/restore/JIT-skip hook stage 1 gave
+   the closure root loop, plus a call-site arm. A call path without the hook is a barrier: the
+   `await` below it blocks, as before.
+
+### 5.3 Replay safety, a static check
+
+A frame may be part of a replayed chain only if re-running its prologue is unobservable. A
+callee qualifies when all of the following hold. Each is decided from the callee's code and
+signature once per code object, like `body_can_park`.
+
+- its body passes `body_can_park`: no `let`/`temp`, readonly marks, phasers or call
+  temporaries;
+- it has no `ENTER` and no `FIRST` phaser (a re-run prologue would run them again);
+- no parameter has a default-value expression that contains a call;
+- no parameter has a `where` clause that contains a call.
+
+The re-run binding then computes the same bindings from the same arguments, with no side
+effect. A frame that does not qualify is a barrier: an `await` under it blocks.
+
+### 5.4 Consequences
+
+- **No new mechanism.** Stages 1 and 2 already have the frame save and restore, the resume
+  records and the barrier count; stage 3 adds the call-site arm and the chain.
+- **No `unsafe`, no second call path, panic safety unchanged.**
+- **Resume cost.** A resume replays O(depth) prologues, each O(arguments).
+- **Recursion stays native.** ADR-0100's heap-bounded-recursion amendment (§3.1 item 4) is
+  deferred. The trampoline of §3 remains the documented option for making Raku recursion
+  heap-bounded, taken up only on its own decision.
