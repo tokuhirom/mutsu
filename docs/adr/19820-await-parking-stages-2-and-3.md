@@ -217,3 +217,26 @@ effect. A frame that does not qualify is a barrier: an `await` under it blocks.
 - **Recursion stays native.** ADR-0100's heap-bounded-recursion amendment (§3.1 item 4) is
   deferred. The trampoline of §3 remains the documented option for making Raku recursion
   heap-bounded, taken up only on its own decision.
+
+### 5.5 Implementation notes (stage 3b, 2026-12-02)
+
+Stages 3a (closures) and 3b (named subs) settled four points the amendment left open:
+
+- **Which callee may claim an arm.** A call op arms for one kind of callee: a closure call op
+  for a closure, a routine call op for a compiled routine. Any frame entered below the site
+  takes the arm, so only the first callee entered can join the chain. A block that a builtin
+  runs on the call's behalf (`map`'s block, a candidate's `where` block) never joins.
+- **Light call paths.** A routine's light call paths push no call frame of their own. While a
+  chain is active, a routine that does not join goes on the chain as a barrier, so its frame
+  cannot be mistaken for a parkable frame with the same code.
+- **Only frames that can reach an `await` join.** A callee joins only if its body awaits or
+  calls a closure or a non-builtin routine (`body_can_park`), and the chain holds at most 256
+  frames. Parkable frames run interpreted, so without these limits a deep recursion inside a
+  `start` body lost the JIT's stack depth (ADR-17392).
+- **The trade-off.** A routine that joins runs interpreted, even when what it calls can never
+  reach an `await`. For example, a `start` body calls `work`, whose hot loop only calls
+  `inc($x) { $x + 1 }`: `work` loses the JIT, at +35% instructions (617M → 836M Ir for 200k
+  iterations). Stage 3b ships with this trade-off (decided 2026-12-02). The refinement is a static
+  reachability check that resolves a callee's routine calls and recurses, memoized per code
+  object. It is filed as #19922 and is due with stage 3c (methods), which widens the
+  exposure.
