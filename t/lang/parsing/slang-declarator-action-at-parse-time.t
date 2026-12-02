@@ -20,11 +20,6 @@ class Greeter {
 my $at-begin;
 BEGIN $at-begin = @ParseTimeDeclaratorSlang::seen.join(',');
 
-# The slang runs on the activation interpreter and its actions are replayed
-# at run time until a package composes at parse time (#19959): the replay
-# cannot name the module's lexical roles, so neither the BEGIN nor the unit
-# sees the actions' own effects yet.
-todo 'declarator slang actions run in process once packages compose at parse time (#19959)', 2;
 is $at-begin, 'counted,counted', 'a BEGIN after the productions sees what their actions did';
 is @ParseTimeDeclaratorSlang::seen.join(','), 'counted,counted',
     'each action ran once';

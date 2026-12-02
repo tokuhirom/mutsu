@@ -68,18 +68,26 @@ impl Interpreter {
         // A declarator production's action works on the code object or
         // package it declares (`$method.meta-object does Tallied`, EEL's
         // `pattern`, a `FOREIGN-LANG` package), and often on state the
-        // enclosing package's `compose` then reads (Qwiratry's `mold` registers
-        // into a list its `transformer` HOW collects when the package closes).
-        // Rakudo runs both at parse time, interleaved. mutsu composes a
-        // package only when the unit runs, so an action run at parse time
-        // would run ahead of every compose (#19948).
-        // TODO: compose a package at parse time when its body closes; until
-        // then such a slang keeps the activation interpreter's host, whose
-        // actions the unit replays against the real objects at the
-        // declaration's run-time position, just before its package composes
-        // (ADR-17243). The parse-time minting of ADR-19903 stays in place for
-        // when this returns in process.
-        if hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
+        // enclosing package's `compose` reads (Qwiratry's `mold` registers into
+        // a list its `transformer` HOW collects when the package closes), or on
+        // packages the unit declares as well (Grammar::BNF's stub packages).
+        // Rakudo runs the actions and the package declarations at parse time,
+        // interleaved. mutsu declares and composes a package only when the
+        // unit runs, so an action run at parse time would run ahead of all of
+        // them (#19948). The unit's replay of the actions (ADR-17243,
+        // ADR-17741) runs each at its declaration's run-time position, just
+        // before its package composes: a slang whose action roles the unit can
+        // name keeps the activation interpreter's host and that replay. One
+        // whose roles are lexical to its module, which the replay cannot
+        // compose, is hosted here and its meta-objects are minted at parse
+        // time (ADR-19903).
+        // TODO: declare and compose a package when the parser closes its body
+        // (ADR-19959); then every declarator slang is hosted here and the
+        // replays go.
+        if hosted
+            && rules.iter().any(|rule| declares_through_host(&rule.name))
+            && self.slang_replay_roles_known(&Value::array(action_roles.clone()))
+        {
             return Ok(());
         }
 
