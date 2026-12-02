@@ -113,8 +113,6 @@ impl TrirCompiler<'_> {
             || callee.ops.len() > INLINE_BUDGET
             || !callee.inline_regions.is_empty()
             || callee.return_check.is_some()
-            || callee.captured_fatal_mode
-            || self.captured_fatal_mode
             || callee.params.len() != plan.len()
             || u16::try_from(self.outers.len() + callee.outers.len()).is_err()
         {

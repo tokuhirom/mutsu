@@ -233,30 +233,13 @@ impl Interpreter {
         // inside this closure's body is gated on ITS OWN lexical state too,
         // not the caller's.
         guard.module.lexical_fatal_mode = data.captured_fatal_mode;
-        let result = guard.call_compiled_closure_with_topic(
+        guard.call_compiled_closure_with_topic(
             data,
             cc,
             args,
             ClosureTopic::from_site(site),
             compiled_fns,
-        );
-        // Under `use fatal` (active at this point, before the guard drops
-        // below), a returned Failure must throw rather than propagate
-        // silently. This makes a WhateverCode like `*.Int` throw when it
-        // produces a Failure — matching Raku semantics where the pragma is
-        // captured at closure-creation time and applies to every invocation
-        // of the closure, even after the creating scope has exited.
-        if guard.module.fatal_mode {
-            result.and_then(|val| {
-                if let Some(err) = guard.failure_to_runtime_error_if_unhandled(&val) {
-                    Err(err)
-                } else {
-                    Ok(val)
-                }
-            })
-        } else {
-            result
-        }
+        )
     }
 
     /// Like [`Self::call_compiled_closure`], with what the caller knows about

@@ -79,7 +79,6 @@ impl Interpreter {
             return Err(RuntimeError::new("nqp::istype is not registered"));
         };
         self.stack.push(site.ty.clone());
-        self.explode_if_fatal_failure_in_call_args("istype", 2)?;
         if let Err(e) = self.exec_nqp_op(id, 2) {
             // As for `NqpOp`: record where a resumable control signal resumes.
             if !e.is_resume() && self.resume_ip.is_none() {

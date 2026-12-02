@@ -59,9 +59,6 @@ impl Interpreter {
             return None;
         }
         self.sync_source_line(code, ip);
-        if let Err(e) = self.explode_if_fatal_failure_in_call_args("", arity as usize) {
-            return Some(Err(e));
-        }
         let answer = self.in_method_call(|vm| {
             vm.try_ctor_early_lane(
                 code,

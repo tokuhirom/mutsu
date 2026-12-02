@@ -43,14 +43,13 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         self.sync_source_line(code, ip);
-        self.explode_if_fatal_failure_in_call_args("", arity as usize)?;
         let name = self
             .take_dynamic_method_name(arity as usize, quoted, "CallMethodDynamicMut")
             .inspect_err(|error| self.record_call_resume_point(code, ip, error))?;
         if arity == 0 && matches!(&name, Ok(method) if method == "VAR") {
             self.publish_reflected_binding(code, target_name_idx, target_slot);
         }
-        self.call_method_mut_site_around(code, ip, arity, target_name_idx, target_slot, |vm| {
+        self.call_method_mut_site_around(code, ip, target_name_idx, target_slot, |vm| {
             match name {
                 Err(callable) => {
                     vm.accessor_ref_pending = false;

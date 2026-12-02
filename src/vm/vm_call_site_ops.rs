@@ -52,13 +52,6 @@ impl Interpreter {
                 literal_native_args,
                 static_arg_types,
             } => {
-                // `use fatal`: explode an unhandled Failure produced by one of
-                // this call's argument expressions before the callee runs.
-                // See `explode_if_fatal_failure_in_call_args`.
-                self.explode_if_fatal_failure_in_call_args(
-                    Self::const_str(code, *name_idx),
-                    *arity as usize,
-                )?;
                 self.exec_call_func_op(
                     code,
                     *name_idx,
@@ -77,10 +70,6 @@ impl Interpreter {
                 literal_native_args,
                 static_arg_types,
             } => {
-                self.explode_if_fatal_failure_in_call_args(
-                    Self::const_str(code, *name_idx),
-                    *arity as usize,
-                )?;
                 self.exec_call_func_named_op(
                     code,
                     *name_idx,
@@ -201,10 +190,6 @@ impl Interpreter {
             unreachable!("exec_call_method_site on a non-CallMethod opcode")
         };
         self.sync_source_line(code, ip);
-        // `use fatal`: the receiver sits below the `arity` argument values on
-        // the stack, so this only ever scans the arguments, not the invocant.
-        // A method can never be `require` (a bareword sub), so pass "".
-        self.explode_if_fatal_failure_in_call_args("", *arity as usize)?;
         // ADR-0072: `$ex.throw` is a resumable throw site. Remember where the
         // receiver+arguments start so a handler that resumes inline -- with
         // every Rust frame still live, so `.resume` continues with the next
@@ -368,7 +353,6 @@ impl Interpreter {
                 let result = self.call_method_mut_site_around(
                     code,
                     ip,
-                    *arity,
                     *target_name_idx,
                     *target_slot,
                     |vm| {
@@ -437,15 +421,12 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         ip: usize,
-        arity: u32,
         target_name_idx: u32,
         target_slot: Option<u32>,
         f: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
     ) -> Result<(), RuntimeError> {
         self.sync_source_line(code, ip);
         crate::alloc_scope_named!(_sc_cmm_pre, "op:CallMethodMut:pre");
-        // `use fatal`: see `exec_call_method_site`.
-        self.explode_if_fatal_failure_in_call_args("", arity as usize)?;
         let pre = self.attr_container_op_prologue(code, target_name_idx, target_slot);
         // The receiver's env binding before the call, so the writeback below
         // can tell whether this method actually rebound it (see there).
@@ -537,16 +518,6 @@ impl Interpreter {
             let result = self.vm_call_on_value(rebound, vec![val], None)?;
             self.stack.push(result);
             return Ok(());
-        }
-        // Under `use fatal` -- which a `try` block turns on for its body -- a
-        // Failure is thrown where it is produced into the fatal scope, so
-        // `try { return $s.Num }` with a non-numeric `$s` lands in the try
-        // (Rakudo: the try yields Nil and the routine carries on) instead of
-        // returning the Failure (Template::Jinja2's `float` filter).
-        if self.module.fatal_mode
-            && let Some(failure) = self.failure_to_runtime_error_if_unhandled(&val)
-        {
-            return Err(failure);
         }
         let mut err = RuntimeError::return_signal(val);
         // ADR-0037 Slice 4: an EVAL unit whose `context => $ctx` named a live

@@ -1760,12 +1760,6 @@ impl Interpreter {
                         val = def.clone();
                     }
                 }
-                if self.module.lexical_fatal_mode
-                    && !name.contains("__mutsu_")
-                    && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
-                {
-                    return Err(err);
-                }
                 // Both keys are memoized per name symbol, so a store neither
                 // allocates the `format!` string nor re-hashes it (#7736).
                 let readonly_key = Interpreter::sigilless_readonly_key_for_sym(name_sym);
@@ -4533,16 +4527,7 @@ impl Interpreter {
                             let body = std::sync::Arc::clone(&body);
                             self.sink_seq_body(&body)?;
                         }
-                        _ => {
-                            // An assignment statement is wanted, not sunk: the
-                            // assigned Failure stays soft — unless `use fatal`
-                            // is in effect.
-                            if self.module.lexical_fatal_mode
-                                && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
-                            {
-                                return Err(err);
-                            }
-                        }
+                        _ => {}
                     }
                 }
                 *ip += 1;
@@ -4667,13 +4652,6 @@ impl Interpreter {
             // (src/runtime/nqp_ops*.rs).
             OpCode::NqpOp { id, arity } => {
                 self.sync_source_line(code, *ip);
-                // `use fatal`: same gate as the `CallFunc` arm above — an
-                // operand expression may have produced a Failure that must
-                // explode before the op consumes it.
-                self.explode_if_fatal_failure_in_call_args(
-                    crate::runtime::nqp_op_ids::nqp_op_name(*id),
-                    *arity as usize,
-                )?;
                 // `nqp::bindlex*` writes a caller lexical by name: like a
                 // carrier (`EVAL`), log the write and drain it into this
                 // frame's slots so a later slot read sees it.
@@ -4704,10 +4682,6 @@ impl Interpreter {
             // op does (src/runtime/nqp_attr.rs).
             OpCode::NqpAttrC(site) => {
                 self.sync_source_line(code, *ip);
-                self.explode_if_fatal_failure_in_call_args(
-                    site.site.op_name(),
-                    site.stack_operands(),
-                )?;
                 if let Err(e) = self.exec_nqp_attr_op(code, site, compiled_fns) {
                     // As for `NqpOp`: a `Proxy` operand's FETCH is user code
                     // that can raise a resumable control signal.
@@ -4756,9 +4730,6 @@ impl Interpreter {
                 arg_sources_idx,
             } => {
                 self.sync_source_line(code, *ip);
-                // `use fatal`: see the comment on the `CallFunc` arm above. A
-                // method can never be `require` (a bareword sub), so pass "".
-                self.explode_if_fatal_failure_in_call_args("", *arity as usize)?;
                 // ADR-0067's raw-invocant arrival (`@a[0]."$name"()`) is armed
                 // by the `CallMethod` body this delegates to, once the name is
                 // resolved.
@@ -4842,10 +4813,6 @@ impl Interpreter {
                 // the line of `g`'s call) is that call's, and would overwrite
                 // the line the closure's frame is entered from.
                 loan_env!(self, set_pending_callsite_line(None));
-                // `use fatal`: see the comment on the `CallFunc` arm above. The
-                // target is a `Value` here, not a static name, so `require`'s
-                // exemption can never apply -- pass "".
-                self.explode_if_fatal_failure_in_call_args("", *arity as usize)?;
                 // Set a resume point before propagating a control signal so an
                 // enclosing `CONTROL {}` can `.resume` after this call — e.g.
                 // `my $w = &warn; $w.("x")` raises a resumable `warn` signal from
@@ -4877,11 +4844,6 @@ impl Interpreter {
                 local_slot,
             } => {
                 self.sync_source_line(code, *ip);
-                // `use fatal`: see the comment on the `CallFunc` arm above.
-                self.explode_if_fatal_failure_in_call_args(
-                    Self::const_str(code, *name_idx),
-                    *arity as usize,
-                )?;
                 self.arm_task_root_call(code);
                 let r = self.exec_call_on_code_var_op(
                     code,
@@ -6558,10 +6520,6 @@ impl Interpreter {
                 arg_sources_idx,
             } => {
                 self.sync_source_line(code, *ip);
-                // `use fatal`: see the comment on the `CallFunc` arm above --
-                // the shared `arity` extra-args applied to every element. A
-                // method can never be `require` (a bareword sub), so pass "".
-                self.explode_if_fatal_failure_in_call_args("", *arity as usize)?;
                 // A method call, for `resolve_onlystar` (#10746).
                 let result = self.run_take_deferring_op(|vm| {
                     vm.in_method_call(|vm| {
@@ -6597,9 +6555,6 @@ impl Interpreter {
                 arg_sources_idx,
             } => {
                 self.sync_source_line(code, *ip);
-                // `use fatal`: see the comment on the `CallFunc` arm above. A
-                // method can never be `require` (a bareword sub), so pass "".
-                self.explode_if_fatal_failure_in_call_args("", *arity as usize)?;
                 // A method call, for `resolve_onlystar` (#10746).
                 let result = self.run_take_deferring_op(|vm| {
                     vm.in_method_call(|vm| {
