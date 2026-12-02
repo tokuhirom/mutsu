@@ -31,6 +31,14 @@
 # Same fail-safe discipline, opposite default: an unclassifiable diff prints
 # `true` there, because a skipped soundness check is a silently-unchecked merge
 # while a needless one only costs runner minutes.
+#
+# And a third for `wasm-e2e` (ADR-19929), which is post-merge only (ADR-11581)
+# except on a pull request that touches what that job tests:
+#
+#   scripts/ci-docs-only.sh --wasm-e2e                     # classify the event
+#   printf 'a\nb\n' | scripts/ci-docs-only.sh --classify-wasm-e2e
+#
+# Same default as --gc-value: an unclassifiable diff prints `true`.
 
 set -u
 
@@ -113,6 +121,8 @@ is_doc_path() {
     # ci.yml's wasm-e2e job runs it to generate the Internals pages' data
     # before the site e2e test reads it.
     scripts/gen-internals-manifest.py) return 1 ;;
+    # site/e2e.test.mjs renders the bench dashboard with it (#19402).
+    scripts/bench-visualize.py) return 1 ;;
     # `make check-ast-walkers` and `make check-interp-construction` (`make
     # checks` ratchets) run these. Both sat on the allowlist unnoticed because
     # the CI checkout this guard ran in did not contain scripts/ at all.
@@ -166,8 +176,13 @@ is_doc_path() {
 # is not covered (scanning those too drowns the signal: run-roast-test.sh and
 # friends cite docs/ and news/ in running text). When you add that kind of
 # indirection, either name the file in the Makefile or ci.yml as well, or deny
-# it in `is_doc_path` by hand.
-CI_INPUT_SOURCES="Makefile .github/workflows/ci.yml"
+# it in `is_doc_path` by hand. The two site tests ci.yml runs are scanned as
+# well: they are the wasm-e2e job's own definition of what it reads, and
+# scripts/bench-visualize.py (which site/e2e.test.mjs renders the bench
+# dashboard with) sat on the allowlist while not scanned, so a dashboard-only
+# PR skipped the job that tests it (#19402, ADR-19929). Their `//` comments
+# are not stripped; every path they cite is a real input.
+CI_INPUT_SOURCES="Makefile .github/workflows/ci.yml site/e2e.test.mjs site/concurrency.test.mjs"
 
 check_inputs() {
   local f missing=0
@@ -260,6 +275,46 @@ classify_gc_value() {
     [ -n "$path" ] || continue
     saw_any=1
     if is_gc_value_path "$path"; then
+      echo true
+      return
+    fi
+  done
+  if [ "$saw_any" -eq 0 ]; then
+    echo true
+  else
+    echo false
+  fi
+}
+
+# The inputs of the `wasm-e2e` job (ADR-19929): what it builds into the browser
+# package and what its tests read. A pull request touching one of these runs the
+# job; any other PR leaves it to the hourly run on `main` (ADR-11581). General
+# `src/` code also reaches the wasm build, but gating on all of it would put the
+# job back on nearly every PR -- the cost ADR-11581 removed -- so only the
+# wasm-specific bridge is listed.
+is_wasm_e2e_path() {
+  case "$1" in
+    site/*) return 0 ;;
+    src/lib.rs|src/thread_compat.rs|src/wasm_*) return 0 ;;
+    Cargo.toml|Cargo.lock) return 0 ;;
+    scripts/build-npm-package.sh|scripts/prepare-npm-package.mjs) return 0 ;;
+    .github/scripts/install-wasm-pack.sh) return 0 ;;
+    # Read by site/e2e.test.mjs and the job's own steps from outside site/.
+    scripts/bench-visualize.py|benchmarks/bench-tracking.toml) return 0 ;;
+    scripts/gen-internals-manifest.py) return 0 ;;
+    .github/workflows/ci.yml|scripts/ci-docs-only.sh) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Reads file paths on stdin; `true` when one is a wasm-e2e input. Empty input
+# => `true`, as for classify_gc_value: an undeterminable diff runs the job.
+classify_wasm_e2e() {
+  local saw_any=0 path
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    saw_any=1
+    if is_wasm_e2e_path "$path"; then
       echo true
       return
     fi
@@ -393,6 +448,7 @@ self_test() {
   check false 'the PGO corpus selector' scripts/pgo-corpus.py
   check false 'the panic ratchet'       scripts/check-panic-surface.py
   check false 'internals site data'     scripts/gen-internals-manifest.py
+  check false 'the bench dashboard'     scripts/bench-visualize.py
   check false 'the AST-walker ratchet'  scripts/check-ast-walkers.py
   check false 'the interp ratchet'      scripts/check-interp-construction.py
   check false 'the layer-deps ratchet'  scripts/check-layer-deps.py
@@ -455,6 +511,38 @@ self_test() {
   check_gc false 'docs only'             PLAN.md docs/adr/0013-x.md
   check_gc false 'value in another tree' modules/URI/lib/value.rakumod
 
+  check_wasm() { # check_wasm <expected> <label> <files...>
+    local expected="$1" label="$2"; shift 2
+    local got
+    got=$(printf '%s\n' "$@" | classify_wasm_e2e)
+    if [ "$got" != "$expected" ]; then
+      echo "not ok - wasm/$label (expected $expected, got $got)" >&2
+      failures=$((failures + 1))
+    else
+      echo "ok - wasm/$label"
+    fi
+  }
+
+  check_wasm true  'a site page'            site/index.html
+  check_wasm true  'the e2e test'           site/e2e.test.mjs
+  check_wasm true  'the wasm bridge'        src/lib.rs
+  check_wasm true  'the wasm scheduler'     src/wasm_sched.rs
+  check_wasm true  'dependencies'           Cargo.lock
+  check_wasm true  'the npm package build'  scripts/build-npm-package.sh
+  check_wasm true  'the bench dashboard'    scripts/bench-visualize.py
+  check_wasm true  'bench tracking entries' benchmarks/bench-tracking.toml
+  check_wasm true  'the internals manifest' scripts/gen-internals-manifest.py
+  check_wasm true  'wasm-pack installer'    .github/scripts/install-wasm-pack.sh
+  check_wasm true  'the workflow itself'    .github/workflows/ci.yml
+  check_wasm true  'this classifier'        scripts/ci-docs-only.sh
+  check_wasm true  'site among others'      src/vm/vm.rs site/assets/app.js
+  check_wasm true  'empty diff'             ''
+  check_wasm false 'unrelated src'          src/vm/vm.rs src/parser/mod.rs
+  check_wasm false 'a test'                 t/regex/foo.t
+  check_wasm false 'docs only'              PLAN.md docs/ci-pipeline.md
+  check_wasm false 'other bench data'       benchmarks/bench-fib.raku
+  check_wasm false 'a lib.rs elsewhere'     crates/mutsu-lsp/src/lib.rs
+
   # The allowlist cases above only pin what the rules *say*. Run the guard too
   # whenever the checkout has the files it reads, so a local run catches a
   # build input that drifted onto the allowlist; CI calls it as its own step so
@@ -481,6 +569,7 @@ case "${1:-}" in
   --check-inputs)       check_inputs; exit $? ;;
   --classify)           classify; exit 0 ;;
   --classify-gc-value)  classify_gc_value; exit 0 ;;
+  --classify-wasm-e2e)  classify_wasm_e2e; exit 0 ;;
 esac
 
 files=$(changed_files 2>/dev/null)
@@ -495,6 +584,16 @@ if [ "${1:-}" = "--gc-value" ]; then
     exit 0
   fi
   printf '%s\n' "$files" | classify_gc_value
+  exit 0
+fi
+
+if [ "${1:-}" = "--wasm-e2e" ]; then
+  # As for --gc-value: a diff we could not read in full runs the job.
+  if [ "$complete" != true ]; then
+    echo true
+    exit 0
+  fi
+  printf '%s\n' "$files" | classify_wasm_e2e
   exit 0
 fi
 
