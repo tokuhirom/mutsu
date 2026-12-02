@@ -1337,6 +1337,18 @@ impl Interpreter {
             self.stack.push(Value::package(Symbol::intern(&of)));
             return Ok(());
         }
+        // `.name` of a reflected cell (`r($q).VAR.name`, a call that returned
+        // the caller's container) is the declared name of the variable the cell
+        // is the container of, as `.VAR.name` on the variable itself answers
+        // (#19967). A cell no declaration named keeps the generic lane.
+        if method == "name"
+            && args.is_empty()
+            && let ValueView::ContainerView(cell) = target.view()
+            && let Some(name) = cell.descriptor_name()
+        {
+            self.stack.push(Value::str(name.resolve()));
+            return Ok(());
+        }
         // A method invocant that is a first-class element container
         // (`ContainerRef`, e.g. a `.grep` rw alias / `:=`-bound slot extracted via
         // `.head`/`.first`) is transparent to method dispatch — decontainerize it
