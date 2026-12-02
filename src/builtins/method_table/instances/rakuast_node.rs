@@ -1219,6 +1219,18 @@ fn routine_stand_in(
     anonymous.origin.4 = None;
     let stand_in = interp.eval_rakuast_node(&Value::rakuast(Box::new(anonymous)));
     if let Ok(routine) = &stand_in {
+        // Nameless, so it is no declaration of anything, but it answers the
+        // name it stands in for (`$method.meta-object.name`, #19949). The name
+        // lives in its cell, which the declaration adopts with that name.
+        if let Some(cell) = crate::rakuast::minted::routine_cell_of(routine) {
+            if let Some(name) = crate::rakuast::minted::declared_name(node) {
+                cell.rename(crate::symbol::Symbol::intern(&name));
+            }
+            // A `proto` declarator's stand-in is the dispatcher it becomes.
+            if crate::rakuast::routine_multiness(node).as_deref() == Some("proto") {
+                cell.mark_proto_stand_in();
+            }
+        }
         target.set_rakuast_memo_meta_object(routine.clone());
         // A declarator's action at parse time: the unit adopts this object
         // (ADR-19903).
