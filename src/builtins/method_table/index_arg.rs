@@ -90,7 +90,7 @@ pub(crate) fn invoke(
     // `Any:U`'s `EXISTS-POS(|)` binds any defined index without coercing it: nothing
     // exists in a type object or in `Nil` (§9.154).
     if method == crate::sym!("EXISTS-POS")
-        && row(id).owner == "Any"
+        && row(id).owner() == "Any"
         && (target.is_nil() || matches!(target.view(), ValueView::Package(_)))
     {
         return Some(Ok(Value::FALSE));

@@ -30,6 +30,7 @@
 #![allow(long_running_const_eval)]
 
 use super::table::GROUPS;
+use super::packed_row::PackedRow;
 use super::{MethodRow, RowFlags};
 use crate::value::{DispatchShape, const_str_eq};
 
@@ -83,8 +84,20 @@ const fn flatten() -> [&'static MethodRow; N] {
 #[allow(clippy::large_const_arrays)]
 const ROWS: [&MethodRow; N] = flatten();
 
-/// Every row once, indexed by [`RowId`](super::RowId).
-pub(super) static ALL: [&MethodRow; N] = ROWS;
+/// Every row once, indexed by [`RowId`](super::RowId), packed so the loader
+/// relocates only its handler (see [`PackedRow`]).
+pub(super) static ALL: [PackedRow; N] = pack_rows();
+
+// Cost: O(N); compile time only.
+const fn pack_rows() -> [PackedRow; N] {
+    let mut out = [PackedRow::pack(ROWS[0], 0, 0); N];
+    let mut i = 0;
+    while i < N {
+        out[i] = PackedRow::pack(ROWS[i], ROW_NAME[i], OWNER_INDEX.row_owner[i]);
+        i += 1;
+    }
+    out
+}
 
 /// Bytewise order, shorter first on a common prefix: `-1`, `0` or `1`.
 const fn cmp_str(a: &str, b: &str) -> i8 {
@@ -292,12 +305,15 @@ struct OwnerIndex {
     owners: [&'static str; P],
     /// `OWNER_ORDER[start[p]..start[p + 1]]` are the rows `owners[p]` declares.
     start: [u16; P + 1],
+    /// Each row's owner index.
+    row_owner: [u16; N],
 }
 
 const fn build_owners() -> OwnerIndex {
     let mut index = OwnerIndex {
         owners: [""; P],
         start: [0; P + 1],
+        row_owner: [0; N],
     };
     let mut p = 0;
     let mut i = 0;
@@ -308,6 +324,7 @@ const fn build_owners() -> OwnerIndex {
             index.start[p] = i as u16;
             p += 1;
         }
+        index.row_owner[OWNER_ORDER[i] as usize] = (p - 1) as u16;
         i += 1;
     }
     index.start[P] = N as u16;
@@ -318,7 +335,7 @@ const OWNER_INDEX: OwnerIndex = build_owners();
 
 /// The owners, sorted; a [`PackedStrs`](crate::packed_strs::PackedStrs) for
 /// the reason [`NAMES`] is one.
-static OWNER_NAMES: crate::packed_strs::PackedStrs =
+pub(super) static OWNER_NAMES: crate::packed_strs::PackedStrs =
     crate::packed_strs::packed_strs!(&OWNER_INDEX.owners);
 static OWNER_STARTS: [u16; P + 1] = OWNER_INDEX.start;
 static OWNER_ROWS: [u16; N] = OWNER_ORDER;

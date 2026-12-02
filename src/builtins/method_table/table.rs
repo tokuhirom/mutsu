@@ -5,7 +5,7 @@ use super::table_const::{
     ALL, ARITIES, ENTRY_IDS, ENTRY_KEYS, ENTRY_START, MUT_ARITIES, NAME_ROWS, NAME_START, NAMES,
     SHAPES, TYPE_SHAPES,
 };
-use super::{MethodRow, RowFlags};
+use super::{MethodRow, PackedRow, RowFlags};
 use crate::symbol::Symbol;
 use crate::value::{DispatchShape, Value, ValueView};
 use std::cell::RefCell;
@@ -267,7 +267,7 @@ fn revision_names() -> &'static [bool] {
             .iter()
             .filter(|row| row.flags.contains(RowFlags::REVISION_E))
         {
-            if let Ok(idx) = NAMES.binary_search(row.name) {
+            if let Ok(idx) = NAMES.binary_search(row.name()) {
                 with[idx] = true;
             }
         }
@@ -307,7 +307,7 @@ fn owner_groups(name: usize) -> &'static OwnerGroups {
             if row.flags.contains(RowFlags::DEFERRAL_BASE) {
                 continue;
             }
-            let owner = Symbol::intern(row.owner).id();
+            let owner = Symbol::intern(row.owner()).id();
             match groups.iter_mut().find(|(o, _)| *o == owner) {
                 Some((_, ids)) => ids.push(id),
                 None => groups.push((owner, vec![id])),
@@ -454,7 +454,7 @@ pub(crate) fn class_method_named(method: &str) -> bool {
         .get_or_init(|| {
             ALL.iter()
                 .filter(|row| row.flags.contains(RowFlags::CLASS_METHOD))
-                .map(|row| row.name)
+                .map(|row| row.name())
                 .collect()
         })
         .contains(method)
@@ -472,7 +472,7 @@ pub(crate) fn class_method_owner(owner: &str) -> bool {
         .get_or_init(|| {
             ALL.iter()
                 .filter(|row| row.flags.contains(RowFlags::CLASS_METHOD))
-                .map(|row| row.owner)
+                .map(|row| row.owner())
                 .collect()
         })
         .contains(owner)
@@ -486,7 +486,7 @@ pub(crate) fn owner_has_row(owner: &str, method: &str) -> bool {
     NAMES.binary_search(method).is_ok_and(|name| {
         rows_named(name)
             .iter()
-            .any(|&id| ALL[usize::from(id)].owner == owner && ALL[usize::from(id)].flags.in_force())
+            .any(|&id| ALL[usize::from(id)].owner() == owner && ALL[usize::from(id)].flags.in_force())
     })
 }
 
@@ -498,8 +498,8 @@ pub(crate) fn owner_row_names(owner: &str) -> Vec<&'static str> {
     let mut seen = rustc_hash::FxHashSet::default();
     for &id in super::table_const::rows_of_owner(owner) {
         let row = ALL[usize::from(id)];
-        if row.flags.in_force() && seen.insert(row.name) {
-            names.push(row.name);
+        if row.flags.in_force() && seen.insert(row.name()) {
+            names.push(row.name());
         }
     }
     names
@@ -537,7 +537,7 @@ pub(crate) fn base_row(owner: Symbol, method: Symbol) -> Option<RowId> {
         .copied()
         .find(|&id| {
             let row = ALL[usize::from(id)];
-            row.owner == owner && row.flags.contains(RowFlags::DEFERRAL_BASE)
+            row.owner() == owner && row.flags.contains(RowFlags::DEFERRAL_BASE)
         })
         .map(RowId)
 }
@@ -545,8 +545,8 @@ pub(crate) fn base_row(owner: Symbol, method: Symbol) -> Option<RowId> {
 /// The row `id` names.
 // Cost: O(1).
 #[inline]
-pub(crate) fn row(id: RowId) -> &'static MethodRow {
-    ALL[usize::from(id.0)]
+pub(crate) fn row(id: RowId) -> &'static PackedRow {
+    &ALL[usize::from(id.0)]
 }
 
 /// The row a receiver dispatches `method` to, if any (the lookup

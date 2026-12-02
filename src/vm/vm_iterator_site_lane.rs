@@ -196,7 +196,7 @@ impl Interpreter {
                     _ => 0,
                 }
             ),
-            method_table::row(row).owner,
+            method_table::row(row).owner(),
         );
         full
     }

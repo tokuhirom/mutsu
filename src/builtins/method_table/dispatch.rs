@@ -330,7 +330,7 @@ pub(crate) fn invoke_mut(
             let profile = interp.format_call_arg_profile(args);
             return Some(Err(
                 crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
-                    row(id).name,
+                    row(id).name(),
                     &type_name.resolve(),
                     false,
                     &profile,
@@ -492,7 +492,7 @@ fn dispatch(
             // A `%?RESOURCES` entry shares the `IO::Path` rows but answers a short
             // list of them (#16206).
             Some(id)
-                if super::row(id).owner == "IO::Path"
+                if super::row(id).owner() == "IO::Path"
                     && super::distribution_resource::declines(target, method) =>
             {
                 return None;
@@ -898,7 +898,7 @@ pub(crate) fn answer_shapeless(
     // `Cool`'s text methods are `self.Str.METHOD`: an instance with a `Str`
     // method of its own is read through it, not through its built-in string
     // form (`class C is Cool { method Str { "cool " } }; C.new.uc` is `COOL `).
-    if row(id).owner == "Cool"
+    if row(id).owner() == "Cool"
         && cool_text_for_shapeless(method.as_str())
         && let crate::value::ValueView::Instance { class_name, .. } = target.view()
         && let Some(interp) = interp.as_deref_mut()
@@ -940,7 +940,7 @@ pub(crate) fn answer_shapeless(
     // `Cool.UInt` reads `$*TOLERANCE` for a `Complex` (§9.92); the other rows
     // found here are pure.
     let interp = interp.filter(|_| {
-        row(id).owner == "Mu"
+        row(id).owner() == "Mu"
             || method == crate::sym!("ACCEPTS")
             || shapeless_name_bits(method) & name_bits::COERCE != 0
             // An interpreter row has no answer without one (a count-taking

@@ -94,12 +94,12 @@ pub(super) fn redirect(target: &Value, method: Symbol, arity: usize) -> Option<(
     let numeric = ALLOMORPH_NUMERIC.contains(&name);
     if !numeric
         && let Some(id) = resolve(Receiver::instance(DispatchShape::Str), method, arity)
-        && row(id).owner == "Str"
+        && row(id).owner() == "Str"
     {
         return Some((string, id));
     }
     let id = resolve(Receiver::instance(number.dispatch_shape()?), method, arity)?;
-    match row(id).owner {
+    match row(id).owner() {
         "Mu" => None,
         "Any" => crate::value::ANY_LIST_FOR_CLOSED_SHAPES
             .contains(&name)
