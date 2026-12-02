@@ -135,10 +135,26 @@ impl<'ast> Visit<'ast> for TypeDecls<'_> {
                     out.imports_through_export_hook = true;
                 }
             }
-            // `need` loads without importing, so an export hook never runs.
+            // `need` loads without importing, so an export hook never runs,
+            // and a type the module declares is known only by its qualified
+            // name (`M::Plain`): rakudo rejects a bare `Plain` parameter type
+            // after `need M` (#19978).
             Stmt::Need { module } => {
                 if let Some(harvest) = self.harvest {
-                    harvest(module, None, &mut out.types);
+                    let mut declared = HashSet::new();
+                    harvest(module, None, &mut declared);
+                    let package = crate::symbol::Symbol::intern(module);
+                    for name in declared {
+                        if crate::qualified::is_qualified_str(&name) {
+                            insert_declared_name(&mut out.types, &name);
+                        } else {
+                            let qualified = crate::qualified::qualified(
+                                package,
+                                crate::symbol::Symbol::intern(&name),
+                            );
+                            insert_declared_name(&mut out.types, &qualified.resolve());
+                        }
+                    }
                 }
             }
             Stmt::ClassDecl { name, body, .. } => {

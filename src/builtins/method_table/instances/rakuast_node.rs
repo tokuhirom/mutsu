@@ -735,41 +735,17 @@ fn original_line(target: &Value, args: &[Value]) -> Option<Result<Value, Runtime
     Some(Ok(Value::int(line.max(1) as i64)))
 }
 
-/// How many characters of the line `prepost-of-pos` shows on each side.
-const PREPOST_CHARS: usize = 40;
-
 /// `Origin::Source.prepost-of-pos($position)`: the text before and after the
-/// character offset `$position`, each at most 40 characters and cut at the line
-/// boundary, with `<BOL>` / `<EOL>` standing for an empty side. This is the
-/// excerpt a `===SORRY!===` shows around `<HERE>`.
+/// character offset `$position` (`crate::source_excerpt::prepost_of_pos`).
+/// This is the excerpt a `===SORRY!===` shows around `<HERE>`.
 // Cost: O(n), n = length of the unit's text.
 fn prepost_of_pos(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ValueView::Int(pos) = args.first()?.view() else {
         return None;
     };
     let orig = source_orig(target, &[])?.ok()?.to_string_value();
-    let chars: Vec<char> = orig.chars().collect();
-    let pos = (pos.max(0) as usize).min(chars.len());
-    let before = &chars[pos.saturating_sub(PREPOST_CHARS)..pos];
-    let pre: String = before
-        .iter()
-        .skip(before.iter().rposition(|c| *c == '\n').map_or(0, |i| i + 1))
-        .collect();
-    let post: String = chars[pos..chars.len().min(pos + PREPOST_CHARS)]
-        .iter()
-        .take_while(|c| **c != '\n')
-        .collect();
-    let side = |text: String, empty: &str| {
-        Value::str(if text.is_empty() {
-            empty.to_string()
-        } else {
-            text
-        })
-    };
-    Some(Ok(Value::array(vec![
-        side(pre, "<BOL>"),
-        side(post, "<EOL>"),
-    ])))
+    let (pre, post) = crate::source_excerpt::prepost_of_pos(&orig, pos.max(0) as usize);
+    Some(Ok(Value::array(vec![Value::str(pre), Value::str(post)])))
 }
 
 /// The child nodes of `node`, in field order: every field value that is itself

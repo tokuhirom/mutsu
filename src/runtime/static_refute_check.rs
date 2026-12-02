@@ -9,9 +9,13 @@
 //!
 //! It judges only what it can know without running anything:
 //!
-//! - the callee is a plain `sub` declared once in the whole unit, at its top
-//!   level, or the unit's top-level `multi` candidates (with at most one
-//!   `proto`): no other declaration of the name at any depth, and no `&name`
+//! - the callee is the declaration the call's scope sees, as in rakudo's
+//!   optimizer: the plain `sub` of the name in the innermost nested scope
+//!   around the call that declared it before the call (a block, a routine
+//!   body), or else the unit's own: a plain `sub` declared once at its top
+//!   level, or its top-level `multi` candidates (with at most one `proto`).
+//!   A nested `multi` around the call adds candidates, so such a call is not
+//!   judged; a method of the name is no routine a call reaches. No `&name`
 //!   variable or parameter anywhere (it would shadow the routine; a plain
 //!   `&name` reference or `.wrap` does not stop rakudo refuting the call). A multi is judged only
 //!   when nothing else can add candidates: its name is no core or `Test`
@@ -51,10 +55,13 @@ use crate::value::{RuntimeError, Value, ValueView};
 use super::Interpreter;
 
 mod args;
+mod callees;
+mod eval_unit;
 mod report;
 use args::{
     static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars,
 };
+use callees::callees;
 use report::{call_offset, refutation_error, written_with_word_quote};
 
 /// One call whose arguments are all static-shaped (see [`static_arg`]).
@@ -63,6 +70,19 @@ struct Site<'ast> {
     args: Vec<&'ast Expr>,
     /// The innermost statement holding the call.
     span: SrcSpan,
+    /// The nested scopes around the call, outermost first (the unit's own
+    /// scope is not listed), and the call's place in source order.
+    scopes: Vec<u32>,
+    order: u32,
+}
+
+/// A `sub` declared in a nested scope (a block, a routine body), which
+/// shadows a routine of its name for the calls that see it.
+struct InnerSub<'ast> {
+    name: &'ast str,
+    scope: u32,
+    order: u32,
+    stmt: &'ast Stmt,
 }
 
 /// What one walk over the unit collects.
@@ -96,6 +116,17 @@ struct Survey<'ast> {
     sites: Vec<Site<'ast>>,
     /// The span of the statement the walk is in.
     span: SrcSpan,
+    /// The scope the walk is in, innermost last: the unit's own scope is 0,
+    /// and every statement list the walk enters is a new one. Statements
+    /// are numbered in source order.
+    scopes: Vec<u32>,
+    next_scope: u32,
+    order: u32,
+    /// Every `sub` declared in a nested scope.
+    inner_subs: Vec<InnerSub<'ast>>,
+    /// How often each name is declared as a method, at any depth: a method
+    /// is no routine a call by name reaches.
+    methods: HashMap<String, usize>,
     /// The flat parameter names of the declaration being walked, which the
     /// walk reports before the same parameters' `ParamDef`s: a parameter
     /// is one declaration, counted once. Cleared at every statement and
@@ -107,22 +138,41 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
         self.flat.clear();
         let outer = self.span;
+        let scope = if self.scopes.is_empty() {
+            0
+        } else {
+            self.next_scope += 1;
+            self.next_scope
+        };
+        self.scopes.push(scope);
         walk_stmts(self, body);
+        self.scopes.pop();
         self.span = outer;
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         self.flat.clear();
+        self.order += 1;
         match stmt {
             Stmt::SetLine(_, span) if *span != SrcSpan::NONE => self.span = *span,
             Stmt::Call { name, args, .. } => {
                 if let Some(args) = static_call_args(args) {
-                    self.sites.push(Site {
+                    self.push_site(name.as_str(), args);
+                }
+            }
+            Stmt::SubDecl { name, .. } => {
+                let scope = self.scopes.last().copied().unwrap_or(0);
+                if scope != 0 {
+                    self.inner_subs.push(InnerSub {
                         name: name.as_str(),
-                        args,
-                        span: self.span,
+                        scope,
+                        order: self.order,
+                        stmt,
                     });
                 }
+            }
+            Stmt::MethodDecl { name, .. } => {
+                *self.methods.entry(name.to_string()).or_insert(0) += 1;
             }
             _ => {}
         }
@@ -137,11 +187,7 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
         if let Expr::Call { name, args, .. } = expr
             && let Some(args) = static_expr_args(args)
         {
-            self.sites.push(Site {
-                name: name.as_str(),
-                args,
-                span: self.span,
-            });
+            self.push_site(name.as_str(), args);
         }
         walk_expr(self, expr);
     }
@@ -261,8 +307,20 @@ impl Interpreter {
         let typed_vars = typed_vars(&survey);
         let mut errors: Vec<RuntimeError> = Vec::new();
         for (index, site) in survey.sites.iter().enumerate() {
-            let Some((rules, candidates)) = callees.get(site.name) else {
+            if survey.code_vars.contains(site.name) {
                 continue;
+            }
+            let inner;
+            let (rules, candidates) = match survey.inner_callee(site) {
+                Some(None) => continue,
+                Some(Some(params)) => {
+                    inner = (Rules::Only, vec![params]);
+                    (&inner.0, &inner.1)
+                }
+                None => match callees.get(site.name) {
+                    Some((rules, candidates)) => (rules, candidates),
+                    None => continue,
+                },
             };
             let Some(args) = site
                 .args
@@ -296,6 +354,22 @@ impl Interpreter {
             errors.push(refutation_error(
                 site.name, *rules, candidates, &args, source, at,
             ));
+        }
+        // rakudo's refutation is a compile error: its exception does
+        // `X::Comp` (`X::TypeCheck::Argument+{X::Comp}`), whose position names
+        // the unit as its `$?FILE` spells it (#19994). The position is stored
+        // after the mixin, which initializes the role's own attributes.
+        let file = self.env.get("?FILE").cloned();
+        for error in &mut errors {
+            if let Some(exception) = error.exception.take() {
+                let comp = Value::package(crate::symbol::Symbol::intern("X::Comp"));
+                let mixed = self
+                    .eval_does_values(*exception.clone(), comp)
+                    .unwrap_or_else(|_| *exception.clone());
+                report::stamp_comp_position(&exception, &mixed, file.as_ref());
+                self.set_comp_role_position(&exception, &mixed, file.as_ref())?;
+                error.exception = Some(Box::new(mixed));
+            }
         }
         report::grouped(errors)
     }
@@ -368,7 +442,13 @@ impl Interpreter {
             .iter()
             .filter(|p| !p.optional_marker && p.default.is_none())
             .count();
-        mismatched || args.len() < required || (!slurpy && args.len() > fixed.len())
+        // An `only` sub with a defaulted positional is not judged for too many
+        // positionals: rakudo leaves `sub s($a, $b = 1) {}; s(1, 2, 3)` to the
+        // binder ("Too many positionals passed"), though it refutes the same
+        // call against `($a, $b?)` and a multi candidate with a default.
+        let defaulted = rules == Rules::Only && fixed.iter().any(|p| p.default.is_some());
+        let too_many = !slurpy && !defaulted && args.len() > fixed.len();
+        mismatched || args.len() < required || too_many
     }
 }
 
@@ -396,82 +476,4 @@ pub(crate) fn defer_past_check_phase(
         Err(error) if check_phase => (Ok(()), Some(error)),
         verdict => (verdict, None),
     }
-}
-
-/// Core traits, which leave the signature as written.
-const CORE_TRAITS: &[&str] = &["DEPRECATED", "test-assertion", "implementation-detail"];
-const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly"];
-
-/// The callees the pass judges, by name: an `only` sub declared once at the
-/// unit's top level, or the unit's top-level `multi` candidates (with their
-/// `proto`, if any) when the name is declared nowhere else; never a name
-/// written as `&name`.
-// Cost: O(s), s = top-level statements.
-fn callees<'ast>(
-    stmts: &'ast [Stmt],
-    survey: &Survey<'_>,
-) -> HashMap<&'ast str, (Rules, Vec<&'ast [ParamDef]>)> {
-    let mut found: HashMap<&str, (Rules, Vec<&[ParamDef]>)> = HashMap::new();
-    let mut protos: HashMap<&str, usize> = HashMap::new();
-    let mut traited: HashSet<&str> = HashSet::new();
-    for stmt in stmts {
-        match stmt {
-            Stmt::SubDecl {
-                name,
-                name_expr: None,
-                param_defs,
-                signature_alternates,
-                multi,
-                custom_traits,
-                ..
-            } if signature_alternates.is_empty() => {
-                // A user trait runs at BEGIN time and can rewrite the signature
-                // (Deps' `is injected` makes every parameter optional); `__`
-                // traits are mutsu's internal markers.
-                let core = |t: &String, core: &[&str]| core.contains(&t.as_str());
-                if !custom_traits
-                    .iter()
-                    .all(|(t, _)| t.starts_with("__") || core(t, CORE_TRAITS))
-                    || !param_defs
-                        .iter()
-                        .flat_map(|p| &p.traits)
-                        .all(|t| core(t, CORE_PARAM_TRAITS))
-                {
-                    traited.insert(name.as_str());
-                }
-                let rules = if *multi { Rules::Multi } else { Rules::Only };
-                let entry = found.entry(name.as_str()).or_insert((rules, Vec::new()));
-                if entry.0 != rules {
-                    entry.1.clear();
-                    entry.0 = Rules::Only;
-                    continue;
-                }
-                entry.1.push(param_defs.as_slice());
-            }
-            Stmt::ProtoDecl { name, .. } => *protos.entry(name.as_str()).or_insert(0) += 1,
-            _ => {}
-        }
-    }
-    found.retain(|name, (rules, candidates)| {
-        if traited.contains(name) {
-            return false;
-        }
-        let protos = protos.get(name).copied().unwrap_or(0);
-        let declared = survey.decls.get(*name).copied().unwrap_or(0);
-        // A `multi` adds to the candidates a core routine of the same name
-        // already has (`multi min(Int $a)`), which the unit does not show.
-        let whole = match rules {
-            Rules::Only => candidates.len() == 1 && protos == 0,
-            Rules::Multi => {
-                !candidates.is_empty()
-                    && protos <= 1
-                    && !survey.imports
-                    && !survey.code_refs.contains(*name)
-                    && !Interpreter::is_builtin_function(name)
-                    && !Interpreter::is_test_function_name(name)
-            }
-        };
-        whole && declared == candidates.len() + protos && !survey.code_vars.contains(*name)
-    });
-    found
 }

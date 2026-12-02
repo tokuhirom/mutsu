@@ -1055,6 +1055,7 @@ impl Compiler {
         // An enclosing `use fatal` does not reach a role body (rakudo; #11452):
         // only a `use fatal` written inside the body does, from where it stands.
         let saved_fatal_pragma_active = std::mem::replace(&mut self.fatal_pragma_active, false);
+        let saved_fatalize_calls = std::mem::replace(&mut self.fatalize_calls, false);
         let saved_role_type_params = std::mem::replace(
             &mut self.role_type_param_names,
             type_param_defs.iter().map(|p| p.name.clone()).collect(),
@@ -1098,6 +1099,7 @@ impl Compiler {
             }),
         );
         self.fatal_pragma_active = saved_fatal_pragma_active;
+        self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();
         self.code.add_role_decl_plan(
             stmt,

@@ -563,6 +563,13 @@ impl Interpreter {
                     self.env.insert(callable_name, value.clone());
                 } else {
                     self.env.insert(name.clone(), value.clone());
+                    // A type parameter carries its capture marker, as a
+                    // class's composed bindings do: the body's subs read
+                    // `T` through it (#19980).
+                    if let Some((marker, flag)) = Self::role_type_capture_marker(name, value) {
+                        saved_role_params.push((marker.clone(), self.env.get(&marker).cloned()));
+                        self.env.insert(marker, flag);
+                    }
                 }
             }
             // A lone non-multi private method has nothing to fall through to:

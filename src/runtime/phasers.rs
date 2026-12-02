@@ -737,6 +737,7 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
             // stores the value first and registers the constraint after it, the
             // order an `is default` trait already uses.
             begin_static_definite: static_definite,
+            static_half: true,
             ..marks.clone()
         },
         where_constraint: where_constraint.clone(),

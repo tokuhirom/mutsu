@@ -223,6 +223,9 @@ fn gist(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
         "Unthrown Exception with no message",
         "Unexplained error",
     );
+    if let Some(report) = compile_time_gist(target, &msg) {
+        return Some(Ok(Value::str(report)));
+    }
     // A `CX::Warn` renders as its message alone.
     if class_of(target) == "CX::Warn" {
         return Some(Ok(
@@ -237,6 +240,48 @@ fn gist(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
     } else {
         format!("{msg}\n{backtrace}")
     })))
+}
+
+/// `X::Comp.gist` of an exception raised at compile time (`.is-compile-time`):
+/// the `===SORRY!===` heading, the message, `at FILE:LINE` and the excerpt
+/// around `<HERE>` (#19994). An `X::Undeclared::Symbols` report names each
+/// symbol's line itself, so its gist is the heading and the message alone.
+// Cost: O(m + h), m = chars of the message, h = chars of the excerpt and
+// the expectations.
+fn compile_time_gist(target: &Value, message: &str) -> Option<String> {
+    let set = |name: &str| {
+        attr(target, name)
+            .map(|v| v.deref_container())
+            .filter(|v| !v.is_nil() && !matches!(v.view(), ValueView::Package(_)))
+    };
+    if !set("is-compile-time")?.truthy() {
+        return None;
+    }
+    let file = set("filename").map(|f| f.to_string_value());
+    let mut out = match &file {
+        Some(file) => format!("===SORRY!=== Error while compiling {file}\n"),
+        None => "===SORRY!=== Error while compiling:\n".to_string(),
+    };
+    out.push_str(message);
+    if class_of(target) == "X::Undeclared::Symbols" {
+        return Some(out);
+    }
+    let line = set("line").map(|l| l.to_string_value()).unwrap_or_default();
+    out.push_str(&format!("\nat {}:{line}", file.unwrap_or_default()));
+    if let Some(pre) = set("pre") {
+        let post = set("post").map(|p| p.to_string_value()).unwrap_or_default();
+        out.push_str(&format!("\n------> {}<HERE>{post}", pre.to_string_value()));
+    }
+    let expected = set("highexpect")
+        .map(|h| crate::value::to_list::value_to_list(&h))
+        .unwrap_or_default();
+    if !expected.is_empty() {
+        out.push_str("\n    expecting any of:");
+        for one in expected {
+            out.push_str(&format!("\n        {}", one.to_string_value()));
+        }
+    }
+    Some(out)
 }
 
 /// Rakudo's `Exception.Str` placeholder for an exception with no usable

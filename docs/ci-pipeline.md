@@ -5,7 +5,7 @@ this — run both full suites before publishing, trust `main`, fix forward — a
 
 ## Job layout
 
-CI does not invoke `make test`; it runs the steps individually. **`test-suites` builds the release binary itself and runs every suite on it** — it is the binary's only consumer, so a separate build job would only add a runner slot and a queue wait ([ADR-11581](adr/11581-ci-runner-budget.md)). `test-suites` runs **both** the TAP suite (`prove t/`) and `make roast` on it (`MUTSU_BIN=target/release/mutsu`); local `make test` matches (see `docs/adr/0075-make-test-runs-tap-on-release-binary.md`, superseding ADR-0014). `test-check` runs fmt, clippy and the unit tests (`cargo test --test-threads=1` with `MUTSU_GC=on`, the configuration that ships). The **`debug-tap` job runs `prove t/` on its own debug binary** with default runtime settings — that is where the `debug_assert!`s in `src/` get their suite-wide pass, so do not "align" it onto release. `debug-tap` and `wasm-e2e` are **post-merge only** ([ADR-11581](adr/11581-ci-runner-budget.md)): skipped on pull requests, run on `main` and in the release gate. `test` is an **aggregator job**: it runs nothing and exists only to keep the required-status-check name the `main` ruleset asks for, failing when `test-check`, `test-suites` or (outside a pull request) `debug-tap` did. `cargo test` is debug everywhere. A *debug* run of a heavy file is ~3.3x slower than release, so a local timeout on one does not by itself indicate a real failure — confirm on `target/release/mutsu` before assuming a regression.
+CI does not invoke `make test`; it runs the steps individually. **`test-suites` builds the release binary itself and runs every suite on it** — it is the binary's only consumer, so a separate build job would only add a runner slot and a queue wait ([ADR-11581](adr/11581-ci-runner-budget.md)). `test-suites` runs **both** the TAP suite (`prove t/`) and `make roast` on it (`MUTSU_BIN=target/release/mutsu`); local `make test` matches (see `docs/adr/0075-make-test-runs-tap-on-release-binary.md`, superseding ADR-0014). `test-check` runs fmt, clippy and the unit tests (`cargo test --test-threads=1` with `MUTSU_GC=on`, the configuration that ships). The **`debug-tap` job runs `prove t/` on its own debug binary** with default runtime settings — that is where the `debug_assert!`s in `src/` get their suite-wide pass, so do not "align" it onto release. `debug-tap` and `wasm-e2e` are **post-merge only** ([ADR-11581](adr/11581-ci-runner-budget.md)): skipped on pull requests, run on `main` and in the release gate. The exception is `wasm-e2e`, which also runs on a PR that touches its own inputs ([ADR-19929](adr/19929-wasm-e2e-runs-on-prs-that-touch-its-inputs.md)). `test` is an **aggregator job**: it runs nothing and exists only to keep the required-status-check name the `main` ruleset asks for, failing when `test-check`, `test-suites` or (outside a pull request) `debug-tap` did. `cargo test` is debug everywhere. A *debug* run of a heavy file is ~3.3x slower than release, so a local timeout on one does not by itself indicate a real failure — confirm on `target/release/mutsu` before assuming a regression.
 
 ## Runner budget ([ADR-11581](adr/11581-ci-runner-budget.md))
 
@@ -14,11 +14,15 @@ the free plan's 20 concurrent hosted jobs, shared by every PR run, every run on 
 and the nightly sweeps. At ~100 merges a day, PR runs queued for 5-15 minutes per job. So since
 2026-10-03:
 
-- **`wasm-e2e` and `debug-tap` do not run on pull requests.** They run on every other `ci.yml` run:
-  hourly on `main`, `workflow_dispatch`, and the release gate. A PR still fails if the wasm32 build
-  does not compile (`lint-configs`) or a `cargo test` debug assertion fires (`test-check`). A PR
-  touching wasm-specific code or debug-assertion paths should dispatch `ci.yml` on its branch
-  ("Use workflow from") before merging.
+- **`wasm-e2e` and `debug-tap` do not run on most pull requests.** They run on every other `ci.yml`
+  run: hourly on `main`, `workflow_dispatch`, and the release gate. A PR still fails if the wasm32
+  build does not compile (`lint-configs`) or a `cargo test` debug assertion fires (`test-check`).
+  The exception is a PR that touches `wasm-e2e`'s own inputs: it runs `wasm-e2e`
+  ([ADR-19929](adr/19929-wasm-e2e-runs-on-prs-that-touch-its-inputs.md)). The inputs are `site/`,
+  the wasm bridge, `Cargo.toml`/`Cargo.lock`, the npm package build, the bench dashboard generator
+  and `ci.yml` itself; `scripts/ci-docs-only.sh --wasm-e2e` holds the list. A PR touching other
+  wasm-specific code or debug-assertion paths should still dispatch `ci.yml` on its branch ("Use
+  workflow from") before merging.
 - **The frontend has no opt-out to test.** The default level is what `prove t/` runs. The write
   direction of the RakuAST layer has its own ratchet, `scripts/rakuast-frontend.sh eval-check` (in
   `test-suites`): every file in `ci/rakuast-ast-eval-passing.txt` runs as `EVAL(slurp($f).AST)` and
@@ -66,7 +70,7 @@ admin, so an agent must never merge such a PR itself or use a ruleset bypass
 
 **A documentation-only PR skips the build jobs on purpose.** `ci.yml`'s `changes` job classifies the diff (`scripts/ci-docs-only.sh`); when every changed path is on that script's allowlist, the build jobs (`test-check`, `test-suites`, `debug-tap`, `lint-configs`, `wasm-e2e`) report `skipped`, which counts as success for branch protection, and the aggregator job that carries the required check name `test` passes on seeing that classification. So a checks listing showing those as skipped on a docs PR is **correct**, not a stuck CI — the PR is mergeable. The allowlist is not only prose: it is everything **no build job reads** — `docs/` (except `docs/lanes.md`, whose lane table `make check-next-issue` parses), `news/`, `old-design-docs/`, `raku-doc/`, `.claude/`, `.agents/`, `ecosystem/` (the zef parity ledger), `.github/**` *except* `ci.yml` and the `install-wasm-pack.sh` it runs, `scripts/*.py` *except* the ones a build job runs (`migrate-t-layout.py`, the `make checks` ratchets — listed in `is_doc_path`), and top-level `*.md` / `*.tsv` / `*.svg`. Anything else runs the full suite, including any nested `README.md`, all of `site/` (the wasm-e2e job loads `site/ecosystem.html` and checks it against `site/content/ecosystem.json`), every shell/`.mjs` script under `scripts/`, and `.github/workflows/ci.yml` itself — that file *defines* those jobs, so skipping them would merge an edit to the test pipeline that never ran once.
 
-If you add a new documentation directory, add it to the allowlist in that script, extend its `--self-test` cases, and add it to `bench.yml`'s `paths-ignore`. The reverse direction is enforced for you: `scripts/ci-docs-only.sh --check-inputs` (a `changes`-job step) scans the Makefile and `ci.yml` for every repository path they name and fails if any of them is on the allowlist, so wiring an allowlisted file into the build can no longer make an untested change look like documentation.
+If you add a new documentation directory, add it to the allowlist in that script, extend its `--self-test` cases, and add it to `bench.yml`'s `paths-ignore`. The reverse direction is enforced for you: `scripts/ci-docs-only.sh --check-inputs` (a `changes`-job step) scans the Makefile, `ci.yml` and the two site tests `ci.yml` runs (`site/e2e.test.mjs`, `site/concurrency.test.mjs`) for every repository path they name and fails if any of them is on the allowlist, so wiring an allowlisted file into the build can no longer make an untested change look like documentation.
 
 ## Runner labels are pinned
 

@@ -1089,6 +1089,16 @@ impl Compiler {
         {
             return custom_traits.is_empty();
         }
+        // The static half the BEGIN prologue splits off a declaration
+        // (`my $o;` of `my $o = 42`) only creates its container. Counting it
+        // as code shelled a role-composing class that followed it in the
+        // prologue ahead of the earlier declarations, so the role body ran
+        // there out of order and then again in place (#20001).
+        if let Stmt::VarDecl { marks, .. } = stmt
+            && (marks.static_half || marks.static_bind_half)
+        {
+            return true;
+        }
         matches!(
             stmt,
             Stmt::SetLine(..)

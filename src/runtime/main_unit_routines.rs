@@ -84,6 +84,14 @@ impl Interpreter {
 
     /// Whether `unit` is the main program, or an `EVAL` compiled inside it.
     // Cost: O(e), e = nesting of `EVAL`s (bounded).
+    /// Whether the main program's own routines are visible to the code
+    /// running now: it belongs to the main unit or an `EVAL` nested in it,
+    /// as [`Self::main_routine_visible_here`] decides per key.
+    // Cost: O(d), d = EVAL nesting depth (bounded by 64).
+    pub(crate) fn main_shadow_visible_here(&self) -> bool {
+        self.is_main_lineage(self.current_unit) && self.is_main_lineage(self.executing_unit_sym())
+    }
+
     pub(super) fn is_main_lineage(&self, unit: Symbol) -> bool {
         let mut unit = Some(unit);
         for _ in 0..64 {

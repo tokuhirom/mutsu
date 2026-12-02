@@ -1384,8 +1384,32 @@ impl Interpreter {
         stmts: &[Stmt],
         origin: Option<&crate::opcode::CompiledCode>,
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
+        self.compile_block_raw_in(stmts, origin, false)
+    }
+
+    /// [`Self::run_block_raw`] for a statement of a role body, which a role's
+    /// registration or composition runs on its own: it compiles as a role
+    /// body's, so a `sub` it declares has the role body, not the program
+    /// scope, as its lexical outer, and reads the composition's type captures
+    /// through the frames that call it, as the role's methods do (#19980).
+    // Cost: O(n), n = size of the statement.
+    pub(crate) fn run_role_body_stmt(&mut self, stmt: &Stmt) -> Result<(), RuntimeError> {
+        let (code, compiled_fns) = self.compile_block_raw_in(std::slice::from_ref(stmt), None, true);
+        self.run_compiled_block_raw(&code, &compiled_fns)
+    }
+
+    // Cost: O(n) in the body, plus O(a) for a = `origin`'s `&`-lexicals.
+    fn compile_block_raw_in(
+        &self,
+        stmts: &[Stmt],
+        origin: Option<&crate::opcode::CompiledCode>,
+        role_body: bool,
+    ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
         let (mut compiler, compile_unit) = self.block_compiler();
         compiler.static_class_hidden = self.current_class_is_hidden();
+        if role_body {
+            compiler.enter_role_body();
+        }
         if let Some(origin) = origin {
             compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
             compiler.seed_enclosing_terms_from(origin);
@@ -1431,6 +1455,11 @@ impl Interpreter {
     /// under must not qualify them, or `$b = 6` after `my $b = 1` in a role
     /// body writes a stray `R::b` and never the variable the role's methods
     /// closed over (#14616).
+    ///
+    /// The statement is a role body's, so it compiles as one: a `sub` it
+    /// declares has the role body, not the program scope, as its lexical
+    /// outer, and reads the composition's type captures through the frames
+    /// that call it, as the role's methods do (#19980).
     // Cost: O(n + l), n = size of the statement, l = number of lexicals.
     pub(crate) fn run_block_raw_with_body_lexicals(
         &mut self,
@@ -1440,12 +1469,10 @@ impl Interpreter {
         if stmts.is_empty() {
             return Ok(());
         }
-        if lexicals.is_empty() {
-            return self.run_block_raw(stmts);
-        }
         let (mut compiler, compile_unit) = self.block_compiler();
         compiler.static_class_hidden = self.current_class_is_hidden();
         compiler.package_body_lexicals = lexicals.clone();
+        compiler.enter_role_body();
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(compile_unit);
         let (mut code, mut fns) = compiler.compile(stmts);
         self.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);

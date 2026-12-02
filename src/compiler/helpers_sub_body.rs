@@ -294,8 +294,10 @@ impl Compiler {
             .and_then(|s| Self::is_definite_return_spec(s))
             .unwrap_or(false);
         let mut sub_compiler = Compiler::new();
-        // A routine nested in a fatal scope fatalizes its call results too.
-        sub_compiler.fatalize_calls = self.fatalize_active();
+        // A routine nested in a fatal scope fatalizes its call results too,
+        // and so does one whose own body holds `use fatal` anywhere.
+        sub_compiler.fatalize_calls =
+            self.fatalize_active() || Self::scope_declares_use_fatal(body);
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
@@ -678,9 +680,12 @@ impl Compiler {
         sub_compiler.code.source_line = self.last_source_line;
         sub_compiler.code.declared_in_routine = self.is_routine || self.lexically_in_routine;
         // ADR-12529 phase 3: declared outside every routine and closure body,
-        // so the program scope is this routine's lexical outer.
-        sub_compiler.code.outer_is_unit =
-            !(self.is_routine || self.lexically_in_routine || self.in_closure_body);
+        // so the program scope is this routine's lexical outer. A role body is
+        // a scope between the two, as for a role method (#19980).
+        sub_compiler.code.outer_is_unit = !(self.is_routine
+            || self.lexically_in_routine
+            || self.in_closure_body
+            || self.in_role_body);
         sub_compiler.code.declared_in_block = self.lexically_in_block || self.in_closure_body;
         // The import regions of the blocks the declaration sits in: the frame
         // does not hide what those blocks imported
@@ -1501,8 +1506,10 @@ impl Compiler {
         let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
         let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
         let mut sub_compiler = Compiler::new();
-        // A closure nested in a fatal scope fatalizes its call results too.
-        sub_compiler.fatalize_calls = self.fatalize_active();
+        // A closure nested in a fatal scope fatalizes its call results too,
+        // and so does one whose own body holds `use fatal` anywhere.
+        sub_compiler.fatalize_calls =
+            self.fatalize_active() || Self::scope_declares_use_fatal(body);
         sub_compiler.rw_tail = rw_tail;
         sub_compiler.rw_tail_block = rw_tail_block;
         if rw_tail_block {
