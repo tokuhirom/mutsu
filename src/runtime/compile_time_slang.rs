@@ -74,20 +74,13 @@ impl Interpreter {
         // Rakudo runs the actions and the package declarations at parse time,
         // interleaved. mutsu declares and composes a package only when the
         // unit runs, so an action run at parse time would run ahead of all of
-        // them (#19948). The unit's replay of the actions (ADR-17243,
-        // ADR-17741) runs each at its declaration's run-time position, just
-        // before its package composes: a slang whose action roles the unit can
-        // name keeps the activation interpreter's host and that replay. One
-        // whose roles are lexical to its module, which the replay cannot
-        // compose, is hosted here and its meta-objects are minted at parse
-        // time (ADR-19903).
+        // them (#19948). Such a slang keeps the activation interpreter's host,
+        // whose actions the unit replays (ADR-17243, ADR-17741) at the
+        // declaration's run-time position, just before its package composes.
         // TODO: declare and compose a package when the parser closes its body
-        // (ADR-19959); then every declarator slang is hosted here and the
-        // replays go.
-        if hosted
-            && rules.iter().any(|rule| declares_through_host(&rule.name))
-            && self.slang_replay_roles_known(&Value::array(action_roles.clone()))
-        {
+        // (ADR-19959); then declarator slangs are hosted here, their
+        // meta-objects minted at parse time (ADR-19903), and the replays go.
+        if hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
             return Ok(());
         }
 
