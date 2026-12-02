@@ -667,6 +667,9 @@ impl Trace for ArrayData {
         if let Some(d) = &self.default {
             d.gc_trace(visit);
         }
+        if let Some(tail) = &self.lazy_tail {
+            tail.source.gc_trace(visit);
+        }
     }
 
     fn drop_gc_edges(&mut self) {
@@ -677,6 +680,7 @@ impl Trace for ArrayData {
         self.head = 0;
         self.native = None;
         self.default = None;
+        self.lazy_tail = None;
     }
 }
 
@@ -787,6 +791,9 @@ impl ArrayData {
         }
         if let Some(d) = &self.default {
             visitor.visit_value(d);
+        }
+        if let Some(tail) = &self.lazy_tail {
+            visitor.visit_value(&tail.source);
         }
     }
 }

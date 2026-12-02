@@ -128,6 +128,7 @@ macro_rules! loan_env {
 mod vm_amp_var_scope;
 mod vm_arith_int_ops;
 mod vm_arith_ops;
+mod vm_array_lazy_tail;
 mod vm_baggy_subclass_delegate;
 mod vm_bitwise_ops;
 mod vm_call_frame;
