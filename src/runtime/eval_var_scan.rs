@@ -26,6 +26,7 @@ use crate::regex_tree::RegexNode;
 mod adverb_names;
 mod forward;
 mod suggest;
+mod type_vars;
 mod lowered_decls;
 mod refs;
 use refs::{VarRefs, later_param_in_where};
@@ -177,7 +178,7 @@ struct UndeclaredVars<'a> {
 }
 
 impl UndeclaredVars<'_> {
-    fn declare(&mut self, name: &str) {
+    pub(super) fn declare(&mut self, name: &str) {
         let scope = self.scopes.last_mut().expect("the unit scope");
         // A sigiled term (`constant term:<$box>`) is used by its whole name.
         if name.starts_with('$') {
@@ -190,7 +191,7 @@ impl UndeclaredVars<'_> {
         }
     }
 
-    fn is_declared(&self, name: &str) -> bool {
+    pub(super) fn is_declared(&self, name: &str) -> bool {
         self.scopes.iter().any(|s| s.contains(name))
             || adverb_names::use_keys(name).any(|key| self.scopes.iter().any(|s| s.contains(&key)))
     }
@@ -214,7 +215,7 @@ impl UndeclaredVars<'_> {
     /// unit's own code sees: a unit run without an outer context sees the
     /// setting only.
     // Cost: O(d) hash probes, d = env tiers.
-    fn env_declares(&self, name: &str) -> bool {
+    pub(super) fn env_declares(&self, name: &str) -> bool {
         self.interp.env().contains_key(name) && !self.interp.repl_unit_hides(name)
     }
 
@@ -222,7 +223,7 @@ impl UndeclaredVars<'_> {
     /// later in its source (`CompiledCode::eval_scope_names`): the run-time
     /// env does not hold a lexical declared after the call yet (#10511).
     // Cost: O(|name|).
-    fn caller_scope_declares(&self, name: &str) -> bool {
+    pub(super) fn caller_scope_declares(&self, name: &str) -> bool {
         self.caller_code().is_some_and(|code| code.eval_scope_names.contains(name))
     }
 
@@ -272,6 +273,9 @@ impl UndeclaredVars<'_> {
     }
 
     fn undeclared_scalar(&self, name: &str) -> Option<Undeclared> {
+        if let Some(verdict) = self.undeclared_type_var(name) {
+            return verdict;
+        }
         if is_exempt(name)
             || self.is_declared(name)
             || self.placeholder_names.contains(name)
@@ -440,6 +444,7 @@ impl UndeclaredVars<'_> {
     /// which every method of the body sees, wherever they are declared.
     fn type_body(&mut self, body: &[Stmt], stmt: &Stmt) {
         self.in_scope(|v| {
+            v.declare_type_body_vars(stmt);
             // `has ($a, $b)` arrives as a synthetic block of declarations.
             let mut pending = vec![body];
             while let Some(list) = pending.pop() {
