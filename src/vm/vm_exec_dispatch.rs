@@ -4158,7 +4158,11 @@ impl Interpreter {
                         Some(val.clone()),
                     ) {
                         Ok((result, _)) => result,
-                        Err(_) => Value::truth(runtime::types::value_is_defined(&val)),
+                        // An exception the method throws is the program's,
+                        // as for any other method call: answering the
+                        // built-in definedness instead swallowed it, and the
+                        // enclosing CATCH resumed after the call (EEL).
+                        Err(e) => return Err(e),
                     }
                 } else {
                     Value::truth(runtime::types::value_is_defined(&val))
