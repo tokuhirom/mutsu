@@ -47,8 +47,7 @@ fn a_pure_entry_declines_a_mut_row() {
 /// every arity it takes; a slurpy row answers a call longer than the masks go.
 #[test]
 fn a_mut_row_is_in_the_mut_name_mask() {
-    for (id, row) in rows().enumerate().filter(|(_, row)| row.handler.is_mut()) {
-        let packed = super::super::row(super::super::RowId::from_bits(id as u16));
+    for row in rows().filter(|row| row.handler.is_mut()) {
         let name = Symbol::intern(row.name);
         for arity in row.arities() {
             assert!(

@@ -29,8 +29,8 @@
 
 #![allow(long_running_const_eval)]
 
-use super::table::GROUPS;
 use super::packed_row::PackedRow;
+use super::table::GROUPS;
 use super::{MethodRow, RowFlags};
 use crate::value::{DispatchShape, const_str_eq};
 

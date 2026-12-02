@@ -31,7 +31,9 @@ pub(super) static GROUPS: &[&[&[MethodRow]]] = &[
 /// Every row of every group, in registration order.
 #[cfg(test)]
 pub(super) fn all_rows() -> impl Iterator<Item = &'static MethodRow> {
-    GROUPS.iter().flat_map(|families| families.iter().flat_map(|rows| rows.iter()))
+    GROUPS
+        .iter()
+        .flat_map(|families| families.iter().flat_map(|rows| rows.iter()))
 }
 
 /// What a call's receiver is to the table: an instance of a shape, or the type
@@ -484,9 +486,9 @@ pub(crate) fn class_method_owner(owner: &str) -> bool {
 // Cost: O(k), k = rows named `method`.
 pub(crate) fn owner_has_row(owner: &str, method: &str) -> bool {
     NAMES.binary_search(method).is_ok_and(|name| {
-        rows_named(name)
-            .iter()
-            .any(|&id| ALL[usize::from(id)].owner() == owner && ALL[usize::from(id)].flags.in_force())
+        rows_named(name).iter().any(|&id| {
+            ALL[usize::from(id)].owner() == owner && ALL[usize::from(id)].flags.in_force()
+        })
     })
 }
 

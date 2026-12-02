@@ -135,8 +135,8 @@ pub(crate) use implicit_named::{strip_undeclared_nameds, strip_undeclared_nameds
 pub(crate) use mutating::owners_of as mut_owners_of;
 pub(crate) use mutating::type_object_owners as mut_type_object_owners;
 pub(crate) use owner_pure::invoke_owner_pure;
-pub(crate) use place::ReceiverPlace;
 pub(crate) use packed_row::PackedRow;
+pub(crate) use place::ReceiverPlace;
 pub(crate) use row::{Handler, MethodRow, Named, NamedFn, NarrowFn, RowFlags};
 #[cfg(test)]
 use table::all_rows;
