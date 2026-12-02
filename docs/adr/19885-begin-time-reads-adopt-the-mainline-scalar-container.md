@@ -1,6 +1,6 @@
 # ADR-19885: BEGIN-time reads of a mainline scalar share the container its declaration fills
 
-- **Status**: Proposed
+- **Status**: Accepted (approved by the maintainer, 2026-12-02; open questions decided below)
 
 ## Context
 
@@ -45,7 +45,7 @@ So the gap is confined to **scalars declared in the unit mainline**:
 - A package or class body does *not* share the compile-time container on rakudo.
   mutsu shares it there today, which is the opposite divergence (see Open questions).
 
-## Decision (proposed)
+## Decision
 
 A BEGIN-time or registration-time read of a **mainline scalar whose declaration
 has not run yet** yields a shared cell (`ContainerRef`), recorded on the
@@ -109,11 +109,13 @@ once (the mainline runs once), and the record is then dropped.
   but it is a wrong answer in module code that builds data in traits, and the
   rule (`AGENTS.md`) is to match rakudo unless the maintainer decides otherwise.
 
-## Open questions
+## Decided questions
 
-1. Precompiled units: serialize the adoption record, or accept by-value BEGIN
-   captures in precompiled modules?
-2. Package and class bodies: mutsu shares the compile-time container there
-   (`3` and `1` in the table), and rakudo does not. Fix that in the same change
-   (those bodies would get `Fresh` containers on their run), or leave it as a
-   separate issue?
+The maintainer decided both on 2026-12-02:
+
+1. **Precompiled units**: out of scope for the first implementation. BEGIN captures
+   in precompiled modules stay by-value for now. Serializing the adoption record is
+   [#20021](https://github.com/tokuhirom/mutsu/issues/20021).
+2. **Package and class bodies**: not changed here. Giving those bodies a `Fresh`
+   container on their run, as rakudo does, is
+   [#20022](https://github.com/tokuhirom/mutsu/issues/20022).
