@@ -1,6 +1,6 @@
 # ADR-19760: An `Array` carries its unreified lazy tail; `@a = <lazy>` stores into the same `ArrayData`
 
-- **Status**: Proposed (2026-12-03, awaiting the maintainer's decision)
+- **Status**: Accepted (2026-12-03, the maintainer approved PR #19984)
 - **Issue**: [#19760](https://github.com/tokuhirom/mutsu/issues/19760)
 - **Related**: [ADR-0034](0034-seq-reification-is-in-place-and-distinct-from-consumption.md),
   [ADR-0119](0119-seq-sources-pulled-a-prefix-at-a-time.md),
