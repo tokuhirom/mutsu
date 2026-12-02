@@ -8951,8 +8951,32 @@ impl CompiledCode {
     }
 
     fn mark_name_access_slots(&self, start: usize, end: usize, slots: &mut [bool]) {
+        self.mark_name_access_slots_with(start, end, slots, true);
+    }
+
+    /// [`Self::mark_name_access_slots`]; with `slotted_incdec` false, an
+    /// `++`/`--` that carries its slot is not counted as a by-name access.
+    // Cost: O(n * l), n = ops in range, l = locals of this chunk.
+    fn mark_name_access_slots_with(
+        &self,
+        start: usize,
+        end: usize,
+        slots: &mut [bool],
+        slotted_incdec: bool,
+    ) {
         let end = end.min(self.ops.len());
         for op in &self.ops[start.min(end)..end] {
+            if !slotted_incdec
+                && matches!(
+                    op,
+                    OpCode::PostIncrement(_, Some(_))
+                        | OpCode::PostDecrement(_, Some(_))
+                        | OpCode::PreIncrement(_, Some(_))
+                        | OpCode::PreDecrement(_, Some(_))
+                )
+            {
+                continue;
+            }
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
                 | OpCode::GetLexFree { name_idx: idx, .. }
@@ -10531,10 +10555,11 @@ impl CompiledCode {
                             *needed = true;
                         }
                     }
-                    self.mark_name_access_slots(
+                    self.mark_name_access_slots_with(
                         op_idx + 1,
                         spec.body_end as usize,
                         &mut for_loop_slots,
+                        false,
                     );
                 }
                 OpCode::BlockScope { end, .. } => {
