@@ -113,7 +113,12 @@ pub(crate) fn at_key(target: &Value, _args: &[Value]) -> Option<Result<Value, Ru
     Some(Ok(if is_type_object(target) {
         Value::package(crate::symbol::wk::any())
     } else {
-        RuntimeError::assoc_indexing_failure(&crate::value::types::what_type_name(target))
+        // A List is named `List`, not `Array` (`:g`'s List `$/`, `$<n>`).
+        let name = match target.view() {
+            ValueView::Array(..) => crate::value::type_name::value_type_name(target).to_string(),
+            _ => crate::value::types::what_type_name(target),
+        };
+        RuntimeError::assoc_indexing_failure(&name)
     }))
 }
 

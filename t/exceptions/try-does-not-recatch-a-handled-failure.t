@@ -21,12 +21,13 @@ for <defined Bool so> -> $handler {
     nok $!.defined, "a Failure handled by .$handler is not re-caught";
 }
 
-# The same one call deep, which is the shape `lives-ok` uses
-# (`try { $code(); }` in rakudo's Test.rakumod).
+# One call deep it is different: a `try` block passes every call result
+# through FATALIZE, which throws a Failure even when it was handled (#18624;
+# rakudo 2026.11 agrees).
 {
     my &c = { my $f = "foo"[2]; $f.defined; $f };
     try { c() };
-    nok $!.defined, 'nor is one returned from a called block';
+    ok $! ~~ X::OutOfRange, 'one returned from a called block is thrown by FATALIZE';
 }
 
 # A try that yields an ordinary value still clears $!.

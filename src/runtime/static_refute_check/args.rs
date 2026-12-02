@@ -32,7 +32,9 @@ pub(super) fn static_arg(arg: &Expr, typed_vars: &HashMap<&str, &str>) -> Option
         }
         // A core type object (`f(Str)`); a smiley (`Int:D`) is a run-time check.
         Expr::BareWord(name) => core_type_object(name),
-        Expr::Var(name) => typed_vars.get(name.as_str()).and_then(|ty| core_type_object(ty)),
+        Expr::Var(name) => typed_vars
+            .get(name.as_str())
+            .and_then(|ty| core_type_object(ty)),
         _ => None,
     }
 }

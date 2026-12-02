@@ -281,6 +281,14 @@ impl Interpreter {
         if crate::qualified::is_qualified_str(name) {
             return None;
         }
+        // A core type name the registry does not hold (`Instant`, `Str`) is
+        // that core type, never a user class whose `::`-tail spells it
+        // (`Foo::Instant`); and asking the short-name index would build it
+        // over every class, ~2.8M instructions once per process, for every
+        // `.^mro` of a core type (#19893).
+        if crate::runtime::Interpreter::is_builtin_type(name) {
+            return None;
+        }
         let key = reg.class_key_by_short_name(name)?;
         reg.classes
             .get(key)
