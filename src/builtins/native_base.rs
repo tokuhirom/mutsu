@@ -216,19 +216,7 @@ pub(crate) fn redirect(target: &Value, method: &str) -> Option<Value> {
     if answered_by_the_instance(method) && !stringifies_as_payload(&payload, method) {
         return None;
     }
-    if payload_lacks(&payload, method) {
-        return None;
-    }
     (!returns_the_instance(&payload, method)).then_some(payload)
-}
-
-/// Whether the payload's own type does not declare `method`, so the instance
-/// answers it through the method its class inherits instead: a List or Array
-/// declares no `AT-KEY`, so an `is Array` subclass reaches `Any.AT-KEY`,
-/// whose Failure names the subclass (#19892).
-// Cost: O(1).
-fn payload_lacks(payload: &Value, method: &str) -> bool {
-    method == "AT-KEY" && matches!(payload.view(), ValueView::Array(..))
 }
 
 /// Whether `method` is a string coercion an `is Pair` or `is Range` subclass
@@ -270,10 +258,7 @@ pub(crate) fn dispatch(
     if args.is_empty() && returns_the_instance(&payload, method) {
         return Some(Ok(target.clone()));
     }
-    if answered_by_the_instance(method)
-        || payload_lacks(&payload, method)
-        || own_row_answers(target, method_sym, args.len())
-    {
+    if answered_by_the_instance(method) || own_row_answers(target, method_sym, args.len()) {
         return None;
     }
     match args {
