@@ -1064,9 +1064,12 @@ impl Interpreter {
         // state lives on the Interpreter, so continuing at the recorded ip is
         // exactly what the interpreter would have done); everything else
         // (control signals, exceptions) propagates to the caller unchanged.
+        // A parkable `start` body's own ranges stay interpreted, so an `await`
+        // in them runs where it can park (ADR-19820 §2).
         #[cfg(feature = "jit")]
-        if let Some(r) =
-            crate::vm::vm_jit::try_enter_range(self, code, start, end, compiled_fns, entry_poll)
+        if !self.in_task_root_frame(code)
+            && let Some(r) =
+                crate::vm::vm_jit::try_enter_range(self, code, start, end, compiled_fns, entry_poll)
         {
             return self.finish_native_range(code, start, end, compiled_fns, r);
         }
@@ -1121,6 +1124,24 @@ impl Interpreter {
     // Cost: O(1) per dispatched op (an `ip` compare for the back-edge poll plus `exec_one`); a `goto`
     // pays `find_label_target`, O(p), p = ops of the chunk.
     fn run_range_from(
+        &mut self,
+        code: &CompiledCode,
+        from: usize,
+        start: usize,
+        end: usize,
+        compiled_fns: &CompiledFns,
+        entry_poll: bool,
+    ) -> Result<(), RuntimeError> {
+        // A nested range: an `await` inside parks only when the construct
+        // running it can resume it (`TaskPark::ranges`).
+        self.enter_task_range();
+        let r = self.run_range_from_inner(code, from, start, end, compiled_fns, entry_poll);
+        self.leave_task_range();
+        r
+    }
+
+    // Cost: as `run_range_from`.
+    fn run_range_from_inner(
         &mut self,
         code: &CompiledCode,
         from: usize,

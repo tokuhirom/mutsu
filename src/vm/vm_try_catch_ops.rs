@@ -134,9 +134,15 @@ impl Interpreter {
         let body_start = try_ip + 1;
         // A lazy-gather pull that suspended inside this body re-enters here:
         // continue where it stopped instead of replaying the body.
-        let run_start = self
-            .take_try_catch_gather_resume(code, try_ip)
-            .unwrap_or(body_start);
+        let run_start = match self.take_try_catch_gather_resume(code, try_ip) {
+            Some(at) => {
+                // A parked `await` resuming here gets this body's operand
+                // stack back (ADR-19820 §2); a `gather` resume has none.
+                self.resume_body_stack();
+                at
+            }
+            None => body_start,
+        };
         let catch_begin = catch_start as usize;
         let control_begin = control_start as usize;
         let end = body_end as usize;
@@ -197,7 +203,11 @@ impl Interpreter {
         // Guard the protected body with a panic->X:: boundary so an internal
         // Rust panic (overflow/OOB/unwrap) raised anywhere inside it becomes a
         // catchable exception routed to the CATCH handler, instead of crashing.
-        let body_result = self.run_range_guarded(code, run_start, catch_begin, compiled_fns);
+        // The protected body resumes exactly from `ForLoopResumeState::TryCatch`,
+        // so a parked `await` in it may unwind through this region.
+        let body_result = self.as_resumable_construct(|vm| {
+            vm.run_range_guarded(code, run_start, catch_begin, compiled_fns)
+        });
         // A genuine `try` *evaluates* its value, so a `Proxy` the body produced
         // is FETCHed inside the protected region: a throwing FETCH is caught
         // here and the `try` yields Nil, exactly as rakudo does. The container
@@ -231,6 +241,11 @@ impl Interpreter {
             // A lazy-gather take-limit suspension is not an exception: CATCH
             // never sees it and the region does not end (#9585).
             Err(e) if Self::is_gather_take_limit_signal(&e) => {
+                Err(self.park_try_catch_gather_suspend(code, try_ip, catch_begin, e))
+            }
+            // A parked `await` is not an exception either (ADR-19820 §2).
+            Err(e) if Self::is_await_park(&e) => {
+                self.split_parked_body_stack(saved_depth);
                 Err(self.park_try_catch_gather_suspend(code, try_ip, catch_begin, e))
             }
             // `fail` lexically inside a routine returns a Failure from that

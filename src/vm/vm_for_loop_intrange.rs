@@ -17,6 +17,34 @@ impl Interpreter {
         loop_end: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        // Its iterations resume exactly from `ForLoopResumeState::IntRange`,
+        // so a parked `await` in its body may unwind through it (ADR-19820).
+        self.as_resumable_construct(|vm| {
+            vm.exec_for_loop_int_range_inner(
+                code,
+                spec,
+                start,
+                end_val,
+                inclusive,
+                body_start,
+                loop_end,
+                compiled_fns,
+            )
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn exec_for_loop_int_range_inner(
+        &mut self,
+        code: &CompiledCode,
+        spec: &ForLoopSpec,
+        start: i64,
+        end_val: i64,
+        inclusive: bool,
+        body_start: usize,
+        loop_end: usize,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
@@ -279,10 +307,19 @@ impl Interpreter {
             }
             crate::alloc_scope_end!(_sc_for_bind);
             'body_redo: loop {
-                let run_start = nested_entry.take().unwrap_or(body_start);
+                let run_start = match nested_entry.take() {
+                    Some(at) => {
+                        self.resume_body_stack();
+                        at
+                    }
+                    None => body_start,
+                };
                 crate::alloc_scope_named!(_sc_for_body, "op:ForLoop:iter-body");
                 #[cfg(feature = "jit")]
-                let body_res = match driver.entry(self, code, run_start, body_start, loop_end) {
+                let body_res = match (!self.in_task_root_frame(code))
+                    .then(|| driver.entry(self, code, run_start, body_start, loop_end))
+                    .flatten()
+                {
                     Some(drv) => {
                         let last = if inclusive { end_val } else { end_val - 1 };
                         let span = (body_start, loop_end);
@@ -358,8 +395,16 @@ impl Interpreter {
                     }
                     Err(e)
                         if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
+                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL
+                            || Self::is_await_park(&e) =>
                     {
+                        // A parked `await` (ADR-19820) re-runs its own op on
+                        // resume, with this body's operand stack handed back;
+                        // a `take` continues right after itself.
+                        let parked_await = Self::is_await_park(&e);
+                        if parked_await {
+                            self.split_parked_body_stack(stack_base);
+                        }
                         // Save for-loop state for gather coroutine resumption.
                         // A state already in the slot belongs to a loop nested
                         // inside this body: chain it (and re-enter the CURRENT
@@ -384,7 +429,7 @@ impl Interpreter {
                         if take_site.is_some() {
                             e.set_take_suspend_site(None);
                         }
-                        let resume_body_ip = take_site.map(|(_, t)| t + 1);
+                        let resume_body_ip = take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
                         self.async_state.gather_for_loop_resume =
                             Some(crate::value::ForLoopResumeState::IntRange {
                                 current: if nested.is_some() || resume_body_ip.is_some() {

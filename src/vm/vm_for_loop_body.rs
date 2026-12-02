@@ -227,6 +227,36 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         resume_index: usize,
     ) -> Result<bool, RuntimeError> {
+        // Its iterations resume exactly from `ForLoopResumeState::List`, so a
+        // parked `await` in its body may unwind through it (ADR-19820 §2).
+        self.as_resumable_construct(|vm| {
+            vm.exec_for_loop_body_from_inner(
+                code,
+                spec,
+                items,
+                live,
+                stream,
+                body_start,
+                loop_end,
+                compiled_fns,
+                resume_index,
+            )
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn exec_for_loop_body_from_inner(
+        &mut self,
+        code: &CompiledCode,
+        spec: &ForLoopSpec,
+        items: &[Value],
+        live: Option<&Value>,
+        stream: Option<&mut MapGrepStream>,
+        body_start: usize,
+        loop_end: usize,
+        compiled_fns: &CompiledFns,
+        resume_index: usize,
+    ) -> Result<bool, RuntimeError> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
@@ -1311,7 +1341,13 @@ impl Interpreter {
                 item
             };
             'body_redo: loop {
-                let run_start = nested_entry.take().unwrap_or(body_start);
+                let run_start = match nested_entry.take() {
+                    Some(at) => {
+                        self.resume_body_stack();
+                        at
+                    }
+                    None => body_start,
+                };
                 // An immutable Mix/Set/Bag yields immutable weights, and the
                 // multi-parameter bind is a RAW bind now (ADR-0045 row 16), so
                 // the parameter may be a `ContainerRef` promoted out of the
@@ -1654,8 +1690,16 @@ impl Interpreter {
                     }
                     Err(e)
                         if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
+                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL
+                            || Self::is_await_park(&e) =>
                     {
+                        // A parked `await` (ADR-19820) re-runs its own op on
+                        // resume, with this body's operand stack handed back;
+                        // a `take` continues right after itself.
+                        let parked_await = Self::is_await_park(&e);
+                        if parked_await {
+                            self.split_parked_body_stack(stack_base);
+                        }
                         // Save for-loop state for gather coroutine resumption.
                         // A state already in the slot belongs to a loop nested
                         // inside this body: chain it (and re-enter the CURRENT
@@ -1682,7 +1726,7 @@ impl Interpreter {
                         if take_site.is_some() {
                             e.set_take_suspend_site(None);
                         }
-                        let resume_body_ip = take_site.map(|(_, t)| t + 1);
+                        let resume_body_ip = take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
                         // Keep promoted items in the continuation snapshot.  A
                         // resumed gather may have let its consumer mutate an
                         // earlier element before the producer re-enters; the

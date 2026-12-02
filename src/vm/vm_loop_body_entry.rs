@@ -57,8 +57,9 @@ impl Interpreter {
         run_start: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        // A parkable `start` body's own loops stay interpreted (ADR-19820).
         #[cfg(feature = "jit")]
-        if run_start == entry.start {
+        if run_start == entry.start && !self.in_task_root_frame(code) {
             match entry.state {
                 EntryState::Native(f) => {
                     let r = crate::vm::vm_jit_loop_driver::enter_settled_range(
