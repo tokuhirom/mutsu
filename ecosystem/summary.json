@@ -1,9 +1,9 @@
 {
   "accepted_files": 15,
   "assertion_parity": 100.0,
-  "baseline_assertions": 199629,
-  "baseline_files": 5178,
-  "dist_parity": 99.3,
+  "baseline_assertions": 199809,
+  "baseline_files": 5187,
+  "dist_parity": 99.5,
   "distributions": 1693,
   "excluded_dists": [
     "App::MoarVM::Debug",
@@ -21,21 +21,21 @@
     "Template::HAML",
     "uniprop"
   ],
-  "file_parity": 99.8,
+  "file_parity": 99.9,
   "generated": "2026-12-02",
-  "generated_at": "2026-12-02T04:38:55Z",
-  "graded_distributions": 1340,
-  "green_distributions": 1330,
-  "mutsu_assertions": 199572,
-  "parity_files": 5168,
+  "generated_at": "2026-12-02T11:57:37Z",
+  "graded_distributions": 1342,
+  "green_distributions": 1335,
+  "mutsu_assertions": 199744,
+  "parity_files": 5180,
   "schema": 1,
   "status": {
     "blocked_dep": 3,
     "blocked_load": 10,
-    "green": 1333,
-    "no_baseline": 332,
-    "partial": 4,
-    "red": 11
+    "green": 1338,
+    "no_baseline": 330,
+    "partial": 5,
+    "red": 7
   },
   "status_table": [
     [
@@ -48,19 +48,19 @@
     ],
     [
       "green",
-      1330
+      1335
     ],
     [
       "no_baseline",
-      332
+      330
     ],
     [
       "partial",
-      4
+      5
     ],
     [
       "red",
-      6
+      2
     ],
     [
       "excluded",
