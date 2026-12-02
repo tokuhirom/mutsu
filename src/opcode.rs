@@ -8550,7 +8550,7 @@ pub(crate) struct CompiledCode {
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
-    pub(crate) task_park_shape: std::sync::OnceLock<bool>,
+    pub(crate) task_park_shape: std::sync::OnceLock<u8>,
     /// Memo of [`Self::capture_hidden_set`].
     pub(crate) capture_hidden_set: std::sync::OnceLock<Option<Arc<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built list of the env keys a closure capture probes by name
