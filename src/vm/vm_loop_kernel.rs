@@ -269,7 +269,7 @@ impl Interpreter {
             else {
                 return Ok(LoopOutcome::Declined);
             };
-            let Some(kernel) = self.kernel_for_call(cf, name_sym, pkg_sym, arity as usize, true)
+            let Some(kernel) = self.kernel_for_call(&cf, name_sym, pkg_sym, arity as usize, true)
             else {
                 return Ok(LoopOutcome::Declined);
             };
