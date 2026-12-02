@@ -1,14 +1,17 @@
 # ADR-17658: A Slip may share an `ArrayData` node (`IterationBuffer.Slip` without a copy)
 
-- **Status**: Proposed
+- **Status**: Accepted (option B; maintainer, 2026-12-02)
 - **Date**: 2026-12-02
-- **Deciders**: tokuhirom (pending), Claude
+- **Deciders**: tokuhirom, Claude
 - **Issue**: [#17658](https://github.com/tokuhirom/mutsu/issues/17658)
 - **Related**: [#12700](https://github.com/tokuhirom/mutsu/issues/12700) (IterationBuffer's
   two representations; untouched here), [#17942](https://github.com/tokuhirom/mutsu/pull/17942)
   (`.Seq` without a copy), ADR-0001 §7 (NaN-boxing)
 
-## Decision requested
+## Decision
+
+**Accepted: Option B.** A shared-storage Slip kind is added on the existing `Gc<ArrayData>`
+NaN-box helpers, with no new `unsafe` block. The question as it was put:
 
 **Should mutsu add a second, shared-storage representation of `Slip` (Option B, recommended),
 replace the Slip representation wholesale (Option A), or keep `IterationBuffer.Slip` a copy?**
