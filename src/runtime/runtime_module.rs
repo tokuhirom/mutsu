@@ -728,34 +728,6 @@ impl Interpreter {
                         .remove(module);
                 }
             }
-            // A re-`use` of an already-loaded module skips `load_module_inner`
-            // entirely (nothing new to register), so the importer-scoped
-            // class/role short-name aliasing that runs there on first load
-            // (see `run_modules.rs`, `new_types`) never fires for a second
-            // importer. Do the same copy here instead, from the aliases
-            // already recorded against the module's own name (populated by
-            // both that first-load pass and by `exec_register_class_op`'s own
-            // declaration-time write) into this importer's own entry — e.g.
-            // `DBDish::Pg::ErrorHandling`'s `use DBDish::Pg::Native;` loads
-            // it first (importer "GLOBAL"), and `DBDish::Pg`'s own `use
-            // DBDish::Pg::Native;` later must independently see `PGconn`
-            // bare too, even though the module itself is already loaded.
-            if let Some(module_aliases) = self.types.package_type_aliases.get(module).cloned() {
-                let importer_package = self.import_target_package_for_load();
-                let entry = crate::runtime::cow_table_mut(&mut self.types.package_type_aliases)
-                    .entry(importer_package)
-                    .or_default();
-                let module_owned_types_r = self.module.world.module_owned_types.read();
-                let exported = module_owned_types_r.get(module);
-                for (short, qualified) in module_aliases {
-                    // The module's own alias table also holds private types
-                    // and aliases it imported from dependencies. Copy only a
-                    // type this module declared and exported.
-                    if exported.is_some_and(|types| types.exported.contains(&qualified)) {
-                        entry.entry(short).or_insert(qualified);
-                    }
-                }
-            }
             let importer_package = self.import_target_package_for_load();
             self.copy_published_outer_packages(module, &importer_package);
             // #7797: same gap as the aliasing copy just above, for package-
@@ -767,6 +739,17 @@ impl Interpreter {
             if !import {
                 return Ok(());
             }
+            // A re-`use` of an already-loaded module skips `load_module_inner`,
+            // so give this importer the bare names of the types the `use`'s
+            // tags select here (#19906) -- e.g. `DBDish::Pg`'s own `use
+            // DBDish::Pg::Native;` must see `PGconn` bare even though
+            // `DBDish::Pg::ErrorHandling` loaded it first.
+            let alias_tags = if self.module.module_export_defs.contains_key(module) {
+                Self::export_hook_ordinary_tags(tags)
+            } else {
+                tags.to_vec()
+            };
+            self.import_exported_type_aliases(module, &alias_tags);
             self.rerun_module_export(module)?;
             // A module-defined EXPORT receives the positional use arguments
             // itself (`use JSON::Fast <immutable !pretty>`); its returned map
@@ -1356,6 +1339,9 @@ impl Interpreter {
                 for key in leaked_terms {
                     self.env.remove_sym(key);
                 }
+            }
+            if import {
+                self.import_exported_type_aliases(module, &import_tags);
             }
             if import
                 && let Err(err) = self.import_module(module, &import_tags)
