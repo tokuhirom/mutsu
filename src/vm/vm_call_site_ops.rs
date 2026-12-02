@@ -51,17 +51,15 @@ impl Interpreter {
                 arg_sources_idx,
                 literal_native_args,
                 static_arg_types,
-            } => {
-                self.exec_call_func_op(
-                    code,
-                    *name_idx,
-                    *arity,
-                    *arg_sources_idx,
-                    *literal_native_args,
-                    *static_arg_types,
-                    compiled_fns,
-                )
-            }
+            } => self.exec_call_func_op(
+                code,
+                *name_idx,
+                *arity,
+                *arg_sources_idx,
+                *literal_native_args,
+                *static_arg_types,
+                compiled_fns,
+            ),
             OpCode::CallFuncNamed {
                 name_idx,
                 arity,
@@ -69,18 +67,16 @@ impl Interpreter {
                 arg_sources_idx,
                 literal_native_args,
                 static_arg_types,
-            } => {
-                self.exec_call_func_named_op(
-                    code,
-                    *name_idx,
-                    *arity,
-                    *spec_idx,
-                    *arg_sources_idx,
-                    *literal_native_args,
-                    *static_arg_types,
-                    compiled_fns,
-                )
-            }
+            } => self.exec_call_func_named_op(
+                code,
+                *name_idx,
+                *arity,
+                *spec_idx,
+                *arg_sources_idx,
+                *literal_native_args,
+                *static_arg_types,
+                compiled_fns,
+            ),
             _ => unreachable!("exec_call_func_site on a non-CallFunc opcode"),
         };
         self.disarm_task_root_call();
