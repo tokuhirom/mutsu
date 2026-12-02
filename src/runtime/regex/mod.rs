@@ -58,6 +58,7 @@ mod regex_multi_dispatch;
 pub(crate) mod regex_scan_parse_memo;
 pub(crate) mod regex_prefilter;
 pub(crate) mod regex_prefilter_analysis;
+mod regex_prefilter_ascii;
 mod regex_prefilter_chain;
 mod regex_prefilter_chain_atom;
 mod regex_prefilter_composite;

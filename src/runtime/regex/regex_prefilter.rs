@@ -67,6 +67,7 @@
 
 use super::super::*;
 use super::regex_prefilter_analysis::{Analyzer, Derivation, derive};
+use super::regex_prefilter_ascii::{ASCII_SCAN_MIN, AsciiScan};
 use super::regex_prefilter_chain::{Chain, build_chain};
 use super::regex_prefilter_firstset::FirstSet;
 use super::regex_prefilter_inner::{InnerLiteral, required_inner_literal};
@@ -267,6 +268,12 @@ pub(crate) fn regex_scan_positions<'c>(
     // once, not about how far the caller happened to iterate before an early
     // return.
     let offered = chars.len().saturating_sub(from).saturating_add(1);
+    // A long all-ASCII subject is searched by bytes (`regex_prefilter_ascii`).
+    let ascii_text = || {
+        (chars.len() >= ASCII_SCAN_MIN)
+            .then(|| super::regex_helpers::current_ascii_subject(chars))
+            .flatten()
+    };
 
     if let Some(prefix) = prefilter.prefix.as_deref() {
         // A match must both contain the prefix at its start and be long
@@ -279,11 +286,13 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::LiteralPrefix,
             offered,
         );
+        let ascii = ascii_text().map(|t| Box::new(AsciiScan::literal(t, prefix)));
         return ScanPositions::Literal {
             chars,
             prefilter,
             pos: from,
             last,
+            ascii,
         };
     }
 
@@ -295,11 +304,13 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::LiteralPrefix,
             offered,
         );
+        let ascii = ascii_text().map(|t| Box::new(AsciiScan::literal(t, &needle)));
         return ScanPositions::Needle {
             chars,
             needle,
             pos: from,
             last,
+            ascii,
         };
     }
 
@@ -317,6 +328,7 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::InnerLiteral,
             offered,
         );
+        let ascii = ascii_text().map(|t| Box::new(AsciiScan::literal(t, &inner.literal)));
         return with_chain(
             ScanPositions::Inner {
                 chars,
@@ -326,6 +338,7 @@ pub(crate) fn regex_scan_positions<'c>(
                 search: from,
                 window_end: None,
                 exhausted: false,
+                ascii,
             },
             chars,
             prefilter,
@@ -343,12 +356,17 @@ pub(crate) fn regex_scan_positions<'c>(
             RegexPrefilterKind::FirstCharSet,
             offered,
         );
+        let ascii = prefilter
+            .first_sweep
+            .and_then(|set| AsciiScan::set(ascii_text()?, set))
+            .map(Box::new);
         return with_chain(
             ScanPositions::FirstChar {
                 chars,
                 prefilter: Arc::clone(&prefilter),
                 pos: from,
                 last,
+                ascii,
             },
             chars,
             prefilter,

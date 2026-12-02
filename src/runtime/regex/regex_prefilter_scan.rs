@@ -9,6 +9,7 @@
 //! [`super::regex_prefilter::regex_scan_positions`] for why that matters.
 
 use super::regex_prefilter::Prefilter;
+use super::regex_prefilter_ascii::AsciiScan;
 use super::regex_prefilter_find::find_literal;
 use std::sync::Arc;
 
@@ -23,6 +24,9 @@ pub(crate) enum ScanPositions<'c> {
         pos: usize,
         /// Inclusive last viable start.
         last: usize,
+        /// The subject's bytes and the search over them, when the subject
+        /// is a long all-ASCII one (`regex_prefilter_ascii`).
+        ascii: Option<Box<AsciiScan>>,
     },
     /// Positions where the value of the pattern's leading `$var` occurs: the
     /// variable was read once for the whole scan (nothing in a code-free
@@ -33,6 +37,9 @@ pub(crate) enum ScanPositions<'c> {
         pos: usize,
         /// Inclusive last viable start.
         last: usize,
+        /// The subject's bytes and the search over them, when the subject
+        /// is a long all-ASCII one (`regex_prefilter_ascii`).
+        ascii: Option<Box<AsciiScan>>,
     },
     /// Positions whose character is in the pattern's first-character set.
     FirstChar {
@@ -41,6 +48,9 @@ pub(crate) enum ScanPositions<'c> {
         pos: usize,
         /// Inclusive last viable start.
         last: usize,
+        /// The subject's bytes and the search over them, when the subject
+        /// is a long all-ASCII one (`regex_prefilter_ascii`).
+        ascii: Option<Box<AsciiScan>>,
     },
     /// Positions consistent with an occurrence of the pattern's required
     /// *inner* literal — each occurrence at `p` admits the window
@@ -61,6 +71,9 @@ pub(crate) enum ScanPositions<'c> {
         window_end: Option<usize>,
         /// The needle has no further occurrence, so no window can open again.
         exhausted: bool,
+        /// The subject's bytes and the search over them, when the subject
+        /// is a long all-ASCII one (`regex_prefilter_ascii`).
+        ascii: Option<Box<AsciiScan>>,
     },
     /// `inner` re-filtered by the pattern's ADR-0099 §5 NFA chain (see
     /// [`super::regex_prefilter::Prefilter::chain`]) — a purely additive
@@ -114,9 +127,14 @@ impl Iterator for ScanPositions<'_> {
                 prefilter,
                 pos,
                 last,
+                ascii,
             } => {
                 let needle = prefilter.prefix.as_deref().unwrap_or_default();
-                let Some(candidate) = find_literal(chars, needle, *pos, *last) else {
+                let found = match ascii {
+                    Some(a) => a.find_literal(needle.len(), *pos, *last),
+                    None => find_literal(chars, needle, *pos, *last),
+                };
+                let Some(candidate) = found else {
                     *pos = *last + 1;
                     return None;
                 };
@@ -129,8 +147,13 @@ impl Iterator for ScanPositions<'_> {
                 needle,
                 pos,
                 last,
+                ascii,
             } => {
-                let Some(candidate) = find_literal(chars, needle, *pos, *last) else {
+                let found = match ascii {
+                    Some(a) => a.find_literal(needle.len(), *pos, *last),
+                    None => find_literal(chars, needle, *pos, *last),
+                };
+                let Some(candidate) = found else {
                     *pos = *last + 1;
                     return None;
                 };
@@ -143,11 +166,16 @@ impl Iterator for ScanPositions<'_> {
                 prefilter,
                 pos,
                 last,
+                ascii,
             } => {
                 let set = prefilter.first.as_ref()?;
-                let Some(candidate) =
-                    set.find_admitted_swept(chars, *pos, *last, prefilter.first_sweep)
-                else {
+                let Some(candidate) = set.find_admitted_swept(
+                    chars,
+                    *pos,
+                    *last,
+                    prefilter.first_sweep,
+                    ascii.as_deref(),
+                ) else {
                     *pos = *last + 1;
                     return None;
                 };
@@ -163,6 +191,7 @@ impl Iterator for ScanPositions<'_> {
                 search,
                 window_end,
                 exhausted,
+                ascii,
             } => {
                 let inner = prefilter.inner.as_ref()?;
                 let set = prefilter.first.as_ref();
@@ -189,7 +218,11 @@ impl Iterator for ScanPositions<'_> {
                     if *exhausted {
                         return None;
                     }
-                    let Some(at) = find_literal(chars, &inner.literal, *search, usize::MAX) else {
+                    let found = match ascii {
+                        Some(a) => a.find_literal(inner.literal.len(), *search, usize::MAX),
+                        None => find_literal(chars, &inner.literal, *search, usize::MAX),
+                    };
+                    let Some(at) = found else {
                         *exhausted = true;
                         return None;
                     };
