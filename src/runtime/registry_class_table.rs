@@ -185,6 +185,18 @@ impl ClassTable {
             }))
     }
 
+    /// Whether the class `name` may declare attributes outside the built-in
+    /// exception table: false for a catalogue class the overlay does not
+    /// shadow and whose row declares none, answered without materializing
+    /// it, and for a name the table does not hold.
+    // Cost: O(|name| log R).
+    pub(crate) fn may_declare_attributes(&self, name: &str) -> bool {
+        self.overlay.contains_key(name)
+            || self
+                .row(name)
+                .is_some_and(catalogue::row_declares_attributes)
+    }
+
     /// The class names `self` has that `before`, an earlier copy of this
     /// table, did not: what a module load declared. Unlike diffing two
     /// [`Self::keys`] walks, it reads catalogue rows only where `before` hid

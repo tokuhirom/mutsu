@@ -259,6 +259,14 @@ pub(crate) fn materialize(index: usize) -> &'static CowTable<ClassDef> {
     })
 }
 
+/// Whether row `index`'s class declares attributes of its own, beyond the
+/// rakudo exception attributes deferred to the table: only the attribute
+/// rows do; an `X::` or core row is built with none.
+// Cost: O(1).
+pub(crate) fn row_declares_attributes(index: usize) -> bool {
+    index >= ATTR_START
+}
+
 /// Core row `core`'s class, as `build_builtin_registry` inserted it: its
 /// builder's literal, and -- for a built-in exception class -- its rakudo
 /// attributes marked for declaration on first access, as
@@ -323,6 +331,20 @@ mod tests {
         }
     }
 
+    /// `row_declares_attributes` answers for a row without building it.
+    #[test]
+    fn only_attribute_rows_declare_attributes() {
+        for index in 0..ATTR_START {
+            assert!(!row_declares_attributes(index), "{}", name(index));
+            assert!(
+                materialize(index).attributes.without_table().is_empty(),
+                "{}",
+                name(index)
+            );
+        }
+        assert!((ATTR_START..LEN).all(row_declares_attributes));
+    }
+
     #[test]
     fn every_row_is_found_by_name() {
         for index in 0..LEN {
@@ -381,7 +403,11 @@ mod tests {
             if !expected.iter().any(|c| c == "Exception") {
                 expected.push("Exception".to_string());
             }
-            let mro: Vec<String> = class_def.mro.iter().map(|s| s.as_str().to_string()).collect();
+            let mro: Vec<String> = class_def
+                .mro
+                .iter()
+                .map(|s| s.as_str().to_string())
+                .collect();
             assert_eq!(mro, expected, "{}", name(index));
             assert_eq!(class_def.parents, vec![parent(index).to_string()]);
             assert!(class_def.attributes.is_deferred(), "{}", name(index));
@@ -399,7 +425,11 @@ mod tests {
             if let Some(first) = class_def.mro.first() {
                 assert_eq!(first.as_str(), name(index));
             }
-            assert!(registry.classes.contains_key(name(index)), "{}", name(index));
+            assert!(
+                registry.classes.contains_key(name(index)),
+                "{}",
+                name(index)
+            );
         }
     }
 
