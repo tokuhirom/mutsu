@@ -371,24 +371,63 @@ pub(crate) struct ParamChunks {
 /// shared signature, `CompiledFunction::param_defs`) sees one fill. `Default`
 /// makes a fresh, empty slot; a slot the compiler never filled makes the binder
 /// fall back to evaluating the AST.
+///
+/// A slot read from a cached compile keeps its chunks encoded until the
+/// binder first asks for them: a module declares far more parameters than a
+/// program calls, and decoding every one at load was ~1M instructions of
+/// `use Test` (#19821).
 #[derive(Clone, Default)]
-pub(crate) struct ParamCode(std::sync::Arc<std::sync::OnceLock<ParamChunks>>);
+pub(crate) struct ParamCode(std::sync::Arc<ParamSlot>);
+
+#[derive(Default)]
+struct ParamSlot {
+    chunks: std::sync::OnceLock<ParamChunks>,
+    /// The chunks as the codec wrote them, with the symbol table of the
+    /// compile they came from; decoded into `chunks` on the first read.
+    encoded: Option<EncodedChunks>,
+}
+
+struct EncodedChunks {
+    bytes: Box<[u8]>,
+    symbols: std::sync::Arc<[crate::symbol::Symbol]>,
+}
 
 impl ParamCode {
+    // Cost: O(1), or O(n) once to decode cached chunks, n = their size.
     #[inline]
     pub(crate) fn get(&self) -> Option<&ParamChunks> {
-        self.0.get()
+        match self.0.chunks.get() {
+            Some(chunks) => Some(chunks),
+            None => self.decode_encoded(),
+        }
+    }
+
+    /// The cold half of [`Self::get`]: decode the cached chunks, if any. A
+    /// slot whose bytes do not decode reads as empty, as it did when the
+    /// load decoded it.
+    #[cold]
+    fn decode_encoded(&self) -> Option<&ParamChunks> {
+        let encoded = self.0.encoded.as_ref()?;
+        let chunks =
+            crate::precomp_codec::decode_body::<ParamChunks>(&encoded.bytes, &encoded.symbols)
+                .ok()?;
+        Some(self.0.chunks.get_or_init(|| chunks))
     }
 
     /// Fill the slot; a slot already filled (the same parse node reached by a
-    /// second compile of its routine) keeps its first chunks.
+    /// second compile of its routine, or a cached compile's chunks) keeps its
+    /// first chunks.
     pub(crate) fn fill(&self, make: impl FnOnce() -> ParamChunks) {
-        self.0.get_or_init(make);
+        if self.get().is_none() {
+            self.0.chunks.get_or_init(make);
+        }
     }
 
+    /// Whether the slot holds chunks, decoded or still encoded.
+    // Cost: O(1).
     #[inline]
     pub(crate) fn is_filled(&self) -> bool {
-        self.0.get().is_some()
+        self.0.chunks.get().is_some() || self.0.encoded.is_some()
     }
 }
 
@@ -409,11 +448,18 @@ impl serde::Serialize for ParamCode {
 impl<'de> serde::Deserialize<'de> for ParamCode {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let bytes: Option<Vec<u8>> = Option::deserialize(deserializer)?.flatten();
-        let code = ParamCode::default();
-        if let Some(chunks) = bytes.and_then(|b| crate::precomp_codec::decode_nested(&b)) {
-            code.fill(|| chunks);
-        }
-        Ok(code)
+        // Outside a codec decode there is no symbol table to read the bytes
+        // with, and the slot starts empty, as before.
+        let encoded = bytes
+            .zip(crate::precomp_codec::current_decode_symbols())
+            .map(|(bytes, symbols)| EncodedChunks {
+                bytes: bytes.into_boxed_slice(),
+                symbols,
+            });
+        Ok(ParamCode(std::sync::Arc::new(ParamSlot {
+            chunks: std::sync::OnceLock::new(),
+            encoded,
+        })))
     }
 }
 

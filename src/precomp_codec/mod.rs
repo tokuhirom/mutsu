@@ -50,7 +50,7 @@ thread_local! {
     static ENCODE_TABLE: RefCell<Option<EncodeTable>> = const { RefCell::new(None) };
     /// The symbols of the entry being decoded, for a value that reaches the
     /// codec through a serde impl and so cannot see the decoder's context
-    /// (see [`decode_nested`]).
+    /// (see [`current_decode_symbols`]).
     static DECODE_SYMBOLS: RefCell<Option<std::sync::Arc<[Symbol]>>> = const { RefCell::new(None) };
 }
 
@@ -68,15 +68,12 @@ pub(crate) fn encode_nested<T: Encode>(value: &T) -> Result<Vec<u8>, EncodeError
     bincode::encode_to_vec(value, config())
 }
 
-/// Decode what [`encode_nested`] wrote, inside a running [`decode`] call.
-/// `None` outside one, or if the bytes do not decode.
-// Cost: O(n), n = size of the value.
-pub(crate) fn decode_nested<T: Decode<DecodeCtx>>(bytes: &[u8]) -> Option<T> {
-    let symbols = DECODE_SYMBOLS.with(|s| s.borrow().clone())?;
-    let ctx = DecodeCtx { symbols };
-    bincode::decode_from_slice_with_context(bytes, config(), ctx)
-        .ok()
-        .map(|(value, _)| value)
+/// The symbol table of the [`decode`] call running on this thread, for a
+/// value that keeps [`encode_nested`] bytes to decode later with
+/// [`decode_body`]. `None` outside one.
+// Cost: O(1).
+pub(crate) fn current_decode_symbols() -> Option<std::sync::Arc<[Symbol]>> {
+    DECODE_SYMBOLS.with(|s| s.borrow().clone())
 }
 
 /// bincode configuration shared by both directions.
