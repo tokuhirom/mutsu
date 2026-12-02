@@ -948,7 +948,9 @@ impl Value {
     pub fn with_slip_itemized(self, itemized: bool) -> Self {
         match self.into_repr() {
             ValueRepr::Slip(items, _) => Value::Slip(items, itemized),
-            ValueRepr::SlipShared(data, _) => Value::from_repr(ValueRepr::SlipShared(data, itemized)),
+            ValueRepr::SlipShared(data, _) => {
+                Value::from_repr(ValueRepr::SlipShared(data, itemized))
+            }
             other => Value::from_repr(other),
         }
     }
