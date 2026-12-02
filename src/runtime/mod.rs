@@ -19,6 +19,7 @@ mod synth_closure;
 mod token_defs_memo;
 mod token_render_memo;
 pub(crate) use synth_closure::{install_value_layer_compiler, synthesized_closure_code};
+mod import_type_aliases;
 mod lexical_package_keys;
 mod loaded_export_terms;
 pub(crate) mod minted_meta_objects;

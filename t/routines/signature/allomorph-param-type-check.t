@@ -26,7 +26,8 @@ is name-of(<42>), 'IntStr', 'bound value is still an IntStr';
 # `but`-mixed value still binds its base type
 lives-ok { sub f(Int $x) {}; f (42 but True) }, 'mixed Int binds Int';
 
-# negatives: a plain value must still be rejected against the wrong type
-dies-ok { sub f(Str $x) {}; f 42 },  'plain Int does not bind Str';
-dies-ok { sub f(Int $x) {}; f "x" }, 'plain Str does not bind Int';
+# negatives: a plain value must still be rejected against the wrong type (a
+# literal one at CHECK time, as in rakudo: compiled through EVAL, #18874)
+dies-ok { EVAL q[sub f(Str $x) {}; f 42] },  'plain Int does not bind Str';
+dies-ok { EVAL q[sub f(Int $x) {}; f "x"] }, 'plain Str does not bind Int';
 dies-ok { sub f(Int $x) {}; f <4e0> }, 'NumStr does not bind Int';

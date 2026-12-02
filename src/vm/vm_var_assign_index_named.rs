@@ -4057,6 +4057,37 @@ impl Interpreter {
             self.fetch_proxy_for_store(val)?
         };
 
+        // A slice indexed again (`$n[0..1][0] = v`, `@a[1, 3][1] = v`,
+        // `%h<a b>[1] = v`; here `inner_idx` is the subscript next to the
+        // variable): the second, positional subscript picks an element OF THE
+        // SLICE, so the store is the single-level `$n[keys[i]] = v` /
+        // `%h{keys[i]} = v` -- the slice hands out the target's own elements
+        // (#19890).
+        let slice_keys = if outer_positional && !is_bind_value {
+            match inner_idx.view() {
+                ValueView::Array(..) => Some(inner_idx.clone()),
+                _ if inner_positional => Self::finite_int_range_as_list(&inner_idx),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(keys) = slice_keys
+            && let ValueView::Array(keys, ..) = keys.view()
+            && let ValueView::Int(i) = outer_idx.view()
+            && i >= 0
+            && let Some(key) = keys.items().get(i as usize).cloned()
+        {
+            self.stack.push(val);
+            self.stack.push(key);
+            return self.exec_index_assign_expr_named_op(
+                code,
+                name_idx,
+                inner_positional,
+                target_slot,
+                false,
+            );
+        }
         // Junction / slice outer subscript (`%h<x>{any('p','q')} = v`,
         // `%h<x>{@k} = (...)`): autothread per outer key. The rest of this op
         // handles a single scalar outer key, so re-dispatch for each expanded
