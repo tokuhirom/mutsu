@@ -49,8 +49,29 @@ impl CompileTimeLoader for Interpreter {
         // but its `sub EXPORT` runs for this `use` too, now, as rakudo runs it
         // once per `use` statement at compile time.
         let already_loaded = self.module.world.loaded_modules.read().contains(bare);
+        // A slang module loaded already activates again for a `use` whose
+        // arguments no parse-time activation was recorded for (an `EVAL`'s
+        // `use M 'x'` after the program's `use M <x y>`): its hook runs for
+        // this `use` below, as rakudo runs it once per `use` statement, so
+        // the parse reads the slang from here rather than from the activation
+        // interpreter (ADR-17558 §7.10).
+        let activation_recorded = request.activates_slang
+            && match request.literal_args.as_deref() {
+                None => self.parse_time_slang_activation(bare, None).is_some(),
+                Some(values) => match values
+                    .iter()
+                    .map(crate::runtime::slang_activation::SlangUseArg::from_literal)
+                    .collect::<Option<Vec<_>>>()
+                {
+                    Some(args) => self.parse_time_slang_activation(bare, Some(&args)).is_some(),
+                    // Arguments the activation key cannot spell: nothing to
+                    // look up, as before.
+                    None => true,
+                },
+            };
         if already_loaded
-            && (request.activates_slang || !self.module.module_export_defs.contains_key(bare))
+            && (activation_recorded
+                || (!request.activates_slang && !self.module.module_export_defs.contains_key(bare)))
         {
             return LoadOutcome::Loaded;
         }
