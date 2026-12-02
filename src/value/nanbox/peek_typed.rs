@@ -56,7 +56,39 @@ pub(crate) struct InstancePeek<'a> {
     pub(crate) id: u64,
 }
 
+/// What an element store finds in the slot it is about to write: see
+/// [`crate::value::Value::element_store_shape`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ElementStoreShape {
+    /// A plain value the store may overwrite.
+    Plain,
+    /// The element's own container (a cell, a `Scalar`, a `Proxy`, a
+    /// variable reference): the store must go through it.
+    Container,
+    /// A `Pair`, which may be a binding marker; ask its view.
+    Pair,
+}
+
 impl NanBox {
+    /// [`ElementStoreShape`] of this word, from its kind tag alone: a few
+    /// masked compares, no decode (#19294).
+    // Cost: O(1).
+    #[inline(always)]
+    pub(in crate::value) fn element_store_shape(&self) -> ElementStoreShape {
+        let bits = self.0.get();
+        if word_kind_in(bits, Kind::ContainerRef, Kind::ContainerRefBoundItemized)
+            || word_is_kind(bits, Kind::Scalar)
+            || word_is_kind(bits, Kind::Proxy)
+            || word_is_kind(bits, Kind::VarRef)
+        {
+            ElementStoreShape::Container
+        } else if word_is_kind(bits, Kind::Pair) || word_is_kind(bits, Kind::ValuePair) {
+            ElementStoreShape::Pair
+        } else {
+            ElementStoreShape::Plain
+        }
+    }
+
     /// The shared cell of a `ContainerRef` word (any of its three flavours) —
     /// what `ValueView::ContainerRef` carries.
     // Cost: O(1).

@@ -151,6 +151,13 @@ impl ArrayData {
     // of an all-present array first opens a gap.
     pub(crate) fn mark_initialized(&mut self, i: usize) {
         let len = self.len();
+        self.mark_initialized_in(i, len);
+    }
+
+    /// [`Self::mark_initialized`] for a caller that already has the length.
+    // Cost: O(1) expected; O(e) when the array first records holes.
+    #[inline]
+    fn mark_initialized_in(&mut self, i: usize, len: usize) {
         match &mut self.initialized {
             Some(set) => {
                 set.insert(i);
@@ -193,7 +200,7 @@ impl ArrayData {
         let len = self.len();
         // Record the write BEFORE growing, or the new gaps would be
         // materialized as present.
-        self.mark_initialized(i);
+        self.mark_initialized_in(i, len);
         if i >= len {
             let fill = self.gap_fill(Value::package(crate::symbol::wk::any()));
             self.resize(i + 1, fill);

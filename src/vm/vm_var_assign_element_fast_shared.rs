@@ -41,22 +41,24 @@ impl Interpreter {
         items: &crate::gc::Gc<ArrayData>,
         i: usize,
     ) -> bool {
-        if i > items.len() {
+        let len = items.len();
+        if i > len {
             return false;
         }
-        if i == items.len() {
+        if i == len {
             return true;
         }
-        match items.items().get(i).map(Value::view) {
-            Some(
-                ValueView::ContainerRef(_)
-                | ValueView::Scalar(_)
-                | ValueView::Proxy { .. }
-                | ValueView::VarRef { .. },
-            )
-            | None => false,
-            Some(ValueView::Pair(name, _)) => !name.as_str().starts_with("__mutsu_bound"),
-            Some(_) => true,
+        let Some(current) = items.items().get(i) else {
+            return false;
+        };
+        // The kind tag settles all but a Pair, without decoding a view.
+        match current.element_store_shape() {
+            crate::value::ElementStoreShape::Plain => true,
+            crate::value::ElementStoreShape::Container => false,
+            crate::value::ElementStoreShape::Pair => match current.view() {
+                ValueView::Pair(name, _) => !name.as_str().starts_with("__mutsu_bound"),
+                _ => true,
+            },
         }
     }
 

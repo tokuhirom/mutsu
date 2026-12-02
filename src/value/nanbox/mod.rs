@@ -42,7 +42,7 @@ mod encode;
 pub(crate) use encode::CONTAINER_CELLS;
 mod peek;
 mod peek_typed;
-pub(crate) use peek_typed::InstancePeek;
+pub(crate) use peek_typed::{ElementStoreShape, InstancePeek};
 #[cfg(test)]
 mod peek_typed_tests;
 #[cfg(test)]
