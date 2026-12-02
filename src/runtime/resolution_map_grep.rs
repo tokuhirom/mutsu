@@ -1292,11 +1292,27 @@ impl Interpreter {
         list_items: &[Value],
         from_end: bool,
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
+        self.find_first_match_over_items_in(func, list_items, from_end, false)
+    }
+
+    /// [`Self::find_first_match_over_items`] for items that are the values
+    /// of a collection with no element containers (`values_source`: a `Map`'s
+    /// or a bare-valued hash's `.values`), whose matcher topic is decided per
+    /// element, as for an immutable `List` (#19839).
+    // Cost: as `find_first_match_over_items`.
+    pub(super) fn find_first_match_over_items_in(
+        &mut self,
+        func: Option<Value>,
+        list_items: &[Value],
+        from_end: bool,
+        values_source: bool,
+    ) -> Result<Option<(usize, Value)>, RuntimeError> {
         // Look through a role-mixed callable the same way `.map`/`.grep` do
         // -- see `todo/tickets/map-rejects-role-mixed-sub-as-callable.md`.
         let func = func.map(Self::unwrap_callable_mixin);
         if let Some(func_ref) = func.as_ref()
-            && let Some(res) = self.try_first_match_batched(func_ref, list_items, from_end)
+            && let Some(res) =
+                self.try_first_match_batched_in(func_ref, list_items, from_end, values_source)
         {
             return res;
         }
@@ -1316,11 +1332,14 @@ impl Interpreter {
     /// Returns `None` when the matcher needs the full per-element machinery
     /// (destructuring sub-signature, composed callable, `.assuming` partials,
     /// multi-param blocks), so the caller falls back unchanged.
-    pub(crate) fn try_first_match_batched(
+    /// `values_source`: the items are the values of a collection with no
+    /// element containers (see `find_first_match_over_items_in`).
+    pub(crate) fn try_first_match_batched_in(
         &mut self,
         func: &Value,
         list_items: &[Value],
         from_end: bool,
+        values_source: bool,
     ) -> Option<Result<Option<(usize, Value)>, RuntimeError>> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
@@ -1368,7 +1387,7 @@ impl Interpreter {
         let plan = self.inline_loop_plan(
             &data,
             InlineLoopKind::First,
-            &mut MapGrepPlanSlot::default(),
+            &mut MapGrepPlanSlot::for_source(values_source),
         );
         let (code, compiled_fns) = (&plan.code, &plan.fns);
         let declares_routines = crate::compiler::Compiler::stmts_declare_routines(&data.body);

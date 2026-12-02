@@ -147,9 +147,12 @@ impl Interpreter {
         // env setup, bare `run_reuse` per element, early exit) — ~25x cheaper
         // per element than the per-element closure call below. Falls through
         // for matchers it cannot handle (sub-signature, composed, .assuming).
+        // A `Map`'s values are not containers (#19839).
+        let values_source = matches!(target.view(), ValueView::Seq(body) if body.has_bare_values());
         let scan = |interp: &mut Self, items: &[Value], from_end: bool| {
             if let Some(func_ref) = func.as_ref()
-                && let Some(res) = interp.try_first_match_batched(func_ref, items, from_end)
+                && let Some(res) =
+                    interp.try_first_match_batched_in(func_ref, items, from_end, values_source)
             {
                 return res;
             }
