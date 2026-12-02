@@ -52,3 +52,11 @@ pub(crate) fn minted_stand_in(node: &super::RakuAstNode) -> Option<Value> {
         .with(|minted| minted.borrow().iter().any(|m| m.same(&cell)))
         .then_some(stand_in)
 }
+
+/// The name a routine node declares, when it is a static one (`hello`,
+/// `item:sym<a>`): the name a slang's action reads from the stand-in at parse
+/// time (`$method.meta-object.name`), as rakudo's meta-object answers it.
+// Cost: O(n), n = size of the name node.
+pub(crate) fn declared_name(node: &super::RakuAstNode) -> Option<String> {
+    super::lower::call_name_str(node).ok()
+}
