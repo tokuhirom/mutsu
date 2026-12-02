@@ -364,6 +364,17 @@ fn verify_survivors(cycle: u64, survivors: &[(ErasedGc, usize)]) -> usize {
 /// Safe to call at any time: with no candidates buffered it is a no-op. Returns
 /// what it reclaimed and records the same into `MUTSU_VM_STATS`.
 pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
+    let stats = collect_cycles_stopped(reason);
+    // The world is running again: drop what the collect detached from
+    // reclaimed promises (a parked task's interpreter, #19819), outside the
+    // stop-the-world whose stopped mutators may hold a lock the drop needs.
+    crate::value::promise_wake::drop_detached_subscribers();
+    stats
+}
+
+/// [`collect_cycles_at`]'s collect proper, which stops the world for its
+/// duration.
+fn collect_cycles_stopped(reason: &str) -> CollectStats {
     let start = Instant::now();
     let entries = take_candidate_entries();
     if entries.is_empty() {

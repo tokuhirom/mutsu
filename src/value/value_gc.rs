@@ -263,13 +263,20 @@ impl Trace for (Mutex<PromiseState>, Condvar) {
             if let Some(scheduler) = &state.scheduler {
                 scheduler.gc_trace(visit);
             }
+            // A parked task's frame (#19819): a promise only that frame
+            // references is a cycle through its subscriber list.
+            for subscriber in &state.waiters {
+                subscriber.gc_trace(visit);
+            }
         }
     }
     fn drop_gc_edges(&mut self) {
         if let Ok(state) = self.0.get_mut() {
             state.result = Value::Nil;
             state.scheduler = None;
-            state.waiters.clear();
+            // Dropped once the collect has released the world: a parked
+            // task's drop takes its whole interpreter down.
+            super::promise_wake::detach_subscribers(std::mem::take(&mut state.waiters));
         }
     }
 }
