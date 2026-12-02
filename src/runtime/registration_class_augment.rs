@@ -1677,6 +1677,27 @@ impl Interpreter {
         if ops.is_empty() {
             return Ok(());
         }
+        // `$?ROLE` in the body's own statements is the role (#19926).
+        self.with_role_body_role_var(type_owner, |this| {
+            this.run_role_body_ops_for_composition(
+                type_owner,
+                regex_owner,
+                ops,
+                decl_file,
+                forward_shell,
+            )
+        })
+    }
+
+    // Cost: O(o), o = the body's deferred ops, plus running them.
+    fn run_role_body_ops_for_composition(
+        &mut self,
+        type_owner: &str,
+        regex_owner: &str,
+        ops: &[crate::opcode::DeferredBodyOp],
+        decl_file: Option<&str>,
+        forward_shell: bool,
+    ) -> Result<(), RuntimeError> {
         let saved_pkg = self.current_package().to_string();
         // The body belongs to the ROLE's compunit, not to whoever is composing
         // it, so re-establish `?FILE` for the duration -- otherwise a nested
