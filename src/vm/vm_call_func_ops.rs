@@ -1530,10 +1530,6 @@ impl Interpreter {
                             // The named-share writeback reads the arg sources;
                             // make them available to bind_function_args_values.
                             self.set_pending_call_arg_sources(decoded_sources);
-                            // The by-name route publishes a caller's shared
-                            // `is rw` cell before binding; so does this
-                            // cached one (#16377).
-                            self.publish_rw_arg_cells(&cf.param_defs, &args);
                             let r = self.call_compiled_function_named(
                                 &cf,
                                 std::mem::take(&mut args),
@@ -2346,7 +2342,6 @@ impl Interpreter {
             let cf_auto_fetch = !cf.returns_container();
             let pkg_sym = self.current_package_sym();
             self.set_pending_call_arg_sources_shared(arg_sources);
-            self.publish_rw_arg_cells(&cf.param_defs, &args);
             let result =
                 self.call_compiled_function_named(cf, args, compiled_fns, pkg_sym, name_sym);
             self.set_pending_call_arg_sources(None);
@@ -2821,7 +2816,6 @@ impl Interpreter {
                             .iter()
                             .any(|pd| self.param_runs_constraint_predicate(pd))
                     }) && self.has_multi_candidates_cached_sym(name_sym);
-                self.publish_rw_arg_cells(&cf.param_defs, &args);
                 let result =
                     self.call_compiled_function_named(cf, args, compiled_fns, pkg_sym, name_sym);
                 self.set_pending_call_arg_sources(None);
