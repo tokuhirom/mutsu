@@ -1,6 +1,7 @@
 # ADR-19903: A slang declarator's meta-object is minted at parse time and adopted by the unit
 
-- **Status**: Accepted (2026-12-02, maintainer approval)
+- **Status**: Accepted (2026-12-02, maintainer approval); routing suspended by the 2026-12-02
+  amendment (#19948)
 - **Date**: 2026-12-02
 - **Issue**: [#19903](https://github.com/tokuhirom/mutsu/issues/19903), sub-issue of
   [#17558](https://github.com/tokuhirom/mutsu/issues/17558)
@@ -163,3 +164,23 @@ and a test pins that.
   everything it needs, given that the package's body has not been compiled?
 - **Errors.** A parse that fails after a type object was minted leaves a pending registration.
   The loader must drop it, as it drops a failed load's registrations today.
+
+## Amendment (2026-12-02, #19948): the in-process route waits for parse-time composition
+
+Running declarator actions in process at parse time broke Qwiratry (11 test files) and
+Grammar::BNF's slang test. The cause is ordering, not the minting. Rakudo composes a package when
+its body closes, at parse time, so a package's HOW `compose` runs right after the actions of the
+productions in its body and before the next package's actions. Qwiratry's `transformer` HOW takes
+the molds its `mold` actions registered at that point and clears the registry. mutsu composes a
+package only when the unit runs, after the whole parse. With every action at parse time, the first
+transformer collected every mold of the file, and the later ones collected none. The run-time
+replay (ADR-17243) put each action just before its package's compose, which is rakudo's relative
+order.
+
+So declarator slangs go back to the activation interpreter and its replay
+(`declares_through_host` in `src/runtime/compile_time_slang.rs`), for the program's parse and a
+module's compile alike. The minting and adoption of §2.1-§2.2 stay in place but are not reached.
+They become the route again once a package composes at parse time when its body closes
+([#19959](https://github.com/tokuhirom/mutsu/issues/19959)), which is now a prerequisite of §2.3.
+`t/lang/parsing/slang-declarator-action-before-compose.t` pins the order; the two tests of
+`slang-declarator-action-at-parse-time.t` that need the in-process route are `todo` until then.
