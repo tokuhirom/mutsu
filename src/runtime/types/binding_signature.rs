@@ -4339,6 +4339,18 @@ impl Interpreter {
                                                 matches!(v.view(), ValueView::ContainerRef(_))
                                             })
                                             .cloned()
+                                    })
+                                    // The caller's slot of the source already
+                                    // holds a shared cell (a light call bound
+                                    // the caller's own `\c` to its caller's
+                                    // Scalar): that cell is the container to
+                                    // bind, even where the slot-promotion
+                                    // guards above declined to promote.
+                                    .or_else(|| {
+                                        self.caller_slot_cell(
+                                            &cell_key,
+                                            args[positional_idx].varref_slot(),
+                                        )
                                     });
                                 value = match existing {
                                     Some(cell) => cell,
