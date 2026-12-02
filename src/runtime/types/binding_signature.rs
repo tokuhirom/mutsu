@@ -2167,7 +2167,12 @@ impl Interpreter {
                             hash_items.insert(k.clone(), kept);
                         }
                     }
-                    let slurpy_value = Value::hash_bare_values(hash_items);
+                    let mut slurpy_value = Value::hash_bare_values(hash_items);
+                    // `*%h is copy` owns a fresh Hash of element containers,
+                    // like any other `%` copy (`Value::into_param_copy`).
+                    if pd.traits.iter().any(|t| t == "copy") {
+                        slurpy_value = slurpy_value.into_param_copy('%');
+                    }
                     if !pd.name.is_empty() {
                         self.bind_param_value_sym(
                             binding_name,
@@ -4335,6 +4340,17 @@ impl Interpreter {
                                             })
                                             .cloned()
                                     });
+                                // A free variable of the calling code (the
+                                // compiler proved it is not one of its locals)
+                                // lives only in that captured cell: the
+                                // parameter binds it, so there is no slot to
+                                // resync and nothing to write back by name.
+                                if existing.is_some()
+                                    && caller_topic_cell.is_none()
+                                    && args[positional_idx].varref_slot() == Some(u32::MAX)
+                                {
+                                    rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
+                                }
                                 value = match existing {
                                     Some(cell) => cell,
                                     // A sigilless caller variable (`my \hit = ...`)

@@ -210,8 +210,10 @@ shape = { verdict = "timeout", ok = 0, nok = 0, first_failure = "SWEEP-TIMEOUT" 
 issue = 17723
 reason = """a race in ParaSeq 0.2.7 itself: `sub fast()` can deadlock when a batch finishes \
 before `$result.close-queues` runs. On raku 2026.11, a `sleep 0.05` injected before that call \
-deadlocks 5 runs of 5 (0 of 5 unmodified); mutsu's slower batching widens the same window \
-(maintainer decision 2026-11-17, #17723)."""
+deadlocks 5 runs of 5 (0 of 5 unmodified). Unmodified raku 2026.11 deadlocks too once the last \
+batch fills exactly to the end of the source: `(^200000).reverse.List.&hyperize(1000, 3, :!auto) \
+.grep(...)` five times per run hung 2 runs of 20 and 2 of 15. mutsu's smaller `:auto` batches \
+make that exact fill likelier (maintainer decision 2026-11-17, #17723)."""
 
 [[divergence]]
 dist = "ParaSeq"

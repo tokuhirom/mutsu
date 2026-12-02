@@ -4,7 +4,8 @@ pub(crate) use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 mod class_body_free_vars;
 mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
-    ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_LEAN_BOUND,
+    ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
 };
 mod fixed_container_locals;
 #[cfg(feature = "jit")]
@@ -3308,6 +3309,15 @@ pub(crate) enum OpCode {
     /// Preserve an existing scalar cell in a List when indexing for `.VAR`.
     /// Other subscripts use the ordinary Index semantics.
     IndexVarRef { is_positional: bool },
+    /// Emitted between a bareword target and a subscript that is one item: a
+    /// parenthesized list (`R[(1, 2)]`) or a scalar variable (`R[$list]`),
+    /// before the subscript op. Stack: `[target, index]`. When the target is
+    /// a role type object the index is ONE type argument, as a call's
+    /// `f((1, 2))` or `f($list)` is one argument, so it is wrapped in a
+    /// one-element list for the role arm to spread. Any other target (a
+    /// sigilless list, a constant, a sub's result) slices with the index
+    /// unchanged.
+    WrapGroupedRoleArg,
     /// [`OpCode::Index`] emitted as the *receiver* of a method call
     /// (`@a[0].mut`, `%h<a>.mut`) — ADR-0067's subscript-receiver producer.
     ///
@@ -10942,6 +10952,12 @@ impl CompiledCode {
                 // reads a stale value and the accumulation is lost (roast
                 // S04-phasers/interpolate.t: END sees `E`, not `BCIE`).
                 OpCode::PhaserEnd { .. } | OpCode::CheckPhaser { .. } => true,
+                // An `augment` installs its methods from the stashed AST and
+                // compiles them when called, so their reads and writes of this
+                // frame's lexicals go by name through env, as a lazy sub
+                // body's do (#19795: `augment class Str { method bump {
+                // $n++ } }` left a slot-only `$n` at 0).
+                OpCode::AugmentClass { .. } => true,
                 _ => false,
             });
             // A frame that installs a CONTROL handler (every one runs INLINE at a

@@ -35,6 +35,13 @@ pub(super) struct Compiler {
     pub(super) atom_ic: Vec<bool>,
     /// The `:i` of the pattern level being compiled.
     ignore_case: bool,
+    /// Per atom: compiled inside a mark-exact level (`exact_mark`).
+    pub(super) atom_exact: Vec<bool>,
+    /// Inside a mark-exact level (`[:!m …]` in a `:m` scope).
+    pub(super) exact: bool,
+    /// A mark-exact level holds an op a markless run would not decide
+    /// exactly (`compile_markless` declines).
+    exact_uncovered: bool,
     pub(super) toks: Vec<RegexToken>,
     pub(super) alts: Vec<AlternationListFlags>,
     pub(super) name_sets: Vec<Box<[crate::symbol::Symbol]>>,
@@ -62,6 +69,9 @@ pub(in crate::runtime::regex) fn compile(pattern: &RegexPattern) -> Result<RxPro
         atoms: Vec::new(),
         atom_ic: Vec::new(),
         ignore_case: false,
+        atom_exact: Vec::new(),
+        exact: false,
+        exact_uncovered: false,
         toks: Vec::new(),
         alts: Vec::new(),
         name_sets: Vec::new(),
@@ -94,6 +104,8 @@ pub(in crate::runtime::regex) fn compile(pattern: &RegexPattern) -> Result<RxPro
         ops: c.ops,
         atoms: c.atoms,
         atom_ic: c.atom_ic,
+        atom_exact: c.atom_exact,
+        exact_uncovered: c.exact_uncovered,
         toks: c.toks,
         alts: c.alts,
         name_sets: c.name_sets,
@@ -145,6 +157,9 @@ pub(in crate::runtime::regex) fn compile_markless(
     });
     if !covered {
         return Err("markless-uncovered");
+    }
+    if program.exact_uncovered {
+        return Err("markless-exact-uncovered");
     }
     program.markless = true;
     Ok(program)
@@ -347,6 +362,7 @@ impl Compiler {
     fn push_atom(&mut self, atom: &RegexAtom) -> u32 {
         self.atoms.push(atom.clone());
         self.atom_ic.push(self.ignore_case);
+        self.atom_exact.push(self.exact);
         (self.atoms.len() - 1) as u32
     }
 
@@ -369,8 +385,15 @@ impl Compiler {
         // The walk tests a level's atoms under that level's own `:i`
         // (`ctx.pattern.ignore_case`), so a scoped `[:i …]` covers its body only.
         let outer_ic = std::mem::replace(&mut self.ignore_case, pattern.ignore_case);
+        let exact = pattern
+            .derived
+            .exact_mark
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let outer_exact = self.exact;
+        self.exact |= exact;
         let result = self.pattern_tokens(pattern);
         self.ignore_case = outer_ic;
+        self.exact = outer_exact;
         result
     }
 
@@ -459,6 +482,25 @@ impl Compiler {
     pub(super) fn atom(&mut self, token: &RegexToken) -> Result<(), Decline> {
         // Consumed here, so the atoms of a group nested under this one do not
         // inherit it.
+        // A markless run decides a mark-exact level's atoms exactly
+        // (`atom_exact`), its groups and `||` branches by compiling them in
+        // place, and a `|` by ranking it on the subject (`LtmAltTable::exact`);
+        // anything else in it would decide on the stripped view (a
+        // look-around) or run markless (a call).
+        if self.exact
+            && !matches!(
+                &token.atom,
+                RegexAtom::Group(_)
+                    | RegexAtom::CaptureGroup(_)
+                    | RegexAtom::Alternation(_)
+                    | RegexAtom::SequentialAlternation(_)
+                    | RegexAtom::Backref(_)
+            )
+            && !is_consuming(&token.atom)
+            && !is_assertion(&token.atom)
+        {
+            self.exact_uncovered = true;
+        }
         match &token.atom {
             a if is_consuming(a) => {
                 let i = self.push_atom(a);

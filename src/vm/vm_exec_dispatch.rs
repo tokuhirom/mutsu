@@ -4994,6 +4994,11 @@ impl Interpreter {
                 self.exec_index_upvalue_op(code, *index, *name_idx)?;
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::WrapGroupedRoleArg => {
+                self.exec_wrap_grouped_role_arg_op();
+                *ip += 1;
+            }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices (see
             // exec_index_op_with_positional).
             OpCode::Index { is_positional } => {

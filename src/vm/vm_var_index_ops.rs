@@ -1018,6 +1018,14 @@ impl Interpreter {
             self.stack.push(elem);
             return Ok(());
         }
+        // `$list[a..b]` of plain values (`vm_index_range_slice.rs`).
+        if is_positional && let Some(items) = self.index_fast_path_range_slice() {
+            self.stack.pop();
+            let target = self.stack.pop().unwrap_or(Value::NIL);
+            let result = self.slice_result_value(&target, items);
+            self.stack.push(result);
+            return Ok(());
+        }
         // `skip_postcircumfix_overload` is set by the CORE subscript routine
         // (what `&postcircumfix:<[ ]>` resolves to) so that a user candidate
         // delegating back to it does not re-enter itself. Take it here, before
@@ -2024,7 +2032,7 @@ impl Interpreter {
                                 break;
                             }
                             let def = self.typed_container_default(&target);
-                            out.push(self.resolve_array_entry(&items, kind, i, def));
+                            out.push(self.slice_array_entry(&items, kind, i, def));
                         } else if !is_lazy_index {
                             out.push(self.typed_container_default(&target));
                         }
@@ -2055,7 +2063,7 @@ impl Interpreter {
                         let default = self.typed_container_default(&source);
                         let mut slice = Vec::new();
                         for i in start..end_excl {
-                            slice.push(self.resolve_array_entry(&items, kind, i, default.clone()));
+                            slice.push(self.slice_array_entry(&items, kind, i, default.clone()));
                         }
                         self.slice_result_value(&source, slice)
                     }
@@ -2080,7 +2088,7 @@ impl Interpreter {
                     let default = self.typed_container_default(&source);
                     let mut slice = Vec::with_capacity(end_excl - start);
                     for i in start..end_excl {
-                        slice.push(self.resolve_array_entry(&items, kind, i, default.clone()));
+                        slice.push(self.slice_array_entry(&items, kind, i, default.clone()));
                     }
                     self.slice_result_value(&source, slice)
                 }

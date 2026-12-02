@@ -98,6 +98,29 @@ impl Interpreter {
         through_cell
     }
 
+    /// The env mirror of a trait's write to `name`: a variable the running
+    /// routine declares itself is its own binding, never the compunit's
+    /// same-named variable (#19887); anything else takes the full by-name
+    /// write.
+    // Cost: as `set_env_with_main_alias`.
+    fn var_trait_env_mirror(
+        &mut self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name: &str,
+        val: Value,
+    ) {
+        let own = (code.is_routine || code.declared_in_routine)
+            && self
+                .resolve_local_slot(code, slot, name)
+                .is_some_and(|s| code.declares_slot(s));
+        if own {
+            self.set_env_routine_own(name, val);
+        } else {
+            self.set_env_with_main_alias(name, val);
+        }
+    }
+
     pub(super) fn exec_var_trait_ctl_op(
         &mut self,
         code: &CompiledCode,
@@ -125,7 +148,7 @@ impl Interpreter {
                 if !matches!(seeded.view(), ValueView::Nil | ValueView::Package(_))
                     && !self.write_var_trait_target(code, slot, &name, seeded.clone())
                 {
-                    self.set_env_with_main_alias(&name, seeded);
+                    self.var_trait_env_mirror(code, slot, &name, seeded);
                 }
             }
             VarTraitCtl::Replay { site_idx, kind_idx } => {
@@ -134,7 +157,7 @@ impl Interpreter {
                 if let Some(written) = self.replay_var_trait_phasers(&site, &kind, &name)?
                     && !self.write_var_trait_target(code, slot, &name, written.clone())
                 {
-                    self.set_env_with_main_alias(&name, written);
+                    self.var_trait_env_mirror(code, slot, &name, written);
                 }
             }
         }
@@ -253,7 +276,7 @@ impl Interpreter {
             {
                 let container = self.tag_container_default(container, default_value.clone());
                 if !self.write_var_trait_target(code, eff_slot, &name, container.clone()) {
-                    self.set_env_with_main_alias(&name, container.clone());
+                    self.var_trait_env_mirror(code, eff_slot, &name, container.clone());
                 }
                 // Replace existing Nil and uninitialized (Package("Any"))
                 // elements with the default value (Raku container semantics:
@@ -284,7 +307,7 @@ impl Interpreter {
                         );
                         let new_arr = self.tag_container_default(new_arr, default_value.clone());
                         if !self.write_var_trait_target(code, eff_slot, &name, new_arr.clone()) {
-                            self.set_env_with_main_alias(&name, new_arr);
+                            self.var_trait_env_mirror(code, eff_slot, &name, new_arr);
                         }
                     }
                 }
@@ -315,7 +338,7 @@ impl Interpreter {
                         });
                         let new_hash = self.tag_container_default(new_hash, default_value.clone());
                         if !self.write_var_trait_target(code, eff_slot, &name, new_hash.clone()) {
-                            self.set_env_with_main_alias(&name, new_hash);
+                            self.var_trait_env_mirror(code, eff_slot, &name, new_hash);
                         }
                     }
                 }
@@ -328,7 +351,7 @@ impl Interpreter {
                     Some(ValueView::Nil) | None
                 ) && !self.write_var_trait_target(code, eff_slot, &name, default_value.clone())
                 {
-                    self.set_env_with_main_alias(&name, default_value);
+                    self.var_trait_env_mirror(code, eff_slot, &name, default_value);
                 }
             }
             return Ok(());

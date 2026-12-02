@@ -20,7 +20,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::super::regex_atom_leaf::VarInterpTarget;
-use super::super::regex_helpers::strip_marks_pattern;
+use super::super::regex_helpers::{strip_marks_keep_exact_or_all, strip_marks_pattern};
 use super::super::regex_match_delta::group_merge_delta;
 use super::super::regex_zero_width_iter::zero_width_iter_counts;
 use super::rx_call::{CallTarget, ResolvedCall, subject_has_no_marks};
@@ -526,8 +526,10 @@ impl Interpreter {
                         // it runs only on the paths taken): as compiled over a
                         // mark-free subject, as its markless compile over one with
                         // marks. Its return merges its captures as a group's.
+                        // A mark-exact level in the body (`[:!m á]`) stays as
+                        // written, so it compares the subject's marks (#18847).
                         if FRAMES {
-                            let stripped = strip_marks_pattern(body);
+                            let stripped = strip_marks_keep_exact_or_all(body);
                             let callee = if subject_has_no_marks(chars) {
                                 program_for(&stripped)
                             } else {

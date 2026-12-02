@@ -30,13 +30,29 @@ impl Value {
         if !matches!(sigil, '@' | '%') {
             return self;
         }
-        let mut copy = self.copy_for_list_assignment();
         if sigil == '%' {
+            // `%h is copy` is `my %h = arg`: a fresh, mutable `Hash` whose
+            // values sit in their own Scalar containers, whatever the argument
+            // was. A `Map`, a slurpy `*%h` or a Match's capture map stores its
+            // values bare, so its copy is rebuilt through `Value::hash`, which
+            // gives each value an element container (`sub f(*%v is copy) {
+            // $_ = 0 for %v.values }` writes `%v`, Math::Symbolic, #19869).
+            if let ValueView::Hash(gc) = self.view()
+                && (gc.bare_values || gc.declared_type.as_deref() == Some("Map"))
+            {
+                let mut data = (**gc).clone();
+                data.bare_values = false;
+                data.value_type = None;
+                if data.declared_type.as_deref() == Some("Map") {
+                    data.declared_type = None;
+                }
+                return Value::hash(data);
+            }
+            let mut copy = self.copy_for_list_assignment();
             copy.with_hash_mut(|data| Gc::make_mut(data).value_type = None);
-        }
-        if sigil == '%' {
             return copy;
         }
+        let mut copy = self.copy_for_list_assignment();
         if let ValueView::Array(gc, kind) = copy.view() {
             if matches!(kind, ArrayKind::List | ArrayKind::ItemList) {
                 // Keep the element data and type metadata; only the kind

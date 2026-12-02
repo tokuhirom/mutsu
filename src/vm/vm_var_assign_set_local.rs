@@ -873,6 +873,11 @@ impl Interpreter {
         if self.exec_set_local_decl_fast(code, idx) {
             return Ok(());
         }
+        // A plain `my @x = <list>` declaration whose slot is its variable's
+        // only home (see `vm_decl_array_lane`).
+        if self.exec_set_local_decl_array_fast(code, idx)? {
+            return Ok(());
+        }
         // The same for a `$` scalar's `my $x := <value>` declaration (see
         // `exec_set_local_bind_decl_fast`).
         if self.exec_set_local_bind_decl_fast(code, idx) {
@@ -3941,6 +3946,13 @@ impl Interpreter {
             // A plain `@`/`%` lexical is slot-authoritative on the same terms
             // as a plain scalar (ADR-0039 §4.2's third bullet): its readers
             // reach it by slot or upvalue, so the env mirror is skipped.
+        } else if !is_bind
+            && (code.is_routine || code.declared_in_routine)
+            && (is_vardecl || code.declares_slot(idx))
+        {
+            // A variable the running routine declares itself is its own
+            // binding: never the compunit's same-named variable (#19887).
+            self.set_env_routine_own(name, val.clone());
         } else {
             self.set_env_with_main_alias(name, val.clone());
         }

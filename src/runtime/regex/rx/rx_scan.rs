@@ -219,11 +219,13 @@ impl Interpreter {
         mut on_match: impl FnMut(usize, usize, &mut Levels) -> Option<usize>,
     ) {
         let lead = leading_run(program);
-        // A span-only scan of a program that is one greedy run and nothing
-        // else (`\d+`, `<[a..z]>+`, `\s+`) answers each start with the run
+        // A scan of a program that is one greedy run and nothing else
+        // (`\d+`, `<[a..z]>+`, `\s+`) answers each start with the run
         // itself: the greedy run's full length is the first end the engine
-        // would reach, and nothing after it can fail.
-        let lone = if ends_only { lone_run(program) } else { None };
+        // would reach, and nothing after it can fail. Such a program has no
+        // capture op and no call, so a full match's captures are the empty
+        // pattern level the engine would have reset at that start.
+        let lone = lone_run(program);
         let _region = crate::profile::enter(crate::profile::Region::Regex);
         let mut scratch = SCRATCH.with(|s| s.borrow_mut().pop()).unwrap_or_default();
         // Where the cursor stood after each iteration of the last failed
@@ -242,6 +244,9 @@ impl Interpreter {
             crate::vm::vm_stats_regex_vm::record_regex_vm_run();
             let goal = if ends_only { Goal::FirstEnd } else { Goal::First };
             let result = if let Some((atom, min)) = lone {
+                if !ends_only {
+                    scratch.levels.reset(start);
+                }
                 let ends = &mut scratch.ends;
                 ends.clear();
                 let n = self.rx_atom_run(program, atom as usize, chars, start, u32::MAX, pkg, ends);

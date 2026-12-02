@@ -7,7 +7,7 @@ use Test;
 # A sigilless `\x` parameter does the same (stage 3b). Every expected
 # value was checked against rakudo.
 
-plan 25;
+plan 31;
 
 sub inc($x is rw, *@rest) { $x++ }
 sub set-to($x is rw, $v, *@) { $x = $v }
@@ -165,4 +165,53 @@ sub raw-set($x is raw, $v, *@) { $x = $v }
     sub keep($y is rw, *@) { my $z := $y; $kept := $z }
     sub g() { my $o = 1; keep($o); $o = 2; $kept }
     is g(), 2, 'a := from an rw parameter binds the caller variable';
+}
+
+{
+    my class Setter { method set($x is rw, $v) { $x = $v } }
+    sub f() {
+        my $c = 0;
+        my &read = { $c };
+        set-to($c, 4);
+        my $first = read();
+        Setter.set($c, 5);
+        ($first, read(), $c)
+    }
+    is-deeply f(), (4, 5, 5), 'a closure-captured caller variable is written through';
+    sub g() {
+        my $d = 0;
+        my &bump = { $d++ };
+        bump();
+        set-to($d, 10);
+        bump();
+        $d
+    }
+    is g(), 11, 'a captured variable keeps one container across rw calls and closure writes';
+}
+
+{
+    my $foo;
+    my $test = -> $arg is rw { $foo =:= $arg };
+    ok $test($foo), 'an rw parameter is =:= to the captured caller variable';
+}
+
+{
+    sub f() {
+        my $i = 0;
+        my &step = { inc($i); inc($i, 'x') };
+        step();
+        step();
+        $i
+    }
+    is f(), 4, 'a closure passes its free variable to an rw parameter';
+    sub g() {
+        my $j = 0;
+        my &boom = { sub b($x is rw, *@) { $x = 7; die 'no' }; try b($j) };
+        boom();
+        $j
+    }
+    is g(), 7, 'a write to a free variable before a die is kept';
+    my class M { method set($x is rw, $v, *@) { $x = $v } }
+    sub h() { my $k = 0; my &s = { M.set($k, 9) }; s(); $k }
+    is h(), 9, 'a closure passes its free variable to a method rw parameter';
 }

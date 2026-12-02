@@ -181,6 +181,10 @@ impl Interpreter {
     fn free_var_changed(entry: Option<&Value>, now: Option<&Value>) -> bool {
         match (entry, now) {
             (None, None) => false,
+            // The same binding is unchanged; checking it first also keeps a
+            // lazy Match (a substitution block's `$0`) unforced, as `view()`
+            // would materialize it.
+            (Some(a), Some(b)) if a.same_binding(b) => false,
             (Some(a), Some(b)) => {
                 std::mem::discriminant(&a.view()) != std::mem::discriminant(&b.view()) || a != b
             }

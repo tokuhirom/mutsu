@@ -161,7 +161,7 @@ impl Interpreter {
     ) -> Option<usize> {
         let atom = &program.atoms[i];
         let ic = program.atom_ic[i];
-        if !program.markless || pos >= chars.len() {
+        if !program.markless || program.atom_exact[i] || pos >= chars.len() {
             return self.match_consuming_atom(atom, chars, pos, pkg, ic);
         }
         let end = super::super::regex_helpers::grapheme_end(chars, pos);

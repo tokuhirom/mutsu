@@ -44,6 +44,8 @@ impl BindingFlags {
     const READONLY_LOOP_PARAM: u8 = 0b10_0000;
     /// See [`BindingFlags::named_by_stashed_body`].
     const NAMED_BY_STASHED_BODY: u8 = 0b100_0000;
+    /// See [`BindingFlags::simple_array_local`].
+    const SIMPLE_ARRAY_LOCAL: u8 = 0b1000_0000;
 
     #[inline]
     pub(crate) fn new(plain_local: bool, simple_scalar_local: bool) -> Self {
@@ -55,6 +57,21 @@ impl BindingFlags {
             bits |= Self::SIMPLE_SCALAR_LOCAL;
         }
         BindingFlags(bits)
+    }
+
+    /// Mark the slot as a plain `@` lexical (see [`Self::simple_array_local`]).
+    #[inline]
+    pub(crate) fn note_simple_array_local(&mut self) {
+        self.0 |= Self::SIMPLE_ARRAY_LOCAL;
+    }
+
+    /// True if the slot's name is a plain `@` lexical: `@` followed by a name
+    /// `Compiler::is_simple_scalar_store_name` admits (no twigil, qualifier,
+    /// anonymous-container marker or term symbol). The `my @x = <list>`
+    /// declaration lane (`vm_decl_array_lane.rs`) serves only such a slot.
+    #[inline]
+    pub(crate) fn simple_array_local(self) -> bool {
+        self.0 & Self::SIMPLE_ARRAY_LOCAL != 0
     }
 
     /// True if the slot's name is a *plain lexical* — see

@@ -174,7 +174,7 @@ impl Interpreter {
         // `class_name` convention `classhow_lookup_all_candidates` below
         // already uses for an inherited method's declaring class.
         let mro = self.class_mro(&class_name_str);
-        for owner_sym in mro.iter() {
+        for (level, owner_sym) in mro.iter().enumerate() {
             let owner_str = owner_sym.as_str();
             let mut lone_proto = false;
             let defs_all: Vec<MethodDef> = {
@@ -252,6 +252,15 @@ impl Interpreter {
                     continue;
                 }
             };
+            // A built-in class below this level that declares the method
+            // itself answers for it, as it does for dispatch: an augmented
+            // `Any.key` is not `Pair`'s `key` (#19815).
+            if let Some(native_owner) = mro[..level]
+                .iter()
+                .find(|owner| Self::builtin_declares_method(owner.as_str(), method_name))
+            {
+                return Some(self.make_native_method_object(method_name, native_owner.as_str()));
+            }
             let first = &defs_all[0];
             // A `proto` with no candidates is a dispatcher over none
             // (`is_dispatcher` True, `.candidates` empty), as rakudo has it.
@@ -951,3 +960,4 @@ impl Interpreter {
         self.classhow_native_method_fallback(invocant, method_name)
     }
 }
+
