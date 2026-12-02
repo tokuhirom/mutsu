@@ -425,7 +425,13 @@ impl Interpreter {
             .iter()
             .filter(|p| !p.optional_marker && p.default.is_none())
             .count();
-        mismatched || args.len() < required || (!slurpy && args.len() > fixed.len())
+        // An `only` sub with a defaulted positional is not judged for too many
+        // positionals: rakudo leaves `sub s($a, $b = 1) {}; s(1, 2, 3)` to the
+        // binder ("Too many positionals passed"), though it refutes the same
+        // call against `($a, $b?)` and a multi candidate with a default.
+        let defaulted = rules == Rules::Only && fixed.iter().any(|p| p.default.is_some());
+        let too_many = !slurpy && !defaulted && args.len() > fixed.len();
+        mismatched || args.len() < required || too_many
     }
 }
 
