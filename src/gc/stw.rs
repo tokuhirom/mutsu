@@ -175,6 +175,25 @@ pub(super) fn quiescent_exit_checked() {
     }
 }
 
+/// Leave the quiescent state unless a stop-the-world is requested, without
+/// parking: `false` (still counted quiescent) when a stop is requested. A waiter
+/// that holds a lock the collector may need (the condvar mutex of
+/// [`stw_aware_wait`], which a promise's `Trace` takes) must leave this way and
+/// go back to its condvar wait, which releases the lock, instead of parking in
+/// [`quiescent_exit_checked`] with it held: the collector, having counted it
+/// quiescent, would block on that lock for good (#19977).
+// Cost: O(1).
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn try_quiescent_exit() -> bool {
+    // The same SeqCst handshake as `quiescent_exit_checked`.
+    QUIESCENT.fetch_sub(1, Ordering::SeqCst);
+    if !STOP_REQUESTED.load(Ordering::SeqCst) {
+        return true;
+    }
+    quiescent_enter();
+    false
+}
+
 /// Block (counted quiescent by the caller) until no stop is requested.
 fn wait_until_released() {
     let (lock, cvar) = rendezvous();
@@ -474,14 +493,13 @@ pub(crate) fn stw_aware_wait<'a, T>(
     }
     quiescent_enter();
     loop {
-        if ready(&guard) && !stw_requested() {
-            break;
+        // Leave without parking: `guard` is held here (#19977).
+        if ready(&guard) && !stw_requested() && try_quiescent_exit() {
+            return guard;
         }
         let (g, _) = cvar.wait_timeout(guard, Duration::from_millis(10)).unwrap();
         guard = g;
     }
-    quiescent_exit_checked();
-    guard
 }
 
 /// RAII release for an achieved stop-the-world.
@@ -633,6 +651,25 @@ mod tests {
         assert_eq!(r, 42);
         assert_eq!(QUIESCENT.load(Ordering::Acquire), before);
         mark_thread_registered(false);
+    }
+
+    #[test]
+    fn try_quiescent_exit_stays_quiescent_under_a_stop() {
+        let _s = serial();
+        // #19977: a waiter holding its condvar mutex must not park when a stop
+        // is requested as it leaves; it stays counted quiescent instead, so
+        // the caller can go back to the condvar wait and release the mutex.
+        quiescent_enter();
+        let counted = QUIESCENT.load(Ordering::SeqCst);
+        STOP_REQUESTED.store(true, Ordering::SeqCst);
+        assert!(
+            !try_quiescent_exit(),
+            "a requested stop must refuse the exit"
+        );
+        assert_eq!(QUIESCENT.load(Ordering::SeqCst), counted, "still quiescent");
+        STOP_REQUESTED.store(false, Ordering::SeqCst);
+        assert!(try_quiescent_exit(), "with no stop the exit succeeds");
+        assert_eq!(QUIESCENT.load(Ordering::SeqCst), counted - 1);
     }
 
     #[test]
