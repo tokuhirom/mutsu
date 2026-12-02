@@ -16,6 +16,12 @@
 //! nothing reads it by name (`needs_env_sync`). Its declared constraint is
 //! the native `int` itself, whose in-range store is the identity.
 //!
+//! An untyped `my $n` the chunk declares itself is settled the same way: it
+//! has no constraint at all, so storing an in-range `Int` is the identity too
+//! (ADR-18357 §5: the guard is the operand's tag, not the declared type). Its
+//! one difference, promotion past the `i64` range where a native `int` wraps,
+//! is a step the narrow arm already declines (#19785).
+//!
 //! What only the running program can decide stays a per-step check in the op:
 //! the slot's tag (a NaN-boxed `Int`), overflow (a native `int` wraps where
 //! the generic op knows how), and the process-wide store spoilers
@@ -68,8 +74,10 @@ impl CompiledCode {
                 let Some(desc) = self.binding_descs.get(i) else {
                     return false;
                 };
-                desc.declared_constraint == DeclaredConstraint::NativeInt
-                    && desc.fresh_local
+                matches!(
+                    desc.declared_constraint,
+                    DeclaredConstraint::NativeInt | DeclaredConstraint::Untyped
+                ) && desc.fresh_local
                     && desc.flags.simple_scalar_local()
                     && !self.needs_env_sync.get(i).copied().unwrap_or(true)
                     && self.local_read_plain(i)
@@ -110,6 +118,13 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_untyped_local_steps_narrowly() {
+        let mut desc = native_fresh();
+        desc.declared_constraint = DeclaredConstraint::Untyped;
+        assert!(chunk_with(desc, "p", false).native_int_step_slot(0));
+    }
+
+    #[test]
     fn every_unproven_shape_takes_the_generic_op() {
         // Read by name from the env.
         assert!(!chunk_with(native_fresh(), "p", true).native_int_step_slot(0));
@@ -117,9 +132,13 @@ mod tests {
         let mut desc = native_fresh();
         desc.fresh_local = false;
         assert!(!chunk_with(desc, "p", false).native_int_step_slot(0));
-        // An untyped or boxed `Int` slot.
+        // A boxed `Int` or otherwise typed slot.
         let mut desc = native_fresh();
-        desc.declared_constraint = DeclaredConstraint::Untyped;
+        desc.declared_constraint = DeclaredConstraint::NonNative;
+        assert!(!chunk_with(desc, "p", false).native_int_step_slot(0));
+        // A slot this chunk does not declare.
+        let mut desc = native_fresh();
+        desc.declared_constraint = DeclaredConstraint::Unrecorded;
         assert!(!chunk_with(desc, "p", false).native_int_step_slot(0));
         // A dynamic variable.
         assert!(!chunk_with(native_fresh(), "*p", false).native_int_step_slot(0));
