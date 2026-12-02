@@ -4,6 +4,10 @@ pub(crate) fn or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (mut rest, mut left) = assign_or_and_expr(input, mode)?;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_infix_at(r) {
+            break;
+        }
         if mode == ExprMode::ListopArg {
             break;
         }
@@ -49,6 +53,10 @@ pub(crate) fn or_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_,
     let (mut rest, mut left) = and_expr_no_assign_mode(input, mode)?;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_infix_at(r) {
+            break;
+        }
         if mode == ExprMode::ListopArg {
             break;
         }
@@ -109,6 +117,10 @@ fn and_chain_seeded(input: &str, seed: Expr) -> PResult<'_, Expr> {
     let mut left = seed;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_infix_at(r) {
+            break;
+        }
         if let Some((op @ (LogicalOp::And | LogicalOp::AndThen | LogicalOp::NotAndThen), len)) =
             parse_word_logical_op(r)
         {
@@ -137,6 +149,10 @@ fn or_chain_continue(input: &str, left0: Expr) -> PResult<'_, Expr> {
     let mut left = left0;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_infix_at(r) {
+            break;
+        }
         if let Some((op @ (LogicalOp::Or | LogicalOp::XorXor | LogicalOp::OrElse), len)) =
             parse_word_logical_op(r)
         {
@@ -167,6 +183,10 @@ pub(crate) fn and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (mut rest, mut left) = list_infix_top(input, mode)?;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_infix_at(r) {
+            break;
+        }
         if mode == ExprMode::ListopArg {
             break;
         }
@@ -209,6 +229,10 @@ pub(crate) fn and_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_
     let (mut rest, mut left) = not_expr_mode(input, mode)?;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_infix_at(r) {
+            break;
+        }
         if mode == ExprMode::ListopArg {
             break;
         }

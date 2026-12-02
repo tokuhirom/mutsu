@@ -129,6 +129,11 @@ pub(crate) fn additive_expr(input: &str) -> PResult<'_, Expr> {
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
         if block_newline_terminates(input, rest, r, &left) {
             break;
         }
@@ -311,6 +316,11 @@ pub(crate) fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
         if block_newline_terminates(input, rest, r, &left) {
             break;
         }
@@ -575,6 +585,11 @@ fn power_expr_inner(input: &str, base_parser: fn(&str) -> PResult<'_, Expr>) -> 
     // Check for custom infixes at power level (tighter than multiplicative)
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
         if block_newline_terminates(input, rest, r, &base) {
             break;
         }
