@@ -137,6 +137,24 @@ impl Interpreter {
             .cloned()
     }
 
+    /// The wrap chain a method composed from a role carries from that role: a
+    /// trait on the role's method (`method m() is probe(...)`, whose handler
+    /// wraps it) wrapped the role's own candidate, which rakudo's composition
+    /// shares with every class that does the role (#19944).
+    // Cost: O(c), c = the role's candidates of `method`; O(1) for a method
+    // not composed from a role.
+    fn role_method_wrap_chain(
+        &self,
+        method: &str,
+        method_def: &MethodDef,
+    ) -> Option<Vec<(u64, Value)>> {
+        let role = method_def.role_origin.as_deref()?;
+        let idx = self
+            .find_method_candidate_index(role, method, method_def)
+            .unwrap_or(0);
+        self.get_method_wrap_chain(role, method, idx)
+    }
+
     /// Enter the wrap chain of a method call about to run `method_def` (the
     /// winner resolved for `receiver_class`), if any: a wrapped multi
     /// dispatcher takes precedence over the winner's own candidate chain.
@@ -172,12 +190,11 @@ impl Interpreter {
         {
             return Ok(None);
         }
-        let Some(cand_idx) =
-            self.find_method_candidate_index(owner_class.as_str(), method, method_def)
+        let own_chain = self
+            .find_method_candidate_index(owner_class.as_str(), method, method_def)
+            .and_then(|idx| self.get_method_wrap_chain(owner_class.as_str(), method, idx));
+        let Some(chain) = own_chain.or_else(|| self.role_method_wrap_chain(method, method_def))
         else {
-            return Ok(None);
-        };
-        let Some(chain) = self.get_method_wrap_chain(owner_class.as_str(), method, cand_idx) else {
             return Ok(None);
         };
         self.push_method_samewith_context(receiver_class, method, args, Some(invocant.clone()));
