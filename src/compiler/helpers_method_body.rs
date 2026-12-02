@@ -245,51 +245,6 @@ impl Compiler {
             || self.lexically_in_routine
             || self.in_closure_body
             || self.in_role_body);
-        // ADR-0032 D2: bubble this method body's container-capture edges
-        // (recorded in `cc.container_ref_capture_syms` by D1, during
-        // `method_compiler`'s own independent compile above) to `self` — the
-        // enclosing frame at the class/role declaration site — exactly like
-        // a nested named sub or closure literal. `method_compiler` is a
-        // fresh `Compiler::new()` with no access to `self.local_map`
-        // (design decision 2), so this bubbling is the only place a
-        // captured outer scalar's owning frame can be told to box it at its
-        // declaration. This mutates `self.code` regardless of whether `cc`
-        // itself becomes the method body actually invoked at runtime (a
-        // registration-time throwaway compile may independently recompile
-        // the same source and get its own `container_ref_capture_syms` via
-        // the same D1 rule) — Half A only needs to know WHICH names are
-        // captured, not which CompiledCode object executes.
-        if !cc.container_ref_capture_syms.is_empty() {
-            let syms = cc.container_ref_capture_syms.clone();
-            self.bubble_container_ref_capture_syms(&syms);
-        }
-
-        // Harvest this body's outer-lexical WRITES as a byproduct of the same
-        // compile, instead of paying a second, analysis-only
-        // `compile_closure_body` per method (what `record_type_body_captures`
-        // used to do for every class/role body right before the declaration
-        // plan was built). `free_var_writes` & friends are computed by
-        // `CompiledCode::compute_free_vars`, which partitions names purely by
-        // whether the compiled body owns them as locals — a fact of the body
-        // itself, not of the enclosing compiler's scope — so the scope-blind
-        // `method_compiler` above yields the same set the outer compiler's
-        // analysis compile did. Verified empirically across the whole `t/`
-        // suite and the roast whitelist: the two harvests differ only in
-        // compiler-minted `__mutsu_*` temporaries' ordinals.
-        //
-        // The declaring frame boxes what the method writes, so a code object
-        // of the method (a `my method` value, `.^find_method`) and a method
-        // run on another thread write the same cell (#15782, ADR-16595).
-        let boxed: Vec<Symbol> = cc
-            .free_var_writes
-            .iter()
-            .filter(|sym| sym.with_str(crate::env::is_plain_user_lexical))
-            .copied()
-            .collect();
-        if !boxed.is_empty() {
-            self.bubble_container_ref_capture_syms(&boxed);
-        }
-
         // The class body's own declaration of a name the method writes or
         // rebinds takes a cell too (`compile_class_body_plan`).
         if let Some((writes, rebinds)) = &mut self.type_body_method_writes {
@@ -305,43 +260,9 @@ impl Compiler {
             }
         }
 
-        // A method that REBINDS an outer lexical (`method set { $list := ... }`)
-        // needs the declaring frame to box it in a binding cell at its
-        // declaration, so the rebind reaches sibling methods and the frame.
-        if !cc.free_var_rebinds.is_empty() {
-            for sym in &cc.free_var_rebinds {
-                self.code.note_rebound_name(&sym.resolve());
-            }
-            self.code
-                .named_sub_captures
-                .push((cc.free_var_rebinds.clone(), Vec::new()));
-        }
-
-        // ...and this body's outer-lexical READS, on the same one compile, into
-        // the enclosing frame's ordinary closure-capture channel. A method is
-        // installed into its type's method table by `RegisterDecl` and, exactly
-        // like a nested named `sub` (`compile_sub_body_with_deprecation`'s twin
-        // push) and unlike a nested anonymous closure, has no runtime
-        // closure-creation op — so it never reaches `closure_compiled_codes`
-        // and the enclosing scope's own `compute_free_vars` scan would
-        // otherwise never learn that this body references an outer lexical.
-        // Without this, `my $l = 42; my &blk = { my class C { method go() { $l
-        // } }; C.new.go }; blk()` snapshots a closure env with no `$l` in it
-        // and the method reads `Any` (see
-        // `news/2026-08/class-method-in-block-free-var-capture.md`).
-        if !cc.free_var_syms.is_empty() {
-            self.code
-                .nested_routine_free_reads
-                .push(cc.free_var_syms.clone());
-        }
-        // A parameter's DEFAULT VALUE (`method go($x = $l) {...}`) is a second,
-        // distinct capture site: it is evaluated from the `ParamDef` AST at
-        // call time and never appears in `cc`'s ops at all, so the fold above
-        // cannot see it. Same for a `where` constraint. Harvest both the same
-        // way the attribute-default side does
-        // (`bubble_decl_time_free_reads`).
-        let param_default_reads = self.decl_time_param_free_var_syms(&effective_param_defs);
-        self.bubble_decl_time_free_reads(param_default_reads);
+        // Box what the body writes or rebinds in this, the declaring frame,
+        // and record what it reads (`method_body_captures`).
+        self.bubble_method_body_captures(&cc, &effective_param_defs);
 
         // Key shape follows C2 (design decision 5): a `!m` marker keeps
         // method keys disjoint from sub keys, and the fingerprint —
