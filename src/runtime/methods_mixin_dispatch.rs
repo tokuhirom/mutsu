@@ -702,6 +702,28 @@ impl Interpreter {
             // gets none of them bound: the call can then take the method fast
             // path (#16215).
             let mut def = def;
+            // A trait on the role's method wrapped it (`method m() is
+            // probe(...)` whose handler calls `.wrap`): a punned role's call
+            // enters that chain, as a class composing the role does (#19944).
+            if self.has_any_wrap_chains()
+                && let Some(result) = self.check_method_wrap_chain(
+                    role_name,
+                    Symbol::intern(role_name),
+                    lookup_name,
+                    &def,
+                    target,
+                    &args,
+                )
+            {
+                for (name, previous) in saved_role_params.iter().rev() {
+                    if let Some(prev) = previous {
+                        self.env.insert(name.clone(), prev.clone());
+                    } else {
+                        self.env.remove(name);
+                    }
+                }
+                return Some(result);
+            }
             let light = key_decided
                 && def
                     .compiled_code
