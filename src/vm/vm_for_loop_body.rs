@@ -383,6 +383,11 @@ impl Interpreter {
         // `when`) piled up one value per pass.
         let stack_base = self.stack.len();
         let mut collected = if spec.collect { Some(Vec::new()) } else { None };
+        // A parked `await` resuming in this body gets the body's operand stack
+        // back before its first iteration re-enters (ADR-19820 §2).
+        if nested_entry.is_some() {
+            self.resume_body_stack();
+        }
         // Collected slots whose value is a CONTAINER, not a snapshot. The
         // emitting site's baked local slot is used to promote the source to a
         // real ContainerRef while the iteration is still being collected.
@@ -1319,13 +1324,7 @@ impl Interpreter {
                 item
             };
             'body_redo: loop {
-                let run_start = match nested_entry.take() {
-                    Some(at) => {
-                        self.resume_body_stack();
-                        at
-                    }
-                    None => body_start,
-                };
+                let run_start = nested_entry.take().unwrap_or(body_start);
                 // An immutable Mix/Set/Bag yields immutable weights, and the
                 // multi-parameter bind is a RAW bind now (ADR-0045 row 16), so
                 // the parameter may be a `ContainerRef` promoted out of the

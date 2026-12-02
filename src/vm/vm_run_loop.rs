@@ -1064,16 +1064,50 @@ impl Interpreter {
         // state lives on the Interpreter, so continuing at the recorded ip is
         // exactly what the interpreter would have done); everything else
         // (control signals, exceptions) propagates to the caller unchanged.
-        // A parkable `start` body's own ranges stay interpreted, so an `await`
-        // in them runs where it can park (ADR-19820 §2).
+        // While a parkable `start` body runs here (ADR-19820 §2), its own
+        // ranges stay interpreted, so an `await` in them runs where it can
+        // park, and every range is counted: an `await` parks only when the
+        // construct running it can resume it (`TaskPark::ranges`).
+        if self.async_state.task_park.active.is_some() {
+            return self.run_range_counted(code, start, end, compiled_fns, entry_poll);
+        }
         #[cfg(feature = "jit")]
-        if !self.in_task_root_frame(code)
-            && let Some(r) =
-                crate::vm::vm_jit::try_enter_range(self, code, start, end, compiled_fns, entry_poll)
+        if let Some(r) =
+            crate::vm::vm_jit::try_enter_range(self, code, start, end, compiled_fns, entry_poll)
         {
             return self.finish_native_range(code, start, end, compiled_fns, r);
         }
         self.run_range_from(code, start, start, end, compiled_fns, entry_poll)
+    }
+
+    /// [`Self::run_range_polled`] while a parkable `start` body runs on this
+    /// interpreter (see there).
+    // Cost: as `run_range`.
+    #[cold]
+    fn run_range_counted(
+        &mut self,
+        code: &CompiledCode,
+        start: usize,
+        end: usize,
+        compiled_fns: &CompiledFns,
+        entry_poll: bool,
+    ) -> Result<(), RuntimeError> {
+        self.enter_task_range();
+        #[cfg(feature = "jit")]
+        let r = if self.in_task_root_frame(code) {
+            None
+        } else {
+            crate::vm::vm_jit::try_enter_range(self, code, start, end, compiled_fns, entry_poll)
+        };
+        #[cfg(feature = "jit")]
+        let r = match r {
+            Some(r) => self.finish_native_range(code, start, end, compiled_fns, r),
+            None => self.run_range_from(code, start, start, end, compiled_fns, entry_poll),
+        };
+        #[cfg(not(feature = "jit"))]
+        let r = self.run_range_from(code, start, start, end, compiled_fns, entry_poll);
+        self.leave_task_range();
+        r
     }
 
     /// The outcome of one native run of the range `[start, end)`: the two
@@ -1132,13 +1166,6 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         entry_poll: bool,
     ) -> Result<(), RuntimeError> {
-        // A nested range: an `await` inside parks only when the construct
-        // running it can resume it (`TaskPark::ranges`). Counted only while a
-        // parkable `start` body runs on this interpreter.
-        let counted = self.async_state.task_park.active.is_some();
-        if counted {
-            self.enter_task_range();
-        }
         let mut ip = from;
         // Same poll placement as the outer loop (`vm_poll::DispatchPolls`);
         // `entry_poll` is false for a loop's condition/step range and when
@@ -1186,18 +1213,12 @@ impl Interpreter {
                     poll_due = ip <= op_ip;
                     continue;
                 }
-                if counted {
-                    self.leave_task_range();
-                }
                 return Err(e);
             }
             poll_due = ip <= op_ip;
             if self.is_halted() {
                 break;
             }
-        }
-        if counted {
-            self.leave_task_range();
         }
         Ok(())
     }

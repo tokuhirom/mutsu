@@ -113,6 +113,11 @@ impl Interpreter {
                     .and_then(|s| s.loop_ip())
                     .filter(|lip| *lip > body_start && *lip < loop_end)
             });
+        // A parked `await` resuming in this body gets the body's operand stack
+        // back before its first iteration re-enters (ADR-19820 §2).
+        if nested_entry.is_some() {
+            self.resume_body_stack();
+        }
 
         // Pre-mark readonly before the loop to avoid per-iteration HashSet
         // insertions. The for loop parameter is readonly for the duration.
@@ -285,13 +290,7 @@ impl Interpreter {
             }
             crate::alloc_scope_end!(_sc_for_bind);
             'body_redo: loop {
-                let run_start = match nested_entry.take() {
-                    Some(at) => {
-                        self.resume_body_stack();
-                        at
-                    }
-                    None => body_start,
-                };
+                let run_start = nested_entry.take().unwrap_or(body_start);
                 crate::alloc_scope_named!(_sc_for_body, "op:ForLoop:iter-body");
                 #[cfg(feature = "jit")]
                 let body_res = match driver.entry(self, code, run_start, body_start, loop_end) {
