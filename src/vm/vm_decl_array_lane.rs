@@ -22,8 +22,10 @@
 //! * a right-hand side that is an `Array`/`List`, or a Seq whose values are
 //!   all there or come from a built-in iterator (a user iterator may make the
 //!   target lazy), with no `Nil` element (which decays to the element
-//!   default), no Proxy element (fetched by the general path) and no element
-//!   holding the slot's previous array (a circular store).
+//!   default), no container element (a Proxy, a variable reference, a
+//!   Scalar or element cell: the general path fetches or decontainerizes
+//!   them) and no element holding the slot's previous array (a circular
+//!   store).
 //!
 //! The declaration bookkeeping the general store runs unconditionally runs
 //! here too, and the container is stamped with its variable name
@@ -121,7 +123,17 @@ impl Interpreter {
             || new_gc.shape.is_some()
             || new_gc.iter().any(|v| {
                 v.is_nil()
-                    || v.is_proxy_value()
+                    || matches!(
+                        v.view(),
+                        ValueView::Proxy { .. }
+                            | ValueView::VarRef { .. }
+                            | ValueView::Scalar(..)
+                            | ValueView::ContainerRef(..)
+                            | ValueView::ContainerView(..)
+                            | ValueView::HashEntryRef { .. }
+                            | ValueView::LazyThunk(..)
+                            | ValueView::Slip(..)
+                    )
                     || old_gc.as_ref().is_some_and(|old| {
                         matches!(v.view(), ValueView::Array(g, _) if crate::gc::Gc::ptr_eq(&g, old))
                     })
