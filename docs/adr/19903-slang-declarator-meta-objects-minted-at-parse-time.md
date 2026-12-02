@@ -183,6 +183,9 @@ module's compile alike. The minting and adoption of §2.1-§2.2 stay in place bu
 They become the route again once a package composes at parse time when its body closes
 (ADR-19959, [#19959](https://github.com/tokuhirom/mutsu/issues/19959)), which is now a
 prerequisite of §2.3. `t/lang/parsing/slang-declarator-action-before-compose.t` pins the order.
-The two assertions of `slang-declarator-action-at-parse-time.t` that pinned parse-time timing (a
-parse-time `BEGIN` sees the actions' effects) are removed with the in-process route. That slice
-of ADR-19959 adds them back (maintainer decision, 2026-12-02).
+The assertions that only the in-process route satisfies are removed with it. That slice of
+ADR-19959 adds them back (maintainer decision, 2026-12-02):
+- the two of `slang-declarator-action-at-parse-time.t` that pinned parse-time timing (a parse-time
+  `BEGIN` sees the actions' effects);
+- in `slang-declarator-proto-at-parse-time.t` (#19949), the same timing assertion and the four
+  that the installed methods are the objects the action mixed a role into.
