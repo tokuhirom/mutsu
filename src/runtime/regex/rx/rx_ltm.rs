@@ -28,7 +28,7 @@ impl Interpreter {
         let RegexAtom::Alternation(alts) = &program.toks[table.tok as usize].atom else {
             unreachable!("an LtmAlt table names an alternation token");
         };
-        if !program.markless {
+        if !program.markless || table.exact {
             self.ltm_rank_alternation(&table.nfa, alts, chars, pos, pkg, order);
             return;
         }

@@ -327,8 +327,9 @@ impl Interpreter {
         let target = MatchTarget::new(text);
         let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
         let orig_len = target.chars().len();
-        let stripped = parsed.ignore_mark.then(|| target.stripped());
-        let parsed = if parsed.ignore_mark {
+        let strips = super::rx::ignoremark_strips_subject(&parsed);
+        let stripped = strips.then(|| target.stripped());
+        let parsed = if strips {
             strip_marks_pattern(&parsed)
         } else {
             parsed
