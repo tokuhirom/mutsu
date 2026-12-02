@@ -226,16 +226,9 @@ impl Interpreter {
         // declares the method itself: `List` declares `head`, so an augmented
         // `Any.head(Int $x)` is not a candidate of `(1, 2, 3).head(2)`, whatever
         // its signature. Only a level at or above the declaring one can win.
-        let declared_level = mro.iter().position(|owner| {
-            let folded =
-                crate::builtins::builtin_type_methods::canonical_builtin_owner(owner.as_str());
-            let owner = if folded.is_empty() {
-                owner.as_str()
-            } else {
-                folded
-            };
-            crate::builtins::method_introspection::native_method_declared(owner, method_name)
-        });
+        let declared_level = mro
+            .iter()
+            .position(|owner| Self::builtin_declares_method(owner.as_str(), method_name));
         let mut any = false;
         for (level, owner) in mro.iter().enumerate() {
             let overloads = self
@@ -263,6 +256,16 @@ impl Interpreter {
             }
         }
         any
+    }
+
+    /// Whether the built-in class `owner` declares `method` itself (folding
+    /// an alias such as `Array` onto the class whose rows it shares): the
+    /// level from which a user method on an ancestor no longer wins (#19815).
+    // Cost: O(1) amortized (a row-table probe).
+    pub(crate) fn builtin_declares_method(owner: &str, method: &str) -> bool {
+        let folded = crate::builtins::builtin_type_methods::canonical_builtin_owner(owner);
+        let owner = if folded.is_empty() { owner } else { folded };
+        crate::builtins::method_introspection::native_method_declared(owner, method)
     }
 
     /// Whether `def` takes nothing but a capture or slurpies (`|c`, `*@a`,
