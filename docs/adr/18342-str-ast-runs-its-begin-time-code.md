@@ -1,6 +1,6 @@
 # ADR-18342: `Str.AST` runs its source's BEGIN-time code on the calling interpreter, once
 
-- **Status**: Proposed (2026-12-02). Awaiting the maintainer's decision.
+- **Status**: Accepted (2026-12-03, the maintainer's decision: D1-D6 as proposed, and the lowered-away-lexical artefact is not copied).
 - Date: 2026-12-02
 - Related: #18342 (this decision), #18293 and #19127 (its sub-issues), ADR-17558 (compile-time `use` and parse-time `BEGIN` in the program interpreter), ADR-10723 (RakuAST is the frontend IR), [docs/security.md](../security.md) ("Analysis never executes")
 
@@ -95,7 +95,9 @@ The order of slices:
 - **Run the `.AST` parse in a fresh interpreter.** This would isolate the effects, but rakudo does not isolate them (`our` and `GLOBAL` writes persist), and AGENTS.md bans building an `Interpreter` to run code.
 - **Reuse the program parse kind for `.AST`.** That would apply the prologue-ordering rule, and the caller-blind "closed" test, to a unit that has no prologue. Most `BEGIN`s that read a caller routine would stay `NotTaken`.
 
-## Open questions for the maintainer
+## Decided questions
 
-1. Approve D1-D6, or narrow them, for example to D1-D4 only.
-2. D2's divergence: keep a caller lexical visible with its value even where rakudo's optimizer lowers it away, and record that in docs/rakudo-divergences.md.
+The maintainer decided both open questions on 2026-12-03:
+
+1. The scope is D1-D6 as proposed.
+2. D2's divergence stands. A caller lexical stays visible with its value, even where rakudo's optimizer lowers it away. The entry in docs/rakudo-divergences.md lands with the slice that implements D2.
