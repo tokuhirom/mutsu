@@ -179,6 +179,7 @@ impl Interpreter {
                     captures.as_ref(),
                     Some(text),
                     transforms,
+                    None,
                 )?;
                 result.push_str(&replacement);
                 last_end = end;
@@ -209,6 +210,7 @@ impl Interpreter {
             is_closure.then_some(&captures),
             Some(text),
             transforms,
+            None,
         )?;
         publish_str_matches(self, std::slice::from_ref(&captures));
         let mut result = String::with_capacity(text.len());

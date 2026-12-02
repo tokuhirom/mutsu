@@ -1,5 +1,24 @@
 use super::*;
 
+/// The match context a substitution's replacement blocks have replaced:
+/// the first value of `$/` and of each capture name, held from the first
+/// match's publish to [`Interpreter::finish_subst_context`] after the last.
+#[derive(Default)]
+pub(super) struct SubstContextScope {
+    slash: Option<crate::env::SavedMatchVar>,
+    saved: Vec<(Symbol, Option<Value>)>,
+}
+
+/// A `.subst` replacement: the value given (a block, a callable or a
+/// string), whether it is called per match, its string form, and the case
+/// adverbs applied to what it produces.
+pub(super) struct SubstReplacement<'a> {
+    pub value: &'a Option<Value>,
+    pub is_closure: bool,
+    pub text: &'a str,
+    pub transforms: SubstCaseTransforms,
+}
+
 /// The `:samecase`/`:samemark`/`:samespace` substitution adverbs, applied to a
 /// computed replacement against the matched text (shared with the `s///`
 /// operator via `apply_subst_case_transforms`).
@@ -116,6 +135,7 @@ impl Interpreter {
         captures: Option<&RegexCaptures>,
         orig_text: Option<&str>,
         transforms: SubstCaseTransforms,
+        scope: Option<&mut SubstContextScope>,
     ) -> Result<String, RuntimeError> {
         let cased = |s: String| -> String { transforms.apply(&s, matched_text) };
         if !is_closure {
@@ -165,8 +185,27 @@ impl Interpreter {
             _ => return Ok(replacement_str.to_string()),
         };
         if sub_data.compiled_code.is_some() && !sub_data.is_decl_expr_thunk {
-            let result =
-                self.call_compiled_subst_closure(&sub_data, matched_text, captures, orig_text)?;
+            let result = match scope {
+                Some(scope) => self.call_compiled_subst_closure(
+                    &sub_data,
+                    matched_text,
+                    captures,
+                    orig_text,
+                    scope,
+                ),
+                None => {
+                    let mut scope = SubstContextScope::default();
+                    let result = self.call_compiled_subst_closure(
+                        &sub_data,
+                        matched_text,
+                        captures,
+                        orig_text,
+                        &mut scope,
+                    );
+                    self.finish_subst_context(scope);
+                    result
+                }
+            }?;
             return Ok(cased(result.to_string_value()));
         }
         // TODO: compile to bytecode — a replacement Sub without `compiled_code`
@@ -192,9 +231,9 @@ impl Interpreter {
         }
         let (topic, context) = Self::subst_match_context(matched_text, captures, orig_text);
         self.env.insert("$_".to_string(), topic.clone());
-        self.env.insert("_".to_string(), topic);
+        self.env.insert_sym(crate::symbol::wk::topic(), topic);
         for (name, value) in context {
-            self.env.insert(name, value);
+            self.env.insert_sym(name, value);
         }
         // A pointy replacement block (`-> $m { $m.uc }`) receives the match as its
         // argument, not just via the `$_` topic. Bind its first parameter to the
@@ -254,47 +293,121 @@ impl Interpreter {
         matched_text: &str,
         captures: Option<&RegexCaptures>,
         orig_text: Option<&str>,
+        scope: &mut SubstContextScope,
     ) -> Result<Value, RuntimeError> {
         let (topic, context) = Self::subst_match_context(matched_text, captures, orig_text);
-        let saved_topic = self.env.get("_").cloned();
-        // `$/` goes through the binding the block shares with its scope
-        // (`env::routine_owned`); the capture views are published by name.
-        let mut saved_slash = None;
-        let saved_context: Vec<(String, Option<Value>)> = context
-            .into_iter()
-            .filter_map(|(name, value)| {
-                if name == "/" {
-                    saved_slash = Some(self.env.publish_match_var(value));
-                    return None;
-                }
-                let old = self.env.get(&name).cloned();
-                self.env.insert(name.clone(), value);
-                Some((name, old))
-            })
-            .collect();
+        let topic_sym = crate::symbol::wk::topic();
+        let saved_topic = self.env.get_sym(topic_sym).cloned();
+        self.publish_subst_context(scope, context);
         let takes_arg = !sub_data.empty_sig
             && (sub_data.is_bare_block
                 || !sub_data.params.is_empty()
                 || !sub_data.param_defs.is_empty());
         let args = if takes_arg { vec![topic] } else { Vec::new() };
         let result = self.vm_call_on_value(Value::sub_value(sub_data.clone()), args, None);
-        if let Some(saved) = saved_slash {
-            self.env.restore_match_var(saved);
-        }
-        for (name, old) in saved_context {
-            match old {
-                Some(v) => {
-                    self.env.insert(name, v);
-                }
-                None => {
-                    self.env.remove(&name);
-                }
-            }
-        }
         if let Some(topic) = saved_topic {
-            self.env.insert("_".to_string(), topic);
+            self.env.insert_sym(topic_sym, topic);
         }
         result
+    }
+
+    /// The subject with every match in `selected` replaced, in order. A
+    /// replacement block's match context is published per match and put back
+    /// once, after the last (see [`Self::publish_subst_context`]).
+    // Cost: O(n) plus one replacement per match, n = chars of the subject.
+    pub(super) fn subst_replace_matches(
+        &mut self,
+        chars: &[char],
+        selected: &[RegexCaptures],
+        text: &str,
+        replacement: SubstReplacement<'_>,
+    ) -> Result<String, RuntimeError> {
+        let SubstReplacement {
+            value: replacement_val,
+            is_closure,
+            text: replacement_str,
+            transforms,
+        } = replacement;
+        let mut result = String::new();
+        let mut last_end = 0;
+        let mut scope = SubstContextScope::default();
+        for captures in selected {
+            result.extend(&chars[last_end..captures.from]);
+            let matched_text: String = chars[captures.from..captures.to].iter().collect();
+            let repl = self.eval_subst_replacement_cased(
+                replacement_val,
+                is_closure,
+                replacement_str,
+                &matched_text,
+                Some(captures),
+                Some(text),
+                transforms,
+                Some(&mut scope),
+            );
+            let repl = match repl {
+                Ok(repl) => repl,
+                Err(e) => {
+                    self.finish_subst_context(scope);
+                    return Err(e);
+                }
+            };
+            result.push_str(&repl);
+            last_end = captures.to;
+        }
+        self.finish_subst_context(scope);
+        result.extend(&chars[last_end..]);
+        Ok(result)
+    }
+
+    /// Publish one match's context (`$/`, `$0`.., `$<name>`) for its
+    /// replacement block. The first publish of a name saves what it held;
+    /// [`Self::finish_subst_context`] puts every saved name back once, after
+    /// the last match, instead of after every match of a `:g` substitution.
+    /// A name an earlier match published and this one does not is put back
+    /// here, so each block sees exactly what a per-match restore would show.
+    // Cost: O(c * s), c = names in `context`, s = names saved so far (both
+    // the pattern's capture count plus one).
+    fn publish_subst_context(
+        &mut self,
+        scope: &mut SubstContextScope,
+        context: Vec<(Symbol, Value)>,
+    ) {
+        let match_sym = crate::symbol::wk::match_var();
+        for (name, old) in &scope.saved {
+            if !context.iter().any(|(n, _)| n == name) {
+                match old {
+                    Some(v) => self.env.insert_sym(*name, v.clone()),
+                    None => self.env.remove_sym(*name),
+                };
+            }
+        }
+        for (name, value) in context {
+            if name == match_sym {
+                // `$/` goes through the binding the block shares with its
+                // scope (`env::routine_owned`).
+                let saved = self.env.publish_match_var(value);
+                scope.slash.get_or_insert(saved);
+                continue;
+            }
+            if !scope.saved.iter().any(|(n, _)| *n == name) {
+                scope.saved.push((name, self.env.get_sym(name).cloned()));
+            }
+            self.env.insert_sym(name, value);
+        }
+    }
+
+    /// Put back everything [`Self::publish_subst_context`] replaced.
+    // Cost: O(s), s = names saved.
+    pub(super) fn finish_subst_context(&mut self, scope: SubstContextScope) {
+        if let Some(saved) = scope.slash {
+            self.env.restore_match_var(saved);
+        }
+        for (name, old) in scope.saved {
+            match old {
+                Some(v) => self.env.insert_sym(name, v),
+                None => self.env.remove_sym(name),
+            };
+        }
     }
 
     /// The topic a replacement block sees for one match (the `$/` Match, or
@@ -306,10 +419,11 @@ impl Interpreter {
         matched_text: &str,
         captures: Option<&RegexCaptures>,
         orig_text: Option<&str>,
-    ) -> (Value, Vec<(String, Value)>) {
+    ) -> (Value, Vec<(Symbol, Value)>) {
+        let match_sym = crate::symbol::wk::match_var();
         let Some(captures) = captures else {
             let match_val = Value::str(matched_text.to_string());
-            return (match_val.clone(), vec![("/".to_string(), match_val)]);
+            return (match_val.clone(), vec![(match_sym, match_val)]);
         };
         let match_obj = Value::make_match_object_full(
             captures.from as i64,
@@ -319,7 +433,7 @@ impl Interpreter {
             captures.target_or_new(orig_text.unwrap_or_default()),
         )
         .with_match_cursor_pos(captures.narrowed_pos());
-        let mut context = vec![("/".to_string(), match_obj.clone())];
+        let mut context = vec![(match_sym, match_obj.clone())];
         for i in 0..captures.positional.len() {
             // A quantified capture group (`( ... )+`) exposes the LIST of
             // per-iteration matches as `$N`; the flat slot only holds the
@@ -342,10 +456,10 @@ impl Interpreter {
             } else {
                 Value::NIL
             };
-            context.push((i.to_string(), value));
+            context.push((positional_capture_sym(i), value));
         }
         if captures.positional.is_empty() {
-            context.push(("0".to_string(), Value::NIL));
+            context.push((positional_capture_sym(0), Value::NIL));
         }
         // Reading `.hash` off the lazy Match forces its whole attribute map
         // (~3.5k instructions per occurrence). With no named captures there
@@ -357,9 +471,21 @@ impl Interpreter {
         };
         if let Some(ValueView::Hash(named_hash)) = named_v.as_ref().map(Value::view) {
             for (k, v) in named_hash.iter() {
-                context.push((format!("<{}>", k), v.clone()));
+                context.push((Symbol::intern(&format!("<{}>", k)), v.clone()));
             }
         }
         (match_obj, context)
     }
+}
+
+/// The env key of the positional capture `$i` (`"0"`, `"1"`, ...), interned
+/// once for the first few rather than formatted and interned per match.
+// Cost: O(1) for i < 10; one format and intern otherwise.
+fn positional_capture_sym(i: usize) -> Symbol {
+    static FIRST: std::sync::LazyLock<[Symbol; 10]> =
+        std::sync::LazyLock::new(|| std::array::from_fn(|i| Symbol::intern(&i.to_string())));
+    FIRST
+        .get(i)
+        .copied()
+        .unwrap_or_else(|| Symbol::intern(&i.to_string()))
 }

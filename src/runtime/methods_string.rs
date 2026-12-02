@@ -406,27 +406,13 @@ impl Interpreter {
                         return Ok(Value::str(text));
                     }
 
-                    let mut result = String::new();
-                    let mut last_end = 0;
-                    for captures in &selected {
-                        let prefix: String = chars[last_end..captures.from].iter().collect();
-                        result.push_str(&prefix);
-                        let matched_text: String =
-                            chars[captures.from..captures.to].iter().collect();
-                        let repl = self.eval_subst_replacement_cased(
-                            &replacement_val,
-                            is_closure,
-                            &replacement_str,
-                            &matched_text,
-                            Some(captures),
-                            Some(&text),
-                            transforms,
-                        )?;
-                        result.push_str(&repl);
-                        last_end = captures.to;
-                    }
-                    let suffix: String = chars[last_end..].iter().collect();
-                    result.push_str(&suffix);
+                    let replacement = super::methods_string_subst_repl::SubstReplacement {
+                        value: &replacement_val,
+                        is_closure,
+                        text: &replacement_str,
+                        transforms,
+                    };
+                    let result = self.subst_replace_matches(&chars, &selected, &text, replacement)?;
                     let match_var = Self::subst_match_var(&selected, &text, result_is_list);
                     self.env.assign_match_var(match_var.clone());
                     self.publish_subst_capture_env(&match_var);
@@ -453,6 +439,7 @@ impl Interpreter {
                         Some(&captures),
                         Some(&text),
                         transforms,
+                        None,
                     )?;
                     // A closure replacement restores `$0`.. around its call;
                     // republish so they read this substitution's captures.
