@@ -14,6 +14,38 @@ pub(super) fn ws_bol(input: &str) -> PResult<'_, ()> {
     ws_inner_with_bol(input, true)
 }
 
+/// The length of the whitespace (`char::is_whitespace`) `s` starts with, and
+/// the offset of the last `\n` in it.
+///
+/// One byte pass: the ASCII blanks are tested as bytes, and only a non-ASCII
+/// character is decoded. It replaces a `char`-predicate `take_while` and two
+/// further scans of the run for `\n` (`contains`, `rsplit`), which together
+/// were about a tenth of a script's parse (#19807).
+// Cost: O(n), n = length of the whitespace.
+fn leading_whitespace(s: &str) -> (usize, Option<usize>) {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    let mut last_newline = None;
+    while let Some(&b) = bytes.get(i) {
+        if b.is_ascii() {
+            // `char::is_whitespace` on ASCII: U+0009..=U+000D and the space.
+            if b == b' ' || (b'\t'..=b'\r').contains(&b) {
+                if b == b'\n' {
+                    last_newline = Some(i);
+                }
+                i += 1;
+                continue;
+            }
+            break;
+        }
+        match s[i..].chars().next() {
+            Some(c) if c.is_whitespace() => i += c.len_utf8(),
+            _ => break,
+        }
+    }
+    (i, last_newline)
+}
+
 // Cost: O(n), n = length of the whitespace, comments and Pod consumed.
 fn ws_inner_with_bol(input: &str, bol: bool) -> PResult<'_, ()> {
     // Most calls stand on a token (every precedence level asks for the blanks
@@ -47,20 +79,22 @@ fn ws_inner_with_bol(input: &str, bol: bool) -> PResult<'_, ()> {
     let mut margin = "";
     loop {
         // Try whitespace
-        let (r, matched) = take_while_opt(rest, |c| c.is_whitespace());
-        if !matched.is_empty() {
+        let (len, last_newline) = leading_whitespace(rest);
+        if len > 0 {
+            let matched = &rest[..len];
             // Blanks before the first token of the input are still at the
             // start of a line.
             let was_bol = at_line_start;
-            at_line_start = matched.contains('\n') || was_bol;
-            margin = if matched.contains('\n') || was_bol {
-                matched.rsplit('\n').next().unwrap_or("")
-            } else {
-                ""
+            at_line_start = last_newline.is_some() || was_bol;
+            margin = match last_newline {
+                Some(at) => &matched[at + 1..],
+                None if was_bol => matched,
+                None => "",
             };
-            rest = r;
+            rest = &rest[len..];
             continue;
         }
+        let r = rest;
         // Try declarator doc comments (#|{...} / #={...}), embedded comments,
         // or plain line comments.
         if r.starts_with('#') {
@@ -899,6 +933,27 @@ pub(crate) fn delim_is_identifier_continuation(spec: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leading_whitespace_agrees_with_char_scan() {
+        for s in [
+            "",
+            "x",
+            " x",
+            "\t\n x",
+            "\n\n  y",
+            " \r\n\u{b}\u{c}z",
+            "\u{a0}\u{2028} \n\u{3000}q",
+            "\u{85}a",
+            "é",
+            "   ",
+            "\n",
+        ] {
+            let end = s.find(|c: char| !c.is_whitespace()).unwrap_or(s.len());
+            let last_newline = s[..end].rfind('\n');
+            assert_eq!(leading_whitespace(s), (end, last_newline), "{s:?}");
+        }
+    }
 
     #[test]
     fn test_ws_comment() {
