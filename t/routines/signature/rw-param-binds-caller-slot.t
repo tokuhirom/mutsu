@@ -7,7 +7,7 @@ use Test;
 # A sigilless `\x` parameter does the same (stage 3b). Every expected
 # value was checked against rakudo.
 
-plan 28;
+plan 31;
 
 sub inc($x is rw, *@rest) { $x++ }
 sub set-to($x is rw, $v, *@) { $x = $v }
@@ -193,4 +193,25 @@ sub raw-set($x is raw, $v, *@) { $x = $v }
     my $foo;
     my $test = -> $arg is rw { $foo =:= $arg };
     ok $test($foo), 'an rw parameter is =:= to the captured caller variable';
+}
+
+{
+    sub f() {
+        my $i = 0;
+        my &step = { inc($i); inc($i, 'x') };
+        step();
+        step();
+        $i
+    }
+    is f(), 4, 'a closure passes its free variable to an rw parameter';
+    sub g() {
+        my $j = 0;
+        my &boom = { sub b($x is rw, *@) { $x = 7; die 'no' }; try b($j) };
+        boom();
+        $j
+    }
+    is g(), 7, 'a write to a free variable before a die is kept';
+    my class M { method set($x is rw, $v, *@) { $x = $v } }
+    sub h() { my $k = 0; my &s = { M.set($k, 9) }; s(); $k }
+    is h(), 9, 'a closure passes its free variable to a method rw parameter';
 }
