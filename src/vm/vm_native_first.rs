@@ -148,8 +148,7 @@ impl Interpreter {
         // per element than the per-element closure call below. Falls through
         // for matchers it cannot handle (sub-signature, composed, .assuming).
         // A `Map`'s values are not containers (#19839).
-        let values_source =
-            matches!(target.view(), ValueView::Seq(body) if body.has_bare_values());
+        let values_source = matches!(target.view(), ValueView::Seq(body) if body.has_bare_values());
         let scan = |interp: &mut Self, items: &[Value], from_end: bool| {
             if let Some(func_ref) = func.as_ref()
                 && let Some(res) =
