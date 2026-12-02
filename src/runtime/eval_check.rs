@@ -284,9 +284,9 @@ impl Interpreter {
             if tags.is_none() && self.is_module_loaded(Self::split_dist_selectors(module).0) {
                 return false;
             }
-            // TODO: a module not loaded before the check (a `use` past a
-            // BEGIN or a `use lib` the pre-run cannot evaluate, a `use` with
-            // arguments, a mainline `use` the parse kept in the prologue) is
+            // TODO: a module not loaded before the check (a plain `use` or a
+            // `need` past a BEGIN or a `use lib`, a `use` with arguments, a
+            // mainline `use` the parse kept in the prologue) is
             // still predicted from its source; #13441 retires this once every
             // `use` runs ahead.
             // A module the EVAL's pre-run already loaded binds its exports in

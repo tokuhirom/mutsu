@@ -1,10 +1,9 @@
 use Test;
 
-# An EVAL'd unit's `use lib`, `use` and `need` statements load their modules
-# before the unit's CHECK-time validation, as rakudo runs them at BEGIN time,
-# so the checks read what the modules really provide (#13441). The fixtures
-# sit in a directory only the `use lib` of each unit names. Checked against
-# rakudo.
+# An EVAL'd unit's CHECK-time validation knows what its `use lib`, `use`,
+# `need` and `import` statements provide, as rakudo runs them at BEGIN time
+# (#13441). The fixtures sit in a directory only the `use lib` of each unit
+# names. Checked against rakudo.
 plan 9;
 
 my $dir = $?FILE.IO.parent(2).add('lib').add('eval-use-lib-ahead').Str;
@@ -17,7 +16,7 @@ is EVAL(q[use lib $dir; use EvalLibAheadPlain; sub f(PlainT $x) { $x.k }; f(Plai
 my @dirs = $dir;
 is EVAL(q[use lib @dirs; use EvalLibAheadPlain; PlainT.k]), 7, 'an array argument';
 
-# A plain module past a `use lib` answers from its export stash.
+# Past a `use lib`, what the module really exports counts.
 is EVAL(q[use lib $dir; use EvalLibAheadBound; sub f(Alias $x) { $x + 1 }; f(41)]), 42,
     'a name bound into the export stash by code';
 my @ran;

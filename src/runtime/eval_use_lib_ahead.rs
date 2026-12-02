@@ -15,7 +15,7 @@ use crate::symbol::Symbol;
 use std::collections::HashSet;
 
 /// Whether `arg`, the argument of a top-level `use lib`, can be evaluated
-/// ahead of the unit: it reads no variable and names no routine that one of
+/// ahead of the unit: it reads no variable or constant and names no routine that one of
 /// `before` (the unit's statements ahead of the `use lib`) declares. A unit
 /// variable holds no value at BEGIN time on rakudo, and a unit routine is not
 /// callable then; either way, evaluating the argument in the `EVAL`'s calling
@@ -75,8 +75,12 @@ impl<'ast> Visit<'ast> for Reads<'_, '_> {
             Expr::Var(name) => var("", name),
             Expr::ArrayVar(name) => var("@", name),
             Expr::HashVar(name) => var("%", name),
-            Expr::CodeVar(name) | Expr::BareWord(name) => {
-                self.unit.routines.contains(&Symbol::intern(name))
+            Expr::CodeVar(name) => self.unit.routines.contains(&Symbol::intern(name)),
+            // A sigilless name: a routine, or a `constant` / `\x` the unit
+            // declares (`constant DIR = ...; use lib DIR`).
+            Expr::BareWord(name) => {
+                self.unit.vars.contains(name.as_str())
+                    || self.unit.routines.contains(&Symbol::intern(name))
             }
             Expr::Call { name, .. } | Expr::UserRoutineCall { name, .. } => {
                 self.unit.routines.contains(name)
@@ -128,5 +132,6 @@ mod tests {
         assert!(!ahead("my $dir = 'x'; use lib $dir;"));
         assert!(!ahead("my @dirs; use lib @dirs;"));
         assert!(!ahead("sub d { 'x' }; use lib d();"));
+        assert!(!ahead("constant DIR = 'x'; use lib DIR;"));
     }
 }

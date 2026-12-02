@@ -188,6 +188,7 @@ impl Interpreter {
         // An `import` is pre-run only for a module an earlier pre-run `use`
         // loaded: one the unit declares itself does not exist yet.
         let mut loaded: HashSet<&str> = HashSet::new();
+        let mut after_use_lib = false;
         let mut plan: Vec<Prerun> = Vec::with_capacity(stmts.len());
         for (idx, stmt) in stmts.iter().enumerate() {
             plan.push(match stmt {
@@ -208,6 +209,7 @@ impl Interpreter {
                 Stmt::Use { arg: Some(arg), .. } if is_literal_use_lib(stmt) => {
                     let value = self.eval_block_value(&[Stmt::Expr(arg.clone())])?;
                     self.add_lib_paths(&value)?;
+                    after_use_lib = true;
                     Prerun::Keep
                 }
                 // Evaluated once, here: the unit's own run would evaluate the
@@ -215,6 +217,7 @@ impl Interpreter {
                 Stmt::Use { arg: Some(arg), .. } if lib_ahead[idx] => {
                     let value = self.eval_block_value(&[Stmt::Expr(arg.clone())])?;
                     self.add_lib_paths(&value)?;
+                    after_use_lib = true;
                     Prerun::Drop
                 }
                 Stmt::Use { arg, .. } => match crate::compiler::begin_use::loads_module_in_position(stmt) {
@@ -235,10 +238,16 @@ impl Interpreter {
                         }
                     }
                     // One with arguments keeps its place: they would be
-                    // evaluated twice. Past a `use lib` the path it added is
-                    // already in place (above).
+                    // evaluated twice. After a `use lib` only a hook module
+                    // runs ahead (above): loading a plain module before the
+                    // unit registers its own declarations lets the `trait_mod`
+                    // candidates of the modules it loads outrank the unit's
+                    // (t/modules/compunit/trait-mod-candidate-is-compunit-scoped.t
+                    // run as `EVAL($ast)`). Its names come from the source scan
+                    // of `eval_declared_types`, which finds the module through
+                    // the path the `use lib` added.
                     Some(module)
-                        if arg.is_none() && first_begin.is_none_or(|b| idx < b) =>
+                        if arg.is_none() && !after_use_lib && first_begin.is_none_or(|b| idx < b) =>
                     {
                         loaded.insert(module);
                         Prerun::Keep
@@ -246,8 +255,9 @@ impl Interpreter {
                     _ => Prerun::No,
                 },
                 // `need` loads without importing; its module's qualified names
-                // are then known to the validation (#13441).
-                Stmt::Need { module } if first_begin.is_none_or(|b| idx < b) => {
+                // are then known to the validation (#13441). Past a `use lib`
+                // it keeps its place, as a plain `use` does.
+                Stmt::Need { module } if !after_use_lib && first_begin.is_none_or(|b| idx < b) => {
                     loaded.insert(module.as_str());
                     Prerun::Keep
                 }
