@@ -876,8 +876,8 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
     // Whether the importer's `use` of this module loads it at parse time (the
     // condition `use_stmt` asks), decided before the scan suppresses the
     // loader for its own parse.
-    let loads_at_parse = crate::compile_time_loader::loader_reachable()
-        && !super::unit_compile_time_effect_seen();
+    let loads_at_parse =
+        crate::compile_time_loader::loader_reachable() && !super::unit_compile_time_effect_seen();
     // A scan only reads the module's declarations: its own `use`s never load
     // anything (ADR-17558 §2.5), whoever the scan runs for.
     let _no_load = crate::compile_time_loader::LoaderGuard::suppress();
