@@ -4,7 +4,7 @@
 //! `vm_task_park`.
 
 use super::*;
-use crate::runtime::start_task::{ActiveFrame, ArmedAwait, FrameKey, ParkedFrame};
+use crate::runtime::start_task::{ActiveFrame, ArmedAwait, CallKind, FrameKey, ParkedFrame};
 
 /// The most frames a task's chain of parkable frames holds. A frame called
 /// deeper is a barrier: an `await` under it blocks. Parkable frames run
@@ -55,7 +55,7 @@ impl Interpreter {
             // it needs no barrier.
             let can_replay = crate::runtime::start_task::frame_can_replay(&data.param_defs, code)
                 && self.code_reaches_await(code);
-            match self.take_armed_call(false, 1, || can_replay) {
+            match self.take_armed_call(CallKind::Closure, 1, || can_replay) {
                 Some(call) => Some(call),
                 None => return TaskRootClaim::No,
             }
@@ -91,10 +91,70 @@ impl Interpreter {
         stack_base: usize,
         own_call_frame: bool,
     ) -> TaskRootClaim {
-        let caller = self.take_armed_call(true, usize::from(own_call_frame), || {
-            crate::runtime::start_task::frame_can_replay(&cf.param_defs, &cf.code)
+        self.claim_compiled_frame(
+            CallKind::Routine,
+            &cf.param_defs,
+            &cf.code,
+            &cf.code,
+            stack_base,
+            usize::from(own_call_frame),
+        )
+    }
+
+    /// [`Self::claim_routine_frame`] for a compiled method's frame. The
+    /// method's own code (`method_code`) keys the frame in the chain; the
+    /// frame runs `run_code`, which for a slot frame is a copy of it.
+    /// Every method call path pushes a call frame of its own.
+    // Cost: as `claim_routine_frame`.
+    #[inline]
+    pub(super) fn claim_method_frame(
+        &mut self,
+        params: &[crate::ast::ParamDef],
+        method_code: &CompiledCode,
+        run_code: &CompiledCode,
+        stack_base: usize,
+    ) -> TaskRootClaim {
+        if self.async_state.task_park.active.is_empty() {
+            return TaskRootClaim::No;
+        }
+        self.claim_method_frame_cold(params, method_code, run_code, stack_base)
+    }
+
+    #[cold]
+    fn claim_method_frame_cold(
+        &mut self,
+        params: &[crate::ast::ParamDef],
+        method_code: &CompiledCode,
+        run_code: &CompiledCode,
+        stack_base: usize,
+    ) -> TaskRootClaim {
+        self.claim_compiled_frame(
+            CallKind::Method,
+            params,
+            method_code,
+            run_code,
+            stack_base,
+            1,
+        )
+    }
+
+    /// A compiled routine or method frame entering while a chain is active:
+    /// it joins when the call site of its `kind` armed it, it is replay-safe
+    /// and an `await` is reachable from it; any other such frame is a barrier.
+    // Cost: O(p) plus `code_reaches_await`, p = parameters.
+    fn claim_compiled_frame(
+        &mut self,
+        kind: CallKind,
+        params: &[crate::ast::ParamDef],
+        key_code: &CompiledCode,
+        run_code: &CompiledCode,
+        stack_base: usize,
+        frames_pushed: usize,
+    ) -> TaskRootClaim {
+        let caller = self.take_armed_call(kind, frames_pushed, || {
+            crate::runtime::start_task::frame_can_replay(params, run_code)
         });
-        let caller = caller.filter(|_| self.code_reaches_await(&cf.code));
+        let caller = caller.filter(|_| self.code_reaches_await(key_code));
         if caller.is_none() {
             let frames = self.call_frames.len();
             self.async_state.task_park.active.push(ActiveFrame {
@@ -106,7 +166,7 @@ impl Interpreter {
             });
             return TaskRootClaim::Barrier;
         }
-        self.join_task_chain(Self::routine_key(cf), &cf.code, stack_base, caller)
+        self.join_task_chain(Self::code_key(key_code), run_code, stack_base, caller)
     }
 
     /// The op a closure or routine frame's body starts at, after
@@ -129,22 +189,22 @@ impl Interpreter {
         }
     }
 
-    /// A routine frame's key in the chain.
+    /// A routine or method frame's key in the chain: its own code.
     // Cost: O(1).
-    pub(super) fn routine_key(cf: &CompiledFunction) -> FrameKey {
-        FrameKey::Routine(Arc::as_ptr(&cf.code) as usize)
+    pub(super) fn code_key(code: &CompiledCode) -> FrameKey {
+        FrameKey::Routine(std::ptr::from_ref(code) as usize)
     }
 
     /// The call site armed for a callee entered right below it, if this
-    /// frame is that callee (`routine`: armed by a routine call op, not a
-    /// closure call op) and `can_replay`. Any callee entered takes the arm,
+    /// frame is that callee (`kind`: the kind of call op that armed it) and
+    /// `can_replay`. Any callee entered takes the arm,
     /// so only the first frame a call op enters may join the chain: a
     /// builtin that calls a block again and again re-runs from its start on a
     /// resume, which is exact only while it is in its first call.
     // Cost: O(1) plus `can_replay`.
     fn take_armed_call(
         &mut self,
-        routine: bool,
+        kind: CallKind,
         frames_pushed: usize,
         can_replay: impl FnOnce() -> bool,
     ) -> Option<ArmedAwait> {
@@ -153,7 +213,7 @@ impl Interpreter {
         let chain_full = park.active.len() >= MAX_TASK_CHAIN;
         let mut call = park.armed_call.take().filter(|call| {
             call.call_depth + frames_pushed == frames
-                && call.routine == routine
+                && call.kind == kind
                 && !chain_full
                 && can_replay()
         })?;

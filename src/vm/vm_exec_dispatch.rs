@@ -4742,7 +4742,14 @@ impl Interpreter {
             // probes (`grammar_has_user_method`, the accessor race, `is_native_method`) are
             // memoized for one registry write generation (`user_method_probe_memo.rs`).
             OpCode::CallMethod { .. } => {
-                self.exec_call_method_site(code, *ip)?;
+                // ADR-19820 §5: a method called from a parkable frame may
+                // join the chain of frames a park saves.
+                self.arm_task_root_method(code);
+                let r = self.exec_call_method_site(code, *ip);
+                self.disarm_task_root_call();
+                if let Err(e) = r {
+                    return Err(self.method_call_failed(code, *ip, e));
+                }
                 self.hllize_method_return();
                 *ip += 1;
             }
@@ -4826,7 +4833,12 @@ impl Interpreter {
             // MRO probes are memoized per `(class, method)`, see `user_method_probe_memo.rs`);
             // receiver env snapshot/compare O(1).
             OpCode::CallMethodMut { .. } => {
-                self.exec_call_method_mut_site(code, *ip)?;
+                self.arm_task_root_method(code);
+                let r = self.exec_call_method_mut_site(code, *ip);
+                self.disarm_task_root_call();
+                if let Err(e) = r {
+                    return Err(self.method_call_failed(code, *ip, e));
+                }
                 self.hllize_method_return();
                 *ip += 1;
             }
