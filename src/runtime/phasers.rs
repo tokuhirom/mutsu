@@ -737,6 +737,7 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
             // stores the value first and registers the constraint after it, the
             // order an `is default` trait already uses.
             begin_static_definite: static_definite,
+            static_half: true,
             ..marks.clone()
         },
         where_constraint: where_constraint.clone(),
@@ -754,7 +755,7 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
 /// `my %h;`) is parsed with: `Nil`, an empty array or an empty hash, as a
 /// literal or (for a hash) an empty composer expression.
 // Cost: O(1).
-pub(crate) fn is_default_literal(expr: &Expr) -> bool {
+fn is_default_literal(expr: &Expr) -> bool {
     match expr {
         Expr::Literal(v) => match v.view() {
             crate::value::ValueView::Array(items, _) => items.is_empty(),
