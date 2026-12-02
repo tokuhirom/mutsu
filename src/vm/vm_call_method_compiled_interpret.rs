@@ -341,7 +341,6 @@ impl Interpreter {
             // AT-POS) also reach the storage instead of returning Nil.
             if !self.has_user_method(class, method)
                 && !Self::is_type_identity_method(method)
-                && Self::array_storage_answers(method)
                 && let ValueView::Instance { attributes, .. } = target.view()
                 && attributes.contains_key(crate::symbol::wk::array_storage())
                 && self

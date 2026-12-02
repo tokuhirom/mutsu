@@ -2422,38 +2422,51 @@ impl Interpreter {
             }
             (ValueView::Instance { class_name, .. }, ValueView::Str(key)) => {
                 let cn = class_name.resolve();
-                let result = match self.try_compiled_method_or_interpret(
-                    target.clone(),
-                    "AT-KEY",
-                    vec![Value::str_arc(key.clone())],
-                ) {
-                    Ok(v) => v,
-                    // If the class actually has an AT-KEY method, an error it
-                    // raises (e.g. Hash::Agnostic's stub that throws
-                    // X::Hash::NoImplementation) must propagate. Only swallow the
-                    // error for an instance with no AT-KEY. The protocol check
-                    // below distinguishes a native typed Hash default from an
-                    // unsupported associative read.
-                    Err(e) if self.has_user_method(&cn, "AT-KEY") => return Err(e),
-                    Err(_) => Value::NIL,
-                };
-                // A subclass of a built-in type answers through its payload's
-                // own `AT-KEY` (a `Capture` is not `Associative`, but its
-                // `<key>` is `Nil` for a missing key, as rakudo's).
-                let payload_answers = || {
-                    crate::builtins::native_base::redirect(&target, "AT-KEY")
-                        .is_some_and(|payload| matches!(payload.view(), ValueView::Capture { .. }))
-                };
-                if result.is_nil()
-                    && !self.has_user_method_including_role(&cn, "AT-KEY")
-                    && !self.type_matches_value("Associative", &target)
-                    && !payload_answers()
+                // An `is Array`/`is List` subclass answers a key subscript
+                // through `Any.AT-KEY`, whose Failure names the subclass; its
+                // backing storage would name `Array` (#19892).
+                // TODO: route an explicit `.AT-KEY` on a user instance to
+                // `Any.AT-KEY` too (#19942); until then this subscript form
+                // answers it here.
+                if !self.has_user_method_including_role(&cn, "AT-KEY")
+                    && self.delegates_to_array_storage(&target, "AT-KEY")
                 {
                     Self::make_assoc_indexing_failure(&cn)
-                } else if result.is_nil() {
-                    self.typed_container_default(&target)
                 } else {
-                    result
+                    let result = match self.try_compiled_method_or_interpret(
+                        target.clone(),
+                        "AT-KEY",
+                        vec![Value::str_arc(key.clone())],
+                    ) {
+                        Ok(v) => v,
+                        // If the class actually has an AT-KEY method, an error it
+                        // raises (e.g. Hash::Agnostic's stub that throws
+                        // X::Hash::NoImplementation) must propagate. Only swallow the
+                        // error for an instance with no AT-KEY. The protocol check
+                        // below distinguishes a native typed Hash default from an
+                        // unsupported associative read.
+                        Err(e) if self.has_user_method(&cn, "AT-KEY") => return Err(e),
+                        Err(_) => Value::NIL,
+                    };
+                    // A subclass of a built-in type answers through its payload's
+                    // own `AT-KEY` (a `Capture` is not `Associative`, but its
+                    // `<key>` is `Nil` for a missing key, as rakudo's).
+                    let payload_answers = || {
+                        crate::builtins::native_base::redirect(&target, "AT-KEY").is_some_and(
+                            |payload| matches!(payload.view(), ValueView::Capture { .. }),
+                        )
+                    };
+                    if result.is_nil()
+                        && !self.has_user_method_including_role(&cn, "AT-KEY")
+                        && !self.type_matches_value("Associative", &target)
+                        && !payload_answers()
+                    {
+                        Self::make_assoc_indexing_failure(&cn)
+                    } else if result.is_nil() {
+                        self.typed_container_default(&target)
+                    } else {
+                        result
+                    }
                 }
             }
             // A Pair index is passed to a user-defined AT-KEY unchanged. This
@@ -3983,9 +3996,7 @@ impl Interpreter {
             // indexing: rakudo's `Any.AT-KEY` answers a Failure naming the
             // real type (`List`, `Array[Int]`, a subclass), which throws only
             // when sunk (#19892).
-            (ValueView::Array(..), ValueView::Str(_)) => {
-                self.assoc_indexing_failure_of(&target)
-            }
+            (ValueView::Array(..), ValueView::Str(_)) => self.assoc_indexing_failure_of(&target),
             // An allomorph angle-word subscript (`$ref<0>` — an IntStr Mixin)
             // is still ASSOCIATIVE indexing: the same Failure as the Str-key
             // arm above.

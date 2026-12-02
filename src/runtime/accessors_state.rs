@@ -942,15 +942,6 @@ impl Interpreter {
         name == "Array" || name == "List"
     }
 
-    /// Whether the backing storage of an `is Array`/`is List` subclass
-    /// instance answers `method` for it. A List or Array declares no
-    /// `AT-KEY`, so the instance reaches `Any.AT-KEY` itself, whose Failure
-    /// names the subclass, not `Array` (#19892).
-    // Cost: O(1).
-    pub(crate) fn array_storage_answers(method: &str) -> bool {
-        method != "AT-KEY"
-    }
-
     /// The backing store a fresh `is Array`/`is List` subclass instance gets.
     /// A `List` subclass must be backed by an immutable `List`, not an `Array`,
     /// so `.push` on one still raises `X::Immutable` as raku does.

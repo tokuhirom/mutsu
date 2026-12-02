@@ -966,7 +966,7 @@ impl Interpreter {
     /// for themselves, or not at all, so the same call answered differently
     /// depending on how its name was spelled.
     pub(crate) fn delegates_to_array_storage(&mut self, target: &Value, method: &str) -> bool {
-        if Self::is_type_identity_method(method) || !Self::array_storage_answers(method) {
+        if Self::is_type_identity_method(method) {
             return false;
         }
         let ValueView::Instance {
@@ -2170,7 +2170,6 @@ impl Interpreter {
                     let cn = class_name.as_str();
                     if !self.has_user_method(cn, method)
                         && !Self::is_type_identity_method(method)
-                        && Self::array_storage_answers(method)
                         && attributes.contains_key(crate::symbol::wk::array_storage())
                         && self
                             .mro_readonly(cn)
