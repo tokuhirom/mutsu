@@ -224,6 +224,8 @@ impl Interpreter {
     /// When it parked, its caller (if any) saves itself next, from the
     /// operand stack its call site armed.
     // Cost: O(1).
+    #[cold]
+    #[inline(never)]
     pub(super) fn leave_task_root(&mut self, parked: bool) {
         let park = &mut self.async_state.task_park;
         let Some(frame) = park.active.pop() else {
@@ -240,6 +242,8 @@ impl Interpreter {
     /// op that parked, or the outermost loop or `try` op it parked in, which
     /// resumes from the records handed back here.
     // Cost: O(l + s), l = the frame's locals, s = its saved operand stack.
+    #[cold]
+    #[inline(never)]
     pub(super) fn restore_parked_frame(
         &mut self,
         frame: Box<ParkedFrame>,
