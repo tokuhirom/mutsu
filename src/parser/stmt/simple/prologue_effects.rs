@@ -74,7 +74,9 @@ impl<'ast> Visit<'ast> for Finder {
             // thing a later parse-time `BEGIN` could read of it is `$*REPO`,
             // which keeps such a `BEGIN` in the prologue
             // (`begin_body_core_names`).
-            Stmt::Use { module, site, arg, .. } => {
+            Stmt::Use {
+                module, site, arg, ..
+            } => {
                 *site == 0
                     && !is_inert_pragma(module)
                     && !(module == "lib"
