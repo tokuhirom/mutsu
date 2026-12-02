@@ -227,7 +227,12 @@ fn normalized(sigil: char, base: &str) -> Option<String> {
     if base == "_" || base.starts_with("__") || base.contains(':') {
         return None;
     }
-    Some(format!("{}{}", sigil, base))
+    // Built by hand: `format!` drives the formatting machinery for what is
+    // one char and one str, once per declaration and reference (#19807).
+    let mut key = String::with_capacity(sigil.len_utf8() + base.len());
+    key.push(sigil);
+    key.push_str(base);
+    Some(key)
 }
 
 /// Returns the first `my`/`state` redeclaration of a referenced outer symbol or
