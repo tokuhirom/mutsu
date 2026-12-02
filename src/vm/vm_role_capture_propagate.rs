@@ -101,8 +101,10 @@ impl Interpreter {
             // A built-in exception class's undeclared table rows have
             // literal defaults with no scope to receive (#18956). A class
             // with no receiving attribute is left alone: writing to it would
-            // copy a built-in class out of the catalogue for nothing.
+            // copy a built-in class out of the catalogue for nothing, and a
+            // catalogue row that declares no attribute is not even built.
             let any_receives = !attr_envs.is_empty()
+                && registry.classes.may_declare_attributes(&class)
                 && registry.classes.get(&class).is_some_and(|class_def| {
                     class_def
                         .attributes
