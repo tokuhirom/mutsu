@@ -408,7 +408,7 @@ fn a_new_shape_reaches_only_its_own_rows() {
         // A closed shape may have an `nl-out` row of its own
         // (`IO::Handle.nl-out`), never `Any`'s.
         assert!(
-            lookup(shape, nl_out, 0).is_none_or(|row| row.owner != "Any"),
+            lookup(shape, nl_out, 0).is_none_or(|row| row.owner() != "Any"),
             "{shape:?} is closed but reached Any.nl-out"
         );
     }
@@ -418,7 +418,7 @@ fn a_new_shape_reaches_only_its_own_rows() {
                 continue;
             };
             assert!(
-                shape.reaches(found.owner, row.name),
+                shape.reaches(found.owner(), row.name),
                 "{shape:?} reached a row its type does not own"
             );
         }
