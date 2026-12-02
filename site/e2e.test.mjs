@@ -124,9 +124,11 @@ for (let i = 0; i < 24; i++) {
      // bench-fib also has a section series (its in-process time, startup excluded)
     // that starts at commit 8: its card headlines it, the whole-script series
     // above stays as the secondary one, and no separate @section card appears.
+    // Its rakudo ratios step at the rakudo change like every other series, so
+    // the headline reads the same win-vs-rakudo / loss-vs-rakupp standing.
     if (name === 'bench-fib' && i >= 8) {
-      for (const lane of ['', '+jit']) {
-        benchRows.push(`2026-07-${day}T00:00:00Z\t${sha}\t${name}@section${lane}\t0.0500\t0.0500\t0.0400\t1.25\t7\tci\t${rk}${pp}`);
+      for (const [lane, ratio] of [['', r], ['+jit', rj]]) {
+        benchRows.push(`2026-07-${day}T00:00:00Z\t${sha}\t${name}@section${lane}\t0.0500\t0.0500\t0.0400\t${ratio}\t7\tci\t${rk}${pp}`);
       }
     }
   }
@@ -295,7 +297,8 @@ try {
   assert(await fib.locator('.win').textContent() === '0.70×'
          && (await fib.locator('.since').textContent()).trim() === 'n=4',
          'a ratio median reads only the commits since the latest rakudo change, and says how few');
-  assert((await fib.locator('span[title*="against Rakudo 2026.11"]').count()) === 1,
+  // The headline ratio's own span, not the whole-script line's (which names it too).
+  assert((await fib.locator(':scope > span[title*="against Rakudo 2026.11"]').count()) === 1,
          'and its tooltip names the version it is measured against');
   assert(await page.locator('.bench-card line.refchange').count() === 0
          && await page.locator('#legendRef.hidden').count() === 1,
@@ -388,6 +391,7 @@ try {
 
   // Each ratio tab emphasizes only its own reference: the rakudo tab shows no
   // rakupp ratio and none of the rakupp notes, and the rakupp tab the reverse.
+  await page.goto(`${BASE}/bench-trend.html?lang=en#metric=ratio`, { waitUntil: 'networkidle' });
   assert(await page.locator('.bench-card .standing', { hasText: 'vs rakupp' }).count() === 0
          && await page.locator('.bench-note').count() === 0,
          'the rakudo tab shows no rakupp ratio and no rakupp note');

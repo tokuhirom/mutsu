@@ -47,9 +47,17 @@ pub(crate) struct PatternDerived {
     /// sigspace term inside it stays backtrackable). Set where the callee's
     /// body is parsed for a subrule call.
     pub(crate) declared_ratchet: std::sync::atomic::AtomicBool,
+    /// This pattern is a mark-exact level inside a `:m` scope: a group opened
+    /// by `:!m` (`[:!m á]`) or a codepoint escape (`\x[E1]`), which compare
+    /// marks although the enclosing level ignores them (#18847). Set where
+    /// the parser builds the level; only the keep-exact strip reads it.
+    pub(crate) exact_mark: std::sync::atomic::AtomicBool,
     /// Mark-stripped form, for scoped `:ignoremark` (which can enter the same
     /// pattern many times during one match).
     pub(crate) stripped: std::sync::OnceLock<Arc<RegexPattern>>,
+    /// The mark-stripped form that keeps its mark-exact levels as written,
+    /// or `None` when there is no such level (`strip_marks_pattern_keep_exact`).
+    pub(crate) stripped_exact: std::sync::OnceLock<Option<Arc<RegexPattern>>>,
     /// Case-folded form, for a whole-pattern `:i` over a subject or pattern
     /// with a multi-character fold (matched on the folded subject), so its
     /// compiled program is built once rather than per match.

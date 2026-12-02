@@ -673,7 +673,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .swatch.secmark { width: 0; height: 12px; border-left: 1px dotted var(--good); border-radius: 0; }
 .swatch.whole { background: repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px 5px); opacity: .5; }
 .headline-tag { font-size: 10px; color: var(--muted); font-weight: 400; margin-left: 8px; }
-.since { font-size: 10px; color: var(--muted); font-weight: 400; }
+.since, .section-since { font-size: 10px; color: var(--muted); font-weight: 400; }
 </style>
 __CHROME_NAV__
 <div class="bench-head">
@@ -959,7 +959,9 @@ function card(b) {
     }
   }
   if (b.sectionFrom != null && commits[b.sectionFrom]) {
-    standing.append(el('span', { class: 'since',
+    // Its own class: `.since` is the n= count of a median cut short by a
+    // reference version change, which a reader (and the e2e test) looks up by it.
+    standing.append(el('span', { class: 'section-since',
       title: 'the in-process section series is a new series from this commit; earlier commits have only the whole-script series' },
       `section series since ${commits[b.sectionFrom].sha} (${commits[b.sectionFrom].date.slice(0, 10)})`));
   }

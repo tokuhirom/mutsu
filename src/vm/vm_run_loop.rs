@@ -1068,7 +1068,7 @@ impl Interpreter {
         // ranges stay interpreted, so an `await` in them runs where it can
         // park, and every range is counted: an `await` parks only when the
         // construct running it can resume it (`TaskPark::ranges`).
-        if self.async_state.task_park.active.is_some() {
+        if !self.async_state.task_park.active.is_empty() {
             return self.run_range_counted(code, start, end, compiled_fns, entry_poll);
         }
         #[cfg(feature = "jit")]

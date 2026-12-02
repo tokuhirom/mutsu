@@ -542,6 +542,16 @@ fn span_leaf_match(from: usize, to: usize, target: &MatchTarget) -> Value {
 }
 
 impl Value {
+    /// A lazy `Match` of an ordinary regex (not a grammar cursor, whose class
+    /// may override any method) that nothing has materialized yet: it
+    /// stringifies to its matched text without being forced.
+    // Cost: O(1).
+    pub(crate) fn is_unforced_plain_match(&self) -> bool {
+        self.0
+            .as_match_node()
+            .is_some_and(|node| node.forced().is_none() && node.is_plain())
+    }
+
     /// Render one positional capture slot exactly as a Match's `.list` exposes
     /// it: `Nil` for an unmatched optional, an Array for a quantified group,
     /// a lazy child Match for a group with its own inner captures, otherwise a
