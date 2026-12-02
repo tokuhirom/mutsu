@@ -199,7 +199,8 @@ impl Interpreter {
         let mut installed = Vec::with_capacity(entries.len());
         for (target_key, def) in entries {
             let installed_key = if target_key.contains('/') {
-                self.import_multi_candidate_merged(&target_key, def.clone()).0
+                self.import_multi_candidate_merged(&target_key, def.clone())
+                    .0
             } else {
                 let key = Symbol::intern(&target_key);
                 self.routines_mut().functions_mut().insert(key, def.clone());
@@ -207,8 +208,10 @@ impl Interpreter {
             };
             std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
                 .insert(installed_key, def);
-            crate::runtime::cow_table_mut(&mut self.module.world.module_registered_functions.write_guard())
-                .insert(installed_key);
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.module_registered_functions.write_guard(),
+            )
+            .insert(installed_key);
             installed.push(installed_key);
         }
         if !installed.is_empty() {
@@ -340,7 +343,10 @@ impl Interpreter {
             return;
         };
         let entries: Vec<(String, Value)> = match symbols.view() {
-            ValueView::Hash(map) => map.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+            ValueView::Hash(map) => map
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect(),
             _ => return,
         };
         let target = crate::qualified::qualified_text(export_package, tag)
@@ -445,7 +451,8 @@ impl Interpreter {
         let mut installed = Vec::with_capacity(entries.len());
         for (target_key, def) in entries {
             let installed_key = if target_key.contains('/') {
-                self.import_multi_candidate_merged(&target_key, def.clone()).0
+                self.import_multi_candidate_merged(&target_key, def.clone())
+                    .0
             } else {
                 let key = Symbol::intern(&target_key);
                 self.routines_mut()
@@ -456,8 +463,10 @@ impl Interpreter {
             };
             std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
                 .insert(installed_key, def);
-            crate::runtime::cow_table_mut(&mut self.module.world.module_registered_functions.write_guard())
-                .insert(installed_key);
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.module_registered_functions.write_guard(),
+            )
+            .insert(installed_key);
             installed.push(installed_key);
         }
         self.invalidate_fn_resolution_for_keys(installed);
@@ -578,7 +587,10 @@ impl Interpreter {
                 removed_keys.push(key);
             }
         }
-        let proto = self.routines_mut().proto_functions_mut().remove(&target_sym);
+        let proto = self
+            .routines_mut()
+            .proto_functions_mut()
+            .remove(&target_sym);
         if let Some(def) = proto {
             self.log_import_write(crate::runtime::ImportWrite::Proto(target_sym, Some(def)));
         }
@@ -598,7 +610,8 @@ impl Interpreter {
             // installed them; it has no notion of a key being reassigned to a
             // different owner, and a later import reusing the exact same
             // `GLOBAL::` key must not inherit the stale protection (#8798).
-            let mut module_registered_functions_w = self.module.world.module_registered_functions.write_guard();
+            let mut module_registered_functions_w =
+                self.module.world.module_registered_functions.write_guard();
             let table = crate::runtime::cow_table_mut(&mut module_registered_functions_w);
             for key in &removed_keys {
                 table.remove(key);
@@ -646,10 +659,12 @@ impl Interpreter {
             keys.push(owner);
         }
         for key in keys {
-            crate::runtime::cow_table_mut(&mut self.module.world.exported_scalar_vars.write_guard())
-                .entry(key)
-                .or_default()
-                .insert(name.to_string());
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.exported_scalar_vars.write_guard(),
+            )
+            .entry(key)
+            .or_default()
+            .insert(name.to_string());
         }
     }
 
@@ -729,21 +744,29 @@ impl Interpreter {
         let table = self.module.module_toplevel.enum_keys.read();
         let declared = self
             .module
-            .world.module_declared_unit_packages.read()
+            .world
+            .module_declared_unit_packages
+            .read()
             .get(&crate::symbol::Symbol::intern(module))
             .map(|pkg| pkg.as_str().to_string());
         let block = self
             .module
-            .world.module_block_packages.read()
+            .world
+            .module_block_packages
+            .read()
             .get(&crate::symbol::Symbol::intern(module))
             .map(|pkg| pkg.as_str().to_string());
-        [Some(module.to_string()), declared, block, Some("GLOBAL".to_string())]
-            .into_iter()
-            .flatten()
-            .find_map(|owner| table.get(owner.as_str()).and_then(|keys| keys.get(name)))
-            .cloned()
+        [
+            Some(module.to_string()),
+            declared,
+            block,
+            Some("GLOBAL".to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|owner| table.get(owner.as_str()).and_then(|keys| keys.get(name)))
+        .cloned()
     }
-
 
     /// Record the importer's short name for an exported enum type that a
     /// block-scoped binding (`my \Errno := ...`) otherwise carries alone, so a
@@ -781,7 +804,9 @@ impl Interpreter {
     pub(crate) fn exported_var_value(&self, module: &str, name: &str) -> Option<Value> {
         if let Some(owner) = self
             .module
-            .world.reexported_var_owners.read()
+            .world
+            .reexported_var_owners
+            .read()
             .get(&(module.to_string(), name.to_string()))
         {
             return self.exported_var_value(owner, name);
@@ -848,11 +873,10 @@ impl Interpreter {
                 if sigil.is_some() {
                     return None;
                 }
-                self.toplevel_package_symbol(&qualified)
-                    .or_else(|| {
-                        self.has_type_or_package_kind(&qualified)
-                            .then(|| Value::package(crate::symbol::Symbol::intern(&qualified)))
-                    })
+                self.toplevel_package_symbol(&qualified).or_else(|| {
+                    self.has_type_or_package_kind(&qualified)
+                        .then(|| Value::package(crate::symbol::Symbol::intern(&qualified)))
+                })
             })
             // The requested compunit path can differ from its declared unit
             // package. In that case the exported role/class value lives under
@@ -894,7 +918,8 @@ impl Interpreter {
             })
             .or_else(|| {
                 self.lexicals
-                    .package_lexicals.read()
+                    .package_lexicals
+                    .read()
                     .get(module)
                     .and_then(|entries| entries.get(name).or_else(|| entries.get(bare)))
                     .cloned()
@@ -925,7 +950,9 @@ impl Interpreter {
             // re-import must recover the same code value from that table.
             .or_else(|| {
                 self.module
-                    .world.module_scope_lexicals.read()
+                    .world
+                    .module_scope_lexicals
+                    .read()
                     .get(module)
                     .and_then(|entries| entries.get(name).or_else(|| entries.get(bare)))
                     .cloned()
@@ -947,13 +974,17 @@ impl Interpreter {
 
         let subs = self
             .module
-            .world.exported_subs.read()
+            .world
+            .exported_subs
+            .read()
             .get(module)
             .cloned()
             .unwrap_or_default();
         let vars = self
             .module
-            .world.exported_vars.read()
+            .world
+            .exported_vars
+            .read()
             .get(module)
             .cloned()
             .unwrap_or_default();
@@ -965,7 +996,9 @@ impl Interpreter {
         // and report X::Import::NoSuchTag correctly.
         let unit_global_subs: rustc_hash::FxHashMap<String, rustc_hash::FxHashSet<String>> = self
             .module
-            .world.unit_module_exported_subs.read()
+            .world
+            .unit_module_exported_subs
+            .read()
             .get(module)
             .cloned()
             .unwrap_or_default();
@@ -976,7 +1009,9 @@ impl Interpreter {
         // tagged exports by renaming them to `MOD::name`) can re-import them.
         let owned_subs: rustc_hash::FxHashMap<String, rustc_hash::FxHashSet<String>> = self
             .module
-            .world.module_owned_exports.read()
+            .world
+            .module_owned_exports
+            .read()
             .get(module)
             .cloned()
             .unwrap_or_default();
@@ -1130,16 +1165,16 @@ impl Interpreter {
             // export.  Prefer the method candidates when rebuilding the
             // importing scope, otherwise the exact plain sub steals the
             // export simply because it sorts first in this lookup.
-            let exported_method_candidates = self
-                .routines()
-                .functions
-                .get(&source_single_sym)
-                .is_some_and(|def| def.declarator != crate::ast::RoutineDeclarator::Method)
-                && source_family.iter().any(|key| {
-                    self.routines().functions.get(key).is_some_and(|def| {
-                        def.declarator == crate::ast::RoutineDeclarator::Method
-                    })
-                });
+            let exported_method_candidates =
+                self.routines()
+                    .functions
+                    .get(&source_single_sym)
+                    .is_some_and(|def| def.declarator != crate::ast::RoutineDeclarator::Method)
+                    && source_family.iter().any(|key| {
+                        self.routines().functions.get(key).is_some_and(|def| {
+                            def.declarator == crate::ast::RoutineDeclarator::Method
+                        })
+                    });
             let bare_file_multi = bare_file_module
                 && !self
                     .routines()
@@ -1227,7 +1262,12 @@ impl Interpreter {
                 let own_alias = format!("{module}::EXPORT::ALL::{name}");
                 let own_family = self.routines().functions.family_keys(&own_alias);
                 let mut own_entries: Vec<(Symbol, Arc<FunctionDef>)> = Vec::new();
-                self.rebase_family_entries(&own_alias, &own_family, &target_single, &mut own_entries);
+                self.rebase_family_entries(
+                    &own_alias,
+                    &own_family,
+                    &target_single,
+                    &mut own_entries,
+                );
                 for (key, def) in own_entries {
                     if !function_entries
                         .iter()
@@ -1435,13 +1475,14 @@ impl Interpreter {
             // intern also made the import's cost vary from run to run.
             let global_proto_key = (unit_global_subs.contains_key(&name) || bare_file_module)
                 .then(|| Symbol::intern(&format!("GLOBAL::{name}")));
-            let proto_entries: Vec<(Symbol, Arc<FunctionDef>)> = [Some(source_single_sym), global_proto_key]
-                .into_iter()
-                .flatten()
-                .filter(|_| !family_bound_lexically)
-                .filter_map(|k| self.routines().proto_functions.get(&k).cloned())
-                .map(|v| (Symbol::intern(&target_single), v))
-                .collect();
+            let proto_entries: Vec<(Symbol, Arc<FunctionDef>)> =
+                [Some(source_single_sym), global_proto_key]
+                    .into_iter()
+                    .flatten()
+                    .filter(|_| !family_bound_lexically)
+                    .filter_map(|k| self.routines().proto_functions.get(&k).cloned())
+                    .map(|v| (Symbol::intern(&target_single), v))
+                    .collect();
             for (k, v) in proto_entries {
                 let prior = self.routines().proto_functions.get(&k).cloned();
                 self.log_import_write(crate::runtime::ImportWrite::Proto(k, prior));
@@ -1456,8 +1497,8 @@ impl Interpreter {
             // `proto`: recording the name in `proto_subs` made the operator
             // look shadowed, so a core candidate never competed with them
             // (Color's `infix:<*>` made CSS::Units' own `($v * $n)` recurse).
-            let records_proto_name = imported_real_proto
-                || (bare_file_multi && !name.starts_with("infix:<"));
+            let records_proto_name =
+                imported_real_proto || (bare_file_multi && !name.starts_with("infix:<"));
             if records_proto_name && !family_bound_lexically {
                 let was_present = self.routines().proto_subs_contains(&target_single);
                 if !was_present {
@@ -1479,7 +1520,9 @@ impl Interpreter {
             // both resolve.
             if let Some(defs) = self
                 .module
-                .world.exported_token_defs.read()
+                .world
+                .exported_token_defs
+                .read()
                 .get(module)
                 .and_then(|m| m.get(&name))
                 .cloned()
@@ -1669,8 +1712,8 @@ impl Interpreter {
             )));
         }
         self.module.module_load_stack.push(module.to_string());
-        let class_snapshot: HashSet<String> = self.registry().classes.keys().cloned().collect();
-        let env_snapshot: HashSet<Symbol> = self.env.keys().copied().collect();
+        let class_snapshot = self.registry().classes.clone();
+        let env_snapshot: rustc_hash::FxHashSet<Symbol> = self.env.keys().copied().collect();
         let package_symbols_before = self.module.module_toplevel.package_symbols.clone();
         // `need` withholds only the *import* into the caller's lexical
         // scope: the module's `is export` routines are still registered, so
@@ -1693,19 +1736,25 @@ impl Interpreter {
             } else {
                 module.to_string()
             };
-            let class_names: Vec<String> = self.registry().classes.keys().cloned().collect();
+            let class_names: Vec<String> = self
+                .registry()
+                .classes
+                .keys_added_since(&class_snapshot)
+                .cloned()
+                .collect();
             for class_name in &class_names {
-                if !class_snapshot.contains(class_name) {
-                    crate::runtime::cow_table_mut(&mut self.module.world.need_hidden_classes.write_guard())
-                        .insert(class_name.clone());
-                    if let Some((_, short)) = crate::qualified::split_qualified(
-                        crate::qualified::known_symbol(class_name),
+                crate::runtime::cow_table_mut(
+                    &mut self.module.world.need_hidden_classes.write_guard(),
+                )
+                .insert(class_name.clone());
+                if let Some((_, short)) =
+                    crate::qualified::split_qualified(crate::qualified::known_symbol(class_name))
+                        .map(|(head, tail)| (head.as_str(), tail.as_str()))
+                {
+                    crate::runtime::cow_table_mut(
+                        &mut self.module.world.need_hidden_classes.write_guard(),
                     )
-                    .map(|(head, tail)| (head.as_str(), tail.as_str()))
-                    {
-                        crate::runtime::cow_table_mut(&mut self.module.world.need_hidden_classes.write_guard())
-                            .insert(short.to_string());
-                    }
+                    .insert(short.to_string());
                 }
             }
             // A module's top-level package-qualified symbols live off the env
@@ -1737,15 +1786,21 @@ impl Interpreter {
                     continue;
                 }
                 if is_nested_need || key_short != short_name {
-                    crate::runtime::cow_table_mut(&mut self.module.world.need_hidden_classes.write_guard())
-                        .insert(key_s.clone());
-                    crate::runtime::cow_table_mut(&mut self.module.world.need_hidden_classes.write_guard())
-                        .insert(key_short.to_string());
+                    crate::runtime::cow_table_mut(
+                        &mut self.module.world.need_hidden_classes.write_guard(),
+                    )
+                    .insert(key_s.clone());
+                    crate::runtime::cow_table_mut(
+                        &mut self.module.world.need_hidden_classes.write_guard(),
+                    )
+                    .insert(key_short.to_string());
                 }
             }
             if is_nested_need {
-                crate::runtime::cow_table_mut(&mut self.module.world.need_hidden_classes.write_guard())
-                    .insert(short_name);
+                crate::runtime::cow_table_mut(
+                    &mut self.module.world.need_hidden_classes.write_guard(),
+                )
+                .insert(short_name);
             }
             crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())
                 .insert(module.to_string());

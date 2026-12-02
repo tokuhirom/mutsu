@@ -402,7 +402,9 @@ impl Interpreter {
     /// operators from imported modules without seeing non-exported subs.
     /// Walks the already-parsed statements (fresh or from the precomp cache)
     /// rather than re-reading and re-parsing the source file.
-    pub(super) fn extract_module_exported_operator_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
+    pub(super) fn extract_module_exported_operator_names(
+        stmts: &[crate::ast::Stmt],
+    ) -> Vec<String> {
         let mut out = Vec::new();
         for stmt in stmts {
             if let crate::ast::Stmt::SubDecl {
@@ -525,9 +527,7 @@ impl Interpreter {
         let saved_source_file =
             crate::parser::set_parser_source_file(Some(source_path.to_string_lossy().to_string()));
         let saved_module_unit = crate::parser::set_parser_module_unit(true);
-        let parse = || {
-            parse_dispatch::parse_compilation_unit_of(&preprocessed)
-        };
+        let parse = || parse_dispatch::parse_compilation_unit_of(&preprocessed);
         // The module's own `use`s load as its parser reaches them (ADR-17558),
         // with the module as their importing compunit, as when they load in
         // its prologue: what they publish (#7797) is the module's to see.
@@ -796,7 +796,9 @@ impl Interpreter {
                 .any(|k| k.as_str().starts_with(&prefix))
             || Symbol::lookup(module).is_some_and(|module| {
                 self.module
-                    .world.module_visibility.read()
+                    .world
+                    .module_visibility
+                    .read()
                     .module_name_providers
                     .iter()
                     .any(|(name, provider)| {
@@ -828,7 +830,9 @@ impl Interpreter {
         // its routines (#14539, CompUnit::Util `load('NativeCall')`).
         // Another thread loading the same module finishes first (ADR-17216).
         let _claim = self.claim_module_load(module);
-        if self.module.world.loaded_modules.read().contains(module) && self.module_still_registered(module) {
+        if self.module.world.loaded_modules.read().contains(module)
+            && self.module_still_registered(module)
+        {
             return Ok(false);
         }
         let order = self
@@ -865,8 +869,10 @@ impl Interpreter {
                 .filter(|k| crate::qualified::is_qualified_str(k.as_str()))
                 .copied()
                 .collect();
-            crate::runtime::cow_table_mut(&mut self.module.world.module_registered_functions.write_guard())
-                .extend(module_funcs);
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.module_registered_functions.write_guard(),
+            )
+            .extend(module_funcs);
             self.record_module_registered_protos(&proto_keys_before);
         }
         self.control.module_load_order.pop();
@@ -913,10 +919,11 @@ impl Interpreter {
                 .ok_or_else(|| RuntimeError::unsatisfied_dependency(module))?,
         };
         crate::runtime::bump_unit_scope_epoch();
-        crate::runtime::cow_table_mut(&mut self.module.world.module_source_packages.write_guard()).insert(
-            crate::symbol::Symbol::intern(&source_path.to_string_lossy()),
-            crate::symbol::Symbol::intern(module),
-        );
+        crate::runtime::cow_table_mut(&mut self.module.world.module_source_packages.write_guard())
+            .insert(
+                crate::symbol::Symbol::intern(&source_path.to_string_lossy()),
+                crate::symbol::Symbol::intern(module),
+            );
         // Detect distribution context for $?DISTRIBUTION.
         // For installed modules (inst# paths), use the dist JSON directly.
         // Otherwise fall back to META6.json detection.
@@ -943,12 +950,11 @@ impl Interpreter {
         // against (`package_type_aliases`), so snapshot the pre-load names
         // unconditionally.
         let module_dist = inst_dist.or_else(|| Self::detect_distribution(&source_path));
-        let (before_class_names, before_role_names): (
-            std::collections::HashSet<String>,
-            std::collections::HashSet<String>,
-        ) = (
-            self.registry().classes.keys().cloned().collect(),
-            self.registry().roles.keys().cloned().collect(),
+        // Copies of the type tables (reference-count bumps), not of their
+        // ~1,000 names: `ClassTable::keys_added_since` diffs against them.
+        let (before_class_names, before_role_names) = (
+            self.registry().classes.clone(),
+            self.registry().roles.clone(),
         );
         // Lexical (`Name\0<decl-id>`) enum keys present before the load: an
         // enum in a module's `my package` is reached from the module's own
@@ -968,8 +974,10 @@ impl Interpreter {
             self.module.current_distribution_frame_floor = self.routine_stack_len();
             // Record the distribution for the module's package name
             // so OTF compilation can resolve $?DISTRIBUTION later.
-            crate::runtime::cow_table_mut(&mut self.module.world.package_distributions.write_guard())
-                .insert(module.to_string(), dist.clone());
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.package_distributions.write_guard(),
+            )
+            .insert(module.to_string(), dist.clone());
         }
         // Save and restore the language version around module loading.
         // Each module may set its own `use v6.*` which should not leak
@@ -1050,9 +1058,11 @@ impl Interpreter {
                     crate::runtime::begin_prologue::order_unit(stmts)
                 };
                 let prologue_len = match &module_unit {
-                    Some(unit) => crate::anon_names::with_content_unit(unit.rewrite_session(), || {
-                        order(&mut stmts)
-                    }),
+                    Some(unit) => {
+                        crate::anon_names::with_content_unit(unit.rewrite_session(), || {
+                            order(&mut stmts)
+                        })
+                    }
                     None => order(&mut stmts),
                 };
                 crate::runtime::begin_prologue::split_package_bodies(&mut stmts);
@@ -1078,7 +1088,8 @@ impl Interpreter {
                 // A type used before the statement that declares it is a compile
                 // error of the module, as of any unit (ADR-15760 Amendment 1, 1a).
                 crate::rakuast::post_declared::check(&stmts, &crate::scope::NameScope::default())?;
-                let ast = super::module_load_facts::ModuleAst::loaded(stmts, prologue_len, path_text);
+                let ast =
+                    super::module_load_facts::ModuleAst::loaded(stmts, prologue_len, path_text);
                 (ast, facts, effects, precompiled)
             }
         };
@@ -1163,7 +1174,12 @@ impl Interpreter {
                     Vec::new()
                 } else {
                     crate::runtime::cow_table_mut(
-                        &mut self.module.world.module_visibility.write_guard().unit_package_names,
+                        &mut self
+                            .module
+                            .world
+                            .module_visibility
+                            .write_guard()
+                            .unit_package_names,
                     )
                     .insert(sym);
                     vec![sym]
@@ -1189,8 +1205,10 @@ impl Interpreter {
             // `package_distributions["Foo"]` with B's own distribution).
             let effective_pkg = unit_name.clone().unwrap_or_else(|| "GLOBAL".to_string());
             if effective_pkg != *module {
-                crate::runtime::cow_table_mut(&mut self.module.world.package_distributions.write_guard())
-                    .insert(effective_pkg, dist.clone());
+                crate::runtime::cow_table_mut(
+                    &mut self.module.world.package_distributions.write_guard(),
+                )
+                .insert(effective_pkg, dist.clone());
             }
         }
         if !use_only {
@@ -1230,15 +1248,24 @@ impl Interpreter {
             // `unit_module_exported_subs` for tag validation.
             if let Some(name) = unit_name.as_deref() {
                 crate::runtime::bump_unit_scope_epoch();
-                crate::runtime::cow_table_mut(&mut self.module.world.unit_module_packages.write_guard()).insert(
+                crate::runtime::cow_table_mut(
+                    &mut self.module.world.unit_module_packages.write_guard(),
+                )
+                .insert(
                     module_unit_for_loading_stack,
                     crate::symbol::Symbol::intern(name),
                 );
-                crate::runtime::cow_table_mut(&mut self.module.world.module_declared_unit_packages.write_guard())
-                    .insert(
-                        crate::symbol::Symbol::intern(module),
-                        crate::symbol::Symbol::intern(name),
-                    );
+                crate::runtime::cow_table_mut(
+                    &mut self
+                        .module
+                        .world
+                        .module_declared_unit_packages
+                        .write_guard(),
+                )
+                .insert(
+                    crate::symbol::Symbol::intern(module),
+                    crate::symbol::Symbol::intern(name),
+                );
             }
             // A file with no `unit` declaration whose single top-level package
             // block is named differently from the module: its exports live
@@ -1247,7 +1274,10 @@ impl Interpreter {
                 && let [only] = facts.block_package_names.as_slice()
                 && only != module
             {
-                crate::runtime::cow_table_mut(&mut self.module.world.module_block_packages.write_guard()).insert(
+                crate::runtime::cow_table_mut(
+                    &mut self.module.world.module_block_packages.write_guard(),
+                )
+                .insert(
                     crate::symbol::Symbol::intern(module),
                     crate::symbol::Symbol::intern(only),
                 );
@@ -1588,13 +1618,12 @@ impl Interpreter {
             let registered_here: std::collections::HashSet<String> = self
                 .registry()
                 .classes
-                .keys()
-                .filter(|k| !before_class_names.contains(*k))
+                .keys_added_since(&before_class_names)
                 .chain(
                     self.registry()
                         .roles
                         .keys()
-                        .filter(|k| !before_role_names.contains(*k)),
+                        .filter(|k| !before_role_names.contains_key(k.as_str())),
                 )
                 .cloned()
                 .collect();
@@ -1606,8 +1635,12 @@ impl Interpreter {
                 .filter(|k| k.contains('\u{0}') && !before_lexical_enums.contains(*k))
                 .cloned()
                 .collect();
-            self.record_unit_lexical_types(module_unit_for_loading_stack, lexical_enums_here.iter());
-            let exported_type_names: HashSet<String> = facts.exported_type_names.iter().cloned().collect();
+            self.record_unit_lexical_types(
+                module_unit_for_loading_stack,
+                lexical_enums_here.iter(),
+            );
+            let exported_type_names: HashSet<String> =
+                facts.exported_type_names.iter().cloned().collect();
             // A type a `package EXPORT::<tag>` block declared is imported under
             // its short name: bind it where the importer reads it (#16332).
             for (short, stash_name) in &facts.export_stash_types {
@@ -1738,7 +1771,11 @@ impl Interpreter {
                         } else {
                             value.clone().into_container_ref()
                         };
-                        self.unit_lexicals_write(|t| { t.entry(unit.to_string()).or_default().insert(name.clone(), cell); });
+                        self.unit_lexicals_write(|t| {
+                            t.entry(unit.to_string())
+                                .or_default()
+                                .insert(name.clone(), cell);
+                        });
                     }
                 }
                 // A unit's ordinary `our $x` loses its bare binding too: rakudo
@@ -1794,7 +1831,9 @@ impl Interpreter {
             };
             let lexical_bucket = unit_name.clone().or_else(|| {
                 (!unit_lex_names.is_empty() || !file_scope_constants.is_empty()).then(|| {
-                    self.lexicals.compunit_lexical_units.write(|units| { units.insert(module_unit_for_loading_stack); });
+                    self.lexicals.compunit_lexical_units.write(|units| {
+                        units.insert(module_unit_for_loading_stack);
+                    });
                     module_unit_for_loading_stack.resolve()
                 })
             });
@@ -1807,7 +1846,9 @@ impl Interpreter {
                     } else {
                         value.into_container_ref()
                     };
-                    self.unit_lexicals_write(|t| { t.entry(unit.to_string()).or_default().insert(name, cell); });
+                    self.unit_lexicals_write(|t| {
+                        t.entry(unit.to_string()).or_default().insert(name, cell);
+                    });
                 }
             }
             if let Some(unit) = lexical_bucket.as_deref()
@@ -1833,7 +1874,11 @@ impl Interpreter {
                         self.mark_fresh_cell_declared_untyped(&cell, name);
                         cell
                     };
-                    self.unit_lexicals_write(|t| { t.entry(unit.to_string()).or_default().insert(name.clone(), cell); });
+                    self.unit_lexicals_write(|t| {
+                        t.entry(unit.to_string())
+                            .or_default()
+                            .insert(name.clone(), cell);
+                    });
                 }
                 for (name, saved) in saved_unit_lex {
                     match saved {
@@ -1858,7 +1903,11 @@ impl Interpreter {
                 } else {
                     pod.into_container_ref()
                 };
-                self.unit_lexicals_write(|t| { t.entry(unit.to_string()).or_default().insert("=pod".to_string(), cell); });
+                self.unit_lexicals_write(|t| {
+                    t.entry(unit.to_string())
+                        .or_default()
+                        .insert("=pod".to_string(), cell);
+                });
             }
             // Likewise the module's `$=finish`, which its routines read after
             // the load; a caller that had none gets none back.
@@ -1870,7 +1919,11 @@ impl Interpreter {
                 } else {
                     finish.into_container_ref()
                 };
-                self.unit_lexicals_write(|t| { t.entry(unit.to_string()).or_default().insert("=finish".to_string(), cell); });
+                self.unit_lexicals_write(|t| {
+                    t.entry(unit.to_string())
+                        .or_default()
+                        .insert("=finish".to_string(), cell);
+                });
             }
             if !importer_had_finish {
                 self.env.remove("=finish");
@@ -1989,8 +2042,10 @@ impl Interpreter {
                 .map(|(_, def)| def)
                 .collect();
             if !own_hooks.is_empty() {
-                crate::runtime::cow_table_mut(&mut self.module.world.module_export_hooks.write_guard())
-                    .insert(module.to_string(), own_hooks);
+                crate::runtime::cow_table_mut(
+                    &mut self.module.world.module_export_hooks.write_guard(),
+                )
+                .insert(module.to_string(), own_hooks);
             }
             let export_result = match result {
                 Ok(()) => {
@@ -2015,7 +2070,9 @@ impl Interpreter {
             let main_exported = (!self.module.loading_without_import
                 && self
                     .module
-                    .world.exported_subs.read()
+                    .world
+                    .exported_subs
+                    .read()
                     .values()
                     .any(|m| m.contains_key("MAIN")))
                 || self.env.get("&MAIN").is_some_and(|v| {
@@ -2042,13 +2099,12 @@ impl Interpreter {
         let new_types: Vec<String> = self
             .registry()
             .classes
-            .keys()
-            .filter(|k| !before_class_names.contains(*k))
+            .keys_added_since(&before_class_names)
             .chain(
                 self.registry()
                     .roles
                     .keys()
-                    .filter(|k| !before_role_names.contains(*k)),
+                    .filter(|k| !before_role_names.contains_key(k.as_str())),
             )
             .cloned()
             .collect();
@@ -2085,7 +2141,14 @@ impl Interpreter {
                 granted_packages.insert(qualified);
             }
         }
-        if let Some(owned_types) = self.module.world.module_owned_types.read().get(module).cloned() {
+        if let Some(owned_types) = self
+            .module
+            .world
+            .module_owned_types
+            .read()
+            .get(module)
+            .cloned()
+        {
             let own_prefix = format!("{module}::");
             for qualified in owned_types.declared {
                 if let Some((package, _)) =
@@ -2101,7 +2164,8 @@ impl Interpreter {
             }
         }
         {
-            let mut package_declaring_units_w = self.module.world.package_declaring_units.write_guard();
+            let mut package_declaring_units_w =
+                self.module.world.package_declaring_units.write_guard();
             let declaring = crate::runtime::cow_table_mut(&mut package_declaring_units_w);
             for pkg in &granted_packages {
                 declaring.entry((*pkg).to_string()).or_insert(module_unit);
@@ -2145,10 +2209,17 @@ impl Interpreter {
         // this code, and the packages a module declares are not derivable
         // from its name -- `Acme/Cow.rakumod` declares `unit module Cow;`.
         // See `Interpreter::module_granted_packages`.
-        crate::runtime::cow_table_mut(&mut self.module.world.module_visibility.write_guard().module_granted_packages)
-            .entry(module.to_string())
-            .or_default()
-            .extend(grant);
+        crate::runtime::cow_table_mut(
+            &mut self
+                .module
+                .world
+                .module_visibility
+                .write_guard()
+                .module_granted_packages,
+        )
+        .entry(module.to_string())
+        .or_default()
+        .extend(grant);
         // Make each newly-declared class/role's bare short name resolvable from
         // the IMPORTER's own package/class too, not just from the declaring
         // module's own package-ancestor chain. An ordinary `use Foo::Native;`
@@ -2179,7 +2250,8 @@ impl Interpreter {
             // the `unit` package the declarations actually live in so a
             // transitively loaded dependency's same-named export cannot claim
             // the alias.
-            let exported_here: HashSet<String> = facts.exported_type_names.iter().cloned().collect();
+            let exported_here: HashSet<String> =
+                facts.exported_type_names.iter().cloned().collect();
             let unit_prefix = unit_name.as_deref().map(|n| format!("{n}::"));
             let owned_types = new_types.iter().filter(|qualified| {
                 if *qualified == module || qualified.starts_with(&format!("{module}::")) {
@@ -2263,14 +2335,21 @@ impl Interpreter {
             let mut owners: Vec<String> = new_types.clone();
             if let Some(dist) = &module_dist {
                 for name in &owners {
-                    crate::runtime::cow_table_mut(&mut self.module.world.package_distributions.write_guard())
-                        .entry(name.clone())
-                        .or_insert_with(|| dist.clone());
+                    crate::runtime::cow_table_mut(
+                        &mut self.module.world.package_distributions.write_guard(),
+                    )
+                    .entry(name.clone())
+                    .or_insert_with(|| dist.clone());
                 }
             }
             owners.push(module.to_string());
             for owner in owners {
-                let class_static_names = self.lexicals.class_body_static_names.read().get(&owner).cloned();
+                let class_static_names = self
+                    .lexicals
+                    .class_body_static_names
+                    .read()
+                    .get(&owner)
+                    .cloned();
                 if !module_type_aliases.is_empty() {
                     crate::runtime::cow_table_mut(&mut self.types.package_type_aliases)
                         .entry(owner.clone())
@@ -2281,19 +2360,21 @@ impl Interpreter {
                                 .map(|(k, v)| (k.clone(), v.clone())),
                         );
                 }
-                crate::runtime::cow_table_mut(&mut self.module.world.module_scope_lexicals.write_guard())
-                    .entry(owner.clone())
-                    .or_default()
-                    .extend(
-                        module_scope_names
-                            .iter()
-                            .filter(|(name, _)| {
-                                !class_static_names
-                                    .as_ref()
-                                    .is_some_and(|names| names.contains(name.as_str()))
-                            })
-                            .map(|(k, v)| (k.clone(), v.clone())),
-                    );
+                crate::runtime::cow_table_mut(
+                    &mut self.module.world.module_scope_lexicals.write_guard(),
+                )
+                .entry(owner.clone())
+                .or_default()
+                .extend(
+                    module_scope_names
+                        .iter()
+                        .filter(|(name, _)| {
+                            !class_static_names
+                                .as_ref()
+                                .is_some_and(|names| names.contains(name.as_str()))
+                        })
+                        .map(|(k, v)| (k.clone(), v.clone())),
+                );
                 let imported_names =
                     crate::runtime::cow_table_mut(&mut self.module.module_imported_lexical_names)
                         .entry(owner)
@@ -2535,8 +2616,7 @@ impl Interpreter {
                     // a `__constant` trait; `is_our` alone cannot tell it from an
                     // ordinary `our $x`, which is a package variable the loading
                     // scope may legitimately share.
-                    if *is_dynamic || !constant.is_some()
-                    {
+                    if *is_dynamic || !constant.is_some() {
                         continue;
                     }
                     // A sigil-less constant is stored under its term key
