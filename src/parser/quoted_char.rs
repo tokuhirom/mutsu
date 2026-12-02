@@ -15,11 +15,14 @@ const QUOTED_ASCII: &str = {
         }
         out
     };
+    // The bytes are ASCII; were they not, `QUOTED_ASCII` would come out
+    // empty and the assertion below would stop the build.
     match std::str::from_utf8(&BYTES) {
         Ok(text) => text,
-        Err(_) => panic!("QUOTED_ASCII is ASCII"),
+        Err(_) => "",
     }
 };
+const _: () = assert!(QUOTED_ASCII.len() == 95 * 3, "QUOTED_ASCII is not ASCII");
 
 /// `c` between single quotes, the description of a `parse_char` failure.
 ///
