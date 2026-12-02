@@ -23,18 +23,14 @@ use super::*;
 use crate::runtime::native_methods::{last_supplier_tap_id, register_supplier_done_callback};
 
 impl Interpreter {
-    /// Whether this tap of the supply with `attrs` wires its consumer onto the
-    /// producer's emitter before the producer runs: a derived on-demand stage,
-    /// not shared, tapped with a callback.
+    /// Whether a tap of an on-demand supply whose producer is not a
+    /// `supply { }` block (a derived stage's `derive_start`, or an explicit
+    /// `Supply.on-demand(&producer)`) wires its consumer onto the producer's
+    /// emitter before the producer runs: when not shared, and tapped with a
+    /// callback.
     // Cost: O(1).
-    pub(super) fn derived_consumer_prewires(
-        attrs: &AttrMap,
-        shared_on_demand: bool,
-        tap_cb: &Value,
-    ) -> bool {
-        attrs.contains_key("derived_on_demand")
-            && !shared_on_demand
-            && Self::supply_has_active_callback(tap_cb)
+    pub(super) fn derived_consumer_prewires(shared_on_demand: bool, tap_cb: &Value) -> bool {
+        !shared_on_demand && Self::supply_has_active_callback(tap_cb)
     }
 
     /// Register `tap_cb` and the done callback (taken out of `done_cb`, so the

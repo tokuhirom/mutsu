@@ -460,8 +460,8 @@ impl Interpreter {
                     let is_block_body = Self::is_supply_block_producer(&on_demand_cb);
                     // A derived stage's consumer is wired before its producer
                     // starts the source (`supply_derived_prewire`, #19854).
-                    let prewired =
-                        Self::derived_consumer_prewires(&attrs, shared_on_demand, &tap_cb);
+                    let prewired = !is_block_body
+                        && Self::derived_consumer_prewires(shared_on_demand, &tap_cb);
                     if prewired {
                         outer_tap_registered = true;
                         upstream_taps.extend(Self::prewire_derived_consumer(
