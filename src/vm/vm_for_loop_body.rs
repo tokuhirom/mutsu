@@ -435,10 +435,13 @@ impl Interpreter {
             );
             // An immutable `Map` yields bare values too: its elements are not
             // containers, so an `is rw` multi-parameter bind must fail (like an
-            // immutable QuantHash's), not alias.
+            // immutable QuantHash's), not alias. So does a hash that stores bare
+            // values (a slurpy `*%_`), whose `.values` are what rakudo's
+            // `nqp::iterval` yields: the values themselves (#19816).
             let immutable_map = matches!(
                 &source_binding_view,
-                Some(ValueView::Hash(d)) if d.declared_type.as_deref() == Some("Map")
+                Some(ValueView::Hash(d))
+                    if d.declared_type.as_deref() == Some("Map") || d.bare_values
             );
             // A *mutable* QuantHash (MixHash/BagHash/SetHash) source iterated via
             // `.values`/`.kv`/`.pairs` aliases its weights: `$_ = X for $b.values`,
@@ -742,8 +745,13 @@ impl Interpreter {
         // may still be mutable. `for %h { .value = 5 }` and `for %h.pairs {
         // .value = 5 }` write the hash in raku even though `for %h { $_ = 5 }`
         // throws, so the deep flag must NOT follow `source_items_are_bare`.
+        // The `.values` of a Map or of a bare-valued hash are such items too:
+        // `for %map.values { $_ = 5 }` dies in raku, and `.VAR` is the value's
+        // own type (#19816).
         let topic_readonly = topic_deep_readonly
-            || (!spec.is_rw && binds_implicit_topic && spec.source_items_are_bare);
+            || (!spec.is_rw
+                && binds_implicit_topic
+                && (spec.source_items_are_bare || (spec.values_mode && source_immutable_map)));
         // Per item, not per loop: an immutable List's or VM-array object's slot
         // may still hold a container (see `for_source_is_value_sequence`).
         let source_value_buffer = self.for_source_is_value_sequence(
@@ -1003,7 +1011,7 @@ impl Interpreter {
                 // binds it and dies later, at the assignment ("Cannot modify an
                 // immutable Int"), not here.
                 if spec.do_writeback
-                    && spec.source_items_are_bare
+                    && (spec.source_items_are_bare || (spec.values_mode && source_immutable_map))
                     && !spec.param_sigilless
                     && let Some(ref name) = param_name
                     && !name.starts_with(['@', '%', '&'])
