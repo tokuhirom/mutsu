@@ -49,7 +49,6 @@ impl Interpreter {
             OpCode::Add
             | OpCode::BoolBitNeg
             | OpCode::DeSlip
-            | OpCode::ReadonlyParamCell
             | OpCode::Decont
             | OpCode::DecontListElems
             | OpCode::DeitemizeForBind
@@ -74,6 +73,7 @@ impl Interpreter {
             | OpCode::NormalizeReturnSlip
             | OpCode::Pow
             | OpCode::PushEnterResult
+            | OpCode::ReadonlyParamCell
             | OpCode::RestoreTopic
             | OpCode::SaveTopic
             | OpCode::SetTopic
