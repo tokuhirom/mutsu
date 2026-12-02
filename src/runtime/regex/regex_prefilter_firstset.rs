@@ -271,6 +271,34 @@ impl FirstSet {
         Some(set)
     }
 
+    /// The ASCII characters this set holds plus `\r`, as bytes, when there
+    /// are at most `MAX` of them and the set is not mark-skewed: what a byte
+    /// search over an all-ASCII subject looks for in place of
+    /// [`Self::sweep_set`] (`regex_prefilter_ascii`). Worked out once per
+    /// pattern.
+    // Cost: O(1).
+    pub(crate) fn ascii_bytes<const MAX: usize>(&self) -> Option<([u8; MAX], usize)> {
+        if self.mark_skewed {
+            return None;
+        }
+        let mut mask = self.ascii;
+        mask[0] |= 1u64 << (b'\r' & 63);
+        if (mask[0].count_ones() + mask[1].count_ones()) as usize > MAX {
+            return None;
+        }
+        let mut bytes = [0u8; MAX];
+        let mut n = 0;
+        for (word, bits) in mask.iter().enumerate() {
+            let mut bits = *bits;
+            while bits != 0 {
+                bytes[n] = (word as u8) * 64 + bits.trailing_zeros() as u8;
+                n += 1;
+                bits &= bits - 1;
+            }
+        }
+        Some((bytes, n))
+    }
+
     /// [`Self::find_admitted`], with `sweep` ([`Self::sweep_set`]) letting it
     /// skip a run of rejected ASCII characters a block at a time: the walk
     /// below only steps past an ASCII character the mask rejects, so it may

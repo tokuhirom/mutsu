@@ -14,6 +14,7 @@
 
 use crate::value::StrBody;
 use memchr::memmem::Finder;
+use std::cell::Cell;
 use std::sync::Arc;
 
 /// The shortest subject a scan searches by bytes.
@@ -24,9 +25,61 @@ pub(crate) enum AsciiSearch {
     /// A literal's occurrences. `None`: the literal holds a non-ASCII
     /// character, so it occurs nowhere in an ASCII subject.
     Literal(Option<Arc<Finder<'static>>>),
-    /// The next character of a set of at most three bytes (padded by
-    /// repeating one).
-    Set { bytes: [u8; 3], len: usize },
+    /// The next character of a set of at most [`ASCII_SET_MAX`] bytes, as
+    /// one or two groups of at most three, each searched by its own
+    /// `memchr`/`memchr2`/`memchr3` with its next hit remembered.
+    Set {
+        groups: [SetGroup; 2],
+        count: usize,
+    },
+}
+
+/// The largest first set a byte search handles: two `memchr3` groups.
+pub(crate) const ASCII_SET_MAX: usize = 6;
+
+/// One `memchr`-sized group of a [`AsciiSearch::Set`], and the result of its
+/// last search: `(from, last, hit)`, where `hit` is the first index in
+/// `from..=last` holding a byte of the group, or `usize::MAX` when none does. A scan's starts only move forward and its last
+/// start is fixed, so the hit answers every later search from a position at
+/// or before it, and two groups searched in turn never re-walk what one of
+/// them already passed.
+pub(crate) struct SetGroup {
+    bytes: [u8; 3],
+    len: usize,
+    last_hit: Cell<(usize, usize, usize)>,
+}
+
+impl SetGroup {
+    fn new(bytes: &[u8]) -> Self {
+        let mut own = [0u8; 3];
+        own[..bytes.len()].copy_from_slice(bytes);
+        SetGroup {
+            bytes: own,
+            len: bytes.len(),
+            last_hit: Cell::new((usize::MAX, 0, usize::MAX)),
+        }
+    }
+
+    /// The first index in `from..=last` holding a byte of the group, or
+    /// `usize::MAX`.
+    // Cost: O(n), n = last - from + 1, at vector speed; O(1) when the last
+    // search already answers it.
+    fn next_hit(&self, subject: &[u8], from: usize, last: usize) -> usize {
+        let (searched, searched_last, hit) = self.last_hit.get();
+        if searched <= from && searched_last == last && hit >= from {
+            return hit;
+        }
+        let window = &subject[from..=last];
+        let b = &self.bytes;
+        let found = match self.len {
+            1 => memchr::memchr(b[0], window),
+            2 => memchr::memchr2(b[0], b[1], window),
+            _ => memchr::memchr3(b[0], b[1], b[2], window),
+        };
+        let hit = found.map_or(usize::MAX, |i| from + i);
+        self.last_hit.set((from, last, hit));
+        hit
+    }
 }
 
 /// An all-ASCII subject's text and the search a scan runs over it.
@@ -57,28 +110,19 @@ impl AsciiScan {
         }
     }
 
-    /// A scan for the next character of `set` (a first-set sweep, see
-    /// `FirstSet::sweep_set`), when it holds at most three distinct
-    /// characters; `None` otherwise.
+    /// A scan for the next byte of `bytes` (a first set's
+    /// `FirstSet::ascii_bytes`: distinct, at most [`ASCII_SET_MAX`]).
     // Cost: O(1).
-    pub(super) fn set(text: Arc<StrBody>, set: [char; 4]) -> Option<Self> {
-        let mut bytes = [0u8; 3];
-        let mut len = 0;
-        for c in set {
-            let b = u8::try_from(c).ok().filter(u8::is_ascii)?;
-            if bytes[..len].contains(&b) {
-                continue;
-            }
-            if len == 3 {
-                return None;
-            }
-            bytes[len] = b;
-            len += 1;
-        }
-        Some(AsciiScan {
+    pub(super) fn set(text: Arc<StrBody>, bytes: &[u8]) -> Self {
+        debug_assert!(!bytes.is_empty() && bytes.len() <= ASCII_SET_MAX);
+        let (first, rest) = bytes.split_at(bytes.len().min(3));
+        AsciiScan {
             text,
-            search: AsciiSearch::Set { bytes, len },
-        })
+            search: AsciiSearch::Set {
+                groups: [SetGroup::new(first), SetGroup::new(rest)],
+                count: if rest.is_empty() { 1 } else { 2 },
+            },
+        }
     }
 
     fn bytes(&self) -> &[u8] {
@@ -108,21 +152,22 @@ impl AsciiScan {
     /// `last + 1` when there is none — `first_not_rejected` of
     /// `regex_prefilter_firstset`, on a subject with no non-ASCII character.
     /// A scan built by [`Self::literal`] answers `from`.
-    // Cost: O(n), n = last - from + 1, at vector speed.
+    // Cost: O(n), n = last - from + 1, at vector speed, over one scan's
+    // successive calls together (each group's remembered hit).
     pub(crate) fn first_in_set(&self, from: usize, last: usize) -> usize {
-        let AsciiSearch::Set { bytes: set, len } = &self.search else {
+        let AsciiSearch::Set { groups, count } = &self.search else {
             return from;
         };
         if from > last {
             return from;
         }
-        let window = &self.bytes()[from..=last];
-        let found = match len {
-            1 => memchr::memchr(set[0], window),
-            2 => memchr::memchr2(set[0], set[1], window),
-            _ => memchr::memchr3(set[0], set[1], set[2], window),
-        };
-        found.map_or(last + 1, |i| from + i)
+        let subject = self.bytes();
+        let hit = groups[..*count]
+            .iter()
+            .map(|g| g.next_hit(subject, from, last))
+            .min()
+            .unwrap_or(usize::MAX);
+        hit.min(last + 1)
     }
 }
 
@@ -165,27 +210,34 @@ mod tests {
 
     #[test]
     fn set_agrees_with_char_walk() {
-        let sets = [['\r'; 4], ['z', 'Z', '\r', '\r'], ['Q', 'a', '\r', 'b']];
+        let sets: [&[u8]; 4] = [b"\r", b"zZ\r", b"Qab\r", b"wxyz\r"];
         for s in subjects() {
             let chars: Vec<char> = s.chars().collect();
             let text = Arc::new(StrBody::from(s.clone()));
+            let n = chars.len();
+            if n == 0 {
+                continue;
+            }
+            let last = n - 1;
             for set in sets {
-                let scan = AsciiScan::set(Arc::clone(&text), set);
-                let Some(scan) = scan else {
-                    // Four distinct characters: no byte search.
-                    assert_eq!(set, ['Q', 'a', '\r', 'b']);
-                    continue;
+                let want_from = |from: usize, last: usize| {
+                    (from..=last)
+                        .find(|&i| set.contains(&(chars[i] as u8)))
+                        .unwrap_or(last + 1)
                 };
-                let n = chars.len();
-                for (from, last) in [(0, n.saturating_sub(1)), (3, 50), (20, 10)] {
-                    if n == 0 {
-                        continue;
-                    }
-                    let want = (from..=last)
-                        .find(|&i| set.contains(&chars[i]))
-                        .unwrap_or(if from > last { from } else { last + 1 });
-                    assert_eq!(scan.first_in_set(from, last), want, "{s:?} {set:?}");
+                // One scan's successive searches, as the scan makes them:
+                // `from` only moves forward and `last` stays fixed.
+                let scan = AsciiScan::set(Arc::clone(&text), set);
+                let mut from = 0;
+                while from <= last {
+                    let want = want_from(from, last);
+                    assert_eq!(scan.first_in_set(from, last), want, "{s:?} {set:?} {from}");
+                    from = want + 1;
                 }
+                // A fresh scan over a window.
+                let scan = AsciiScan::set(Arc::clone(&text), set);
+                let (from, last) = (3.min(last), 50.min(last));
+                assert_eq!(scan.first_in_set(from, last), want_from(from, last), "{s:?} {set:?}");
             }
         }
     }

@@ -67,7 +67,7 @@
 
 use super::super::*;
 use super::regex_prefilter_analysis::{Analyzer, Derivation, derive};
-use super::regex_prefilter_ascii::{ASCII_SCAN_MIN, AsciiScan};
+use super::regex_prefilter_ascii::{ASCII_SCAN_MIN, ASCII_SET_MAX, AsciiScan};
 use super::regex_prefilter_chain::{Chain, build_chain};
 use super::regex_prefilter_firstset::FirstSet;
 use super::regex_prefilter_inner::{InnerLiteral, required_inner_literal};
@@ -120,6 +120,10 @@ pub(crate) struct Prefilter {
     /// `first`'s [`FirstSet::sweep_set`], worked out once for the pattern
     /// rather than on every candidate search.
     pub(super) first_sweep: Option<[char; 4]>,
+    /// `first`'s [`FirstSet::ascii_bytes`]: the bytes a scan of an all-ASCII
+    /// subject searches for (`regex_prefilter_ascii`), at most
+    /// [`ASCII_SET_MAX`] of them.
+    pub(super) first_ascii: Option<([u8; ASCII_SET_MAX], usize)>,
     /// The byte searcher for `prefix` (or, without one, `inner`'s literal)
     /// over an all-ASCII subject, built on the first long ASCII scan: a `:g`
     /// loop scans once per match, and building it per scan would cost more
@@ -144,6 +148,7 @@ impl Prefilter {
             },
             prefix,
             first_sweep: first.as_ref().and_then(FirstSet::sweep_set),
+            first_ascii: first.as_ref().and_then(FirstSet::ascii_bytes),
             first,
             chain,
             min_len,
@@ -378,8 +383,8 @@ pub(crate) fn regex_scan_positions<'c>(
             offered,
         );
         let ascii = prefilter
-            .first_sweep
-            .and_then(|set| AsciiScan::set(ascii_text()?, set));
+            .first_ascii
+            .and_then(|(bytes, len)| Some(AsciiScan::set(ascii_text()?, &bytes[..len])));
         return with_chain(
             ScanPositions::FirstChar {
                 chars,

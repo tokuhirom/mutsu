@@ -6,7 +6,7 @@ use Test;
 # `\r\n` clusters, `:i`, non-ASCII needles and subjects. Expected values are
 # rakudo's.
 
-plan 16;
+plan 20;
 
 my $pad  = 'abc def ghi ' x 30;                  # 360 ASCII characters
 my $long = $pad ~ 'needle QQ x' ~ $pad ~ 'zz9';
@@ -33,3 +33,10 @@ is ($crlf ~~ / 'x' \n 'y' /).from, 299, 'a \n between two literals';
 my $mixed = ('abc ' x 80) ~ 'é needle';
 is ($mixed ~~ / 'needle' /).from, 322, 'a non-ASCII subject is searched by characters';
 is ($mixed ~~ / :i 'NEEDLE' /).from, 322, '... with a small first set too';
+
+# A first set of five or six bytes (with the `\r` every scan admits) is two
+# byte searches whose next hits are kept across one scan's calls.
+is ($long ~~ / [ 'zz9' | 'yyq' | 'xxq' | 'wwq' ] /).from, 731, 'a four-way alternation';
+is ($long ~~ m:g/ [ 'a' | 'd' | 'g' | 'Q' | 'x' ] /).elems, 184, 'm:g of a five-letter set';
+is $long.comb(/ <[adgQx]> \w /).elems, 182, 'comb with a five-letter first set';
+nok $long ~~ / [ 'qq' | 'rr' | 'ss' | 'tt' | 'uu' ] /, 'a five-way alternation with no match';
