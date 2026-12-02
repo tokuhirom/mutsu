@@ -374,7 +374,7 @@ const fn candidates(row: &MethodRow, shape: DispatchShape) -> usize {
 }
 
 /// The largest arity the table registers `row` at: its own, or for a slurpy
-/// row every one up to 7 (see [`MethodRow::arities`]).
+/// row every one up to 7 (see [`PackedRow::arities`]).
 const fn arity_hi(row: &MethodRow) -> u8 {
     if row.flags.contains(RowFlags::SLURPY) {
         7

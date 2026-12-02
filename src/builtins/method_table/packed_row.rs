@@ -15,7 +15,7 @@ use super::row::{Handler, MethodRow, RowFlags};
 use super::table_const::{NAMES, OWNER_NAMES};
 use crate::value::{RuntimeError, Value};
 
-/// One built-in method, as [`super::row`] hands it out.
+/// One built-in method, as [`super::row()`] hands it out.
 #[derive(Clone, Copy)]
 pub(crate) struct PackedRow {
     /// The number of positional arguments the row takes.
