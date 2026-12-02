@@ -5,7 +5,7 @@
 //! positional ones, once, whichever entry the call came through. The checks a
 //! row's handler used to repeat (or silently skip) live here.
 
-use super::{Handler, MethodRow, Named, Receiver, ReceiverPlace, RowFlags, RowId, mutating, row};
+use super::{Handler, Named, PackedRow, Receiver, ReceiverPlace, RowFlags, RowId, mutating, row};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{DispatchShape, RuntimeError, Value};
@@ -21,7 +21,7 @@ type Answer = (Result<Value, RuntimeError>, bool);
 // Cost: O(n + k) plus the handler, n = named args, k = key bytes. Rakudo: O(n) -- see #9252.
 #[inline]
 fn call(
-    row: &MethodRow,
+    row: &PackedRow,
     interp: Option<&mut Interpreter>,
     target: &Value,
     positional: &[Value],
@@ -94,7 +94,7 @@ fn call(
 /// `row` is one of `Any`'s methods written on `self.iterator`; `None` for every
 /// other row or receiver.
 // Cost: O(1) for any row but `Any`'s; O(m) name scan otherwise, m = 18.
-fn iterated_receiver(row: &MethodRow, target: &Value) -> Option<Value> {
+fn iterated_receiver(row: &PackedRow, target: &Value) -> Option<Value> {
     if row.owner != "Any" {
         return None;
     }
@@ -448,7 +448,7 @@ pub(crate) fn admits(id: RowId, args: &[Value]) -> bool {
 }
 
 #[inline]
-fn admits_row(row: &MethodRow, args: &[Value]) -> bool {
+fn admits_row(row: &PackedRow, args: &[Value]) -> bool {
     if row.flags.contains(RowFlags::INDEX_ARG) {
         // Any other index is bound through its `.Int` (`index_arg`).
         args.iter()
@@ -1458,7 +1458,7 @@ pub(crate) fn shapeless_row(
 /// declines.
 // Cost: O(a) for a names the row binds; otherwise O(a * k * n), k = rows named
 // the method, n = names each declares.
-fn bind_named(row: &MethodRow, named: Vec<Value>) -> Option<Vec<Value>> {
+fn bind_named(row: &PackedRow, named: Vec<Value>) -> Option<Vec<Value>> {
     if named.iter().all(|pair| names_declared(row, pair)) {
         return Some(named);
     }
@@ -1481,7 +1481,7 @@ fn bind_named(row: &MethodRow, named: Vec<Value>) -> Option<Vec<Value>> {
 
 /// Whether the named argument `pair` is one `row` binds.
 // Cost: O(n), n = names the row declares.
-fn names_declared(row: &MethodRow, pair: &Value) -> bool {
+fn names_declared(row: &PackedRow, pair: &Value) -> bool {
     if row.flags.contains(RowFlags::ANY_NAMED) {
         return true;
     }
