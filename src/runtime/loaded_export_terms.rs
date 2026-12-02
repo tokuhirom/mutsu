@@ -87,7 +87,10 @@ impl Interpreter {
         if !found {
             return None;
         }
-        out.extend(self.loaded_module_export_terms(module, tags).unwrap_or_default());
+        out.extend(
+            self.loaded_module_export_terms(module, tags)
+                .unwrap_or_default(),
+        );
         Some(out)
     }
 
