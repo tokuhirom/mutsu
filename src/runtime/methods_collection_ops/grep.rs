@@ -84,6 +84,9 @@ impl Interpreter {
         // A not-yet-run `.map`/`.grep` receiver: chain onto its source so the
         // two callbacks interleave per element (#11176). The adverbed forms
         // need indices over the whole result, so they take it whole.
+        // The `.values` Seq of a `Map` or a bare-valued hash holds values,
+        // not containers: the matcher's topic is decided per element (#19839).
+        let bare_values_source = matches!(target.view(), ValueView::Seq(body) if body.has_bare_values());
         let (chain, target) =
             self.map_grep_receiver_chain(target, matches!(grep_adverb, GrepAdverb::V))?;
         if let Some(items) = chain {
@@ -93,7 +96,9 @@ impl Interpreter {
                 func: args.first().cloned(),
                 fatal: self.module.fatal_mode,
                 mode: crate::value::MapGrepMode::Grep,
-                plan: Default::default(),
+                plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
+                    bare_values_source,
+                ),
             }));
         }
 
@@ -321,7 +326,9 @@ impl Interpreter {
                         func: args.first().cloned(),
                         fatal: self.module.fatal_mode,
                         mode: crate::value::MapGrepMode::Grep,
-                        plan: Default::default(),
+                        plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
+                            items.has_bare_values(),
+                        ),
                     }));
                 }
                 self.eval_grep_with_adverb(args.first().cloned(), items.to_vec(), &grep_adverb)

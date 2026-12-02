@@ -23,12 +23,21 @@ impl Interpreter {
         // registration after the load uses the same `or_insert`.
         if name.starts_with(&format!("{module}::")) {
             let unit = self.executing_unit_sym_for_module_load();
-            crate::runtime::cow_table_mut(&mut self.module.world.package_declaring_units.write_guard())
-                .entry(name.to_string())
-                .or_insert(unit);
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.package_declaring_units.write_guard(),
+            )
+            .entry(name.to_string())
+            .or_insert(unit);
         }
-        crate::runtime::cow_table_mut(&mut self.module.world.module_visibility.write_guard().module_declared_types)
-            .insert(name.to_string());
+        crate::runtime::cow_table_mut(
+            &mut self
+                .module
+                .world
+                .module_visibility
+                .write_guard()
+                .module_declared_types,
+        )
+        .insert(name.to_string());
         crate::runtime::cow_table_mut(&mut self.module.world.module_owned_types.write_guard())
             .entry(module)
             .or_default()
@@ -83,7 +92,8 @@ impl Interpreter {
     pub(crate) fn module_lexical_import_set(
         &self,
         id: Symbol,
-    ) -> Option<std::sync::Arc<HashMap<Symbol, crate::runtime::lexical_imports::LexicalImport>>> {
+    ) -> Option<std::sync::Arc<HashMap<Symbol, crate::runtime::lexical_imports::LexicalImport>>>
+    {
         self.module.lexical_imports.read().sets.get(&id).cloned()
     }
 
@@ -159,7 +169,10 @@ impl Interpreter {
     // it).
     pub(crate) fn restore_importer_type_aliases(
         &mut self,
-        (importer, before): (String, std::sync::Arc<crate::runtime::package_keyed::PackageKeyed<String>>),
+        (importer, before): (
+            String,
+            std::sync::Arc<crate::runtime::package_keyed::PackageKeyed<String>>,
+        ),
     ) {
         if std::sync::Arc::ptr_eq(&before, &self.types.package_type_aliases) {
             return;
@@ -259,7 +272,9 @@ impl Interpreter {
         if let Some(top) = self.module.import_scope_stack.last()
             && top.scope_classes
             && top.import_layer != 0
-            && self.env.insert_import_sym(top.import_layer, sym, value.clone())
+            && self
+                .env
+                .insert_import_sym(top.import_layer, sym, value.clone())
         {
             return;
         }
@@ -273,7 +288,8 @@ impl Interpreter {
         self.note_lexical_import_routine(package, name);
         let alias = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
         let importer = self.executing_unit_sym_for_module_load();
-        if let Some(top) = Self::importing_scope_mut(&mut self.module.import_scope_stack, importer) {
+        if let Some(top) = Self::importing_scope_mut(&mut self.module.import_scope_stack, importer)
+        {
             top.own_routine_imports.insert(alias);
         }
         std::sync::Arc::make_mut(&mut self.module.imported_routine_aliases).insert(alias);
@@ -374,13 +390,20 @@ impl Interpreter {
             .copied()
             .collect();
         if !new_keys.is_empty() {
-            let mut module_registered_functions_w = self.module.world.module_registered_functions.write_guard();
+            let mut module_registered_functions_w =
+                self.module.world.module_registered_functions.write_guard();
             let table = crate::runtime::cow_table_mut(&mut module_registered_functions_w);
             for key in new_keys {
                 table.insert(key);
             }
-            crate::runtime::cow_table_mut(&mut self.module.world.packages_with_deferred_use_imports.write_guard())
-                .insert(owner_sym);
+            crate::runtime::cow_table_mut(
+                &mut self
+                    .module
+                    .world
+                    .packages_with_deferred_use_imports
+                    .write_guard(),
+            )
+            .insert(owner_sym);
         }
         result
     }
@@ -400,13 +423,21 @@ impl Interpreter {
     /// `compute_bare_name_packages` does for the same reason.
     // Cost: O(1) when no package received a deferred import (the common case).
     pub(crate) fn package_has_deferred_use_imports(&self, class_name: &str) -> bool {
-        if self.module.world.packages_with_deferred_use_imports.read().is_empty() {
+        if self
+            .module
+            .world
+            .packages_with_deferred_use_imports
+            .read()
+            .is_empty()
+        {
             return false;
         }
         let base = class_name.split('[').next().unwrap_or(class_name);
         Symbol::lookup(base).is_some_and(|sym| {
             self.module
-                .world.packages_with_deferred_use_imports.read()
+                .world
+                .packages_with_deferred_use_imports
+                .read()
                 .contains(&sym)
         })
     }
@@ -419,7 +450,8 @@ impl Interpreter {
     // Cost: O(1) amortized.
     pub(crate) fn log_import_write(&mut self, write: crate::runtime::ImportWrite) {
         let importer = self.executing_unit_sym_for_module_load();
-        if let Some(scope) = Self::importing_scope_mut(&mut self.module.import_scope_stack, importer)
+        if let Some(scope) =
+            Self::importing_scope_mut(&mut self.module.import_scope_stack, importer)
         {
             scope.import_writes.push(write);
         }
@@ -669,7 +701,14 @@ impl Interpreter {
             // Propagate package declarations from the already-loaded module
             // into the current chain so that chain_has_package_decl checks
             // correctly detect namespace contributions from transitive deps.
-            if let Some(pkgs) = self.module.world.module_packages.read().get(module).cloned() {
+            if let Some(pkgs) = self
+                .module
+                .world
+                .module_packages
+                .read()
+                .get(module)
+                .cloned()
+            {
                 crate::runtime::cow_table_mut(&mut self.module.chain_declared_packages)
                     .extend(pkgs);
             }
@@ -765,11 +804,14 @@ impl Interpreter {
             Default::default()
         };
         self.module.module_load_stack.push(module.to_string());
-        let class_snapshot: HashSet<String> = self.registry().classes.keys().cloned().collect();
-        let role_snapshot: HashSet<String> = self.registry().roles.keys().cloned().collect();
-        let env_snapshot: HashSet<Symbol> = self.env.keys().copied().collect();
+        // Copies of the type tables (reference-count bumps) to diff against
+        // after the load; copying their names cost ~1,000 `String`s per `use`.
+        let class_snapshot = self.registry().classes.clone();
+        let role_snapshot = self.registry().roles.clone();
+        let env_snapshot: rustc_hash::FxHashSet<Symbol> = self.env.keys().copied().collect();
         let package_symbols_before = self.module.module_toplevel.package_symbols.clone();
-        let func_keys_before: HashSet<Symbol> = self.routines().functions.keys().copied().collect();
+        let func_keys_before: rustc_hash::FxHashSet<Symbol> =
+            self.routines().functions.keys().copied().collect();
         let proto_keys_before = std::sync::Arc::clone(&self.routines().proto_functions);
 
         // `Test` and `NativeCall` load rakudo's own `.rakumod` (#7566, #11203),
@@ -845,19 +887,25 @@ impl Interpreter {
             } else {
                 module
             };
-            let class_names: Vec<String> = self.registry().classes.keys().cloned().collect();
+            let class_names: Vec<String> = self
+                .registry()
+                .classes
+                .keys_added_since(&class_snapshot)
+                .cloned()
+                .collect();
             for class_name in &class_names {
-                if class_snapshot.contains(class_name) {
-                    continue;
-                }
                 let class_short =
                     crate::qualified::last_segment(crate::qualified::known_symbol(class_name))
                         .as_str();
                 if class_short != module_short {
-                    crate::runtime::cow_table_mut(&mut self.module.world.need_hidden_classes.write_guard())
-                        .insert(class_name.clone());
-                    crate::runtime::cow_table_mut(&mut self.module.world.need_hidden_classes.write_guard())
-                        .insert(class_short.to_string());
+                    crate::runtime::cow_table_mut(
+                        &mut self.module.world.need_hidden_classes.write_guard(),
+                    )
+                    .insert(class_name.clone());
+                    crate::runtime::cow_table_mut(
+                        &mut self.module.world.need_hidden_classes.write_guard(),
+                    )
+                    .insert(class_short.to_string());
                 }
             }
             // A module's top-level package-qualified symbols live off the env
@@ -889,10 +937,14 @@ impl Interpreter {
                     continue;
                 }
                 if key_short != module_short {
-                    crate::runtime::cow_table_mut(&mut self.module.world.need_hidden_classes.write_guard())
-                        .insert(key_s.clone());
-                    crate::runtime::cow_table_mut(&mut self.module.world.need_hidden_classes.write_guard())
-                        .insert(key_short.to_string());
+                    crate::runtime::cow_table_mut(
+                        &mut self.module.world.need_hidden_classes.write_guard(),
+                    )
+                    .insert(key_s.clone());
+                    crate::runtime::cow_table_mut(
+                        &mut self.module.world.need_hidden_classes.write_guard(),
+                    )
+                    .insert(key_short.to_string());
                 }
             }
             // Determine if new classes/roles from this module should be
@@ -925,24 +977,31 @@ impl Interpreter {
                     // are transitive.
                     let transitive = |name: &String| {
                         self.module
-                            .world.module_registered_types.read()
+                            .world
+                            .module_registered_types
+                            .read()
                             .iter()
                             .any(|(m, types)| m != module && types.contains(name))
                     };
-                    let class_names: Vec<String> =
-                        self.registry().classes.keys().cloned().collect();
-                    let role_names: Vec<String> = self.registry().roles.keys().cloned().collect();
-                    let hide: Vec<String> = class_names
-                        .iter()
-                        .filter(|n| !class_snapshot.contains(*n))
-                        .chain(role_names.iter().filter(|n| !role_snapshot.contains(*n)))
-                        .filter(|n| {
-                            n.starts_with(namespace)
-                                && n.get(namespace.len()..namespace.len() + 2) == Some("::")
-                                && transitive(n)
-                        })
-                        .cloned()
-                        .collect();
+                    let hide: Vec<String> = {
+                        let registry = self.registry();
+                        registry
+                            .classes
+                            .keys_added_since(&class_snapshot)
+                            .chain(
+                                registry
+                                    .roles
+                                    .keys()
+                                    .filter(|n| !role_snapshot.contains_key(n.as_str())),
+                            )
+                            .filter(|n| {
+                                n.starts_with(namespace)
+                                    && n.get(namespace.len()..namespace.len() + 2) == Some("::")
+                                    && transitive(n)
+                            })
+                            .cloned()
+                            .collect()
+                    };
                     for name in hide {
                         crate::runtime::cow_table_mut(&mut self.types.package_stash_hidden)
                             .insert(name);
@@ -952,18 +1011,19 @@ impl Interpreter {
             let registered: HashSet<String> = self
                 .registry()
                 .classes
-                .keys()
-                .filter(|n| !class_snapshot.contains(*n))
+                .keys_added_since(&class_snapshot)
                 .chain(
                     self.registry()
                         .roles
                         .keys()
-                        .filter(|n| !role_snapshot.contains(*n)),
+                        .filter(|n| !role_snapshot.contains_key(n.as_str())),
                 )
                 .cloned()
                 .collect();
-            crate::runtime::cow_table_mut(&mut self.module.world.module_registered_types.write_guard())
-                .insert(module.to_string(), registered);
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.module_registered_types.write_guard(),
+            )
+            .insert(module.to_string(), registered);
             // Record which packages were declared during this module's chain
             // so they can be propagated when the module is re-used.
             if !self.module.chain_declared_packages.is_empty() {
@@ -1004,7 +1064,9 @@ impl Interpreter {
             // hiding them here would break the inner module.
             let mut owned_exports: rustc_hash::FxHashMap<String, rustc_hash::FxHashSet<String>> =
                 self.module
-                    .world.module_owned_exports.read()
+                    .world
+                    .module_owned_exports
+                    .read()
                     .get(module)
                     .cloned()
                     .unwrap_or_default();
@@ -1095,7 +1157,13 @@ impl Interpreter {
                     }
                 }
             }
-            if let Some(subs) = self.module.world.unit_module_exported_subs.read().get(module) {
+            if let Some(subs) = self
+                .module
+                .world
+                .unit_module_exported_subs
+                .read()
+                .get(module)
+            {
                 for name in subs.keys() {
                     if name.contains(":<") {
                         exported_op_names.insert(name.clone());
@@ -1159,7 +1227,13 @@ impl Interpreter {
                         }
                     }
                 }
-                if let Some(subs) = self.module.world.unit_module_exported_subs.read().get(module) {
+                if let Some(subs) = self
+                    .module
+                    .world
+                    .unit_module_exported_subs
+                    .read()
+                    .get(module)
+                {
                     for name in subs.keys() {
                         exported_names.insert(name.clone());
                     }
@@ -1220,8 +1294,10 @@ impl Interpreter {
                 .filter(|k| crate::qualified::is_qualified_str(k.as_str()))
                 .copied()
                 .collect();
-            crate::runtime::cow_table_mut(&mut self.module.world.module_registered_functions.write_guard())
-                .extend(module_funcs);
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.module_registered_functions.write_guard(),
+            )
+            .extend(module_funcs);
             self.record_module_registered_protos(&proto_keys_before);
             // Same for the module's `our` package variables, which live in `env`
             // rather than the routine registry. Collected BEFORE `import_module`
@@ -1247,10 +1323,12 @@ impl Interpreter {
                 .collect();
             self.record_bound_exporthow_declares(module, &package_globals);
             if !package_globals.is_empty() {
-                crate::runtime::cow_table_mut(&mut self.module.world.module_package_globals.write_guard())
-                    .entry(module.to_string())
-                    .or_default()
-                    .extend(package_globals);
+                crate::runtime::cow_table_mut(
+                    &mut self.module.world.module_package_globals.write_guard(),
+                )
+                .entry(module.to_string())
+                .or_default()
+                .extend(package_globals);
             }
             let import_tags = if self.module.module_export_defs.contains_key(module) {
                 Self::export_hook_ordinary_tags(tags)

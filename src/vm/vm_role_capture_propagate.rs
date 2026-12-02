@@ -72,10 +72,19 @@ impl Interpreter {
         if !method_envs.is_empty() {
             registry.bump_method_generation();
         }
+        let receives = |attr: &crate::runtime::ClassAttributeDef| {
+            attr_envs
+                .iter()
+                .find(|(name, sigil, _)| *name == attr.name && *sigil == attr.sigil)
+        };
         for class in classes {
-            let owner = Symbol::intern(&class);
+            // A class name nothing interned owns no method rows. Interning
+            // it anyway made a symbol for each of the ~160 built-in
+            // `X::Comp::*` classes whenever a module declared `role X::Comp`.
+            let owner = Symbol::lookup(&class);
             for (name, envs) in &method_envs {
-                let Some(defs) = registry.user_methods_mut(owner, *name) else {
+                let Some(defs) = owner.and_then(|owner| registry.user_methods_mut(owner, *name))
+                else {
                     continue;
                 };
                 // The composed copies keep the role's candidate order.
@@ -89,16 +98,23 @@ impl Interpreter {
                     }
                 }
             }
-            if !attr_envs.is_empty()
-                && let Some(class_def) = registry.classes.get_mut(&class)
-            {
-                // A built-in exception class's undeclared table rows have
-                // literal defaults with no scope to receive (#18956).
-                for attr in class_def.attributes.without_table_mut().iter_mut() {
-                    if let Some((_, _, env)) = attr_envs
+            // A built-in exception class's undeclared table rows have
+            // literal defaults with no scope to receive (#18956). A class
+            // with no receiving attribute is left alone: writing to it would
+            // copy a built-in class out of the catalogue for nothing, and a
+            // catalogue row that declares no attribute is not even built.
+            let any_receives = !attr_envs.is_empty()
+                && registry.classes.may_declare_attributes(&class)
+                && registry.classes.get(&class).is_some_and(|class_def| {
+                    class_def
+                        .attributes
+                        .without_table()
                         .iter()
-                        .find(|(name, sigil, _)| *name == attr.name && *sigil == attr.sigil)
-                    {
+                        .any(|attr| receives(attr).is_some())
+                });
+            if any_receives && let Some(class_def) = registry.classes.get_mut(&class) {
+                for attr in class_def.attributes.without_table_mut().iter_mut() {
+                    if let Some((_, _, env)) = receives(attr) {
                         attr.captured_env = Some(env.clone());
                     }
                 }

@@ -82,13 +82,43 @@ const fn catalog_row_at(index: usize) -> &'static BuiltinTypeInfo {
 /// same into an `Arc<[Symbol]>`. Measured on `use Test; plan 2000; for ^2000 {
 /// ok 1, "x" }` that was 16.5 of the ~35 `Symbol::intern` calls *per assertion*
 /// and 1.28% of the program's retired instructions (#7766).
+///
+/// A row's chain is interned on the first query of that row: building every
+/// row's chain with the index interned ~400 ancestor names, which a program
+/// that only asks whether a name is a catalog type (`use Test`) paid for
+/// nothing (#19821).
 struct InternedRow {
     info: &'static BuiltinTypeInfo,
-    mro_syms: std::sync::Arc<[crate::symbol::Symbol]>,
-    mro_ids: Box<[crate::type_id::TypeId]>,
+    mro: std::sync::OnceLock<InternedMro>,
 }
 
-/// The catalog indexed by row name, with each row's `mro` interned once.
+struct InternedMro {
+    syms: std::sync::Arc<[crate::symbol::Symbol]>,
+    ids: Box<[crate::type_id::TypeId]>,
+}
+
+impl InternedRow {
+    // Cost: O(m) on the row's first call, m = its MRO length; O(1) after.
+    fn mro(&self) -> &InternedMro {
+        self.mro.get_or_init(|| InternedMro {
+            syms: self
+                .info
+                .mro
+                .iter()
+                .map(|s| crate::symbol::Symbol::intern(s))
+                .collect(),
+            ids: self
+                .info
+                .mro
+                .iter()
+                .map(|s| crate::type_id::TypeId::intern(s))
+                .collect(),
+        })
+    }
+}
+
+/// The catalog indexed by row name, with each row's `mro` interned once, on
+/// its first query.
 ///
 /// Doubles as the name index: [`builtin_type_info`] was a linear scan of all 88
 /// rows with a string compare each, and it sits under both of the MRO lookups
@@ -105,16 +135,7 @@ fn interned_catalog() -> &'static rustc_hash::FxHashMap<&'static str, InternedRo
                     info.name,
                     InternedRow {
                         info,
-                        mro_syms: info
-                            .mro
-                            .iter()
-                            .map(|s| crate::symbol::Symbol::intern(s))
-                            .collect(),
-                        mro_ids: info
-                            .mro
-                            .iter()
-                            .map(|s| crate::type_id::TypeId::intern(s))
-                            .collect(),
+                        mro: std::sync::OnceLock::new(),
                     },
                 )
             })
@@ -160,7 +181,9 @@ pub(crate) fn builtin_type_has_role(type_name: &str, role: &str) -> bool {
 /// as an `Arc<[Symbol]>` (`Registry::class_mro_readonly`) pays a refcount bump
 /// instead of an intern per ancestor plus a fresh allocation.
 pub(crate) fn builtin_type_mro_syms(name: &str) -> Option<std::sync::Arc<[crate::symbol::Symbol]>> {
-    interned_catalog().get(name).map(|row| row.mro_syms.clone())
+    interned_catalog()
+        .get(name)
+        .map(|row| row.mro().syms.clone())
 }
 
 /// The MRO of the catalog type `name`, as the catalog spells it. Unlike
@@ -223,7 +246,7 @@ pub(crate) const fn composes_role_at(mro: &[&str], m: usize, role: &str) -> bool
 /// Minting `TypeId`s here keeps the type's invariant intact — the catalog is one
 /// of the two places allowed to produce one (see [`crate::type_id`]).
 pub(crate) fn builtin_type_mro_ids(name: &str) -> Option<&'static [crate::type_id::TypeId]> {
-    interned_catalog().get(name).map(|row| &*row.mro_ids)
+    interned_catalog().get(name).map(|row| &*row.mro().ids)
 }
 
 /// Every catalog row's name, for tables derived from the catalog once per

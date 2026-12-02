@@ -127,6 +127,7 @@ mod outer_redecl;
 pub(crate) mod p6_frame_state;
 pub(crate) use stmt::decl::typed_default_expr;
 pub(crate) use stmt::decl::{ANON_SUBSET_PREFIX, mint_anon_subset_name};
+pub(crate) mod expected_list;
 mod parse_result;
 mod pod_delimited;
 mod primary;
@@ -1308,6 +1309,12 @@ pub(crate) fn split_finish_section(input: &str) -> (&str, Option<String>) {
 /// heredoc body.
 // Cost: O(n), n = length of `input`.
 fn finish_line_offset(input: &str) -> Option<usize> {
+    // Every answer below is the offset of a `\n=finish`, so a unit without
+    // one needs no line walk: one search instead of a heredoc scan of every
+    // line, which every module load paid (~1M instructions for `Test`).
+    if !input.contains("\n=finish") {
+        return None;
+    }
     // Delimiters of the heredocs opened on the lines read so far, whose bodies
     // follow; the line that equals the first one closes it.
     let mut pending: std::collections::VecDeque<String> = std::collections::VecDeque::new();

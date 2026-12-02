@@ -407,6 +407,10 @@ impl Interpreter {
         // A not-yet-run `.map`/`.grep` receiver: chain onto its source so the
         // two callbacks interleave per element (#11176). A map run inside a
         // gather body stays eager (see below), so it takes the receiver whole.
+        // The `.values` Seq of a `Map` or a bare-valued hash holds values,
+        // not containers, so the callback's topic is decided per element, as
+        // for an immutable `List` (#19839).
+        let bare_values_source = matches!(target.view(), ValueView::Seq(body) if body.has_bare_values());
         let (chain, target) = self.map_grep_receiver_chain(target, self.gather_items_len() == 0)?;
         if let Some(items) = chain {
             return Ok(Value::seq_deferred(crate::value::SeqSource::MapGrep {
@@ -415,7 +419,9 @@ impl Interpreter {
                 func: args.first().cloned(),
                 fatal: self.module.fatal_mode,
                 mode: crate::value::MapGrepMode::Map,
-                plan: Default::default(),
+                plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
+                    bare_values_source,
+                ),
             }));
         }
         // Infinite/lazy source: return a truly lazy `map` pipeline stage instead
@@ -524,10 +530,15 @@ impl Interpreter {
             func: args.first().cloned(),
             fatal: self.module.fatal_mode,
             mode,
-            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(matches!(
-                target.view(),
-                ValueView::Array(_, crate::value::ArrayKind::List)
-            )),
+            // An immutable `List`, and the `.values` Seq of a `Map` or a
+            // bare-valued hash (#19839), hold values rather than containers.
+            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
+                bare_values_source
+                    || matches!(
+                        target.view(),
+                        ValueView::Array(_, crate::value::ArrayKind::List)
+                    ),
+            ),
         }))
     }
     /// Dispatch "min" and "max" methods.

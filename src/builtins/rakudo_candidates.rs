@@ -9,7 +9,7 @@
 //! `rakudo_method_tables.txt`). It is metadata about what Rakudo declares, not
 //! behaviour: no routine is executed from it.
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use std::sync::OnceLock;
 
 const SNAPSHOT: &str = include_str!("rakudo_candidates.txt");
@@ -121,25 +121,22 @@ fn method_table() -> &'static FxHashMap<&'static str, Routines> {
     })
 }
 
-/// The names of the core subs, without their candidates: the cheapest answer
-/// to "does Rakudo declare a sub of this name", which every `sub` a program
-/// declares asks (`note_main_unit_routine`).
-// Cost: O(1) after the first call; that call is O(b + s), b = bytes of the
-// snapshot (scanned), s = the sub rows (only their name column read).
-fn sub_names() -> &'static FxHashSet<&'static str> {
-    static NAMES: OnceLock<FxHashSet<&'static str>> = OnceLock::new();
-    NAMES.get_or_init(|| rows("sub").filter_map(|mut cols| cols.next()).collect())
-}
-
 /// Whether Rakudo declares a core sub named `name` (the names
 /// [`core_sub_candidates`] answers non-empty for), without building any
 /// candidate table.
-// Cost: O(n) (a hash probe; a second one for an operator name holding `<` or
-// `>`), n = name length, plus the one-time name scan.
+///
+/// Every `sub` a program declares asks this (`note_main_unit_routine`), so
+/// it is answered from [`super::rakudo_core_sub_names::CORE_SUB_NAMES`], the
+/// sub rows' names sorted at build time: building a hash set of them from the
+/// snapshot on the first call cost ~1.7M instructions, 4% of a whole
+/// `bench-threads-serial` run (#19807).
+// Cost: O(n log s) (a binary search; a second one for an operator name
+// holding `<` or `>`), n = name length, s = core sub names.
 pub(crate) fn is_core_sub_name(name: &str) -> bool {
-    sub_names().contains(name)
+    let names = &super::rakudo_core_sub_names::CORE_SUB_NAMES;
+    names.binary_search(name).is_ok()
         || french_quoted_operator_name(name)
-            .is_some_and(|french| sub_names().contains(french.as_str()))
+            .is_some_and(|french| names.binary_search(&french).is_ok())
 }
 
 /// The candidates of the core sub `name`, in Rakudo's declaration order.
@@ -200,6 +197,78 @@ mod tests {
                 .skip(first_method)
                 .all(|l| !l.starts_with("sub\t")),
             "every sub row must precede the first method row (`rows` reads each kind's stretch)"
+        );
+    }
+
+    /// The sub rows' names, deduplicated and sorted by byte order: what
+    /// `rakudo_core_sub_names.rs` must hold.
+    fn derived_core_sub_names() -> Vec<&'static str> {
+        let mut names: Vec<&'static str> = rows("sub").filter_map(|mut cols| cols.next()).collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    /// A Rust string literal for `s`, ASCII only.
+    fn literal(s: &str) -> String {
+        let mut out = String::from("\"");
+        for c in s.chars() {
+            match c {
+                '"' | '\\' => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                ' '..='~' => out.push(c),
+                _ => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
+            }
+        }
+        out.push('"');
+        out
+    }
+
+    /// The committed name table matches the snapshot. Regenerate it with
+    /// `MUTSU_UPDATE_CORE_SUB_NAMES=1 cargo test --lib core_sub_name_table`.
+    #[test]
+    fn core_sub_name_table_matches_snapshot() {
+        let derived = derived_core_sub_names();
+        if std::env::var_os("MUTSU_UPDATE_CORE_SUB_NAMES").is_some() {
+            let mut list = String::new();
+            for name in &derived {
+                list.push_str(&format!("    {},\n", literal(name)));
+            }
+            let text = format!(
+                "//! Generated from `rakudo_candidates.txt`: the names of its sub rows,\n\
+                 //! deduplicated and sorted by byte order. DO NOT EDIT BY HAND.\n\
+                 //!\n\
+                 //! Regenerate with\n\
+                 //! `MUTSU_UPDATE_CORE_SUB_NAMES=1 cargo test --lib core_sub_name_table`.\n\
+                 //!\n\
+                 //! One [`PackedStrs`] (one string and its end offsets), not a `&str`\n\
+                 //! per name, which would put a relocated pointer per entry into\n\
+                 //! `.data.rel.ro` (#19798).\n\
+                 \n\
+                 use crate::packed_strs::{{PackedStrs, packed_strs}};\n\
+                 \n\
+                 /// The core sub names, sorted for [`PackedStrs::binary_search`].\n\
+                 pub(crate) static CORE_SUB_NAMES: PackedStrs = packed_strs!(&[\n{list}]);\n"
+            );
+            std::fs::write(
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/src/builtins/rakudo_core_sub_names.rs"
+                ),
+                text,
+            )
+            .expect("write rakudo_core_sub_names.rs");
+            return;
+        }
+        let table: Vec<&str> = super::super::rakudo_core_sub_names::CORE_SUB_NAMES
+            .iter()
+            .collect();
+        assert_eq!(
+            table, derived,
+            "rakudo_core_sub_names.rs is stale: regenerate it with \
+             MUTSU_UPDATE_CORE_SUB_NAMES=1 cargo test --lib core_sub_name_table"
         );
     }
 

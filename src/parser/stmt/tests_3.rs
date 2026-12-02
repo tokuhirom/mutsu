@@ -348,7 +348,7 @@ fn merge_expected_messages_deduplicates() {
         "expected foo",
         &["foo".into(), "bar".into()],
     );
-    assert_eq!(merged, vec!["foo", "bar"]);
+    assert_eq!(merged[..], ["foo", "bar"]);
 }
 
 #[test]
@@ -357,7 +357,7 @@ fn merge_expected_messages_strips_prefix_consistently() {
         "expected alpha",
         &["beta".into(), "gamma".into()],
     );
-    assert_eq!(merged, vec!["alpha", "beta", "gamma"]);
+    assert_eq!(merged[..], ["alpha", "beta", "gamma"]);
 }
 
 #[test]

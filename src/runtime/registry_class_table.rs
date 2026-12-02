@@ -168,24 +168,69 @@ impl ClassTable {
     // Cost: O(1) to create; walking it is O(n + R log R), n = overlay entries
     // (the first walk in the process also allocates the catalogue's names).
     pub(crate) fn keys(&self) -> impl Iterator<Item = &String> + '_ {
-        self.overlay
-            .keys()
-            .chain(
-                self.unshadowed_rows()
-                    .map(|index| -> &String { catalogue::name_string(index) }),
-            )
+        self.overlay.keys().chain(
+            self.unshadowed_rows()
+                .map(|index| -> &String { catalogue::name_string(index) }),
+        )
     }
 
     /// Every class, materializing each catalogue class not built yet.
     // Cost: O(1) to create; walking it is O(n + R log R), plus the first
     // materialization of each catalogue class.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &Entry)> + '_ {
-        self.overlay.iter().chain(
-            self.unshadowed_rows()
-                .map(|index| -> (&String, &Entry) {
-                    (catalogue::name_string(index), catalogue::materialize(index))
-                }),
-        )
+        self.overlay
+            .iter()
+            .chain(self.unshadowed_rows().map(|index| -> (&String, &Entry) {
+                (catalogue::name_string(index), catalogue::materialize(index))
+            }))
+    }
+
+    /// Whether the class `name` may declare attributes outside the built-in
+    /// exception table: false for a catalogue class the overlay does not
+    /// shadow and whose row declares none, answered without materializing
+    /// it, and for a name the table does not hold.
+    // Cost: O(|name| log R).
+    pub(crate) fn may_declare_attributes(&self, name: &str) -> bool {
+        self.overlay.contains_key(name)
+            || self
+                .row(name)
+                .is_some_and(catalogue::row_declares_attributes)
+    }
+
+    /// The class names `self` has that `before`, an earlier copy of this
+    /// table, did not: what a module load declared. Unlike diffing two
+    /// [`Self::keys`] walks, it reads catalogue rows only where `before` hid
+    /// them, so a load neither copies nor hashes every built-in class name.
+    // Cost: O(n + h log h), n = overlay entries, h = rows `before` hid (or
+    // O(n + R log R) when only `self` sees the catalogue).
+    pub(crate) fn keys_added_since<'a>(
+        &'a self,
+        before: &'a ClassTable,
+    ) -> impl Iterator<Item = &'a String> + 'a {
+        let mut rows: Vec<usize> = if !self.catalogue {
+            Vec::new()
+        } else if before.catalogue {
+            before
+                .hidden
+                .iter()
+                .flat_map(|hidden| hidden.iter())
+                .map(|&index| index as usize)
+                .filter(|&index| {
+                    !self.is_hidden(index) && !self.overlay.contains_key(catalogue::name(index))
+                })
+                .collect()
+        } else {
+            self.unshadowed_rows().collect()
+        };
+        rows.retain(|&index| !before.contains_key(catalogue::name(index)));
+        rows.sort_unstable();
+        self.overlay
+            .keys()
+            .filter(move |name| !before.contains_key(name))
+            .chain(
+                rows.into_iter()
+                    .map(|index| -> &'a String { catalogue::name_string(index) }),
+            )
     }
 
     /// The overlay's classes only: what a walk that must not materialize the
@@ -283,7 +328,13 @@ mod tests {
             .native_methods
             .insert("probe".to_string());
         assert!(t.get("X::Adverb").unwrap().native_methods.contains("probe"));
-        assert!(!table().get("X::Adverb").unwrap().native_methods.contains("probe"));
+        assert!(
+            !table()
+                .get("X::Adverb")
+                .unwrap()
+                .native_methods
+                .contains("probe")
+        );
         assert_eq!(t.keys().count(), catalogue::LEN);
         assert_eq!(t.keys().filter(|k| k.as_str() == "X::Adverb").count(), 1);
     }
@@ -304,5 +355,37 @@ mod tests {
         u.retain_names(|name| name != "X::Bind");
         assert!(!u.contains_key("X::Bind"));
         assert!(u.contains_key("X::Adverb"));
+    }
+
+    /// `keys_added_since` answers what diffing two `keys()` walks answers.
+    #[test]
+    fn keys_added_since_is_the_key_set_difference() {
+        fn diff(after: &ClassTable, before: &ClassTable) -> Vec<String> {
+            let old: FxHashSet<&String> = before.keys().collect();
+            let mut new: Vec<String> = after.keys().filter(|k| !old.contains(k)).cloned().collect();
+            new.sort();
+            new
+        }
+        fn added(after: &ClassTable, before: &ClassTable) -> Vec<String> {
+            let mut new: Vec<String> = after.keys_added_since(before).cloned().collect();
+            new.sort();
+            new
+        }
+        let mut before = table();
+        before.remove("X::Bind");
+        before.remove("X::Adverb");
+        let mut after = before.clone();
+        assert!(added(&after, &before).is_empty());
+        // A new class, a catalogue class copied up, a hidden row restored by
+        // the overlay and one made visible again.
+        after.insert("My::New".to_string(), Entry::default());
+        after.get_mut("X::AdHoc").expect("catalogue class");
+        after.insert("X::Bind".to_string(), Entry::default());
+        after.refill_from(&table());
+        assert_eq!(added(&after, &before), diff(&after, &before));
+        assert_eq!(added(&after, &before), ["My::New", "X::Adverb", "X::Bind"]);
+        // A table without the catalogue under it gains every visible row.
+        let empty = ClassTable::default();
+        assert_eq!(added(&after, &empty).len(), after.keys().count());
     }
 }

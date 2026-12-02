@@ -74,8 +74,8 @@ pub(crate) fn separators(text: &str) -> impl Iterator<Item = usize> + '_ {
 /// is answered by the plain reverse search, with no forward scan.
 // Cost: O(|text|).
 pub(crate) fn last_separator(text: &str) -> Option<usize> {
-    let at = text.rfind("::")?;
-    if !text[..at].contains(['<', '\u{ab}']) {
+    let at = rfind_double_colon(text.as_bytes())?;
+    if !has_group_opener(&text.as_bytes()[..at]) {
         return Some(at);
     }
     separators(text).last()
@@ -84,10 +84,40 @@ pub(crate) fn last_separator(text: &str) -> Option<usize> {
 /// Whether `text` carries a `::` package separator (see [`separators`]).
 // Cost: O(|text|).
 pub(crate) fn has_separator(text: &str) -> bool {
-    let Some(at) = text.find("::") else {
+    let Some(at) = find_double_colon(text.as_bytes()) else {
         return false;
     };
-    !text[..at].contains(['<', '\u{ab}']) || separators(text).next().is_some()
+    !has_group_opener(&text.as_bytes()[..at]) || separators(text).next().is_some()
+}
+
+// The three byte scans below stand in for `str::find("::")`,
+// `str::rfind("::")` and `str::contains(['<', '\u{ab}'])`: those build a
+// substring or char-set searcher per call, which on the short names asked
+// here (every declaration and qualified term the parser sees) cost more
+// than the scan itself (#19807). `:` and `<` are ASCII and `\u{ab}` is the
+// bytes C2 AB, so a byte match is exactly the char match.
+
+/// The offset of the first `::` in `b`, as `str::find("::")` answers it.
+// Cost: O(|b|).
+#[inline]
+fn find_double_colon(b: &[u8]) -> Option<usize> {
+    b.windows(2).position(|w| w == b"::")
+}
+
+/// The offset of the last `::` in `b`, as `str::rfind("::")` answers it.
+// Cost: O(|b|).
+#[inline]
+fn rfind_double_colon(b: &[u8]) -> Option<usize> {
+    b.windows(2).rposition(|w| w == b"::")
+}
+
+/// Whether `b` holds a `<` or a `\u{ab}` (`«`).
+// Cost: O(|b|).
+#[inline]
+fn has_group_opener(b: &[u8]) -> bool {
+    b.iter()
+        .enumerate()
+        .any(|(i, &c)| c == b'<' || (c == 0xC2 && b.get(i + 1) == Some(&0xAB)))
 }
 
 /// `name` split at its last `::` into the package part and the last segment,
@@ -225,6 +255,34 @@ mod tests {
 
     fn s(text: &str) -> Symbol {
         Symbol::intern(text)
+    }
+
+    #[test]
+    fn byte_scans_agree_with_str_searches() {
+        for text in [
+            "",
+            ":",
+            "::",
+            ":::",
+            "a::b::c",
+            "Foo::Bar<x::y>",
+            "term:<A::B>",
+            "op:\u{ab}a::b\u{bb}",
+            "\u{ab}",
+            "\u{c2}x",
+            "é::ü",
+            "<",
+            "no-separator",
+        ] {
+            let b = text.as_bytes();
+            assert_eq!(find_double_colon(b), text.find("::"), "find {text:?}");
+            assert_eq!(rfind_double_colon(b), text.rfind("::"), "rfind {text:?}");
+            assert_eq!(
+                has_group_opener(b),
+                text.contains(['<', '\u{ab}']),
+                "opener {text:?}"
+            );
+        }
     }
 
     #[test]
