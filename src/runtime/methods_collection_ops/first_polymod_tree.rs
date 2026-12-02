@@ -166,7 +166,10 @@ impl Interpreter {
             }
         } else {
             let items = crate::runtime::utils::value_to_list_for_receiver(&target);
-            self.find_first_match_over_items(func, &items, has_end)?
+            // A `Map`'s values are not containers (#19839).
+            let values_source =
+                matches!(target.view(), ValueView::Seq(body) if body.has_bare_values());
+            self.find_first_match_over_items_in(func, &items, has_end, values_source)?
         };
         if let Some((idx, value)) = found {
             // On a mutable `Array` the plain answer is the element's own

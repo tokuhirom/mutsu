@@ -168,13 +168,19 @@ pub(crate) fn keys(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
 /// Deferred like [`keys`].
 // Cost: O(1); O(e) on the first read, e = map entries.
 pub(crate) fn values(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    if !matches!(target.view(), ValueView::Hash(_)) {
+    let ValueView::Hash(data) = target.view() else {
         return Err(RuntimeError::new("Map.values: receiver is not a Map"));
+    };
+    let list = crate::value::ListGen::mappy(target.clone(), true);
+    // A `Map`, or a hash that stores bare values (a slurpy `*%_`), has no
+    // element containers: its values are handed out as themselves, so a
+    // `.map` callback over them cannot assign to its topic (#19839). An
+    // ordinary Hash's values are containers in raku; this row is its fallback
+    // only.
+    if data.declared_type.as_deref() == Some("Map") || data.bare_values {
+        return Ok(Value::seq_list_gen_bare_values(list));
     }
-    Ok(Value::seq_list_gen(
-        crate::value::ListGen::mappy(target.clone(), true),
-        false,
-    ))
+    Ok(Value::seq_list_gen(list, false))
 }
 
 /// `Map.kv`: the original typed keys where available, interleaved with values.

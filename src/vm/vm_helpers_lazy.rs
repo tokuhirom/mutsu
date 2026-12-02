@@ -1138,7 +1138,12 @@ impl Interpreter {
                 self.take_seq_body(&body)?
             };
             return Ok(if matches!(outcome, SeqTaken::Taken) {
-                Value::seq(items)
+                // A Map's values stay values for the consuming method (#19839).
+                if body.has_bare_values() {
+                    Value::seq_bare_values(items)
+                } else {
+                    Value::seq(items)
+                }
             } else {
                 target
             });

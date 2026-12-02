@@ -203,6 +203,22 @@ impl Value {
     /// `element_containers` marks one that hands out a mutable Array's own
     /// element containers (see [`Value::seq_element_containers`]).
     #[inline]
+    /// [`Value::seq`] over the values of a collection that has no element
+    /// containers: a `Map`, a bare-valued hash (#19839).
+    // Cost: O(1).
+    pub(crate) fn seq_bare_values(items: Vec<Value>) -> Self {
+        Value::Seq(SeqBody::reified_bare_values(items))
+    }
+
+    /// [`Value::seq_list_gen`] over the values of a collection that has no
+    /// element containers: a `Map`, a bare-valued hash (#19839).
+    // Cost: O(1).
+    pub(crate) fn seq_list_gen_bare_values(list: crate::value::ListGen) -> Self {
+        Value::Seq(SeqBody::deferred_bare_values(SeqSource::Pure(
+            crate::value::PureCursor::List(list),
+        )))
+    }
+
     pub(crate) fn seq_list_gen(list: crate::value::ListGen, element_containers: bool) -> Self {
         Value::Seq(SeqBody::deferred_with_element_containers(
             SeqSource::Pure(crate::value::PureCursor::List(list)),

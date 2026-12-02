@@ -310,6 +310,11 @@ struct SeqCore {
     /// preserve those cells instead of passing them through the normal array
     /// read chokepoint, which decontainerizes them.
     element_containers: bool,
+    /// The elements are the values of a collection that has no element
+    /// containers (a `Map`'s or a bare-valued hash's `.values`), so a callback
+    /// over them gets a read-only topic, as in rakudo (#19839). Never set
+    /// together with `element_containers`.
+    bare_values: bool,
     /// Set while `state.source` may still be a [`SeqSource::Pure`], so
     /// `Deref` can settle it without taking the state lock on every read of
     /// every other Seq.
@@ -368,6 +373,21 @@ impl SeqBody {
         items: Vec<Value>,
         element_containers: bool,
     ) -> Arc<Self> {
+        Self::reified_with_items(items, element_containers, false)
+    }
+
+    /// [`Self::reified`] for the values of a collection with no element
+    /// containers (see `SeqCore::bare_values`).
+    // Cost: O(1).
+    pub(crate) fn reified_bare_values(items: Vec<Value>) -> Arc<Self> {
+        Self::reified_with_items(items, false, true)
+    }
+
+    fn reified_with_items(
+        items: Vec<Value>,
+        element_containers: bool,
+        bare_values: bool,
+    ) -> Arc<Self> {
         Arc::new(SeqBody {
             core: Arc::new(SeqCore {
                 which_id: crate::value::which_id::WhichId::default(),
@@ -386,6 +406,7 @@ impl SeqBody {
                 }),
                 pulled: std::sync::Condvar::new(),
                 element_containers,
+                bare_values,
                 pure_pending: std::sync::atomic::AtomicBool::new(false),
             }),
             view: SeqView::Seq,
@@ -404,6 +425,21 @@ impl SeqBody {
     pub(crate) fn deferred_with_element_containers(
         source: SeqSource,
         element_containers: bool,
+    ) -> Arc<Self> {
+        Self::deferred_with_items(source, element_containers, false)
+    }
+
+    /// [`Self::deferred`] for a source whose elements are the values of a
+    /// collection with no element containers (see `SeqCore::bare_values`).
+    // Cost: O(1).
+    pub(crate) fn deferred_bare_values(source: SeqSource) -> Arc<Self> {
+        Self::deferred_with_items(source, false, true)
+    }
+
+    fn deferred_with_items(
+        source: SeqSource,
+        element_containers: bool,
+        bare_values: bool,
     ) -> Arc<Self> {
         let pure = matches!(source, SeqSource::Pure(_));
         Arc::new(SeqBody {
@@ -424,6 +460,7 @@ impl SeqBody {
                 }),
                 pulled: std::sync::Condvar::new(),
                 element_containers,
+                bare_values,
                 pure_pending: std::sync::atomic::AtomicBool::new(pure),
             }),
             view: SeqView::Seq,
@@ -507,6 +544,13 @@ impl SeqBody {
     /// view retain the same element provenance.
     pub(crate) fn has_element_containers(&self) -> bool {
         self.core.element_containers
+    }
+
+    /// Whether the elements are the values of a collection with no element
+    /// containers (see `SeqCore::bare_values`).
+    // Cost: O(1).
+    pub(crate) fn has_bare_values(&self) -> bool {
+        self.core.bare_values
     }
 
     /// The current generation's elements — `pub(crate)` (rather than
