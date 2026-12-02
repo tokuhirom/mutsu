@@ -895,11 +895,13 @@ impl Compiler {
             }
             let single_read = self.code.ops.len() == read_at + 1;
             self.compile_subscript_index(index);
-            // `R[(1, 2)]`: a parenthesized list is one role type argument;
-            // only the runtime knows whether the bareword is a role (#19881).
+            // `R[(1, 2)]` and `R[$list]`: a parenthesized list or a scalar
+            // variable is one role type argument; only the runtime knows
+            // whether the bareword is a role (#19881).
             if is_positional
                 && matches!(target, Expr::BareWord(_))
-                && matches!(index, Expr::Grouped(inner) if matches!(**inner, Expr::ArrayLiteral(_)))
+                && (matches!(index, Expr::Var(_))
+                    || matches!(index, Expr::Grouped(inner) if matches!(**inner, Expr::ArrayLiteral(_))))
             {
                 self.code.emit(OpCode::WrapGroupedRoleArg);
             }
