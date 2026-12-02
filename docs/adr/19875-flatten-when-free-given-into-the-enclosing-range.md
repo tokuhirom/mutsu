@@ -1,6 +1,6 @@
 # ADR-19875: A when-free `given`/`with` body runs in the enclosing range
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-02, by the maintainer)
 - Date: 2026-12-02
 - Issue: [#19875](https://github.com/tokuhirom/mutsu/issues/19875); found on
   [#8673](https://github.com/tokuhirom/mutsu/issues/8673) (JSON::Fast encode)
