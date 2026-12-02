@@ -474,7 +474,7 @@ impl SharedPromise {
     // Cost: O(1) while Planned; the waiter's own run otherwise.
     pub(crate) fn on_resolve_traced(&self, waiter: Box<dyn TracedWaiter>) -> bool {
         let (lock, _) = &*self.inner;
-        let mut state = lock.lock().unwrap();
+        let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
         if state.status == "Planned" {
             state.waiters.push(Subscriber::Traced(waiter));
             return false;
