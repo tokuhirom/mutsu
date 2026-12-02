@@ -517,7 +517,10 @@ pub(super) fn parse_char(input: &str, c: char) -> PResult<'_, char> {
     if input.starts_with(c) {
         Ok((&input[c.len_utf8()..], c))
     } else {
-        Err(PError::expected_at(format!("'{}'", c), input))
+        Err(PError::expected_at(
+            super::quoted_char::quoted_char(c),
+            input,
+        ))
     }
 }
 
