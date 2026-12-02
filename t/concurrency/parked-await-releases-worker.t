@@ -10,7 +10,7 @@ use Test;
 #
 # Each case runs in a child process, so a limit or a hang stays there.
 
-plan 11;
+plan 13;
 
 my $exe = $*EXECUTABLE.absolute;
 
@@ -235,6 +235,64 @@ if $has-proc {
         say (await @worker).sum;
         CODE
     is-deeply ($rc, $out), (0, "True\n45450"), '300 tasks parked in a loop hold no threads';
+}
+else {
+    skip 'no /proc/self/task', 1;
+}
+
+# 12. ADR-19820 stage 3: an `await` inside a closure the body calls parks by
+#     replaying the chain of frames: through nested closures, from inside a
+#     loop, through recursion, with defaults, `where` clauses, state and
+#     captured variables. A closure whose parameter default calls a routine
+#     is not replay-safe: its `await` blocks, and the default runs once.
+{
+    my ($rc, $out) = run-child(q:to/CODE/);
+        my @p = Promise.new xx 4;
+        my $count = 0;
+        sub side { $count++; 7 }
+        my @t;
+        @t.push: start { my &f = -> $x { (await @p[0]) + $x }; f(10) };
+        @t.push: start { my &inner = -> { await @p[2] }; my &outer = -> $k { $k ~ inner() }; outer("x") };
+        @t.push: start { my &f = -> $i { await @p[$i] }; my @r; for ^3 -> $i { @r.push(f($i)) }; @r.join(',') };
+        @t.push: start { my &f = -> $x = 5 { (await @p[3]) + $x }; f() };
+        @t.push: start { my &f = -> $x where * > 0 { (await @p[3]) + $x }; f(1) };
+        @t.push: start { my &f = -> $x = side() { (await @p[0]) + $x }; f() };
+        @t.push: start { my &r = -> $n { $n == 0 ?? (await @p[0]) !! r($n - 1) + 1 }; r(50) };
+        @t.push: start { my $x = 0; my &f = { $x++; await @p[0]; $x }; f(); f(); $x };
+        @t.push: start { my @log; my &f = -> $v { @log.push("pre$v"); my $r = await @p[1]; @log.push("post$v"); $r }; f(1); f(2); @log.join(',') };
+        sleep 0.1;
+        .keep($++ + 1) for @p;
+        say (await @t).raku;
+        say $count;
+        CODE
+    is-deeply ($rc, $out),
+        (0, qq[(11, "x3", "1,2,3", 9, 5, 8, 51, 2, "pre1,post1,pre2,post2")\n1]),
+        'awaits inside called closures';
+}
+
+# 13. 300 tasks parked two closures deep, inside a loop, hold no threads.
+if $has-proc {
+    my ($rc, $out) = run-child(q:to/CODE/);
+        my $starter = Promise.new;
+        my (@ready, @worker);
+        my &waiter = -> $id { await $starter; $id };
+        for ^300 -> $id {
+            @ready.push: my $ready = Promise.new;
+            @worker.push: start {
+                $ready.keep;
+                my &w = -> $i { waiter($i) + 0 };
+                my $s = 0;
+                for ^1 { $s += w($id) }
+                $s
+            }
+        }
+        await @ready;
+        sleep 0.2;
+        say '/proc/self/task'.IO.dir.elems < 64;
+        $starter.keep(1);
+        say (await @worker).sum;
+        CODE
+    is-deeply ($rc, $out), (0, "True\n44850"), '300 tasks parked inside called closures hold no threads';
 }
 else {
     skip 'no /proc/self/task', 1;

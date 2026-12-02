@@ -4851,20 +4851,19 @@ impl Interpreter {
                 // `my $w = &warn; $w.("x")` raises a resumable `warn` signal from
                 // inside the dispatched callable, exactly like a direct `warn`
                 // (which the `CallFunc` arm above already handles).
-                match self.exec_call_on_value_op(
+                // ADR-19820 §5: a closure called from a parkable frame may
+                // join the chain of frames a park saves.
+                self.arm_task_root_call(code);
+                let r = self.exec_call_on_value_op(
                     code,
                     *arity,
                     *arg_sources_idx,
                     *bare_args,
                     compiled_fns,
-                ) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        if !e.is_resume() && self.resume_ip.is_none() {
-                            self.resume_ip = Some((Self::resume_code_fp(code), *ip + 1));
-                        }
-                        return Err(e);
-                    }
+                );
+                self.disarm_task_root_call();
+                if let Err(e) = r {
+                    return Err(self.closure_call_failed(code, *ip, e));
                 }
                 *ip += 1;
             }
@@ -4883,7 +4882,8 @@ impl Interpreter {
                     Self::const_str(code, *name_idx),
                     *arity as usize,
                 )?;
-                match self.exec_call_on_code_var_op(
+                self.arm_task_root_call(code);
+                let r = self.exec_call_on_code_var_op(
                     code,
                     *name_idx,
                     *arity,
@@ -4897,14 +4897,10 @@ impl Interpreter {
                         (None, None) => super::vm_call_func_ops::CodeVarBinding::ByName,
                     },
                     compiled_fns,
-                ) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        if !e.is_resume() && self.resume_ip.is_none() {
-                            self.resume_ip = Some((Self::resume_code_fp(code), *ip + 1));
-                        }
-                        return Err(e);
-                    }
+                );
+                self.disarm_task_root_call();
+                if let Err(e) = r {
+                    return Err(self.closure_call_failed(code, *ip, e));
                 }
                 *ip += 1;
             }
