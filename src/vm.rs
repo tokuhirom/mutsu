@@ -566,6 +566,7 @@ mod vm_incdec_mixin_subscript;
 mod vm_index_range_slice;
 mod vm_index_var_ref;
 mod vm_index_zero_chain;
+mod vm_iterbuf_raw_args;
 #[cfg(feature = "jit")]
 mod vm_lean_store_slot;
 mod vm_list_slice_entry;
@@ -592,7 +593,6 @@ mod vm_register_ops;
 mod vm_register_proto_ops;
 mod vm_register_sub_ops;
 mod vm_resume_op_raise;
-mod vm_iterbuf_raw_args;
 mod vm_routine_capture;
 mod vm_run_loop;
 mod vm_rw_arg_callee;
