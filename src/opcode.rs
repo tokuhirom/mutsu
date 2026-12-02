@@ -3309,6 +3309,13 @@ pub(crate) enum OpCode {
     /// Preserve an existing scalar cell in a List when indexing for `.VAR`.
     /// Other subscripts use the ordinary Index semantics.
     IndexVarRef { is_positional: bool },
+    /// Emitted between a bareword target and its parenthesized-list subscript
+    /// (`R[(1, 2)]`), before the subscript op. Stack: `[target, list]`. When
+    /// the target is a role type object the list is ONE type argument, as a
+    /// call's `f((1, 2))` is one argument, so it is wrapped in a one-element
+    /// list for the role arm to spread. Any other target (a sigilless list, a
+    /// constant, a sub's result) slices with the list unchanged.
+    WrapGroupedRoleArg,
     /// [`OpCode::Index`] emitted as the *receiver* of a method call
     /// (`@a[0].mut`, `%h<a>.mut`) — ADR-0067's subscript-receiver producer.
     ///
