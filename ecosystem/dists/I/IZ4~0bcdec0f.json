@@ -14,7 +14,7 @@
         "nok": 0,
         "ok": 106,
         "plan": 106,
-        "secs": 1.73,
+        "secs": 1.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -24,7 +24,7 @@
         "nok": 0,
         "ok": 106,
         "plan": 106,
-        "secs": 3.0,
+        "secs": 2.54,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -34,11 +34,11 @@
       "cmp": "no_baseline",
       "path": "t/02-commands.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/02-commands.rakutest:3]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/02-commands.rakutest:3]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.05,
+        "secs": 2.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -48,11 +48,11 @@
       "cmp": "no_baseline",
       "path": "t/03-git.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/03-git.rakutest:3]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/03-git.rakutest:3]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.53,
+        "secs": 0.92,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -62,21 +62,7 @@
       "cmp": "no_baseline",
       "path": "t/04-cli.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/04-cli.rakutest:3]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.69,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/05-foundation.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/05-foundation.rakutest:11]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/04-cli.rakutest:3]",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -88,149 +74,9 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/06-register.rakutest",
+      "path": "t/05-foundation.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/06-register.rakutest:3]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.66,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/07-install.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/07-install.rakutest:3]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.54,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/08-agent.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/08-agent.rakutest:3]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.59,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/09-coach.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/09-coach.rakutest:6]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.65,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/10-review.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/10-review.rakutest:6]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.44,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/11-hook.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/11-hook.rakutest:6]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.53,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/12-evidence.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/12-evidence.rakutest:6]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.59,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/13-launcher.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/13-launcher.rakutest:8]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.77,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/14-gate.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/14-gate.rakutest:3]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.51,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/15-machine.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/15-machine.rakutest:3]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.59,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/16-layering.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/16-layering.rakutest:3]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/05-foundation.rakutest:11]",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -242,23 +88,9 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/22-help.rakutest",
+      "path": "t/06-register.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/22-help.rakutest:3]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.56,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/23-approve.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/23-approve.rakutest:3]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/06-register.rakutest:3]",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -270,13 +102,181 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/24-lifecycle.rakutest",
+      "path": "t/07-install.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/24-lifecycle.rakutest:3]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/07-install.rakutest:3]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.54,
+        "secs": 0.53,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/08-agent.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/08-agent.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/09-coach.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/09-coach.rakutest:6]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/10-review.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/10-review.rakutest:6]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/11-hook.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/11-hook.rakutest:6]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.38,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/12-evidence.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/12-evidence.rakutest:6]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.48,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/13-launcher.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/13-launcher.rakutest:8]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/14-gate.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/14-gate.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/15-machine.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/15-machine.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.52,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/16-layering.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/16-layering.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/22-help.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/22-help.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.53,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/23-approve.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/23-approve.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.48,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/24-lifecycle.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/24-lifecycle.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -286,11 +286,11 @@
       "cmp": "no_baseline",
       "path": "t/25-governance.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/25-governance.rakutest:3]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/25-governance.rakutest:3]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.6,
+        "secs": 0.46,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -300,21 +300,7 @@
       "cmp": "no_baseline",
       "path": "t/26-cards.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/26-cards.rakutest:3]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.54,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/27-bench.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/27-bench.rakutest:3]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/26-cards.rakutest:3]",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -326,13 +312,27 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/28-status.rakutest",
+      "path": "t/27-bench.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/28-status.rakutest:3]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/27-bench.rakutest:3]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.51,
+        "secs": 0.61,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/28-status.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/28-status.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.52,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -342,11 +342,11 @@
       "cmp": "no_baseline",
       "path": "t/29-human-first.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/29-human-first.rakutest:3]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/29-human-first.rakutest:3]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.41,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -356,7 +356,7 @@
       "cmp": "no_baseline",
       "path": "t/invariant-10.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/invariant-10.rakutest:8]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/invariant-10.rakutest:8]",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -370,35 +370,7 @@
       "cmp": "no_baseline",
       "path": "t/invariant-11.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/invariant-11.rakutest:8]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.54,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/invariant-13.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/invariant-13.rakutest:10]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.58,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/invariant-14.rakutest",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/invariant-14.rakutest:11]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/invariant-11.rakutest:8]",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -410,13 +382,41 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/invariant-5.rakutest",
+      "path": "t/invariant-13.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/invariant-5.rakutest:8]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/invariant-13.rakutest:10]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.57,
+        "secs": 0.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/invariant-14.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/invariant-14.rakutest:11]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.48,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/invariant-5.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/invariant-5.rakutest:8]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -426,11 +426,11 @@
       "cmp": "no_baseline",
       "path": "t/invariant-6.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/invariant-6.rakutest:9]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/invariant-6.rakutest:9]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.46,
+        "secs": 0.56,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -440,11 +440,11 @@
       "cmp": "no_baseline",
       "path": "t/invariant-9.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.4/t/invariant-9.rakutest:10]",
+        "first_failure": "Failed to open file /tmp/iz4-test-gitconfig-2: Read-only file system [at IZ4-0.44.5/t/invariant-9.rakutest:10]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.52,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -477,7 +477,7 @@
     "date": "2026-12-02",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "1368ffcf",
+    "mutsu_commit": "f7d6fe8f",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -486,7 +486,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/I/Z4/IZ4/37e172946a01fe2612a384b337ed9ed22a502141.tar.gz"
+    "url": "https://360.zef.pm/I/Z4/IZ4/a197685035b8b1f58f55576142ff61796f1d9186.tar.gz"
   },
   "status": "green",
   "totals": {
@@ -496,5 +496,5 @@
     "parity_files": 1,
     "regressed_files": 0
   },
-  "version": "0.44.4"
+  "version": "0.44.5"
 }
