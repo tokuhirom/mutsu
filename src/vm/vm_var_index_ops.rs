@@ -3968,19 +3968,18 @@ impl Interpreter {
             }
             // Array + Str is only reachable for an ASSOCIATIVE subscript: a
             // positional one numified its index up front, so it never arrives
-            // here as a Str. An Array does not support associative indexing.
+            // here as a Str. A List or Array does not support associative
+            // indexing: rakudo's `Any.AT-KEY` answers a Failure naming the
+            // real type (`List`, `Array[Int]`, a subclass), which throws only
+            // when sunk (#19892).
             (ValueView::Array(..), ValueView::Str(_)) => {
-                return Err(RuntimeError::new(
-                    "Type Array does not support associative indexing.".to_string(),
-                ));
+                Self::make_assoc_indexing_failure(&crate::value::types::what_type_name(&target))
             }
             // An allomorph angle-word subscript (`$ref<0>` — an IntStr Mixin)
-            // is still ASSOCIATIVE indexing: an Array target dies, exactly
-            // like the Str-key arm above.
+            // is still ASSOCIATIVE indexing: the same Failure as the Str-key
+            // arm above.
             (ValueView::Array(..), ValueView::Mixin(..)) if !is_positional => {
-                return Err(RuntimeError::new(
-                    "Type Array does not support associative indexing.".to_string(),
-                ));
+                Self::make_assoc_indexing_failure(&crate::value::types::what_type_name(&target))
             }
             // Associative indexing on non-hash types returns a Failure
             (_, ValueView::Str(_))
