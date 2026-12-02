@@ -31,9 +31,10 @@
 //!   value the cell held until the writer's store: the read is ordered before
 //!   the write, which is a legal outcome of an unsynchronized race
 //!   (ADR-12814) and the same one a reader blocked on the mutex would allow.
-//! - A writer that mutates the slot **after releasing the mutex** — the raw
-//!   pointer `descend_container_ref` derives for an element store — cannot be
-//!   followed by a re-sync. [`CellGuard::escape_slot`] therefore marks the
+//! - A writer that mutates the slot **after releasing the mutex** cannot be
+//!   followed by a re-sync. Only a single-threaded store does that now
+//!   (`value::cell_edit`, ADR-18667); once a second mutator exists a store
+//!   edits a held reference and publishes under the mutex. [`CellGuard::escape_slot`] therefore marks the
 //!   cell [`PUB_ESCAPED`] under the mutex before handing the pointer out, and
 //!   an escaped cell is never published again: its readers keep ADR-0068's
 //!   stripe-and-mutex path, exactly as before this module existed.

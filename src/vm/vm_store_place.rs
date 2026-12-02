@@ -285,7 +285,7 @@ impl Interpreter {
                 // SAFETY: `root` points into the routine stack's record,
                 // which nothing else borrows while the returned reference is
                 // held; a descended pointer points into a cell the record's
-                // value keeps alive (see `descend_container_ref`).
+                // value keeps alive (see `place_mut_from_root`).
                 Some(unsafe { Self::place_mut_from_root(root, cell_addr) })
             }
             StorePlace::Named => self.env_root_descended_mut_tracked(name, cell_addr),

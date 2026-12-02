@@ -5425,10 +5425,9 @@ impl Interpreter {
     /// the unit-lexical store is consulted FIRST here, mirroring
     /// `get_env_with_main_alias`'s read-side precedence.
     ///
-    /// SAFETY: the returned reference points into the cell's mutex data, kept
-    /// alive by the `Arc` stored in env (or in `unit_lexicals`), and no other
-    /// borrow into that data may be live while it is held (see
-    /// `descend_container_ref`).
+    /// The returned place is the variable's own slot, or an edit of the value
+    /// of the `:=`-bound cell the variable holds (see
+    /// [`Self::place_mut_from_root`] and `value::cell_edit`).
     pub(crate) fn env_root_descended_mut(
         &mut self,
         var_name: &str,
@@ -5438,7 +5437,7 @@ impl Interpreter {
 
     /// [`env_root_descended_mut`](Self::env_root_descended_mut), additionally
     /// reporting the outermost `ContainerRef` cell the descent stepped through.
-    /// See [`descend_container_ref_tracked`](Self::descend_container_ref_tracked)
+    /// See [`descend_container_cells`](Self::descend_container_cells)
     /// for why a caller that is about to mutate the container wants it.
     pub(crate) fn env_root_descended_mut_tracked(
         &mut self,
@@ -5451,7 +5450,7 @@ impl Interpreter {
             let root = self.env_mut().get_mut_sym(key)? as *mut Value;
             // SAFETY: `root` points into an env entry, which nothing else
             // borrows while the returned reference is held (see
-            // `descend_container_ref`).
+            // `place_mut_from_root`).
             // SAFETY: as above, `root` is valid and unaliased while the place lives.
             return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
         }
@@ -5493,7 +5492,7 @@ impl Interpreter {
             let root = root as *mut Value;
             // SAFETY: as for the redirects above — `root` points into a value
             // owned by env or `our_vars`, which nothing else borrows while the
-            // returned reference is held (see `descend_container_ref`).
+            // returned reference is held (see `place_mut_from_root`).
             // SAFETY: as above, `root` is valid and unaliased while the place lives.
             return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
         }
@@ -5512,7 +5511,7 @@ impl Interpreter {
             let root = self.env_mut().get_mut_sym(pin)? as *mut Value;
             // SAFETY: `root` points into this frame's env entry, which holds
             // the cell and which nothing else borrows while the returned
-            // reference is held (see `descend_container_ref`).
+            // reference is held (see `place_mut_from_root`).
             // SAFETY: as above, `root` is valid and unaliased while the place lives.
             return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
         }
