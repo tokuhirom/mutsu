@@ -408,6 +408,7 @@ thread_local! {
 /// Whether an `L10N` vocabulary is in force, so `keyword` may match a spelling
 /// other than the ASCII one.
 // Cost: O(1).
+#[inline]
 pub(crate) fn l10n_active() -> bool {
     L10N_ACTIVE.with(Cell::get)
 }
@@ -446,10 +447,21 @@ pub(in crate::parser) fn restore_l10n_vocabulary(saved: Option<Rc<L10nVocabulary
 /// spellings and none of them matched — and the caller must then perform its
 /// ordinary ASCII match. `Some(result)` is the decision: a localized spelling
 /// matched, or the keyword is replaced and so its ASCII spelling must not.
+///
+/// The guard is inline so an unlocalized parse, which asks this for every
+/// keyword probe, pays one `Cell` read at the call site whatever the codegen
+/// partition inlines; the vocabulary lookup is out of line.
+#[inline]
 pub(crate) fn l10n_match_keyword<'a>(kw: &str, input: &'a str) -> Option<Option<&'a str>> {
     if !L10N_ACTIVE.with(Cell::get) {
         return None;
     }
+    l10n_match_keyword_in_vocabulary(kw, input)
+}
+
+/// [`l10n_match_keyword`] once a vocabulary is in force.
+#[inline(never)]
+fn l10n_match_keyword_in_vocabulary<'a>(kw: &str, input: &'a str) -> Option<Option<&'a str>> {
     L10N_VOCABULARY.with(|v| {
         let borrowed = v.borrow();
         let entry = borrowed.as_ref()?.keywords.get(kw)?;
@@ -495,10 +507,17 @@ pub(crate) fn l10n_adverb_alias(category: &str, name: &str) -> Option<String> {
 
 /// Match the longest localized infix spelling at the start of `input`,
 /// returning its canonical spelling and the bytes consumed from the source.
+#[inline]
 pub(crate) fn l10n_match_infix(input: &str) -> Option<(String, usize)> {
     if !L10N_ACTIVE.with(Cell::get) {
         return None;
     }
+    l10n_match_infix_in_vocabulary(input)
+}
+
+/// [`l10n_match_infix`] once a vocabulary is in force.
+#[inline(never)]
+fn l10n_match_infix_in_vocabulary(input: &str) -> Option<(String, usize)> {
     L10N_VOCABULARY.with(|v| {
         let borrowed = v.borrow();
         let vocabulary = borrowed.as_ref()?;

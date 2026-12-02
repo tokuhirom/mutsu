@@ -69,6 +69,11 @@ pub(crate) fn flipflop_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Exp
     let mut current_assoc_key: Option<String> = None;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
         let Some((name, len)) = parse_flipflop_infix(r) else {
             break;
         };
@@ -100,6 +105,11 @@ pub(crate) fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> 
     let mut last_list_assoc_op: Option<LogicalOp> = None;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
         // A user operator declared `is equiv(&infix:<||>)` (or looser/tighter
         // relative to it) sits at this level.
         if (!rest[..rest.len() - r.len()].contains('\n') || is_declared_custom_infix_word(r))
@@ -226,6 +236,11 @@ pub(crate) fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr
     let (mut rest, mut left) = comparison_expr_mode(input, mode)?;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
         // A user operator declared `is equiv(&infix:<&&>)` (or looser/tighter
         // relative to it) sits at this level.
         if (!rest[..rest.len() - r.len()].contains('\n') && is_declared_custom_infix_word(r))
@@ -333,6 +348,11 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
     let mut last_junction: Option<JunctionInfixOp> = None;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
         // A `}` that ends its line ends the statement, so a next line opening
         // with `&`/`|`/`^` is a new statement (`&OUR::b := ...`, #9552), exactly
         // as the tighter infix levels already stop for `+`/`~`/...
