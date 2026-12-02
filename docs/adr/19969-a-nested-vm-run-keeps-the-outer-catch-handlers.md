@@ -1,6 +1,6 @@
 # ADR-19969: A nested VM run keeps the outer `CATCH` handlers, so `.resume` reaches a built-in's callback
 
-- **Status**: Proposed (2026-12-02). Amends one consequence of ADR-0072, its nested-VM-run isolation; awaiting the maintainer's decision.
+- **Status**: Accepted (2026-12-03, the maintainer's decision). Amends one consequence of ADR-0072, its nested-VM-run isolation.
 - Date: 2026-12-02
 - Amends: ADR-0072 ("`.resume` reached from a *nested VM run* ... is not inline-resumable")
 - Related: #19969 (ParaSeq hangs), ADR-0001 (Rust-stack-recursive VM), ADR-0077 (one shared slot stack)
