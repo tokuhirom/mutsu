@@ -4,7 +4,7 @@ use Test;
 # lexical that nothing reads by name (#19865). These pin what it must store,
 # next to the shapes it has to leave to the general store.
 
-plan 22;
+plan 23;
 
 sub split-join($s) {
     my @parts = $s.split(" ");
@@ -29,6 +29,17 @@ sub fresh-in-loop() {
     @kept;
 }
 is-deeply fresh-in-loop(), [[0, 0], [1, 2], [2, 4]], 'each iteration declares a new array';
+
+my @shadow = (9,);
+my @hold;
+@hold.push(@shadow);
+sub shadowing() {
+    my @shadow = (1, 2);
+    my @k;
+    @k.push(@shadow);
+    @k[0];
+}
+is-deeply shadowing(), $[1, 2], 'a reference push sees the inner array, not an outer one of its name';
 
 sub itemized() {
     my @a = (1, [2, 3], 4);

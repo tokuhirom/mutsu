@@ -17,7 +17,8 @@
 //!   (`DeclaredConstraint::Untyped`) and whose slot is its only home: the
 //!   static env-free checks hold ([`ENV_FREE_DECL_ARRAY`]: no env sync, no
 //!   duplicate name, no reflective capture, no `our`/`state` locals, no
-//!   capture cell) and so do the dynamic ones `env_free_decl_slot` asks;
+//!   capture cell) and so do the dynamic ones `env_free_decl_slot` asks, and
+//!   no env holds the name (a reference push shares its cell through it);
 //! * a right-hand side that is an `Array`/`List`, or a Seq whose values are
 //!   all there or come from a built-in iterator (a user iterator may make the
 //!   target lazy), with no `Nil` element (which decays to the element
@@ -66,6 +67,18 @@ impl Interpreter {
         if self.env_free_array_decl_slot(code, name, idx).is_none()
             || !self.set_local_scalar_metadata_lanes_clear(code, idx, desc)
         {
+            return Ok(false);
+        }
+        // A reference push (`@k.push(@row)`) shares a cell with its source
+        // through the env, by name, and a later push looks the name up there
+        // first. The general store overwrites that entry on every declaration;
+        // this lane writes only the slot, so it leaves any name the env holds
+        // to the general store. A name never written to an env answers that
+        // from its symbol alone.
+        let Some(sym) = code.locals_sym.get(idx).copied() else {
+            return Ok(false);
+        };
+        if crate::symbol::maybe_env_key(sym) && self.env().contains_key_sym(sym) {
             return Ok(false);
         }
         let old_gc = match self.locals[idx].view() {
@@ -121,9 +134,7 @@ impl Interpreter {
         self.mark_ctx.consume_for_store();
         // The declaration steps the general store runs unconditionally.
         self.clear_var_default(name);
-        if !self.no_readonly_vars()
-            && let Some(sym) = code.locals_sym.get(idx).copied()
-        {
+        if !self.no_readonly_vars() {
             self.unmark_readonly_sym(sym);
         }
         if !self.lexicals.constant_var_names_seen.is_empty()
