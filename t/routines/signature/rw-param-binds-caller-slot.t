@@ -7,7 +7,7 @@ use Test;
 # A sigilless `\x` parameter does the same (stage 3b). Every expected
 # value was checked against rakudo.
 
-plan 18;
+plan 25;
 
 sub inc($x is rw, *@rest) { $x++ }
 sub set-to($x is rw, $v, *@) { $x = $v }
@@ -133,4 +133,36 @@ sub raw-set($x is raw, $v, *@) { $x = $v }
     sub w(\x, *@) { x = 5 }
     sub f() { my $p = 1; look($p); w($p); $p }
     is f(), 5, 'a write after an earlier raw bind of the same variable';
+}
+
+{
+    my class C {
+        method set($x is rw, $v, *@) { $x = $v }
+        method sl(\x, *@) { x = 6 }
+        method peek($x is rw, &probe, *@) { $x = 11; probe() }
+        method ro(\x, *@) { try { x = 3 }; $! ?? 'died' !! 'ok' }
+    }
+    sub f1() { my $a = 0; C.set($a, 7); $a }
+    is f1(), 7, 'a method is rw parameter writes the caller variable';
+    sub f2() { my $b = 0; C.sl($b); $b }
+    is f2(), 6, 'a method sigilless parameter writes the caller variable';
+    sub f3() { my $c = 0; C.peek($c, { $c }) }
+    is f3(), 11, 'the caller sees a method write during the call';
+    is C.ro(42), 'died', 'a method sigilless parameter bound to a value stays readonly';
+    sub f4() { my $d = 0; C.new.set($d, 1); C.new.set($d, 2); $d }
+    is f4(), 2, 'repeated method calls keep writing the same container';
+}
+
+{
+    my class Keep {
+        has $!x;
+        method bind($y is rw) { $!x := $y }
+        method get() { $!x }
+    }
+    sub f() { my $o = 10; my $k = Keep.new; $k.bind($o); $o = 11; $k.get }
+    is f(), 11, 'an attribute bound to a method rw parameter is the caller variable';
+    my $kept;
+    sub keep($y is rw, *@) { my $z := $y; $kept := $z }
+    sub g() { my $o = 1; keep($o); $o = 2; $kept }
+    is g(), 2, 'a := from an rw parameter binds the caller variable';
 }
