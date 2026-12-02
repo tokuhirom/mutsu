@@ -25,37 +25,896 @@
     "unresolved": []
   },
   "dist": "Duckula",
-  "files": [],
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 1.75,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-load.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 1.42,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 36,
+        "plan": 36,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-sql.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 36,
+        "plan": 36,
+        "secs": 0.66,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/02-guard.rakutest",
+      "raku": {
+        "first_failure": "Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 6,
+        "plan": null,
+        "secs": 1.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 26,
+        "plan": 26,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/03-placeholder.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 26,
+        "plan": 26,
+        "secs": 0.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04-sql-entry.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 1,
+        "plan": null,
+        "secs": 1.72,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/05-series.rakutest",
+      "raku": {
+        "first_failure": "Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.67,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/06-expr.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 25,
+        "plan": null,
+        "secs": 1.83,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/07-groupby.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.67,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/08-join.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 47,
+        "secs": 1.42,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/09-window.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 43,
+        "secs": 1.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/10-slice.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 23,
+        "secs": 1.27,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 25,
+        "plan": 25,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/11-plan.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 25,
+        "plan": 25,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/12-lazy.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 39,
+        "secs": 1.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/13-arrow.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.37,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/14-arrow-ipc.rakutest",
+      "raku": {
+        "first_failure": "X::IO::Dir: Failed to get the directory contents of '/tmp/duckula-ipc-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/15-write.rakutest",
+      "raku": {
+        "first_failure": "X::IO::Dir: Failed to get the directory contents of '/tmp/duckula-write-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.52,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/16-guard-parse.rakutest",
+      "raku": {
+        "first_failure": "Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/17-arrow-read.rakutest",
+      "raku": {
+        "first_failure": "X::IO::Dir: Failed to get the directory contents of '/tmp/duckula-arrowread-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/18-clean.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 81,
+        "secs": 1.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/19-reshape.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 52,
+        "secs": 1.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/20-arrow-cache.rakutest",
+      "raku": {
+        "first_failure": "X::IO::Dir: Failed to get the directory contents of '/tmp/duckula-cache-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/21-series-api.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/22-series-ops.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.24,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/23-index.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.31,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/24-index-align.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/25-accessors.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/26-group-sugar.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/27-stats.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/28-io.rakutest",
+      "raku": {
+        "first_failure": "X::IO::Dir: Failed to get the directory contents of '/tmp/duckula-io-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.48,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/29-frame-api.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.39,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-timeseries.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/31-write-more.rakutest",
+      "raku": {
+        "first_failure": "Failed to get the directory contents of '/tmp/duckula-write-more-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/32-index-labels.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 84,
+        "secs": 1.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/33-sql-db.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/duckula-sql-db-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/34-tz-period.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/35-dtype.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/36-longtail.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/37-expr-helpers.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 21,
+        "secs": 1.01,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/38-excel-crc.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 5,
+        "secs": 0.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/39-ipc-timestamptz.rakutest",
+      "raku": {
+        "first_failure": "X::IO::Dir: Failed to get the directory contents of '/tmp/duckula-ipc-tz-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.94,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/40-ipc-bounds.rakutest",
+      "raku": {
+        "first_failure": "X::IO::Dir: Failed to get the directory contents of '/tmp/duckula-ipc-bounds-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.97,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/41-elems-count.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.98,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/42-gist-truncate.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/43-excel-zlib.rakutest",
+      "raku": {
+        "first_failure": "No such method 'e' for invocant of type 'Any'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 8,
+        "secs": 0.99,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/44-column-projection.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 15,
+        "secs": 0.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/45-decimal-128.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 10,
+        "secs": 0.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/46-p0-hardening.rakutest",
+      "raku": {
+        "first_failure": "Failed to get the directory contents of '/tmp/duckula-p0-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 28,
+        "secs": 1.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/47-p1-hardening.rakutest",
+      "raku": {
+        "first_failure": "Failed to get the directory contents of '/tmp/duckula-p1-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 24,
+        "secs": 1.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/48-p2-hardening.rakutest",
+      "raku": {
+        "first_failure": "Failed to get the directory contents of '/tmp/duckula-p2-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 20,
+        "secs": 1.61,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/49-input-tables.rakutest",
+      "raku": {
+        "first_failure": "X::IO::Dir: Failed to get the directory contents of '/tmp/duckula-input-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/50-v0520-hardening.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/duckula-v0520-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 40,
+        "secs": 1.15,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/51-v0530-aggregates.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 42,
+        "secs": 1.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/52-rakuish-boundary.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/duckula-boundary-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 44,
+        "secs": 1.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/53-input-scan.rakutest",
+      "raku": {
+        "first_failure": "X::IO::Dir: Failed to get the directory contents of '/tmp/duckula-input-scan-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.99,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/54-v0560-hardening.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 35,
+        "secs": 1.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/55-v0570-string-helpers.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 30,
+        "secs": 1.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/56-setops.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": 40,
+        "secs": 1.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/57-with-columns.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/58-pivot-melt.rakutest",
+      "raku": {
+        "first_failure": "cannot parse SQL: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
   "load": {
-    "Duckula": "raku_also_fails",
-    "Duckula::Accessor": "expected statement: expected expected statement: expected expression statement or expected statement: expected condition expression after 'if' or expression after infix operator or '.' or digits or ge [at lib/Duckula/Accessor.rakumod:786]",
+    "Duckula": "ok",
+    "Duckula::Accessor": "ok",
     "Duckula::Arrow": "ok",
     "Duckula::ArrowIPC": "ok",
-    "Duckula::ArrowRead": "/home/runner/.cache/mutsu-ecosystem/deps/DB__DuckDB/resources/duckdb-result-shim.c:20:10: fatal error: duckdb.h: No such file or directory",
-    "Duckula::AsOf": "expected statement: expected expected statement: expected expression statement or expected statement: expected condition expression after 'if' or expression after infix operator or '.' or digits or ge [at lib/Duckula/AsOf.rakumod:786]",
+    "Duckula::ArrowRead": "ok",
+    "Duckula::AsOf": "ok",
     "Duckula::Clean": "ok",
     "Duckula::Decode": "ok",
-    "Duckula::Dtype": "expected statement: expected expected statement: expected expression statement or expected statement: expected condition expression after 'if' or expression after infix operator or '.' or digits or ge [at lib/Duckula/Dtype.rakumod:786]",
+    "Duckula::Dtype": "ok",
     "Duckula::ExcelRead": "ok",
     "Duckula::ExcelWrite": "ok",
-    "Duckula::Expr": "expected statement: expected expected statement: expected expression statement or expected statement: expected condition expression after 'if' or expression after infix operator or '.' or digits or ge [at lib/Duckula/Expr.rakumod:786]",
-    "Duckula::Frame": "/home/runner/.cache/mutsu-ecosystem/deps/DB__DuckDB/resources/duckdb-result-shim.c:20:10: fatal error: duckdb.h: No such file or directory",
-    "Duckula::FrameOps": "expected statement: expected expected statement: expected expression statement or expected statement: expected condition expression after 'if' or expression after infix operator or '.' or digits or ge [at lib/Duckula/FrameOps.rakumod:786]",
-    "Duckula::GroupBy": "expected statement: expected expected statement: expected expression statement or expected statement: expected condition expression after 'if' or expression after infix operator or '.' or digits or ge [at lib/Duckula/GroupBy.rakumod:786]",
+    "Duckula::Expr": "ok",
+    "Duckula::Frame": "ok",
+    "Duckula::FrameOps": "ok",
+    "Duckula::GroupBy": "ok",
     "Duckula::GroupOps": "ok",
     "Duckula::Guard": "ok",
     "Duckula::IO": "ok",
     "Duckula::Index": "ok",
-    "Duckula::IndexLabels": "expected statement: expected expected statement: expected expression statement or expected statement: expected condition expression after 'if' or expression after infix operator or '.' or digits or ge [at lib/Duckula/IndexLabels.rakumod:786]",
+    "Duckula::IndexLabels": "ok",
     "Duckula::Join": "ok",
-    "Duckula::LazyFrame": "expected statement: expected expected statement: expected expression statement or expected statement: expected condition expression after 'if' or expression after infix operator or '.' or digits or ge [at lib/Duckula/LazyFrame.rakumod:786]",
+    "Duckula::LazyFrame": "ok",
     "Duckula::Plan": "ok",
     "Duckula::Reshape": "ok",
     "Duckula::RowsView": "ok",
     "Duckula::SQL": "ok",
-    "Duckula::Series": "/home/runner/.cache/mutsu-ecosystem/deps/DB__DuckDB/resources/duckdb-result-shim.c:20:10: fatal error: duckdb.h: No such file or directory",
-    "Duckula::Session": "/home/runner/.cache/mutsu-ecosystem/deps/DB__DuckDB/resources/duckdb-result-shim.c:20:10: fatal error: duckdb.h: No such file or directory",
-    "Duckula::SetOps": "expected statement: expected expected statement: expected expression statement or expected statement: expected condition expression after 'if' or expression after infix operator or '.' or digits or ge [at lib/Duckula/SetOps.rakumod:786]",
+    "Duckula::Series": "ok",
+    "Duckula::Session": "ok",
+    "Duckula::SetOps": "ok",
     "Duckula::SqlDb": "ok",
     "Duckula::Stats": "ok",
     "Duckula::TimeSeries": "ok",
@@ -70,7 +929,7 @@
     "date": "2026-12-02",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "2f5d0886",
+    "mutsu_commit": "e07a6a2b",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -81,12 +940,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/D/UC/DUCKULA/6dd8e34595e6a55440f19d368c2b017a7c3c0b06.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 94,
+    "baseline_files": 4,
+    "mutsu_assertions": 94,
+    "parity_files": 4,
     "regressed_files": 0
   },
   "version": "1.0.0"

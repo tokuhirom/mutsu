@@ -9,23 +9,22 @@
   "dist": "REPL::LaTeX",
   "files": [
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "brace inside string does not trigger incomplete",
-        "nok": 3,
-        "ok": 53,
+        "nok": 0,
+        "ok": 56,
         "plan": 56,
-        "secs": 0.23,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/01-basic.rakutest",
       "raku": {
         "nok": 0,
         "ok": 56,
         "plan": 56,
-        "secs": 1.29,
+        "secs": 0.94,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -46,7 +45,7 @@
     "date": "2026-12-02",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "2f5d0886",
+    "mutsu_commit": "e07a6a2b",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -57,13 +56,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/R/EP/REPL_LATEX/1b15e7ba020f1dc56286a4a1b047cea2ad4f40af.tar.gz"
   },
-  "status": "red",
+  "status": "green",
   "totals": {
     "baseline_assertions": 56,
     "baseline_files": 1,
-    "mutsu_assertions": 53,
-    "parity_files": 0,
-    "regressed_files": 1
+    "mutsu_assertions": 56,
+    "parity_files": 1,
+    "regressed_files": 0
   },
   "version": "0.1.1"
 }

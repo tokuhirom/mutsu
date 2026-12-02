@@ -1,8 +1,8 @@
 {
-  "accepted_files": 14,
-  "assertion_parity": 99.9,
-  "baseline_assertions": 199727,
-  "baseline_files": 5182,
+  "accepted_files": 16,
+  "assertion_parity": 99.8,
+  "baseline_assertions": 199970,
+  "baseline_files": 5188,
   "dist_parity": 99.6,
   "distributions": 1693,
   "excluded_dists": [
@@ -22,21 +22,21 @@
     "Template::HAML",
     "uniprop"
   ],
-  "file_parity": 99.4,
+  "file_parity": 99.5,
   "generated": "2026-12-02",
-  "generated_at": "2026-12-02T19:02:36Z",
-  "graded_distributions": 1340,
-  "green_distributions": 1334,
-  "mutsu_assertions": 199490,
-  "parity_files": 5152,
+  "generated_at": "2026-12-02T23:16:32Z",
+  "graded_distributions": 1344,
+  "green_distributions": 1339,
+  "mutsu_assertions": 199666,
+  "parity_files": 5162,
   "schema": 1,
   "status": {
     "blocked_dep": 3,
-    "blocked_load": 10,
-    "green": 1337,
-    "no_baseline": 332,
+    "blocked_load": 7,
+    "green": 1342,
+    "no_baseline": 331,
     "partial": 5,
-    "red": 6
+    "red": 5
   },
   "status_table": [
     [
@@ -44,24 +44,16 @@
       3
     ],
     [
-      "blocked_load",
-      3
-    ],
-    [
       "green",
-      1334
+      1339
     ],
     [
       "no_baseline",
-      332
+      331
     ],
     [
       "partial",
       5
-    ],
-    [
-      "red",
-      1
     ],
     [
       "excluded",
