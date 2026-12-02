@@ -52,9 +52,9 @@ pub(crate) struct TaskPark {
     /// depth recorded here, i.e. it is the call the frame made, not one nested
     /// in a routine `await` resolved to.
     pub(crate) armed: Option<ArmedAwait>,
-    /// Armed by a parkable frame's closure call site: the frame's operand
-    /// stack before the call, arguments included. A replay-safe closure
-    /// entered right below it joins the chain and keeps it, to hand back to
+    /// Armed by a parkable frame's closure or routine call site: the frame's
+    /// operand stack before the call, arguments included. A replay-safe
+    /// closure or routine entered right below it joins the chain and keeps it, to hand back to
     /// its caller if it parks (ADR-19820 §5).
     pub(crate) armed_call: Option<ArmedAwait>,
     /// The unresolved promise the parking `await` waits for.
@@ -77,12 +77,18 @@ pub(crate) struct TaskRoot {
     pub(crate) resume: Vec<ParkedFrame>,
 }
 
-/// See [`TaskPark::active`]: a parkable frame's call depth and code,
-/// `ranges - capable` when it was entered, and, for a frame its caller
+/// See [`TaskPark::active`]: a parkable frame's call depth, code and stack
+/// base, `ranges - capable` when it was entered, and, for a frame its caller
 /// entered from a parkable call site, that call site's operand stack.
 pub(crate) struct ActiveFrame {
     pub(crate) frames: usize,
+    /// The frame's code; 0 for a barrier: a frame entered while the chain
+    /// is active that did not join it. A routine's light call paths push no
+    /// call frame, so without it a recursive call of the routine that did
+    /// not join would look like the frame that did.
     pub(crate) code: usize,
+    /// Where the frame's operand stack starts.
+    pub(crate) stack_base: usize,
     pub(crate) barrier_base: i64,
     pub(crate) caller: Option<ArmedAwait>,
 }
@@ -94,13 +100,26 @@ pub(crate) struct ArmedAwait {
     /// the frame's base: resuming re-runs the op on it.
     pub(crate) stack: Vec<Value>,
     pub(crate) frame_base: usize,
+    /// Armed by a routine call op (`CallFunc`), not a closure call op: only
+    /// a compiled routine's frame may claim it. A closure a builtin calls on
+    /// the routine call's behalf (`map`'s block) is entered at the same depth,
+    /// and must not.
+    pub(crate) routine: bool,
+}
+
+/// Who a parkable frame belongs to: a closure (by its block's id; the root
+/// is one) or a compiled routine (by its code, which a re-dispatch of the
+/// same call with the same arguments picks again).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum FrameKey {
+    Closure(u64),
+    Routine(usize),
 }
 
 /// A parked frame.
 pub(crate) struct ParkedFrame {
-    /// The block whose frame this is; the frame entered on resume must be
-    /// the same one.
-    pub(crate) sub_id: u64,
+    /// Whose frame this is; the frame entered on resume must be the same.
+    pub(crate) key: FrameKey,
     /// The op to continue at: the `await` or call op, re-run on resume, or
     /// the outermost loop/`try` op the park unwound through, re-entered with
     /// [`Self::loop_resume`].
@@ -134,6 +153,7 @@ pub(crate) fn is_take_call(cc: &CompiledCode, op: &OpCode) -> bool {
 const SHAPE_PARKABLE: u8 = 1;
 const SHAPE_AWAITS: u8 = 2;
 const SHAPE_CALLS_CLOSURES: u8 = 4;
+const SHAPE_CALLS_ROUTINES: u8 = 8;
 
 /// A block's park shape, settled once per code object. The frame can be
 /// parked and rebuilt when its whole state is the instruction, the local
@@ -163,6 +183,17 @@ fn park_shape(cc: &CompiledCode) -> u8 {
                     shape |= SHAPE_CALLS_CLOSURES;
                 }
                 op if is_await_call(cc, op) => shape |= SHAPE_AWAITS,
+                OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. }
+                    if cc
+                        .constants
+                        .get(*name_idx as usize)
+                        .and_then(Value::as_str)
+                        .is_some_and(|name| {
+                            !crate::builtin_functions::is_builtin_function(name)
+                        }) =>
+                {
+                    shape |= SHAPE_CALLS_ROUTINES;
+                }
                 _ => {}
             }
         }
@@ -171,23 +202,26 @@ fn park_shape(cc: &CompiledCode) -> u8 {
 }
 
 /// Whether a `start` body may be a task root: its frame can park, and it
-/// awaits, or calls a closure that might.
+/// awaits, or calls a closure or a routine that might. (A call of a name the
+/// builtin table knows is not counted: a parkable root's ranges stay out of
+/// the JIT, which a body that only calls builtins would pay for nothing.)
 // Cost: O(1) after the first call per code object.
 pub(crate) fn body_can_park(cc: &CompiledCode) -> bool {
     let shape = park_shape(cc);
-    shape & SHAPE_PARKABLE != 0 && shape & (SHAPE_AWAITS | SHAPE_CALLS_CLOSURES) != 0
+    shape & SHAPE_PARKABLE != 0
+        && shape & (SHAPE_AWAITS | SHAPE_CALLS_CLOSURES | SHAPE_CALLS_ROUTINES) != 0
 }
 
-/// Whether a closure a parkable frame calls may join the replayed chain
-/// (ADR-19820 §5.3): its frame can park, and re-running its prologue on a
-/// resume is unobservable. That holds when no parameter has a default other
+/// Whether a closure or routine a parkable frame calls may join the replayed
+/// chain (ADR-19820 §5.3): its frame can park, and re-running its prologue
+/// (binding `params`) on a resume is unobservable. That holds when no parameter has a default other
 /// than a literal, a `where` clause, a sub-signature, a shape or a trait with
 /// an argument -- each of which could run code at binding time. (Phasers,
 /// `ENTER` and `FIRST` included, already fail the park shape.)
 // Cost: O(1) after the first call per code object, plus O(p), p = parameters.
-pub(crate) fn closure_can_replay(data: &crate::value::SubData, cc: &CompiledCode) -> bool {
+pub(crate) fn frame_can_replay(params: &[crate::ast::ParamDef], cc: &CompiledCode) -> bool {
     park_shape(cc) & SHAPE_PARKABLE != 0
-        && data.param_defs.iter().all(|pd| {
+        && params.iter().all(|pd| {
             matches!(
                 pd.default,
                 None | Some(crate::ast::Expr::Literal(_) | crate::ast::Expr::LiteralSrc(..))
