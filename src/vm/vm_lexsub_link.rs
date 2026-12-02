@@ -48,7 +48,7 @@ impl Interpreter {
         }
         let stack = self.routine_stack();
         let depth = stack.len().checked_sub(1)?;
-        let frame = stack[depth];
+        let frame = &stack[depth];
         if frame.is_block {
             return None;
         }
@@ -92,9 +92,7 @@ impl Interpreter {
         let Some(sym) = name_sym else {
             return self.lexsub_alias_slot_sym(name, None).cloned();
         };
-        if self.active_loop_param_shadows(name) {
-            return None;
-        }
+        // A shadowing loop parameter makes both reads below answer `None`.
         self.lexsub_alias_binding_linked(name, sym)
             .or_else(|| self.lexsub_alias_slot_sym(name, Some(sym)).cloned())
     }
@@ -106,6 +104,15 @@ impl Interpreter {
     fn lexsub_link_read(&self, depth: usize, invocation: u64, alias: Symbol) -> Option<Value> {
         let stack = self.routine_stack();
         let mut links = self.lexicals.lexsub_links.borrow_mut();
+        // The frame's own link: the common case once its first read is done.
+        if let Some(last) = links.last()
+            && last.depth as usize == depth
+            && last.invocation == invocation
+            && let Some(tier) = last.tier.upgrade()
+            && let Some(cell) = tier.overlay_get_sym(alias)
+        {
+            return Some(cell.clone());
+        }
         // Drop the links of frames that have returned.
         while let Some(last) = links.last() {
             let at = last.depth as usize;
