@@ -876,12 +876,18 @@ impl Interpreter {
             self.validate_runtime_role_requirements(&left, role_name, role)?;
         }
 
-        let (inner, mut mixins) = if let ValueView::Mixin(inner, existing) = left.view() {
-            (inner.as_ref().clone(), (**existing).clone())
-        } else {
-            (left, ValueMap::default().into())
+        let role_key = MetaNs::Role.owned_key_for_str(role_name);
+        // A role the value already does is composed again as a layer of its
+        // own around it (`Int+{R}+{R}`), with fresh attributes, as rakudo
+        // does (#20004); any other role joins the value's composition.
+        let (inner, mut mixins) = match left.view() {
+            ValueView::Mixin(_, existing) if existing.contains_key(&role_key) => {
+                (left, ValueMap::default().into())
+            }
+            ValueView::Mixin(inner, existing) => (inner.as_ref().clone(), (**existing).clone()),
+            _ => (left, ValueMap::default().into()),
         };
-        mixins.insert(MetaNs::Role.owned_key_for_str(role_name), Value::TRUE);
+        mixins.insert(role_key, Value::TRUE);
         // A monotonic application-order stamp: Rakudo resolves a method-name
         // collision between two mixed-in roles by later-wins precedence
         // (`(0 but A) but B).m` answers from B), not alphabetically. The
