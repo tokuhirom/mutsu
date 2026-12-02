@@ -1164,6 +1164,14 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 fields,
             })))
         }
+        // A proto that adopts a slang's parse-time stand-in (ADR-19903)
+        // holds that live object, as a method does (`method with an internal
+        // trait`).
+        Stmt::ProtoDecl { trait_args, .. }
+            if trait_args.iter().any(|(t, _)| t.starts_with("__")) =>
+        {
+            Err(unsupported("proto with an internal trait"))
+        }
         Stmt::ProtoDecl {
             spans,
             name,

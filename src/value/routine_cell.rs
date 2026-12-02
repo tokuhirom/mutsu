@@ -98,6 +98,10 @@ struct Inner {
     /// (`nqp::objectid`, `===`) for the life of the class (#18107). A role's
     /// method composed into two classes is two methods, hence per owner.
     method_object_ids: RwLock<Vec<(Symbol, u64)>>,
+    /// A slang action's parse-time stand-in for a `proto` declaration: the
+    /// nameless stand-in answers `is_dispatcher` as the proto it becomes
+    /// (ADR-19903, #19949).
+    proto_stand_in: AtomicBool,
 }
 
 /// Set once any routine has had a composition stored; never cleared. A
@@ -142,6 +146,18 @@ impl RoutineCell {
         let id = super::next_instance_id();
         ids.push((owner, id));
         id
+    }
+
+    /// Mark this as the cell of a parse-time stand-in for a `proto`.
+    // Cost: O(1).
+    pub(crate) fn mark_proto_stand_in(&self) {
+        self.0.proto_stand_in.store(true, Ordering::Release);
+    }
+
+    /// Whether this is the cell of a parse-time stand-in for a `proto`.
+    // Cost: O(1).
+    pub(crate) fn is_proto_stand_in(&self) -> bool {
+        self.0.proto_stand_in.load(Ordering::Acquire)
     }
 
     /// Whether `other` is this routine's cell (a clone of the handle).
