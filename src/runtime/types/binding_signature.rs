@@ -3599,7 +3599,13 @@ impl Interpreter {
                                     && !source_name.starts_with('*')
                                     && !source_name
                                         .starts_with(crate::runtime::term_names::TERM_PREFIX)
-                                    && let Some(slot) = args[positional_idx].varref_slot()
+                                    // A method argument carries no `VarRef` slot;
+                                    // the call site's slot map names it.
+                                    && let Some(slot) = args[positional_idx].varref_slot().or_else(|| {
+                                        arg_source_slots
+                                            .get(&crate::symbol::Symbol::intern(&source_name))
+                                            .copied()
+                                    })
                                     && self.caller_slot_promotable(
                                         &source_name,
                                         slot,
