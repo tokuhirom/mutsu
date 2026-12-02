@@ -14,6 +14,7 @@ mod package_keyed;
 mod published_outer_package;
 mod readonly_set;
 mod rw_writeback_slots;
+mod supply_derived_prewire;
 mod supply_interval;
 mod synth_closure;
 mod token_defs_memo;
