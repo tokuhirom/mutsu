@@ -123,7 +123,11 @@ fn coerce_to_array_inner(value: Value) -> Value {
                 .iter()
                 .any(|v| matches!(v.view(), ValueView::ContainerRef(_)))
             {
-                crate::gc::Gc::new(items.iter().map(|v| v.deref_container()).collect())
+                let mut copy: crate::value::ArrayData =
+                    items.iter().map(|v| v.deref_container()).collect();
+                // The unreified tail comes along (ADR-19760).
+                copy.lazy_tail = items.lazy_tail.clone();
+                crate::gc::Gc::new(copy)
             } else {
                 items.clone()
             };
@@ -137,6 +141,9 @@ fn coerce_to_array_inner(value: Value) -> Value {
                 let value = Value::array_with_kind(items, ArrayKind::Shaped);
                 mark_shaped_array(&value, Some(&shape));
                 value
+            } else if items.is_lazy() {
+                // A copy of a lazy-tailed array is lazy too (ADR-19760).
+                Value::array_with_kind(items, ArrayKind::Lazy)
             } else {
                 Value::array_with_kind(items, ArrayKind::Array)
             }

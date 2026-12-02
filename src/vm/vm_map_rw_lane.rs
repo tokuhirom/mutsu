@@ -61,7 +61,8 @@ impl Interpreter {
         }
         let len = self.stack.len();
         let target = self.stack.get(len.checked_sub(2)?)?;
-        if !matches!(target.view(), ValueView::Array(..))
+        // A lazy array (ADR-19760) maps through its lazy view instead.
+        if !matches!(target.view(), ValueView::Array(_, kind) if !kind.is_lazy())
             || !matches!(self.stack.last()?.view(), ValueView::Sub(_))
         {
             return None;
