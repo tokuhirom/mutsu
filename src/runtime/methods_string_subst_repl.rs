@@ -9,6 +9,16 @@ pub(super) struct SubstContextScope {
     saved: Vec<(Symbol, Option<Value>)>,
 }
 
+/// A `.subst` replacement: the value given (a block, a callable or a
+/// string), whether it is called per match, its string form, and the case
+/// adverbs applied to what it produces.
+pub(super) struct SubstReplacement<'a> {
+    pub value: &'a Option<Value>,
+    pub is_closure: bool,
+    pub text: &'a str,
+    pub transforms: SubstCaseTransforms,
+}
+
 /// The `:samecase`/`:samemark`/`:samespace` substitution adverbs, applied to a
 /// computed replacement against the matched text (shared with the `s///`
 /// operator via `apply_subst_case_transforms`).
@@ -305,17 +315,19 @@ impl Interpreter {
     /// replacement block's match context is published per match and put back
     /// once, after the last (see [`Self::publish_subst_context`]).
     // Cost: O(n) plus one replacement per match, n = chars of the subject.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn subst_replace_matches(
         &mut self,
         chars: &[char],
         selected: &[RegexCaptures],
         text: &str,
-        replacement_val: &Option<Value>,
-        is_closure: bool,
-        replacement_str: &str,
-        transforms: SubstCaseTransforms,
+        replacement: SubstReplacement<'_>,
     ) -> Result<String, RuntimeError> {
+        let SubstReplacement {
+            value: replacement_val,
+            is_closure,
+            text: replacement_str,
+            transforms,
+        } = replacement;
         let mut result = String::new();
         let mut last_end = 0;
         let mut scope = SubstContextScope::default();

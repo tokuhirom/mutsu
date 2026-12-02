@@ -406,15 +406,13 @@ impl Interpreter {
                         return Ok(Value::str(text));
                     }
 
-                    let result = self.subst_replace_matches(
-                        &chars,
-                        &selected,
-                        &text,
-                        &replacement_val,
+                    let replacement = super::methods_string_subst_repl::SubstReplacement {
+                        value: &replacement_val,
                         is_closure,
-                        &replacement_str,
+                        text: &replacement_str,
                         transforms,
-                    )?;
+                    };
+                    let result = self.subst_replace_matches(&chars, &selected, &text, replacement)?;
                     let match_var = Self::subst_match_var(&selected, &text, result_is_list);
                     self.env.assign_match_var(match_var.clone());
                     self.publish_subst_capture_env(&match_var);
