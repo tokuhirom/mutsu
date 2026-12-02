@@ -208,10 +208,98 @@ impl Interpreter {
 impl Interpreter {
     /// A fresh `Array` whose elements all still come from the lazy `source`
     /// (ADR-19760 D3): no reified prefix, and the tail at the source's start.
+    /// Its kind is `ArrayKind::Lazy`, which has no dispatch shape, so every
+    /// lane that answers a plain `Array` without the lazy step declines it.
     // Cost: O(1).
     pub(crate) fn lazy_tailed_array(source: Value) -> Value {
         let mut data = crate::value::ArrayData::new(Vec::new());
         data.lazy_tail = Some(Box::new(crate::value::LazyTail { source, pulled: 0 }));
-        Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Array)
+        Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Lazy)
+    }
+}
+
+impl Interpreter {
+    /// A method call on an `Array` with a lazy tail is answered by the lazy
+    /// view of the array ([`Self::lazy_array_view`]), which the lazy step
+    /// (ADR-13891) already answers as rakudo answers a lazy array. Identity
+    /// and the mutators stay with the array itself: the view is a copy.
+    /// `None` when `target` keeps its own dispatch.
+    // Cost: O(1) for an array without a tail; O(n) to build the view
+    // otherwise, n = reified elements.
+    pub(crate) fn lazy_array_receiver_view(target: &Value, method: &str) -> Option<Value> {
+        if matches!(
+            method,
+            "WHICH"
+                | "WHERE"
+                | "VAR"
+                | "WHAT"
+                | "push"
+                | "append"
+                | "pop"
+                | "shift"
+                | "unshift"
+                | "prepend"
+                | "splice"
+                | "STORE"
+                | "BIND-POS"
+                | "ASSIGN-POS"
+                | "DELETE-POS"
+        ) {
+            return None;
+        }
+        Self::lazy_array_view(target)
+    }
+}
+
+impl Interpreter {
+    /// The receiver a mutating-lane method call on `target` runs on, when
+    /// `target` is an `Array` with a lazy tail. `push`/`pop`/`append` need
+    /// the end of the array and refuse, as rakudo does. `shift` and a
+    /// `splice` with a bounded extent reify what they remove and then edit
+    /// the reified prefix of the array itself; `unshift`/`prepend` edit the
+    /// prefix as it is. Any other method reads the lazy view. A value with no
+    /// tail is returned as it is.
+    // Cost: O(1) without a tail; otherwise as `reify_array_to`, or O(n) to
+    // build the view, n = reified elements.
+    pub(crate) fn lazy_tail_mut_receiver(
+        &mut self,
+        target: Value,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        if !target.with_array_inplace(|data, _| data.is_lazy()).unwrap_or(false) {
+            return Ok(target);
+        }
+        let action = match method {
+            "push" => Some("push to"),
+            "pop" => Some("pop from"),
+            "append" => Some("append to"),
+            _ => None,
+        };
+        if let Some(action) = action {
+            return Err(RuntimeError::cannot_lazy_with_action(action, "Array"));
+        }
+        match method {
+            "unshift" | "prepend" => Ok(target),
+            "shift" => {
+                self.reify_array_to(&target, 1)?;
+                Ok(target)
+            }
+            "splice" => {
+                let bound = match args {
+                    [start, count, ..] => start
+                        .as_int()
+                        .zip(count.as_int())
+                        .and_then(|(s, c)| usize::try_from(s.checked_add(c)?).ok()),
+                    _ => None,
+                };
+                let Some(bound) = bound else {
+                    return Err(RuntimeError::cannot_lazy(method));
+                };
+                self.reify_array_to(&target, bound)?;
+                Ok(target)
+            }
+            _ => Ok(Self::lazy_array_receiver_view(&target, method).unwrap_or(target)),
+        }
     }
 }

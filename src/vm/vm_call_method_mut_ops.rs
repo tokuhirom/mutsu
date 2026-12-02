@@ -1092,6 +1092,8 @@ impl Interpreter {
         // finite list) still reify to a real Array first, and an infinite one
         // reaching here through another route answers the strict force's
         // `X::Cannot::Lazy`. (L2)
+        // An `Array` with a lazy tail (ADR-19760): see `lazy_tail_mut_receiver`.
+        let target = self.lazy_tail_mut_receiver(target, method, &args)?;
         if let ValueView::LazyList(ll) = target.view()
             && ll.in_array_context()
             && ll.is_genuinely_lazy()
