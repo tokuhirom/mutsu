@@ -771,12 +771,12 @@ fn from_int_matches_the_generic_encode_at_every_boundary() {
         i64::MAX,
         i64::MIN,
     ] {
-        let fast = NanBox::from_int(v);
-        let generic = NanBox::from_repr(ValueRepr::Int(v));
-        match (fast.into_repr(), generic.into_repr()) {
-            (ValueRepr::Int(a), ValueRepr::Int(b)) => assert_eq!((a, b), (v, v)),
-            other => panic!("decoded as {other:?}"),
-        }
+        let fast = NanBox::from_int(v).into_repr();
+        let generic = NanBox::from_repr(ValueRepr::Int(v)).into_repr();
+        assert!(
+            matches!((&fast, &generic), (ValueRepr::Int(a), ValueRepr::Int(b)) if *a == v && *b == v),
+            "{v}: {fast:?} vs {generic:?}"
+        );
     }
 }
 
