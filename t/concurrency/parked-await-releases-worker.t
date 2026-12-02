@@ -10,7 +10,7 @@ use Test;
 #
 # Each case runs in a child process, so a limit or a hang stays there.
 
-plan 15;
+plan 16;
 
 my $exe = $*EXECUTABLE.absolute;
 
@@ -371,6 +371,37 @@ if $has-proc {
         say (await @worker).sum;
         CODE
     is-deeply ($rc, $out), (0, "True\n44850"), '300 tasks parked inside called named subs hold no threads';
+}
+else {
+    skip 'no /proc/self/task', 1;
+}
+
+# 16. #19922: whether a routine joins the chain follows the routines it calls.
+#     An `await` three subs down, or reached only through mutual recursion,
+#     still parks; a routine whose own callees never await (`inc`) does not
+#     join, and the routine around it does only for the call that awaits.
+if $has-proc {
+    my ($rc, $out) = run-child(q:to/CODE/);
+        my $starter = Promise.new;
+        my (@ready, @worker);
+        sub c($i) { await $starter; $i }
+        sub b($i) { c($i) + 0 }
+        sub a($i) { b($i) }
+        sub ping($n, $i) { $n == 0 ?? c($i) !! pong($n - 1, $i) }
+        sub pong($n, $i) { ping($n, $i) }
+        sub inc($x) { $x + 1 }
+        sub work($i) { my $s = 0; for ^10 { $s = inc($s) }; $s + a($i) - 10 }
+        for ^300 -> $id {
+            @ready.push: my $ready = Promise.new;
+            @worker.push: start { $ready.keep; $id %% 2 ?? work($id) !! ping(5, $id) }
+        }
+        await @ready;
+        sleep 0.2;
+        say '/proc/self/task'.IO.dir.elems < 64;
+        $starter.keep(1);
+        say (await @worker).sum;
+        CODE
+    is-deeply ($rc, $out), (0, "True\n44850"), 'an await reached through a call chain or a cycle still parks';
 }
 else {
     skip 'no /proc/self/task', 1;
