@@ -126,6 +126,49 @@ impl Interpreter {
             .insert(generation, key, def.clone());
     }
 
+    /// The routine `name` of the executing package, when a compunit-private
+    /// routine of the same name would otherwise answer the bare name first.
+    ///
+    /// A routine a package declares is a lexical of a scope inside the
+    /// compunit's, so it wins: a parametric role's composition secludes its
+    /// body `sub q` as compunit-private, and another role's method calling
+    /// its own `q()` (or reading `&q`) must still reach that role's (#19979).
+    /// A punned role's method runs under `GLOBAL`, so the executing routine's
+    /// own packages are asked as well as the current one. The routine must be
+    /// of the same compunit as the private one it would hide.
+    // Cost: O(1) when nothing of that name is compunit-private; otherwise up
+    // to three registry probes.
+    pub(crate) fn own_package_routine_over_unit_private(
+        &self,
+        name: &str,
+        name_sym: Symbol,
+    ) -> Option<Arc<FunctionDef>> {
+        let private = self
+            .current_unit_private_routine(name)
+            .or_else(|| self.unit_private_routine(name))?;
+        // Only a routine of the same compunit is an inner scope of it: the
+        // current package can still be a caller's when a routine of another
+        // compunit runs (a module's export called from a second module).
+        let private_unit = self.unit_of_source(private.source_file.as_deref());
+        let frame = self.routine_stack.last();
+        let packages = [
+            Some(self.current_package_sym()),
+            frame.and_then(|f| f.lexical_package),
+            frame.map(|f| f.package),
+        ];
+        packages
+            .into_iter()
+            .flatten()
+            .filter(|package| !crate::qualified::is_global_package(*package))
+            .find_map(|package| {
+                self.routines()
+                    .functions
+                    .get(&crate::qualified::qualified(package, name_sym))
+                    .filter(|def| self.unit_of_source(def.source_file.as_deref()) == private_unit)
+                    .cloned()
+            })
+    }
+
     /// The compunit-private routine `name` of `current_unit` (or of an `EVAL`
     /// parent of it) -- the frame-independent first half of
     /// [`Self::unit_private_routine`].

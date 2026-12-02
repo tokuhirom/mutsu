@@ -37,7 +37,7 @@ impl Interpreter {
                         if !docs.is_empty() {
                             interp.add_pod_declarator_entries_from_stmts(&stmts, docs);
                         }
-                        interp.validate_and_run_eval_unit(stmts, true)
+                        interp.validate_and_run_eval_unit(stmts, true, None)
                     })
                 })
             })

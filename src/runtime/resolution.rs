@@ -101,6 +101,12 @@ impl Interpreter {
         // the shared registry may well hold an unrelated same-named routine
         // belonging to the scope that loaded it. See
         // `runtime/unit_private_routines.rs`.
+        // The executing package's own routine is an inner lexical (#19979).
+        if let Some(def) =
+            self.own_package_routine_over_unit_private(name, crate::qualified::known_symbol(name))
+        {
+            return Some(def);
+        }
         if let Some(def) = self.unit_private_routine(name) {
             return Some(def);
         }

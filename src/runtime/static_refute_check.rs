@@ -56,6 +56,7 @@ use super::Interpreter;
 
 mod args;
 mod callees;
+mod eval_unit;
 mod report;
 use args::{
     static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars,
@@ -353,6 +354,15 @@ impl Interpreter {
             errors.push(refutation_error(
                 site.name, *rules, candidates, &args, source, at,
             ));
+        }
+        // rakudo's refutation is a compile error: its exception does
+        // `X::Comp` (`X::TypeCheck::Argument+{X::Comp}`).
+        for error in &mut errors {
+            if let Some(exception) = error.exception.take() {
+                let comp = Value::package(crate::symbol::Symbol::intern("X::Comp"));
+                let mixed = self.eval_does_values(*exception.clone(), comp);
+                error.exception = Some(Box::new(mixed.unwrap_or(*exception)));
+            }
         }
         report::grouped(errors)
     }
