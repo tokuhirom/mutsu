@@ -149,17 +149,29 @@ impl Interpreter {
 
     /// Whether the function table holds a routine named `op_name` (the
     /// `postcircumfix` of the subscript kind), memoized per table version.
-    // Cost: O(1) with an unchanged function table; O(f) once per
-    // function-table version, f = registered routines.
+    // Cost: O(1) with an unchanged function table (no lock with an unchanged
+    // registry generation); O(f) once per function-table version, f =
+    // registered routines.
     fn function_table_has_user_subscript(&self, op_name: &str, is_positional: bool) -> bool {
-        let version = self.routines().functions.version();
         let (known_bit, answer_bit) = if is_positional {
             (1u8, 2u8)
         } else {
             (4u8, 8u8)
         };
-        let (cached_version, bits) = self.caches.user_subscript_routine_gate.get();
+        // The registry write generation moves on every routine-table write
+        // and swap, so an unchanged one confirms the memo's table version
+        // without taking the routine tables' lock.
+        let generation = self.registry_write_generation();
+        let (cached_version, bits, cached_generation) =
+            self.caches.user_subscript_routine_gate.get();
+        if cached_version != 0 && cached_generation == generation && bits & known_bit != 0 {
+            return bits & answer_bit != 0;
+        }
+        let version = self.routines().functions.version();
         if cached_version == version && bits & known_bit != 0 {
+            self.caches
+                .user_subscript_routine_gate
+                .set((version, bits, generation));
             return bits & answer_bit != 0;
         }
         let present = self
@@ -169,7 +181,9 @@ impl Interpreter {
             .any(|key| key.as_str().contains(op_name));
         let mut bits = if cached_version == version { bits } else { 0 };
         bits |= known_bit | if present { answer_bit } else { 0 };
-        self.caches.user_subscript_routine_gate.set((version, bits));
+        self.caches
+            .user_subscript_routine_gate
+            .set((version, bits, generation));
         present
     }
 
