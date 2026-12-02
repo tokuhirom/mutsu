@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::{Expr, spelled::Spelling};
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
-use crate::value::ValueView;
+use crate::value::{Value, ValueView};
 
 use super::helpers::literal_str;
 /// Find the newline that ends the *logical* source line starting at `r`.
@@ -98,7 +98,7 @@ pub(crate) fn parse_to_heredoc_with_flags<'a>(
     let (rest_of_line, heredoc_start) = if let Some(nl) = logical_line_end(r) {
         (&r[..nl], &r[nl + 1..])
     } else {
-        return Err(PError::expected("heredoc body after newline"));
+        return Err(heredoc_terminator_missing(delimiter));
     };
     // Find the terminator line
     let mut content_end = None;
@@ -242,7 +242,24 @@ pub(crate) fn parse_to_heredoc_with_flags<'a>(
         );
         return Ok((leaked, expr));
     }
-    Err(PError::expected("heredoc terminator"))
+    Err(heredoc_terminator_missing(delimiter))
+}
+
+/// rakudo's compile-time error for a heredoc whose terminator line never
+/// comes (`q:to/END/` at the end of the source): `X::Comp::AdHoc` "Ending
+/// delimiter END not found" (#19957). A backtrackable failure here let the
+/// expression parser read `q:to` as a call of an undeclared routine.
+// Cost: O(len(delimiter)).
+fn heredoc_terminator_missing(delimiter: &str) -> PError {
+    let message = format!("Ending delimiter {delimiter} not found");
+    let exception = Value::make_exception(
+        "X::Comp::AdHoc",
+        &[
+            ("message", Value::str(message.clone())),
+            ("payload", Value::str(message.clone())),
+        ],
+    );
+    PError::fatal_with_exception(message, Box::new(exception))
 }
 
 /// The terminator line of a heredoc body, from its indentation through the
