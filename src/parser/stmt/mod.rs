@@ -339,9 +339,6 @@ fn statement(input: &str) -> PResult<'_, Stmt> {
             }
         }
     }
-    if early_success.is_none() {
-        offer_in_table_order(input, lead, failed, &mut best_error);
-    }
 
     let result = if let Some(r) = early_success {
         Ok(r)
@@ -353,6 +350,9 @@ fn statement(input: &str) -> PResult<'_, Stmt> {
                 if err.is_fatal() {
                     Err(err)
                 } else {
+                    // Only now are the table's errors read: an expression
+                    // statement that parses never needs them.
+                    offer_in_table_order(input, lead, failed, &mut best_error);
                     best_error.offer(err, input_len);
                     Err(best_error
                         .into_error()
