@@ -5,7 +5,7 @@ use Test;
 # gate 2). A parked task whose promise is still reachable from outside must
 # survive a collection and resume when the promise is kept.
 
-plan 3;
+plan 4;
 
 my constant N = 100;
 
@@ -35,6 +35,25 @@ sleep 0.5;
 churn();
 ok destroyed('unreachable') > N div 2,
     'a task parked on a promise only it references is collected with its frame';
+
+# The same, parked inside a `for` loop and inside a `try`: the promise is
+# also held by the loop's and the region's resume records.
+for ^N -> $i {
+    start {
+        my $h = Holder.new(:group<loop>, id => $i);
+        for ^3 -> $k { my $p = Promise.new; await $p if $k == 1 }
+        $h.id
+    }
+    start {
+        my $h = Holder.new(:group<try>, id => $i);
+        try { my $p = Promise.new; await $p }
+        $h.id
+    }
+}
+sleep 0.5;
+churn();
+ok destroyed('loop') > N div 2 && destroyed('try') > N div 2,
+    'a task parked in a loop or a try is collected too';
 
 # The awaited promises stay reachable from here: nothing is collected.
 my @vows;
