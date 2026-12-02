@@ -678,9 +678,12 @@ impl Compiler {
         sub_compiler.code.source_line = self.last_source_line;
         sub_compiler.code.declared_in_routine = self.is_routine || self.lexically_in_routine;
         // ADR-12529 phase 3: declared outside every routine and closure body,
-        // so the program scope is this routine's lexical outer.
-        sub_compiler.code.outer_is_unit =
-            !(self.is_routine || self.lexically_in_routine || self.in_closure_body);
+        // so the program scope is this routine's lexical outer. A role body is
+        // a scope between the two, as for a role method (#19980).
+        sub_compiler.code.outer_is_unit = !(self.is_routine
+            || self.lexically_in_routine
+            || self.in_closure_body
+            || self.in_role_body);
         sub_compiler.code.declared_in_block = self.lexically_in_block || self.in_closure_body;
         // The import regions of the blocks the declaration sits in: the frame
         // does not hide what those blocks imported

@@ -211,6 +211,17 @@ impl Compiler {
         Symbol::intern(&text)
     }
 
+    /// Whether the set `id` names `name` as a family its block extends with a
+    /// `multi` of its own (`BLOCK_MULTIS_MARK` / `BLOCK_OPS_MARK`).
+    // Cost: O(n), n = length of the id.
+    fn set_extends_family(id: Symbol, name: Symbol) -> bool {
+        use crate::runtime::lexical_imports::{BLOCK_MULTIS_MARK, BLOCK_OPS_MARK, id_section};
+        let text = id.resolve();
+        (text.contains(BLOCK_MULTIS_MARK) || text.contains(BLOCK_OPS_MARK))
+            && (id_section(&text, BLOCK_MULTIS_MARK).contains(&name)
+                || id_section(&text, BLOCK_OPS_MARK).contains(&name))
+    }
+
     /// Whether the operator routine `name` is a user operator that is no
     /// built-in one, whose imported multi family binds in a block's set.
     // Cost: O(m), m = bytes of `name`.
@@ -752,6 +763,12 @@ impl Compiler {
                     && self.last_source_line.is_some_and(|line| line < use_line)
                 {
                     return false;
+                }
+                // A family the block extends with a `multi` of its own is the
+                // set's (the import binds the block's candidates with it,
+                // #19934): the block's declaration does not hide the set.
+                if Self::set_extends_family(*id, name) {
+                    return true;
                 }
                 let mark = self.lexical_set_decl_mark.get(id).copied().unwrap_or(0);
                 !self

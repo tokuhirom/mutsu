@@ -213,7 +213,20 @@ pub(crate) fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
     let mut rest = input;
 
     loop {
+        if rest.is_empty() && crate::parser::primary::is_source_end(rest) {
+            // The string runs to the end of the source: rakudo's
+            // X::Comp::FailGoal "couldn't find final '\"'" (#19957), which
+            // a REPL reads as incomplete input. A backtrackable failure here
+            // let the statement parser report a generic Confused instead.
+            return Err(crate::parser::primary::container::fail_goal_error_at(
+                "double quotes",
+                "'\"'",
+                Some(rest),
+            ));
+        }
         if rest.is_empty() {
+            // The end of a fragment (an interpolation block's body sliced at
+            // its `}`): the caller decides what the unclosed quote means.
             return Err(PError::expected("closing \""));
         }
         if rest.starts_with('"') {
@@ -333,9 +346,20 @@ pub(crate) fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 // leak, and a bare `$` is a `state` of THIS block (see
                 // `parse_interpolation_block`). An empty `{ }` is still a block
                 // (rakudo: `Block`, and `Nil` in string context).
-                if let Some(block) =
-                    crate::parser::primary::string::parse_interpolation_block(block_src)?
-                {
+                let parsed = crate::parser::primary::string::parse_interpolation_block(block_src)?;
+                if parsed.is_none() {
+                    // The body did not parse as sliced at the brace that
+                    // matched by count. rakudo parses the closure in place,
+                    // so its first error is the one the unsliced text gives
+                    // (`"a { inside string" }"`: "Two terms in a row" at the
+                    // quote, #19957). Report that one when it is fatal.
+                    if let Err(error) = crate::parser::stmt::stmt_list_pub(&rest[1..])
+                        && error.is_fatal()
+                    {
+                        return Err(error);
+                    }
+                }
+                if let Some(block) = parsed {
                     // Where the block is written: the statement its terms
                     // belong to in the RakuAST view.
                     crate::parser::term_origins::note(
@@ -351,6 +375,15 @@ pub(crate) fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
             // unterminated closure interpolation: the closing `"` is swallowed by
             // the never-closed block, so the string is itself unterminated.
             // Matches rakudo's X::Comp::FailGoal ("couldn't find final '\"'").
+            // Unless the closure's own text fails first: rakudo parses it in
+            // place, so a quote right after a term inside it is "Two terms in
+            // a row" before any string can swallow the closer (#19957).
+            if let Err(error) = crate::parser::stmt::stmt_list_pub(&rest[1..])
+                && error.is_fatal()
+                && !error.to_string().contains("couldn't find final")
+            {
+                return Err(error);
+            }
             return Err(crate::parser::primary::container::fail_goal_error_at(
                 "double quotes",
                 "'\"'",

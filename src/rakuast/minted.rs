@@ -41,6 +41,13 @@ pub(crate) fn record(stand_in: &Value) {
     }
 }
 
+/// Whether `routine` is a stand-in recorded as minted on this thread.
+// Cost: O(m), m = stand-ins minted on this thread.
+pub(crate) fn is_minted(routine: &Value) -> bool {
+    routine_cell_of(routine)
+        .is_some_and(|cell| MINTED.with(|minted| minted.borrow().iter().any(|m| m.same(&cell))))
+}
+
 /// The stand-in a routine node holds, when it was recorded as minted: what the
 /// declaration adopts.
 // Cost: O(m), m = stand-ins minted on this thread (one per declarator
@@ -51,4 +58,12 @@ pub(crate) fn minted_stand_in(node: &super::RakuAstNode) -> Option<Value> {
     MINTED
         .with(|minted| minted.borrow().iter().any(|m| m.same(&cell)))
         .then_some(stand_in)
+}
+
+/// The name a routine node declares, when it is a static one (`hello`,
+/// `item:sym<a>`): the name a slang's action reads from the stand-in at parse
+/// time (`$method.meta-object.name`), as rakudo's meta-object answers it.
+// Cost: O(n), n = size of the name node.
+pub(crate) fn declared_name(node: &super::RakuAstNode) -> Option<String> {
+    super::lower::call_name_str(node).ok()
 }

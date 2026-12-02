@@ -2,7 +2,10 @@
 //! that also gives up its wait when a starved task wants a helper, so
 //! `wait_until` can run that task nested and then wait again.
 
-use super::stw::{quiescent_enter, quiescent_exit_checked, stw_requested, thread_is_registered};
+use super::stw::{
+    quiescent_enter, quiescent_exit_checked, stw_requested, thread_is_registered,
+    try_quiescent_exit,
+};
 use std::sync::{Condvar, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -85,8 +88,10 @@ pub(super) fn wait_or_help<'a, T>(
     }
     quiescent_enter();
     loop {
-        if ready(&guard) && !stw_requested() {
-            break;
+        // Leave without parking while `guard` is held: a collector that
+        // counted this thread quiescent may need that lock (#19977).
+        if ready(&guard) && !stw_requested() && try_quiescent_exit() {
+            return Some(guard);
         }
         if wants_help() && !stw_requested() {
             drop(guard);
@@ -95,6 +100,4 @@ pub(super) fn wait_or_help<'a, T>(
         }
         guard = cvar.wait_timeout(guard, HELP_POLL).unwrap().0;
     }
-    quiescent_exit_checked();
-    Some(guard)
 }

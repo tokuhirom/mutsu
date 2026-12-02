@@ -447,8 +447,9 @@ impl Compiler {
         // A method that adopts an object a slang's action minted at parse time
         // (ADR-19903) holds that live object: no cache can stand in for it.
         if body.iter().any(|stmt| {
-            matches!(stmt, Stmt::MethodDecl { custom_traits, .. }
-                if custom_traits.iter().any(|(name, _)| name == crate::rakuast::minted::MINTED_ROUTINE_TRAIT))
+            matches!(stmt, Stmt::MethodDecl { custom_traits: traits, .. }
+                | Stmt::ProtoDecl { trait_args: traits, .. }
+                if traits.iter().any(|(name, _)| name == crate::rakuast::minted::MINTED_ROUTINE_TRAIT))
         }) {
             super::compile_inputs::mark_uncacheable("a method adopting a parse-time meta-object");
         }

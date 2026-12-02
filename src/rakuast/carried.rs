@@ -95,10 +95,12 @@ pub(super) fn expr_carried(expr: &Expr) -> bool {
             ValueView::Regex(_) => v
                 .regex_source_tree()
                 .is_some_and(|tree| tree.declaration_kind.is_some()),
-            ValueView::RegexWithAdverbs(_)
-            | ValueView::Sub(_)
-            | ValueView::WeakSub(_)
-            | ValueView::Instance { .. } => false,
+            // The live stand-in a declaration adopts (ADR-19903) is the object
+            // itself, not a parsed routine to read back.
+            ValueView::Sub(_) => super::minted::is_minted(v),
+            ValueView::RegexWithAdverbs(_) | ValueView::WeakSub(_) | ValueView::Instance { .. } => {
+                false
+            }
             _ => true,
         },
         // A desugaring's temporary (`__ANON_ARRAY__`) is the compiler's own

@@ -158,6 +158,8 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
+        // Raw `IterationBuffer.push`/`.unshift` arguments (`vm_iterbuf_raw_args`).
+        self.bind_iteration_buffer_args_raw(code, ip);
         // A pure built-in method with no arguments on an inert scalar the
         // receiver expression produced (`$d.bark().chars`), answered from the
         // site's memo before anything else (`vm_scalar_row_front`).
@@ -265,6 +267,8 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
+        // Raw `IterationBuffer.push`/`.unshift` arguments (`vm_iterbuf_raw_args`).
+        self.bind_iteration_buffer_args_raw(code, ip);
         // `$p.key` / `$p.value` on a plain Pair, which has no method-site
         // shape, in front of every layer: none of them answers it differently
         // (`vm_pair_accessor_lane`).
