@@ -7,7 +7,7 @@ use Test;
 # A sigilless `\x` parameter does the same (stage 3b). Every expected
 # value was checked against rakudo.
 
-plan 31;
+plan 34;
 
 sub inc($x is rw, *@rest) { $x++ }
 sub set-to($x is rw, $v, *@) { $x = $v }
@@ -214,4 +214,16 @@ sub raw-set($x is raw, $v, *@) { $x = $v }
     my class M { method set($x is rw, $v, *@) { $x = $v } }
     sub h() { my $k = 0; my &s = { M.set($k, 9) }; s(); $k }
     is h(), 9, 'a closure passes its free variable to a method rw parameter';
+}
+
+{
+    sub st(\c, $v, *@) { c = $v; c.VAR.name }
+    sub re(\c, $v) { st(c, $v) }
+    sub re2(\c, $v) { re(c, $v) }
+    sub f() { my $x = 0; my $n = re($x, 1); ($x, $n, $x.VAR.name) }
+    is-deeply f(), (1, '$x', '$x'), 'a relayed sigilless parameter binds the caller variable';
+    sub g() { my $y = 'a'; re2($y, 'b'); $y }
+    is g(), 'b', 'two sigilless relays deep';
+    sub h() { my $z = 0; re($z, 1); re($z, 2); $z }
+    is h(), 2, 'repeated sigilless relays keep one container';
 }
