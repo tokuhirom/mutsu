@@ -1,8 +1,8 @@
 use Test;
 
 # `my @x = <list>` takes a direct lane when the array is a plain untyped
-# lexical that nothing reads by name (#19865). These pin what it must store,
-# next to the shapes it has to leave to the general store.
+# lexical assigned a finite list of plain values (#19865). These pin what it
+# must store, next to the shapes it has to leave to the general store.
 
 plan 25;
 
