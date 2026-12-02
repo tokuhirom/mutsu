@@ -9,6 +9,17 @@ impl Interpreter {
         RuntimeError::assoc_indexing_failure(type_name)
     }
 
+    /// The Failure a key subscript of `target` (a List or Array) answers, named
+    /// as `.^name` names it: `List`, `Array[Int]`, a subclass (#19892).
+    // Cost: as `.^name` of `target`.
+    fn assoc_indexing_failure_of(&mut self, target: &Value) -> Value {
+        let name = self
+            .dispatch_caret_name(target)
+            .map(|name| name.to_string_value())
+            .unwrap_or_else(|_| crate::value::types::what_type_name(target));
+        Self::make_assoc_indexing_failure(&name)
+    }
+
     /// Create a Failure wrapping X::OutOfRange for effective negative indices.
     fn make_out_of_range_failure(effective_index: i64) -> Value {
         let mut attrs = std::collections::HashMap::new();
@@ -3973,13 +3984,13 @@ impl Interpreter {
             // real type (`List`, `Array[Int]`, a subclass), which throws only
             // when sunk (#19892).
             (ValueView::Array(..), ValueView::Str(_)) => {
-                Self::make_assoc_indexing_failure(&crate::value::types::what_type_name(&target))
+                self.assoc_indexing_failure_of(&target)
             }
             // An allomorph angle-word subscript (`$ref<0>` — an IntStr Mixin)
             // is still ASSOCIATIVE indexing: the same Failure as the Str-key
             // arm above.
             (ValueView::Array(..), ValueView::Mixin(..)) if !is_positional => {
-                Self::make_assoc_indexing_failure(&crate::value::types::what_type_name(&target))
+                self.assoc_indexing_failure_of(&target)
             }
             // Associative indexing on non-hash types returns a Failure
             (_, ValueView::Str(_))
