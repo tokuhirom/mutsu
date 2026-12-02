@@ -17,34 +17,6 @@ impl Interpreter {
         loop_end: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        // Its iterations resume exactly from `ForLoopResumeState::IntRange`,
-        // so a parked `await` in its body may unwind through it (ADR-19820).
-        self.as_resumable_construct(|vm| {
-            vm.exec_for_loop_int_range_inner(
-                code,
-                spec,
-                start,
-                end_val,
-                inclusive,
-                body_start,
-                loop_end,
-                compiled_fns,
-            )
-        })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn exec_for_loop_int_range_inner(
-        &mut self,
-        code: &CompiledCode,
-        spec: &ForLoopSpec,
-        start: i64,
-        end_val: i64,
-        inclusive: bool,
-        body_start: usize,
-        loop_end: usize,
-        compiled_fns: &CompiledFns,
-    ) -> Result<(), RuntimeError> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site

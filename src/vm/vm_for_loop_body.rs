@@ -197,45 +197,15 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         resume_index: usize,
     ) -> Result<bool, RuntimeError> {
-        self.exec_for_loop_body_from(
-            code,
-            spec,
-            items,
-            live,
-            None,
-            body_start,
-            loop_end,
-            compiled_fns,
-            resume_index,
-        )
-    }
-
-    /// [`Self::exec_for_loop_body`] over one of three item sources: `items`
-    /// materialized before the loop, a `live` Array read in place, or a
-    /// `.map`/`.grep` `stream` pulled one iteration at a time (#9936). Only
-    /// one of `live` and `stream` is ever set, and `items` is empty then.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn exec_for_loop_body_from(
-        &mut self,
-        code: &CompiledCode,
-        spec: &ForLoopSpec,
-        items: &[Value],
-        live: Option<&Value>,
-        stream: Option<&mut MapGrepStream>,
-        body_start: usize,
-        loop_end: usize,
-        compiled_fns: &CompiledFns,
-        resume_index: usize,
-    ) -> Result<bool, RuntimeError> {
         // Its iterations resume exactly from `ForLoopResumeState::List`, so a
         // parked `await` in its body may unwind through it (ADR-19820 §2).
         self.as_resumable_construct(|vm| {
-            vm.exec_for_loop_body_from_inner(
+            vm.exec_for_loop_body_from(
                 code,
                 spec,
                 items,
                 live,
-                stream,
+                None,
                 body_start,
                 loop_end,
                 compiled_fns,
@@ -244,8 +214,12 @@ impl Interpreter {
         })
     }
 
+    /// [`Self::exec_for_loop_body`] over one of three item sources: `items`
+    /// materialized before the loop, a `live` Array read in place, or a
+    /// `.map`/`.grep` `stream` pulled one iteration at a time (#9936). Only
+    /// one of `live` and `stream` is ever set, and `items` is empty then.
     #[allow(clippy::too_many_arguments)]
-    fn exec_for_loop_body_from_inner(
+    pub(super) fn exec_for_loop_body_from(
         &mut self,
         code: &CompiledCode,
         spec: &ForLoopSpec,
