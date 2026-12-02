@@ -3,9 +3,9 @@
 //! A subscript's bracket content is the parameterization's argument list, so
 //! `R[(1, 2)]` and `R[$list]` pass one `List` where `R[1, 2]` passes two
 //! values. The compiler emits [`OpCode::WrapGroupedRoleArg`] between a
-//! bareword target and such a subscript. Only the runtime knows whether the bareword names a role:
-//! a sigilless list, a constant or a sub's result slices with the same list
-//! (`t[(0, 1)]` is `t[0, 1]`).
+//! bareword target and such a subscript. Only the runtime knows whether the
+//! bareword names a role: a sigilless list, a constant or a sub's result
+//! slices with the same list (`t[(0, 1)]` is `t[0, 1]`).
 use super::*;
 
 impl Interpreter {
@@ -24,11 +24,11 @@ impl Interpreter {
             _ => false,
         };
         if is_role_target && !matches!(self.stack[len - 1].view(), ValueView::Slip(_)) {
-            let list = self.stack.pop().unwrap();
-            self.stack.push(Value::array_with_kind(
-                Value::array_arc(vec![list]),
+            let index = std::mem::replace(&mut self.stack[len - 1], Value::NIL);
+            self.stack[len - 1] = Value::array_with_kind(
+                Value::array_arc(vec![index]),
                 crate::value::ArrayKind::List,
-            ));
+            );
         }
     }
 }
