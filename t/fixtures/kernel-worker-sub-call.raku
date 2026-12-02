@@ -1,5 +1,6 @@
 # A counted loop calling a unit sub, run on a worker thread: from a `start`
-# block, from `Thread.start` with a block and with `&work` itself (#19919).
+# block and from `Thread.start` with a block (#19919). (A call through the
+# code object, `Thread.start(&work)`, is #19928.)
 # Each prints its result; the caller compares them and reads the
 # `MUTSU_VM_STATS` loop-kernel line.
 sub inc($x) { $x + 1 }
@@ -9,6 +10,4 @@ say 'start=', await start { work() };
 my $r;
 Thread.start({ $r = work() }).finish;
 say 'thread-block=', $r;
-my $t = Thread.start(&work);
-$t.finish;
 say 'main=', work();

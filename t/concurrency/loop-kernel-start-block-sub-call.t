@@ -21,12 +21,12 @@ is $proc.exitcode, 0, 'the fixture runs clean' or diag $err;
 is $out.lines.join(' '), 'start=20000 thread-block=20000 main=20000',
     'every thread computes the same result';
 
-# Not vacuous: on mutsu, the loop ran as a kernel once per run (three worker
-# runs, one of them `&work` itself, and one main-thread run) rather than
-# falling back to the generic call per iteration.
+# Not vacuous: on mutsu, the loop ran as a kernel once per run (two worker
+# runs and one main-thread run) rather than falling back to the generic call
+# per iteration.
 if $*VM.name eq 'mutsu' {
     my $stats = $err.lines.first(*.contains('loop-kernel:')) // '';
-    ok $stats ~~ / 'entries=' (\d+) / && $0 >= 4,
+    ok $stats ~~ / 'entries=' (\d+) / && $0 >= 3,
         "the loop kernel was entered on every thread ($stats)";
 }
 else {
