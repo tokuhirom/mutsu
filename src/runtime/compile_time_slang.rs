@@ -71,7 +71,10 @@ impl Interpreter {
         // it is compiled: until the parse's nodes carry the meta-objects the
         // unit installs, such a slang keeps the activation interpreter's host,
         // whose actions the unit replays against the real objects (ADR-17243).
-        if hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
+        if std::env::var_os("MUTSU_EXPERIMENT_DECL_IN_PROCESS").is_none()
+            && hosted
+            && rules.iter().any(|rule| declares_through_host(&rule.name))
+        {
             return Ok(());
         }
         let mut declarators: Vec<_> = self

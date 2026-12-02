@@ -201,7 +201,12 @@ impl Interpreter {
                 .nested_method_captures
                 .remove(&(Symbol::intern(cx.name), index))
         });
-        let method_cell = crate::value::RoutineCell::default();
+        // A method a slang's action worked on at parse time keeps that
+        // object's cell: its composed roles, their attributes and its
+        // identity (ADR-19903).
+        let method_cell =
+            crate::runtime::minted_meta_objects::adopted_routine_cell(&decl.custom_traits)
+                .unwrap_or_default();
         let def = MethodDef {
             value_prototype: decl.value_prototype.map(|site| std::sync::Arc::new(
                 crate::value::RoutinePrototype::new(site, method_cell.clone()))),

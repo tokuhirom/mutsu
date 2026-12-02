@@ -1220,6 +1220,9 @@ fn routine_stand_in(
     let stand_in = interp.eval_rakuast_node(&Value::rakuast(Box::new(anonymous)));
     if let Ok(routine) = &stand_in {
         target.set_rakuast_memo_meta_object(routine.clone());
+        // A declarator's action at parse time: the unit adopts this object
+        // (ADR-19903).
+        crate::runtime::minted_meta_objects::note_stand_in(routine);
     }
     stand_in
 }
