@@ -557,14 +557,17 @@ mod vm_code_var_infix_lane;
 mod vm_decl_array_lane;
 mod vm_decl_lane;
 mod vm_exec_front;
+mod vm_grouped_role_arg;
 mod vm_hash_element_cell;
 mod vm_hash_key_user_str;
 mod vm_incdec_index_cells;
 mod vm_incdec_mixin_subscript;
+mod vm_index_range_slice;
 mod vm_index_var_ref;
 mod vm_index_zero_chain;
 #[cfg(feature = "jit")]
 mod vm_lean_store_slot;
+mod vm_list_slice_entry;
 mod vm_method_value;
 mod vm_mixin_type_new;
 mod vm_multidim_level_read;

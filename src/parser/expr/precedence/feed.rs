@@ -100,6 +100,10 @@ pub(in crate::parser::expr) fn leftward_source_list(input: &str, first: Expr) ->
     let mut rest = input;
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_infix_at(r) {
+            break;
+        }
         let Some(r) = r.strip_prefix(',').filter(|r| !r.starts_with(',')) else {
             break;
         };
