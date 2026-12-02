@@ -1078,6 +1078,7 @@ mod declaration_plan_tests {
 }
 mod adverb_interp;
 mod amp_scope;
+mod fatalize;
 mod attr_aggregate_slot;
 mod deferred_slip;
 mod lazy_named_arg;
@@ -1242,6 +1243,17 @@ pub(crate) struct Compiler {
     /// `CompiledFunction::captured_fatal_mode` at each sub/method body's own
     /// compile site.
     fatal_pragma_active: bool,
+    /// Whether the code being compiled is lexically inside a `try` block's
+    /// body (rakudo's `set-fatalize-failures`), including nested closures
+    /// and routines, so each call result passes `OpCode::FatalizeCallResult`
+    /// (#18624). `use fatal` (`fatal_pragma_active`) does the same.
+    fatalize_calls: bool,
+    /// The expressions (by address) whose call result is NOT fatalized: the
+    /// direct operand of a truth or definedness test (`r() || 5`,
+    /// `if r() {}`, `!r()`, `defined r()`), as in rakudo. Filled only in a
+    /// fatal scope, by the expression or statement that consumes the operand,
+    /// and drained when the operand is compiled.
+    fatalize_exempt: Vec<usize>,
     /// ADR-8751 stage 1: the lexical import set ids of the `use`-blocks
     /// enclosing the code being compiled, outermost first. A bareword call
     /// compiled while it is non-empty gets an `OpCode::LexImportCall`
@@ -2310,6 +2322,8 @@ impl Compiler {
             local_map: HashMap::new(),
             loop_exit_guards: Vec::new(),
             fatal_pragma_active: false,
+            fatalize_calls: false,
+            fatalize_exempt: Vec::new(),
             lexical_import_chain: Vec::new(),
             import_region_chain: Vec::new(),
             lexical_set_decl_mark: HashMap::new(),

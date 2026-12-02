@@ -5981,6 +5981,25 @@ impl Interpreter {
                     return Err(err);
                 }
             }
+            // Cost: O(1) — a tag probe of the top of the stack; a Failure is
+            // thrown as its own exception.
+            OpCode::FatalizeCallResult => {
+                // A routine returning an outer variable hands back its
+                // container; FATALIZE sees the value in it.
+                let failure = self.stack.last().and_then(|top| {
+                    if top.is_container_ref() {
+                        self.failure_to_runtime_error(&top.deref_container(), true)
+                    } else {
+                        self.failure_to_runtime_error(top, true)
+                    }
+                });
+                if let Some(mut err) = failure {
+                    self.sync_source_line(code, *ip);
+                    self.attach_backtrace_to_error(&mut err);
+                    return Err(err);
+                }
+                *ip += 1;
+            }
             // Cost: O(1) amortized at the throw: the backtrace string and structured Backtrace
             // are captured as a shared stack snapshot and rendered only when read
             // (attach_lazy_backtrace_to_error).
