@@ -1,5 +1,14 @@
 use super::*;
 
+/// The match context a substitution's replacement blocks have replaced:
+/// the first value of `$/` and of each capture name, held from the first
+/// match's publish to [`Interpreter::finish_subst_context`] after the last.
+#[derive(Default)]
+pub(super) struct SubstContextScope {
+    slash: Option<crate::env::SavedMatchVar>,
+    saved: Vec<(Symbol, Option<Value>)>,
+}
+
 /// The `:samecase`/`:samemark`/`:samespace` substitution adverbs, applied to a
 /// computed replacement against the matched text (shared with the `s///`
 /// operator via `apply_subst_case_transforms`).
@@ -116,6 +125,7 @@ impl Interpreter {
         captures: Option<&RegexCaptures>,
         orig_text: Option<&str>,
         transforms: SubstCaseTransforms,
+        scope: Option<&mut SubstContextScope>,
     ) -> Result<String, RuntimeError> {
         let cased = |s: String| -> String { transforms.apply(&s, matched_text) };
         if !is_closure {
@@ -165,8 +175,27 @@ impl Interpreter {
             _ => return Ok(replacement_str.to_string()),
         };
         if sub_data.compiled_code.is_some() && !sub_data.is_decl_expr_thunk {
-            let result =
-                self.call_compiled_subst_closure(&sub_data, matched_text, captures, orig_text)?;
+            let result = match scope {
+                Some(scope) => self.call_compiled_subst_closure(
+                    &sub_data,
+                    matched_text,
+                    captures,
+                    orig_text,
+                    scope,
+                ),
+                None => {
+                    let mut scope = SubstContextScope::default();
+                    let result = self.call_compiled_subst_closure(
+                        &sub_data,
+                        matched_text,
+                        captures,
+                        orig_text,
+                        &mut scope,
+                    );
+                    self.finish_subst_context(scope);
+                    result
+                }
+            }?;
             return Ok(cased(result.to_string_value()));
         }
         // TODO: compile to bytecode — a replacement Sub without `compiled_code`
@@ -254,48 +283,119 @@ impl Interpreter {
         matched_text: &str,
         captures: Option<&RegexCaptures>,
         orig_text: Option<&str>,
+        scope: &mut SubstContextScope,
     ) -> Result<Value, RuntimeError> {
         let (topic, context) = Self::subst_match_context(matched_text, captures, orig_text);
         let topic_sym = crate::symbol::wk::topic();
         let saved_topic = self.env.get_sym(topic_sym).cloned();
-        // `$/` goes through the binding the block shares with its scope
-        // (`env::routine_owned`); the capture views are published by name.
-        let mut saved_slash = None;
-        let saved_context: Vec<(Symbol, Option<Value>)> = context
-            .into_iter()
-            .filter_map(|(name, value)| {
-                if name == crate::symbol::wk::match_var() {
-                    saved_slash = Some(self.env.publish_match_var(value));
-                    return None;
-                }
-                let old = self.env.get_sym(name).cloned();
-                self.env.insert_sym(name, value);
-                Some((name, old))
-            })
-            .collect();
+        self.publish_subst_context(scope, context);
         let takes_arg = !sub_data.empty_sig
             && (sub_data.is_bare_block
                 || !sub_data.params.is_empty()
                 || !sub_data.param_defs.is_empty());
         let args = if takes_arg { vec![topic] } else { Vec::new() };
         let result = self.vm_call_on_value(Value::sub_value(sub_data.clone()), args, None);
-        if let Some(saved) = saved_slash {
-            self.env.restore_match_var(saved);
-        }
-        for (name, old) in saved_context {
-            match old {
-                Some(v) => {
-                    self.env.insert_sym(name, v);
-                }
-                None => {
-                    self.env.remove_sym(name);
-                }
-            }
-        }
         if let Some(topic) = saved_topic {
             self.env.insert_sym(topic_sym, topic);
         }
         result
+    }
+
+    /// The subject with every match in `selected` replaced, in order. A
+    /// replacement block's match context is published per match and put back
+    /// once, after the last (see [`Self::publish_subst_context`]).
+    // Cost: O(n) plus one replacement per match, n = chars of the subject.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn subst_replace_matches(
+        &mut self,
+        chars: &[char],
+        selected: &[RegexCaptures],
+        text: &str,
+        replacement_val: &Option<Value>,
+        is_closure: bool,
+        replacement_str: &str,
+        transforms: SubstCaseTransforms,
+    ) -> Result<String, RuntimeError> {
+        let mut result = String::new();
+        let mut last_end = 0;
+        let mut scope = SubstContextScope::default();
+        for captures in selected {
+            result.extend(&chars[last_end..captures.from]);
+            let matched_text: String = chars[captures.from..captures.to].iter().collect();
+            let repl = self.eval_subst_replacement_cased(
+                replacement_val,
+                is_closure,
+                replacement_str,
+                &matched_text,
+                Some(captures),
+                Some(text),
+                transforms,
+                Some(&mut scope),
+            );
+            let repl = match repl {
+                Ok(repl) => repl,
+                Err(e) => {
+                    self.finish_subst_context(scope);
+                    return Err(e);
+                }
+            };
+            result.push_str(&repl);
+            last_end = captures.to;
+        }
+        self.finish_subst_context(scope);
+        result.extend(&chars[last_end..]);
+        Ok(result)
+    }
+
+    /// Publish one match's context (`$/`, `$0`.., `$<name>`) for its
+    /// replacement block. The first publish of a name saves what it held;
+    /// [`Self::finish_subst_context`] puts every saved name back once, after
+    /// the last match, instead of after every match of a `:g` substitution.
+    /// A name an earlier match published and this one does not is put back
+    /// here, so each block sees exactly what a per-match restore would show.
+    // Cost: O(c * s), c = names in `context`, s = names saved so far (both
+    // the pattern's capture count plus one).
+    fn publish_subst_context(
+        &mut self,
+        scope: &mut SubstContextScope,
+        context: Vec<(Symbol, Value)>,
+    ) {
+        let match_sym = crate::symbol::wk::match_var();
+        for (name, old) in &scope.saved {
+            if !context.iter().any(|(n, _)| n == name) {
+                match old {
+                    Some(v) => self.env.insert_sym(*name, v.clone()),
+                    None => self.env.remove_sym(*name),
+                };
+            }
+        }
+        for (name, value) in context {
+            if name == match_sym {
+                // `$/` goes through the binding the block shares with its
+                // scope (`env::routine_owned`).
+                let saved = self.env.publish_match_var(value);
+                scope.slash.get_or_insert(saved);
+                continue;
+            }
+            if !scope.saved.iter().any(|(n, _)| *n == name) {
+                scope.saved.push((name, self.env.get_sym(name).cloned()));
+            }
+            self.env.insert_sym(name, value);
+        }
+    }
+
+    /// Put back everything [`Self::publish_subst_context`] replaced.
+    // Cost: O(s), s = names saved.
+    pub(super) fn finish_subst_context(&mut self, scope: SubstContextScope) {
+        if let Some(saved) = scope.slash {
+            self.env.restore_match_var(saved);
+        }
+        for (name, old) in scope.saved {
+            match old {
+                Some(v) => self.env.insert_sym(name, v),
+                None => self.env.remove_sym(name),
+            };
+        }
     }
 
     /// The topic a replacement block sees for one match (the `$/` Match, or
