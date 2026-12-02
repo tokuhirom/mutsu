@@ -90,6 +90,12 @@ pub(super) fn trace_recording(node: &ErasedGc, visit: &mut dyn FnMut(&ErasedGc))
     }
 }
 
+/// How many nodes are parked, for the `MUTSU_GC_LOG` summary.
+// Cost: O(1).
+pub(super) fn len() -> usize {
+    parked().lock().map_or(0, |map| map.len())
+}
+
 /// Whether a parked node is due to be offered again, or a dead one can be let
 /// go: a collect with an empty candidate buffer still runs for it.
 // Cost: O(p), p = the probes of every parked node.

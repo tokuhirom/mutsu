@@ -32,7 +32,7 @@ is $destroyed, 20, 'a Seq cycle is reclaimed once the other holder lets go';
     for ^20 {
         my $h = Holder.new;
         $h.g = slip($h, 1);
-        @keep.push: $h.g;
+        @keep[$_] := $h.g;
     }
     $*VM.request-garbage-collection;
     @keep = ();

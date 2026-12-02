@@ -522,8 +522,10 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
             String::new()
         };
         eprintln!(
-            "[mutsu gc] end cycle={cycle} traced={} revived={} reclaimed={reclaimed_nodes}{cycles_field} roots={roots_scanned} pause_ns={pause_ns}",
-            m.traced, m.revived,
+            "[mutsu gc] end cycle={cycle} traced={} revived={} reclaimed={reclaimed_nodes}{cycles_field} roots={roots_scanned} parked={} pause_ns={pause_ns}",
+            m.traced,
+            m.revived,
+            super::parked::len(),
         );
     }
 
