@@ -1,6 +1,6 @@
 # ADR-19903: A slang declarator's meta-object is minted at parse time and adopted by the unit
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-02, maintainer approval)
 - **Date**: 2026-12-02
 - **Issue**: [#19903](https://github.com/tokuhirom/mutsu/issues/19903), sub-issue of
   [#17558](https://github.com/tokuhirom/mutsu/issues/17558)
@@ -64,7 +64,7 @@ Moving these slangs in process without changing who builds the object does not w
 parse-time action would act on a stand-in, and the replay would then run the same effects a
 second time, in the same interpreter (a registry push twice, a counter bumped twice).
 
-## 2. Decision (proposed)
+## 2. Decision
 
 **The object a hosted declarator production declares is minted at parse time, in the program's
 interpreter. The node keeps it, and the unit adopts that same object when it registers the
@@ -113,8 +113,18 @@ Removing those is not part of this decision.
 
 ### 2.4 Analysis never executes
 
-Unchanged from ADR-17558 §2.5 and `docs/security.md`. A parse-only path (`--dump-*`, the LSP,
-`src/analysis/`) hosts no slang, so it never reaches the minting step.
+Unchanged from ADR-17558 §2.5 and `docs/security.md`. Minting runs only while the program is
+being compiled by the trusted interpreter that will run it. A parse-only path (`--dump-*`,
+`crates/mutsu-lsp`, `src/analysis/`) hosts no slang and stays gated off from the minting step,
+and a test pins that.
+
+### 2.5 Conditions of the approval (2026-12-02)
+
+- **Precompilation.** A module whose own compile runs a declarator slang keeps the current path
+  (activation interpreter and replay) until the precomp question in §5 is settled.
+- **No dual path.** The three replay mechanisms (§2.3) are retired in the same campaign that
+  moves declarator slangs in process. The precomp exception above is the only path that keeps
+  them, and only until §5's precomp question is decided.
 
 ## 3. Consequences
 
