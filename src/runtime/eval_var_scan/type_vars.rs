@@ -1,23 +1,26 @@
 //! `$?ROLE` and `$?CLASS` in an `EVAL` snippet (#16099).
 //!
-//! Both are lexicals of a role or class body. A snippet sees them only where
-//! a role or class encloses it lexically: a method, a nested block or sub of
-//! one, the type body itself, or a type the snippet declares. A sub that a
-//! role's or class's method merely calls does not see its caller's, and
-//! rakudo raises `X::Undeclared` at compile time.
+//! Both are fixed names of a role or class body (`symbol::wk::role_decl` /
+//! `class_decl`). A snippet sees them only where a role or class encloses it
+//! lexically: a method, a nested block or sub of one, the type body itself, or
+//! a type the snippet declares. A sub that a role's or class's method merely
+//! calls does not see its caller's, and rakudo raises `X::Undeclared` at
+//! compile time.
 use super::*;
+use crate::symbol::wk;
 
 impl UndeclaredVars<'_> {
     /// The verdict on `$?ROLE` / `$?CLASS`, or `None` for any other name.
-    // Cost: O(d) hash probes, d = scopes and env tiers.
+    // Cost: O(d), d = the snippet's scopes.
     pub(super) fn undeclared_type_var(&self, name: &str) -> Option<Option<Undeclared>> {
-        if !matches!(name, "?ROLE" | "?CLASS") {
+        let sym = Symbol::lookup(name)?;
+        if sym != wk::role_decl() && sym != wk::class_decl() {
             return None;
         }
         let declared = self.is_declared(name)
             || self.caller_scope_declares(name)
-            || self.env_declares(name)
-            || self.in_type_body_declaring(name);
+            || self.interp.frame_fixture_value(sym).is_some()
+            || self.in_type_body_declaring(sym);
         Some((!declared).then(|| ("$", name.to_string(), Vec::new())))
     }
 
@@ -25,22 +28,23 @@ impl UndeclaredVars<'_> {
     /// role's `$?ROLE` too.
     // Cost: O(1).
     pub(super) fn declare_type_body_vars(&mut self, stmt: &Stmt) {
-        self.declare("?CLASS");
+        self.declare(&wk::class_decl().resolve());
         if matches!(stmt, Stmt::RoleDecl { .. }) {
-            self.declare("?ROLE");
+            self.declare(&wk::role_decl().resolve());
         }
     }
 
     /// Whether the `EVAL` runs in the body of the class (for `$?CLASS`) or
-    /// role (for `$?ROLE`) it is lexically inside: a type body's own
-    /// statements bind no `?CLASS`/`?ROLE` entry, a method's do.
+    /// role (for `$?ROLE`) it is lexically inside. A type body's own
+    /// statements run with no method record to ask.
     // Cost: O(1) registry probes.
-    fn in_type_body_declaring(&self, name: &str) -> bool {
+    fn in_type_body_declaring(&self, sym: Symbol) -> bool {
         let package = self.interp.current_package_sym().resolve();
         let is_role = self.interp.is_role(&package);
-        match name {
-            "?CLASS" => is_role || self.interp.registry().classes.contains_key(package.as_str()),
-            _ => is_role,
+        if sym == wk::class_decl() {
+            is_role || self.interp.registry().classes.contains_key(package.as_str())
+        } else {
+            is_role
         }
     }
 }
