@@ -301,6 +301,14 @@ pub(crate) fn match_user_declared_infix_symbol_op(input: &str) -> Option<(String
                         b'?' => matches!(next, Some(b'&' | b'|' | b'^')),
                         b'*' => next == Some(b'*'),
                         b'/' => next == Some(b'/'),
+                        // `&&`, `||`, `^^`, `%%` and the ranges `..` / `^..`
+                        // (#19921: Duckula's `multi sub infix:<&>` made every
+                        // later `&&` in the file a parse error).
+                        b'&' => next == Some(b'&'),
+                        b'|' => next == Some(b'|'),
+                        b'^' => matches!(next, Some(b'^' | b'.')),
+                        b'%' => next == Some(b'%'),
+                        b'.' => next == Some(b'.'),
                         _ => false,
                     };
                     if longer_builtin {

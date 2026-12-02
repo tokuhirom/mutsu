@@ -4781,6 +4781,13 @@ pub(crate) enum OpCode {
     /// its resume point. See `user_throw` for when execution can continue. `die`
     /// used as an expression (`$x // die "..."`) compiles to a `CallFunc`, not to
     /// this op.
+    /// In a fatal scope (a `try` block's body, or under `use fatal`), the
+    /// compiler emits this after each sub or method call whose result is a
+    /// value (#18624). It mirrors rakudo's `FATALIZE(Failure:D)`: a Failure
+    /// on top of the stack is thrown with its exception, whether or not it
+    /// was handled. Anything else stays on the stack untouched. Stack:
+    /// `[result] -> [result]`.
+    FatalizeCallResult,
     Die {
         /// ADR-0072: emitted for a user `die` *statement* (`Stmt::Die`), which is
         /// in sink position and pushes nothing. Only such a site is eligible for
@@ -7483,6 +7490,11 @@ pub(crate) struct CompiledCode {
     /// which resets `Interpreter::lexical_fatal_mode` from it at entry
     /// (#11391). False for every other chunk.
     pub(crate) method_fatal_pragma: bool,
+    /// Whether this closure body was compiled in a fatal scope (inside a
+    /// `try` block or under `use fatal`), so its call results pass
+    /// [`OpCode::FatalizeCallResult`] (#18624). A carrier that recompiles the
+    /// body (the inline map/grep loop) compiles it the same way.
+    pub(crate) fatalize_calls: bool,
     /// Whether this chunk is compiled under `use v6.c`, where `$_` is
     /// dynamic, so it may read or assign a caller's `$_` through `CALLER::`;
     /// from 6.d on such an access is `X::Caller::NotDynamic` (#18988).
@@ -9158,6 +9170,7 @@ impl CompiledCode {
             is_routine: false,
             lexically_in_routine: false,
             method_fatal_pragma: false,
+            fatalize_calls: false,
             caller_topic_dynamic: false,
             succeed_passes_through: false,
             reads_topic: false,

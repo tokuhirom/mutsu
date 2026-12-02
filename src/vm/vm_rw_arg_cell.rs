@@ -99,8 +99,8 @@ impl Interpreter {
         }
     }
 
-    /// Publish the caller's shared cell for a scalar `is rw`/`is raw` argument
-    /// into env before the general binder runs (#12907).
+    /// Publish the caller's shared cell for a scalar `is rw`/`is raw` or
+    /// sigilless argument into env before the general binder runs (#12907).
     ///
     /// A frame entered through the light path keeps an `is rw` parameter only in
     /// its local slot, as a shared `ContainerRef` cell (ADR-0109); env has no
@@ -118,7 +118,8 @@ impl Interpreter {
             .filter(|pd| !pd.is_invocant && !pd.named)
             .enumerate()
         {
-            if !pd.traits.iter().any(|t| t == "rw" || t == "raw") {
+            // A sigilless `\c` is implicitly raw (#19897).
+            if !pd.sigilless && !pd.traits.iter().any(|t| t == "rw" || t == "raw") {
                 continue;
             }
             let Some(arg) = args.get(idx) else { break };

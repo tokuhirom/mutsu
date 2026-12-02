@@ -4,7 +4,7 @@ our $Mutsu::Slang::Host::A;
 our $Mutsu::Slang::Host::Roles;
 # `$*ORIGIN-SOURCE` of a statement override: the unit the statement is in.
 class Mutsu::Slang::Host::OriginSource { has $.original-file }
-sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$block, Int :$pos = 0, Int :$to, :$file, :$compose-only) {
+sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$block, Int :$pos = 0, Int :$to, :$file, :$compose-only, Mu :$package, :$in-process) {
     # The composed grammar is a type object, which is never `.defined`: key the
     # cache on the roles it was composed from, so it is built once per slang
     # registration rather than once per production.
@@ -46,7 +46,12 @@ sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$blo
         $Mutsu::Slang::Host::A."$rule"($core);
         return ($core.to, $core.ast);
     }
-    my $*R = Mutsu::Slang::Host::Resolver.new;
+    # An in-process host runs in the unit's own interpreter: its resolver
+    # answers the package the production stands in and GLOBAL, the real ones
+    # (ADR-19903); the activation host's are scratch packages.
+    my $*R = $in-process
+        ?? Mutsu::Slang::Host::Resolver.new(:known, :$package, :global(GLOBAL))
+        !! Mutsu::Slang::Host::Resolver.new;
     my $*CU = Mutsu::Slang::Host::CompUnit.new;
     $Mutsu::Slang::Host::Built = Nil;
     # A wrapped statement list runs in the scope rakudo's `<block>` / `method-def`

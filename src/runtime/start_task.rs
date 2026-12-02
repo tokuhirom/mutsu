@@ -245,6 +245,63 @@ pub(crate) fn frame_can_replay(params: &[crate::ast::ParamDef], cc: &CompiledCod
         })
 }
 
+impl crate::value::promise_wake::TracedWaiter for StartTask {
+    /// The handles the parked frames own outright: their local slots, saved
+    /// operand stacks and loop resume records (iteration items and
+    /// body-relative stacks), and the task's own handle on its block. The
+    /// task's interpreter, each frame's env and a lazy gather's list are not
+    /// reported: they may share structure with other threads, and a handle
+    /// left out only keeps its node alive (see the trait).
+    // Cost: O(n), n = local slots, stack values and resume-record values of
+    // the parked frames.
+    fn trace(&self, visit: &mut dyn FnMut(&crate::gc::ErasedGc)) {
+        self.block.gc_trace(visit);
+        for frame in &self.parked {
+            for value in frame.locals.iter().chain(&frame.stack) {
+                value.gc_trace(visit);
+            }
+            let mut resume = frame.loop_resume.as_ref();
+            while let Some(state) = resume {
+                match state {
+                    crate::value::ForLoopResumeState::List {
+                        items, body_stack, ..
+                    } => {
+                        for value in items.iter().chain(body_stack) {
+                            value.gc_trace(visit);
+                        }
+                    }
+                    crate::value::ForLoopResumeState::IntRange { body_stack, .. }
+                    | crate::value::ForLoopResumeState::TryCatch { body_stack, .. } => {
+                        for value in body_stack {
+                            value.gc_trace(visit);
+                        }
+                    }
+                    _ => {}
+                }
+                resume = state.inner_state();
+            }
+        }
+    }
+
+    // Cost: O(1).
+    fn into_waiter(self: Box<Self>) -> crate::value::PromiseWaiter {
+        Box::new(move |_, _, _, _| {
+            let promise = self.promise.clone();
+            crate::runtime::worker_pool::submit_or_reject(
+                move || self.run(),
+                move |err| {
+                    let error_val = err
+                        .to_runtime_error()
+                        .exception
+                        .map(|ex| *ex)
+                        .unwrap_or_else(|| Value::str(err.message()));
+                    promise.break_with(error_val, String::new(), String::new());
+                },
+            );
+        })
+    }
+}
+
 /// One `start` block's work: run `block` on `interp` and resolve `promise`
 /// with the outcome.
 pub(crate) struct StartTask {
@@ -347,21 +404,12 @@ impl StartTask {
     /// resumes in the order every other subscriber is woken. A resolution
     /// that already happened submits it at once.
     // Cost: O(1).
+    ///
+    /// The task is queued as a traced subscriber: a promise reachable only
+    /// from the parked frame is a cycle the collector can then reclaim,
+    /// task and all (#19819).
     fn wait_for(self, on: crate::value::SharedPromise) {
-        on.on_resolve(Box::new(move |_, _, _, _| {
-            let promise = self.promise.clone();
-            crate::runtime::worker_pool::submit_or_reject(
-                move || self.run(),
-                move |err| {
-                    let error_val = err
-                        .to_runtime_error()
-                        .exception
-                        .map(|ex| *ex)
-                        .unwrap_or_else(|| Value::str(err.message()));
-                    promise.break_with(error_val, String::new(), String::new());
-                },
-            );
-        }));
+        on.on_resolve_traced(Box::new(self));
     }
 
     /// The body returned `result`.

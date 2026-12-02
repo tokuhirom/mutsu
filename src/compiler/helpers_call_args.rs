@@ -1396,6 +1396,11 @@ impl Compiler {
     /// value it holds. No-op when the tail is any other shape.
     // Cost: O(1).
     pub(super) fn demote_trailing_values_call_to_read(&mut self) {
+        // A fatal scope's call-result check may follow the call (#18624).
+        let mut at = self.code.ops.len().saturating_sub(1);
+        if at > 0 && matches!(self.code.ops.get(at), Some(OpCode::FatalizeCallResult)) {
+            at -= 1;
+        }
         let Some(OpCode::CallMethodMut {
             name_idx,
             arity: 0,
@@ -1403,7 +1408,7 @@ impl Compiler {
             quoted,
             arg_sources_idx: None,
             ..
-        }) = self.code.ops.last()
+        }) = self.code.ops.get(at)
         else {
             return;
         };
@@ -1420,9 +1425,7 @@ impl Compiler {
             quoted: *quoted,
             arg_sources_idx: None,
         };
-        if let Some(last) = self.code.ops.last_mut() {
-            *last = demoted;
-        }
+        self.code.ops[at] = demoted;
     }
 
     pub(super) fn insert_accessor_ref_marker(&mut self, marker: OpCode) {
@@ -1440,7 +1443,11 @@ impl Compiler {
                 // — `positional_arg_source_name` does not match
                 // `Expr::MethodCall` — so skipping it here cannot walk past an
                 // unrelated `WrapVarRef` belonging to a different argument.
-                OpCode::Decont | OpCode::ContainerizePair | OpCode::WrapVarRef { .. } => i -= 1,
+                // A fatal scope's call-result check follows its call (#18624).
+                OpCode::Decont
+                | OpCode::ContainerizePair
+                | OpCode::WrapVarRef { .. }
+                | OpCode::FatalizeCallResult => i -= 1,
                 OpCode::CallMethod { .. }
                 | OpCode::CallMethodMut { .. }
                 | OpCode::CallMethodDynamic { .. }

@@ -304,6 +304,7 @@ impl Interpreter {
             | OpCode::CStyleLoop { .. }
             | OpCode::Default { .. }
             | OpCode::Die { .. }
+            | OpCode::FatalizeCallResult
             | OpCode::ForLoop(..)
             | OpCode::GetCaptureVar(..)
             | OpCode::GetCodeVar(..)

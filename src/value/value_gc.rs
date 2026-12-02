@@ -72,9 +72,18 @@ impl Trace for super::PairData {
 /// use-after-free — which the proper (larger) fix of promoting these wrappers
 /// to real `Gc` nodes would recover. A collect is stop-the-world (no mutator
 /// runs), so `strong_count` is frozen and every phase reads the same value.
+///
+/// A shared wrapper is reported to the collector (`note_shared_edge`), which
+/// offers its holder to a later collect once the wrapper is uniquely owned
+/// again (#19779): without that, the other holder's later drop is a plain
+/// `Arc` decrement that never offers the cycle again.
 #[inline]
-fn uniquely_owned<T>(arc: &Arc<T>) -> bool {
-    Arc::strong_count(arc) == 1
+fn uniquely_owned<T: Send + Sync + 'static>(arc: &Arc<T>) -> bool {
+    if Arc::strong_count(arc) == 1 {
+        return true;
+    }
+    crate::gc::note_shared_edge(arc);
+    false
 }
 
 /// Recurse into a shared `Arc<Vec<Value>>` sequence only when uniquely owned.
@@ -263,13 +272,20 @@ impl Trace for (Mutex<PromiseState>, Condvar) {
             if let Some(scheduler) = &state.scheduler {
                 scheduler.gc_trace(visit);
             }
+            // A parked task's frame (#19819): a promise only that frame
+            // references is a cycle through its subscriber list.
+            for subscriber in &state.waiters {
+                subscriber.gc_trace(visit);
+            }
         }
     }
     fn drop_gc_edges(&mut self) {
         if let Ok(state) = self.0.get_mut() {
             state.result = Value::Nil;
             state.scheduler = None;
-            state.waiters.clear();
+            // Dropped once the collect has released the world: a parked
+            // task's drop takes its whole interpreter down.
+            super::promise_wake::detach_subscribers(std::mem::take(&mut state.waiters));
         }
     }
 }

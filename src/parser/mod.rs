@@ -254,6 +254,13 @@ pub(crate) fn unit_provides_name(name: &str) -> bool {
     stmt::simple::is_declared_symbol_name(name) || stmt::simple::is_imported_function(name)
 }
 
+/// The package a statement at the parse position stands in (see
+/// `stmt::simple::statement_package`); `None` at the top level.
+// Cost: O(d), d = enclosing package depth.
+pub(crate) fn statement_package_name() -> Option<String> {
+    stmt::simple::statement_package()
+}
+
 /// See `stmt::simple::scanned_module_value_terms`.
 pub(crate) fn scanned_module_value_terms(path: &std::path::Path) -> Option<Vec<String>> {
     stmt::simple::scanned_module_value_terms(path)

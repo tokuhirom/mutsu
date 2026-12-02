@@ -294,6 +294,8 @@ impl Compiler {
             .and_then(|s| Self::is_definite_return_spec(s))
             .unwrap_or(false);
         let mut sub_compiler = Compiler::new();
+        // A routine nested in a fatal scope fatalizes its call results too.
+        sub_compiler.fatalize_calls = self.fatalize_active();
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
@@ -975,6 +977,7 @@ impl Compiler {
                 expr,
                 Expr::Index { .. } | Expr::MultiDimIndex { .. } | Expr::Ternary { .. }
             )
+            || matches!(expr, Expr::Var(name) if self.rw_tail_fresh_vars.contains(name.as_str()))
     }
 
     pub(super) fn compile_routine_tail_expr(&mut self, expr: &Expr) {
@@ -1490,33 +1493,12 @@ impl Compiler {
         let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
         let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
         let mut sub_compiler = Compiler::new();
+        // A closure nested in a fatal scope fatalizes its call results too.
+        sub_compiler.fatalize_calls = self.fatalize_active();
         sub_compiler.rw_tail = rw_tail;
         sub_compiler.rw_tail_block = rw_tail_block;
         if rw_tail_block {
-            sub_compiler.block_value_params = param_defs
-                .iter()
-                .filter(|pd| {
-                    !pd.name.is_empty()
-                        && !pd.sigilless
-                        && !pd.slurpy
-                        && !pd.double_slurpy
-                        && !pd.name.starts_with(['@', '%', '&'])
-                        && !pd
-                            .traits
-                            .iter()
-                            .any(|t| matches!(t.as_str(), "rw" | "raw" | "copy"))
-                })
-                .map(|pd| pd.name.clone())
-                .collect();
-            // A parameter with no `ParamDef` (a placeholder / simple pointy
-            // parameter) has no traits: it is a plain value parameter.
-            for p in params {
-                if !param_defs.iter().any(|pd| &pd.name == p) {
-                    sub_compiler
-                        .block_value_params
-                        .insert(p.trim_start_matches('$').to_string());
-                }
-            }
+            sub_compiler.block_value_params = block_value_param_names(params, param_defs);
         }
         sub_compiler.promoted_expr_decl_names = promoted_decls.iter().cloned().collect();
         sub_compiler.decl_initializer_aggregates = self.decl_initializer_aggregates.clone();
@@ -2107,6 +2089,7 @@ impl Compiler {
         // ADR-0050: the definition-site half of the classification, recorded
         // so a carrier recompile of this body can honour it.
         sub_compiler.code.lexically_in_routine = sub_compiler.return_lexically_in_routine();
+        sub_compiler.code.fatalize_calls = sub_compiler.fatalize_calls;
         sub_compiler.code.succeed_passes_through = !Self::body_has_toplevel_when(body);
         // Use the sub_compiler's source line if a SetLine was processed
         // within the body, otherwise fall back to the parent compiler's
@@ -2175,4 +2158,37 @@ impl Compiler {
         sub_compiler.code.package = Some(sub_compiler.compile_time_package_sym());
         sub_compiler.code
     }
+}
+
+/// The plain (non-`rw`/`raw`/`copy`) scalar parameters of a Block body, whose
+/// bare tail reads the value rather than handing out a container
+/// (`Compiler::block_value_params`).
+// Cost: O(p), p = the block's parameters.
+pub(crate) fn block_value_param_names(
+    params: &[String],
+    param_defs: &[crate::ast::ParamDef],
+) -> std::collections::HashSet<String> {
+    let mut names: std::collections::HashSet<String> = param_defs
+        .iter()
+        .filter(|pd| {
+            !pd.name.is_empty()
+                && !pd.sigilless
+                && !pd.slurpy
+                && !pd.double_slurpy
+                && !pd.name.starts_with(['@', '%', '&'])
+                && !pd
+                    .traits
+                    .iter()
+                    .any(|t| matches!(t.as_str(), "rw" | "raw" | "copy"))
+        })
+        .map(|pd| pd.name.clone())
+        .collect();
+    // A parameter with no `ParamDef` (a placeholder / simple pointy
+    // parameter) has no traits: it is a plain value parameter.
+    for p in params {
+        if !param_defs.iter().any(|pd| &pd.name == p) {
+            names.insert(p.trim_start_matches('$').to_string());
+        }
+    }
+    names
 }

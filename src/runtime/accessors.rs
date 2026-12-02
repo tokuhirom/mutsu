@@ -311,6 +311,19 @@ impl Interpreter {
         &self,
         value: &Value,
     ) -> Option<RuntimeError> {
+        self.failure_to_runtime_error(value, false)
+    }
+
+    /// The error a `Failure` value throws, or `None` for anything else. A
+    /// handled Failure counts only when `include_handled` is set: rakudo's
+    /// `FATALIZE(Failure:D)` throws it anyway, while the value-flow checks
+    /// of `use fatal` skip it (#18624).
+    // Cost: O(1) — a tag probe for a non-Failure.
+    pub(crate) fn failure_to_runtime_error(
+        &self,
+        value: &Value,
+        include_handled: bool,
+    ) -> Option<RuntimeError> {
         // The class is read off a plain `Instance` by a tag probe: almost
         // every sunk value is something else, which `view()` would decode,
         // and a lazy Match (never a Failure) is not materialized by the
@@ -324,7 +337,7 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = value.view() else {
             return None;
         };
-        if value.is_failure_handled() {
+        if !include_handled && value.is_failure_handled() {
             return None;
         }
         if let Some(exception) = attributes.as_map().get("exception") {
