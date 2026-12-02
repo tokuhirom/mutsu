@@ -1,0 +1,154 @@
+//! Which declaration a refutable call is judged against (#18874): the
+//! unit's own `sub` or `multi` candidates ([`callees`]), or the `sub` a
+//! nested scope around the call declared ([`Survey::inner_callee`]).
+
+use std::collections::{HashMap, HashSet};
+
+use crate::ast::{Expr, ParamDef, Stmt};
+
+use super::{InnerSub, Interpreter, Rules, Site, Survey};
+
+impl<'ast> Survey<'ast> {
+    // Cost: O(d), d = nesting depth of the call.
+    pub(super) fn push_site(&mut self, name: &'ast str, args: Vec<&'ast Expr>) {
+        self.sites.push(Site {
+            name,
+            args,
+            span: self.span,
+            scopes: self.scopes.get(1..).unwrap_or_default().to_vec(),
+            order: self.order,
+        });
+    }
+
+    /// Which declaration a call of `site` reaches, when a nested scope
+    /// around it declares the name (rakudo's optimizer judges the call
+    /// against that one): `Some(None)` when the call cannot be judged (a
+    /// `multi` there joins the outer candidates; a declaration that cannot be
+    /// judged), `Some(Some(params))` for an `only` sub it can judge, `None`
+    /// when the call reaches the unit's own declaration. A nested
+    /// declaration the call comes before is not the one rakudo's optimizer
+    /// sees: the call is judged against the next one out.
+    // Cost: O(d * i), d = nesting depth, i = nested `sub` declarations.
+    pub(super) fn inner_callee(&self, site: &Site<'ast>) -> Option<Option<&'ast [ParamDef]>> {
+        for &scope in site.scopes.iter().rev() {
+            let here: Vec<&InnerSub<'ast>> = self
+                .inner_subs
+                .iter()
+                .filter(|sub| sub.scope == scope && sub.name == site.name)
+                .collect();
+            if here.is_empty() {
+                continue;
+            }
+            let judged: Vec<Option<(bool, &'ast [ParamDef])>> =
+                here.iter().map(|sub| judgeable_sub(sub.stmt)).collect();
+            if judged.iter().any(|j| j.is_none_or(|(multi, _)| multi)) {
+                return Some(None);
+            }
+            if !here.iter().any(|sub| sub.order < site.order) {
+                continue;
+            }
+            return Some(match judged.as_slice() {
+                [Some((false, params))] => Some(*params),
+                _ => None,
+            });
+        }
+        None
+    }
+}
+
+/// Core traits, which leave the signature as written.
+const CORE_TRAITS: &[&str] = &["DEPRECATED", "test-assertion", "implementation-detail"];
+const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly"];
+
+/// The callees the pass judges, by name: an `only` sub declared once at the
+/// unit's top level, or the unit's top-level `multi` candidates (with their
+/// `proto`, if any) when the name is declared nowhere else; never a name
+/// written as `&name`.
+// Cost: O(s), s = top-level statements.
+pub(super) fn callees<'ast>(
+    stmts: &'ast [Stmt],
+    survey: &Survey<'_>,
+) -> HashMap<&'ast str, (Rules, Vec<&'ast [ParamDef]>)> {
+    let mut found: HashMap<&str, (Rules, Vec<&[ParamDef]>)> = HashMap::new();
+    let mut protos: HashMap<&str, usize> = HashMap::new();
+    let mut traited: HashSet<&str> = HashSet::new();
+    for stmt in stmts {
+        match stmt {
+            Stmt::SubDecl { name, .. } => {
+                let Some((multi, params)) = judgeable_sub(stmt) else {
+                    traited.insert(name.as_str());
+                    continue;
+                };
+                let rules = if multi { Rules::Multi } else { Rules::Only };
+                let entry = found.entry(name.as_str()).or_insert((rules, Vec::new()));
+                if entry.0 != rules {
+                    entry.1.clear();
+                    entry.0 = Rules::Only;
+                    continue;
+                }
+                entry.1.push(params);
+            }
+            Stmt::ProtoDecl { name, .. } => *protos.entry(name.as_str()).or_insert(0) += 1,
+            _ => {}
+        }
+    }
+    found.retain(|name, (rules, candidates)| {
+        if traited.contains(name) {
+            return false;
+        }
+        let protos = protos.get(name).copied().unwrap_or(0);
+        let declared = survey.decls.get(*name).copied().unwrap_or(0);
+        // A `multi` adds to the candidates a core routine of the same name
+        // already has (`multi min(Int $a)`), which the unit does not show.
+        let whole = match rules {
+            Rules::Only => candidates.len() == 1 && protos == 0,
+            Rules::Multi => {
+                !candidates.is_empty()
+                    && protos <= 1
+                    && !survey.imports
+                    && !survey.code_refs.contains(*name)
+                    && !Interpreter::is_builtin_function(name)
+                    && !Interpreter::is_test_function_name(name)
+            }
+        };
+        // The unit's own declarations: every declaration of the name, less
+        // the `sub`s in nested scopes (judged per call, `Survey::inner_callee`)
+        // and the methods (which no call by name reaches).
+        let nested = survey.inner_subs.iter().filter(|sub| sub.name == *name).count()
+            + survey.methods.get(*name).copied().unwrap_or(0);
+        whole
+            && declared.checked_sub(nested) == Some(candidates.len() + protos)
+            && !survey.code_vars.contains(*name)
+    });
+    found
+}
+
+/// A `sub` declaration the pass can judge, as whether it is a `multi` and
+/// its parameters: a plain name, one signature, and no user trait. A user
+/// trait runs at BEGIN time and can rewrite the signature (Deps' `is
+/// injected` makes every parameter optional); `__` traits are mutsu's
+/// internal markers.
+// Cost: O(t + p), t = traits, p = parameters.
+fn judgeable_sub(stmt: &Stmt) -> Option<(bool, &[ParamDef])> {
+    let Stmt::SubDecl {
+        name_expr: None,
+        param_defs,
+        signature_alternates,
+        multi,
+        custom_traits,
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    let core = |t: &String, core: &[&str]| core.contains(&t.as_str());
+    let plain = signature_alternates.is_empty()
+        && custom_traits
+            .iter()
+            .all(|(t, _)| t.starts_with("__") || core(t, CORE_TRAITS))
+        && param_defs
+            .iter()
+            .flat_map(|p| &p.traits)
+            .all(|t| core(t, CORE_PARAM_TRAITS));
+    plain.then_some((*multi, param_defs.as_slice()))
+}

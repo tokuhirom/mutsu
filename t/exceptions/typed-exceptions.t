@@ -10,12 +10,14 @@ throws-like { my Int $x = "hello" }, X::TypeCheck::Assignment,
 throws-like { my Int @a; @a[0] = "hi" }, X::TypeCheck::Assignment,
     "typed array element assignment throws X::TypeCheck::Assignment";
 
-# X::TypeCheck::Argument - thrown when calling a sub with wrong argument types
-throws-like { sub f(Int $x) {}; f("hi") }, X::TypeCheck::Argument,
+# X::TypeCheck::Argument - thrown when calling a sub with wrong argument types.
+# rakudo's optimizer reports such a call at CHECK time, so each one compiles
+# through EVAL, which raises that compile error (#18874).
+throws-like { EVAL q[sub f(Int $x) {}; f("hi")] }, X::TypeCheck::Argument,
     "calling sub with wrong type throws X::TypeCheck::Argument";
 
 # X::TypeCheck (parent type) should match X::TypeCheck::Argument
-throws-like { sub f(Int $x) {}; f("hi") }, X::TypeCheck,
+throws-like { EVAL q[sub f(Int $x) {}; f("hi")] }, X::TypeCheck,
     "parent type X::TypeCheck matches Argument subtype";
 
 # X::AdHoc - a non-`is rw` parameter is a readonly *binding*, which rakudo
@@ -35,5 +37,5 @@ throws-like { my Int $x = "hello" }, X::TypeCheck::Assignment,
     "attribute matcher on exception message works";
 
 # Multiple typed parameters - first mismatch fails
-throws-like { sub g(Str $a, Int $b) {}; g(42, "hi") }, X::TypeCheck::Argument,
+throws-like { EVAL q[sub g(Str $a, Int $b) {}; g(42, "hi")] }, X::TypeCheck::Argument,
     "multiple params: wrong arg type throws X::TypeCheck::Argument";
