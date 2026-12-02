@@ -8,7 +8,7 @@ use Test;
 # evaluates several elements before they are stored, so a running sum keeps
 # each step's value. Every expected value was checked against rakudo.
 
-plan 10;
+plan 11;
 
 is ('a',).map(-> $k { my $x = 3; $x })[0].VAR.^name, 'Scalar',
     'a block-local variable tail is a container';
@@ -37,3 +37,6 @@ is ('a',).map(-> $k { 7 })[0].VAR.^name, 'Int', 'a literal tail stays a value';
 }
 is-deeply (1, 2).grep({ my $x = $_; $x > 1 }).List, (2,), 'grep with a local tail is unaffected';
 is-deeply (^2).map({ my @a = $_, $_; @a }).List, ([0, 0], [1, 1]), 'an array tail is unaffected';
+
+sub counter(@xs) { @xs.map({ state $n = 0; $n++; $n }) }
+is counter([1, 2, 3]).join(','), '1,2,3', 'a state variable tail keeps each step';

@@ -975,11 +975,7 @@ impl Compiler {
                 expr,
                 Expr::Index { .. } | Expr::MultiDimIndex { .. } | Expr::Ternary { .. }
             )
-            || (self.rw_tail_local_vars
-                && matches!(expr, Expr::Var(name)
-                    if name != "_"
-                        && self.local_map.contains_key(name.as_str())
-                        && !self.block_value_params.contains(name.as_str())))
+            || matches!(expr, Expr::Var(name) if self.rw_tail_fresh_vars.contains(name.as_str()))
     }
 
     pub(super) fn compile_routine_tail_expr(&mut self, expr: &Expr) {

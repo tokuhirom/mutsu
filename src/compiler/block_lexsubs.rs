@@ -164,19 +164,30 @@ impl Compiler {
     }
 
     /// With [`Self::compile_tail_subscript_as_container`]: a bare tail naming a
-    /// variable the body itself declares (`.map(-> $k { my $x = 3; $x })`) is
-    /// that variable's container too, as the closure compile hands it out
-    /// (#17094). Each call declares a fresh one, so the containers a chunked
-    /// map collects never alias. An outer variable, the topic and a plain
-    /// value parameter stay values: a chunked map would otherwise collect the
-    /// same outer container several times (`{ $acc += $_; $acc }`).
-    pub(crate) fn compile_tail_local_var_as_container(
-        &mut self,
-        params: &[String],
-        param_defs: &[crate::ast::ParamDef],
-    ) {
-        self.rw_tail_local_vars = true;
-        self.block_value_params =
-            super::helpers_sub_body::block_value_param_names(params, param_defs);
+    /// plain `my` scalar the body declares at its top level
+    /// (`.map(-> $k { my $x = 3; $x })`) is that variable's container too, as
+    /// the closure compile hands it out (#17094). Each call declares a fresh
+    /// one, so the containers a chunked map collects never alias. A `state`,
+    /// `our`, dynamic or bound (`:=`) variable, an outer variable, the topic
+    /// and a parameter stay values: the inline loop evaluates several
+    /// elements before they are stored, so one shared container would be
+    /// collected several times (`{ $acc += $_; $acc }`).
+    // Cost: O(s), s = the body's top-level statements.
+    pub(crate) fn compile_tail_local_var_as_container(&mut self, body: &[Stmt]) {
+        self.rw_tail_fresh_vars = body
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::VarDecl {
+                    name,
+                    is_state: false,
+                    is_our: false,
+                    is_dynamic: false,
+                    constant: None,
+                    bind: None,
+                    ..
+                } if !name.starts_with(['@', '%', '&', '\\']) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
     }
 }
