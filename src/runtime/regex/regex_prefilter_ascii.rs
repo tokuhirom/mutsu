@@ -120,3 +120,68 @@ impl AsciiScan {
         found.map_or(last + 1, |i| from + i)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::AsciiScan;
+    use super::super::regex_prefilter_find::find_literal;
+    use crate::value::StrBody;
+    use std::sync::Arc;
+
+    fn subjects() -> Vec<String> {
+        vec![
+            String::new(),
+            "a".repeat(300),
+            format!("{}b", "a".repeat(299)),
+            "abc def\r\nghi ".repeat(40),
+            "xyzzy QQ x\r".repeat(33),
+        ]
+    }
+
+    #[test]
+    fn literal_agrees_with_char_search() {
+        let needles = ["a", "ab", "b", "QQ", "\r\n", "zz", "é", "def\r\ngh", ""];
+        for s in subjects() {
+            let chars: Vec<char> = s.chars().collect();
+            let text = Arc::new(StrBody::from(s.clone()));
+            for n in needles {
+                let needle: Vec<char> = n.chars().collect();
+                let scan = AsciiScan::literal(Arc::clone(&text), &needle);
+                for (from, last) in [(0, usize::MAX), (0, 5), (7, 200), (299, 300), (400, 10)] {
+                    assert_eq!(
+                        scan.find_literal(needle.len(), from, last),
+                        find_literal(&chars, &needle, from, last),
+                        "{s:?} {n:?} {from} {last}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn set_agrees_with_char_walk() {
+        let sets = [['\r'; 4], ['z', 'Z', '\r', '\r'], ['Q', 'a', '\r', 'b']];
+        for s in subjects() {
+            let chars: Vec<char> = s.chars().collect();
+            let text = Arc::new(StrBody::from(s.clone()));
+            for set in sets {
+                let scan = AsciiScan::set(Arc::clone(&text), set);
+                let Some(scan) = scan else {
+                    // Four distinct characters: no byte search.
+                    assert_eq!(set, ['Q', 'a', '\r', 'b']);
+                    continue;
+                };
+                let n = chars.len();
+                for (from, last) in [(0, n.saturating_sub(1)), (3, 50), (20, 10)] {
+                    if n == 0 {
+                        continue;
+                    }
+                    let want = (from..=last)
+                        .find(|&i| set.contains(&chars[i]))
+                        .unwrap_or(if from > last { from } else { last + 1 });
+                    assert_eq!(scan.first_in_set(from, last), want, "{s:?} {set:?}");
+                }
+            }
+        }
+    }
+}

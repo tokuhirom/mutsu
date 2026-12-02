@@ -355,7 +355,7 @@ fn find_admitted_swept_over_long_subjects_agrees_with_admits_at() {
                         "{pattern} with {special:?} at {at}, window {from}..={last}"
                     );
                     assert_eq!(
-                        set.find_admitted_swept(&chars, from, last, set.sweep_set()),
+                        set.find_admitted_swept(&chars, from, last, set.sweep_set(), None),
                         want,
                         "{pattern} with {special:?} at {at}, window {from}..={last}"
                     );
