@@ -12,5 +12,4 @@ already answers `@a[$i]`. It also requires every selected element to be a
 plain value. Every other shape keeps the general path: an `Array`'s
 containers, a container element, a miss, and a user `postcircumfix:<[ ]>`.
 
-Together with the `+<`/`+>` fast path, `bench-ripemd-rounds` does 5.5% fewer
-instructions. #19686.
+`bench-ripemd-rounds` does 4.1% fewer instructions. #19686.
