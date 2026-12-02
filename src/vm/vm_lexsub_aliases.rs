@@ -380,7 +380,7 @@ impl Interpreter {
     /// The alias local `name` resolves through while the running routine is a
     /// routine-nested sub that declared one for it.
     #[inline]
-    fn active_loop_param_shadows(&self, name: &str) -> bool {
+    pub(super) fn active_loop_param_shadows(&self, name: &str) -> bool {
         self.topic_state
             .active_loop_param_names
             .iter()
