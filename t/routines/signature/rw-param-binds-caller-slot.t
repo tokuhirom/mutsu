@@ -4,9 +4,10 @@ use Test;
 # with a slurpy, a multi candidate, ...) binds the caller's container:
 # writes are visible while the call runs and after it dies, through a closure
 # the callee creates, and from a `start` block (ADR-19693 D1, stage 3a).
-# Every expected value was checked against rakudo.
+# A sigilless `\x` parameter does the same (stage 3b). Every expected
+# value was checked against rakudo.
 
-plan 12;
+plan 18;
 
 sub inc($x is rw, *@rest) { $x++ }
 sub set-to($x is rw, $v, *@) { $x = $v }
@@ -95,4 +96,41 @@ sub raw-set($x is raw, $v, *@) { $x = $v }
 {
     sub f() { my Int $n = 1; set-to($n, 'x'); $n }
     throws-like { f() }, X::TypeCheck::Assignment, 'the caller variable keeps its type constraint';
+}
+
+{
+    sub w(\x, *@) { x = 5 }
+    sub f() { my $a = 1; w($a); $a }
+    is f(), 5, 'a sigilless parameter writes the caller variable';
+}
+
+{
+    sub nm(\x, *@) { x.VAR.name }
+    sub f() { my $b = 1; nm($b) }
+    is f(), '$b', 'a sigilless parameter is the caller variable';
+}
+
+{
+    sub ro(\x, *@) { try { x = 3 }; $! ?? 'died' !! 'ok' }
+    is ro(42), 'died', 'a sigilless parameter bound to a value stays readonly';
+}
+
+{
+    sub w(\x, *@) { x = 5 }
+    sub relay(\x, *@) { w(x) }
+    sub f() { my $c = 0; relay($c); $c }
+    is f(), 5, 'a sigilless relay writes the caller variable';
+}
+
+{
+    sub w(\x, *@) { x = 5 }
+    sub f() { my $e = 1; await start { w($e) }; $e }
+    is f(), 5, 'a sigilless parameter written from another thread';
+}
+
+{
+    sub look(\x, *@) { x.VAR.^name }
+    sub w(\x, *@) { x = 5 }
+    sub f() { my $p = 1; look($p); w($p); $p }
+    is f(), 5, 'a write after an earlier raw bind of the same variable';
 }
