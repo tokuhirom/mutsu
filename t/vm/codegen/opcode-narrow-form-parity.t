@@ -41,6 +41,23 @@ my $program = q:to/END/;
         say $p++ + $p++, ' ', $p;
     }
     {
+        my $n = 9223372036854775806;
+        $n++ if 'a' ~~ /a/ for ^3;
+        say $n, ' ', $n.^name;
+        my $m = -9223372036854775807;
+        --$m for ^3;
+        say $m;
+        my $s = 'Az';
+        $s++ for ^2;
+        say $s;
+        my $u;
+        $u++;
+        say $u;
+        my $acc = 0;
+        for <a1 b c2> -> $l { $acc++ if $l ~~ / \d / }
+        say $acc, ' ', $acc++, ' ', ++$acc;
+    }
+    {
         my @w = 'a', 'b', '', 'é', "e\x[301]", 'Z', 'ab', 42, <42>, 1.5;
         for @w X @w -> ($l, $r) {
             print ($l eq $r), ($l ne $r), ($l lt $r), ($l gt $r), ($l le $r), ($l ge $r), ' ';

@@ -78,12 +78,13 @@ impl Interpreter {
         r
     }
 
-    /// `++`/`--` of a `my int` local whose every static question the compiler
-    /// settled ([`CompiledCode::native_int_step_slot`], ADR-18357 stage 1):
-    /// step the slot word and push the result. Declines (`false`, nothing
-    /// consumed) when the slot does not hold an `Int`, when the step leaves
-    /// the `i64` range (the generic op wraps it), or when a process-wide store
-    /// spoiler is raised; the generic body then runs as before.
+    /// `++`/`--` of a `my int` or untyped `my` local whose every static
+    /// question the compiler settled ([`CompiledCode::native_int_step_slot`],
+    /// ADR-18357 stage 1): step the slot word and push the result. Declines
+    /// (`false`, nothing consumed) when the slot does not hold an `Int`, when
+    /// the step leaves the `i64` range (the generic op wraps a native `int`
+    /// and promotes an untyped one), or when a process-wide store spoiler is
+    /// raised; the generic body then runs as before.
     // Cost: O(1).
     #[inline]
     pub(super) fn exec_native_int_step(
