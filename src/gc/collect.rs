@@ -366,7 +366,8 @@ fn verify_survivors(cycle: u64, survivors: &[(ErasedGc, usize)]) -> usize {
 pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
     let start = Instant::now();
     let entries = take_candidate_entries();
-    if entries.is_empty() {
+    // A parked node (`parked`) can be due with nothing else buffered.
+    if entries.is_empty() && !super::parked::any_due() {
         return CollectStats::default();
     }
 
@@ -406,7 +407,19 @@ pub(crate) fn collect_cycles_at(reason: &str) -> CollectStats {
     // With the world stopped, an entry that still upgrades has a live handle
     // in the program: a node whose last handle dropped is already freed, so
     // its entry fails to upgrade and is discarded here.
-    let drained = upgrade_candidates(entries);
+    let mut drained = upgrade_candidates(entries);
+    // A parked node whose shared wrapper is now its own is offered again,
+    // unless it is a candidate already: this drain holds it, or a mutator
+    // buffered it after the drain and the next collect will.
+    let parked_due = super::parked::take_due();
+    if !parked_due.is_empty() {
+        let drained_ids: HashSet<usize> = drained.iter().map(erased_id).collect();
+        drained.extend(
+            parked_due
+                .into_iter()
+                .filter(|n| !n.gc_buffered() && !drained_ids.contains(&erased_id(n))),
+        );
+    }
     // A suspect with no outgoing edge right now cannot be on a cycle
     // (`Trace::acyclic_at_collect`): leave it out of the scan. Its `buffered`
     // flag is already clear, so its next survivor-drop offers it again.
@@ -539,7 +552,9 @@ fn seed_scratch_counts(roots: &[ErasedGc]) {
     }
     let mut work: Vec<ErasedGc> = roots.to_vec();
     while let Some(node) = work.pop() {
-        node.gc_visit_children(&mut |child| {
+        // Recording: a node whose trace stops at a shared wrapper is parked
+        // until the wrapper is its own again (`parked`, #19779).
+        super::parked::trace_recording(&node, &mut |child| {
             if child.gc_color() != Color::White {
                 child.gc_set_color(Color::White);
                 seen.push(child.clone());
