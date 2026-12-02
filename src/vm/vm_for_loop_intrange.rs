@@ -181,7 +181,11 @@ impl Interpreter {
         #[cfg(feature = "jit")]
         let mut kernel_try_at = Some(i);
         // The body's native entry, looked up once rather than per iteration.
-        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(body_start, loop_end);
+        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(
+            body_start,
+            loop_end,
+            self.in_task_root_frame(code),
+        );
         // Only a loop with source variables writes its item back.
         let writes_back = !spec.source_var_names.is_empty();
         // A loop whose parameter lives only in its slot, with nothing else to
@@ -189,7 +193,9 @@ impl Interpreter {
         // (`vm_jit_loop_driver`): the loop itself runs natively.
         #[cfg(feature = "jit")]
         let mut driver = super::vm_jit_loop_driver::DriverSlot::new(
-            spec.param_slot_only
+            // A parkable `start` body's own loops stay interpreted (ADR-19820).
+            !self.in_task_root_frame(code)
+                && spec.param_slot_only
                 && !spec.is_rw
                 && param_name.is_some()
                 && code.state_locals.is_empty()
@@ -288,10 +294,7 @@ impl Interpreter {
                 };
                 crate::alloc_scope_named!(_sc_for_body, "op:ForLoop:iter-body");
                 #[cfg(feature = "jit")]
-                let body_res = match (!self.in_task_root_frame(code))
-                    .then(|| driver.entry(self, code, run_start, body_start, loop_end))
-                    .flatten()
-                {
+                let body_res = match driver.entry(self, code, run_start, body_start, loop_end) {
                     Some(drv) => {
                         let last = if inclusive { end_val } else { end_val - 1 };
                         let span = (body_start, loop_end);

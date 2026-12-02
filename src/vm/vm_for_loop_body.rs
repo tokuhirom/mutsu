@@ -859,7 +859,11 @@ impl Interpreter {
             &quanthash_bind_params,
         );
         // The body's native entry, looked up once rather than per iteration.
-        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(body_start, loop_end);
+        let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(
+            body_start,
+            loop_end,
+            self.in_task_root_frame(code),
+        );
         'for_loop: loop {
             let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
                 Ok(Some(next)) => next,

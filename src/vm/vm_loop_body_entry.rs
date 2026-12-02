@@ -33,14 +33,21 @@ enum EntryState {
 }
 
 impl LoopBodyEntry {
-    /// The entry of the body `[start, end)`.
+    /// The entry of the body `[start, end)`. `interpreted` keeps it out of
+    /// the JIT for good: a parkable `start` body's own loop (ADR-19820).
     // Cost: O(1).
-    pub(super) fn new(start: usize, end: usize) -> Self {
+    pub(super) fn new(start: usize, end: usize, interpreted: bool) -> Self {
+        #[cfg(not(feature = "jit"))]
+        let _ = interpreted;
         LoopBodyEntry {
             start,
             end,
             #[cfg(feature = "jit")]
-            state: EntryState::Unknown(crate::vm::vm_jit::jit_threshold().saturating_add(8)),
+            state: if interpreted {
+                EntryState::Interpreted
+            } else {
+                EntryState::Unknown(crate::vm::vm_jit::jit_threshold().saturating_add(8))
+            },
         }
     }
 }
@@ -59,7 +66,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // A parkable `start` body's own loops stay interpreted (ADR-19820).
         #[cfg(feature = "jit")]
-        if run_start == entry.start && !self.in_task_root_frame(code) {
+        if run_start == entry.start {
             match entry.state {
                 EntryState::Native(f) => {
                     let r = crate::vm::vm_jit_loop_driver::enter_settled_range(
