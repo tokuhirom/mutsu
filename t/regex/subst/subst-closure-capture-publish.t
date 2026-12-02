@@ -4,7 +4,7 @@ use Test;
 # (`$0` .. `$11` and beyond) and its named ones while it runs, and the caller's
 # `$_` afterwards. Expected values are rakudo's.
 
-plan 8;
+plan 10;
 
 is "user3 user42".subst(/ 'user' (\d+) /, { 'u' ~ $0 }, :g), 'u3 u42',
     'a positional capture inside the block';
@@ -29,3 +29,9 @@ is $_, 'outer', 'the caller topic is restored after the block';
 my $s = "z7".subst(/ (\d) /, { "<$0>" });
 is $s, 'z<7>', 'the block sees the subst match, not an earlier one';
 is ~$0, '7', "afterwards the caller's \$0 is the subst's, as .subst sets \$/";
+
+my $n = 0;
+is "aaa".subst(/a/, { ++$n }, :g) ~ " $n", '123 3', 'a closed-over counter across :g matches';
+
+is "1x2".subst(/ [ $<d>=(\d) | $<w>=(<[a..z]>) ] /, { $<d> ?? "D" !! "W" }, :g), 'DWD',
+    'a named capture present in one match and absent in the next';
