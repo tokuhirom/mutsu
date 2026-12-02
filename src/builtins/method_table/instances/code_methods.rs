@@ -254,6 +254,48 @@ fn by_kind(
     handle: HandleFn,
     sub: SubFn,
 ) -> Answer {
+    if matches!(method, "candidates" | "dispatchees") {
+        return current_candidates(interp, target, method, args, handle, sub);
+    }
+    by_kind_body(interp, target, method, args, handle, sub)
+}
+
+/// `candidates` / `dispatchees`, each candidate as its routine currently is
+/// (`Interpreter::candidate_as_current`): a role a `does` mixed into one is
+/// on it when it is asked again (#19955). (A method object's are answered
+/// by `Interpreter::method_object_current_candidates`.)
+// Cost: O(c) candidates, plus the body's own cost.
+fn current_candidates(
+    interp: &mut Interpreter,
+    target: &Value,
+    method: &str,
+    args: Vec<Value>,
+    handle: HandleFn,
+    sub: SubFn,
+) -> Answer {
+    let answer = by_kind_body(interp, target, method, args, handle, sub)?;
+    Some(answer.map(|list| {
+        match list.clone().into_array() {
+            Some((items, _)) => Value::array(
+                items
+                    .iter()
+                    .map(|candidate| interp.candidate_as_current(candidate.clone()))
+                    .collect(),
+            ),
+            None => list,
+        }
+    }))
+}
+
+// Cost: O(1), plus the body's own cost.
+fn by_kind_body(
+    interp: &mut Interpreter,
+    target: &Value,
+    method: &str,
+    args: Vec<Value>,
+    handle: HandleFn,
+    sub: SubFn,
+) -> Answer {
     match target.view() {
         ValueView::Routine {
             name,
