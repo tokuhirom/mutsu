@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::{Expr, spelled::Spelling};
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
-use crate::value::ValueView;
+use crate::value::{Value, ValueView};
 
 use super::helpers::literal_str;
 /// Find the newline that ends the *logical* source line starting at `r`.
