@@ -824,6 +824,7 @@ pub(crate) use types::{
     positional_role_args, role_mixin_suffix, what_type_name,
 };
 pub use view::ValueView;
+pub(crate) use routine_cell::peel_mixins;
 
 /// Get current time as seconds since UNIX epoch. On WASM the host's
 /// `Date.now()` supplies it, plus whatever the cooperative scheduler's virtual

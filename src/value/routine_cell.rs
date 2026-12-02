@@ -374,3 +374,24 @@ impl super::SubData {
             && !(self.compiled_routine.is_none() && self.compiled_code.is_some())
     }
 }
+
+/// `value` taken apart into what its compositions are layered around and the
+/// compositions, innermost first: a role mixed in again is a layer of its own
+/// (`Sub+{R}+{R}`, #20004).
+// Cost: O(l), l = layers.
+pub(crate) fn peel_mixins(
+    value: &super::Value,
+) -> (
+    Arc<super::Value>,
+    Vec<Gc<MixinOverrides>>,
+) {
+    let mut layers = Vec::new();
+    let mut core = Arc::new(value.clone());
+    while let super::ValueView::Mixin(inner, overrides) = core.view() {
+        layers.push(overrides.clone());
+        let next = inner.clone();
+        core = next;
+    }
+    layers.reverse();
+    (core, layers)
+}
