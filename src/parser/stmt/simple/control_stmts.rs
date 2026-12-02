@@ -765,8 +765,15 @@ pub(crate) fn block_stmt(input: &str) -> PResult<'_, Stmt> {
         // Stopping here split it into two statements and dropped the first.
         let (r_ws, _) = ws(rest)?;
         let ws_before_next = &rest[..rest.len() - r_ws.len()];
+        // A symbolic infix counts too (`{ a => 1 }{$t} // 0`): a hash is a
+        // term, so anything on its line but a statement end or a modifier
+        // continues the expression, as after a called block below.
         if !ws_before_next.contains('\n')
-            && (r_ws.starts_with(',') || starts_with_infix_operand_marker(r_ws))
+            && (r_ws.starts_with(',')
+                || starts_with_infix_operand_marker(r_ws)
+                || (!r_ws.is_empty()
+                    && !r_ws.starts_with([';', '}', ')'])
+                    && !is_stmt_modifier_keyword(r_ws)))
         {
             return Err(PError::expected("statement (hash is an operand)"));
         }
