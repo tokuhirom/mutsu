@@ -657,8 +657,13 @@ impl Interpreter {
     /// static-outer latch, a dispatcher builtin, an `nqp::` op or atomic helper,
     /// a qualified name, an increment operator, an empty-signature proto, the
     /// cache bypass list), when it has a named or slipped argument, or when
-    /// the cache does not hold an ahead-of-time body for it (ADR-19288: a loop
-    /// kernel calls a sub kernel only where the generic call would reach it).
+    /// the cache holds no body for it (ADR-19288: a loop kernel calls a sub
+    /// kernel only where the generic call would reach it).
+    ///
+    /// The body is either `compiled_fns`' own or an on-the-fly compiled one
+    /// the cache owns: a closure run with no compilation unit's table (a
+    /// `start` block, a callback) reaches every unit sub that way, and the
+    /// generic call dispatches to that body (#19919).
     // Cost: O(1), the probes of the cache hit.
     #[cfg(feature = "jit")]
     pub(super) fn light_cache_callee<'f>(
@@ -666,8 +671,8 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
         arg_sources_idx: Option<u32>,
-        compiled_fns: &'f CompiledFns,
-    ) -> Option<(&'f Arc<CompiledFunction>, Symbol, Symbol)> {
+        compiled_fns: &CompiledFns,
+    ) -> Option<(Arc<CompiledFunction>, Symbol, Symbol)> {
         let name_sym = code.const_sym(name_idx);
         let name_str = Self::const_str(code, name_idx);
         let kinds = Self::stack_arg_kinds(code, arg_sources_idx);
@@ -697,7 +702,7 @@ impl Interpreter {
             // SAFETY: as at the cache hit in `exec_call_func_op_inner`: the
             // slot's `fns_id` equals this table's, so the address is into this
             // unmutated table and lives as long as its borrow.
-            Some(p) => unsafe { Self::ic_target(compiled_fns, p) },
+            Some(p) => Arc::clone(unsafe { Self::ic_target(compiled_fns, p) }),
             None => match self
                 .caches
                 .pos_light_call_cache
@@ -705,11 +710,14 @@ impl Interpreter {
             {
                 Some(crate::runtime::PosLightTarget::Compiled { key, fingerprint }) => {
                     let fingerprint = *fingerprint;
-                    compiled_fns
-                        .get(key)
-                        .filter(|cf| cf.fingerprint == fingerprint)?
+                    Arc::clone(
+                        compiled_fns
+                            .get(key)
+                            .filter(|cf| cf.fingerprint == fingerprint)?,
+                    )
                 }
-                _ => return None,
+                Some(crate::runtime::PosLightTarget::Otf { cf }) => Arc::clone(cf),
+                None => return None,
             },
         };
         Some((cf, name_sym, cur_pkg_sym))
