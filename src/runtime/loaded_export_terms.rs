@@ -58,4 +58,67 @@ impl Interpreter {
                 .collect(),
         )
     }
+
+    /// The names a `sub EXPORT` hook module's `use` imports, when an `EVAL`'s
+    /// pre-run already ran the hook (`run_eval_hook_uses`): the keys of every
+    /// map the hook returned for this module (`eval_hook_results`, by any
+    /// arguments), sigil stripped, plus what its export stashes give under
+    /// `tags`. `None` when the pre-run did not run this module's hook, so its
+    /// import set is still unknown (#13441).
+    // Cost: O(r + k + v), r = recorded hook runs, k = their keys, v = the
+    // module's exported symbols.
+    pub(crate) fn preran_hook_import_names(
+        &self,
+        module: &str,
+        tags: &[String],
+    ) -> Option<Vec<String>> {
+        let (module, _) = Self::split_dist_selectors(module);
+        let mut out = Vec::new();
+        let mut found = false;
+        for (key, (map, _)) in &self.module.eval_hook_results {
+            let ours = key
+                .strip_prefix(module)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('\u{1f}'));
+            if ours {
+                found = true;
+                Self::hook_map_keys(map, &mut out);
+            }
+        }
+        if !found {
+            return None;
+        }
+        out.extend(
+            self.loaded_module_export_terms(module, tags)
+                .unwrap_or_default(),
+        );
+        Some(out)
+    }
+
+    /// The sigil-stripped keys of a hook's returned map, walking the shapes
+    /// `install_export_map` installs from (a Hash, an Array of them, a stash).
+    // Cost: O(k), k = keys.
+    fn hook_map_keys(map: &Value, out: &mut Vec<String>) {
+        match map.view() {
+            ValueView::Hash(gc) => out.extend(
+                gc.map
+                    .keys()
+                    .map(|k| k.trim_start_matches(['&', '$', '@', '%']).to_string()),
+            ),
+            ValueView::Array(items, ..) => {
+                for item in items.iter() {
+                    Self::hook_map_keys(item, out);
+                }
+            }
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if crate::value::types::is_stash_class_name(&class_name.resolve()) => {
+                if let Some(symbols) = attributes.as_map().get("symbols") {
+                    Self::hook_map_keys(symbols, out);
+                }
+            }
+            _ => {}
+        }
+    }
 }
