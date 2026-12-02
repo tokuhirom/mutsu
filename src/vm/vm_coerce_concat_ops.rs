@@ -45,6 +45,10 @@ impl Interpreter {
         // `|$_` where the topic is an itemized Seq element must expand the Seq's
         // values (`($seq,).map(|*)`), not wrap the Seq as a single slip item.
         let val = val.into_deref().into_descalarized();
+        // `|$f` is `$f.Slip`, and a Failure answers that method call by
+        // throwing its exception, handled or not (rakudo), instead of being
+        // wrapped as one slip item (#19958).
+        Self::throw_if_failure(&val)?;
         // `|$member` of a `my Array enum` slips its base value's elements.
         let val = Self::enum_aggregate_base(&val, "list").unwrap_or(val);
         // `|$obj` is `$obj.Slip`, which `Any` derives from `self.list`: an
