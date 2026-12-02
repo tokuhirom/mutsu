@@ -204,11 +204,7 @@ impl RoutineCell {
         if !self.0.composed.load(Ordering::Acquire) {
             return Vec::new();
         }
-        self.0
-            .layers
-            .read()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.0.layers.read().map(|g| g.clone()).unwrap_or_default()
     }
 
     /// Record `layers` as the compositions around the routine's own.
@@ -379,12 +375,7 @@ impl super::SubData {
 /// compositions, innermost first: a role mixed in again is a layer of its own
 /// (`Sub+{R}+{R}`, #20004).
 // Cost: O(l), l = layers.
-pub(crate) fn peel_mixins(
-    value: &super::Value,
-) -> (
-    Arc<super::Value>,
-    Vec<Gc<MixinOverrides>>,
-) {
+pub(crate) fn peel_mixins(value: &super::Value) -> (Arc<super::Value>, Vec<Gc<MixinOverrides>>) {
     let mut layers = Vec::new();
     let mut core = Arc::new(value.clone());
     while let super::ValueView::Mixin(inner, overrides) = core.view() {
