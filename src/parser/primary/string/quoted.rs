@@ -214,7 +214,15 @@ pub(crate) fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
 
     loop {
         if rest.is_empty() {
-            return Err(PError::expected("closing \""));
+            // The string runs to the end of the source: rakudo's
+            // X::Comp::FailGoal "couldn't find final '\"'" (#19957), which
+            // a REPL reads as incomplete input. A backtrackable failure here
+            // let the statement parser report a generic Confused instead.
+            return Err(crate::parser::primary::container::fail_goal_error_at(
+                "double quotes",
+                "'\"'",
+                Some(rest),
+            ));
         }
         if rest.starts_with('"') {
             // A quote followed by a combining mark forms a single grapheme cluster,
