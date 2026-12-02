@@ -163,18 +163,6 @@ pub(crate) fn for_each_capture_shaped_symbol(mut f: impl FnMut(Symbol)) {
     }
 }
 
-/// [`for_each_capture_shaped_symbol`] restricted to the numeric (`0`, `1`,
-/// ...) symbols. The same rule holds: `f` must not intern a symbol.
-// Cost: O(n), n = numeric capture symbols interned so far.
-pub(crate) fn for_each_numeric_capture_symbol(mut f: impl FnMut(Symbol)) {
-    let guard = capture_shaped()
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    for &sym in guard.0.iter() {
-        f(sym);
-    }
-}
-
 /// [`for_each_capture_shaped_symbol`] restricted to the `<name>`-shaped
 /// symbols. The same rule holds: `f` must not intern a symbol.
 // Cost: O(a), a = angle-shaped symbols interned so far.
@@ -386,6 +374,11 @@ pub(crate) mod flags {
     /// A clear bit proves every env lookup of the symbol answers nothing or
     /// the symbol's own type object. See [`crate::symbol::may_bind_foreign`].
     pub(crate) const FOREIGN_BINDING: u32 = 1 << 19;
+    /// A capture-shaped name (`0`, `1`, ..., `<name>`): a key a match can
+    /// publish its captures under. A function of the string alone; it tells
+    /// [`crate::symbol::mark_env_key`] to log the key the first time it
+    /// becomes an env key ([`crate::capture_key_log`]).
+    pub(crate) const CAPTURE_SHAPED: u32 = 1 << 20;
 }
 
 /// The `__mutsu_type::` prefix `flags::SHADOW_META` marks. Kept next to the flag
@@ -506,6 +499,9 @@ pub(crate) fn is_routine_scoped_implicit_var(name: &str) -> bool {
 
 fn compute_flags(s: &str) -> u32 {
     let mut f = flags::COMPUTED;
+    if capture_shape_of(s).is_some() {
+        f |= flags::CAPTURE_SHAPED;
+    }
     if is_routine_scoped_implicit_var(s) {
         f |= flags::ROUTINE_SCOPED_IMPLICIT | flags::ROUTINE_OWNED | flags::CAPTURE_VOLATILE;
     }
@@ -800,6 +796,14 @@ pub(crate) fn mark_env_key(sym: Symbol) {
     let f = sym.flags();
     if f & flags::EVER_ENV_KEY != 0 {
         return;
+    }
+    // Logged before the latch is set, so a capture key any env holds is in
+    // the log (`reset_capture_env_vars` walks only the log).
+    if f & flags::CAPTURE_SHAPED != 0 {
+        crate::capture_key_log::note(
+            sym,
+            matches!(capture_shape_of(sym.as_str()), Some(CaptureShape::Numeric)),
+        );
     }
     // A slot beyond the table's reach has nothing to record, and needs none:
     // `maybe_env_key` answers `true` for such an id anyway.

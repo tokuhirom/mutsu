@@ -17,32 +17,25 @@ impl Interpreter {
         // here. Removing an inherited named capture records an overlay
         // tombstone, so it cannot reach the caller when this frame is dropped.
         //
-        // Which keys those are is answered from the symbol table's
-        // capture-shape registry rather than by scanning the visible env: the
-        // registry is a superset of the capture keys any env can hold (a key
-        // must be interned before it can be a key), so probing each of its
-        // entries is O(capture names) -- a handful -- instead of O(env) with a
-        // `String` allocation per key, which was 40% of `bench-string`.
-        //
-        // Only the keys this env actually holds are collected, under the
-        // registry's read lock, and the env is mutated after it is released.
-        // Copying the whole registry instead cost two `Vec` allocations and
-        // copies on every match attempt, to find -- in the common case of a
-        // regex with no captures in scope -- nothing to clear.
-        // `contains_key_sym` interns nothing, as `for_each_capture_shaped_symbol`
-        // requires.
+        // Which keys those are is answered by the log of capture keys that
+        // have ever been an env key (`crate::capture_key_log`): a key never
+        // logged is in no env, so a program that has published no capture
+        // asks nothing, and one that has asks only the names it published.
+        // `contains_key_sym` interns nothing, as the log's walk requires.
         let mut numeric = Vec::new();
-        crate::symbol::for_each_numeric_capture_symbol(|key| {
-            if self.env.contains_key_sym(key) {
-                numeric.push(key);
-            }
-        });
         let mut angle = Vec::new();
-        crate::symbol::for_each_angle_capture_symbol(|key| {
-            if self.env.contains_key_sym(key) {
-                angle.push(key);
-            }
-        });
+        crate::capture_key_log::for_each(
+            |key| {
+                if self.env.contains_key_sym(key) {
+                    numeric.push(key);
+                }
+            },
+            |key| {
+                if self.env.contains_key_sym(key) {
+                    angle.push(key);
+                }
+            },
+        );
         for key in numeric {
             self.env.insert_sym(key, Value::NIL);
         }
