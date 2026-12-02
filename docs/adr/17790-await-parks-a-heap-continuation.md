@@ -1,6 +1,7 @@
 # ADR-17790: A parked `await` releases its worker by suspending heap-resumable frames, grown outward from the `start` body
 
-- **Status**: Accepted (maintainer decision 2026-12-01, on #19796)
+- **Status**: Accepted (maintainer decision 2026-12-01, on #19796). §5's mechanism for stages 2 and
+  3 is refined by [ADR-19820](19820-await-parking-stages-2-and-3.md)
 - **Deciders**: tokuhirom, Claude
 - **Context**: [#17790](https://github.com/tokuhirom/mutsu/issues/17790) (3000 parked `start`s
   under `ulimit -v 1500000` abort), [#19504](https://github.com/tokuhirom/mutsu/issues/19504) (the

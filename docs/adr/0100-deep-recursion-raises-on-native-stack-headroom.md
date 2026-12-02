@@ -6,6 +6,8 @@
   The rejection of segmented stacks is reversed by
   [ADR-17392](17392-user-thread-stacks-grow-in-segments.md): under an address-space limit a
   user-code thread starts small and grows in segments, up to the same logical depth.
+  A trampolined Raku call (stage 3 of ADR-17790) is bounded by a frame-count cap that raises
+  the same catchable error, per [ADR-19820](19820-await-parking-stages-2-and-3.md) §3.
 - Date: 2026-09-13
 - Issue: [#8232](https://github.com/tokuhirom/mutsu/issues/8232)
 
