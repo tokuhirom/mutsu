@@ -38,11 +38,11 @@
       "cmp": "no_baseline",
       "path": "t/01-basic.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/7dguuMwoBp: Read-only file system",
+        "first_failure": "Failed to open file /tmp/uAsyN6J919: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.59,
+        "secs": 2.37,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -58,7 +58,7 @@
     "date": "2026-12-02",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "f7d6fe8f",
+    "mutsu_commit": "2f5d0886",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

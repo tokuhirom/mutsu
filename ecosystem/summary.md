@@ -7,10 +7,10 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.5%** (1334/1341) |
-| file parity | 99.6% (5156/5177) |
+| **dist parity** (published headline) | **99.6%** (1334/1340) |
+| file parity | 99.4% (5152/5182) |
 | assertion parity | 99.9% |
-| accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
+| accepted divergences (out of the KPI, ADR-0130) | 14 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 15 |
 
 | status | distributions |
@@ -18,8 +18,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 | `blocked_dep` | 3 |
 | `blocked_load` | 3 |
 | `green` | 1334 |
-| `no_baseline` | 331 |
-| `partial` | 6 |
+| `no_baseline` | 332 |
+| `partial` | 5 |
 | `red` | 1 |
 | out of scope (`exclude.txt`, any status) | 15 |
 
@@ -29,10 +29,8 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-- `EEL` 0.3: partial → partial (4 files lost parity: `t/10-examples.t`, `t/19-proto.t`, `t/20-proto-scenarios.t`, …)
-- `Grammar::BNF` 1.2: green → partial (1 file lost parity: `t/03-slang.rakutest`)
-- `Math::Sequences` 0.1.2: green → partial (1 file lost parity: `t/OEIS.rakutest`)
-- `Qwiratry` 0.11.0: green → partial (11 files lost parity: `t/integration/mold-do-block-topic.rakutest`, `t/integration/mold-when-query.rakutest`, `t/spec/Specification/3.3-transformer.rakutest`, …)
+- `App::RaCoCo` 2.0.1: green → partial (1 file lost parity: `t/19-configuration.rakutest`)
+- `Qwiratry` 0.11.0: partial → partial (10 files lost parity: `t/integration/aggregate-file-pipeline.rakutest`, `t/unit/aggregate-aggmap.rakutest`, `t/unit/aggregate-aggreduce.rakutest`, …)
 
 ## Distributions
 
@@ -125,7 +123,7 @@ lost parity (a file rakudo now fails is not counted).
 | `App::pixel::pick` | 0.1.0 | no_baseline | — |
 | `App::pixelpick` | 1.1 | no_baseline | — |
 | `App::Prove6` | 0.0.18 | green | 1/1 |
-| `App::RaCoCo` | 2.0.1 | green | 17/17 |
+| `App::RaCoCo` | 2.0.1 | partial | 17/18 |
 | `App::Racoco::Report::ReporterCoveralls` | 2.0.2 | green | 9/9 |
 | `App::Rak` | 0.3.21 | green | 1/1 |
 | `App::Rak::Complete` | 0.0.13 | green | 1/1 |
@@ -227,7 +225,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Business::CreditCard` | 0.2 | green | 2/2 |
 | `BusyIndicator` | 0.6.2 | green | 1/1 |
 | `C::Parser` | 0.3.3 | green | 9/9 |
-| `Cache::Async` | 0.3.4 | green | 7/7 |
+| `Cache::Async` | 0.3.4 | green | 8/8 |
 | `caelum` | 0.1.1 | no_baseline | — |
 | `Calendar` | 0.0.4 | no_baseline | — |
 | `CBOR::Simple` | 0.1.4 | green | 7/7 |
@@ -275,7 +273,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Compress::Zlib` | 2.0.0 | green | 4/4 |
 | `Compress::Zlib::Raw` | 2.0.0 | green | 2/2 |
 | `CompUnit::Util` | 0.7.0 | green | 8/8 |
-| `Concurrent::BoundedChannel` | 0.4.1 | green | 1/1 |
+| `Concurrent::BoundedChannel` | 0.4.1 | no_baseline | — |
 | `Concurrent::Iterator` | 1.1 | green | 3/3 |
 | `Concurrent::PChannel` | 0.0.4 | no_baseline | — |
 | `Concurrent::PriorityQueue` | 0.0.2 | green | 2/2 |
@@ -302,7 +300,7 @@ lost parity (a file rakudo now fails is not counted).
 | `CoreHackers::Sourcery` | 2.001006 | green | 2/2 |
 | `CortexJS` | 0.0.4 | green | 10/10 |
 | `CPAN::Uploader::Tiny` | 0.1.0 | green | 1/1 |
-| `Crane` | 0.1.2 | partial | 14/15 |
+| `Crane` | 0.1.2 | green | 15/15 |
 | `CRDT` | 0.0.16 | green | 10/10 |
 | `cro` | 0.8.10 | green | 2/2 |
 | `Cro-HTTP-Middleware-GoatCounter` | 0.0.1 | no_baseline | — |
@@ -354,7 +352,7 @@ lost parity (a file rakudo now fails is not counted).
 | `CSV::Parser` | 0.1.4 | green | 5/5 |
 | `CSV::Table` | 0.0.2 | green | 9/9 |
 | `Curry` | 0.2.1 | green | 1/1 |
-| `CustomImporting` | 0.0.5 | green | 1/1 |
+| `CustomImporting` | 0.0.5 | green | 2/2 |
 | `CWT-Repository-Hash` | 0.0.5 | no_baseline | — |
 | `Dan` | 0.0.3 | green | 4/4 |
 | `Dan::Pandas` | 0.0.3 | green | 1/1 |
@@ -910,7 +908,7 @@ lost parity (a file rakudo now fails is not counted).
 | `LLM::Graph` | 0.2.0 | green | 5/5 |
 | `LLM::Prompts` | 0.2.15 | green | 4/4 |
 | `LLM::Resources` | 0.0.4 | no_baseline | — |
-| `LLM::RetrievalAugmentedGeneration` | 0.0.8 | green | 3/3 |
+| `LLM::RetrievalAugmentedGeneration` | 0.0.8 | green | 4/4 |
 | `LN` | 1.001002 | green | 3/3 |
 | `Locale::Codes::Country` | 0.0.2 | green | 1/1 |
 | `Locale::Dates` | 0.0.7 | green | 2/2 |
@@ -1005,7 +1003,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Math::Regressionizer` | 0.0.4 | green | 1/1 |
 | `Math::Root` | 0.0.4 | green | 3/3 |
 | `Math::SalvoCombatModeling` | 0.0.1 | green | 1/1 |
-| `Math::Sequences` | 0.1.2 | partial | 8/9 |
+| `Math::Sequences` | 0.1.2 | green | 9/9 |
 | `Math::SparseMatrix` | 0.0.17 | green | 20/20 |
 | `Math::SparseMatrix::Native` | 0.0.10 | no_baseline | — |
 | `Math::SpecialFunctions` | 0.1.1 | green | 4/4 |
@@ -1018,7 +1016,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Mathematica::Serializer` | 0.2.1 | green | 3/3 |
 | `MCP` | 0.33.6 | green | 10/10 |
 | `MCP::Client` | 0.6.2 | green | 25/25 |
-| `MCP::Server` | 0.7.2 | green | 23/23 |
+| `MCP::Server` | 0.7.2 | green | 24/24 |
 | `MCP::Server::Tool::Ask` | 0.1.5 | green | 5/5 |
 | `MCP::Server::Tool::FileSystem` | 0.3.6 | no_baseline | — |
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
@@ -1191,7 +1189,7 @@ lost parity (a file rakudo now fails is not counted).
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.5 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | partial | 46/47 |
+| `ParaSeq` | 0.2.7 | partial | 47/48 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1282,7 +1280,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Pythonic::Str` | 1.001001 | green | 2/2 |
 | `Qt::QtWidgets` | 0.0.7 | green | 2/2 |
 | `QueryOS` | 0.1.2 | green | 2/2 |
-| `Qwiratry` | 0.11.0 | partial | 115/126 |
+| `Qwiratry` | 0.11.0 | partial | 105/126 |
 | `Qwiratry--Location--HTTP` | 0.0.2 | no_baseline | — |
 | `Qwiratry::Format::JSON` | 0.0.2 | green | 4/4 |
 | `Qwiratry::Format::XML` | 0.0.1 | green | 1/1 |
