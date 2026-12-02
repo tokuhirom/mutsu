@@ -2,7 +2,9 @@
 
 - **Status**: Accepted (user decision 2026-10-03). Supersedes the
   [ADR-10738](10738-stress-runs-leave-the-pr-gate.md) clause that `debug-tap` stays on the PR gate;
-  its role (the suite-wide `debug_assert!` pass) is unchanged, only where it runs.
+  its role (the suite-wide `debug_assert!` pass) is unchanged, only where it runs. Decision 2 is
+  superseded for `wasm-e2e` by [ADR-19929](19929-wasm-e2e-runs-on-prs-that-touch-its-inputs.md)
+  (Proposed): a pull request touching that job's inputs runs it.
 - **Date**: 2026-10-03
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#11581](https://github.com/tokuhirom/mutsu/issues/11581)
