@@ -7,7 +7,7 @@ use SigillessRelay;
 # write reaches the caller's variable (Crane's `t/set.rakutest`). The same
 # relay written in a script always worked. Checked against rakudo.
 
-plan 7;
+plan 8;
 
 {
     my $x = 0;
@@ -36,6 +36,12 @@ plan 7;
     my $x = 0;
     Relay.set($x, 4);
     is $x, 4, 'a method relaying to a class-scoped sub';
+}
+
+{
+    my $x = 0;
+    Relay.set-at($x, :path(), :value(5));
+    is $x, 5, 'a method with a named aggregate relaying to a class-scoped sub';
 }
 
 {

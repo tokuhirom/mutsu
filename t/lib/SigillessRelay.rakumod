@@ -16,4 +16,7 @@ sub relay-twice(\c, $v) is export { relay-private(c, $v) }
 class Relay is export {
     method set(\c, $v) { set-it(c, $v) }
     sub set-it(\c, $v) { store-private(c, $v); c }
+    # A named aggregate keeps the relay off the light paths (Crane.set).
+    method set-at(\c, :@path!, :$value!) { set-at-it(c, :@path, :$value) }
+    sub set-at-it(\c, :@path!, :$value!) { c = $value }
 }
