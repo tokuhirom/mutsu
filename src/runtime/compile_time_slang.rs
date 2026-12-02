@@ -65,14 +65,16 @@ impl Interpreter {
                 || crate::parser::slang_action_rule(&rule.name)
                 || crate::parser::slang_wrapper_rule(&rule.name)
         });
-        // TODO: a declarator production's action works on the code object or
+        // A declarator production's action works on the code object or
         // package it declares (`$method.meta-object does Tallied`, EEL's
-        // `pattern`, a `FOREIGN-LANG` package), which the unit builds only when
-        // it is compiled: until the parse's nodes carry the meta-objects the
-        // unit installs, such a slang keeps the activation interpreter's host,
-        // whose actions the unit replays against the real objects (ADR-17243).
-        if std::env::var_os("MUTSU_EXPERIMENT_DECL_IN_PROCESS").is_none()
-            && hosted
+        // `pattern`, a `FOREIGN-LANG` package). In the program's own parse the
+        // object is minted at parse time and the unit adopts it (ADR-19903).
+        // TODO: a module's own compile, which may be precompiled, keeps the
+        // activation interpreter's host and the unit's replay of its actions
+        // (ADR-17243) until precompilation can carry minted objects
+        // (ADR-19903 §2.5, §5).
+        if hosted
+            && !super::compile_time_begin::is_program_parse()
             && rules.iter().any(|rule| declares_through_host(&rule.name))
         {
             return Ok(());
