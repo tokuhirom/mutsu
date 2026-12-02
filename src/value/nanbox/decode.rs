@@ -259,7 +259,15 @@ unsafe fn decode_kind(kind: Kind, bits: u64) -> ValueRepr {
             },
         ),
         Kind::VmArray => ValueRepr::VmArray(unsafe { take_gc::<ArrayData>(bits) }),
-        Kind::VmIterBuf => ValueRepr::VmIterBuf(unsafe { take_gc::<ArrayData>(bits) }),
+        // A shared Slip carries the same `Gc<ArrayData>` payload (ADR-17658).
+        Kind::VmIterBuf | Kind::SlipShared | Kind::SlipSharedItemized => {
+            let data = unsafe { take_gc::<ArrayData>(bits) };
+            match kind {
+                Kind::VmIterBuf => ValueRepr::VmIterBuf(data),
+                Kind::SlipShared => ValueRepr::SlipShared(data, false),
+                _ => ValueRepr::SlipShared(data, true),
+            }
+        }
         Kind::VmHash => ValueRepr::VmHash(unsafe { take_gc::<HashData>(bits) }),
         Kind::BufStorage => ValueRepr::BufStorage(unsafe { take_gc::<BufData>(bits) }),
         Kind::HashPlain => ValueRepr::Hash(unsafe { take_gc::<HashData>(bits) }, false),

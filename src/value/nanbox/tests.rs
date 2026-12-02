@@ -528,6 +528,14 @@ pub(super) fn every_variant_samples() -> Vec<ValueRepr> {
         ValueRepr::RaceSeq(crate::value::SeqBody::reified(vec![Value::int(3)])),
         ValueRepr::Slip(Arc::new(vec![Value::int(4)]), false),
         ValueRepr::Slip(Arc::new(vec![Value::int(4)]), true),
+        ValueRepr::SlipShared(
+            crate::gc::Gc::new(crate::value::ArrayData::new(vec![Value::int(5)])),
+            false,
+        ),
+        ValueRepr::SlipShared(
+            crate::gc::Gc::new(crate::value::ArrayData::new(vec![Value::int(5)])),
+            true,
+        ),
         ValueRepr::Version {
             parts: vec![
                 VersionPart::Num(1),

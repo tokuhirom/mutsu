@@ -222,7 +222,7 @@ fn identity_bucket(value: &Value) -> Option<u64> {
         ValueView::Slip(items) => {
             15u8.hash(&mut hasher);
             if !items.is_empty() {
-                (std::sync::Arc::as_ptr(&items) as usize).hash(&mut hasher);
+                items.storage_addr().hash(&mut hasher);
             }
         }
         ValueView::LazyList(list) => {

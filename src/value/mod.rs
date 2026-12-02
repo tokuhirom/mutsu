@@ -783,6 +783,7 @@ pub use str_body::StrBody;
 #[cfg(feature = "jit")]
 pub(crate) use value_str_append_nfc::append_direct;
 pub(crate) use value_str_append_nfc::{StrAppendPlan, has_nfc_boundary_before};
+mod slip_items;
 mod view;
 pub(crate) mod waker;
 pub(crate) mod which_key;
@@ -823,6 +824,7 @@ pub(crate) use types::{
     constraint_without_named_args, parametric_role_display_name, parametric_role_name,
     positional_role_args, role_mixin_suffix, what_type_name,
 };
+pub(crate) use slip_items::SlipItems;
 pub use view::ValueView;
 
 /// Get current time as seconds since UNIX epoch. On WASM the host's
@@ -3118,6 +3120,10 @@ pub(in crate::value) enum ValueRepr {
     /// `ValueView::Slip` hides it, so every consumer that pattern-matches a
     /// `Slip` keeps flattening it — the flag is observed only by `.raku`.
     Slip(Arc<Vec<Value>>, bool),
+    /// A `Slip` over a shared `ArrayData` node (ADR-17658): the elements are
+    /// the node's live elements, so an edit of the node shows through. The
+    /// `bool` is the `$`-itemization flag, as for [`ValueRepr::Slip`].
+    SlipShared(crate::gc::Gc<ArrayData>, bool),
     LazyList(crate::gc::Gc<LazyList>),
     Version {
         parts: Vec<VersionPart>,
@@ -3463,6 +3469,11 @@ impl Value {
     #[inline]
     pub(in crate::value) fn Slip(items: Arc<Vec<Value>>, itemized: bool) -> Value {
         Value::from_repr(ValueRepr::Slip(items, itemized))
+    }
+    /// A `Slip` sharing the `ArrayData` node `data` (ADR-17658).
+    #[inline]
+    pub(crate) fn slip_shared(data: crate::gc::Gc<ArrayData>) -> Value {
+        Value::from_repr(ValueRepr::SlipShared(data, false))
     }
     #[inline]
     pub(in crate::value) fn LazyList(data: crate::gc::Gc<LazyList>) -> Value {

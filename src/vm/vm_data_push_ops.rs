@@ -507,7 +507,10 @@ impl Interpreter {
         // Owned clone of the Slip backing (a view guard's borrow cannot
         // outlive the match), so the item refs stay valid for the loop.
         let slip_items: Option<std::sync::Arc<Vec<Value>>> = match val.view() {
-            ValueView::Slip(items) => Some(items.clone()),
+            ValueView::Slip(items) => Some(match items.owned_arc() {
+                Some(arc) => arc.clone(),
+                None => std::sync::Arc::new(items.to_vec()),
+            }),
             _ => None,
         };
         let items_to_check: Vec<&Value> = match &slip_items {

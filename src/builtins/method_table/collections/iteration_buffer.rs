@@ -323,11 +323,21 @@ fn list(target: &Value, _args: &[Value]) -> Answer {
     items(target).map(|items| Ok(Value::array(items)))
 }
 
-/// `IterationBuffer.Slip`.
-// Cost: O(n), n = elements (copied). Rakudo: O(1) (the Slip shares the buffer) -- see #17658.
+/// `IterationBuffer.Slip`: a Slip over the buffer's own storage (Rakudo
+/// builds it with the buffer as its `$!reified`), so an element pushed later
+/// shows through (ADR-17658).
+// Cost: O(1) (shares the buffer's storage).
 fn slip(target: &Value, _args: &[Value]) -> Answer {
     if let Some(refused) = refuse_opaque(target, POSITIONAL) {
         return Some(Err(refused));
+    }
+    if let ValueView::Instance { attributes, .. } = target.view()
+        && let Some(ValueView::Array(data, _)) = attributes
+            .as_map()
+            .get(ITERATION_BUFFER_ITEMS)
+            .map(Value::view)
+    {
+        return Some(Ok(Value::slip_shared(data.clone())));
     }
     items(target).map(|items| Ok(Value::slip(items)))
 }

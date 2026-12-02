@@ -632,6 +632,26 @@ The routine stays, with its own tests. It has no method form.
 - Refs: [ADR-11276](adr/11276-built-in-methods-are-handler-rows.md),
   `t/oo/method/zprintf-no-method.t`.
 
+### D7. Slips of one `IterationBuffer` share an identity
+
+`IterationBuffer.Slip` shares the buffer's storage (ADR-17658), so two Slips
+taken from the same buffer are the same object to `===` and `.WHICH`. A Slip
+of an empty buffer is also `===` to `Empty`, as every empty Slip in mutsu is.
+In rakudo each `.Slip` call creates a distinct Slip object.
+
+```raku
+my $ib := IterationBuffer.new; $ib.push(1);
+say $ib.Slip === $ib.Slip;                 # rakudo: False   mutsu: True
+say IterationBuffer.new.Slip === Empty;    # rakudo: False   mutsu: True
+```
+
+- Reason: the accepted representation gives a shared Slip the buffer's own
+  `Gc<ArrayData>` as its payload, with no per-Slip node. A distinct identity
+  per call would cost one allocation per `.Slip`. Only a comparison of two
+  Slips of one buffer observes the difference.
+- Refs: [ADR-17658](adr/17658-a-slip-may-share-an-array-node.md),
+  [#17658](https://github.com/tokuhirom/mutsu/issues/17658).
+
 ## E. Ecosystem test files graded `accepted`
 
 Each of these files fails on mutsu only because of a divergence above, or

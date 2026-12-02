@@ -306,7 +306,10 @@ impl NanBox {
     /// Whether this word is an itemized `Slip` (the `slip_is_itemized` probe).
     #[inline]
     pub(in crate::value) fn is_slip_itemized(&self) -> bool {
-        matches!(classify(self.0.get()), Classified::Kind(Kind::SlipItemized))
+        matches!(
+            classify(self.0.get()),
+            Classified::Kind(Kind::SlipItemized | Kind::SlipSharedItemized)
+        )
     }
 
     /// Element slice if this is an Array/Seq/Slip (optionally Hyper/Race),
@@ -326,7 +329,11 @@ impl NanBox {
             | Kind::ArrayShaped
             | Kind::ArrayLazy
             | Kind::VmArray
-            | Kind::VmIterBuf => Some(unsafe { peek_gc::<ArrayData>(bits) }.live_slice_raw()),
+            | Kind::VmIterBuf
+            | Kind::SlipShared
+            | Kind::SlipSharedItemized => {
+                Some(unsafe { peek_gc::<ArrayData>(bits) }.live_slice_raw())
+            }
             Kind::Slip | Kind::SlipItemized => Some(&unsafe { peek_arc::<Vec<Value>>(bits) }[..]),
             Kind::Seq => Some(&unsafe { peek_arc::<crate::value::SeqBody>(bits) }[..]),
             Kind::HyperSeq | Kind::RaceSeq if with_hyper => {
@@ -793,7 +800,12 @@ impl NanBox {
         match classify(self.0.get()) {
             Classified::Kind(Kind::Instance | Kind::Mixin) => Some(true),
             Classified::Kind(
-                Kind::ArrayList | Kind::Slip | Kind::SlipItemized | Kind::LazyList,
+                Kind::ArrayList
+                | Kind::Slip
+                | Kind::SlipItemized
+                | Kind::SlipShared
+                | Kind::SlipSharedItemized
+                | Kind::LazyList,
             ) => None,
             _ => Some(false),
         }
@@ -959,6 +971,8 @@ impl NanBox {
                     | Kind::Seq
                     | Kind::Slip
                     | Kind::SlipItemized
+                    | Kind::SlipShared
+                    | Kind::SlipSharedItemized
                     | Kind::LazyList
                     | Kind::ContainerRef
                     | Kind::ContainerRefItemized
@@ -1125,6 +1139,8 @@ impl NanBox {
                     | Kind::VmIterBuf
                     | Kind::Slip
                     | Kind::SlipItemized
+                    | Kind::SlipShared
+                    | Kind::SlipSharedItemized
                     | Kind::Seq
                     | Kind::HyperSeq
                     | Kind::RaceSeq
@@ -1233,7 +1249,9 @@ impl NanBox {
                 // Both Slip tags view as `ValueView::Slip`, so a variant
                 // comparison must not split them (as it must not split the
                 // two Hash tags).
-                Kind::Slip | Kind::SlipItemized => VARIANT_KIND_BASE + Kind::Slip as u8,
+                Kind::Slip | Kind::SlipItemized | Kind::SlipShared | Kind::SlipSharedItemized => {
+                    VARIANT_KIND_BASE + Kind::Slip as u8
+                }
                 Kind::ContainerRef
                 | Kind::ContainerRefItemized
                 | Kind::ContainerRefBoundItemized => VARIANT_KIND_BASE + Kind::ContainerRef as u8,
@@ -1277,7 +1295,10 @@ unsafe fn view_kind<'a>(kind: Kind, bits: u64) -> ValueView<'a> {
             Kind::Seq => ValueView::Seq(arc_guard(bits)),
             Kind::HyperSeq => ValueView::HyperSeq(arc_guard(bits)),
             Kind::RaceSeq => ValueView::RaceSeq(arc_guard(bits)),
-            Kind::Slip | Kind::SlipItemized => ValueView::Slip(arc_guard(bits)),
+            Kind::Slip | Kind::SlipItemized => ValueView::Slip(SlipItems::Owned(arc_guard(bits))),
+            Kind::SlipShared | Kind::SlipSharedItemized => {
+                ValueView::Slip(SlipItems::Shared(gc_guard(bits)))
+            }
             Kind::JunctionAny | Kind::JunctionAll | Kind::JunctionOne | Kind::JunctionNone => {
                 ValueView::Junction {
                     kind: match kind {
