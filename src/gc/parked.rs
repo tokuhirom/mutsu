@@ -23,7 +23,7 @@
 //! of every parked node. Mutators pay nothing.
 
 use std::cell::RefCell;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use rustc_hash::FxHashMap;
 
@@ -69,24 +69,51 @@ pub(crate) fn note_shared_edge<T: Send + Sync + 'static>(wrapper: &Arc<T>) {
     });
 }
 
-/// Visit `node`'s children as `gc_visit_children` does, and park the node if
-/// its trace stopped at a shared wrapper.
-// Cost: the node's trace, plus O(w) for the w shared wrappers it stopped at.
-pub(super) fn trace_recording(node: &ErasedGc, visit: &mut dyn FnMut(&ErasedGc)) {
-    let outer = SINK.with(|sink| sink.replace(Some(Vec::new())));
-    node.gc_visit_children(visit);
-    let probes = SINK.with(|sink| sink.replace(outer)).unwrap_or_default();
-    if probes.is_empty() {
-        return;
+/// The park, held for one collect's seeding walk ([`Recorder::trace`]).
+pub(super) struct Recorder {
+    map: Option<MutexGuard<'static, FxHashMap<usize, Parked>>>,
+}
+
+impl Recorder {
+    /// Lock the park for the walk. The collector runs one walk at a time and
+    /// nothing in a node's trace takes this lock, so it is held throughout.
+    pub(super) fn begin() -> Recorder {
+        Recorder {
+            map: parked().lock().ok(),
+        }
     }
-    if let Ok(mut map) = parked().lock() {
-        map.insert(
-            erased_id(node),
-            Parked {
-                holder: Arc::downgrade(node),
-                probes,
-            },
-        );
+
+    /// Visit `node`'s children as `gc_visit_children` does, and park the node
+    /// if its trace stopped at a shared wrapper. A node already parked is not
+    /// recorded again: its entry stays until a collect finds it due, and the
+    /// scan that follows records it afresh.
+    // Cost: the node's trace, plus O(1) expected for the park lookup and O(w)
+    // for the w shared wrappers a node not yet parked stopped at.
+    pub(super) fn trace(&mut self, node: &ErasedGc, visit: &mut dyn FnMut(&ErasedGc)) {
+        let Some(map) = self.map.as_mut() else {
+            node.gc_visit_children(visit);
+            return;
+        };
+        let id = erased_id(node);
+        if map
+            .get(&id)
+            .is_some_and(|entry| entry.holder.as_ptr() as *const () as usize == id)
+        {
+            node.gc_visit_children(visit);
+            return;
+        }
+        let outer = SINK.with(|sink| sink.replace(Some(Vec::new())));
+        node.gc_visit_children(visit);
+        let probes = SINK.with(|sink| sink.replace(outer)).unwrap_or_default();
+        if !probes.is_empty() {
+            map.insert(
+                id,
+                Parked {
+                    holder: Arc::downgrade(node),
+                    probes,
+                },
+            );
+        }
     }
 }
 

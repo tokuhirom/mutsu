@@ -553,10 +553,11 @@ fn seed_scratch_counts(roots: &[ErasedGc]) {
         seen.push(root.clone());
     }
     let mut work: Vec<ErasedGc> = roots.to_vec();
+    // Recording: a node whose trace stops at a shared wrapper is parked until
+    // the wrapper is its own again (`parked`, #19779).
+    let mut recorder = super::parked::Recorder::begin();
     while let Some(node) = work.pop() {
-        // Recording: a node whose trace stops at a shared wrapper is parked
-        // until the wrapper is its own again (`parked`, #19779).
-        super::parked::trace_recording(&node, &mut |child| {
+        recorder.trace(&node, &mut |child| {
             if child.gc_color() != Color::White {
                 child.gc_set_color(Color::White);
                 seen.push(child.clone());
@@ -564,6 +565,7 @@ fn seed_scratch_counts(roots: &[ErasedGc]) {
             }
         });
     }
+    drop(recorder);
     drop(work);
     for (i, node) in seen.iter().enumerate() {
         // `seen` holds one handle; a root is also held by `roots`.
