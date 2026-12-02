@@ -120,6 +120,15 @@ impl Compiler {
         self.code.outer_code_var_names.extend(names);
     }
 
+    /// Compile the code as a statement of a role body that composition runs
+    /// on its own: a role body is a scope between its routines and the
+    /// program scope, so a `sub` it declares does not link to the program
+    /// scope (`CompiledCode::outer_is_unit`), as a role method does not.
+    // Cost: O(1).
+    pub(crate) fn enter_role_body(&mut self) {
+        self.in_role_body = true;
+    }
+
     /// Seed a recompile of `origin`'s body with the terms it reads from its
     /// enclosing scopes: a free variable under a term key (`\c`, a
     /// sigilless binding, ADR-12441) makes the recompiled bare `c` that
