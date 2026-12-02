@@ -1,6 +1,6 @@
 # ADR-18874: A CHECK-time refutation judges a traited routine by its signature after the traits ran
 
-- **Status**: Proposed
+- **Status**: Accepted (approved by the maintainer, 2026-12-02)
 - Date: 2026-12-02
 - Relates to: [#18874](https://github.com/tokuhirom/mutsu/issues/18874) (CHECK-time refutation
   of statically typed calls), `src/runtime/static_refute_check.rs`,
