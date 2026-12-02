@@ -977,6 +977,7 @@ impl Compiler {
                 expr,
                 Expr::Index { .. } | Expr::MultiDimIndex { .. } | Expr::Ternary { .. }
             )
+            || matches!(expr, Expr::Var(name) if self.rw_tail_fresh_vars.contains(name.as_str()))
     }
 
     pub(super) fn compile_routine_tail_expr(&mut self, expr: &Expr) {
@@ -1497,30 +1498,7 @@ impl Compiler {
         sub_compiler.rw_tail = rw_tail;
         sub_compiler.rw_tail_block = rw_tail_block;
         if rw_tail_block {
-            sub_compiler.block_value_params = param_defs
-                .iter()
-                .filter(|pd| {
-                    !pd.name.is_empty()
-                        && !pd.sigilless
-                        && !pd.slurpy
-                        && !pd.double_slurpy
-                        && !pd.name.starts_with(['@', '%', '&'])
-                        && !pd
-                            .traits
-                            .iter()
-                            .any(|t| matches!(t.as_str(), "rw" | "raw" | "copy"))
-                })
-                .map(|pd| pd.name.clone())
-                .collect();
-            // A parameter with no `ParamDef` (a placeholder / simple pointy
-            // parameter) has no traits: it is a plain value parameter.
-            for p in params {
-                if !param_defs.iter().any(|pd| &pd.name == p) {
-                    sub_compiler
-                        .block_value_params
-                        .insert(p.trim_start_matches('$').to_string());
-                }
-            }
+            sub_compiler.block_value_params = block_value_param_names(params, param_defs);
         }
         sub_compiler.promoted_expr_decl_names = promoted_decls.iter().cloned().collect();
         sub_compiler.decl_initializer_aggregates = self.decl_initializer_aggregates.clone();
@@ -2180,4 +2158,37 @@ impl Compiler {
         sub_compiler.code.package = Some(sub_compiler.compile_time_package_sym());
         sub_compiler.code
     }
+}
+
+/// The plain (non-`rw`/`raw`/`copy`) scalar parameters of a Block body, whose
+/// bare tail reads the value rather than handing out a container
+/// (`Compiler::block_value_params`).
+// Cost: O(p), p = the block's parameters.
+pub(crate) fn block_value_param_names(
+    params: &[String],
+    param_defs: &[crate::ast::ParamDef],
+) -> std::collections::HashSet<String> {
+    let mut names: std::collections::HashSet<String> = param_defs
+        .iter()
+        .filter(|pd| {
+            !pd.name.is_empty()
+                && !pd.sigilless
+                && !pd.slurpy
+                && !pd.double_slurpy
+                && !pd.name.starts_with(['@', '%', '&'])
+                && !pd
+                    .traits
+                    .iter()
+                    .any(|t| matches!(t.as_str(), "rw" | "raw" | "copy"))
+        })
+        .map(|pd| pd.name.clone())
+        .collect();
+    // A parameter with no `ParamDef` (a placeholder / simple pointy
+    // parameter) has no traits: it is a plain value parameter.
+    for p in params {
+        if !param_defs.iter().any(|pd| &pd.name == p) {
+            names.insert(p.trim_start_matches('$').to_string());
+        }
+    }
+    names
 }

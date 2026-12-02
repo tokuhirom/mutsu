@@ -525,6 +525,7 @@ impl Interpreter {
         // element's container (`.map({ %h<a> })` yields bindable element
         // containers, #16919), as `rw_tail` compiles it for an `is rw` routine.
         compiler.compile_tail_subscript_as_container();
+        compiler.compile_tail_local_var_as_container(&normalized_body);
         let (mut code, mut fns) = compiler.compile(&normalized_body);
         if let Some(origin) = data.compiled_code.as_deref() {
             crate::compiler::frame_lexical_inherit::inherit_frame_lexical_routines(
