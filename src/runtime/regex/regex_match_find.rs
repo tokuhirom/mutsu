@@ -40,7 +40,7 @@ impl Interpreter {
         let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
         let orig_chars = target.chars();
 
-        if parsed.ignore_mark {
+        if super::rx::ignoremark_strips_subject(&parsed) {
             let stripped = target.stripped();
             let stripped_chars = stripped.chars();
             let stripped_parsed = strip_marks_pattern(&parsed);
@@ -169,7 +169,7 @@ impl Interpreter {
         let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
         let orig_chars = target.chars();
 
-        if parsed.ignore_mark {
+        if super::rx::ignoremark_strips_subject(&parsed) {
             let stripped = target.stripped();
             let stripped_chars = stripped.chars();
             let stripped_parsed = strip_marks_pattern(&parsed);
@@ -341,7 +341,7 @@ impl Interpreter {
         if parsed.anchor_start && min_pos > 0 {
             return None;
         }
-        if parsed.ignore_mark {
+        if super::rx::ignoremark_strips_subject(&parsed) {
             let stripped = target.stripped();
             let stripped_chars = stripped.chars();
             let stripped_parsed = strip_marks_pattern(parsed);
@@ -414,7 +414,7 @@ impl Interpreter {
 
         // When :m (ignoremark) is set, strip combining marks from both text and
         // pattern literals, match on stripped forms, then map positions back.
-        if parsed.ignore_mark {
+        if super::rx::ignoremark_strips_subject(&parsed) {
             let orig_chars = target.chars();
             let stripped = target.stripped();
             let stripped_chars = stripped.chars();

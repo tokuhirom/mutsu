@@ -78,6 +78,30 @@ impl Interpreter {
         None
     }
 
+    /// Whether a group `body` written inside a `:m` scope opens by switching
+    /// `:m` off (`[:!m á]`, `[:m(0) á]`): its leading modifiers, read by
+    /// [`Self::try_parse_inline_modifier`], leave ignoremark off. Such a group
+    /// is a mark-exact level for its whole body, every `|` branch included
+    /// (#18847).
+    // Cost: O(m), m = the length of the body's leading modifiers.
+    pub(super) fn group_opens_mark_exact(body: &str) -> bool {
+        let (mut ratchet, mut ignore_case, mut ignore_mark, mut sigspace) =
+            (false, false, true, false);
+        let mut rest = body.trim_start();
+        while let Some(after_colon) = rest.strip_prefix(':')
+            && let Some(after) = Self::try_parse_inline_modifier(
+                after_colon,
+                &mut ratchet,
+                &mut ignore_case,
+                &mut ignore_mark,
+                &mut sigspace,
+            )
+        {
+            rest = after.trim_start();
+        }
+        !ignore_mark
+    }
+
     /// ADR-0022 Slice 5: toggles `RegexToken::from_runtime_interpolation` in
     /// the tokenizer that runs immediately after this interpolation pass,
     /// within the same `parse_regex_uncached` call. Wrapping a substituted
