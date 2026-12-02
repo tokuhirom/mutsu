@@ -4286,6 +4286,11 @@ impl Interpreter {
                             crate::value::name_container_cell(&cell, cell_key);
                             value = cell;
                             rw_shared_cell_key = None;
+                            // The parameter holds the caller's container, so
+                            // a later `:=` from it binds that container. An
+                            // alias to the caller's name would send it to a
+                            // by-name lookup that this frame cannot answer.
+                            self.env.remove_sym(sigilless_alias_key(&storage_name));
                         }
                         if let Some(cell_key) = rw_shared_cell_key.take() {
                             let descriptor = cell_key.clone();
