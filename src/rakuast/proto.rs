@@ -27,7 +27,8 @@ pub(super) struct ProtoDecl<'a> {
     pub return_type: Option<&'a str>,
     pub body: &'a [Stmt],
     pub is_export: bool,
-    pub has_traits: bool,
+    /// The declaration's trait names and its traits with their arguments.
+    pub traits: (&'a [String], &'a [(String, Option<Expr>)]),
     pub is_method: bool,
     pub is_our: bool,
 }
@@ -50,7 +51,14 @@ pub(super) fn view_node(
     names: &NameScope,
     proto: ProtoDecl<'_>,
 ) -> Result<RakuAstNode, RuntimeError> {
-    if proto.has_traits && crate::ast::routine_trait::get(proto.body).is_none() {
+    let (trait_names, trait_args) = proto.traits;
+    // A proto that adopts a slang's parse-time stand-in (ADR-19903) holds
+    // that live object, as a method does ("method with an internal trait").
+    if trait_args.iter().any(|(t, _)| t.starts_with("__")) {
+        return Err(unsupported("proto with an internal trait"));
+    }
+    let has_traits = !trait_names.is_empty() || !trait_args.is_empty();
+    if has_traits && crate::ast::routine_trait::get(proto.body).is_none() {
         return Err(unsupported("proto with traits"));
     }
     let class = if proto.is_method {
