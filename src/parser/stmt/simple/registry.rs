@@ -14,6 +14,7 @@ pub(crate) fn register_user_sub(name: &str) {
             } else if name.starts_with("postfix:<") && name.ends_with('>') {
                 current.postfix_operator_subs.insert(name);
             } else if name.starts_with("infix:<") && name.ends_with('>') {
+                crate::parser::expr::note_user_infix_symbol(&name["infix:<".len()..name.len() - 1]);
                 current.infix_operator_subs.insert(name);
             } else if name.starts_with("circumfix:<") && name.ends_with('>') {
                 current.circumfix_operator_subs.insert(name);

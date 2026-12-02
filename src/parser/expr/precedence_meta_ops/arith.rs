@@ -575,6 +575,10 @@ fn power_expr_inner(input: &str, base_parser: fn(&str) -> PResult<'_, Expr>) -> 
     // Check for custom infixes at power level (tighter than multiplicative)
     loop {
         let (r, _) = ws(rest)?;
+        // No operator of this level can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_infix_at(r) {
+            break;
+        }
         if block_newline_terminates(input, rest, r, &base) {
             break;
         }
