@@ -405,6 +405,13 @@ thread_local! {
     static L10N_PRESEED: RefCell<Option<Rc<L10nVocabulary>>> = const { RefCell::new(None) };
 }
 
+/// Whether an `L10N` vocabulary is in force, so `keyword` may match a spelling
+/// other than the ASCII one.
+// Cost: O(1).
+pub(crate) fn l10n_active() -> bool {
+    L10N_ACTIVE.with(Cell::get)
+}
+
 pub(crate) fn set_l10n_vocabulary(vocabulary: Option<Rc<L10nVocabulary>>) {
     L10N_ACTIVE.with(|a| a.set(vocabulary.is_some()));
     L10N_VOCABULARY.with(|v| *v.borrow_mut() = vocabulary);
