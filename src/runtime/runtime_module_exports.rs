@@ -1396,8 +1396,12 @@ impl Interpreter {
                         proto_def.as_deref(),
                     )
             } else {
+                // A user operator that is no built-in one binds as a family
+                // too, as its plain `sub` form already does: every use of it
+                // is a by-name call that reads the set (#8751).
                 ((!is_operator && !name.contains(":<"))
-                    || crate::lexical_builtin_op::binds_lexically(&name))
+                    || crate::lexical_builtin_op::binds_lexically(&name)
+                    || Self::lexically_bindable_operator(&name))
                     && !exported_method_candidates
                     && self.bind_family_lexically(&name, &function_entries, proto_def.as_deref())
             };

@@ -30,6 +30,12 @@ pub(crate) enum LexicalImport {
 /// the importing block declares itself (`Compiler::with_block_multis`).
 pub(crate) const BLOCK_MULTIS_MARK: &str = "\u{1}multis:";
 
+/// Separates a lexical import set id's import list from the user operator
+/// families (not built-in operators) the importing block extends with a
+/// `multi` of its own (`Compiler::with_block_multis`): the import keeps the
+/// registry path for those rather than binding them in the set (#8751).
+pub(crate) const BLOCK_OPS_MARK: &str = "\u{1}ops:";
+
 /// Leads a lexical import chain that is only the fallback for a bareword call
 /// written above the unit's top-level `use` (see
 /// `Compiler::late_import_chain_idx`): the sets after it answer the call only
@@ -94,6 +100,9 @@ pub(crate) struct LexicalImportCapture {
     /// The multi families the importing block declares itself: the import
     /// merges with them, so they keep the registry path.
     block_multis: HashSet<Symbol>,
+    /// The user operator families the importing block extends itself
+    /// (`BLOCK_OPS_MARK`): a family the import would bind keeps the registry.
+    block_ops: HashSet<Symbol>,
     /// The core listop families whose candidates extend CORE's dispatch set
     /// (ADR-0044 D1): they keep the registry path.
     core_extending: HashSet<Symbol>,
@@ -145,6 +154,7 @@ impl Interpreter {
     ) -> Option<LexicalImportCapture> {
         let text = id.resolve();
         let block_multis = id_section(&text, BLOCK_MULTIS_MARK);
+        let block_ops = id_section(&text, BLOCK_OPS_MARK);
         let block_vars = id_section(&text, BLOCK_VARS_MARK);
         let importer = self.executing_unit_sym_for_module_load();
         // A module unit's own top-level `use`: its mainline declares these.
@@ -156,6 +166,7 @@ impl Interpreter {
         }
         let capture = LexicalImportCapture {
             block_multis,
+            block_ops,
             core_extending: HashSet::new(),
             block_vars,
             unit: importer,
@@ -306,7 +317,8 @@ impl Interpreter {
         if entries.is_empty()
             || !entries.iter().all(|(key, _)| key.as_str().contains('/'))
             || self.module.lexical_import_capture.as_ref().is_some_and(|capture| {
-                capture.block_multis.contains(&Symbol::intern(name))
+                let sym = Symbol::intern(name);
+                capture.block_multis.contains(&sym) || capture.block_ops.contains(&sym)
             })
         {
             return false;
