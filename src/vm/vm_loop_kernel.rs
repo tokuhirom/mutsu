@@ -295,6 +295,12 @@ impl Interpreter {
                 *view = v;
             }
         }
+        // The arrays the region stores into, resolved once for the run; the
+        // handles live on this frame until the run returns.
+        let Some(store_nodes) = super::vm_kernel_elem_store::StoreNodes::resolve(self, elem_stores)
+        else {
+            return Ok(LoopOutcome::Declined);
+        };
         let mut ctx = LoopCtx {
             poll: LOOP_POLL_EVERY,
             inclusive: inclusive as u32,
@@ -306,6 +312,7 @@ impl Interpreter {
             list: list.map_or(std::ptr::null(), <[i64]>::as_ptr),
             items: items.map_or(std::ptr::null(), <[Value]>::as_ptr),
             elem_views,
+            elem_store_nodes: store_nodes.table(),
             str_held: super::vm_kernel_str::HeldStr::NONE,
         };
         LOOP_KERNEL_ENTRIES.fetch_add(1, Relaxed);

@@ -11,8 +11,9 @@
 
 use super::vm_kernel_elem::{
     kernel_elem_push_int, kernel_elem_push_num, kernel_elem_read_int_view,
-    kernel_elem_read_num_view, kernel_elem_store_int, kernel_elem_store_num,
+    kernel_elem_read_num_view,
 };
+use super::vm_kernel_elem_store::{kernel_elem_store_int, kernel_elem_store_num};
 use super::vm_kernel_hash::{
     kernel_elem2_read_int, kernel_elem2_read_num, kernel_hash_delete_int,
     kernel_hash_delete_prefixed, kernel_hash_incdec_int, kernel_hash_incdec_item,
@@ -62,6 +63,8 @@ pub(super) struct ElemSigs {
     pub(super) code_offset: i32,
     /// Offset of the element views (`LoopCtx::elem_views`).
     pub(super) views_offset: i32,
+    /// Offset of the stored arrays' nodes (`LoopCtx::elem_store_nodes`).
+    pub(super) store_nodes_offset: i32,
 }
 
 impl Em<'_, '_> {
@@ -316,14 +319,33 @@ impl Em<'_, '_> {
         self.read_via(self.elem.read2, f, slot, &[i, j], kind)
     }
 
-    /// `@a[index] = value` for the stored array in `slot`.
+    /// `@a[index] = value` for the stored array in `slot`, through the node
+    /// the entry resolved for it (`LoopCtx::elem_store_nodes`).
     pub(super) fn elem_store(&mut self, slot: u32, index: ClValue, value: ClValue, k: K) {
-        let f = if k == K::Int {
-            kernel_elem_store_int as *const () as usize
+        let (f, sig) = if k == K::Int {
+            (
+                kernel_elem_store_int as *const () as usize,
+                self.elem.store_int,
+            )
         } else {
-            kernel_elem_store_num as *const () as usize
+            (
+                kernel_elem_store_num as *const () as usize,
+                self.elem.store_num,
+            )
         };
-        self.store_via(f, slot, index, value, k);
+        let nodes = self
+            .b
+            .ins()
+            .iadd_imm_s(self.ctxp, self.elem.store_nodes_offset as i64);
+        let unused = self.b.ins().iconst(self.ptr, 0);
+        let slot_v = self.b.ins().iconst(types::I32, slot as i64);
+        let f = self.b.ins().iconst(self.ptr, f as i64);
+        let call = self
+            .b
+            .ins()
+            .call_indirect(sig, f, &[nodes, unused, slot_v, index, value]);
+        let status = self.b.inst_results(call)[0];
+        self.guard_status(status);
     }
 
     /// `@a.push(value)` for the stored array in `slot`: the store helpers'

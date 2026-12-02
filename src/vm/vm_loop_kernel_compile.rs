@@ -62,6 +62,11 @@ pub(super) struct LoopCtx {
     /// (`vm_kernel_elem::kernel_elem_view`); the array read helpers index them
     /// instead of resolving the slot per access.
     pub(super) elem_views: [super::vm_kernel_elem::ElemView; super::vm_kernel_elem::ELEM_VIEWS],
+    /// The arrays the region stores into, resolved at entry
+    /// (`vm_kernel_elem_store::StoreNodes`); the array store helpers write
+    /// through them instead of resolving the slot per store.
+    pub(super) elem_store_nodes:
+        [super::vm_kernel_elem_store::StoreNode; super::vm_kernel_elem::ELEM_VIEWS],
     /// The buffer of the append-only `Str` slot the run is appending to,
     /// moved out of the slot for the run (`vm_kernel_str`, ADR-19681 D6).
     /// Every exit, poll and general-path append puts it back.
@@ -207,6 +212,7 @@ fn build(
         interp_offset: std::mem::offset_of!(LoopCtx, interp) as i32,
         code_offset: std::mem::offset_of!(LoopCtx, code) as i32,
         views_offset: std::mem::offset_of!(LoopCtx, elem_views) as i32,
+        store_nodes_offset: std::mem::offset_of!(LoopCtx, elem_store_nodes) as i32,
     };
     let mf = MemFlagsData::trusted();
 
