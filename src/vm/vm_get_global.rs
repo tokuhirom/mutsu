@@ -228,7 +228,7 @@ impl Interpreter {
         // `$N` after a `:g` match or substitution, whose `$/` is a List of
         // Matches with no numbered entry of its own: `$/[N]` (#19861).
         let val = if val.is_nil()
-            && let Some(found) = self.numbered_var_from_match_list(name)
+            && let Some(found) = self.numbered_var_from_match_list(code, name)
         {
             found
         } else {
@@ -294,11 +294,16 @@ impl Interpreter {
     /// `$/[N]` for a numbered variable `$N` when `$/` is a List of Matches
     /// (`:g`), `None` for any other name or `$/`.
     // Cost: O(1) — a digit check, one env probe and one index.
-    pub(crate) fn numbered_var_from_match_list(&self, name: &str) -> Option<Value> {
+    pub(crate) fn numbered_var_from_match_list(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+    ) -> Option<Value> {
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        let slash = self.env().get_sym(crate::symbol::wk::match_var())?;
+        // `$/` as the frame reads it: its own slot, or a shared cell.
+        let slash = self.frame_match_topic(code)?;
         if slash.is_match_instance() {
             return None;
         }
