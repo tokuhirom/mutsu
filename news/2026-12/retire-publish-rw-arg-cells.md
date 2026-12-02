@@ -13,3 +13,10 @@ the variable already lives in. With the publish disabled, every `t/` category
 and the whitelisted roast suite still pass. So the six call sites and both
 functions are removed, and a call no longer writes the caller's env on the
 way in.
+
+One case still needed the publish. A sigilless `\c` parameter can relay its
+caller's variable to a routine that the general binder serves; in
+`sub outer(\c) { inner(c) }` the outer frame binds `\c` on a light path. That
+slot already holds the caller's cell. A sigilless term owns no Scalar of its
+own, so the binder never promotes it. It now binds the term's slot when the
+slot already holds a shared cell.
