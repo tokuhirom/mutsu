@@ -521,7 +521,7 @@ impl Interpreter {
         }
     }
 
-    fn decode_arg_source_entry(item: &Value) -> Option<(String, Option<u32>)> {
+    pub(super) fn decode_arg_source_entry(item: &Value) -> Option<(String, Option<u32>)> {
         match item.view() {
             ValueView::Str(name) => Some((name.to_string(), None)),
             ValueView::Pair(name, val) => {
