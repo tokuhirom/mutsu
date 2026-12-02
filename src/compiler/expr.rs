@@ -66,7 +66,8 @@ impl Compiler {
             self.code.emit(OpCode::FatalizeCallResult);
         }
         // The operand exemption this expression recorded ends with it.
-        self.fatalize_exempt.truncate(exempt_mark.min(self.fatalize_exempt.len()));
+        self.fatalize_exempt
+            .truncate(exempt_mark.min(self.fatalize_exempt.len()));
         self.expr_depth -= 1;
     }
 

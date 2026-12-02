@@ -1078,9 +1078,9 @@ mod declaration_plan_tests {
 }
 mod adverb_interp;
 mod amp_scope;
-mod fatalize;
 mod attr_aggregate_slot;
 mod deferred_slip;
+mod fatalize;
 mod lazy_named_arg;
 mod method_named_args;
 mod mu_bind_decl;
