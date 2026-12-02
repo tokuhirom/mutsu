@@ -25,8 +25,9 @@ impl Interpreter {
     ///   on the `VarRef`'s value: a cell is the same cell, a plain value the
     ///   same bits, and a slot already holding a cell may also be handed over
     ///   as the value in it);
-    /// - the slot is slot-only in the caller (`needs_env_sync` is false), and
-    ///   the caller's reads of it take the slot-only fast path, so no by-name
+    /// - the slot is slot-only in the caller (`needs_env_sync` is false), or
+    ///   it and its env mirror already hold the same shared cell; and the
+    ///   caller's reads of it take the slot-only fast path, so no by-name
     ///   reader of the caller sees a stale mirror.
     // Cost: O(1).
     fn caller_slot_index(&self, source: &str, slot: u32, arg: &Value) -> Option<usize> {
@@ -54,17 +55,28 @@ impl Interpreter {
         // frame is on `call_frames` (as in `caller_slot_cell`).
         let caller = unsafe { &*(frame.caller_code as *const crate::opcode::CompiledCode) };
         let slot = slot as usize;
-        if caller.locals.get(slot).map(String::as_str) != Some(source)
-            || caller.needs_env_sync.get(slot).copied().unwrap_or(true)
-        {
+        if caller.locals.get(slot).map(String::as_str) != Some(source) {
             return None;
         }
+        let mirrored = caller.needs_env_sync.get(slot).copied().unwrap_or(true);
         let base = frame.saved_locals_base.as_ref()?.base();
         if self.locals.base().checked_sub(base)? != caller.locals.len() {
             return None;
         }
         let index = base + slot;
         let current = self.locals.all_slots().get(index)?;
+        // A variable with an env mirror (a closure captured it) is bound only
+        // when its slot and its mirror already hold one shared cell: binding
+        // that cell changes neither, so no by-name reader goes stale.
+        if mirrored
+            && !(current.is_container_ref()
+                && self
+                    .env
+                    .get_sym_in_caller_frame(crate::symbol::Symbol::intern(source))
+                    .is_some_and(|mirror| mirror.same_binding(current)))
+        {
+            return None;
+        }
         let carried = crate::runtime::types::unwrap_varref_value(arg.clone());
         // A slot already holding a cell (an earlier rw bind promoted it)
         // hands its argument over as the cell, or as the value it holds.
