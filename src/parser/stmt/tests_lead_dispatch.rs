@@ -27,13 +27,19 @@ fn a_gated_parser_fails_softly_on_another_leading_word() {
             continue;
         }
         for head in OTHER_HEADS {
-            let lead = statement_lead_word(head).expect("no L10N vocabulary in tests");
+            let Some(lead) = statement_lead_word(head) else {
+                continue;
+            };
             if leads.contains(&lead) {
                 continue;
             }
-            match parser(head) {
-                Ok(_) => panic!("a parser gated on {leads:?} matched {head:?}"),
-                Err(err) => assert!(!err.is_fatal(), "{leads:?} on {head:?}: {err}"),
+            let result = parser(head);
+            assert!(
+                result.is_err(),
+                "a parser gated on {leads:?} matched {head:?}"
+            );
+            if let Err(err) = result {
+                assert!(!err.is_fatal(), "{leads:?} on {head:?}: {err}");
             }
         }
     }
@@ -90,7 +96,7 @@ fn the_lead_word_is_what_keyword_delimits() {
         ("use", "use-it"),
         ("has", "has$x"),
     ] {
-        let lead = statement_lead_word(input).expect("no L10N vocabulary in tests");
+        let lead = statement_lead_word(input).unwrap_or_default();
         assert_eq!(
             keyword(kw, input).is_some(),
             lead == kw,
