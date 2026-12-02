@@ -268,6 +268,21 @@ fn import_is_pragma_like(module: &str) -> bool {
     )
 }
 
+thread_local! {
+    /// The export scans of a module's source parsing on this thread, innermost
+    /// last: whether the parse that asked for each loads its `use`s at parse
+    /// time.
+    static EXPORT_SCANS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Whether the parse in progress is an export scan of a module's source (a
+/// prediction of what a `use` of it provides) for a parse whose loader then
+/// loads the module at parse time.
+// Cost: O(1).
+pub(in crate::parser) fn in_export_scan_before_parse_time_load() -> bool {
+    EXPORT_SCANS.with(|scans| scans.borrow().last().copied().unwrap_or(false))
+}
+
 fn record_use_scan_outcome(module: &str, activates: bool) {
     LAST_USE_SCAN_ACTIVATES_SLANG.with(|c| {
         *c.borrow_mut() = Some((module.to_string(), activates));
@@ -858,6 +873,11 @@ pub(crate) fn extract_exported_names(source: &str) -> Vec<InlineModuleExport> {
 /// the nested parse cannot clobber the caller's, and so a cache hit (which
 /// skips the nested parse entirely) is indistinguishable from a miss.
 fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
+    // Whether the importer's `use` of this module loads it at parse time (the
+    // condition `use_stmt` asks), decided before the scan suppresses the
+    // loader for its own parse.
+    let loads_at_parse = crate::compile_time_loader::loader_reachable()
+        && !super::unit_compile_time_effect_seen();
     // A scan only reads the module's declarations: its own `use`s never load
     // anything (ADR-17558 §2.5), whoever the scan runs for.
     let _no_load = crate::compile_time_loader::LoaderGuard::suppress();
@@ -907,8 +927,10 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
     // effect, not one of the importer's: it must not keep the importer's later
     // `use`s from loading at parse time (ADR-17558 §7.6).
     let saved_effects_seen = super::take_unit_effects_seen();
+    EXPORT_SCANS.with(|scans| scans.borrow_mut().push(loads_at_parse));
     let ((stmts, _), nested) =
         nested_imports::collect(|| crate::parser::parse_program_partial_unfinalized(source));
+    EXPORT_SCANS.with(|scans| scans.borrow_mut().pop());
     super::restore_unit_effects_seen(saved_effects_seen);
     // A best-effort parse silently drops every statement it cannot parse — a
     // `class`/`constant` among them. The names in such a statement are missing
