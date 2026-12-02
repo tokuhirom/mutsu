@@ -434,29 +434,13 @@ impl Interpreter {
         )
         .with_match_cursor_pos(captures.narrowed_pos());
         let mut context = vec![(match_sym, match_obj.clone())];
-        for i in 0..captures.positional.len() {
-            // A quantified capture group (`( ... )+`) exposes the LIST of
-            // per-iteration matches as `$N`; the flat slot only holds the
-            // last iteration's text (t/uri-unescape shape:
-            // `.subst(:g, /['%' (<.xdigit>**2)]+/, -> $/ { $0.flatmap... })`).
-            let value = if let Some(qlist) = captures
-                .positional
-                .get(i)
-                .and_then(|slot| slot.quantified.as_ref())
-            {
-                let t = captures.target_or_new(orig_text.unwrap_or_default());
-                Value::array(
-                    qlist
-                        .iter()
-                        .map(|(a, b, _)| t.span_value(*a, *b))
-                        .collect(),
-                )
-            } else if let Some(slot) = captures.positional.get(i) {
-                Value::str(captures.slot_text(slot))
-            } else {
-                Value::NIL
-            };
-            context.push((positional_capture_sym(i), value));
+        // Each `$N` is the Match the finished `$/[N]` holds: `Nil` for a
+        // capture that took no part in the match (the other alternation
+        // branch won, an unmatched `(x)?`), an Array for a quantified group
+        // (#19862).
+        let target = captures.target_or_new(orig_text.unwrap_or_default());
+        for (i, slot) in captures.positional.iter().enumerate() {
+            context.push((positional_capture_sym(i), Value::pos_slot_value(slot, &target)));
         }
         if captures.positional.is_empty() {
             context.push((positional_capture_sym(0), Value::NIL));
