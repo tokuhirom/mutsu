@@ -1255,11 +1255,10 @@ fn render_parse_error(source: &str, e: PError) -> RuntimeError {
             // line only). This is the one place both the full original
             // source and the failure offset are unambiguously known, so
             // compute it here rather than at each individual raise site.
-            let pre_full = &source[..consumed];
-            let pre = pre_full.rsplit('\n').next().unwrap_or(pre_full).to_string();
-            let post = tail.split('\n').next().unwrap_or(tail).to_string();
+            let pos = source[..consumed].chars().count();
+            let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
             err.set_pre_post_context(pre, post);
-            err.set_parse_pos(source[..consumed].chars().count());
+            err.set_parse_pos(pos);
             with_parse_hint(err)
         } else if let Some(context) = near_snippet(tail, 60) {
             let mut err = RuntimeError::with_location(

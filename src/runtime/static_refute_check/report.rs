@@ -3,7 +3,7 @@
 //! (`static_refute_check`, #18874).
 
 use crate::ast::{ParamDef, SrcSpan};
-use crate::value::{RuntimeError, RuntimeErrorCode, Value};
+use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueView};
 
 use super::{Interpreter, Rules, Site};
 
@@ -110,6 +110,10 @@ pub(super) fn refutation_error(
     attrs.insert("line".to_string(), Value::int(line as i64));
     attrs.insert("column".to_string(), Value::int(column as i64));
     attrs.insert("pos".to_string(), Value::int(pos as i64));
+    // What `X::Comp.gist` renders: the text around the call (#19994).
+    let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
+    attrs.insert("pre".to_string(), Value::str(pre));
+    attrs.insert("post".to_string(), Value::str(post));
     let mut err = RuntimeError::new(message);
     err.set_code(Some(RuntimeErrorCode::ParseGeneric));
     err.set_line(Some(line));
@@ -120,6 +124,63 @@ pub(super) fn refutation_error(
         attrs,
     )));
     err
+}
+
+/// Store the `X::Comp` position of `refutation` (its line and the text
+/// around the call) on `mixed`, the refutation with `X::Comp` mixed in, with
+/// `file` as its file and `is-compile-time` set, as rakudo's `SET_FILE_LINE`
+/// and `SET_PRE_POST` do (#19994).
+// Cost: O(1).
+pub(super) fn stamp_comp_position(refutation: &Value, mixed: &Value, file: Option<&Value>) {
+    let ValueView::Instance { attributes, .. } = refutation.view() else {
+        return;
+    };
+    let position: Vec<(&str, Value)> = ["line", "pre", "post"]
+        .into_iter()
+        .filter_map(|name| Some((name, attributes.as_map().get(name)?.clone())))
+        .collect();
+    let target = match mixed.view() {
+        ValueView::Mixin(inner, _) => inner.as_ref().clone(),
+        _ => mixed.clone(),
+    };
+    let ValueView::Instance { attributes, .. } = target.view() else {
+        return;
+    };
+    for (name, value) in position {
+        attributes.store_through_container(name, value);
+    }
+    if let Some(file) = file {
+        attributes.store_through_container("filename", file.clone());
+    }
+    attributes.store_through_container("is-compile-time", Value::TRUE);
+}
+
+impl Interpreter {
+    /// When the program declares `X::Comp` as Raku source (the prelude role,
+    /// `run_prelude_x_comp.rs`), its attributes are the role's own: set them
+    /// through its `SET_FILE_LINE` and `SET_PRE_POST`, as rakudo's compiler
+    /// does (#19994). The native marker role has neither method, and its
+    /// position is the one [`stamp_comp_position`] stored.
+    // Cost: O(1) method calls.
+    pub(super) fn set_comp_role_position(
+        &mut self,
+        refutation: &Value,
+        mixed: &Value,
+        file: Option<&Value>,
+    ) -> Result<(), RuntimeError> {
+        let ValueView::Instance { attributes, .. } = refutation.view() else {
+            return Ok(());
+        };
+        let attr = |name: &str| attributes.as_map().get(name).cloned().unwrap_or(Value::NIL);
+        let (line, pre, post) = (attr("line"), attr("pre"), attr("post"));
+        let file = file.cloned().unwrap_or(Value::NIL);
+        match self.call_method_with_values(mixed.clone(), "SET_FILE_LINE", vec![file, line]) {
+            Err(e) if e.is_method_not_found() => return Ok(()),
+            other => other?,
+        };
+        self.call_method_with_values(mixed.clone(), "SET_PRE_POST", vec![pre, post])?;
+        Ok(())
+    }
 }
 
 /// The refuted calls as one error: the call itself when there is one, else

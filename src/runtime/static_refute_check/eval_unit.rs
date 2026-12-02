@@ -1,7 +1,7 @@
 //! The CHECK-time refutation of an EVAL'd unit (#19985).
 
 use crate::ast::Stmt;
-use crate::value::RuntimeError;
+use crate::value::{RuntimeError, Value, ValueView};
 
 use super::Interpreter;
 
@@ -28,9 +28,53 @@ impl Interpreter {
                 }
             )
         });
-        match source {
-            Some(source) if !check_phase => self.check_static_refutations(stmts, source),
-            _ => Ok(()),
+        let Some(source) = source.filter(|_| !check_phase) else {
+            return Ok(());
+        };
+        self.check_static_refutations(stmts, source)
+    }
+
+    /// The CHECK-time errors of `err` (its refutations, an
+    /// `X::Undeclared::Symbols`) name the unit they are in, as its own `$?FILE`
+    /// spells it: `EVAL_0`. rakudo's parse errors name the unit joined onto
+    /// `$*CWD`, its CHECK-time ones do not. For `X::Comp.gist` and `.filename`
+    /// (#19994).
+    // Cost: O(e), e = errors in `err`.
+    pub(crate) fn name_check_time_unit(&self, err: RuntimeError) -> RuntimeError {
+        let Some(file) = self.env.get("?FILE").cloned() else {
+            return err;
+        };
+        let name = |exception: &Value| {
+            let instance = match exception.view() {
+                ValueView::Mixin(inner, _) => inner.as_ref().clone(),
+                _ => exception.clone(),
+            };
+            if let ValueView::Instance { attributes, .. } = instance.view() {
+                attributes.insert_if_absent("filename".to_string(), file.clone());
+            }
+        };
+        let Some(exception) = err.exception.as_deref() else {
+            return err;
+        };
+        // A group (`report::grouped`) has no file of its own: each refutation
+        // is its panic or one of its sorrows.
+        match exception.view() {
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if class_name.as_str() == "X::Comp::Group" => {
+                let map = attributes.as_map();
+                let sorrows = map
+                    .get("sorrows")
+                    .map(crate::value::to_list::value_to_list)
+                    .unwrap_or_default();
+                for one in map.get("panic").into_iter().chain(sorrows.iter()) {
+                    name(&one.deref_container());
+                }
+            }
+            _ => name(exception),
         }
+        err
     }
 }
