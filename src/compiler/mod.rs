@@ -1786,6 +1786,9 @@ pub(crate) struct Compiler {
     /// subscripts) denotes a container; every other tail is an ordinary value.
     /// A `.map` block's tail is such a tail (#16919).
     rw_tail_elems_only: bool,
+    /// With `rw_tail_elems_only`: a bare tail naming a variable the body
+    /// declares is a container too (a recompiled `.map` block, #17094).
+    rw_tail_local_vars: bool,
     /// A plain Block / pointy block body (not a routine): its bare variable or
     /// subscript tail (`{ $x }`, `{ @a[0] }`, `{ $_ }`) is the container it
     /// denotes, as for an `is rw` routine, but no other tail shape is
@@ -2409,6 +2412,7 @@ impl Compiler {
             rw_return_operand: false,
             rw_tail: false,
             rw_tail_elems_only: false,
+            rw_tail_local_vars: false,
             rw_tail_block: false,
             tail_raw_receiver: false,
             sigilless_bind_verdicts: 0,

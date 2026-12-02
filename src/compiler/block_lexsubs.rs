@@ -162,4 +162,21 @@ impl Compiler {
         self.rw_tail = true;
         self.rw_tail_elems_only = true;
     }
+
+    /// With [`Self::compile_tail_subscript_as_container`]: a bare tail naming a
+    /// variable the body itself declares (`.map(-> $k { my $x = 3; $x })`) is
+    /// that variable's container too, as the closure compile hands it out
+    /// (#17094). Each call declares a fresh one, so the containers a chunked
+    /// map collects never alias. An outer variable, the topic and a plain
+    /// value parameter stay values: a chunked map would otherwise collect the
+    /// same outer container several times (`{ $acc += $_; $acc }`).
+    pub(crate) fn compile_tail_local_var_as_container(
+        &mut self,
+        params: &[String],
+        param_defs: &[crate::ast::ParamDef],
+    ) {
+        self.rw_tail_local_vars = true;
+        self.block_value_params =
+            super::helpers_sub_body::block_value_param_names(params, param_defs);
+    }
 }
