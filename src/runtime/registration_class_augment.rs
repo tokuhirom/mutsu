@@ -1516,8 +1516,14 @@ impl Interpreter {
             // rule`/`token`/`regex` in the shared ancestor is registered once
             // per path and the second registration is mistaken for a genuine
             // redeclaration.
+            //
+            // A hoisted forward shell's run is throwaway, as for the direct
+            // role (`compose_role_into_class`): it must not use up the key, or
+            // the real declaration skips the ancestor's body and its writes to
+            // the mainline's lexicals are lost (#20001).
             let compose_key = format!("class:{regex_owner}:{ancestor}");
-            if !self
+            if !forward_shell
+                && !self
                 .registry_mut()
                 .composed_role_bodies
                 .insert(compose_key.clone())

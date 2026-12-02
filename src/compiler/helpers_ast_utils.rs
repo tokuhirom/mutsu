@@ -1089,6 +1089,32 @@ impl Compiler {
         {
             return custom_traits.is_empty();
         }
+        // A bare declaration (`my $x;`, `my Int $n;`, and the static half the
+        // BEGIN prologue splits off `my $x = EXPR`) only creates its
+        // container. Counting it as code shelled a role-composing class that
+        // followed it in the prologue ahead of the earlier declarations, so
+        // the role body ran there out of order and then again in place
+        // (#20001).
+        // The static half keeps `has_initializer`, so a literal initializer
+        // counts too; a bare word may be a call, so only a bare declaration
+        // (whose type object it names) may carry one.
+        if let Stmt::VarDecl {
+            expr,
+            has_initializer,
+            custom_traits,
+            where_constraint: None,
+            constant: None,
+            bind: None,
+            ..
+        } = stmt
+        {
+            let no_code = if *has_initializer {
+                matches!(expr, Expr::Literal(_))
+            } else {
+                crate::runtime::phasers::is_default_literal(expr)
+            };
+            return no_code && custom_traits.iter().all(|(t, _)| t.starts_with("__"));
+        }
         matches!(
             stmt,
             Stmt::SetLine(..)

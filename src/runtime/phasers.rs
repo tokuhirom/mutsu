@@ -754,7 +754,7 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
 /// `my %h;`) is parsed with: `Nil`, an empty array or an empty hash, as a
 /// literal or (for a hash) an empty composer expression.
 // Cost: O(1).
-fn is_default_literal(expr: &Expr) -> bool {
+pub(crate) fn is_default_literal(expr: &Expr) -> bool {
     match expr {
         Expr::Literal(v) => match v.view() {
             crate::value::ValueView::Array(items, _) => items.is_empty(),
