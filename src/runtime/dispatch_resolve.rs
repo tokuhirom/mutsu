@@ -591,16 +591,28 @@ impl Interpreter {
         // inner scope than the compunit's: a role's body `sub q` keeps
         // answering `q()` from the role's methods when a parametric role of
         // the same compunit secluded its own `q` as compunit-private (#19979).
-        let cur = self.current_package_sym();
-        if !crate::qualified::is_global_package(cur)
-            && let Some(def) = self
-                .routines()
-                .functions
-                .get(&crate::qualified::qualified(cur, name_sym))
-                .cloned()
-            && self.current_unit_private_routine(name).is_some()
-        {
-            return Ok(Some(def));
+        // A punned role's method runs under GLOBAL, so the executing
+        // routine's own packages are asked as well as the current one.
+        if self.current_unit_private_routine(name).is_some() {
+            let frame = self.routine_stack.last();
+            let packages = [
+                Some(self.current_package_sym()),
+                frame.and_then(|f| f.lexical_package),
+                frame.map(|f| f.package),
+            ];
+            for package in packages.into_iter().flatten() {
+                if crate::qualified::is_global_package(package) {
+                    continue;
+                }
+                if let Some(def) = self
+                    .routines()
+                    .functions
+                    .get(&crate::qualified::qualified(package, name_sym))
+                    .cloned()
+                {
+                    return Ok(Some(def));
+                }
+            }
         }
         // A compunit-private top-level routine of the unit currently executing
         // wins over every package entry: it is a lexical of that compunit, and
