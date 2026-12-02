@@ -30,6 +30,7 @@ use std::sync::Mutex;
 pub(super) enum Tier {
     Speed,
     Fast,
+    Kernel,
 }
 
 /// One process-wide JIT module. Compiled code lives for the process lifetime
@@ -48,6 +49,7 @@ unsafe impl Send for Engine {}
 
 static SPEED: Mutex<Option<Engine>> = Mutex::new(None);
 static FAST: Mutex<Option<Engine>> = Mutex::new(None);
+static KERNEL: Mutex<Option<Engine>> = Mutex::new(None);
 
 /// The op count from which a chunk compiles in [`Tier::Fast`]; tunable with
 /// `MUTSU_JIT_FAST_TIER_OPS` (`0` sends everything to the fast tier, a huge
@@ -84,6 +86,7 @@ pub(super) fn with_tier<R>(tier: Tier, f: impl FnOnce(&mut Engine) -> Option<R>)
     let lock = match tier {
         Tier::Speed => &SPEED,
         Tier::Fast => &FAST,
+        Tier::Kernel => &KERNEL,
     };
     let mut guard = lock.lock().ok()?;
     if guard.is_none() {
@@ -100,6 +103,7 @@ fn new_engine(tier: Tier) -> Option<Engine> {
             flags.set("opt_level", "none").ok()?;
             flags.set("regalloc_algorithm", "single_pass").ok()?;
         }
+        Tier::Kernel => flags.set("opt_level", "none").ok()?,
     }
     // ADR-19368: Cranelift's verifier is a development aid; it runs in
     // debug builds and under `MUTSU_JIT_VERIFY=1`, not in release builds.
