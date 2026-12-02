@@ -2207,8 +2207,10 @@ impl Interpreter {
                     // the generic `_` arm below like any other Seq.
                     // An infinite integer range (`1..*`) stays a reify LazyList
                     // instead of being capped to a 100k `ArrayKind::Lazy` Array. (L2)
-                    _ if runtime::utils::infinite_range_to_lazy_array(&raw_popped).is_some() => {
-                        runtime::utils::infinite_range_to_lazy_array(&raw_popped).unwrap()
+                    // It is the array itself, its elements still to come from
+                    // the range (ADR-19760).
+                    _ if let Some(source) = runtime::unbounded_range::lazy_list(&raw_popped) => {
+                        Self::lazy_tailed_array(Value::lazy_list(crate::gc::Gc::new(source)))
                     }
                     // `my @a = |(1..*)`: `|` rides an unreifiable lazy list in a
                     // one-item Slip (see `exec_make_slip_op`), which the array

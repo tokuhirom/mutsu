@@ -144,3 +144,74 @@ impl Interpreter {
         });
     }
 }
+
+impl Interpreter {
+    /// The array-context lazy list an `Array` with a lazy tail reads as: its
+    /// reified prefix followed by the source's elements past the ones already
+    /// taken, with the array's `default` and element type. The readers that
+    /// already answer such a list (method calls, iteration, rendering) take
+    /// it in place of the array. `None` for any value without a tail.
+    ///
+    /// The view is a fresh list each time, so it shares no pull position with
+    /// the array: what it pulls lands in the source's cache, where the array's
+    /// own `reify_array_to` finds it again.
+    // Cost: O(n) to copy the n reified elements, plus O(1).
+    pub(crate) fn lazy_array_view(array: &Value) -> Option<Value> {
+        let (prefix, source, pulled, default, value_type) = array
+            .with_array_inplace(|data, _| {
+                let tail = data.lazy_tail.as_deref()?;
+                Some((
+                    data.to_vec(),
+                    tail.source.clone(),
+                    tail.pulled,
+                    data.default.as_deref().cloned(),
+                    data.value_type.clone(),
+                ))
+            })
+            .flatten()?;
+        let lazy_marked =
+            matches!(source.view(), ValueView::LazyList(ll) if ll.is_lazy_marked());
+        let rest = if pulled == 0 {
+            source
+        } else {
+            let mut skip = crate::value::LazyList::new_adaptor_pipe(
+                source,
+                Value::NIL,
+                crate::value::PipeAdaptor::Skip { remaining: pulled },
+            );
+            if lazy_marked {
+                skip.mark_lazy();
+            }
+            Value::lazy_list(crate::gc::Gc::new(skip))
+        };
+        let parts = if prefix.is_empty() {
+            vec![rest]
+        } else {
+            vec![Value::real_array(prefix), rest]
+        };
+        let view = Self::lazy_concat_pipe(parts, true);
+        if default.is_none() && value_type.is_none() {
+            return Some(view);
+        }
+        let ValueView::LazyList(list) = view.view() else {
+            return Some(view);
+        };
+        let mut list = crate::value::LazyList::clone(&list);
+        list.descriptor = Some(std::sync::Arc::new(crate::value::LazyArrayDescriptor {
+            default,
+            value_type,
+        }));
+        Some(Value::lazy_list(crate::gc::Gc::new(list)))
+    }
+}
+
+impl Interpreter {
+    /// A fresh `Array` whose elements all still come from the lazy `source`
+    /// (ADR-19760 D3): no reified prefix, and the tail at the source's start.
+    // Cost: O(1).
+    pub(crate) fn lazy_tailed_array(source: Value) -> Value {
+        let mut data = crate::value::ArrayData::new(Vec::new());
+        data.lazy_tail = Some(Box::new(crate::value::LazyTail { source, pulled: 0 }));
+        Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Array)
+    }
+}

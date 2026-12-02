@@ -71,7 +71,9 @@ impl Value {
             ValueView::Array(items, ..) => {
                 let _structure =
                     super::container_lock::ContainerStructGuard::acquire_for(None, self);
-                !items.is_empty()
+                // A lazy tail answers as the array-context `LazyList` it
+                // replaces does: true, without pulling (ADR-19760).
+                !items.is_empty() || items.is_lazy()
             }
             ValueView::Hash(items) => {
                 let _structure =
