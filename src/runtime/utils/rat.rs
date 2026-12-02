@@ -49,6 +49,11 @@ pub(crate) fn check_str_numeric(value: &Value) -> Result<(), RuntimeError> {
 /// cannot be parsed as a number; `None` for every other operand.
 /// Cost: O(n), n = length of a Str operand; O(1) otherwise.
 pub(crate) fn str_numeric_operand_failure(value: &Value) -> Option<Value> {
+    // A plain `Int` or `Num` never fails, and its tag says so without the
+    // `Match` class probe below.
+    if value.as_int().is_some() || value.as_num().is_some() {
+        return None;
+    }
     // A Str-valued enum numifies through its value (`Enumeration.Numeric` is
     // `$!value.Numeric`), so `enum T (A => "text")` makes `A == A` the same
     // Failure as `"text" == "text"` -- and `A != A` is True, not a throw.

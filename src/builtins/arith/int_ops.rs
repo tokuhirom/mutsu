@@ -189,6 +189,10 @@ fn shift_count(v: &Value) -> i64 {
 /// Cost: O(n + b) in the operand's digits (or a Str operand's characters)
 /// and the shift count.
 pub(crate) fn int_shift_left(left: &Value, right: &Value) -> Value {
+    // Two plain small `Int`s: no Str operand to fail, no coercion.
+    if let (Some(_), Some(count)) = (left.as_int(), right.as_int()) {
+        return shift(left.clone(), count);
+    }
     if let Some(failure) = str_operand_failure(left, right) {
         return failure;
     }
@@ -202,6 +206,10 @@ pub(crate) fn int_shift_left(left: &Value, right: &Value) -> Value {
 /// Cost: O(n + b) in the operand's digits (or a Str operand's characters)
 /// and the shift count.
 pub(crate) fn int_shift_right(left: &Value, right: &Value) -> Value {
+    // Two plain small `Int`s: no Str operand to fail, no coercion.
+    if let (Some(_), Some(count)) = (left.as_int(), right.as_int()) {
+        return shift(left.clone(), count.saturating_neg());
+    }
     if let Some(failure) = str_operand_failure(left, right) {
         return failure;
     }
