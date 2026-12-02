@@ -16,7 +16,7 @@ pub(crate) struct PError {
     /// that backtracks constructs a failure per rejected alternative, so this
     /// is the one place where the cost of describing an error is paid on the
     /// SUCCESS path.
-    pub messages: Vec<std::borrow::Cow<'static, str>>,
+    pub messages: super::expected_list::Expected,
     pub remaining_len: Option<usize>,
     /// Optional structured exception (e.g., X::Attribute::Regex) to propagate through parsing.
     pub exception: Option<Box<crate::value::Value>>,
@@ -57,7 +57,7 @@ impl PError {
 impl PError {
     pub fn expected(what: impl Into<std::borrow::Cow<'static, str>>) -> Self {
         PError {
-            messages: vec![what.into()],
+            messages: super::expected_list::Expected::one(what.into()),
             remaining_len: None,
             exception: None,
         }
@@ -65,7 +65,7 @@ impl PError {
 
     pub fn expected_at(what: impl Into<std::borrow::Cow<'static, str>>, input: &str) -> Self {
         PError {
-            messages: vec![what.into()],
+            messages: super::expected_list::Expected::one(what.into()),
             remaining_len: Some(input.len()),
             exception: None,
         }
@@ -77,7 +77,7 @@ impl PError {
         remaining_len: Option<usize>,
     ) -> Self {
         PError {
-            messages: vec![message.into()],
+            messages: super::expected_list::Expected::one(message.into()),
             remaining_len,
             exception: None,
         }
@@ -106,7 +106,7 @@ impl PError {
         let exception =
             crate::value::Value::make_instance(crate::symbol::Symbol::intern(class_name), attrs);
         PError {
-            messages: vec![message.into()],
+            messages: super::expected_list::Expected::one(message.into()),
             remaining_len,
             exception: Some(Box::new(exception)),
         }
@@ -143,7 +143,9 @@ impl PError {
             attrs,
         );
         PError {
-            messages: vec![format!("X::Syntax::InfixInTermPosition: {text}").into()],
+            messages: super::expected_list::Expected::one(
+                format!("X::Syntax::InfixInTermPosition: {text}").into(),
+            ),
             remaining_len: Some(input.len()),
             exception: Some(Box::new(exception)),
         }
@@ -153,7 +155,9 @@ impl PError {
     /// Fatal errors are not swallowed by the statement dispatcher.
     pub fn fatal(message: String) -> Self {
         PError {
-            messages: vec![format!("{}{}", FATAL_PREFIX, message).into()],
+            messages: super::expected_list::Expected::one(
+                format!("{}{}", FATAL_PREFIX, message).into(),
+            ),
             remaining_len: None,
             exception: None,
         }
@@ -164,7 +168,9 @@ impl PError {
     /// source line/column like it does for recoverable errors.
     pub fn fatal_at(message: String, input: &str) -> Self {
         PError {
-            messages: vec![format!("{}{}", FATAL_PREFIX, message).into()],
+            messages: super::expected_list::Expected::one(
+                format!("{}{}", FATAL_PREFIX, message).into(),
+            ),
             remaining_len: Some(input.len()),
             exception: None,
         }
@@ -173,7 +179,9 @@ impl PError {
     /// Build a fatal parse error with a structured exception.
     pub fn fatal_with_exception(message: String, exception: Box<crate::value::Value>) -> Self {
         PError {
-            messages: vec![format!("{}{}", FATAL_PREFIX, message).into()],
+            messages: super::expected_list::Expected::one(
+                format!("{}{}", FATAL_PREFIX, message).into(),
+            ),
             remaining_len: None,
             exception: Some(exception),
         }
@@ -194,7 +202,9 @@ impl PError {
         input: &str,
     ) -> Self {
         PError {
-            messages: vec![format!("{}{}", FATAL_PREFIX, message).into()],
+            messages: super::expected_list::Expected::one(
+                format!("{}{}", FATAL_PREFIX, message).into(),
+            ),
             remaining_len: Some(input.len()),
             exception: Some(exception),
         }
@@ -387,12 +397,12 @@ fn strip_expected_prefix(s: &str) -> &str {
 pub(super) fn merge_expected_messages(
     context: impl Into<std::borrow::Cow<'static, str>>,
     existing: &[std::borrow::Cow<'static, str>],
-) -> Vec<std::borrow::Cow<'static, str>> {
+) -> super::expected_list::Expected {
     if existing
         .first()
         .is_some_and(|m| m.starts_with(FATAL_PREFIX))
     {
-        return existing.to_vec();
+        return existing.iter().cloned().collect();
     }
     // A `&'static str` context (which is what all but three call sites pass)
     // keeps borrowing after the prefix strip and the trim, because a subslice
@@ -412,7 +422,7 @@ pub(super) fn merge_expected_messages(
             }
         }
     };
-    let mut result: Vec<std::borrow::Cow<'static, str>> = Vec::with_capacity(1 + existing.len());
+    let mut result = super::expected_list::Expected::with_capacity(1 + existing.len());
     if !key.is_empty() {
         result.push(key);
     }
