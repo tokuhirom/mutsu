@@ -646,6 +646,14 @@ impl Interpreter {
             .cloned()
             .map(Self::unwrap_var_ref_arg)
             .collect();
+        // A core routine's name the main program redeclared (`sub make` in a
+        // script) is hidden from every other compunit
+        // (`runtime/main_unit_routines.rs`): a module's `make %hash` reaches
+        // the builtin, which takes plain values. Keeping the `VarRef` here
+        // made the builtin `make` store it as the `.ast` (App::RaCoCo).
+        if self.is_main_shadowing_routine(name_sym) && !self.main_shadow_visible_here() {
+            return plain_args;
+        }
         // `fn_base_name_registered` is the cheap negative gate (#5574): when no
         // registry key carries this base name, `has_declared_function` and
         // `has_multi_function` (a full functions-map scan) cannot match, so a
