@@ -1018,6 +1018,14 @@ impl Interpreter {
             self.stack.push(elem);
             return Ok(());
         }
+        // `$list[a..b]` of plain values (`vm_index_range_slice.rs`).
+        if is_positional && let Some(items) = self.index_fast_path_range_slice() {
+            self.stack.pop();
+            let target = self.stack.pop().unwrap_or(Value::NIL);
+            let result = self.slice_result_value(&target, items);
+            self.stack.push(result);
+            return Ok(());
+        }
         // `skip_postcircumfix_overload` is set by the CORE subscript routine
         // (what `&postcircumfix:<[ ]>` resolves to) so that a user candidate
         // delegating back to it does not re-enter itself. Take it here, before
