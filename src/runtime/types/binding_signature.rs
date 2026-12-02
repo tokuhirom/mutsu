@@ -2167,7 +2167,12 @@ impl Interpreter {
                             hash_items.insert(k.clone(), kept);
                         }
                     }
-                    let slurpy_value = Value::hash_bare_values(hash_items);
+                    let mut slurpy_value = Value::hash_bare_values(hash_items);
+                    // `*%h is copy` owns a fresh Hash of element containers,
+                    // like any other `%` copy (`Value::into_param_copy`).
+                    if pd.traits.iter().any(|t| t == "copy") {
+                        slurpy_value = slurpy_value.into_param_copy('%');
+                    }
                     if !pd.name.is_empty() {
                         self.bind_param_value_sym(
                             binding_name,
