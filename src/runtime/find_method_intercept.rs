@@ -100,7 +100,6 @@ impl Interpreter {
         // the FOUND method's parameters; the metamethod binds its own
         // arguments first and would consume them.
         let sources = self.pending_call_arg_sources.take();
-        self.publish_rw_arg_cells_by_source();
         // The metamethod path expects the type argument prepended (see the
         // `^`-method branch of `call_method_with_values`); like Rakudo, the
         // receiver itself is passed as `type`.

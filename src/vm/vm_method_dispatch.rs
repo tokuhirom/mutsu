@@ -192,9 +192,6 @@ impl Interpreter {
         // the attributes off `self`'s cell and must see the re-read fields too.
         self.seed_cstruct_fields_for_method(receiver_class_name, Some(&base));
         let gate = self.method_fast_gate(method_def, cc, owner_class, &base, attributes, &args);
-        if gate.has_rw_params {
-            self.publish_rw_arg_cells_by_source();
-        }
         let MethodFastGate {
             can_skip_merge,
             has_attr_aliases,
