@@ -134,7 +134,8 @@ impl Interpreter {
     /// body `sub q` as compunit-private, and another role's method calling
     /// its own `q()` (or reading `&q`) must still reach that role's (#19979).
     /// A punned role's method runs under `GLOBAL`, so the executing routine's
-    /// own packages are asked as well as the current one.
+    /// own packages are asked as well as the current one. The routine must be
+    /// of the same compunit as the private one it would hide.
     // Cost: O(1) when nothing of that name is compunit-private; otherwise up
     // to three registry probes.
     pub(crate) fn own_package_routine_over_unit_private(
@@ -142,11 +143,13 @@ impl Interpreter {
         name: &str,
         name_sym: Symbol,
     ) -> Option<Arc<FunctionDef>> {
-        if self.current_unit_private_routine(name).is_none()
-            && self.unit_private_routine(name).is_none()
-        {
-            return None;
-        }
+        let private = self
+            .current_unit_private_routine(name)
+            .or_else(|| self.unit_private_routine(name))?;
+        // Only a routine of the same compunit is an inner scope of it: the
+        // current package can still be a caller's when a routine of another
+        // compunit runs (a module's export called from a second module).
+        let private_unit = self.unit_of_source(private.source_file.as_deref());
         let frame = self.routine_stack.last();
         let packages = [
             Some(self.current_package_sym()),
@@ -161,6 +164,7 @@ impl Interpreter {
                 self.routines()
                     .functions
                     .get(&crate::qualified::qualified(package, name_sym))
+                    .filter(|def| self.unit_of_source(def.source_file.as_deref()) == private_unit)
                     .cloned()
             })
     }
