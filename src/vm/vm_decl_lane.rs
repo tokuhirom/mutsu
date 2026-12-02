@@ -88,7 +88,32 @@ impl Interpreter {
         bind_declaration: bool,
         local_slot: Option<u32>,
     ) -> Option<usize> {
-        self.env_free_slot(code, name, dynamic, bind_declaration, false, local_slot)
+        self.env_free_slot(
+            code,
+            name,
+            (dynamic, bind_declaration, false),
+            crate::opcode::ENV_FREE_DECL_OK,
+            local_slot,
+        )
+    }
+
+    /// [`Self::env_free_decl_slot`] for a plain `@` lexical's `my @x = ...`
+    /// declaration, whose store `exec_set_local_decl_array_fast` serves.
+    // Cost: O(1), as `env_free_decl_slot`.
+    #[inline]
+    pub(super) fn env_free_array_decl_slot(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        idx: usize,
+    ) -> Option<usize> {
+        self.env_free_slot(
+            code,
+            name,
+            (false, false, false),
+            crate::opcode::ENV_FREE_DECL_ARRAY,
+            Some(idx as u32),
+        )
     }
 
     /// [`Self::env_free_decl_slot`] for a `$` scalar's `:=` declaration
@@ -102,7 +127,13 @@ impl Interpreter {
         name: &str,
         idx: usize,
     ) -> Option<usize> {
-        self.env_free_slot(code, name, false, true, true, Some(idx as u32))
+        self.env_free_slot(
+            code,
+            name,
+            (false, true, true),
+            crate::opcode::ENV_FREE_DECL_OK,
+            Some(idx as u32),
+        )
     }
 
     // Cost: O(1), as `env_free_decl_slot`.
@@ -111,9 +142,8 @@ impl Interpreter {
         &self,
         code: &CompiledCode,
         name: &str,
-        dynamic: bool,
-        bind_declaration: bool,
-        scalar_bind_ok: bool,
+        (dynamic, bind_declaration, scalar_bind_ok): (bool, bool, bool),
+        static_bit: u8,
         local_slot: Option<u32>,
     ) -> Option<usize> {
         let idx = local_slot? as usize;
@@ -127,7 +157,7 @@ impl Interpreter {
             self.env_free_scalar_bind_static(code, idx)?
         } else {
             let bits = code.env_free_decl_static(idx);
-            if bits & crate::opcode::ENV_FREE_DECL_OK == 0 {
+            if bits & static_bit == 0 {
                 return None;
             }
             (

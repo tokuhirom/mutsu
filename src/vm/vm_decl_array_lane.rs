@@ -1,0 +1,142 @@
+//! The `my @x = <list>` declaration lane: a fresh untyped array declared from
+//! a finite list (#19865).
+//!
+//! The general store (`exec_set_local_op_inner`) runs the whole container
+//! cascade for it: Proxy fetches, Seq reification and the lazy-array rules,
+//! the typed-container coercion, the shaped and jagged probes, the `Nil` decay
+//! to the element default, the circular-reference fixup, and the frame-env
+//! mirror under the main-alias spelling. A `split` result assigned to a
+//! `my @parts` in a loop spent ~12.5k instructions there per iteration.
+//!
+//! For the shape below, all of it reduces to "the slot holds a new Array of
+//! the list's elements, itemized as the general path itemizes them":
+//!
+//! * a declaration carrying only its own marks (no bind, rebind, constant,
+//!   shaped declaration, `array_share` or trait initializer);
+//! * a plain `@` lexical whose declaration in this chunk is untyped
+//!   (`DeclaredConstraint::Untyped`) and whose slot is its only home: the
+//!   static env-free checks hold ([`ENV_FREE_DECL_ARRAY`]: no env sync, no
+//!   duplicate name, no reflective capture, no `our`/`state` locals, no
+//!   capture cell) and so do the dynamic ones `env_free_decl_slot` asks;
+//! * a right-hand side that is an `Array`/`List`, or a Seq whose values are
+//!   all there or come from a built-in iterator (a user iterator may make the
+//!   target lazy), with no `Nil` element (which decays to the element
+//!   default), no Proxy element (fetched by the general path) and no element
+//!   holding the slot's previous array (a circular store).
+//!
+//! The declaration bookkeeping the general store runs unconditionally runs
+//! here too, and the container is stamped with its variable name
+//! (`@x.VAR.name`), as `exec_set_local_op_body` stamps it.
+//!
+//! [`ENV_FREE_DECL_ARRAY`]: crate::opcode::ENV_FREE_DECL_ARRAY
+
+use super::*;
+use crate::binding_desc::DeclaredConstraint;
+use crate::value::ArrayKind;
+
+impl Interpreter {
+    /// Try the lane for the `SetLocal` of slot `idx`; `Ok(true)` when the
+    /// store was done (the value popped), `Ok(false)` with nothing consumed.
+    /// An error is the right-hand side's own (reifying its Seq).
+    // Cost: O(n), n = elements of the right-hand side (the copy into the new
+    // Array and the element probes), plus O(1) of flag and slot probes.
+    pub(super) fn exec_set_local_decl_array_fast(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+    ) -> Result<bool, RuntimeError> {
+        let idx = idx as usize;
+        if !self.mark_ctx.only_declaration_marks()
+            || self.array_share_context().get()
+            || self.trait_init_context().get()
+        {
+            return Ok(false);
+        }
+        let Some(desc) = code.binding_descs.get(idx) else {
+            return Ok(false);
+        };
+        if !desc.flags.simple_array_local()
+            || code.declared_constraint(idx) != DeclaredConstraint::Untyped
+        {
+            return Ok(false);
+        }
+        let Some(name) = code.locals.get(idx) else {
+            return Ok(false);
+        };
+        if self.env_free_array_decl_slot(code, name, idx).is_none()
+            || !self.set_local_scalar_metadata_lanes_clear(code, idx, desc)
+        {
+            return Ok(false);
+        }
+        let old_gc = match self.locals[idx].view() {
+            ValueView::Array(gc, _) => Some((*gc).clone()),
+            _ => None,
+        };
+        let Some(rhs) = self.stack.last() else {
+            return Ok(false);
+        };
+        let contents = match rhs.view() {
+            ValueView::Array(_, ArrayKind::Array | ArrayKind::List) => {
+                crate::value::array_coerce::coerce_finite_to_array(rhs.clone())
+            }
+            ValueView::Seq(body)
+                if !matches!(
+                    body.view(),
+                    crate::value::SeqView::ItemSeq | crate::value::SeqView::ItemList
+                ) =>
+            {
+                if body.needs_touch() {
+                    if body.unpulled_iterator().is_some() {
+                        return Ok(false);
+                    }
+                    let body = std::sync::Arc::clone(&body);
+                    self.reify_seq_body(&body)?;
+                }
+                let Some(rhs) = self.stack.last() else {
+                    return Ok(false);
+                };
+                crate::value::array_coerce::coerce_finite_to_array(rhs.clone())
+            }
+            _ => return Ok(false),
+        };
+        let ValueView::Array(new_gc, ArrayKind::Array) = contents.view() else {
+            return Ok(false);
+        };
+        if new_gc.value_type.is_some()
+            || new_gc.declared_type.is_some()
+            || new_gc.default.is_some()
+            || new_gc.shape.is_some()
+            || new_gc.iter().any(|v| {
+                v.is_nil()
+                    || v.is_proxy_value()
+                    || old_gc.as_ref().is_some_and(|old| {
+                        matches!(v.view(), ValueView::Array(g, _) if crate::gc::Gc::ptr_eq(&g, old))
+                    })
+            })
+        {
+            return Ok(false);
+        }
+        // -- committed: from here the store cannot fall back --
+        self.stack.pop();
+        self.mark_ctx.consume_for_store();
+        // The declaration steps the general store runs unconditionally.
+        self.clear_var_default(name);
+        if !self.no_readonly_vars()
+            && let Some(sym) = code.locals_sym.get(idx).copied()
+        {
+            self.unmark_readonly_sym(sym);
+        }
+        if !self.lexicals.constant_var_names_seen.is_empty()
+            && self
+                .lexicals
+                .constant_var_names_seen
+                .contains(name.as_str())
+        {
+            self.clear_constant_marker(name);
+        }
+        let mut stored = contents;
+        stored.stamp_descriptor_name(name);
+        self.locals[idx] = stored;
+        Ok(true)
+    }
+}

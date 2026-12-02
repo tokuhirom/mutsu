@@ -19,6 +19,11 @@ pub(crate) const ENV_FREE_DECL_OK: u8 = 1;
 pub(crate) const ENV_FREE_DECL_LEAN_TERM: u8 = 2;
 /// The slot is a `lean_bound_term_slot`.
 pub(crate) const ENV_FREE_DECL_LEAN_BOUND: u8 = 4;
+/// The static checks hold for a plain `@` lexical
+/// (`BindingFlags::simple_array_local`), which only the `my @x = <list>` lane
+/// asks. Kept apart from [`ENV_FREE_DECL_OK`], whose readers serve `$`
+/// scalars.
+pub(crate) const ENV_FREE_DECL_ARRAY: u8 = 8;
 
 impl CompiledCode {
     /// The memoized static facts of slot `idx` for a non-`:=`-scalar
@@ -47,7 +52,12 @@ impl CompiledCode {
         if lean_bound {
             bits |= ENV_FREE_DECL_LEAN_BOUND;
         }
-        if !lean_term && self.simple_scalar_local_desc(idx).is_none() {
+        let array = !lean_term
+            && self
+                .binding_descs
+                .get(idx)
+                .is_some_and(|d| d.flags.simple_array_local());
+        if !lean_term && !array && self.simple_scalar_local_desc(idx).is_none() {
             return bits;
         }
         // Nothing reads the slot by name, and no sibling slot shares the name.
@@ -75,6 +85,10 @@ impl CompiledCode {
         {
             return bits;
         }
-        bits | ENV_FREE_DECL_OK
+        bits | if array {
+            ENV_FREE_DECL_ARRAY
+        } else {
+            ENV_FREE_DECL_OK
+        }
     }
 }
