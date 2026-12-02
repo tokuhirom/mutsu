@@ -1,6 +1,6 @@
 # ADR-0072: A resumable exception runs its `CATCH` handler at the throw point, not after unwinding
 
-- Status: Accepted (Slices 1-3 implemented — see "Implementation status" and the 2026-09-29 amendment); amended 2026-09-25 to cover CONTROL (#9469)
+- Status: Accepted (Slices 1-3 implemented — see "Implementation status" and the 2026-09-29 amendment); amended 2026-09-25 to cover CONTROL (#9469); its nested-VM-run isolation is amended by ADR-19969 (a nested run keeps the outer handlers)
 - Date: 2026-09-07
 - Supersedes: none
 - Related: ADR-0001 (Rust-stack-recursive VM), `docs/adr/0052` (a `when` clause produces its value on the stack)
