@@ -303,3 +303,28 @@ impl Interpreter {
         }
     }
 }
+
+impl Interpreter {
+    /// Before a positional element store `@name[index] = value` or
+    /// `@name[index]++` (the index on top of the stack): reify the variable's lazy tail far enough for the
+    /// index. A variable that holds no lazy-tailed array is left alone.
+    // Cost: O(1) without a tail; otherwise as `reify_array_for_index`.
+    pub(crate) fn reify_named_root_for_store(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+    ) -> Result<(), RuntimeError> {
+        let Some(index) = self.stack.last().cloned() else {
+            return Ok(());
+        };
+        let root = match target_slot {
+            Some(slot) => self.locals.get(slot as usize).cloned(),
+            None => self.env().get(Self::const_str(code, name_idx)).cloned(),
+        };
+        match root {
+            Some(root) => self.reify_array_for_index(&root, &index),
+            None => Ok(()),
+        }
+    }
+}
