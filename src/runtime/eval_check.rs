@@ -236,7 +236,23 @@ impl Interpreter {
             stmts,
         )
         .out;
-        let harvest = |module: &str, out: &mut HashSet<String>| {
+        let harvest = |module: &str, tags: Option<&[String]>, out: &mut HashSet<String>| {
+            // A module that is already loaded (at parse time, or by the
+            // EVAL's pre-run) answers what a `use` of it imports: its export
+            // stashes under the `use`'s tags, including symbols code bound
+            // into them and excluding declarations it does not export. A
+            // `sub EXPORT` hook computes the rest of its import set, which
+            // only its own run knows, so a hook module keeps the source scan.
+            if let Some(tags) = tags
+                && !self.module_imports_through_export_hook(module)
+                && let Some(names) = self.loaded_module_export_terms(module, tags)
+            {
+                out.extend(names);
+                return false;
+            }
+            // TODO: a module not loaded before the check (a `need`, a `use`
+            // the parse or the pre-run kept in position) is still predicted
+            // from its source; #13441 retires this once every `use` runs ahead.
             // A module the EVAL's pre-run already loaded binds its exports in
             // an import region the registry's short-name lookup does not read
             // (`use NativeCall; sub f(Pointer $p)`), so the exported

@@ -109,9 +109,11 @@ fn insert_declared_name(out: &mut HashSet<String>, name: &str) {
     out.insert(name.to_string());
 }
 
-/// Adds the type names a `use`d module declares to the set, and returns whether
-/// the module computes its import set in a `sub EXPORT` hook.
-pub(super) type HarvestFn<'a> = dyn Fn(&str, &mut HashSet<String>) -> bool + 'a;
+/// Adds the type names a `use`d module provides to the set, and returns whether
+/// the module computes its import set in a `sub EXPORT` hook. Its arguments
+/// are the module, the `use`'s import tags (`None` for a `need`, which imports
+/// nothing) and the set.
+pub(super) type HarvestFn<'a> = dyn Fn(&str, Option<&[String]>, &mut HashSet<String>) -> bool + 'a;
 
 /// Collects [`DeclaredTypes`], and — given an interpreter — the types each
 /// `use`d module's source declares (`harvest`). Declarations are collected
@@ -126,9 +128,9 @@ impl<'ast> Visit<'ast> for TypeDecls<'_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         let out = &mut self.out;
         match stmt {
-            Stmt::Use { module, .. } => {
+            Stmt::Use { module, tags, .. } => {
                 if let Some(harvest) = self.harvest
-                    && harvest(module, &mut out.types)
+                    && harvest(module, Some(tags), &mut out.types)
                 {
                     out.imports_through_export_hook = true;
                 }
@@ -136,7 +138,7 @@ impl<'ast> Visit<'ast> for TypeDecls<'_> {
             // `need` loads without importing, so an export hook never runs.
             Stmt::Need { module } => {
                 if let Some(harvest) = self.harvest {
-                    harvest(module, &mut out.types);
+                    harvest(module, None, &mut out.types);
                 }
             }
             Stmt::ClassDecl { name, body, .. } => {

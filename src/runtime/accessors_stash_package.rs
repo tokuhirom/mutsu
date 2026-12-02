@@ -784,7 +784,7 @@ impl Interpreter {
     /// a term constant by its spelling (#9962), a `$`-scalar with its sigil (the
     /// export record keeps it sigil-less), anything else as recorded.
     // Cost: O(1).
-    fn exported_var_stash_key(&self, module: &str, name: &str) -> String {
+    pub(super) fn exported_var_stash_key(&self, module: &str, name: &str) -> String {
         let key = crate::runtime::term_names::term_spelling(name).unwrap_or(name);
         // An export qualified with the module's own name (`class M::c3 is
         // export` in `module M`) is the plain member `c3`.
