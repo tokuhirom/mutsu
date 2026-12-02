@@ -69,10 +69,14 @@ impl Interpreter {
     /// sources once, through the generation-cached probes the dispatcher
     /// builtins use ([`Self::dispatcher_builtin_shadowed`]), then does what
     /// the terminal does: the `$/` precondition, the builtin, and the `.made`
-    /// write into the frame's `$/`. `args` are already normalized (`VarRef`s
-    /// unwrapped, `Proxy` arguments fetched). Any other call shape — no or
-    /// several positionals, a named argument — is left to the funnel, which
-    /// raises the binding error.
+    /// write into the frame's `$/`. `args` are normalized (`Proxy` arguments
+    /// fetched), but keep their `VarRef` tags when a routine named `make`
+    /// exists anywhere (`normalize_call_args_for_target`, which cannot tell
+    /// one this call reaches): once the lane knows the builtin answers, the
+    /// argument is unwrapped as for any builtin, or the made value would be
+    /// the caller's variable instead of its value. Any other call shape — no
+    /// or several positionals, a named argument — is left to the funnel,
+    /// which raises the binding error.
     ///
     /// Cost: O(l + d), l = locals declared under `&make` in `code` (normally
     /// 0), d = the env scope-chain depth of the `&make` lookup; the registry
@@ -96,7 +100,8 @@ impl Interpreter {
         {
             return None;
         }
-        Some(self.make_on_frame_match_topic(code, args))
+        let arg = Self::unwrap_var_ref_arg(arg.clone());
+        Some(self.make_on_frame_match_topic(code, std::slice::from_ref(&arg)))
     }
 
     /// What an unshadowed `make` call does: the `$/` precondition, the
