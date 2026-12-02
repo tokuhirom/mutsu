@@ -107,6 +107,23 @@ fn collect_use_declared_type_names(
     crate::parser::source_declares_export_hook(&source)
 }
 
+/// Whether `module`'s source (found through the unit's `use lib` paths
+/// `extra_dirs` too) declares a `sub EXPORT` hook, whose run decides part of
+/// what a `use` of it imports. A module whose source is not found counts as
+/// one: nothing is known about its import set.
+// Cost: O(m), m = size of the module's source.
+fn module_source_declares_export_hook(
+    interp: &Interpreter,
+    module: &str,
+    extra_dirs: &[String],
+) -> bool {
+    let (module, _) = Interpreter::split_dist_selectors(module);
+    module_source_in_dirs(module, extra_dirs)
+        .or_else(|| interp.resolve_module_path(module).map(|(p, _)| p))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .is_none_or(|source| crate::parser::source_declares_export_hook(&source))
+}
+
 /// Whether `chars` begins with the ASCII keyword `kw`, compared in place: the
 /// declarator scan above tries five keywords at every source position, so it
 /// must not build a `String` per position to ask.
@@ -244,7 +261,7 @@ impl Interpreter {
             // `sub EXPORT` hook computes the rest of its import set, which
             // only its own run knows, so a hook module keeps the source scan.
             if let Some(tags) = tags
-                && !self.module_imports_through_export_hook(module)
+                && !module_source_declares_export_hook(self, module, &lib_dirs)
                 && let Some(names) = self.loaded_module_export_terms(module, tags)
             {
                 out.extend(names);
