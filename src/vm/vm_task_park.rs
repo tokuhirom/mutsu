@@ -31,7 +31,8 @@
 
 use super::*;
 use crate::runtime::start_task::{
-    AWAIT_PARK_SIGNAL, ActiveFrame, ArmedAwait, FrameKey, ParkedFrame, is_await_call, is_take_call,
+    AWAIT_PARK_SIGNAL, ActiveFrame, ArmedAwait, CallKind, FrameKey, ParkedFrame, is_await_call,
+    is_take_call,
 };
 
 pub(crate) use super::vm_task_park_chain::TaskRootClaim;
@@ -60,13 +61,13 @@ impl Interpreter {
     /// site may park: it is in the innermost parkable frame's own code, and
     /// every range it runs in can resume (see the module docs).
     // Cost: O(s), s = the frame's operand stack.
-    fn armable_snapshot(&self, code: &CompiledCode, routine: bool) -> Option<ArmedAwait> {
+    fn armable_snapshot(&self, code: &CompiledCode, kind: CallKind) -> Option<ArmedAwait> {
         let frame_base = self.armable_frame_base(code)?;
         Some(ArmedAwait {
             call_depth: self.call_frames.len(),
             stack: self.stack[frame_base..].to_vec(),
             frame_base,
-            routine,
+            kind,
         })
     }
 
@@ -87,7 +88,7 @@ impl Interpreter {
     /// [`TaskPark::arm_scratch`]: crate::runtime::start_task::TaskPark::arm_scratch
     // Cost: O(s), s = the frame's operand stack; no allocation once the
     // buffer has grown.
-    fn arm_call(&mut self, code: &CompiledCode, routine: bool) {
+    fn arm_call(&mut self, code: &CompiledCode, kind: CallKind) {
         let Some(frame_base) = self.armable_frame_base(code) else {
             self.async_state.task_park.armed_call = None;
             return;
@@ -101,7 +102,7 @@ impl Interpreter {
             call_depth,
             stack: Vec::new(),
             frame_base,
-            routine,
+            kind,
         });
     }
 
@@ -124,7 +125,7 @@ impl Interpreter {
     fn arm_call_func_cold(&mut self, code: &CompiledCode, ip: usize) {
         let op = &code.ops[ip];
         if is_await_call(code, op) {
-            self.async_state.task_park.armed = self.armable_snapshot(code, false);
+            self.async_state.task_park.armed = self.armable_snapshot(code, CallKind::Closure);
             return;
         }
         let (OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. }) = op
@@ -137,7 +138,7 @@ impl Interpreter {
             .and_then(Value::as_str)
             .is_none_or(crate::builtin_functions::is_builtin_function);
         if !builtin {
-            self.arm_call(code, true);
+            self.arm_call(code, CallKind::Routine);
         }
     }
 
@@ -151,7 +152,7 @@ impl Interpreter {
         if self.async_state.task_park.active.is_empty() {
             return;
         }
-        self.arm_call(code, false);
+        self.arm_call(code, CallKind::Closure);
     }
 
     /// Whether a parkable frame's routine call site is armed: the routine it
@@ -163,7 +164,37 @@ impl Interpreter {
             .task_park
             .armed_call
             .as_ref()
-            .is_some_and(|call| call.routine)
+            .is_some_and(|call| call.kind == CallKind::Routine)
+    }
+
+    /// At a static-name method call op (`CallMethod` / `CallMethodMut`) of
+    /// `code`: arm it, so the compiled method it enters may join the chain
+    /// (ADR-19820 §5). Disarmed by [`Self::disarm_task_root_call`].
+    // Cost: O(1) when no task root is active; else O(s), s = the frame's
+    // operand stack.
+    #[inline]
+    pub(super) fn arm_task_root_method(&mut self, code: &CompiledCode) {
+        if self.async_state.task_park.active.is_empty() {
+            return;
+        }
+        self.arm_call(code, CallKind::Method);
+    }
+
+    /// A method call op at `ip` of `code` failed with `e`: a park coming out
+    /// of the method is stamped with this site, as a closure call's is
+    /// ([`Self::closure_call_failed`]).
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn method_call_failed(
+        &self,
+        code: &CompiledCode,
+        ip: usize,
+        mut e: RuntimeError,
+    ) -> RuntimeError {
+        if Self::is_await_park(&e) {
+            e.set_take_suspend_site(Some((code.ops.as_ptr() as usize, ip)));
+        }
+        e
     }
 
     // Cost: O(1).
@@ -213,7 +244,21 @@ impl Interpreter {
     // Cost: O(l), l = the frame's locals.
     #[cold]
     pub(super) fn park_routine_frame(&mut self, cf: &CompiledFunction, ip: usize) {
-        self.park_frame(Self::routine_key(cf), &cf.code, ip);
+        self.park_frame(Self::code_key(&cf.code), &cf.code, ip);
+    }
+
+    /// [`Self::park_task_root_frame`] for a compiled method's frame claimed
+    /// by [`Self::claim_method_frame`]: keyed by the method's own code, it
+    /// ran `run_code`.
+    // Cost: O(l), l = the frame's locals.
+    #[cold]
+    pub(super) fn park_method_frame(
+        &mut self,
+        method_code: &CompiledCode,
+        run_code: &CompiledCode,
+        ip: usize,
+    ) {
+        self.park_frame(Self::code_key(method_code), run_code, ip);
     }
 
     /// A frame [`Self::claim_task_root`] or [`Self::claim_routine_frame`]

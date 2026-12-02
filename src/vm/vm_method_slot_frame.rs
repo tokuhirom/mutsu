@@ -392,6 +392,8 @@ impl Interpreter {
             call.slot_body.unwrap_or(cc),
             compiled_fns,
             super::vm_method_body_run::MethodBodyFrame {
+                method_params: &method_def.param_defs,
+                method_code: cc,
                 owner_sym,
                 method_sym,
                 method_callable_id,

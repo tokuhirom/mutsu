@@ -250,3 +250,10 @@ Stages 3a (closures) and 3b (named subs) settled four points the amendment left 
   is back at 618M Ir. A wrong answer only trades speed: a frame that joins needlessly runs
   interpreted, and an `await` under a frame that should have joined blocks its thread, as it
   did before ADR-17790.
+- **Methods (stage 3c, 2026-12-02).** Static-name method call ops (`CallMethod`,
+  `CallMethodMut`) arm as method calls (`CallKind::Method`). The general method frame and the
+  body run shared by the fast, lean and slot frames join the chain under the same rules as a
+  routine. A frame is keyed by the method's own code, because a slot frame runs a copy of it. A
+  method call reaches an `await` when some user method of that name, on any class, does; a
+  builtin method name has none. Dynamic method calls stay barriers. Every entry point §5.2
+  names is now covered.
