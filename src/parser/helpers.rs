@@ -629,7 +629,15 @@ fn is_superscript_digit(c: char) -> bool {
 }
 
 /// Normalize an identifier using canonical composition only (NFC).
+///
+/// ASCII text is its own NFC (no ASCII character decomposes or composes), so
+/// an ASCII name -- nearly every identifier -- is copied as it is, without
+/// running the decomposition and recomposition iterators over it (#19807).
+// Cost: O(n), n = name length; the NFC iterators only for a non-ASCII name.
 pub(super) fn normalize_raku_identifier(name: &str) -> String {
+    if name.is_ascii() {
+        return name.to_owned();
+    }
     name.nfc().collect()
 }
 
@@ -933,6 +941,26 @@ pub(crate) fn delim_is_identifier_continuation(spec: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalize_raku_identifier_matches_nfc() {
+        use unicode_normalization::UnicodeNormalization;
+        for name in [
+            "foo",
+            "a-b_c'd",
+            "",
+            "e\u{301}",
+            "\u{e9}t\u{e9}",
+            "\u{212b}ngstr\u{f6}m",
+            "\u{1100}\u{1161}",
+        ] {
+            assert_eq!(
+                normalize_raku_identifier(name),
+                name.nfc().collect::<String>(),
+                "{name:?}"
+            );
+        }
+    }
 
     #[test]
     fn leading_whitespace_agrees_with_char_scan() {
