@@ -262,7 +262,7 @@ mod tests {
             );
             let index = usize::from(class_index(model) - 1);
             let selected = resolve_owner_row(OWNER_CHAINS[index].1, Symbol::intern(name))
-                .map(|id| super::super::super::row(id).owner);
+                .map(|id| super::super::super::row(id).owner());
             assert_eq!(
                 selected,
                 Some(owner),

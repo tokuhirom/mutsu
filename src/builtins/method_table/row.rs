@@ -280,6 +280,9 @@ pub(crate) struct MethodRow {
     pub(crate) named: &'static [&'static str],
 }
 
+/// The test-side twins of [`super::PackedRow`]'s methods, for the rows the
+/// families declare.
+#[cfg(test)]
 impl MethodRow {
     /// Bind ordinary named parameters by value; capture relays keep cells.
     // Cost: O(n + k), n = named arguments, k = copied key bytes. Rakudo: O(n) -- see #9252.

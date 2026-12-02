@@ -31,7 +31,7 @@ pub(super) static GROUPS: &[&[&[MethodRow]]] = &[
 /// Every row of every group, in registration order.
 #[cfg(test)]
 pub(super) fn all_rows() -> impl Iterator<Item = &'static MethodRow> {
-    ALL.iter().copied()
+    GROUPS.iter().flat_map(|families| families.iter().flat_map(|rows| rows.iter()))
 }
 
 /// What a call's receiver is to the table: an instance of a shape, or the type
@@ -552,6 +552,6 @@ pub(crate) fn row(id: RowId) -> &'static PackedRow {
 /// The row a receiver dispatches `method` to, if any (the lookup
 /// [`super::try_dispatch`] makes, for tests).
 #[cfg(test)]
-pub(super) fn lookup(receiver: Receiver, method: Symbol, arity: u8) -> Option<&'static MethodRow> {
+pub(super) fn lookup(receiver: Receiver, method: Symbol, arity: u8) -> Option<&'static PackedRow> {
     resolve(receiver, method, usize::from(arity)).map(row)
 }

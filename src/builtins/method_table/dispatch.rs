@@ -38,9 +38,9 @@ fn call(
     // A `.pick`/`.roll` row with no interpreter cannot run user code, so it
     // is a leaf read too: it reads the live receiver under the stripe instead
     // of a whole-node snapshot (ADR-0068 §22).
-    let sample_leaf = crate::value::container_read::is_element_sample_read(row.name)
+    let sample_leaf = crate::value::container_read::is_element_sample_read(row.name())
         && !row.handler.needs_interp();
-    let leaf_read = sample_leaf || crate::value::container_read::is_leaf_structure_read(row.name);
+    let leaf_read = sample_leaf || crate::value::container_read::is_leaf_structure_read(row.name());
     let _read_exclusion = if crate::value::container_lock::multi_mutator_threads_live() && leaf_read
     {
         crate::value::container_lock::ContainerStructGuard::acquire_for(None, target)
@@ -56,7 +56,7 @@ fn call(
     let snapshot = if sample_leaf {
         None
     } else {
-        crate::value::container_read::snapshot_read_receiver(row.name, target)
+        crate::value::container_read::snapshot_read_receiver(row.name(), target)
     };
     let target = snapshot.as_ref().unwrap_or(target);
     let answer = match row.handler {
@@ -84,7 +84,7 @@ fn call(
     // stack truncated its text; raise instead of answering with it.
     answer.map(|(result, rerunnable)| {
         let result =
-            result.map(|value| super::native_array_result::retype(target, row.name, value));
+            result.map(|value| super::native_array_result::retype(target, row.name(), value));
         (crate::value::render_guard::check_render(result), rerunnable)
     })
 }
@@ -95,12 +95,12 @@ fn call(
 /// other row or receiver.
 // Cost: O(1) for any row but `Any`'s; O(m) name scan otherwise, m = 18.
 fn iterated_receiver(row: &PackedRow, target: &Value) -> Option<Value> {
-    if row.owner != "Any" {
+    if row.owner() != "Any" {
         return None;
     }
     let pairs = super::io_path_parts_pairs(target)?;
     super::ANY_VIA_ITERATOR
-        .contains(&row.name)
+        .contains(&row.name())
         .then(|| Value::array(pairs))
 }
 
@@ -1462,7 +1462,7 @@ fn bind_named(row: &PackedRow, named: Vec<Value>) -> Option<Vec<Value>> {
     if named.iter().all(|pair| names_declared(row, pair)) {
         return Some(named);
     }
-    let method = Symbol::intern(row.name);
+    let method = Symbol::intern(row.name());
     let mut bound = Vec::with_capacity(named.len());
     for pair in named {
         if names_declared(row, &pair) {
