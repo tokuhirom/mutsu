@@ -11331,43 +11331,65 @@ impl CompiledCode {
         self.constants.iter().any(|c| {
             matches!(
                 c.view(),
-                ValueView::Regex(p)
-                    if !crate::runtime::regex_parse::regex_pattern_is_static(p.as_str())
+                ValueView::Regex(p) if Self::regex_source_interpolates(p.as_str())
             )
         })
+    }
+
+    /// Whether a regex source text interpolates something (the conservative
+    /// `regex_pattern_is_static` test of the match cache).
+    // Cost: O(p), p = length of the pattern.
+    fn regex_source_interpolates(pattern: &str) -> bool {
+        !crate::runtime::regex_parse::regex_pattern_is_static(pattern)
     }
 
     /// A frame that runs a substitution with a DYNAMIC replacement
     /// (`s/^(.)/{ $a++ }/`, `s/x/$a/`) re-entrantly evaluates that
     /// replacement, which reads/writes the referenced lexicals BY NAME from
     /// the env (the closure-carried cross-frame store), not this frame's
-    /// slots. `holds_interpolating_regex` only catches a dynamic *pattern*;
-    /// a static pattern with a code/interpolated replacement slips past it.
+    /// slots. The same holds for an interpolating substitution *pattern*
+    /// (`s:g/$from/$to/`): it is kept as source text, not as a regex
+    /// constant, so `holds_interpolating_regex` does not see it, and its
+    /// names are resolved from the env when the substitution runs.
     /// Under the gate a `state $a = 0` (or plain `my`) in this frame skips
     /// its env mirror, so the replacement reads a stale value and the
     /// closure's state save-back stores it back (roast S04-declarations/
     /// state.t: `state $a` bumped inside `s///` stays 0). Keep every local
     /// of such a frame env-synced (gate-ON only; a substitution frame is not
     /// a hot arithmetic loop). A purely literal replacement folds nothing.
-    // Cost: O(n), n = ops of this chunk.
+    // Cost: O(n + p), n = ops of this chunk, p = total length of its
+    // substitution patterns.
     pub(crate) fn holds_dynamic_substitution(&self) -> bool {
         self.ops.iter().any(|op| {
-            let repl_idx = match op {
+            let (pattern_idx, repl_idx) = match op {
                 OpCode::Subst {
-                    replacement_idx, ..
+                    pattern_idx,
+                    replacement_idx,
+                    ..
                 }
                 | OpCode::NonDestructiveSubst {
-                    replacement_idx, ..
-                } => *replacement_idx,
+                    pattern_idx,
+                    replacement_idx,
+                    ..
+                } => (*pattern_idx, *replacement_idx),
                 _ => return false,
             };
-            self.constants
-                .get(repl_idx as usize)
-                .map(|c| match c.view() {
-                    ValueView::Str(s) => s.contains(['$', '@', '%', '&', '{']),
-                    _ => true,
-                })
-                .unwrap_or(false)
+            let dynamic_pattern = self
+                .constants
+                .get(pattern_idx as usize)
+                .is_some_and(|c| match c.view() {
+                    ValueView::Str(p) => Self::regex_source_interpolates(p.as_str()),
+                    _ => false,
+                });
+            dynamic_pattern
+                || self
+                    .constants
+                    .get(repl_idx as usize)
+                    .map(|c| match c.view() {
+                        ValueView::Str(s) => s.contains(['$', '@', '%', '&', '{']),
+                        _ => true,
+                    })
+                    .unwrap_or(false)
         })
     }
 
