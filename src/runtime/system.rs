@@ -148,13 +148,30 @@ impl Interpreter {
                 stmts.splice(0..0, copies);
             }
         }
+        // Past a BEGIN only a hook module runs ahead, like after a `use lib`:
+        // a plain module's load must keep its place relative to the block.
+        let first_begin = stmts.iter().position(|stmt| {
+            matches!(stmt, Stmt::Phaser { kind: crate::ast::PhaserKind::Begin, .. })
+        });
+        // A top-level `use lib` whose argument reads only the calling scope is
+        // evaluated here, as rakudo evaluates it at BEGIN time (#13441).
+        let lib_ahead = |idx: usize, stmt: &Stmt| {
+            matches!(stmt, Stmt::Use { module, arg: Some(arg), .. }
+                if module == "lib"
+                    && first_begin.is_none_or(|b| idx < b)
+                    && super::eval_use_lib_ahead::evaluates_ahead(arg, &stmts[..idx]))
+        };
         let limit = stmts
             .iter()
-            .position(|stmt| {
+            .enumerate()
+            .position(|(idx, stmt)| {
                 !is_literal_use_lib(stmt)
+                    && !lib_ahead(idx, stmt)
                     && super::undeclared_routines::contains_use_lib(std::slice::from_ref(stmt))
             })
             .unwrap_or(stmts.len());
+        let lib_ahead: Vec<bool> =
+            stmts.iter().enumerate().map(|(idx, stmt)| lib_ahead(idx, stmt)).collect();
         #[derive(Clone, Copy, PartialEq)]
         enum Prerun {
             No,
@@ -172,11 +189,6 @@ impl Interpreter {
         // loaded: one the unit declares itself does not exist yet.
         let mut loaded: HashSet<&str> = HashSet::new();
         let mut after_use_lib = false;
-        // Past a BEGIN only a hook module runs ahead, like after a `use lib`:
-        // a plain module's load must keep its place relative to the block.
-        let first_begin = stmts.iter().position(|stmt| {
-            matches!(stmt, Stmt::Phaser { kind: crate::ast::PhaserKind::Begin, .. })
-        });
         let mut plan: Vec<Prerun> = Vec::with_capacity(stmts.len());
         for (idx, stmt) in stmts.iter().enumerate() {
             plan.push(match stmt {
@@ -200,6 +212,14 @@ impl Interpreter {
                     after_use_lib = true;
                     Prerun::Keep
                 }
+                // Evaluated once, here: the unit's own run would evaluate the
+                // argument a second time.
+                Stmt::Use { arg: Some(arg), .. } if lib_ahead[idx] => {
+                    let value = self.eval_block_value(&[Stmt::Expr(arg.clone())])?;
+                    self.add_lib_paths(&value)?;
+                    after_use_lib = true;
+                    Prerun::Drop
+                }
                 Stmt::Use { arg, .. } => match crate::compiler::begin_use::loads_module_in_position(stmt) {
                     // Past a BEGIN the arguments may read what it computed:
                     // only literal ones are safe to evaluate ahead of it.
@@ -217,11 +237,15 @@ impl Interpreter {
                             Prerun::Drop
                         }
                     }
-                    // Its arguments would be evaluated twice. After a `use lib`
-                    // only a hook module runs ahead (above): a plain module's
-                    // names are known without running it, and loading it
-                    // before the unit registers its own declarations lets the
-                    // module's `trait_mod` candidates outrank the unit's.
+                    // One with arguments keeps its place: they would be
+                    // evaluated twice. After a `use lib` only a hook module
+                    // runs ahead (above): loading a plain module before the
+                    // unit registers its own declarations lets the `trait_mod`
+                    // candidates of the modules it loads outrank the unit's
+                    // (t/modules/compunit/trait-mod-candidate-is-compunit-scoped.t
+                    // run as `EVAL($ast)`). Its names come from the source scan
+                    // of `eval_declared_types`, which finds the module through
+                    // the path the `use lib` added.
                     Some(module)
                         if arg.is_none() && !after_use_lib && first_begin.is_none_or(|b| idx < b) =>
                     {
@@ -230,6 +254,13 @@ impl Interpreter {
                     }
                     _ => Prerun::No,
                 },
+                // `need` loads without importing; its module's qualified names
+                // are then known to the validation (#13441). Past a `use lib`
+                // it keeps its place, as a plain `use` does.
+                Stmt::Need { module } if !after_use_lib && first_begin.is_none_or(|b| idx < b) => {
+                    loaded.insert(module.as_str());
+                    Prerun::Keep
+                }
                 _ => Prerun::No,
             });
         }
@@ -256,6 +287,10 @@ impl Interpreter {
                 }
                 // A literal `use lib` was applied while planning.
                 (Stmt::Use { module, .. }, _) if module == "lib" => {}
+                (Stmt::Need { module }, _) => {
+                    self.need_module(module)
+                        .map_err(|err| self.in_place_use_error(module, err))?;
+                }
                 (Stmt::Use { module, arg, tags, site, .. }, _) => {
                     preran.insert(module.clone());
                     // The `use` arguments are what the module's `sub EXPORT`
