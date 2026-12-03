@@ -173,7 +173,11 @@ impl Interpreter {
             if frame.is_inlined_block {
                 continue;
             }
-            return frame.value_only_result && frame.code == code_ptr;
+            // A user infix operator may take its operands `is raw`, and so
+            // see the container: none may exist.
+            return frame.value_only_result
+                && frame.code == code_ptr
+                && super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0;
         }
         false
     }

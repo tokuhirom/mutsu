@@ -841,10 +841,8 @@ impl Interpreter {
             return Err(err);
         }
         // Whether the site reads the result only for its value, kept for
-        // this call's routine frame (#20099). A user infix operator may take
-        // its operands `is raw`, so none may exist.
-        let value_only_result = self.static_call_args.value_only_result
-            && super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0;
+        // this call's routine frame (#20099).
+        let value_only_result = self.static_call_args.value_only_result;
         // The binding is done: the call site's `static_arg_types` must not
         // reach a call the body makes through a route that publishes none.
         self.static_call_args = crate::runtime::StaticCallSite::default();
