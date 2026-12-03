@@ -181,11 +181,11 @@ pub(crate) trait CompileTimeLoader {
     /// be precompiled) or this loader does not run the unit.
     fn reserve_decl_order(&mut self) -> Option<u64>;
 
-    /// Install `decl`, a `sub` declaration of the unit's top level that the
-    /// parser just finished, now, when its body reaches nothing of the unit
-    /// (ADR-19959 slice 1): rakudo installs a routine when the parser reaches
-    /// it. The unit adopts the installed routine when it runs. Whether it was
-    /// installed.
+    /// Install `decl`, a `sub` declaration of the unit's top level that
+    /// parse-time code needs (a `use M &name`), now, when its body reaches
+    /// nothing of the unit (ADR-19959 slice 1): rakudo installs a routine when
+    /// the parser reaches it. The unit adopts the installed routine when it
+    /// runs. Whether it was installed.
     fn install_sub(&mut self, decl: &crate::ast::Stmt) -> bool;
 
     /// The routine `&name` resolves to at this point of the parse: one the

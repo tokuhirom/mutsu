@@ -932,11 +932,15 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
     // effect, not one of the importer's: it must not keep the importer's later
     // `use`s from loading at parse time (ADR-17558 §7.6).
     let saved_effects_seen = super::take_unit_effects_seen();
+    // The importer's parse-time `use`s, variables and routines are its own;
+    // the nested parse's reset must not drop them.
+    let saved_parse_time_uses = super::take_parse_time_uses();
     EXPORT_SCANS.with(|scans| scans.borrow_mut().push(loads_at_parse));
     let ((stmts, _), nested) =
         nested_imports::collect(|| crate::parser::parse_program_partial_unfinalized(source));
     EXPORT_SCANS.with(|scans| scans.borrow_mut().pop());
     super::restore_unit_effects_seen(saved_effects_seen);
+    super::restore_parse_time_uses(saved_parse_time_uses);
     // A best-effort parse silently drops every statement it cannot parse — a
     // `class`/`constant` among them. The names in such a statement are missing
     // from this scan, so the importer's view of the module is partial and it

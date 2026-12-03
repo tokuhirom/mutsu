@@ -495,7 +495,10 @@ fn literal_use_args(arg: &Expr) -> Option<Vec<crate::value::Value>> {
     // (`use M &handler`, ADR-19959 slice 1).
     let value_of = |item: &Expr| match item.peel_parens() {
         Expr::Literal(value) => Some(value.clone()),
-        Expr::CodeVar(name) => crate::compile_time_loader::parse_time_routine(name),
+        Expr::CodeVar(name) => {
+            super::super::simple::install_unit_sub_for(name);
+            crate::compile_time_loader::parse_time_routine(name)
+        }
         _ => None,
     };
     match arg.peel_parens() {

@@ -1,7 +1,10 @@
-//! A `sub` declaration of the program's top level is installed when the
-//! parser finishes it, as rakudo installs a routine when its parser reaches it
-//! (ADR-19959 slice 1). The unit adopts the installed routine when it runs: its
-//! own registration of the same declaration finds it installed already.
+//! A `sub` declaration of the program's top level that parse-time code needs
+//! (a `use M &name` handing it to the module's `sub EXPORT`) is installed then,
+//! as rakudo has installed every routine by the time its parser goes on
+//! (ADR-19959 slice 1). Installing a routine is observable only through code
+//! that runs during the parse, so the others keep the unit's own install. The
+//! unit adopts an installed routine when it runs: its registration of the same
+//! declaration finds it in `parse_installed_subs` and keeps it.
 //!
 //! Only a closed routine is installed early: its body reaches nothing of the
 //! unit but core names and the routines an earlier parse-time `use` imports,
@@ -46,7 +49,14 @@ impl Interpreter {
         // the frame env, `toplevel_callable_ids`).
         let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
-        result.is_ok()
+        if result.is_err() {
+            return false;
+        }
+        if let Stmt::SubDecl { name, .. } = decl {
+            let fq = Symbol::intern(&self.current_package_qualified(&name.resolve()));
+            self.dispatch.parse_installed_subs.insert(fq);
+        }
+        true
     }
 
     /// The routine `&name` resolves to at this point of the program's parse:

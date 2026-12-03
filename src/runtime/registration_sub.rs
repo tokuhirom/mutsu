@@ -1072,6 +1072,19 @@ impl Interpreter {
         // scope, not the first compile's, which closed over a mainline that
         // never ran.
         let restarting_unit = self.dispatch.rewritten_unit_candidates.is_some();
+        // A declaration the program's parse installed already (ADR-19959
+        // slice 1): the routine is the one the parse installed, which a
+        // `use M &name` may have handed out at parse time, so the unit keeps
+        // it rather than declaring it a second time.
+        if !restarting_unit && !multi && !self.dispatch.parse_installed_subs.is_empty() {
+            let fq_sym = Symbol::intern(&self.current_package_qualified(name));
+            if self.routines().functions.contains_key(&fq_sym)
+                && self.dispatch.parse_installed_subs.remove(&fq_sym)
+            {
+                self.note_registration_callable_id(&self.current_package(), name);
+                return Ok(SubRegisterOutcome::Unchanged);
+            }
+        }
         if let Some(site_fp) = site_fingerprint
             && !restarting_unit
             && !multi

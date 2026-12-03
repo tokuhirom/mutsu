@@ -41,7 +41,7 @@ mod slang_use;
 mod slang_wrapper_block;
 mod user_ops;
 pub(in crate::parser) use begin_at_parse::{
-    install_unit_sub, note_parse_time_use, note_unit_prologue_effects_of, restore_parse_time_uses,
+    install_unit_sub_for, note_parse_time_use, note_unit_sub, note_unit_prologue_effects_of, restore_parse_time_uses,
     restore_unit_effects_seen, take_parse_time_uses, take_unit_effects_seen,
 };
 
