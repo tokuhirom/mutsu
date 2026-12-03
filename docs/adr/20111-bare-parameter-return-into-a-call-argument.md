@@ -187,3 +187,25 @@ one stack slot and one entry point that pays by default. Alternatively, choose *
   - a builtin;
   - an exception between the inner and the outer call;
   - a resumed warning.
+
+## 6. Implementation notes (2026-12-03)
+
+- The compile-time marks are two `StaticArgTypes` fact bits: `OWED_ARG_RESULT` on a producing
+  `CallFunc` and `OWED_ARG_CONSUMER` on the enclosing one. The consumer's owed positions are a
+  `u32` mask in `CompiledCode::owed_arg_masks`, keyed by op index and carried by the precomp
+  codec. The argument compiler follows a positional argument with `ContainerizePair`, which
+  the marking looks through. A call result can be a Pair, which that op would turn into a
+  positional Pair, so the light path pays a Pair result at once.
+- The per-frame record is `OwedArgs` (`src/runtime/frame_facts.rs`), saved and restored with the
+  slot window. It is two words: a 32-position bitset with its stack base, and the owed body's
+  `CompiledCode` address, whose bit 0 records that a bare parameter return was made.
+- `return f(...)` marks `f`'s `CallFunc` as a producer, as §3 anticipated. The `Return`
+  settles the owed value: it is still owed when the routine's own site is owed, bare to a
+  value-only caller, and paid to any other caller.
+- Suspension points pay every owed position at or above the frame base before the operand
+  stack is saved: the parked-`await` arming and the lazy `gather` snapshot.
+- Measured with `callgrind`, net instructions, against 649f5eb3a6: `bench-tak` +4.4% (it was
+  +17.1% at the merge base), `bench-fib` +1.7% (+0.62% at the merge base), and both JIT-on rows
+  unchanged. Most of what remains on `bench-tak` is the consumer's light-cache probe (about 150
+  Ir, which the call itself repeats) and the record's save and restore on every frame. #20099's
+  ±1% close condition is not met yet.

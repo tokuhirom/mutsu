@@ -171,6 +171,7 @@ mod vm_light_sigilless_marks;
 mod vm_maybe_call_miss_lane;
 mod vm_module_own_type;
 mod vm_nil_absorb_lane;
+mod vm_owed_call_args;
 mod vm_sequence_role_delegate;
 mod vm_static_view_call;
 use vm_frame_lexical::FrameLexicalCallSite;

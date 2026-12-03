@@ -140,6 +140,7 @@ pub(crate) fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Optio
         declared_in_routine,
         outer_is_unit,
         unit_mainline,
+        owed_arg_masks,
         declared_in_block,
         reads_args_array,
         reads_args_hash,

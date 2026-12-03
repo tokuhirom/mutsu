@@ -1,5 +1,6 @@
 mod attribute_decl;
 mod borrow_call_sites;
+mod owed_arg_sites;
 pub(crate) use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 mod class_body_free_vars;
 mod env_free_decl_slots;
@@ -983,6 +984,10 @@ impl StaticArgTypes {
     pub(crate) const NONE: Self = Self(0);
     pub(crate) const STATIC: Self = Self(1);
     const VALUE_ONLY_RESULT: u32 = 1 << 31;
+    const OWED_ARG_RESULT: u32 = 1 << 30;
+    const OWED_ARG_CONSUMER: u32 = 1 << 29;
+    const FACT_BITS: u32 =
+        Self::VALUE_ONLY_RESULT | Self::OWED_ARG_RESULT | Self::OWED_ARG_CONSUMER;
 
     // Cost: O(1).
     pub(crate) fn with_var_types(constant_idx: u32) -> Self {
@@ -991,7 +996,7 @@ impl StaticArgTypes {
 
     // Cost: O(1).
     fn types(self) -> u32 {
-        self.0 & !Self::VALUE_ONLY_RESULT
+        self.0 & !Self::FACT_BITS
     }
 
     // Cost: O(1).
@@ -1015,6 +1020,33 @@ impl StaticArgTypes {
     // Cost: O(1).
     pub(crate) fn value_only_result(self) -> bool {
         self.0 & Self::VALUE_ONLY_RESULT != 0
+    }
+
+    /// The same facts, with the site's result marked as a positional
+    /// argument of the enclosing call: a routine it calls may hand a
+    /// parameter returned bare out as owing its read-only Scalar, which the
+    /// enclosing call pays unless it binds the argument by value (ADR-20111).
+    // Cost: O(1).
+    pub(crate) fn with_owed_arg_result(self) -> Self {
+        Self(self.0 | Self::OWED_ARG_RESULT)
+    }
+
+    // Cost: O(1).
+    pub(crate) fn owed_arg_result(self) -> bool {
+        self.0 & Self::OWED_ARG_RESULT != 0
+    }
+
+    /// The same facts, with the site marked as one whose positional
+    /// arguments include results of [`Self::with_owed_arg_result`] sites, at
+    /// the positions `CompiledCode::owed_arg_mask` lists (ADR-20111).
+    // Cost: O(1).
+    pub(crate) fn with_owed_arg_consumer(self) -> Self {
+        Self(self.0 | Self::OWED_ARG_CONSUMER)
+    }
+
+    // Cost: O(1).
+    pub(crate) fn owed_arg_consumer(self) -> bool {
+        self.0 & Self::OWED_ARG_CONSUMER != 0
     }
 }
 
@@ -7694,6 +7726,11 @@ pub(crate) struct CompiledCode {
     /// the scalar's declaration adopts when the mainline runs (ADR-19885).
     /// Set by `Compiler::compile` for an `is_mainline` compile.
     pub(crate) unit_mainline: bool,
+    /// ADR-20111: per `CallFunc` site marked
+    /// `StaticArgTypes::with_owed_arg_consumer`, the bit mask of its
+    /// positional arguments that are results of owed-argument call sites,
+    /// sorted by the site's op index.
+    pub(crate) owed_arg_masks: Vec<(u32, u32)>,
     /// A named routine declared inside a mainline block (a bare block, a loop
     /// body, a closure body): its names resolve through that block's
     /// activation, not only the program scope, so a value call must keep the
@@ -9261,6 +9298,7 @@ impl CompiledCode {
             declared_in_routine: false,
             outer_is_unit: false,
             unit_mainline: false,
+            owed_arg_masks: Vec::new(),
             declared_in_block: false,
             unit_hidden_lexicals: None,
             reads_args_array: false,

@@ -447,6 +447,13 @@ impl Interpreter {
         let saved_locals_base =
             self.locals
                 .push_frame(if params_fill_frame { 0 } else { num_locals });
+        // ADR-20111: the site's result is an argument of the enclosing call,
+        // so a parameter this body returns bare may owe its Scalar instead.
+        if self.static_call_args.owed_arg_result {
+            self.locals
+                .owed_mut()
+                .owe_result_of(Arc::as_ptr(&cf.code) as usize);
+        }
         // Isolate the caller's loop-body-local declaration scope (mirrors
         // `call_compiled_function` in vm_call_fast.rs). This fast path bypasses
         // `push_call_frame`/`run()`, so without clearing these a callee's
@@ -1366,6 +1373,7 @@ impl Interpreter {
         } else {
             Vec::new()
         };
+        let owed_returned = self.locals.owed().result_owed();
         self.locals.pop_frame(saved_locals_base);
         self.topic_state
             .loop_local_vars
@@ -1446,6 +1454,13 @@ impl Interpreter {
             });
         }
 
+        // ADR-20111: the body returned a parameter bare under an owed site;
+        // its result lands at `args_base` of the caller's operand stack, where
+        // the enclosing call pays the Scalar or binds the value. A definite
+        // return replaces the value, so it owes nothing.
+        if owed_returned && result.is_ok() && !fail_bypass && definite_value.is_none() {
+            return Ok(self.owe_call_result(explicit_return.unwrap_or(ret_val), args_base));
+        }
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {
