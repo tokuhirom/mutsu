@@ -21,6 +21,18 @@ pub(super) fn numeric_through_cell(v: Value) -> Value {
     v
 }
 
+/// [`numeric_through_cell`] for an operand pair, after the one check the
+/// common case needs: two bare `Int`s (or any pair with no container) pass
+/// through untouched, so an arithmetic op's own fast path pays one tag test.
+// Cost: O(1).
+#[inline]
+pub(super) fn numeric_pair_through_cells(left: Value, right: Value) -> (Value, Value) {
+    if !left.is_container_ref() && !right.is_container_ref() {
+        return (left, right);
+    }
+    (numeric_through_cell(left), numeric_through_cell(right))
+}
+
 /// Whether the assignment metaop must seed this LHS with the operator's
 /// zero-argument value. Mirrors rakudo's `nqp::isconcrete` test: type objects
 /// (and `Nil`, which resets a container to its type object) are seeded; every
@@ -296,13 +308,24 @@ impl Interpreter {
     }
 
     pub(super) fn exec_add_op(&mut self) -> Result<(), RuntimeError> {
-        let right = numeric_through_cell(self.stack.pop().unwrap());
-        let left = numeric_through_cell(self.stack.pop().unwrap());
+        let right = self.stack.pop().unwrap();
+        let left = self.stack.pop().unwrap();
         // A user-declared `infix:<+>` sub can override even native Int/Num
         // addition (roast S06-operator-overloading/infix.t), so the native
         // fast paths below must be skipped whenever one is in scope.
         let has_override = self.user_infix_override("infix:<+>");
         // Fast path: Int + Int (most common case in numeric loops)
+        if !has_override
+            && let Some(a) = left.as_int()
+            && let Some(b) = right.as_int()
+            && let Some(result) = a.checked_add(b)
+        {
+            self.stack.push(Value::int(result));
+            return Ok(());
+        }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) reads through and retries the Int fast path.
+        let (left, right) = numeric_pair_through_cells(left, right);
         if !has_override
             && let Some(a) = left.as_int()
             && let Some(b) = right.as_int()
@@ -368,11 +391,22 @@ impl Interpreter {
     }
 
     pub(super) fn exec_sub_op(&mut self) -> Result<(), RuntimeError> {
-        let right = numeric_through_cell(self.stack.pop().unwrap());
-        let left = numeric_through_cell(self.stack.pop().unwrap());
+        let right = self.stack.pop().unwrap();
+        let left = self.stack.pop().unwrap();
         // A user `infix:<->` overrides the native fast paths, same as `+`.
         let has_override = self.user_infix_override("infix:<->");
         // Fast path: Int - Int
+        if !has_override
+            && let Some(a) = left.as_int()
+            && let Some(b) = right.as_int()
+            && let Some(result) = a.checked_sub(b)
+        {
+            self.stack.push(Value::int(result));
+            return Ok(());
+        }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) reads through and retries the Int fast path.
+        let (left, right) = numeric_pair_through_cells(left, right);
         if !has_override
             && let Some(a) = left.as_int()
             && let Some(b) = right.as_int()
@@ -680,11 +714,22 @@ impl Interpreter {
     }
 
     pub(super) fn exec_mul_op(&mut self) -> Result<(), RuntimeError> {
-        let right = numeric_through_cell(self.stack.pop().unwrap());
-        let left = numeric_through_cell(self.stack.pop().unwrap());
+        let right = self.stack.pop().unwrap();
+        let left = self.stack.pop().unwrap();
         // A user `infix:<*>` overrides the native fast paths, same as `+`.
         let has_override = self.user_infix_override("infix:<*>");
         // Fast path: Int * Int
+        if !has_override
+            && let Some(a) = left.as_int()
+            && let Some(b) = right.as_int()
+            && let Some(result) = a.checked_mul(b)
+        {
+            self.stack.push(Value::int(result));
+            return Ok(());
+        }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) reads through and retries the Int fast path.
+        let (left, right) = numeric_pair_through_cells(left, right);
         if !has_override
             && let Some(a) = left.as_int()
             && let Some(b) = right.as_int()

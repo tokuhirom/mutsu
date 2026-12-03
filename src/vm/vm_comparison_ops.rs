@@ -1,4 +1,4 @@
-use super::vm_arith_ops::numeric_through_cell;
+use super::vm_arith_ops::numeric_pair_through_cells;
 use super::*;
 
 /// Check if a value is a concrete numeric type object (undefined) used as an
@@ -383,6 +383,14 @@ impl Interpreter {
                 _ => {}
             }
         }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) reads through and takes the fast paths above.
+        if left.is_container_ref() || right.is_container_ref() {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                return self.num_eq_values(l, r);
+            }
+        }
         self.eval_binary_with_junctions(left, right, |vm, l, r| {
             // Numeric comparison has a user-defined candidate set too. An
             // imported `multi infix:<==>` for an object type must get first
@@ -528,8 +536,8 @@ impl Interpreter {
     }
 
     pub(super) fn exec_num_eq_op(&mut self) -> Result<(), RuntimeError> {
-        let right = numeric_through_cell(self.stack.pop().unwrap());
-        let left = numeric_through_cell(self.stack.pop().unwrap());
+        let right = self.stack.pop().unwrap();
+        let left = self.stack.pop().unwrap();
         let result = self.num_eq_values(left, right)?;
         self.stack.push(result);
         Ok(())
@@ -554,8 +562,8 @@ impl Interpreter {
     }
 
     pub(super) fn exec_num_ne_op(&mut self) -> Result<(), RuntimeError> {
-        let right = numeric_through_cell(self.stack.pop().unwrap());
-        let left = numeric_through_cell(self.stack.pop().unwrap());
+        let right = self.stack.pop().unwrap();
+        let left = self.stack.pop().unwrap();
         let result = self.num_ne_values(left, right)?;
         self.stack.push(result);
         Ok(())
@@ -617,6 +625,14 @@ impl Interpreter {
         {
             return Ok(Value::truth(a < b));
         }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) reads through and takes the fast paths above.
+        if left.is_container_ref() || right.is_container_ref() {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                return self.num_lt_values(l, r);
+            }
+        }
         self.eval_binary_with_junctions(left, right, |vm, l, r| {
             if let Some(value) = vm.try_user_infix("infix:<<>", &l, &r)? {
                 return Ok(value);
@@ -651,6 +667,14 @@ impl Interpreter {
             && let ValueView::Num(b) = right.view()
         {
             return Ok(Value::truth(a <= b));
+        }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) reads through and takes the fast paths above.
+        if left.is_container_ref() || right.is_container_ref() {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                return self.num_le_values(l, r);
+            }
         }
         self.eval_binary_with_junctions(left, right, |vm, l, r| {
             if let Some(value) = vm.try_user_infix("infix:<<=>", &l, &r)? {
@@ -687,6 +711,14 @@ impl Interpreter {
         {
             return Ok(Value::truth(a > b));
         }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) reads through and takes the fast paths above.
+        if left.is_container_ref() || right.is_container_ref() {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                return self.num_gt_values(l, r);
+            }
+        }
         self.eval_binary_with_junctions(left, right, |vm, l, r| {
             if let Some(value) = vm.try_user_infix("infix:<>>", &l, &r)? {
                 return Ok(value);
@@ -722,6 +754,14 @@ impl Interpreter {
         {
             return Ok(Value::truth(a >= b));
         }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) reads through and takes the fast paths above.
+        if left.is_container_ref() || right.is_container_ref() {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                return self.num_ge_values(l, r);
+            }
+        }
         self.eval_binary_with_junctions(left, right, |vm, l, r| {
             if let Some(value) = vm.try_user_infix("infix:<>=>", &l, &r)? {
                 return Ok(value);
@@ -739,32 +779,32 @@ impl Interpreter {
     }
 
     pub(super) fn exec_num_lt_op(&mut self) -> Result<(), RuntimeError> {
-        let right = numeric_through_cell(self.stack.pop().unwrap());
-        let left = numeric_through_cell(self.stack.pop().unwrap());
+        let right = self.stack.pop().unwrap();
+        let left = self.stack.pop().unwrap();
         let result = self.num_lt_values(left, right)?;
         self.stack.push(result);
         Ok(())
     }
 
     pub(super) fn exec_num_le_op(&mut self) -> Result<(), RuntimeError> {
-        let right = numeric_through_cell(self.stack.pop().unwrap());
-        let left = numeric_through_cell(self.stack.pop().unwrap());
+        let right = self.stack.pop().unwrap();
+        let left = self.stack.pop().unwrap();
         let result = self.num_le_values(left, right)?;
         self.stack.push(result);
         Ok(())
     }
 
     pub(super) fn exec_num_gt_op(&mut self) -> Result<(), RuntimeError> {
-        let right = numeric_through_cell(self.stack.pop().unwrap());
-        let left = numeric_through_cell(self.stack.pop().unwrap());
+        let right = self.stack.pop().unwrap();
+        let left = self.stack.pop().unwrap();
         let result = self.num_gt_values(left, right)?;
         self.stack.push(result);
         Ok(())
     }
 
     pub(super) fn exec_num_ge_op(&mut self) -> Result<(), RuntimeError> {
-        let right = numeric_through_cell(self.stack.pop().unwrap());
-        let left = numeric_through_cell(self.stack.pop().unwrap());
+        let right = self.stack.pop().unwrap();
+        let left = self.stack.pop().unwrap();
         let result = self.num_ge_values(left, right)?;
         self.stack.push(result);
         Ok(())
