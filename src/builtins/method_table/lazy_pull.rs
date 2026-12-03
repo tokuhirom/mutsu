@@ -269,24 +269,11 @@ fn exists_pos(
 }
 
 /// The container descriptor a lazy `Array` receiver answers `default` and
-/// `of` from: the `ArrayData` of an `Array` with a lazy tail (ADR-19760 §6),
-/// or the descriptor an array-context list carries. `None` for a receiver
-/// that is not a lazy `Array`.
+/// `of` from: the `ArrayData` of an `Array` with a lazy tail (ADR-19760 §6).
+/// `None` for a receiver that is not an `Array`.
 // Cost: O(1) plus the clone of the default value.
-fn array_descriptor(target: &Value, list: &LazyList) -> Option<(Option<Value>, Option<String>)> {
-    if let Some(found) = target
-        .with_array_inplace(|data, _| (data.default.as_deref().cloned(), data.value_type.clone()))
-    {
-        return Some(found);
-    }
-    if !list.in_array_context() {
-        return None;
-    }
-    let descriptor = list.descriptor.as_deref();
-    Some((
-        descriptor.and_then(|d| d.default.clone()),
-        descriptor.and_then(|d| d.value_type.clone()),
-    ))
+fn array_descriptor(target: &Value) -> Option<(Option<Value>, Option<String>)> {
+    target.with_array_inplace(|data, _| (data.default.as_deref().cloned(), data.value_type.clone()))
 }
 
 /// `Array.default` of a lazy `@` array: its container descriptor
@@ -302,7 +289,7 @@ fn default(
     if !args.is_empty() {
         return None;
     }
-    let (default, value_type) = array_descriptor(target, list)?;
+    let (default, value_type) = array_descriptor(target)?;
     Some(Ok(default
         .or_else(|| value_type.map(|t| Value::package(crate::symbol::Symbol::intern(&t))))
         .unwrap_or_else(|| Value::package(crate::symbol::wk::any()))))
@@ -319,7 +306,7 @@ fn of(
     if !args.is_empty() {
         return None;
     }
-    let (_, value_type) = array_descriptor(target, list)?;
+    let (_, value_type) = array_descriptor(target)?;
     Some(Ok(Value::package(crate::symbol::Symbol::intern(
         value_type.as_deref().unwrap_or("Mu"),
     ))))
@@ -437,8 +424,7 @@ fn render(
     }
     // An `Array` receiver (one with a lazy tail, read through its view)
     // renders as the array it is: `[...]` (ADR-19760 §6).
-    let array =
-        matches!(target.view(), crate::value::ValueView::Array(..)) || list.in_array_context();
+    let array = matches!(target.view(), crate::value::ValueView::Array(..));
     if method == "raku" && !array && Interpreter::lazy_seq_raku_applies(list) {
         return Some(interp.lazy_seq_raku(list).map(Value::str));
     }

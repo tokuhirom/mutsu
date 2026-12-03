@@ -13,10 +13,9 @@ const LAZY_SEQ_RAKU_PREFIX: usize = 100;
 
 impl Interpreter {
     /// Whether `.raku`/`.perl` of `ll` renders through [`Self::lazy_seq_raku`]:
-    /// a genuinely lazy bare `Seq`. A lazy `@` array keeps the `[...]`
-    /// placeholder.
+    /// a genuinely lazy bare `Seq`.
     pub(crate) fn lazy_seq_raku_applies(ll: &crate::value::LazyList) -> bool {
-        ll.renders_lazy_now() && !ll.in_array_context()
+        ll.renders_lazy_now()
     }
 
     /// The `.raku` text of a lazy bare `Seq`: its first 100 elements, `...`

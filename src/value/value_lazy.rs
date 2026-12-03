@@ -47,13 +47,11 @@ impl Clone for LazyList {
                 .cat_pull
                 .as_ref()
                 .map(|c| Mutex::new(c.lock().unwrap().clone())),
-            array_context: self.array_context,
             list_context: self.list_context,
             hyper_kind: self.hyper_kind,
             hyper_config: self.hyper_config,
             cached_no_sink: self.cached_no_sink,
             deleted_indices: Default::default(),
-            descriptor: self.descriptor.clone(),
             generator_origin: self.generator_origin.clone(),
             exhausted: std::sync::atomic::AtomicBool::new(self.is_exhausted()),
             itemized: self.itemized,
@@ -93,12 +91,6 @@ impl LazyList {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .is_some_and(|set| set.contains(&i))
-    }
-
-    /// Whether this lazy list was assigned into an `@` array (see the
-    /// `array_context` field doc on `LazyList`).
-    pub(crate) fn in_array_context(&self) -> bool {
-        self.array_context
     }
 
     /// A copy of the reified elements `from..to` (clamped to what the cache
@@ -617,7 +609,6 @@ impl LazyList {
     pub(crate) fn with_seq_context(&self) -> Self {
         let mut cloned = self.clone();
         cloned.list_context = false;
-        cloned.array_context = false;
         cloned.itemized = false;
         cloned
     }

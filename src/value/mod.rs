@@ -69,7 +69,6 @@ pub(crate) fn lazylist_is_consumed(gc_ptr: &crate::gc::Gc<LazyList>) -> bool {
 pub(crate) fn claim_lazy_seq_touch(list: &crate::gc::Gc<LazyList>) -> Result<(), RuntimeError> {
     if list.is_cache_only()
         && list.is_lazy_marked()
-        && !list.in_array_context()
         && !list.is_cached_no_sink()
         && !lazylist_consume(list)
     {
@@ -4499,15 +4498,8 @@ pub(crate) struct LazyList {
     /// Lazy `IO::CatHandle.lines` / `.handles` generator (see `CatPullSpec`):
     /// each pull reads the next line / handle from the live cat instance.
     pub(crate) cat_pull: Option<Mutex<CatPullSpec>>,
-    /// Bound/assigned into an `@` array slot. A `Value::LazyList` carries no
-    /// `[`-vs-`(` context on its own, so this flag lets gist/`.WHAT` render
-    /// `[...]`/`Array` (held in `@a`) instead of `(...)`/`Seq` (a bare `$s`
-    /// Seq). Typed field (was the `__mutsu_lazylist_array_context` env
-    /// marker; see `todo/tickets/collapse-lazylist-cache-copies.md`).
-    pub(crate) array_context: bool,
     /// Coerced via `.List` (so `.WHAT` is `List`, not the default `Seq`).
-    /// Mutually exclusive with `array_context` in practice. Typed field (was
-    /// the `__mutsu_lazylist_list_context` env marker).
+    /// Typed field (was the `__mutsu_lazylist_list_context` env marker).
     pub(crate) list_context: bool,
     /// `.hyper` / `.race` of a lazy sequence (#13918): the sequence stays a
     /// lazy pull and reports `HyperSeq` / `RaceSeq`. The work is not batched
@@ -4539,11 +4531,6 @@ pub(crate) struct LazyList {
     /// fresh array starts without any (ADR-0097; it was the
     /// `__mutsu_deleted_index::` env key).
     pub(crate) deleted_indices: Mutex<Option<std::collections::HashSet<usize>>>,
-    /// The `is default(...)` value and element type of the `@` array this list
-    /// was placed in (`my Int @t = lazy 1..*`): the container descriptor an
-    /// eager `ArrayData` carries, so `Array.default`/`.of` answer from the
-    /// value and survive the list leaving its variable (#14101).
-    pub(crate) descriptor: Option<Arc<LazyArrayDescriptor>>,
     /// For the `.clone` of a lazy closure-sequence array: the list it was cloned
     /// from. Rakudo's `Array.clone` shares the reifier, so the elements either
     /// array generates past the clone point are the same values in both; the
@@ -4566,13 +4553,6 @@ pub(crate) enum HyperKind {
     Plain,
     Hyper,
     Race,
-}
-
-/// See [`LazyList::descriptor`].
-#[derive(Debug)]
-pub(crate) struct LazyArrayDescriptor {
-    pub(crate) default: Option<Value>,
-    pub(crate) value_type: Option<String>,
 }
 
 /// Placeholder string rendered for a genuinely-lazy list under
