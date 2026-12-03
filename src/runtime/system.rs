@@ -486,7 +486,7 @@ impl Interpreter {
                 if undeclared {
                     self.name_check_time_unit(err)
                 } else {
-                    err
+                    Self::place_undeclared_variable(err, source)
                 }
             })?;
             self.check_eval_static_refutations(&stmts, source)?;
