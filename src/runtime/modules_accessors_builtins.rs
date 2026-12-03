@@ -35,6 +35,7 @@ mod builtins_collection_classify;
 mod builtins_collection_deepmap;
 mod builtins_collection_extrema;
 mod builtins_collection_listops;
+mod builtins_sort;
 mod join_separator_junction;
 mod builtins_collection_mapgrep;
 mod builtins_collection_minmax;
