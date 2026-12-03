@@ -27,22 +27,19 @@
 //! - a nested `given` / `with`, which binds its own slot (its body is held to
 //!   the same rules).
 //!
-//! A write to `$_` itself (`$_ = ...`, `.=`, `++`, `:=`) is refused, and so is
-//! a bare `$_` argument while the topic is read-only: the read-only mark lives
-//! on the env name, which a slot-closed body does not bind.
+//! A write to `$_` itself (`$_ = ...`, `.=`, `++`, `:=`) is refused. A bare
+//! `$_` argument of a read-only topic is compiled as a value, as a readonly
+//! parameter's is (`Compiler::readonly_topic_slot`), so an `is rw` parameter
+//! refuses it without the env name's read-only mark.
 
-use crate::ast::{AssignOp, CallArg, Expr, Stmt};
+use crate::ast::{AssignOp, Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};
 use crate::token_kind::TokenKind;
 
 /// Whether `body` (a `given`/`with` body) can read its topic from a slot alone.
-/// `topic_readonly` is the topic's compile-time read-only verdict.
 // Cost: O(n), n = AST nodes of the body.
-pub(crate) fn topic_slot_closed(body: &[Stmt], topic_readonly: bool) -> bool {
-    let mut scan = SlotScan {
-        ok: true,
-        topic_readonly,
-    };
+pub(crate) fn topic_slot_closed(body: &[Stmt]) -> bool {
+    let mut scan = SlotScan { ok: true };
     for stmt in body {
         scan.visit_stmt(stmt);
         if !scan.ok {
@@ -54,7 +51,6 @@ pub(crate) fn topic_slot_closed(body: &[Stmt], topic_readonly: bool) -> bool {
 
 struct SlotScan {
     ok: bool,
-    topic_readonly: bool,
 }
 
 fn is_topic(expr: &Expr) -> bool {
@@ -87,21 +83,6 @@ fn refused_binary(op: &TokenKind) -> bool {
     )
 }
 
-impl SlotScan {
-    fn args_ok<'a>(&self, args: impl IntoIterator<Item = &'a Expr>) -> bool {
-        !self.topic_readonly || !args.into_iter().any(is_topic)
-    }
-
-    fn call_args_ok(&self, args: &[CallArg]) -> bool {
-        !self.topic_readonly
-            || !args.iter().any(|a| match a {
-                CallArg::Positional(e) | CallArg::Slip(e) => is_topic(e),
-                CallArg::Named { value, .. } => value.as_ref().is_some_and(is_topic),
-                _ => true,
-            })
-    }
-}
-
 impl<'ast> Visit<'ast> for SlotScan {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if !self.ok {
@@ -123,9 +104,7 @@ impl<'ast> Visit<'ast> for SlotScan {
             // A bare block runs at once, and its `$_` is the enclosing one
             // (`"{.uc}"` interpolates through `DoStmt(Block)`).
             | Stmt::Block(_) => true,
-            Stmt::Call { name, args, .. } => {
-                !args.is_empty() && !refused_call(name.as_str()) && self.call_args_ok(args)
-            }
+            Stmt::Call { name, args, .. } => !args.is_empty() && !refused_call(name.as_str()),
             Stmt::If {
                 binding_var: None, ..
             } => true,
@@ -195,11 +174,9 @@ impl<'ast> Visit<'ast> for SlotScan {
             Expr::CompoundAssign { target, .. } => !is_topic(target),
             // `.EVAL` runs code that reads `$_` by name (a RakuAST
             // `TopicCall`, a string).
-            Expr::MethodCall { name, args, .. } => {
-                !refused_call(name.as_str()) && self.args_ok(args)
-            }
+            Expr::MethodCall { name, .. } => !refused_call(name.as_str()),
             Expr::Call { name, args, .. } | Expr::UserRoutineCall { name, args, .. } => {
-                !args.is_empty() && !refused_call(name.as_str()) && self.args_ok(args)
+                !args.is_empty() && !refused_call(name.as_str())
             }
             _ => false,
         };
@@ -217,11 +194,17 @@ impl super::Compiler {
     /// slot so the body's `$_` reads go by name (ADR-19613). Returns what
     /// [`Self::leave_topic_slot_scope`] restores.
     // Cost: O(1).
-    pub(super) fn enter_topic_slot_scope(&mut self, topic_slot: Option<u32>) -> TopicSlotScope {
+    pub(super) fn enter_topic_slot_scope(
+        &mut self,
+        topic_slot: Option<u32>,
+        topic_readonly: bool,
+    ) -> TopicSlotScope {
         let saved = self.local_map.get("_").copied();
+        let saved_readonly = self.readonly_topic_slot;
         match topic_slot {
             Some(slot) => {
                 self.local_map.insert("_".to_string(), slot);
+                self.readonly_topic_slot = topic_readonly.then_some(slot);
             }
             None => {
                 // A slot-closed `given` or implicit-topic `for` (the two
@@ -235,17 +218,18 @@ impl super::Compiler {
                 if !hides {
                     // Nothing to hide: leave `local_map` as the body's own
                     // declarations make it (a `-> $_ is copy` keeps its slot).
-                    return TopicSlotScope(None);
+                    return TopicSlotScope(None, saved_readonly);
                 }
                 self.local_map.remove("_");
             }
         }
-        TopicSlotScope(Some(saved))
+        TopicSlotScope(Some(saved), saved_readonly)
     }
 
     /// Undo [`Self::enter_topic_slot_scope`].
     // Cost: O(1).
     pub(super) fn leave_topic_slot_scope(&mut self, scope: TopicSlotScope) {
+        self.readonly_topic_slot = scope.1;
         match scope.0 {
             None => {}
             Some(Some(slot)) => {
@@ -260,15 +244,16 @@ impl super::Compiler {
     /// The fresh `$_` slot of a slot-closed topicalizer body, or `None` when
     /// `body` keeps the env-held topic.
     // Cost: O(n), n = AST nodes of the body.
-    pub(super) fn alloc_topic_slot(&mut self, body: &[Stmt], topic_readonly: bool) -> Option<u32> {
-        topic_slot_closed(body, topic_readonly)
+    pub(super) fn alloc_topic_slot(&mut self, body: &[Stmt]) -> Option<u32> {
+        topic_slot_closed(body)
             .then(|| self.alloc_fresh_local(crate::symbol::wk::given_topic().as_str()))
     }
 }
 
-/// The `$_` mapping an enclosing scope had, restored on leaving a body;
-/// `None` when entering the body changed nothing.
-pub(super) struct TopicSlotScope(Option<Option<u32>>);
+/// The `$_` mapping an enclosing scope had, restored on leaving a body
+/// (`None` when entering the body changed nothing), and the enclosing
+/// [`Compiler::readonly_topic_slot`](super::Compiler).
+pub(super) struct TopicSlotScope(Option<Option<u32>>, Option<u32>);
 
 #[cfg(test)]
 mod tests {

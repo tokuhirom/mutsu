@@ -3783,7 +3783,7 @@ impl Compiler {
                 {
                     None
                 } else {
-                    self.alloc_topic_slot(body, topic_readonly)
+                    self.alloc_topic_slot(body)
                 };
                 let given_idx = self.code.emit(OpCode::Given {
                     body_end: 0,
@@ -3794,7 +3794,7 @@ impl Compiler {
                     tagged_source,
                     topic_slot,
                 });
-                let topic_scope = self.enter_topic_slot_scope(topic_slot);
+                let topic_scope = self.enter_topic_slot_scope(topic_slot, topic_readonly);
                 let block_local_idx = (!*is_statement_modifier
                     && Self::branch_declares_block_local(body))
                 .then(|| {

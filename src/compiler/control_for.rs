@@ -564,8 +564,8 @@ impl Compiler {
             && !has_copy
             && !has_raw
             && block_callable_local.is_none()
-            && super::given_topic_slot::topic_slot_closed(body, false)
-            && super::given_topic_slot::topic_slot_closed(&loop_body, false);
+            && super::given_topic_slot::topic_slot_closed(body)
+            && super::given_topic_slot::topic_slot_closed(&loop_body);
         if topic_slot_only || topic_mirror || topic_slot_alias {
             let name = if topic_slot_alias {
                 crate::symbol::wk::for_topic()
