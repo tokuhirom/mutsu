@@ -2975,7 +2975,11 @@ impl Interpreter {
                     } else {
                         crate::vm::vm_stats::record_function_fallback(name);
                         self.set_pending_call_arg_sources_shared(arg_sources);
-                        let result = self.vm_call_function_fallback_with(name, &args, multi_def_failed.take());
+                        let result = self.vm_call_function_fallback_with(
+                            name,
+                            &args,
+                            multi_def_failed.take(),
+                        );
                         self.set_pending_call_arg_sources(None);
                         let result = result?;
                         loan_env!(self, maybe_fetch_rw_proxy(result, true))
@@ -3056,7 +3060,8 @@ impl Interpreter {
                     }
                     crate::vm::vm_stats::record_function_fallback(name);
                     self.set_pending_call_arg_sources_shared(arg_sources);
-                    let result = self.vm_call_function_fallback_with(name, &args, multi_def_failed.take());
+                    let result =
+                        self.vm_call_function_fallback_with(name, &args, multi_def_failed.take());
                     self.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, true))
@@ -3072,7 +3077,8 @@ impl Interpreter {
                     // the declared signature calls for.
                     crate::vm::vm_stats::record_function_fallback(name);
                     self.set_pending_call_arg_sources_shared(arg_sources);
-                    let result = self.vm_call_function_fallback_with(name, &args, multi_def_failed.take());
+                    let result =
+                        self.vm_call_function_fallback_with(name, &args, multi_def_failed.take());
                     self.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, true))
