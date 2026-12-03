@@ -185,6 +185,7 @@ say $ua.get('https://example.com').content.chars;</code></pre>
           <tr><td><code>XDG_CACHE_HOME</code></td><td>プリコンパイルキャッシュの親。実際の場所は <code>$XDG_CACHE_HOME/mutsu/precomp</code>。既定は <code>~/.cache</code>。</td></tr>
           <tr><td><code>MZEF_ZEF_HOME</code></td><td><code>mzef</code> が動かす Zef ツリー。通常はバイナリの隣から自動で見つかる。</td></tr>
           <tr><td><code>MZEF_MUTSU_BIN</code></td><td><code>mzef</code> が Zef を動かすときのインタプリタ。通常は隣の <code>mutsu</code>。</td></tr>
+          <tr><td><code>MUTSU_VM_NAME</code></td><td><code>$*VM.name</code> が返す名前。既定は <code>mutsu</code>。MoarVM しか知らないビルドスクリプトを持つディストリビューション（<code>LibraryMake</code> でビルドするもので、<q>Unknown VM; don't know how to build</q> で失敗する）は <code>MUTSU_VM_NAME=moar mzef install &lt;dist&gt;</code> でインストールできる。このとき <code>$*VM.config</code> にもそのスクリプトが読む MoarVM のビルド用キーが入る。</td></tr>
           </tbody>
         </table>
         <p>JIT・GC・トレースなど実行エンジンの挙動を変える変数は<a href="#debugging">中を覗く</a>にまとめてあります。</p>`,

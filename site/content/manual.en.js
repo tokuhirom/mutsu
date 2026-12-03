@@ -231,6 +231,7 @@ say $ua.get('https://example.com').content.chars;</code></pre>
           <tr><td><code>XDG_CACHE_HOME</code></td><td>Parent of the precompilation cache, at <code>$XDG_CACHE_HOME/mutsu/precomp</code>. Defaults to <code>~/.cache</code>.</td></tr>
           <tr><td><code>MZEF_ZEF_HOME</code></td><td>The vendored Zef tree <code>mzef</code> should run. Normally discovered next to the binary.</td></tr>
           <tr><td><code>MZEF_MUTSU_BIN</code></td><td>The interpreter <code>mzef</code> should run Zef under. Normally the sibling <code>mutsu</code>.</td></tr>
+          <tr><td><code>MUTSU_VM_NAME</code></td><td>The name <code>$*VM.name</code> reports, <code>mutsu</code> by default. A distribution whose build script only knows MoarVM (one built with <code>LibraryMake</code>, which dies with <q>Unknown VM; don't know how to build</q>) installs with <code>MUTSU_VM_NAME=moar mzef install &lt;dist&gt;</code>; <code>$*VM.config</code> then also carries the MoarVM build keys it reads.</td></tr>
           </tbody>
         </table>
         <p>The variables that change how the engine runs — the JIT, the garbage
