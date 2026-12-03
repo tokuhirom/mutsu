@@ -366,7 +366,7 @@ impl Interpreter {
                     }
                     Ok(v) => Ok(one(
                         match v.view() {
-                            ValueView::Slip(items) => items.as_ref().clone(),
+                            ValueView::Slip(items) => items.to_vec(),
                             _ => vec![v],
                         },
                         next,

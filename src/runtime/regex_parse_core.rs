@@ -700,7 +700,7 @@ impl RegexParser<'_> {
         let elements = match value.view() {
             ValueView::Array(arr, _) => arr.as_ref().clone(),
             ValueView::Seq(items) => crate::value::ArrayData::new(items.to_vec()),
-            ValueView::Slip(items) => crate::value::ArrayData::new((**items).clone()),
+            ValueView::Slip(items) => crate::value::ArrayData::new(items.to_vec()),
             _ => crate::value::ArrayData::new(vec![value.clone()]),
         };
         let mut alt_patterns = Vec::new();

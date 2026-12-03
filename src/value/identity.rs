@@ -158,7 +158,7 @@ pub(crate) fn values_identical(left: &Value, right: &Value) -> bool {
         (ValueView::Slip(a), ValueView::Slip(b)) => {
             // Empty is a singleton semantic value in Raku even when represented
             // by distinct empty Slip allocations.
-            (a.is_empty() && b.is_empty()) || std::sync::Arc::ptr_eq(&a, &b)
+            (a.is_empty_owned() && b.is_empty_owned()) || a.same_storage(&b)
         }
         (ValueView::LazyList(a), ValueView::LazyList(b)) => crate::gc::Gc::ptr_eq(&a, &b),
         // A Hash's identity is its never-reused `.WHICH` id, which a

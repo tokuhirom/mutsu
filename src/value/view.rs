@@ -79,7 +79,7 @@ pub enum ValueView<'a> {
     Seq(ArcRef<'a, SeqBody>),
     HyperSeq(ArcRef<'a, SeqBody>),
     RaceSeq(ArcRef<'a, SeqBody>),
-    Slip(ArcRef<'a, Vec<Value>>),
+    Slip(super::SlipItems<'a>),
     LazyList(GcRef<'a, LazyList>),
     Version {
         parts: &'a Vec<VersionPart>,

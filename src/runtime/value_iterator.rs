@@ -58,7 +58,11 @@ impl ValueIterator {
                 idx: 0,
             }),
             ValueView::Slip(items) => Some(ValueIterator::Slice {
-                items: items.clone(),
+                items: match items.owned_arc() {
+                    Some(arc) => arc.clone(),
+                    // A shared Slip's elements are read once, here.
+                    None => Arc::new(items.to_vec()),
+                },
                 idx: 0,
             }),
             // Integer ranges: lazy counters. The only sources that can be
