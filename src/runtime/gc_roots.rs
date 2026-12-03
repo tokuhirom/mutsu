@@ -266,7 +266,9 @@ impl Interpreter {
         for frame in &self.block_stack {
             frame.visit_roots(visitor);
         }
-        visit_map_values(visitor, &self.types.predictive_seq_iters);
+        for entry in self.types.predictive_seq_iters.values() {
+            visitor.visit_value(&entry.iterator);
+        }
         visit_opt(visitor, &self.module.current_distribution);
         visit_map_values(visitor, &self.module.world.package_distributions.read());
         for inner in self.module.world.exported_sub_values.read().values() {

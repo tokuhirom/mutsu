@@ -195,10 +195,6 @@ pub(crate) enum MetaNs {
     /// `__mutsu_outer::<name>` — the enclosing scope's value of `name`, snapped
     /// at closure capture so `$OUTER::name` can still see it.
     Outer,
-    /// `__mutsu_predictive_seq_iter::<seq-id>` — a `Seq`'s live iterator, held
-    /// across the sub/block return its `predictive_seq_iters` field cannot.
-    /// Keyed by identity, not by a variable name.
-    PredictiveSeqIter,
     /// `__mutsu_repo_fs::<canonical-prefix>` — a `CompUnit::Repository::FileSystem`
     /// object, cached per canonicalized prefix path.
     RepoFs,
@@ -309,7 +305,6 @@ impl MetaNs {
         MetaNs::SharedState,
         MetaNs::MethodValue,
         MetaNs::Outer,
-        MetaNs::PredictiveSeqIter,
         MetaNs::RepoFs,
         MetaNs::SharedDirty,
         MetaNs::VarMeta,
@@ -368,7 +363,6 @@ impl MetaNs {
             MetaNs::SharedState => "__mutsu_shared_state::",
             MetaNs::MethodValue => "__mutsu_method_value::",
             MetaNs::Outer => "__mutsu_outer::",
-            MetaNs::PredictiveSeqIter => "__mutsu_predictive_seq_iter::",
             MetaNs::RepoFs => "__mutsu_repo_fs::",
             MetaNs::SharedDirty => "__mutsu_shared_dirty::",
             MetaNs::VarMeta => "__mutsu_var_meta::",
@@ -496,11 +490,11 @@ impl MetaNs {
 
     /// This namespace's key for a numeric id, as an owned `String`.
     ///
-    /// [`MetaNs::AtomicValue`] and [`MetaNs::PredictiveSeqIter`] are keyed by an
-    /// identity rather than by a variable name, and an identity is fresh every
+    /// [`MetaNs::AtomicValue`] is keyed by an identity rather than by a
+    /// variable name, and an identity is fresh every
     /// time: memoizing one would be a map that only ever grows, which is a leak
-    /// dressed up as a cache. So these deliberately rebuild the string — the
-    /// point of routing them through here is that the prefix is still spelled in
+    /// dressed up as a cache. So it deliberately rebuilds the string — the
+    /// point of routing it through here is that the prefix is still spelled in
     /// exactly one place, not that the construction is saved.
     /// [`Self::owned_key_from_parts`] is the same bargain for the namespaces
     /// whose identity is not a single number.
@@ -645,7 +639,6 @@ mod tests {
             (MetaNs::MethodValue, "__mutsu_method_value::@a"),
             (MetaNs::SharedState, "__mutsu_shared_state::@a"),
             (MetaNs::Outer, "__mutsu_outer::@a"),
-            (MetaNs::PredictiveSeqIter, "__mutsu_predictive_seq_iter::@a"),
             (MetaNs::RepoFs, "__mutsu_repo_fs::@a"),
             (MetaNs::SharedDirty, "__mutsu_shared_dirty::@a"),
             (MetaNs::VarMeta, "__mutsu_var_meta::@a"),

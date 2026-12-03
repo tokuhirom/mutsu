@@ -2880,6 +2880,17 @@ impl Compiler {
                         let src_idx = self.code.add_constant(Value::str(format!("\\{src}")));
                         self.code.emit(OpCode::GetCallTempRaw(src_idx));
                     } else if let Expr::Var(src) = expr
+                        && src == "_"
+                        && !self.local_map.contains_key(src.as_str())
+                    {
+                        // `$x := $_` binds the topic's container as it is now,
+                        // not the name `$_`: a block's topic is rebound and
+                        // restored around it, and the alias must keep what it
+                        // was bound to (`if $v -> $_ { $x := $_ }` keeps the
+                        // value after the block, #20061).
+                        let src_idx = self.code.add_constant(Value::str(src.clone()));
+                        self.code.emit(OpCode::GetCallTempRaw(src_idx));
+                    } else if let Expr::Var(src) = expr
                         && self.for_param_names.contains(src)
                         && !self.local_map.contains_key(src.as_str())
                     {
