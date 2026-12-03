@@ -262,21 +262,19 @@ fn is_pure_choice(mut cond: &Expr) -> bool {
     }
     let (operands, results): (Vec<&Expr>, [&Expr; 2]) = match cond {
         Expr::Binary {
-            left, op, right, ..
-        } if matches!(
-            op,
-            TokenKind::SlashSlash
+            left,
+            op:
+                TokenKind::SlashSlash
                 | TokenKind::OrOr
                 | TokenKind::OrWord
                 | TokenKind::AndAnd
-                | TokenKind::AndWord
-        ) =>
-        {
-            (
-                vec![left.as_ref(), right.as_ref()],
-                [left.as_ref(), right.as_ref()],
-            )
-        }
+                | TokenKind::AndWord,
+            right,
+            ..
+        } => (
+            vec![left.as_ref(), right.as_ref()],
+            [left.as_ref(), right.as_ref()],
+        ),
         Expr::Ternary {
             cond,
             then_expr,
