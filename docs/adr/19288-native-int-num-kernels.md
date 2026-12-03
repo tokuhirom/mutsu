@@ -236,7 +236,7 @@ amendment:
   carried `Int` slot are admitted, with their readonly check made at entry. `+&`, `+|`, `+^` and
   `%` are admitted on two `Int`s.
 
-### Amendment A2 (proposed 2026-12-03): a parameter returned bare, with its Scalar
+### Amendment A2 (accepted 2026-12-03; proposed 2026-12-03): a parameter returned bare, with its Scalar
 
 #17094 makes a routine that returns one of its plain `$` parameters bare (`return $n`, a tail
 `$n`) hand out that parameter's read-only `Scalar`, as rakudo does. The bytecode marks such a
