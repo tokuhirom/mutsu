@@ -65,7 +65,10 @@ impl Interpreter {
             ValueView::ContainerRef(_) => target.deref_container(),
             _ => target.clone(),
         };
-        if !array.with_array_inplace(|data, _| data.is_lazy()).unwrap_or(false) {
+        if !array
+            .with_array_inplace(|data, _| data.is_lazy())
+            .unwrap_or(false)
+        {
             return Ok(());
         }
         match Self::index_list_needed(index) {
@@ -113,7 +116,10 @@ impl Interpreter {
             self.force_lazy_list_vm(list)?
         };
         let end = needed.min(prefix.len());
-        Ok(prefix.get(from..end).map(<[Value]>::to_vec).unwrap_or_default())
+        Ok(prefix
+            .get(from..end)
+            .map(<[Value]>::to_vec)
+            .unwrap_or_default())
     }
 
     /// The element store of an `Array` applied to elements pulled from its
@@ -131,7 +137,11 @@ impl Interpreter {
     // Cost: O(k), k = fresh elements.
     fn append_from_lazy_tail(array: &Value, pulled: usize, fresh: Vec<Value>, exhausted: bool) {
         array.with_array_inplace(|data, _| {
-            if data.lazy_tail.as_ref().is_none_or(|tail| tail.pulled != pulled) {
+            if data
+                .lazy_tail
+                .as_ref()
+                .is_none_or(|tail| tail.pulled != pulled)
+            {
                 return;
             }
             let taken = fresh.len();
@@ -169,8 +179,7 @@ impl Interpreter {
                 ))
             })
             .flatten()?;
-        let lazy_marked =
-            matches!(source.view(), ValueView::LazyList(ll) if ll.is_lazy_marked());
+        let lazy_marked = matches!(source.view(), ValueView::LazyList(ll) if ll.is_lazy_marked());
         let rest = if pulled == 0 {
             source
         } else {
@@ -267,7 +276,10 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if !target.with_array_inplace(|data, _| data.is_lazy()).unwrap_or(false) {
+        if !target
+            .with_array_inplace(|data, _| data.is_lazy())
+            .unwrap_or(false)
+        {
             return Ok(target);
         }
         let action = match method {

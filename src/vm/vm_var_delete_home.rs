@@ -105,7 +105,10 @@ impl Interpreter {
         let tailed_root = self
             .place_env_get(place, &var_name)
             .map(Value::deref_container)
-            .filter(|root| root.with_array_inplace(|data, _| data.is_lazy()).unwrap_or(false));
+            .filter(|root| {
+                root.with_array_inplace(|data, _| data.is_lazy())
+                    .unwrap_or(false)
+            });
         if let (Some(root), Some(index)) = (&tailed_root, self.stack.last().cloned()) {
             self.reify_array_for_index(root, &index)?;
         }
@@ -241,7 +244,9 @@ impl Interpreter {
         // trailing-hole trim of its reified prefix is padded back in place.
         if lazy_source.is_none()
             && let Some(min_len) = pre_delete_len
-            && let Some(root) = self.place_env_get(place, &var_name).map(Value::deref_container)
+            && let Some(root) = self
+                .place_env_get(place, &var_name)
+                .map(Value::deref_container)
         {
             root.with_array_inplace(|arr, _| {
                 while arr.len() < min_len {

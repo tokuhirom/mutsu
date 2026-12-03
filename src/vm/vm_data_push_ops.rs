@@ -126,7 +126,9 @@ impl Interpreter {
         if let Some(target) = self.push_target(decl, target_sym)
             && (matches!(target.view(), ValueView::LazyList(ll)
                 if ll.in_array_context() && ll.is_genuinely_lazy())
-                || target.with_array_inplace(|data, _| data.is_lazy()).unwrap_or(false))
+                || target
+                    .with_array_inplace(|data, _| data.is_lazy())
+                    .unwrap_or(false))
         {
             let _ = self.stack.pop();
             return Err(RuntimeError::cannot_lazy_with_action("push to", "Array"));
