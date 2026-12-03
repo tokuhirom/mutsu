@@ -127,3 +127,20 @@ impl<'ast> Visit<'ast> for DeclaredScalars<'_> {
         }
     }
 }
+
+impl super::Compiler {
+    /// Emit [`crate::opcode::OpCode::ReadonlyParamCell`] after the parameter read just
+    /// compiled, fusing a plain `GetLocal(slot)` into
+    /// [`crate::opcode::OpCode::ReadonlyParamLocal`].
+    // Cost: O(1).
+    pub(super) fn emit_readonly_param_cell(&mut self) {
+        use crate::opcode::OpCode;
+        if let Some(OpCode::GetLocal(slot)) = self.code.ops.last() {
+            let slot = *slot;
+            let ip = self.code.ops.len() - 1;
+            self.code.ops[ip] = OpCode::ReadonlyParamLocal(slot);
+        } else {
+            self.code.emit(OpCode::ReadonlyParamCell);
+        }
+    }
+}

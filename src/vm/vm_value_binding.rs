@@ -142,6 +142,61 @@ impl Interpreter {
         ))
     }
 
+    /// `OpCode::ReadonlyParamCell` at `ip`: the parameter value on the stack
+    /// top becomes its read-only Scalar, unless the routine's caller reads
+    /// the result only for its value (#20099).
+    // Cost: O(1), plus O(b) as `routine_result_value_only`.
+    #[inline(never)]
+    pub(super) fn exec_readonly_param_cell_at(
+        &mut self,
+        code: &CompiledCode,
+        ip: &mut usize,
+    ) -> Result<(), RuntimeError> {
+        if !self.routine_result_value_only(code) {
+            let val = self.stack.pop().unwrap_or(Value::NIL);
+            self.stack.push(Self::readonly_param_cell(val));
+        }
+        *ip += 1;
+        Ok(())
+    }
+
+    /// `OpCode::ReadonlyParamLocal(slot)` at `ip`: the parameter in local
+    /// `slot`, read as `GetLocal` reads it, then made its read-only Scalar
+    /// as `ReadonlyParamCell` does.
+    // Cost: O(1), plus O(b) as `routine_result_value_only`.
+    #[inline(never)]
+    pub(super) fn exec_readonly_param_local_at(
+        &mut self,
+        code: &CompiledCode,
+        slot: u32,
+        ip: &mut usize,
+    ) -> Result<(), RuntimeError> {
+        self.exec_get_local_op(code, slot)?;
+        self.exec_readonly_param_cell_at(code, ip)
+    }
+
+    /// Whether the routine whose `code` is running was called from a site
+    /// that reads its result only for its value
+    /// ([`crate::runtime::RoutineFrame::value_only_result`]): its frame is the
+    /// innermost one not an inlined block, and it runs this very code. A
+    /// block or a closure has frames (and code) of its own, so it never
+    /// matches its enclosing routine's mark (#20099).
+    // Cost: O(b), b = inlined-block frames above the routine's own (usually 0).
+    pub(super) fn routine_result_value_only(&self, code: &CompiledCode) -> bool {
+        let code_ptr = code as *const CompiledCode as usize;
+        for frame in self.routine_stack().iter().rev() {
+            if frame.is_inlined_block {
+                continue;
+            }
+            // A user infix operator may take its operands `is raw`, and so
+            // see the container: none may exist.
+            return frame.value_only_result
+                && frame.code == code_ptr
+                && super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0;
+        }
+        false
+    }
+
     /// Seat a containerless value in the binding's own immutable home when
     /// doing so preserves its iteration and itemization semantics.
     // Cost: O(1).

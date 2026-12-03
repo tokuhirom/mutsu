@@ -320,6 +320,7 @@ mod tests {
             fixtures: 0,
             unit_scoped: false,
             fixtures_floor: 0,
+            value_only_result: false,
         }
     }
 
@@ -402,6 +403,7 @@ mod tests {
                 fixtures: 0,
                 unit_scoped: false,
                 fixtures_floor: 0,
+                value_only_result: false,
             },
             RoutineFrame {
                 package: Symbol::intern("Module"),
@@ -423,6 +425,7 @@ mod tests {
                 fixtures: 0,
                 unit_scoped: false,
                 fixtures_floor: 0,
+                value_only_result: false,
             },
         ];
         buffer.record(1000, at("Module.rakumod", 5), Region::Interp, &stack);

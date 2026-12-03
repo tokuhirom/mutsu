@@ -73,7 +73,6 @@ impl Interpreter {
             | OpCode::NormalizeReturnSlip
             | OpCode::Pow
             | OpCode::PushEnterResult
-            | OpCode::ReadonlyParamCell
             | OpCode::RestoreTopic
             | OpCode::SaveTopic
             | OpCode::SetTopic
@@ -454,6 +453,8 @@ impl Interpreter {
             | OpCode::JumpIfFalse(..)
             | OpCode::LoadConst(..)
             | OpCode::NqpIsTypeC(..)
+            | OpCode::ReadonlyParamCell
+            | OpCode::ReadonlyParamLocal(..)
             | OpCode::SinkPop(..)
             | OpCode::SinkPopCall(..)
             | OpCode::SinkPopKeepProxy(..) => Err(RuntimeError::new(

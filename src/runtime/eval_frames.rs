@@ -61,6 +61,7 @@ impl EvalFrames {
             fixtures: 0,
             unit_scoped: false,
             fixtures_floor: 0,
+            value_only_result: false,
         };
         self.0.push(EvalFrame { depth, frame });
         saved

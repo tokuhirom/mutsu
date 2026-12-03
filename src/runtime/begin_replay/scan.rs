@@ -162,6 +162,7 @@ pub(crate) fn body_slots(code: &CompiledCode, start: usize, end: usize) -> BodyS
             } => declared.push(*slot as usize),
             OpCode::ForLoop(spec) => declared.extend(spec.param_local.map(|s| s as usize)),
             OpCode::GetLocal(slot)
+            | OpCode::ReadonlyParamLocal(slot)
             | OpCode::SetLocal(slot)
             | OpCode::CheckReadOnly(slot)
             | OpCode::CheckReadOnlyModify(slot) => {

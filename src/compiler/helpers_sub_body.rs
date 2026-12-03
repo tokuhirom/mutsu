@@ -999,7 +999,7 @@ impl Compiler {
             // a per-call read-only Scalar around its value, as rakudo does
             // (#17134, #17094).
             self.with_stmt_root(|c| c.compile_expr(expr));
-            self.code.emit(OpCode::ReadonlyParamCell);
+            self.emit_readonly_param_cell();
         } else if self.rw_tail && self.rw_tail_shape_is_container(expr) {
             self.compile_return_rw_arg(expr);
         } else if let Expr::Literal(v) = expr

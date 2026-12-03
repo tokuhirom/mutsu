@@ -57,6 +57,11 @@ impl Interpreter {
             // Cost: O(1); at a borrowable call shape holding an instance,
             // O(a) plus the borrowed call's lane, a = operands (ADR-19599 D1).
             OpCode::GetLocal(idx) => self.exec_get_local_at(code, *idx, ip),
+            // Cost: O(1), plus O(b) for b inlined-block frames above the
+            // routine's own (see `routine_result_value_only`).
+            OpCode::ReadonlyParamCell => self.exec_readonly_param_cell_at(code, ip),
+            // Cost: as `GetLocal` plus `ReadonlyParamCell`.
+            OpCode::ReadonlyParamLocal(slot) => self.exec_readonly_param_local_at(code, *slot, ip),
             // Cost: O(1).
             OpCode::LoadConst(idx) => self.exec_load_const_at(code, *idx, ip),
             // Cost: O(1) for a payload-free word or a built-in scalar; otherwise as

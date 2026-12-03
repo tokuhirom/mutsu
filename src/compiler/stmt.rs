@@ -3462,7 +3462,7 @@ impl Compiler {
                     && self.return_is_routine()
                     && self.readonly_return_params.contains(name.as_str())
                 {
-                    self.code.emit(OpCode::ReadonlyParamCell);
+                    self.emit_readonly_param_cell();
                 }
                 if self.return_is_routine() {
                     self.code.emit(OpCode::Return);

@@ -204,10 +204,12 @@ fn build(
     // A kernel with no `ReadonlyParamCell` never sets the bit, and calls only
     // itself, so the bit stays the 0 the entry seeded and no return need
     // write it (`bench-fib`'s `Int $n` paid 2% for the store otherwise).
-    let tracks_param_cells = code
-        .ops
-        .iter()
-        .any(|op| matches!(op, OpCode::ReadonlyParamCell));
+    let tracks_param_cells = code.ops.iter().any(|op| {
+        matches!(
+            op,
+            OpCode::ReadonlyParamCell | OpCode::ReadonlyParamLocal(_)
+        )
+    });
     let ret = |b: &mut FunctionBuilder, v: ClValue, origin: Origin| {
         match origin {
             _ if !tracks_param_cells => {}
@@ -343,6 +345,12 @@ fn build(
                 stack.push(b.ins().icmp(cc, x, y));
             }
             OpCode::ContainerizePair => {}
+            OpCode::ReadonlyParamLocal(s) => {
+                let v = b.use_var(vars[*s as usize]);
+                let cell = b.ins().iadd_imm_s(v, 0);
+                param_cells.insert(cell);
+                stack.push(cell);
+            }
             OpCode::ReadonlyParamCell => {
                 // A fresh SSA value, so a later read of the same slot through
                 // a plain `GetLocal` is not taken for the cell.

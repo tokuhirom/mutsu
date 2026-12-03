@@ -971,12 +971,18 @@ pub(crate) enum VarTraitCtl {
 /// `with_var_types(i)` when some argument is a typed variable: constant `i` is
 /// an `Array` holding each positional argument's declared type (`Str`) or `Nil`
 /// (#19071). Packed in a `u32` to keep the opcode small.
+///
+/// The top bit is a second compile-time fact about the site, its result's
+/// use: set when the call's result is only an operand of an arithmetic or
+/// numeric-comparison operator, which reads the value and never its
+/// container ([`Self::with_value_only_result`], #20099).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 pub(crate) struct StaticArgTypes(u32);
 
 impl StaticArgTypes {
     pub(crate) const NONE: Self = Self(0);
     pub(crate) const STATIC: Self = Self(1);
+    const VALUE_ONLY_RESULT: u32 = 1 << 31;
 
     // Cost: O(1).
     pub(crate) fn with_var_types(constant_idx: u32) -> Self {
@@ -984,13 +990,31 @@ impl StaticArgTypes {
     }
 
     // Cost: O(1).
+    fn types(self) -> u32 {
+        self.0 & !Self::VALUE_ONLY_RESULT
+    }
+
+    // Cost: O(1).
     pub(crate) fn is_static(self) -> bool {
-        self.0 != 0
+        self.types() != 0
     }
 
     // Cost: O(1).
     pub(crate) fn var_types_idx(self) -> Option<u32> {
-        self.0.checked_sub(2)
+        self.types().checked_sub(2)
+    }
+
+    /// The same facts, with the site's result marked as read only for its
+    /// value: a routine it calls may hand a parameter returned bare out
+    /// without its read-only Scalar (`OpCode::ReadonlyParamCell`, #20099).
+    // Cost: O(1).
+    pub(crate) fn with_value_only_result(self) -> Self {
+        Self(self.0 | Self::VALUE_ONLY_RESULT)
+    }
+
+    // Cost: O(1).
+    pub(crate) fn value_only_result(self) -> bool {
+        self.0 & Self::VALUE_ONLY_RESULT != 0
     }
 }
 
@@ -1707,6 +1731,11 @@ pub(crate) enum OpCode {
     /// with no item semantics behind a cell (a list, a `Seq`) and a container
     /// pass through unchanged.
     ReadonlyParamCell,
+    /// `GetLocal(slot)` followed by [`OpCode::ReadonlyParamCell`], fused: a
+    /// plain parameter in local `slot` returned bare. One dispatch instead of
+    /// two on every base case of a recursive routine that returns its
+    /// parameter (#20099).
+    ReadonlyParamLocal(u32),
     /// Read a `ContainerRef` on the stack top through its cell, pushing the
     /// plain value it holds (a no-op for everything else). Emitted where a
     /// compiler-synthesized temp must hold a *value snapshot* rather than an
@@ -9066,6 +9095,7 @@ impl CompiledCode {
             let slot = match op {
                 OpCode::GetLocal(slot)
                 | OpCode::GetLocalRaw(slot)
+                | OpCode::ReadonlyParamLocal(slot)
                 | OpCode::StrEqLocalConst { slot, .. }
                 | OpCode::SetLocal(slot)
                 | OpCode::SetLocalRaw(slot)
