@@ -575,6 +575,12 @@ impl Interpreter {
         target_slot: Option<u32>,
         element_share: bool,
     ) -> Result<(), RuntimeError> {
+        // A store past the reified prefix of a lazy-tailed array reifies up to
+        // it first, so it lands on the element the tail would have produced
+        // (ADR-19760).
+        if is_positional {
+            self.reify_named_root_for_store(code, name_idx, target_slot)?;
+        }
         // ADR-18752: an in-range store of a plain word into a celled array
         // that several threads share takes the stripes on the shared side.
         if is_positional

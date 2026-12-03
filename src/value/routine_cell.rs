@@ -57,11 +57,21 @@ struct Inner {
     /// Set once a composition is stored; never cleared.
     composed: AtomicBool,
     overrides: RwLock<Option<Gc<MixinOverrides>>>,
+    /// The compositions layered around `overrides`, innermost first: a role
+    /// the routine already does, composed into it again (`Sub+{R}+{R}`,
+    /// #20004).
+    layers: RwLock<Vec<Gc<MixinOverrides>>>,
     /// A `Signature` bound to the routine's `Code.$!signature`
     /// (`nqp::bindattr($r, Code, '$!signature', $sig)`, upstream
     /// NativeCall's `nativecast(Signature, $ptr)`), which `.signature`
     /// answers from then on.
     signature: RwLock<Option<super::Value>>,
+    /// The `Signature` object `.signature` first materialized for the
+    /// routine: one per declaration, as rakudo's `Code.$!signature` is, so a
+    /// trait that edits its `Parameter`s through the MOP is seen by every
+    /// later value of the routine (a `multi` candidate's `.candidates` entry
+    /// included, #20040).
+    signature_object: RwLock<Option<super::Value>>,
     /// The type object the routine's return-type spelling names in its
     /// declaring scope (a `my class` storage name, an imported or `constant`
     /// type term), recorded where that scope is visible so `.returns` asked
@@ -194,6 +204,35 @@ impl RoutineCell {
         ANY_COMPOSED.store(true, Ordering::Relaxed);
     }
 
+    /// The compositions layered around [`Self::get`]'s, innermost first.
+    // Cost: O(l), l = layers.
+    pub(crate) fn layers(&self) -> Vec<Gc<MixinOverrides>> {
+        if !self.0.composed.load(Ordering::Acquire) {
+            return Vec::new();
+        }
+        self.0.layers.read().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    /// Record `layers` as the compositions around the routine's own.
+    // Cost: O(l), l = layers.
+    pub(crate) fn set_layers(&self, layers: Vec<Gc<MixinOverrides>>) {
+        if let Ok(mut slot) = self.0.layers.write() {
+            *slot = layers;
+        }
+    }
+
+    /// `inner` with the routine's composition and its layers around it, or
+    /// `None` when nothing was composed.
+    // Cost: O(l), l = layers.
+    pub(crate) fn composed_view(&self, inner: super::Value) -> Option<super::Value> {
+        let base = self.get()?;
+        let mut view = super::Value::mixin_parts(Arc::new(inner), base);
+        for layer in self.layers() {
+            view = super::Value::mixin_parts(Arc::new(view), layer);
+        }
+        Some(view)
+    }
+
     /// Whether any routine in the process has had roles composed into it.
     // Cost: O(1).
     pub(crate) fn any_composed() -> bool {
@@ -211,6 +250,22 @@ impl RoutineCell {
     pub(crate) fn bind_signature(&self, signature: super::Value) {
         if let Ok(mut slot) = self.0.signature.write() {
             *slot = Some(signature);
+        }
+    }
+
+    /// The `Signature` object first materialized for the routine, if any.
+    // Cost: O(1).
+    pub(crate) fn signature_object(&self) -> Option<super::Value> {
+        self.0.signature_object.read().ok().and_then(|g| g.clone())
+    }
+
+    /// Remember `signature` as the routine's `Signature` object, unless one is.
+    // Cost: O(1).
+    pub(crate) fn remember_signature_object(&self, signature: &super::Value) {
+        if let Ok(mut slot) = self.0.signature_object.write()
+            && slot.is_none()
+        {
+            *slot = Some(signature.clone());
         }
     }
 
@@ -336,4 +391,20 @@ impl super::SubData {
         !self.name.resolve().is_empty()
             && !(self.compiled_routine.is_none() && self.compiled_code.is_some())
     }
+}
+
+/// `value` taken apart into what its compositions are layered around and the
+/// compositions, innermost first: a role mixed in again is a layer of its own
+/// (`Sub+{R}+{R}`, #20004).
+// Cost: O(l), l = layers.
+pub(crate) fn peel_mixins(value: &super::Value) -> (Arc<super::Value>, Vec<Gc<MixinOverrides>>) {
+    let mut layers = Vec::new();
+    let mut core = Arc::new(value.clone());
+    while let super::ValueView::Mixin(inner, overrides) = core.view() {
+        layers.push(overrides.clone());
+        let next = inner.clone();
+        core = next;
+    }
+    layers.reverse();
+    (core, layers)
 }

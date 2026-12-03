@@ -142,6 +142,9 @@ impl Interpreter {
         // distinction `value_to_list_for_receiver` draws.
         let left = left.deitemize_element();
         let right = right.deitemize_element();
+        // A lazy-tailed Array seeds the sequence as its lazy view
+        // (ADR-19760).
+        let left = Self::lazy_array_view(&left.deref_container()).unwrap_or(left);
         let left = match left.view() {
             ValueView::Array(items, kind) if items.iter().any(Value::is_container_ref) => {
                 Value::array_with_kind(
@@ -160,7 +163,12 @@ impl Interpreter {
         // `2,3,5,-> $p {…} … *`). A merely `lazy`-marked FINITE list
         // (`lazy <a b c>`) falls through so its elements become deduction seeds.
         if let ValueView::LazyList(ll) = left.view()
-            && (ll.closure_seq.is_some() || ll.sequence_spec.is_some() || ll.scan_spec.is_some())
+            && (ll.closure_seq.is_some()
+                || ll.sequence_spec.is_some()
+                || ll.scan_spec.is_some()
+                // An infinite pipe too (`(1..*).map(* * 2) ... 10`, and the
+                // lazy view of a lazy-tailed `@` array, ADR-19760).
+                || ll.is_lazy_infinite())
             && let Some(res) = self.eval_sequence_from_lazy_left(&ll, &right, exclusive)?
         {
             return Ok(res);

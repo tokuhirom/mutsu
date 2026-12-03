@@ -2189,10 +2189,25 @@ impl Interpreter {
                         // a pipe over one) is `.is-lazy` False and
                         // materializes eagerly.
                         if list.preserve_lazy_on_array_assign() {
-                            // Already the array's flagged list (`our @A = ...`
-                            // flagged it before duplicating, #17035): keep the
-                            // same list so every store of it shares one cache.
-                            self.lazy_array_value_shared(&raw_popped, &list, name)
+                            // Only a source that never ends moves into the
+                            // array for now: a finite lazy source's array turns
+                            // eager once exhausted, which the tail does not
+                            // model yet (ADR-19760 S2b).
+                            if list.in_array_context()
+                                || Self::is_destructure_staging_temp(name)
+                                || !list.is_lazy_infinite()
+                            {
+                                // Already the array's flagged list (`our @A = ...`
+                                // flagged it before duplicating, #17035): keep the
+                                // same list so every store of it shares one cache.
+                                // The destructuring staging temp is the RHS list
+                                // itself.
+                                self.lazy_array_value_shared(&raw_popped, &list, name)
+                            } else {
+                                // The array itself, its elements still to come
+                                // from the list (ADR-19760).
+                                Self::lazy_tailed_array(raw_popped.clone())
+                            }
                         } else {
                             let forced = self.force_lazy_list_vm(&list)?;
                             Value::real_array(self.decay_nil_vec_elements(forced))
@@ -2207,8 +2222,18 @@ impl Interpreter {
                     // the generic `_` arm below like any other Seq.
                     // An infinite integer range (`1..*`) stays a reify LazyList
                     // instead of being capped to a 100k `ArrayKind::Lazy` Array. (L2)
-                    _ if runtime::utils::infinite_range_to_lazy_array(&raw_popped).is_some() => {
+                    // It is the array itself, its elements still to come from
+                    // the range (ADR-19760).
+                    // The destructuring staging temp (`my ($a, @r) = 1..*`) is
+                    // the RHS list, not a user Array: it keeps the lazy list the
+                    // destructure pulls from.
+                    _ if Self::is_destructure_staging_temp(name)
+                        && runtime::utils::infinite_range_to_lazy_array(&raw_popped).is_some() =>
+                    {
                         runtime::utils::infinite_range_to_lazy_array(&raw_popped).unwrap()
+                    }
+                    _ if let Some(source) = runtime::unbounded_range::lazy_list(&raw_popped) => {
+                        Self::lazy_tailed_array(Value::lazy_list(crate::gc::Gc::new(source)))
                     }
                     // `my @a = |(1..*)`: `|` rides an unreifiable lazy list in a
                     // one-item Slip (see `exec_make_slip_op`), which the array

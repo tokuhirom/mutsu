@@ -230,7 +230,9 @@ mod tests {
         // set-once mutation counter a published lock-free snapshot of the node
         // validates against (a `OnceLock<Arc<_>>`: 16 bytes, race-free to set
         // from `&self` without `unsafe`).
-        assert_eq!(size_of::<crate::value::ArrayData>(), 216);
+        // It went 216 -> 224 on 2026-12-03 (ADR-19760): `lazy_tail`, the
+        // boxed unreified source of an `@` array assigned a lazy list.
+        assert_eq!(size_of::<crate::value::ArrayData>(), 224);
         // `HashData` then went 208 -> 192 on 2026-09-13 (ADR-0103): its two maps
         // (`map` and `original_keys`) carry their `BuildHasher` inline, and
         // `foldhash::fast::RandomState` is one `u64` where std's `RandomState`

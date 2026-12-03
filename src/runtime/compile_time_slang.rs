@@ -18,14 +18,14 @@ use crate::slang_link::{SlangActivation, SlangUseArg};
 
 impl Interpreter {
     /// Run `load`, the parse-time load of the slang module `module` for a `use`
-    /// with the literal arguments `args`, with `$*LANG` bound, and record what
-    /// the slang registered for the parse.
+    /// whose arguments have the activation key `args_key` ([`slang_use_args_key`]),
+    /// with `$*LANG` bound, and record what the slang registered for the parse.
     // Cost: the load, plus O(r + d + s) to read the registration, r = slang
     // rules, d = slang declarators, s = `EXPORTHOW` stash entries.
     pub(super) fn load_activating_slang(
         &mut self,
         module: &str,
-        args: Option<&[Value]>,
+        args_key: Option<Option<Vec<SlangUseArg>>>,
         load: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
     ) -> Result<(), RuntimeError> {
         let rules_before = self.regex_state.defined_slang_rules.len();
@@ -67,10 +67,22 @@ impl Interpreter {
         });
         // A declarator production's action works on the code object or
         // package it declares (`$method.meta-object does Tallied`, EEL's
-        // `pattern`, a `FOREIGN-LANG` package): the object is minted at parse
-        // time and the unit adopts it (ADR-19903). A module whose compile does
-        // that is not cached (`decl_plan::compile_class_body_plan`), so no
-        // precompiled form has to carry the minted object (§5).
+        // `pattern`, a `FOREIGN-LANG` package), and often on state the
+        // enclosing package's `compose` reads (Qwiratry's `mold` registers into
+        // a list its `transformer` HOW collects when the package closes), or on
+        // packages the unit declares as well (Grammar::BNF's stub packages).
+        // Rakudo runs the actions and the package declarations at parse time,
+        // interleaved. mutsu declares and composes a package only when the
+        // unit runs, so an action run at parse time would run ahead of all of
+        // them (#19948). Such a slang keeps the activation interpreter's host,
+        // whose actions the unit replays (ADR-17243, ADR-17741) at the
+        // declaration's run-time position, just before its package composes.
+        // TODO: declare and compose a package when the parser closes its body
+        // (ADR-19959); then declarator slangs are hosted here, their
+        // meta-objects minted at parse time (ADR-19903), and the replays go.
+        if hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
+            return Ok(());
+        }
 
         let mut declarators: Vec<_> = self
             .regex_state
@@ -96,15 +108,10 @@ impl Interpreter {
             .into_iter()
             .filter(|keyword| !supersedes_before.contains(keyword))
             .collect();
-        let args = match args {
-            Some(values) => match values.iter().map(SlangUseArg::from_literal).collect() {
-                Some(args) => Some(args),
-                // An argument the activation key cannot spell: the parser
-                // finds no activation and falls back to the activation
-                // interpreter, as before.
-                None => return Ok(()),
-            },
-            None => None,
+        // An argument the activation key cannot spell: the parser finds no
+        // activation and falls back to the activation interpreter, as before.
+        let Some(args) = args_key else {
+            return Ok(());
         };
         self.regex_state
             .parse_time_slang_activations
@@ -144,5 +151,48 @@ impl Interpreter {
             }),
             exports: Vec::new(),
         })
+    }
+}
+
+/// Whether `rule`, a production a slang overrides, is a declarator whose action
+/// the unit replays against the object it declares (`routine-declarator`,
+/// `scope-declarator`, `package-declarator`): see `load_activating_slang`.
+// Cost: O(n), n = length of `rule`.
+fn declares_through_host(rule: &str) -> bool {
+    let category = rule.split(':').next().unwrap_or(rule);
+    matches!(
+        category,
+        "routine-declarator" | "scope-declarator" | "package-declarator" | "package_declarator"
+    )
+}
+
+/// The activation key of a `use` argument value: a literal's own, or for a
+/// routine the unit installed at parse time (`use M &handler`, ADR-19959
+/// slice 1) the `&name` the parser recorded with its declaration's text, so
+/// the parser's lookup by the same argument finds the activation.
+// Cost: O(d + n) for a routine, d = parser scope depth, n = length of its
+// declaration's text; O(1) otherwise.
+fn slang_use_arg_of(value: &Value) -> Option<SlangUseArg> {
+    if let ValueView::Sub(def) = value.view() {
+        let name = def.name.resolve();
+        let source = crate::parser::unit_sub_source(&name)?;
+        return Some(SlangUseArg::Routine {
+            name: name.to_string(),
+            source,
+        });
+    }
+    SlangUseArg::from_literal(value)
+}
+
+/// The activation key of a `use`'s literal argument list (`None`: no
+/// arguments), or `None` when an argument cannot be spelled as a key. Read
+/// while the importer's parser state is in place: a routine argument's key is
+/// the declaration text that parse recorded.
+// Cost: O(a * (d + n)), a = arguments, d = parser scope depth, n = length of
+// a routine argument's declaration text.
+pub(super) fn slang_use_args_key(args: Option<&[Value]>) -> Option<Option<Vec<SlangUseArg>>> {
+    match args {
+        Some(values) => values.iter().map(slang_use_arg_of).collect::<Option<Vec<_>>>().map(Some),
+        None => Some(None),
     }
 }

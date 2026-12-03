@@ -122,9 +122,13 @@ impl Interpreter {
         // A lazy `@`-array (infinite source) cannot be pushed to: there is no
         // end to append after. raku throws `X::Cannot::Lazy`
         // ("Cannot push to a lazy list onto a Array"). (L2)
-        if let Some(ValueView::LazyList(ll)) = self.push_target(decl, target_sym).map(Value::view)
-            && ll.in_array_context()
-            && ll.is_genuinely_lazy()
+        // The same for an `Array` with a lazy tail (ADR-19760).
+        if let Some(target) = self.push_target(decl, target_sym)
+            && (matches!(target.view(), ValueView::LazyList(ll)
+                if ll.in_array_context() && ll.is_genuinely_lazy())
+                || target
+                    .with_array_inplace(|data, _| data.is_lazy())
+                    .unwrap_or(false))
         {
             let _ = self.stack.pop();
             return Err(RuntimeError::cannot_lazy_with_action("push to", "Array"));
@@ -507,7 +511,10 @@ impl Interpreter {
         // Owned clone of the Slip backing (a view guard's borrow cannot
         // outlive the match), so the item refs stay valid for the loop.
         let slip_items: Option<std::sync::Arc<Vec<Value>>> = match val.view() {
-            ValueView::Slip(items) => Some(items.clone()),
+            ValueView::Slip(items) => Some(match items.owned_arc() {
+                Some(arc) => arc.clone(),
+                None => std::sync::Arc::new(items.to_vec()),
+            }),
             _ => None,
         };
         let items_to_check: Vec<&Value> = match &slip_items {

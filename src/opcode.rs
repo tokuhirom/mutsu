@@ -1699,6 +1699,14 @@ pub(crate) enum OpCode {
     /// argument (gisting as `(...)`), while a `|EXPR` pipe-slip skips this
     /// op and still flattens. See `exec_say_op` / `flatten_slip_args`.
     DeSlip,
+    /// `[v] → [cell]`: a block's plain (read-only) scalar parameter returned
+    /// as the block's value is that parameter's own read-only `Scalar`, a
+    /// fresh one per call (#17134): `-> $k { $k }($a).VAR.^name` is `Scalar`,
+    /// two calls hand back distinct containers, and an assignment through the
+    /// result is "Cannot assign to a readonly variable or a value". A value
+    /// with no item semantics behind a cell (a list, a `Seq`) and a container
+    /// pass through unchanged.
+    ReadonlyParamCell,
     /// Read a `ContainerRef` on the stack top through its cell, pushing the
     /// plain value it holds (a no-op for everything else). Emitted where a
     /// compiler-synthesized temp must hold a *value snapshot* rather than an

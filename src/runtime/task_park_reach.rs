@@ -35,6 +35,52 @@ thread_local! {
     /// The code objects the walk is inside, outermost first (their op
     /// pointers): a call back into one of them is a cycle.
     static IN_PROGRESS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    /// The provisional "no"s of the walk under way (#20027).
+    static PROVISIONAL: RefCell<Provisional> = RefCell::new(Provisional::default());
+}
+
+/// The code objects the walk under way already answered "no" for, though
+/// not finally: the answer rests on a frame still being walked (the
+/// in-progress index `low`). Without this, a later call of the same code
+/// in that walk walked it again, and every frame it reached, so a call
+/// graph whose cycles run through methods every class shares (Cro's, under
+/// MCP's server) took exponential time, and a `start` block never began
+/// (#20027). An answer is good while its frame `low` is in progress: a
+/// fresh walk would meet the same in-progress frames and the same settled
+/// answers. Once frame `low` is popped, the answers resting on it are
+/// dropped.
+#[derive(Default)]
+struct Provisional {
+    /// Code object -> the in-progress index its "no" rests on.
+    low_of: std::collections::HashMap<usize, usize>,
+    /// The code objects resting on each in-progress index.
+    by_low: Vec<Vec<usize>>,
+}
+
+impl Provisional {
+    // Cost: O(1).
+    fn get(&self, key: usize) -> Option<usize> {
+        self.low_of.get(&key).copied()
+    }
+
+    // Cost: O(1) amortized.
+    fn record(&mut self, key: usize, low: usize) {
+        if self.by_low.len() <= low {
+            self.by_low.resize_with(low + 1, Vec::new);
+        }
+        self.by_low[low].push(key);
+        self.low_of.insert(key, low);
+    }
+
+    /// Drop every answer resting on in-progress index `depth` or deeper.
+    // Cost: O(r) amortized, r = the answers dropped.
+    fn pop_to(&mut self, depth: usize) {
+        while self.by_low.len() > depth {
+            for key in self.by_low.pop().unwrap_or_default() {
+                self.low_of.remove(&key);
+            }
+        }
+    }
 }
 
 /// One step of the walk: whether the code reaches an `await`, and the
@@ -51,7 +97,7 @@ impl Interpreter {
     /// it awaits or calls a closure, or a routine it calls (by name) does.
     /// Memoized per code object once final.
     // Cost: O(1) once memoized; else O(n) over the ops of every routine the
-    // walk reaches, n = their total op count.
+    // walk reaches, n = their total op count (each walked once per walk).
     pub(crate) fn code_reaches_await(&self, cc: &CompiledCode) -> bool {
         if let Some(&reaches) = cc.task_park_reach.get() {
             return reaches;
@@ -66,6 +112,12 @@ impl Interpreter {
             return Reach { reaches, low: DONE };
         }
         let key = cc.ops.as_ptr() as usize;
+        if let Some(low) = PROVISIONAL.with(|p| p.borrow().get(key)) {
+            return Reach {
+                reaches: false,
+                low,
+            };
+        }
         if let Some(at) = IN_PROGRESS.with(|walk| walk.borrow().iter().position(|&k| k == key)) {
             return Reach {
                 reaches: false,
@@ -124,11 +176,14 @@ impl Interpreter {
             }
         }
         IN_PROGRESS.with(|walk| walk.borrow_mut().pop());
+        // Answers resting on this frame are settled or superseded with it.
+        PROVISIONAL.with(|p| p.borrow_mut().pop_to(depth));
         if reaches || low >= depth {
             // A "yes" is final. So is a "no" whose cycles all lead back to
             // this frame: the walk from here has seen all of them.
             return settle(reaches);
         }
+        PROVISIONAL.with(|p| p.borrow_mut().record(key, low));
         Reach {
             reaches: false,
             low,

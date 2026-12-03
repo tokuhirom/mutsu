@@ -636,7 +636,10 @@ impl Interpreter {
             // promoted to a shared cell, so a write through the list element
             // reaches the declaring frame (rakudoc's
             // `map { IO::MiddleMan.hijack: $_ }, $*OUT, $*ERR`).
-            if name.starts_with('*')
+            // The topic is not a local of the mainline either: its container
+            // is the env entry, promoted the same way, so a later `$_ = v`
+            // shows through a buffer that holds it (#19997).
+            if (name.starts_with('*') || name == "_")
                 && let Some(cell) = self.capture_outer_scalar_cell(name)
             {
                 return (cell, true);

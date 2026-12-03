@@ -799,8 +799,8 @@ impl Interpreter {
         } else {
             Some(method_def.routine_cell.clone())
         };
-        match cell.and_then(|cell| cell.get()) {
-            Some(overrides) => Value::mixin_parts(Arc::new(method_obj), overrides),
+        match cell {
+            Some(cell) => cell.composed_view(method_obj.clone()).unwrap_or(method_obj),
             None => method_obj,
         }
     }

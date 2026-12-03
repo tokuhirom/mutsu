@@ -391,6 +391,12 @@ impl Interpreter {
         &mut self,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        // A lazy-tailed array reifies what the subscript reads first
+        // (ADR-19760), as on the general index path.
+        if is_positional && let Some(at) = self.stack.len().checked_sub(2) {
+            let (target, index) = (self.stack[at].clone(), self.stack[at + 1].clone());
+            self.reify_array_for_index(&target, &index)?;
+        }
         let has_elem_containers = self
             .stack
             .len()
@@ -1158,6 +1164,11 @@ impl Interpreter {
         // pays one relaxed check.
         if target.is_proxy_value() {
             target = loan_env!(self, auto_fetch_proxy(&target))?;
+        }
+        // An array with a lazy tail reifies what the subscript reads
+        // (ADR-19760); the arms below read the reified `items`.
+        if is_positional {
+            self.reify_array_for_index(&target, &index)?;
         }
         // A `does Sequence` class with its own `iterator` and no `AT-POS` is
         // subscripted through its elements, as `Any.AT-POS` reads `self.list`

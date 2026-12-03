@@ -948,6 +948,9 @@ impl Value {
     pub fn with_slip_itemized(self, itemized: bool) -> Self {
         match self.into_repr() {
             ValueRepr::Slip(items, _) => Value::Slip(items, itemized),
+            ValueRepr::SlipShared(data, _) => {
+                Value::from_repr(ValueRepr::SlipShared(data, itemized))
+            }
             other => Value::from_repr(other),
         }
     }
@@ -987,6 +990,7 @@ impl Value {
             // still flattens (`my $x = slip(5, 6); (1, $x, 2).elems` is 4),
             // while a `Scalar` wrapper means exactly "stop flattening".
             ValueRepr::Slip(items, _) => Value::Slip(items, true),
+            ValueRepr::SlipShared(data, _) => Value::from_repr(ValueRepr::SlipShared(data, true)),
             // Any other aggregate (Range, LazyList, Set/Bag/Mix, ...) is wrapped
             // in a `Scalar` container so it becomes a single non-flattening
             // element in list context (mirrors the `.item` method form in

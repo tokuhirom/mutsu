@@ -32,6 +32,7 @@ mod eval_import_scope;
 mod eval_name_scans;
 mod eval_lowered_use_exports;
 mod eval_nested_hook_uses;
+mod eval_use_lib_ahead;
 mod export_namespace_index;
 mod eval_package_exports;
 mod eval_routine_magicals;

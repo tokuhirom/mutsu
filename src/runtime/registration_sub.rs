@@ -1072,6 +1072,19 @@ impl Interpreter {
         // scope, not the first compile's, which closed over a mainline that
         // never ran.
         let restarting_unit = self.dispatch.rewritten_unit_candidates.is_some();
+        // A declaration the program's parse installed already (ADR-19959
+        // slice 1): the routine is the one the parse installed, which a
+        // `use M &name` may have handed out at parse time, so the unit keeps
+        // it rather than declaring it a second time.
+        if !restarting_unit && !multi && !self.dispatch.parse_installed_subs.is_empty() {
+            let fq_sym = Symbol::intern(self.current_package_qualified(name));
+            if self.routines().functions.contains_key(&fq_sym)
+                && self.dispatch.parse_installed_subs.remove(&fq_sym)
+            {
+                self.note_registration_callable_id(&self.current_package(), name);
+                return Ok(SubRegisterOutcome::Unchanged);
+            }
+        }
         if let Some(site_fp) = site_fingerprint
             && !restarting_unit
             && !multi
@@ -2204,6 +2217,10 @@ impl Interpreter {
                 // and its stable id.
                 let sub_val = if let Some(def) = installed_def {
                     self.sub_value_from_function_def((*def).clone())
+                } else if let Some(candidate) = self.declared_candidate_sub(name, param_defs) {
+                    // A multi candidate: the one `.candidates` hands out, whose
+                    // cell (and `Signature`) the trait's edits must reach.
+                    candidate
                 } else {
                     Value::make_sub(
                         Symbol::intern(&self.current_package()),
@@ -2794,7 +2811,7 @@ impl Interpreter {
                 let raw_items: Vec<Value> = match v.view() {
                     ValueView::Array(items, _) => items.as_ref().clone().into_items(),
                     ValueView::Seq(items) => items.to_vec(),
-                    ValueView::Slip(items) => items.as_ref().clone(),
+                    ValueView::Slip(items) => items.to_vec(),
                     ValueView::Hash(map) => map
                         .iter()
                         .map(|(k, v)| Value::pair(k.clone(), v.clone()))
@@ -2806,7 +2823,7 @@ impl Interpreter {
                     .into_iter()
                     .flat_map(|item| {
                         if let ValueView::Slip(inner) = item.view() {
-                            inner.as_ref().clone()
+                            inner.to_vec()
                         } else {
                             vec![item]
                         }

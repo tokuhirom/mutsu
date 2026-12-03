@@ -182,7 +182,11 @@ impl Value {
                 }
             }
             ValueView::VarRef { value, .. } => value.gc_trace(visit),
-            ValueView::Slip(items) => trace_shared_slice(&items, visit),
+            ValueView::Slip(crate::value::SlipItems::Owned(items)) => {
+                trace_shared_slice(&items, visit)
+            }
+            // A shared Slip's node is a `Gc` edge, as an Array view's is.
+            ValueView::Slip(crate::value::SlipItems::Shared(data)) => visit(&data.erased()),
             // `SeqBody` holds its own `Value` edges (the retained decode
             // generations AND `SeqSource`'s `Iterator`/`IoLines` handle
             // value) — `trace_edges` walks both, never syncing/pulling
@@ -667,6 +671,9 @@ impl Trace for ArrayData {
         if let Some(d) = &self.default {
             d.gc_trace(visit);
         }
+        if let Some(tail) = &self.lazy_tail {
+            tail.source.gc_trace(visit);
+        }
     }
 
     fn drop_gc_edges(&mut self) {
@@ -677,6 +684,7 @@ impl Trace for ArrayData {
         self.head = 0;
         self.native = None;
         self.default = None;
+        self.lazy_tail = None;
     }
 }
 
@@ -787,6 +795,9 @@ impl ArrayData {
         }
         if let Some(d) = &self.default {
             visitor.visit_value(d);
+        }
+        if let Some(tail) = &self.lazy_tail {
+            visitor.visit_value(&tail.source);
         }
     }
 }

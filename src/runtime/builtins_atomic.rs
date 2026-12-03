@@ -330,7 +330,7 @@ impl Interpreter {
             (ValueView::Array(a, ..), ValueView::Array(b, ..)) => crate::gc::Gc::ptr_eq(&a, &b),
             (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
             (ValueView::Seq(a), ValueView::Seq(b)) => std::sync::Arc::ptr_eq(&a, &b),
-            (ValueView::Slip(a), ValueView::Slip(b)) => std::sync::Arc::ptr_eq(&a, &b),
+            (ValueView::Slip(a), ValueView::Slip(b)) => a.same_storage(&b),
             _ => expected_seen == latest_seen,
         }
     }

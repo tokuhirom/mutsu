@@ -783,6 +783,7 @@ pub use str_body::StrBody;
 #[cfg(feature = "jit")]
 pub(crate) use value_str_append_nfc::append_direct;
 pub(crate) use value_str_append_nfc::{StrAppendPlan, has_nfc_boundary_before};
+mod slip_items;
 mod view;
 pub(crate) mod waker;
 pub(crate) mod which_key;
@@ -819,6 +820,8 @@ pub(crate) use type_decl_site::TypeDeclSiteCaches;
 /// NaN-box word releases its payload). Nil owns no payload, so a static is
 /// free.
 pub(crate) static NIL_VALUE: Value = Value(NanBox::NIL);
+pub(crate) use routine_cell::peel_mixins;
+pub(crate) use slip_items::{SlipItems, SlipNode};
 pub(crate) use types::{
     constraint_without_named_args, parametric_role_display_name, parametric_role_name,
     positional_role_args, role_mixin_suffix, what_type_name,
@@ -2855,6 +2858,27 @@ pub struct ArrayData {
     /// bumps it (`Trace::note_mutable_access`). A copy of the node is a new
     /// container and starts unset.
     pub(crate) snapshot_version: std::sync::OnceLock<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    /// The lazy source the elements after `items` still come from, rakudo's
+    /// `$!todo` (ADR-19760). `None` for a fully reified array. `items` is the
+    /// reified prefix; only the VM layer pulls more (`Interpreter::reify_array_to`),
+    /// because pulling runs user code. A value-layer reader that needs the
+    /// whole array treats a tail as rakudo treats a lazy array.
+    pub(crate) lazy_tail: Option<Box<LazyTail>>,
+}
+
+/// See [`ArrayData::lazy_tail`].
+#[derive(Debug, Clone)]
+pub(crate) struct LazyTail {
+    /// The source, a `Value::LazyList`: its own cache and generation state
+    /// stay with it, so a sequence still extends from its true history after
+    /// an element of the reified prefix was overwritten.
+    pub(crate) source: Value,
+    /// How many of the source's elements the array has taken into `items`.
+    pub(crate) pulled: usize,
+    /// The source ran out and every element is in `items`: the array is
+    /// eager from then on (rakudo's `is-lazy` turns False), though a handle
+    /// may still carry the `Lazy` kind it was given while the tail lived.
+    pub(crate) done: bool,
 }
 
 /// See [`ArrayData::nqp_elem`]. MoarVM keeps the same distinction as the
@@ -3118,6 +3142,10 @@ pub(in crate::value) enum ValueRepr {
     /// `ValueView::Slip` hides it, so every consumer that pattern-matches a
     /// `Slip` keeps flattening it — the flag is observed only by `.raku`.
     Slip(Arc<Vec<Value>>, bool),
+    /// A `Slip` over a shared `ArrayData` node (ADR-17658): the elements are
+    /// the node's live elements, so an edit of the node shows through. The
+    /// `bool` is the `$`-itemization flag, as for [`ValueRepr::Slip`].
+    SlipShared(crate::gc::Gc<SlipNode>, bool),
     LazyList(crate::gc::Gc<LazyList>),
     Version {
         parts: Vec<VersionPart>,
@@ -3463,6 +3491,15 @@ impl Value {
     #[inline]
     pub(in crate::value) fn Slip(items: Arc<Vec<Value>>, itemized: bool) -> Value {
         Value::from_repr(ValueRepr::Slip(items, itemized))
+    }
+    /// A new `Slip` sharing the `ArrayData` node `data` (ADR-17658): its own
+    /// object, over `data`'s live elements.
+    #[inline]
+    pub(crate) fn slip_shared(data: crate::gc::Gc<ArrayData>) -> Value {
+        Value::from_repr(ValueRepr::SlipShared(
+            crate::gc::Gc::new(SlipNode::new(data)),
+            false,
+        ))
     }
     #[inline]
     pub(in crate::value) fn LazyList(data: crate::gc::Gc<LazyList>) -> Value {

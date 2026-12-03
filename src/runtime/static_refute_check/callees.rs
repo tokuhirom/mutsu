@@ -39,16 +39,21 @@ impl<'ast> Survey<'ast> {
             if here.is_empty() {
                 continue;
             }
-            let judged: Vec<Option<(bool, &'ast [ParamDef])>> =
+            // A nested `sub` with a user trait is not judged (ADR-18874
+            // judges the unit's own).
+            let judged: Vec<Option<(bool, &'ast [ParamDef], bool)>> =
                 here.iter().map(|sub| judgeable_sub(sub.stmt)).collect();
-            if judged.iter().any(|j| j.is_none_or(|(multi, _)| multi)) {
+            if judged
+                .iter()
+                .any(|j| j.is_none_or(|(multi, _, traited)| multi || traited))
+            {
                 return Some(None);
             }
             if !here.iter().any(|sub| sub.order < site.order) {
                 continue;
             }
             return Some(match judged.as_slice() {
-                [Some((false, params))] => Some(*params),
+                [Some((false, params, false))] => Some(*params),
                 _ => None,
             });
         }
@@ -60,6 +65,11 @@ impl<'ast> Survey<'ast> {
 const CORE_TRAITS: &[&str] = &["DEPRECATED", "test-assertion", "implementation-detail"];
 const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly"];
 
+/// A judged callee: its rules, its candidates' parameters, and for each
+/// candidate whether it has a user trait, whose refutations are conditional
+/// (ADR-18874).
+pub(super) type Callee<'ast> = (Rules, Vec<&'ast [ParamDef]>, Vec<bool>);
+
 /// The callees the pass judges, by name: an `only` sub declared once at the
 /// unit's top level, or the unit's top-level `multi` candidates (with their
 /// `proto`, if any) when the name is declared nowhere else; never a name
@@ -68,32 +78,36 @@ const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly"];
 pub(super) fn callees<'ast>(
     stmts: &'ast [Stmt],
     survey: &Survey<'_>,
-) -> HashMap<&'ast str, (Rules, Vec<&'ast [ParamDef]>)> {
-    let mut found: HashMap<&str, (Rules, Vec<&[ParamDef]>)> = HashMap::new();
+) -> HashMap<&'ast str, Callee<'ast>> {
+    let mut found: HashMap<&str, Callee<'_>> = HashMap::new();
     let mut protos: HashMap<&str, usize> = HashMap::new();
-    let mut traited: HashSet<&str> = HashSet::new();
+    let mut unjudged: HashSet<&str> = HashSet::new();
     for stmt in stmts {
         match stmt {
             Stmt::SubDecl { name, .. } => {
-                let Some((multi, params)) = judgeable_sub(stmt) else {
-                    traited.insert(name.as_str());
+                let Some((multi, params, traited)) = judgeable_sub(stmt) else {
+                    unjudged.insert(name.as_str());
                     continue;
                 };
                 let rules = if multi { Rules::Multi } else { Rules::Only };
-                let entry = found.entry(name.as_str()).or_insert((rules, Vec::new()));
+                let entry = found
+                    .entry(name.as_str())
+                    .or_insert((rules, Vec::new(), Vec::new()));
                 if entry.0 != rules {
                     entry.1.clear();
+                    entry.2.clear();
                     entry.0 = Rules::Only;
                     continue;
                 }
                 entry.1.push(params);
+                entry.2.push(traited);
             }
             Stmt::ProtoDecl { name, .. } => *protos.entry(name.as_str()).or_insert(0) += 1,
             _ => {}
         }
     }
-    found.retain(|name, (rules, candidates)| {
-        if traited.contains(name) {
+    found.retain(|name, (rules, candidates, _)| {
+        if unjudged.contains(name) {
             return false;
         }
         let protos = protos.get(name).copied().unwrap_or(0);
@@ -123,13 +137,15 @@ pub(super) fn callees<'ast>(
     found
 }
 
-/// A `sub` declaration the pass can judge, as whether it is a `multi` and
-/// its parameters: a plain name, one signature, and no user trait. A user
-/// trait runs at BEGIN time and can rewrite the signature (Deps' `is
-/// injected` makes every parameter optional); `__` traits are mutsu's
-/// internal markers.
+/// A `sub` declaration the pass can judge, as whether it is a `multi`, its
+/// parameters, and whether it has a user trait: a plain name, one signature,
+/// and only core parameter traits. A user trait runs at BEGIN time and can
+/// rewrite the signature, so a refutation of such a callee stands only if it
+/// did not (ADR-18874); `__` traits are mutsu's internal markers. A user
+/// parameter trait (Deps' `is injected`, which makes its parameter optional)
+/// is not judged at all.
 // Cost: O(t + p), t = traits, p = parameters.
-fn judgeable_sub(stmt: &Stmt) -> Option<(bool, &[ParamDef])> {
+fn judgeable_sub(stmt: &Stmt) -> Option<(bool, &[ParamDef], bool)> {
     let Stmt::SubDecl {
         name_expr: None,
         param_defs,
@@ -143,12 +159,12 @@ fn judgeable_sub(stmt: &Stmt) -> Option<(bool, &[ParamDef])> {
     };
     let core = |t: &String, core: &[&str]| core.contains(&t.as_str());
     let plain = signature_alternates.is_empty()
-        && custom_traits
-            .iter()
-            .all(|(t, _)| t.starts_with("__") || core(t, CORE_TRAITS))
         && param_defs
             .iter()
             .flat_map(|p| &p.traits)
             .all(|t| core(t, CORE_PARAM_TRAITS));
-    plain.then_some((*multi, param_defs.as_slice()))
+    let traited = custom_traits
+        .iter()
+        .any(|(t, _)| !t.starts_with("__") && !core(t, CORE_TRAITS));
+    plain.then_some((*multi, param_defs.as_slice(), traited))
 }

@@ -2991,6 +2991,12 @@ impl Interpreter {
                 self.stack.push(normalized);
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::ReadonlyParamCell => {
+                let val = self.stack.pop().unwrap_or(Value::NIL);
+                self.stack.push(Self::readonly_param_cell(val));
+                *ip += 1;
+            }
             // Cost: O(e), e = elements of a Slip operand (copied into a Seq); O(1) otherwise.
             OpCode::DeSlip => {
                 // A `.Slip`/`slip(...)` VALUE handed to a `**@`-slurpy consumer
@@ -7132,9 +7138,7 @@ impl Interpreter {
                 self.report_compile_diagnostics(sorries, worries)?;
                 // A call the CHECK-time pass refuted fails here, after the
                 // CHECK phasers, as rakudo's optimizer reports it (#18874).
-                if let Some(error) = crate::unit_diagnostics::take_deferred_refutation() {
-                    return Err(error);
-                }
+                self.report_deferred_refutations()?;
                 if let Some(cu) = &rewritten
                     && crate::unit_source_text::request_module_restart(cu)
                 {

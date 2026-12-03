@@ -278,6 +278,10 @@ impl Interpreter {
             *ip = loop_end;
             return Ok(());
         }
+        // An `Array` with a lazy tail iterates as its lazy view (ADR-19760).
+        if let Some(view) = Self::lazy_array_view(&iterable) {
+            iterable = view;
+        }
         // A bare instance with its own lazy `iterator` is pulled per iteration.
         if let Some(lazy) = self.lazy_for_source_of_instance(&iterable)? {
             iterable = lazy;

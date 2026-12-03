@@ -692,7 +692,24 @@ pub(crate) fn parse_slang_shim_production<'a>(
     text: &'a str,
 ) -> Option<Result<(&'a str, Stmt), PError>> {
     match rule {
-        "block" => Some(super::block_stmt(text)),
+        // rakudo's `block` is always a block: `{}` and `{ a => 1 }` are not
+        // hash composers here, and what follows the `}` belongs to the
+        // slang's own token (`[ {} ]*` in EEL's patterns, #20026), not to an
+        // expression the statement-level `block_stmt` would continue.
+        "block" => Some(
+            crate::parser::stmt::control::parsed_block(
+                text,
+                text,
+                crate::ast::parsed::BlockParams::None,
+            )
+            .and_then(|(rest, block)| {
+                crate::parser::stmt::control::finish(crate::ast::parsed::ParsedStmt::BareBlock(
+                    block,
+                ))
+                .map(|stmt| (rest, stmt))
+                .map_err(PError::from_typed)
+            }),
+        ),
         // `<routine-def=.key-origin('routine-def', 'sub')>`: the rest of a `sub`
         // declaration after its keyword, which a slang spells as it likes
         // (`lambda`, `λ`).

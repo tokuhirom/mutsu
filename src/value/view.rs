@@ -79,7 +79,7 @@ pub enum ValueView<'a> {
     Seq(ArcRef<'a, SeqBody>),
     HyperSeq(ArcRef<'a, SeqBody>),
     RaceSeq(ArcRef<'a, SeqBody>),
-    Slip(ArcRef<'a, Vec<Value>>),
+    Slip(super::SlipItems<'a>),
     LazyList(GcRef<'a, LazyList>),
     Version {
         parts: &'a Vec<VersionPart>,
@@ -174,6 +174,13 @@ impl Value {
     /// (the wall-side pairing of [`Value::into_array`]).
     #[inline]
     pub(crate) fn array_with_kind(items: Gc<ArrayData>, kind: ArrayKind) -> Self {
+        // A node with an unreified lazy tail is a lazy array whichever handle
+        // rebuilds it (ADR-19760): the `Lazy` kind keeps it off every lane
+        // that reads `items` as the whole array.
+        let kind = match kind {
+            ArrayKind::Array | ArrayKind::ItemArray if items.is_lazy() => ArrayKind::Lazy,
+            kind => kind,
+        };
         Value::Array(items, kind)
     }
 

@@ -704,7 +704,7 @@ impl Interpreter {
                             ValueView::Array(arr, _) => arr.as_ref().clone(),
                             ValueView::Seq(items) => crate::value::ArrayData::new(items.to_vec()),
                             ValueView::Slip(items) => {
-                                crate::value::ArrayData::new((**items).clone())
+                                crate::value::ArrayData::new(items.to_vec())
                             }
                             _ => crate::value::ArrayData::new(vec![value]),
                         };
@@ -773,7 +773,7 @@ impl Interpreter {
                     let elements = match value.view() {
                         ValueView::Array(arr, _) => arr.as_ref().clone(),
                         ValueView::Seq(items) => crate::value::ArrayData::new(items.to_vec()),
-                        ValueView::Slip(items) => crate::value::ArrayData::new((**items).clone()),
+                        ValueView::Slip(items) => crate::value::ArrayData::new(items.to_vec()),
                         _ => crate::value::ArrayData::new(vec![value]),
                     };
                     // A Regex-valued element: reroute the whole alternation

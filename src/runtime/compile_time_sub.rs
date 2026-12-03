@@ -1,0 +1,131 @@
+//! A `sub` declaration of the program's top level that parse-time code needs
+//! (a `use M &name` handing it to the module's `sub EXPORT`) is installed then,
+//! as rakudo has installed every routine by the time its parser goes on
+//! (ADR-19959 slice 1). Installing a routine is observable only through code
+//! that runs during the parse, so the others keep the unit's own install. The
+//! unit adopts an installed routine when it runs: its registration of the same
+//! declaration finds it in `parse_installed_subs` and keeps it.
+//!
+//! Only a closed routine is installed early: its body reaches nothing of the
+//! unit but core names and the routines an earlier parse-time `use` imports,
+//! so running it ahead of the unit's frame is unobservable. Anything else
+//! keeps the prologue's install.
+
+use super::*;
+use crate::ast::{Expr, RoutineDeclarator, Stmt};
+
+impl Interpreter {
+    /// Install `decl`, a `sub` declaration of the unit's top level the parser
+    /// just finished, when the parse is the program's and its body is closed
+    /// (see the module docs). Whether it was installed.
+    // Cost: O(n) for the analysis, n = size of the declaration; its
+    // compilation and registration otherwise.
+    pub(crate) fn install_parse_time_sub(&mut self, decl: &Stmt) -> bool {
+        if !crate::runtime::compile_time_begin::is_program_parse() {
+            return false;
+        }
+        // The lowering and the install are not part of the unit's parse: a
+        // parse they trigger must not see or disturb the unit's parser state.
+        let suspended = crate::parser::unit_state::suspend();
+        let lowered = crate::rakuast::frontend::finish_unit(vec![decl.clone()]);
+        let closed = match lowered.as_deref() {
+            Ok([sub @ Stmt::SubDecl { .. }]) => closed_core_names(sub),
+            _ => None,
+        };
+        drop(suspended);
+        let (Ok(lowered), Some(core)) = (lowered, closed) else {
+            return false;
+        };
+        if core.iter().any(|name| crate::parser::unit_provides_name(name)) {
+            return false;
+        }
+        let suspended = crate::parser::unit_state::suspend();
+        let mut compiler = crate::compiler::Compiler::new();
+        compiler.set_current_package(self.current_package());
+        compiler.is_mainline = true;
+        let (code, compiled_fns) = compiler.compile(&lowered);
+        // Registered as the program's mainline registers it, so it is
+        // indistinguishable from the unit's own install (its clone id lives off
+        // the frame env, `toplevel_callable_ids`).
+        let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
+        drop(suspended);
+        if result.is_err() {
+            return false;
+        }
+        if let Stmt::SubDecl { name, .. } = decl {
+            let fq = Symbol::intern(self.current_package_qualified(name.resolve()));
+            self.dispatch.parse_installed_subs.insert(fq);
+        }
+        true
+    }
+
+    /// The routine `&name` resolves to at this point of the program's parse:
+    /// one the unit installed at parse time, or one an earlier parse-time
+    /// `use` imported.
+    // Cost: O(1) besides `resolve_code_var`'s scope walk.
+    pub(crate) fn parse_time_routine_value(&mut self, name: &str) -> Option<Value> {
+        if !crate::runtime::compile_time_begin::is_program_parse() {
+            return None;
+        }
+        Some(self.resolve_code_var(name)).filter(|value| matches!(value.view(), ValueView::Sub(_)))
+    }
+}
+
+/// The core names the routine `sub` reaches, when its body reaches nothing
+/// else of its unit: no unit variable, no routine the unit declares, nothing
+/// reflective. The analysis is the one a closed parse-time `BEGIN` passes
+/// (`begin_body_core_names`), over the routine as an anonymous one, so its
+/// parameters are its own. `None` for a routine it does not take: a `multi`,
+/// one with traits or a computed name, an operator.
+// Cost: O(n), n = size of the declaration.
+fn closed_core_names(sub: &Stmt) -> Option<Vec<String>> {
+    let Stmt::SubDecl {
+        name_expr: None,
+        params,
+        param_defs,
+        return_type,
+        associativity: None,
+        precedence_trait: None,
+        signature_alternates,
+        body,
+        multi: false,
+        is_rw,
+        is_raw,
+        custom_traits,
+        ..
+    } = sub
+    else {
+        return None;
+    };
+    // A stub (`{...}`) is completed by a later declaration, which the unit's
+    // registration orders after it.
+    if !signature_alternates.is_empty()
+        || !custom_traits.is_empty()
+        || Interpreter::is_stub_routine_body(body)
+    {
+        return None;
+    }
+    let anon = Stmt::Expr(Expr::AnonSubParams {
+        params: params.clone(),
+        param_defs: param_defs.clone(),
+        return_type: return_type.clone(),
+        body: body.clone(),
+        is_rw: *is_rw,
+        is_raw: *is_raw,
+        custom_traits: Default::default(),
+        is_whatever_code: false,
+        declarator: RoutineDeclarator::Sub,
+    });
+    let no_import = |_: &str| false;
+    let no_unit_var = |_: &str| false;
+    let reach = crate::runtime::begin_prologue::UnitReach {
+        imported: &no_import,
+        unit_var: &no_unit_var,
+    };
+    let closed = crate::runtime::begin_prologue::begin_body_core_names(
+        std::slice::from_ref(&anon),
+        false,
+        &reach,
+    )?;
+    closed.unit_vars.is_empty().then_some(closed.core)
+}

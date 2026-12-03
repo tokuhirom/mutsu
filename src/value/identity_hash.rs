@@ -130,7 +130,7 @@ impl Hash for Value {
                 std::mem::discriminant(&kind).hash(state);
                 (**values).hash(state);
             }
-            ValueView::Slip(items) => (**items).hash(state),
+            ValueView::Slip(items) => items[..].hash(state),
             ValueView::Version {
                 parts,
                 plus,

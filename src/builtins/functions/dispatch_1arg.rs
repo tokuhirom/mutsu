@@ -672,7 +672,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                     Value::seq(reversed)
                 }
                 ValueView::Slip(items) => {
-                    let mut reversed = (**items).clone();
+                    let mut reversed = items.to_vec();
                     reversed.reverse();
                     Value::seq(reversed)
                 }
@@ -719,7 +719,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                     Value::seq(sorted)
                 }
                 ValueView::Slip(items) => {
-                    let mut sorted = (**items).clone();
+                    let mut sorted = items.to_vec();
                     sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
                     Value::seq(sorted)
                 }
@@ -772,7 +772,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             let items: Option<Vec<Value>> = match arg.view() {
                 ValueView::Array(items, ..) => Some(items.iter().cloned().collect()),
                 ValueView::Seq(items) => Some(items.to_vec()),
-                ValueView::Slip(items) => Some((**items).clone()),
+                ValueView::Slip(items) => Some(items.to_vec()),
                 ValueView::Range(..)
                 | ValueView::RangeExcl(..)
                 | ValueView::RangeExclStart(..)

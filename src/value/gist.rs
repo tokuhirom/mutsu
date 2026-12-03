@@ -385,7 +385,9 @@ fn gist_into(value: &Value, out: &mut String) {
         return;
     }
     match value.view() {
-        ValueView::Array(_, crate::value::ArrayKind::Lazy) => out.push_str(&gist_value_node(value)),
+        ValueView::Array(d, crate::value::ArrayKind::Lazy) if !d.lazy_tail_done() => {
+            out.push_str(&gist_value_node(value))
+        }
         ValueView::Array(items, kind) => gist_array_into(value, &items, kind, out),
         ValueView::ContainerRef(cell) => gist_into(&cell.load(), out),
         _ => out.push_str(&gist_value_node(value)),
@@ -451,7 +453,7 @@ fn gist_value_node(value: &Value) -> String {
             // Rat.gist is identical to Rat.Str in Raku
             value.to_string_value()
         }
-        ValueView::Array(_, crate::value::ArrayKind::Lazy) => {
+        ValueView::Array(d, crate::value::ArrayKind::Lazy) if !d.lazy_tail_done() => {
             // A lazy (infinite-backed) array renders a bounded placeholder
             // rather than materializing its capped backing (Rakudo: `[...]`).
             "[...]".to_string()

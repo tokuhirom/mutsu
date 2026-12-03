@@ -128,7 +128,9 @@ impl<'ast> Visit<'ast> for TypeDecls<'_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         let out = &mut self.out;
         match stmt {
-            Stmt::Use { module, tags, .. } => {
+            // An `import` of a module a `need` loaded imports what a `use`
+            // with the same tags would (`need M; import M; T`).
+            Stmt::Use { module, tags, .. } | Stmt::Import { module, tags } => {
                 if let Some(harvest) = self.harvest
                     && harvest(module, Some(tags), &mut out.types)
                 {

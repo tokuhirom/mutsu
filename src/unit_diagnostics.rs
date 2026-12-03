@@ -117,32 +117,44 @@ pub(crate) fn add_parse_sorry(exception: &Value, source: &str, at: usize) -> boo
 /// so the report renders its position itself.
 pub(crate) const PARSE_SORRY: &str = "__mutsu_parse_sorry";
 
+/// A call the unit's CHECK-time pass refuted (#18874). One whose callee (or
+/// one of whose `multi` candidates) has a user trait is conditional
+/// (ADR-18874): the trait ran at BEGIN time and may have rewritten the
+/// signature, so it stands only while each such routine's signature is still
+/// as written.
+pub(crate) struct Refutation {
+    pub(crate) error: crate::value::RuntimeError,
+    /// The name and the parameters as written of each traited routine the
+    /// refutation assumed; empty for an unconditional one.
+    pub(crate) conditions: Vec<(String, Vec<crate::ast::ParamDef>)>,
+}
+
 thread_local! {
-    /// A refuted call the unit's CHECK-time pass found (#18874), with the
-    /// depth of the unit it belongs to: rakudo's optimizer reports it after
-    /// the unit's CHECK phasers ran, so it waits for the end of the compile
-    /// phase (`RunCheckCode`).
-    static DEFERRED_REFUTATION: std::cell::RefCell<Option<(usize, crate::value::RuntimeError)>> =
+    /// The refuted calls the unit's CHECK-time pass found (#18874), with the
+    /// depth of the unit they belong to: rakudo's optimizer reports them
+    /// after the unit's CHECK phasers ran, so they wait for the end of the
+    /// compile phase (`RunCheckCode`).
+    static DEFERRED_REFUTATIONS: std::cell::RefCell<Option<(usize, Vec<Refutation>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// Hold `error` until the innermost unit's compile phase ends.
+/// Hold `refutations` until the innermost unit's compile phase ends.
 // Cost: O(1).
-pub(crate) fn defer_refutation(error: crate::value::RuntimeError) {
+pub(crate) fn defer_refutations(refutations: Vec<Refutation>) {
     let depth = UNITS.with(|units| units.borrow().len());
-    DEFERRED_REFUTATION.with(|slot| *slot.borrow_mut() = Some((depth, error)));
+    DEFERRED_REFUTATIONS.with(|slot| *slot.borrow_mut() = Some((depth, refutations)));
 }
 
-/// The refutation [`defer_refutation`] held for the innermost unit, if any.
+/// The refutations [`defer_refutations`] held for the innermost unit.
 // Cost: O(1).
-pub(crate) fn take_deferred_refutation() -> Option<crate::value::RuntimeError> {
+pub(crate) fn take_deferred_refutations() -> Vec<Refutation> {
     let depth = UNITS.with(|units| units.borrow().len());
-    DEFERRED_REFUTATION.with(|slot| {
+    DEFERRED_REFUTATIONS.with(|slot| {
         let mut slot = slot.borrow_mut();
         if slot.as_ref().is_some_and(|(held, _)| *held == depth) {
-            slot.take().map(|(_, error)| error)
+            slot.take().map(|(_, held)| held).unwrap_or_default()
         } else {
-            None
+            Vec::new()
         }
     })
 }
