@@ -58,7 +58,18 @@ impl Interpreter {
         }
         let runs: Vec<bool> = checks
             .iter()
-            .map(|check| !Named::of(check).names.iter().any(|name| declared.names.contains(name)))
+            .map(|check| {
+                // What the phaser declares itself (a helper `sub`, a `my`) it
+                // can use; anything else must resolve without the unit.
+                let mut own = Declared::default();
+                own.visit_stmt(check);
+                Named::of(check).names.iter().all(|(name, kind)| {
+                    let bare_name = bare(name);
+                    own.names.contains(bare_name)
+                        || (!declared.names.contains(bare_name)
+                            && self.resolves_without_unit(name, *kind))
+                })
+            })
             .collect();
         if !runs.contains(&true) {
             return Ok(tree);
@@ -82,7 +93,58 @@ impl Interpreter {
     }
 }
 
-/// The names a unit's statements declare, sigils stripped.
+impl Interpreter {
+    /// Whether `name`, met in a `Str.AST` unit's `CHECK` phaser at the
+    /// position `kind`, means the same before the unit has run: a dynamic
+    /// variable, a core routine or type, or something the scope that called
+    /// `.AST` provides (ADR-18342 D2). A name the unit imports is bound only
+    /// when the unit runs, so it does not count.
+    // Cost: O(l) for the caller's locals, l = their count; O(1) otherwise.
+    fn resolves_without_unit(&self, name: &str, kind: NameKind) -> bool {
+        let bare_name = bare(name);
+        match kind {
+            // Declarations and attributes are the phaser's own (`Declared`)
+            // or none of the unit's business; a method, trait or operator is
+            // looked up on what it applies to, a label or capture is local.
+            NameKind::SubDecl
+            | NameKind::Decl
+            | NameKind::VarDecl
+            | NameKind::Attribute
+            | NameKind::Param
+            | NameKind::BlockParam
+            | NameKind::Method
+            | NameKind::Trait
+            | NameKind::Label
+            | NameKind::Operator
+            | NameKind::Regex
+            | NameKind::Source
+            | NameKind::LiteralRoutine
+            | NameKind::CaptureVar => true,
+            // A name computed at run time could be anything of the unit.
+            NameKind::Symbolic => false,
+            _ => {
+                // `$*CU`: a dynamic variable resolves along the callers.
+                let dynamic = name.trim_start_matches(['$', '@', '%', '&']).starts_with('*');
+                let name = bare_name;
+                dynamic
+                    || crate::parser::dynamic_var_key(name).is_some()
+                    || crate::known_types::is_known_type_constraint(name)
+                    || name.starts_with("RakuAST::")
+                    || name.starts_with("nqp::")
+                    || Interpreter::is_builtin_function(name)
+                    || matches!(name, "_" | "/" | "!" | "True" | "False" | "Nil" | "Empty")
+                    || self.env.get(name).is_some()
+                    || self
+                        .running_code()
+                        .is_some_and(|code| code.locals.iter().any(|local| bare(local) == name))
+                    || self.env.get(&format!("&{name}")).is_some()
+                    || self.has_function(name)
+            }
+        }
+    }
+}
+
+/// The names statements declare (parameters included), sigils stripped.
 #[derive(Default)]
 struct Declared {
     names: std::collections::HashSet<String>,
@@ -90,16 +152,19 @@ struct Declared {
 
 impl<'ast> Visit<'ast> for Declared {
     fn visit_name(&mut self, name: &str, kind: NameKind) {
-        if matches!(kind, NameKind::SubDecl | NameKind::Decl | NameKind::VarDecl) {
+        if matches!(
+            kind,
+            NameKind::SubDecl | NameKind::Decl | NameKind::VarDecl | NameKind::Param | NameKind::BlockParam
+        ) {
             self.names.insert(bare(name).to_string());
         }
     }
 }
 
-/// Every name a phaser mentions, sigils stripped.
+/// Every name a phaser mentions, as written, with where it was found.
 #[derive(Default)]
 struct Named {
-    names: Vec<String>,
+    names: Vec<(String, NameKind)>,
 }
 
 impl Named {
@@ -112,8 +177,8 @@ impl Named {
 }
 
 impl<'ast> Visit<'ast> for Named {
-    fn visit_name(&mut self, name: &str, _kind: NameKind) {
-        self.names.push(bare(name).to_string());
+    fn visit_name(&mut self, name: &str, kind: NameKind) {
+        self.names.push((name.to_string(), kind));
     }
 }
 
