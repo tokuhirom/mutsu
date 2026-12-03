@@ -781,3 +781,24 @@ from loading a second time.
 - A name the unit later declares itself still shadows the import, as today: the parser's scope
   records the unit's own declaration after the import.
 - A failing import is a compile error at the `use`, as a failing load already is (§2.4).
+
+**Implementation (2026-12-03, #19959).** The program's top-level scope does not exist as a frame
+while the parse runs, so the parse-time import is kept lexical to the program unit in two ways:
+
+- **Routines.** The `use` is compiled like the program's own compile (`compile_program_fragment`,
+  with the unit's lexical import sets). Its plain routines therefore bind into the program unit's
+  lexical import set, never into the shared routine registry, where module code would find them by
+  name. A module loaded later resolves its own bare `make` to its own, not to the importer's
+  (`t/modules/import-export/import-not-visible-to-module-code.t`). A closed `BEGIN`'s prepended
+  imports compile the same way.
+- **Env entries.** What the import adds to the env is an overlay (`parse_time_import_overlay`). It
+  is hidden while a module loads or is needed during the parse, and dropped when the parse ends.
+  The run then imports into the mainline scope as before.
+
+Two shapes keep their import in the run, as TODOs:
+- a `use` inside a block;
+- a `use` whose imports the unit already declared (a program `proto` an imported `multi` extends),
+  which must follow the unit's own declaration.
+
+Declarator slangs stay on the activation interpreter until code their actions compile at parse
+time reaches the enclosing block's lexicals (ADR-19959 §2.3).
