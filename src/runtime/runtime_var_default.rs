@@ -140,35 +140,46 @@ impl Interpreter {
     /// The `is default(...)` value of the variable `name` resolves to in the
     /// current scope, if it was declared with one.
     // Cost: O(1) expected.
-    /// `list` placed in the `@` array variable `name`: tagged with array
-    /// context and carrying the variable's `is default(...)` value and element
-    /// type, so `Array.default`/`.of` answer from the value (#14101).
-    // Cost: O(1) lookups plus the clone `with_array_context` makes.
+    /// `list` placed in the `@` array variable `name`: an `Array` whose
+    /// elements all still come from `list` (its lazy tail, ADR-19760),
+    /// carrying the variable's `is default(...)` value and element type, so
+    /// `Array.default`/`.of` answer from the value (#14101).
+    // Cost: O(1) lookups.
     pub(crate) fn lazy_array_value(&self, list: &crate::value::LazyList, name: &str) -> Value {
-        Value::lazy_list(crate::gc::Gc::new(list.with_array_descriptor(
-            self.var_default(name).cloned(),
-            self.var_type_constraint(name),
-        )))
+        let mut data = crate::value::ArrayData::new(Vec::new());
+        data.default = self.var_default(name).cloned().map(Box::new);
+        data.value_type = self.var_type_constraint(name);
+        data.lazy_tail = Some(Box::new(crate::value::LazyTail {
+            source: Value::lazy_list(crate::gc::Gc::new(list.clone())),
+            pulled: 0,
+            done: false,
+        }));
+        Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Lazy)
     }
 
-    /// [`Self::lazy_array_value`], except that `raw` (the `Value` holding `list`)
-    /// is returned as is when it is already an `@` array's list carrying no
+    /// `list` bound to the `@` variable `name` (`@a := LIST`, and the
+    /// destructuring staging temp): the list itself, tagged with array context
+    /// and carrying the variable's default and element type. A binding keeps
+    /// the list it is given (`my @i := (lazy 1,).cache` is a `List`), so it is
+    /// not wrapped in a lazy-tailed `Array` as an assignment is. `raw` is
+    /// returned as is when it is already an `@` array's list carrying no
     /// descriptor of its own to add: the stores of one `our @A = LIST` and its
     /// importers then share a single lazy list and generation cache (#17035).
-    // Cost: O(1).
+    // Cost: O(1) lookups plus the clone `with_array_context` makes.
     pub(crate) fn lazy_array_value_shared(
         &self,
         raw: &Value,
         list: &crate::value::LazyList,
         name: &str,
     ) -> Value {
-        if list.in_array_context()
-            && self.var_default(name).is_none()
-            && self.var_type_constraint(name).is_none()
-        {
+        let default = self.var_default(name).cloned();
+        let value_type = self.var_type_constraint(name);
+        if list.in_array_context() && default.is_none() && value_type.is_none() {
             raw.clone()
         } else {
-            self.lazy_array_value(list, name)
+            Value::lazy_list(crate::gc::Gc::new(
+                list.with_array_descriptor(default, value_type),
+            ))
         }
     }
 

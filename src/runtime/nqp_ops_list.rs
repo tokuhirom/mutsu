@@ -522,7 +522,15 @@ impl Interpreter {
             // Cost: O(1) amortized; O(i - e) when growing, i = index, e = elements.
             "bindpos" => {
                 let target = args.first().cloned().unwrap_or(Value::NIL);
-                let val = args.get(2).cloned().unwrap_or(Value::NIL);
+                let mut val = args.get(2).cloned().unwrap_or(Value::NIL);
+                // An `IterationBuffer`'s slots read as Scalars unless bound
+                // (an Array's `$!reified`): a bare value bound in has no
+                // container, as an element `BIND-POS` leaves it (#20116).
+                if target.is_iteration_buffer_view()
+                    && !matches!(val.view(), ValueView::ContainerRef(_) | ValueView::Scalar(_))
+                {
+                    val = Value::bound_element(val);
+                }
                 if self.carray_bind_before_start(&target, iarg(args, 1)) {
                     return Some(Ok(val));
                 }

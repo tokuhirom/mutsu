@@ -68,6 +68,12 @@ struct Replay {
     buffer: (usize, usize),
     /// How many answers of each key the re-parse has taken.
     taken: HashMap<AnswerKey, usize>,
+    /// The re-parse reached a slang `use` the unit's own parse has not
+    /// applied yet (`replayed_activation`).
+    unrecorded: bool,
+    /// Where that `use` statement starts in the text, once the parser said
+    /// (`cut_before`).
+    cut: Option<usize>,
 }
 
 thread_local! {
@@ -86,6 +92,8 @@ impl ReplayGuard {
             records,
             buffer: (source.as_ptr() as usize, source.len()),
             taken: HashMap::new(),
+            unrecorded: false,
+            cut: None,
         };
         Self(REPLAY.with(|r| r.replace(Some(replay))))
     }
@@ -220,13 +228,15 @@ pub(crate) fn replayed_activation(
     buffer: (usize, usize),
 ) -> Option<Result<SlangActivation, String>> {
     REPLAY.with(|r| {
-        let replay = r.borrow();
-        let replay = replay.as_ref().filter(|replay| replay.buffer == buffer)?;
+        let mut replay = r.borrow_mut();
+        let replay = replay.as_mut().filter(|replay| replay.buffer == buffer)?;
         let activations = replay.records.activations.borrow();
         let Some(found) = activations
             .iter()
             .find(|a| a.module == module && a.args.as_deref() == args)
         else {
+            drop(activations);
+            replay.unrecorded = true;
             return Some(Err(format!(
                 "the unit's own parse recorded no activation of '{module}'"
             )));
@@ -241,21 +251,61 @@ pub(crate) fn replayed_activation(
     })
 }
 
+/// Note that the `use` statement starting at `statement` failed to activate
+/// its slang: when that is a re-parse reaching a `use` the unit's own parse
+/// has not applied yet, the re-parse can build the unit up to it
+/// ([`replayed_compunit`]).
+// Cost: O(1).
+pub(crate) fn cut_before(statement: &str) {
+    REPLAY.with(|r| {
+        let mut replay = r.borrow_mut();
+        let Some(replay) = replay.as_mut().filter(|replay| replay.unrecorded) else {
+            return;
+        };
+        let (start, len) = replay.buffer;
+        let at = (statement.as_ptr() as usize).wrapping_sub(start);
+        if at < len && replay.cut.is_none() {
+            replay.cut = Some(at);
+        }
+    });
+}
+
 /// The `$*CU` of the unit `source` is the text of: its parse again, replaying
 /// what its slangs gave its own parse (`records`) instead of running them.
-// Cost: as [`crate::rakuast::compile_time_compunit`].
+///
+/// A module that reads `$*CU` while the unit's parse is still at its `use`
+/// (a `sub EXPORT` pushing a CHECK phaser) can come before a later slang
+/// `use` of the unit, which the records do not hold yet. `$*CU` is then the
+/// unit parsed so far, up to that `use`, as rakudo's is at that point; the
+/// unit's check code builds it again from the whole text
+/// (`unit_source_text::refresh_cu_resolution`).
+// Cost: as [`crate::rakuast::compile_time_compunit`], once per slang `use` not
+// yet applied.
 pub(crate) fn replayed_compunit(
     source: &str,
     records: Rc<crate::slang_replay::Records>,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
 ) -> Option<Value> {
-    let _replay = ReplayGuard::enter(records, source);
-    crate::rakuast::compile_time_compunit(
-        &crate::scope::NameScope::default(),
-        source,
-        imported,
-        imported_type,
-    )
-    .ok()
+    let (built, cut) = {
+        let _replay = ReplayGuard::enter(Rc::clone(&records), source);
+        let built = crate::rakuast::compile_time_compunit(
+            &crate::scope::NameScope::default(),
+            source,
+            imported,
+            imported_type,
+        )
+        .ok();
+        (
+            built,
+            REPLAY.with(|r| r.borrow().as_ref().and_then(|replay| replay.cut)),
+        )
+    };
+    match (built, cut) {
+        (Some(cu), _) => Some(cu),
+        (None, Some(cut)) if source.is_char_boundary(cut) => {
+            replayed_compunit(&source[..cut], records, imported, imported_type)
+        }
+        _ => None,
+    }
 }
