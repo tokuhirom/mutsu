@@ -430,7 +430,13 @@ impl Interpreter {
             && let ValueView::Mixin(inner, mixins) = value.view()
             && !mixins.contains_key("Str")
         {
-            return self.dispatch_mro(inner.as_ref());
+            // A role mixed in again is a layer of its own (#20004): the owner
+            // is the value every layer is around.
+            let mut core = inner.as_ref();
+            while let ValueView::Mixin(next, _) = core.view() {
+                core = next.as_ref();
+            }
+            return self.dispatch_mro(core);
         }
         self.dispatch_mro(value)
     }

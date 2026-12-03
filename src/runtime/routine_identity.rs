@@ -12,11 +12,11 @@ use crate::value::RoutineCell;
 
 impl Interpreter {
     /// The composition cell of a routine value: a Sub, or a Mixin over one.
-    // Cost: O(1).
+    // Cost: O(l), l = composition layers (almost always at most 1).
     pub(crate) fn routine_cell_of(value: &Value) -> Option<RoutineCell> {
         match value.view() {
             ValueView::Sub(data) => Some(data.routine_cell.clone()),
-            ValueView::Mixin(inner, _) => match inner.view() {
+            ValueView::Mixin(..) => match crate::value::peel_mixins(value).0.view() {
                 ValueView::Sub(data) => Some(data.routine_cell.clone()),
                 _ => None,
             },
@@ -77,20 +77,11 @@ impl Interpreter {
         if let Some(current) = Self::routine_current_view(&candidate) {
             return current;
         }
-        let Some(overrides) = self
-            .method_object_cell(&candidate)
-            .and_then(|cell| cell.get())
-        else {
+        let Some(cell) = self.method_object_cell(&candidate) else {
             return candidate;
         };
-        let inner = match candidate.view() {
-            ValueView::Mixin(_, current) if crate::gc::Gc::ptr_eq(current, &overrides) => {
-                return candidate;
-            }
-            ValueView::Mixin(inner, _) => inner.clone(),
-            _ => Arc::new(candidate),
-        };
-        Value::mixin_parts(inner, overrides)
+        let (inner, layers) = crate::value::peel_mixins(&candidate);
+        Self::view_through_cell(&inner, &layers, &cell).unwrap_or(candidate)
     }
 
     /// `.candidates` / `.dispatchees` of a `Method`/`Submethod` object: the
@@ -127,15 +118,11 @@ impl Interpreter {
         left: Value,
         compose: impl FnOnce(&mut Self, Value) -> Result<Value, RuntimeError>,
     ) -> Result<Value, RuntimeError> {
-        let inner = match left.view() {
-            ValueView::Mixin(inner, _) => inner.clone(),
-            _ => Arc::new(left.clone()),
-        };
+        let inner = crate::value::peel_mixins(&left).0;
         let earlier = cell.get();
-        let view = match &earlier {
-            Some(current) => Value::mixin_parts(inner, current.clone()),
-            None => (*inner).clone(),
-        };
+        let view = cell
+            .composed_view((*inner).clone())
+            .unwrap_or_else(|| (*inner).clone());
         let composed = compose(self, view)?;
         let stored = Self::store_composition(cell, composed, earlier.as_ref());
         // The composition lives in the def's cell, not in a registry table,
@@ -151,26 +138,46 @@ impl Interpreter {
     /// never mixed into, and a value that is already current.
     // Cost: O(1); one atomic load for a routine never mixed into.
     pub(crate) fn routine_current_view(value: &Value) -> Option<Value> {
-        let (inner, current) = match value.view() {
+        match value.view() {
             // The cell is asked first: a routine never mixed into (nearly
             // every closure call) must not pay the `Arc` allocation.
             ValueView::Sub(data) => {
-                let current = data.routine_cell.get()?;
-                (Arc::new(value.clone()), current)
+                let cell = &data.routine_cell;
+                cell.get()?;
+                cell.composed_view(value.clone())
             }
-            ValueView::Mixin(inner, overrides) => {
+            ValueView::Mixin(..) => {
+                let (inner, layers) = crate::value::peel_mixins(value);
                 let ValueView::Sub(data) = inner.view() else {
                     return None;
                 };
-                let current = data.routine_cell.get()?;
-                if crate::gc::Gc::ptr_eq(&current, overrides) {
-                    return None;
-                }
-                (inner.clone(), current)
+                Self::view_through_cell(&inner, &layers, &data.routine_cell)
             }
-            _ => return None,
-        };
-        Some(Value::mixin_parts(inner, current))
+            _ => None,
+        }
+    }
+
+    /// `inner` with `cell`'s composition and layers around it, unless `layers`
+    /// (the value's own, innermost first) are exactly those already. `None`
+    /// when nothing was composed or the value is current.
+    // Cost: O(l), l = layers.
+    fn view_through_cell(
+        inner: &Arc<Value>,
+        layers: &[crate::gc::Gc<crate::value::MixinOverrides>],
+        cell: &RoutineCell,
+    ) -> Option<Value> {
+        let current = cell.get()?;
+        let current_layers = cell.layers();
+        let same = layers.len() == current_layers.len() + 1
+            && crate::gc::Gc::ptr_eq(&layers[0], &current)
+            && layers[1..]
+                .iter()
+                .zip(&current_layers)
+                .all(|(a, b)| crate::gc::Gc::ptr_eq(a, b));
+        if same {
+            return None;
+        }
+        cell.composed_view((**inner).clone())
     }
 
     /// `value` as its routine currently is, when roles composed into the
@@ -180,11 +187,10 @@ impl Interpreter {
     // Cost: O(1) for a routine never mixed into; else O(r), r = composed roles.
     pub(crate) fn routine_call_me_view(&self, value: &Value) -> Option<Value> {
         let current = Self::routine_current_view(value)?;
-        let ValueView::Mixin(_, overrides) = current.view() else {
-            return None;
-        };
-        overrides
-            .keys()
+        let (_, layers) = crate::value::peel_mixins(&current);
+        layers
+            .iter()
+            .flat_map(|overrides| overrides.keys())
             .any(|key| {
                 key.strip_prefix("__mutsu_role__")
                     .is_some_and(|role| self.role_has_method(role, "CALL-ME"))
@@ -231,13 +237,14 @@ impl Interpreter {
         composed: Value,
         earlier: Option<&crate::gc::Gc<crate::value::MixinOverrides>>,
     ) -> Value {
-        let ValueView::Mixin(inner, _) = composed.view() else {
+        if !matches!(composed.view(), ValueView::Mixin(..)) {
             return composed;
+        }
+        let cell = match crate::value::peel_mixins(&composed).0.view() {
+            ValueView::Sub(data) => data.routine_cell.clone(),
+            _ => return composed,
         };
-        let ValueView::Sub(data) = inner.view() else {
-            return composed;
-        };
-        Self::store_composition(&data.routine_cell, composed.clone(), earlier)
+        Self::store_composition(&cell, composed, earlier)
     }
 
     /// [`Self::note_routine_composition`] for a `cell` that is not the inner
@@ -248,16 +255,19 @@ impl Interpreter {
         composed: Value,
         earlier: Option<&crate::gc::Gc<crate::value::MixinOverrides>>,
     ) -> Value {
-        let ValueView::Mixin(inner, overrides) = composed.view() else {
+        let (inner, mut layers) = crate::value::peel_mixins(&composed);
+        if layers.is_empty() {
             return composed;
-        };
+        }
+        let overrides = layers.remove(0);
         let overrides = match earlier {
-            Some(earlier) if !crate::gc::Gc::ptr_eq(earlier, overrides) => {
+            Some(earlier) if !crate::gc::Gc::ptr_eq(earlier, &overrides) => {
                 crate::gc::Gc::new(overrides.rebased_on(earlier))
             }
-            _ => overrides.clone(),
+            _ => overrides,
         };
-        cell.set(overrides.clone());
-        Value::mixin_parts(inner.clone(), overrides)
+        cell.set(overrides);
+        cell.set_layers(layers);
+        cell.composed_view((*inner).clone()).unwrap_or(composed)
     }
 }

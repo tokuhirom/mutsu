@@ -33,7 +33,13 @@ impl Interpreter {
         // contributes its attributes to the object's own: Rakudo lists them
         // (`$o.^attributes`) and `.^get_attribute_for_usage` finds them
         // (AttrX::Mooish reads its role's `$!lazy` that way).
-        if let ValueView::Mixin(_, mixins) = receiver.view() {
+        // A role mixed in again is a layer of its own (#20004), outermost
+        // first.
+        let layers = match receiver.view() {
+            ValueView::Mixin(..) => crate::value::peel_mixins(receiver).1,
+            _ => Vec::new(),
+        };
+        for mixins in layers.iter().rev() {
             for role in crate::value::types::mixin_roles_applied_last_first(mixins, &owner_class) {
                 for attr in self.role_mixin_attribute_objects(&role) {
                     let name = match attr.view() {

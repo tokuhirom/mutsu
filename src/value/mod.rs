@@ -820,6 +820,7 @@ pub(crate) use type_decl_site::TypeDeclSiteCaches;
 /// NaN-box word releases its payload). Nil owns no payload, so a static is
 /// free.
 pub(crate) static NIL_VALUE: Value = Value(NanBox::NIL);
+pub(crate) use routine_cell::peel_mixins;
 pub(crate) use slip_items::{SlipItems, SlipNode};
 pub(crate) use types::{
     constraint_without_named_args, parametric_role_display_name, parametric_role_name,
