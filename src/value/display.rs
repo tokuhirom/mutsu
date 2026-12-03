@@ -637,7 +637,9 @@ impl Value {
                     generic_range_end_text(end)
                 )
             }
-            ValueView::Array(_, crate::value::ArrayKind::Lazy) => "...".to_string(),
+            ValueView::Array(d, crate::value::ArrayKind::Lazy) if !d.lazy_tail_done() => {
+                "...".to_string()
+            }
             // Cost: O(t), t = total chars of the joined element strings (one `join`,
             // no repeated concatenation). Backs `.Str`, `~@a` and `"@a[]"`.
             ValueView::Array(items, ..) => {
