@@ -1,4 +1,4 @@
-# Fixture for t/lang/parsing/slang-block-then-own-token.t (#20026): a slang
+# Fixture for t/grammar/slang-block-then-own-token.t (#20026): a slang
 # production that calls the core `block` rule and then matches its own text
 # right after the closing brace (`repeat-it {} * 2`), as EEL's patterns follow
 # a code block with a quantifier (`[ {} ]*`).
