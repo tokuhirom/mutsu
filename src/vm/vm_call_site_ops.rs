@@ -44,23 +44,11 @@ impl Interpreter {
         // ADR-20111: owed arguments are settled before anything can save the
         // operand stack (the `await` arming below).
         if let OpCode::CallFunc {
-            name_idx,
-            arity,
-            arg_sources_idx,
-            static_arg_types,
-            ..
+            static_arg_types, ..
         } = &code.ops[ip]
             && (static_arg_types.owed_arg_consumer() || static_arg_types.owed_arg_result())
         {
-            self.settle_owed_call_args(
-                code,
-                ip,
-                *name_idx,
-                *arity,
-                *arg_sources_idx,
-                *static_arg_types,
-                compiled_fns,
-            );
+            self.settle_owed_call_args(code, ip, compiled_fns);
         }
         // ADR-17790/ADR-19820: a parkable frame's `await`, or a call of a
         // routine that may join the chain of parkable frames.

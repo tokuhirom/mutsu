@@ -23,12 +23,18 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         ip: usize,
-        name_idx: u32,
-        arity: u32,
-        arg_sources_idx: Option<u32>,
-        static_arg_types: crate::opcode::StaticArgTypes,
         compiled_fns: &CompiledFns,
     ) {
+        let OpCode::CallFunc {
+            name_idx,
+            arity,
+            arg_sources_idx,
+            static_arg_types,
+            ..
+        } = code.ops[ip]
+        else {
+            return;
+        };
         let Some(base) = self.stack.len().checked_sub(arity as usize) else {
             return;
         };
