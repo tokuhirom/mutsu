@@ -30,7 +30,7 @@ mod names;
 mod package_scope;
 mod resolve;
 use names::{COMPILER_SPECIAL_CALL_NAMES, NATIVE_TYPE_NAMES};
-pub(crate) use names::{CORE_TERM_CONSTANTS, PHASER_SUGGESTION_NAMES};
+pub(crate) use names::CORE_TERM_CONSTANTS;
 
 mod scan;
 use scan::Scan;
@@ -692,13 +692,14 @@ impl Interpreter {
         Err(Self::undeclared_routines_report(entries))
     }
 
-    /// The report entry of an undeclared bareword term: a name that may be a
-    /// misspelled type carries the type names close to it, as rakudo's
-    /// `type_suggestion` does (#20060).
-    // Cost: O(t), t = the cost of `suggest_type_names`.
+    /// The report entry of an undeclared bareword term: a name that reads as a
+    /// routine carries the routine names close to it, and one that may be a
+    /// misspelled type the type names, as rakudo's `routine_suggestion` and
+    /// `type_suggestion` do (#20060, #20056).
+    // Cost: the cost of `suggest_routine_names` or `suggest_type_names`.
     pub(crate) fn undeclared_term_entry(&self, name: &str, line: i64) -> (String, i64, Vec<String>) {
         let suggestions = if name.starts_with('&') || name >= "a" {
-            Vec::new()
+            self.suggest_routine_names(name)
         } else {
             self.suggest_type_names(name)
         };
