@@ -105,11 +105,8 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
                 self.0.retain(|(known, _)| known != name);
                 self.0.push((name.clone(), plain));
             }
-            _ => {
-                for inner in stmt.scopeless_body().unwrap_or_default() {
-                    self.visit_stmt(inner);
-                }
-            }
+            _ if stmt.scopeless_body().is_some() => crate::ast_visit::walk_stmt(self, stmt),
+            _ => {}
         }
     }
 
