@@ -355,13 +355,7 @@ impl Interpreter {
             // composition is still one of this class's roles, so
             // `class L is Int {}; L.^roles(:!transitive)` is `Real` -- Int's
             // direct role -- rather than nothing (measured against raku).
-            let mro = if let Some(cd) = self.registry().classes.get(class_name)
-                && !cd.mro.is_empty()
-            {
-                cd.mro.clone()
-            } else {
-                [crate::symbol::Symbol::intern(class_name)].into()
-            };
+            let mro = self.roles_walk_mro(class_name);
             // The NEAREST contributor wins and the walk stops: a class that
             // composes nothing of its own reports its ancestor's direct roles
             // (`class L is Int {}` is `Real`), but one that composes something
@@ -400,13 +394,7 @@ impl Interpreter {
                 }
             }
         } else {
-            let mro = if let Some(cd) = self.registry().classes.get(class_name)
-                && !cd.mro.is_empty()
-            {
-                cd.mro.clone()
-            } else {
-                [crate::symbol::Symbol::intern(class_name)].into()
-            };
+            let mro = self.roles_walk_mro(class_name);
             for cn in mro.iter().map(|s| s.as_str()) {
                 if cn == "Any" || cn == "Mu" {
                     continue;
@@ -478,15 +466,40 @@ impl Interpreter {
             .split_once('[')
             .map(|(base, _)| base)
             .unwrap_or(class_name);
+        // `Callable` is composed by `Code` alone: `Sub` and the rest of the
+        // family reach it through their MRO (`Sub.^roles(:local)` is empty).
         if !matches!(
             base,
-            "Promise" | "Channel" | "Date" | "DateTime" | "IO::Path::Parts"
+            "Promise" | "Channel" | "Date" | "DateTime" | "IO::Path::Parts" | "Code"
         ) {
             return Vec::new();
         }
         crate::builtin_types::catalog::builtin_type_info(base)
             .map(|info| info.roles.iter().map(|role| (*role).to_string()).collect())
             .unwrap_or_default()
+    }
+
+    /// The MRO `.^roles` walks for `class_name`: the registered class's, or
+    /// for an unregistered member of the `Code` family (`Sub`, `Block`,
+    /// `Method`, ...) the catalog's, which reaches `Code` and its `Callable`
+    /// (#20032); else the name alone.
+    // Cost: O(m), m = MRO length.
+    fn roles_walk_mro(&self, class_name: &str) -> Vec<crate::symbol::Symbol> {
+        if let Some(cd) = self.registry().classes.get(class_name)
+            && !cd.mro.is_empty()
+        {
+            return cd.mro.to_vec();
+        }
+        if let Some(info) = crate::builtin_types::catalog::builtin_type_info(class_name)
+            && info.mro.contains(&"Code")
+        {
+            return info
+                .mro
+                .iter()
+                .map(|name| crate::symbol::Symbol::intern(name))
+                .collect();
+        }
+        vec![crate::symbol::Symbol::intern(class_name)]
     }
 
     /// Collect all transitively reachable roles into a set (for filtering).
