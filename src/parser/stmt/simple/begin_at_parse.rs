@@ -146,7 +146,7 @@ pub(in crate::parser) enum UnitBegin {
     /// A bare `BEGIN my $x = EXPR` ran now: the parse keeps this declaration
     /// of `$x`, a bare `BEGIN` holding the value `EXPR` gave, which the
     /// prologue runs at its position (ADR-18342 D5).
-    Declared(Stmt),
+    Declared(Box<Stmt>),
     /// It ran now, in a `Str.AST` unit (ADR-18342): the parse keeps the
     /// phaser, marked with the values it left in the unit's variables.
     RanKept(Vec<(String, crate::value::Value)>),
@@ -195,7 +195,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             // declares it with the value `EXPR` gave (ADR-18342 D5).
             if note_declared_var(body, bare, &left) {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
-                return UnitBegin::Declared(Stmt::ran_begin_replay(&begin, &left));
+                return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left)));
             }
             let replay: Vec<Stmt> = left
                 .iter()

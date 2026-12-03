@@ -571,7 +571,7 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
             }
             // A bare `BEGIN my $x = ...` stays the unit's declaration.
             super::begin_at_parse::UnitBegin::Declared(decl) => {
-                return block_phaser_modifier(rest, bare, decl);
+                return block_phaser_modifier(rest, bare, *decl);
             }
             // A `Str.AST` unit keeps it, marked as run (ADR-18342 D3).
             super::begin_at_parse::UnitBegin::RanKept(left) => ran_left = Some(left),
