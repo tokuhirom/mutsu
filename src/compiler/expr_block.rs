@@ -2,6 +2,29 @@ use super::*;
 use crate::ast::var_marks::TermMark;
 
 impl Compiler {
+    /// Whether a `with` condition is a value expression rather than a
+    /// location: anything but a variable, an element, a declaration or an
+    /// assignment. Its topic is read-only, as rakudo binds the value (#20087).
+    /// A call may still return a container (`is rw`), which the `Given` op
+    /// aliases at run time.
+    // Cost: O(d), d = the depth of the condition's parentheses.
+    fn with_condition_is_value(expr: &Expr) -> bool {
+        let mut expr = expr;
+        while let Expr::Grouped(inner) = expr {
+            expr = inner;
+        }
+        !matches!(
+            expr,
+            Expr::Var(_)
+                | Expr::ArrayVar(_)
+                | Expr::HashVar(_)
+                | Expr::Index { .. }
+                | Expr::DoStmt(_)
+                | Expr::AssignExpr { .. }
+                | Expr::CompoundAssign { .. }
+        )
+    }
+
     /// Whether an expression-position scalar declaration (`(my int $j =
     /// $i)` inside an `nqp::stmts`, `(my $x = f())` as an argument) takes a
     /// local slot like the statement form, instead of living in `env` only.
@@ -242,6 +265,9 @@ impl Compiler {
                 ..
             } if custom_traits.is_empty() && crate::with_desugar::is_tmp_name(name) => {
                 let slot = self.declare_local(name);
+                if Self::with_condition_is_value(expr) {
+                    self.with_value_temps.insert(name.clone());
+                }
                 self.compile_expr(expr);
                 // A method call condition (`with $obj.attr`) asks an `is rw`
                 // accessor for the attribute's container, which the raw store
