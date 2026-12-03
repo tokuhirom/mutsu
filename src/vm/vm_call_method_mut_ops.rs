@@ -2049,7 +2049,7 @@ impl Interpreter {
                         // out the backing array's own element containers, as
                         // for a plain `Array` (#19736).
                         if let Some(produced) = self
-                            .try_positional_subclass_element_producer(cn, &storage, method, &args)
+                            .try_positional_subclass_element_producer(cn, &storage, method, &args)?
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "callmethodmut",
@@ -2263,7 +2263,7 @@ impl Interpreter {
                     // builds its result, and there is no native producer to
                     // change when the user has replaced the method.
                     && !self.native_lever_a_user_override_sym(&target, method_sym)
-                    && let Some(produced) = self.try_element_container_producer(&target, method, &args)
+                    && let Some(produced) = self.try_element_container_producer(&target, method, &args)?
                 {
                     crate::vm::vm_stats::record_dispatch_entry_outcome(
                         "callmethodmut",

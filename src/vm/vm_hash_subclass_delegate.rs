@@ -307,9 +307,12 @@ impl Interpreter {
             && args.is_empty()
             && !self
                 .native_lever_a_user_override_sym(&storage, crate::symbol::Symbol::intern(method))
-            && let Some(produced) = self.try_element_container_producer(&storage, method, args)
         {
-            return Some(Ok(produced));
+            match self.try_element_container_producer(&storage, method, args) {
+                Ok(Some(produced)) => return Some(Ok(produced)),
+                Ok(None) => {}
+                Err(err) => return Some(Err(err)),
+            }
         }
         // Seed a synthetic binding so the native xxKEY fast paths (which
         // write back into `self.env` by NAME — see `vm_call_method_mut_ops.rs`)
