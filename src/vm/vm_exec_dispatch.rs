@@ -4535,8 +4535,7 @@ impl Interpreter {
                         // `@`-array is an Array, whose `sink` is a no-op, the
                         // same exemption `SinkPop` makes: sinking `%h<f> :=
                         // @fib` must not force an infinite sequence (#10861).
-                        Some(ValueView::LazyList(list))
-                            if list.is_cached_no_sink() => {}
+                        Some(ValueView::LazyList(list)) if list.is_cached_no_sink() => {}
                         Some(ValueView::LazyList(list)) => {
                             self.force_lazy_list_vm(&list)?;
                         }

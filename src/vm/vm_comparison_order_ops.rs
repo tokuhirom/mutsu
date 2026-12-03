@@ -727,11 +727,9 @@ impl Interpreter {
     /// `.List`-coerced one is `List`, a lazy-tailed `Array` is `Array`.
     fn lazy_eqv_type(v: &Value) -> Option<&'static str> {
         match v.view() {
-            ValueView::LazyList(ll) if ll.eqv_would_hang() => Some(if ll.in_list_context() {
-                "List"
-            } else {
-                "Seq"
-            }),
+            ValueView::LazyList(ll) if ll.eqv_would_hang() => {
+                Some(if ll.in_list_context() { "List" } else { "Seq" })
+            }
             ValueView::Array(_, kind) if kind.is_lazy() => Some("Array"),
             _ => None,
         }
