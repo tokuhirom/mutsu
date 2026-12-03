@@ -334,7 +334,10 @@ fn list(target: &Value, _args: &[Value]) -> Answer {
     // `nqp::shift` on the buffer shows through a `List` taken earlier -- the
     // sliding window of `Sequence::Generator`'s `LambdaN`.
     if let Some(node) = view_node(target) {
-        return Some(Ok(Value::array_with_kind(node, crate::value::ArrayKind::List)));
+        return Some(Ok(Value::array_with_kind(
+            node,
+            crate::value::ArrayKind::List,
+        )));
     }
     if let ValueView::Instance { attributes, .. } = target.view()
         && let Some(ValueView::Array(data, _)) = attributes
