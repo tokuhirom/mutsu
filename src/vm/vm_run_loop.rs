@@ -123,7 +123,9 @@ impl Interpreter {
     fn unwind_check_phaser_catch_marks(&mut self, entry_regions: usize) {
         if let Some(&mark) = self.control.check_phaser_catch_marks.get(entry_regions) {
             self.control.catch_handlers.truncate(mark);
-            self.control.check_phaser_catch_marks.truncate(entry_regions);
+            self.control
+                .check_phaser_catch_marks
+                .truncate(entry_regions);
         }
     }
 
@@ -642,7 +644,9 @@ impl Interpreter {
         self.upvalues = saved_upvalues;
         self.call_frames = self.control.nested_run_frames.pop().unwrap_or_default();
         self.resume_ip = saved_resume_ip;
-        self.control.catch_handlers.truncate(saved_catch_handlers_len);
+        self.control
+            .catch_handlers
+            .truncate(saved_catch_handlers_len);
         self.topic_state.last_topic_value = saved_last_topic;
         self.topic_state.topic_save_stack = saved_topic_save_stack;
         self.topic_state.topic_source_var = saved_topic_source_var;
