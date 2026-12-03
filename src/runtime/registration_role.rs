@@ -330,11 +330,16 @@ impl Interpreter {
                     let readonly_mark = self.enter_readonly_frame();
                     let saved_scope =
                         self.enter_role_declaring_scope(base_role_name, &candidate.role_def);
-                    let bound = self.bind_role_type_args_values(
-                        &candidate.type_param_defs,
-                        &candidate_param_names,
-                        &arg_values,
-                    );
+                    // A candidate probe: a default that dies is reported as
+                    // X::Role::Instantiation, or not at all if another
+                    // candidate matches (ADR-19969).
+                    let bound = self.with_catch_marker(|this| {
+                        this.bind_role_type_args_values(
+                            &candidate.type_param_defs,
+                            &candidate_param_names,
+                            &arg_values,
+                        )
+                    });
                     self.leave_role_declaring_scope(saved_scope);
                     self.exit_readonly_frame(readonly_mark);
                     self.env = saved_env;
