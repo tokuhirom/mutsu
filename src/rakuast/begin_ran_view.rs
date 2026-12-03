@@ -16,20 +16,24 @@ pub(super) fn view(
     view_node: impl FnOnce(&Stmt) -> Result<Option<RakuAstNode>, RuntimeError>,
 ) -> Result<Option<RakuAstNode>, RuntimeError> {
     let (stmt, ran) = match stmt {
-        Stmt::BeginRan { begin, left } => (&**begin, Some(left)),
+        Stmt::BeginRan { begin, left, value } => (&**begin, Some((left, value.as_ref()))),
         _ => (stmt, None),
     };
     let node = view_node(stmt)?.map(|node| super::stub_package::apply(stmt, node));
     Ok(match ran {
-        Some(left) => node.map(|node| mark(node, left)),
+        Some((left, value)) => node.map(|node| mark(node, left, value)),
         None => node,
     })
 }
 
 /// Mark the phaser of `statement`, the view of a `BEGIN` statement, as run
-/// with `left`.
+/// with `left`, giving `value`.
 // Cost: O(f + l), f = fields of `statement`, l = the values left.
-fn mark(mut statement: RakuAstNode, left: &[(String, Value)]) -> RakuAstNode {
+fn mark(
+    mut statement: RakuAstNode,
+    left: &[(String, Value)],
+    value: Option<&Value>,
+) -> RakuAstNode {
     if let Some(field) = statement
         .fields
         .iter_mut()
@@ -38,7 +42,7 @@ fn mark(mut statement: RakuAstNode, left: &[(String, Value)]) -> RakuAstNode {
         && let ValueView::RakuAst(phaser) = held.view()
     {
         let mut phaser = RakuAstNode::clone(phaser);
-        super::origin::mark_begin_ran(&mut phaser, left);
+        super::origin::mark_begin_ran(&mut phaser, left, value);
         *held = Value::rakuast(Box::new(phaser));
     }
     statement
@@ -65,7 +69,7 @@ pub(crate) fn mark_check_phasers_ran(tree: &Value, ran: impl Fn(usize) -> bool) 
             continue;
         }
         if ran(nth) {
-            let marked = mark(RakuAstNode::clone(statement), &[]);
+            let marked = mark(RakuAstNode::clone(statement), &[], None);
             *held = Value::rakuast(Box::new(marked));
         }
         nth += 1;

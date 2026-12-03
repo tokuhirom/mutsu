@@ -199,7 +199,10 @@ pub(in crate::parser) enum UnitBegin {
     Declared(Box<Stmt>),
     /// It ran now, in a `Str.AST` unit (ADR-18342): the parse keeps the
     /// phaser, marked with the values it left in the unit's variables.
-    RanKept(Vec<(String, crate::value::Value)>),
+    RanKept(
+        Vec<(String, crate::value::Value)>,
+        Option<crate::value::Value>,
+    ),
     /// It died: the unit's compile fails at the `BEGIN` with this message
     /// (the loader keeps the error for the parse's caller).
     Failed(String),
@@ -254,7 +257,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             // declares it with the value `EXPR` gave (ADR-18342 D5).
             if note_declared_var(body, bare, &left) {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
-                return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left)));
+                return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left, None)));
             }
             let replay: Vec<Stmt> = left
                 .iter()
@@ -270,7 +273,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             }
             UnitBegin::Ran(replay)
         }
-        crate::compile_time_loader::BeginOutcome::RanKept(mut left) => {
+        crate::compile_time_loader::BeginOutcome::RanKept(mut left, value) => {
             // What it wrote to a parameter is not kept: the call binds it.
             left.retain(|(name, _)| {
                 !scope_vars.iter().any(|(var, reach)| {
@@ -285,7 +288,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
                 note_left_values(&left);
             }
             note_declared_var(body, bare, &left);
-            UnitBegin::RanKept(left)
+            UnitBegin::RanKept(left, value)
         }
         crate::compile_time_loader::BeginOutcome::Failed(error) => {
             let message = error.message.to_string();

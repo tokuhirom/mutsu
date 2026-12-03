@@ -32,3 +32,8 @@ is replayed as a `BEGIN` of assignments where it stood. ADR-0134's lifting
 makes that the variable's static value, so every entry of its scope starts
 from it, as on rakudo. The program's parse keeps the same table (amendment 1,
 question 2), though its nested `BEGIN`s still run in the BEGIN-time prologue.
+
+A `BEGIN` that ran while the string was parsed also keeps the value it gave:
+the replay ends with it, so `{ BEGIN 42 }` still gives `42` where it stood.
+A `BEGIN` in a package body that reads `$*PACKAGE` waits for the compile that
+binds it.

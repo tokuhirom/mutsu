@@ -89,7 +89,10 @@ pub(crate) enum BeginOutcome {
     /// it, marked as run with what it left (D3): its DEPARSE shows the
     /// phaser, and lowering the tree writes the values instead of running it
     /// again.
-    RanKept(Vec<(String, crate::value::Value)>),
+    RanKept(
+        Vec<(String, crate::value::Value)>,
+        Option<crate::value::Value>,
+    ),
     /// The loader did not take it (no loader, a parse that is not the
     /// program's, a body that reads or names something of the unit); it runs
     /// in the unit's BEGIN prologue as before.

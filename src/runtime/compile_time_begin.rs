@@ -221,7 +221,7 @@ impl Interpreter {
         // `X::Comp::BeginTime` the prologue would raise.
         // The imports it runs ahead of it bind for the program unit only, as
         // its own parse-time imports do (ADR-17558 §7.19).
-        let (code, compiled_fns) = self.compile_program_fragment(&program);
+        let (code, compiled_fns) = self.compile_program_fragment(&program, is_ast_unit_parse());
         // The unit's variables it reaches are its free variables, which the
         // run resolves by name: bind each to its parse-time copy, starting
         // from what an earlier parse-time `BEGIN` left in it.
@@ -299,7 +299,9 @@ impl Interpreter {
             return BeginOutcome::Failed(RuntimeError::new("exit in a parse-time BEGIN"));
         }
         match result {
-            Ok(_) if is_ast_unit_parse() => BeginOutcome::RanKept(left),
+            Ok(value) if is_ast_unit_parse() => {
+                BeginOutcome::RanKept(left, value.filter(|value| !value.is_nil()))
+            }
             Ok(_) => BeginOutcome::Ran(left),
             Err(err) => BeginOutcome::Failed(err),
         }

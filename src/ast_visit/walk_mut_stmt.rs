@@ -354,7 +354,7 @@ pub(crate) fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             }
             traits_mut(v, custom_traits);
         }
-        Stmt::BeginRan { begin, left: _ } => v.visit_stmt_mut(begin),
+        Stmt::BeginRan { begin, .. } => v.visit_stmt_mut(begin),
         Stmt::Phaser {
             spans: _,
             kind: _,

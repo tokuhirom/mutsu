@@ -6,7 +6,7 @@ use Test;
 # type object and a caller variable the unit does not shadow; what it writes
 # becomes the variable's static value. Checked against rakudo.
 
-plan 12;
+plan 13;
 
 my @*L;
 
@@ -58,3 +58,8 @@ is-deeply @*L, ["s=undef"], '... unless the unit declares one of that name aroun
 my $once = Q[{ BEGIN @*L.push("once") }].AST;
 $once.EVAL;
 is-deeply @*L, ["once"], 'EVAL does not run it again';
+
+@*L = ();
+Q[my $v; { BEGIN $v = 1 }; my $block = { BEGIN 42 }; @*L.push($block())].AST.EVAL;
+is-deeply @*L, [42], 'a BEGIN that ran while parsing still gives its value where it stood';
+

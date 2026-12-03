@@ -213,6 +213,7 @@ pub(super) fn is_origin(field: &RakuAstField) -> bool {
     field.name == Some(END_INDEX)
         || field.name == Some(TRACE_FIELD)
         || field.name == Some(BEGIN_LEFT)
+        || field.name == Some(BEGIN_VALUE)
 }
 
 /// The hidden field on the phaser of a `Str.AST` unit's `BEGIN` that ran
@@ -220,9 +221,23 @@ pub(super) fn is_origin(field: &RakuAstField) -> bool {
 /// as `name => value` pairs.
 const BEGIN_LEFT: &str = "begin-time-left";
 
-/// Mark `phaser`, a `BEGIN` phaser node, as run with `left`.
+/// The hidden field next to [`BEGIN_LEFT`] holding the value that `BEGIN`
+/// gave, when it gave one other than `Nil`.
+const BEGIN_VALUE: &str = "begin-time-value";
+
+/// Mark `phaser`, a `BEGIN` phaser node, as run with `left`, giving `value`.
 // Cost: O(l), l = the values left.
-pub(super) fn mark_begin_ran(phaser: &mut RakuAstNode, left: &[(String, Value)]) {
+pub(super) fn mark_begin_ran(
+    phaser: &mut RakuAstNode,
+    left: &[(String, Value)],
+    value: Option<&Value>,
+) {
+    if let Some(value) = value {
+        phaser.fields.push(RakuAstField {
+            name: Some(BEGIN_VALUE),
+            value: RakuAstFieldValue::Node(value.clone()),
+        });
+    }
     phaser.fields.push(RakuAstField {
         name: Some(BEGIN_LEFT),
         value: RakuAstFieldValue::List(
@@ -249,6 +264,16 @@ pub(super) fn begin_ran_left(phaser: &RakuAstNode) -> Option<Vec<(String, Value)
             })
             .collect(),
     )
+}
+
+/// The value `phaser`, a `BEGIN` node that ran at parse time, gave, if any.
+// Cost: O(f), f = fields of `phaser`.
+pub(super) fn begin_ran_value(phaser: &RakuAstNode) -> Option<Value> {
+    let field = phaser.fields.iter().find(|f| f.name == Some(BEGIN_VALUE))?;
+    match &field.value {
+        RakuAstFieldValue::Node(value) => Some(value.clone()),
+        _ => None,
+    }
 }
 
 /// The line `node`'s statement began on, when the node carries one.

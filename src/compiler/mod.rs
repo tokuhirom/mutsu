@@ -1086,6 +1086,7 @@ mod method_named_args;
 mod mu_bind_decl;
 mod outer_frame_vars;
 mod topic_choice;
+mod parse_time_begin_value;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
 mod atomic_elem_forms;
@@ -1679,6 +1680,10 @@ pub(crate) struct Compiler {
     /// `$_` clobbered the caller's topic (`EVAL '$_ = "b"'` was undone by
     /// the tail `SetTopic`, and `EVAL '1 + 2'` replaced `$_` with `3`).
     pub(crate) unit_tail_on_stack: bool,
+    /// Whether the unit is the fragment that runs a parse-time `BEGIN`
+    /// (`Interpreter::run_parse_time_begin`): its tail `BEGIN` statement's
+    /// value stays on the stack (with [`Self::unit_tail_on_stack`]).
+    pub(crate) parse_time_begin_unit: bool,
     /// Whether a compilation unit's final expression or call statement is in
     /// sink context, like every other statement (#9766). Set for a program's
     /// mainline: Raku sinks its last statement, so an unhandled `Failure`
@@ -2436,6 +2441,7 @@ impl Compiler {
             is_routine: false,
             unit_tail_discards: false,
             unit_tail_on_stack: false,
+            parse_time_begin_unit: false,
             unit_tail_sinks: false,
             in_closure_body: false,
             lexically_in_routine: false,
@@ -5860,6 +5866,20 @@ impl Compiler {
                                 // check.
                                 self.compile_synthetic_block_inline(body);
                             }
+                            self.emit_unit_tail_result();
+                            continue;
+                        }
+                        // The fragment that runs a parse-time `BEGIN` hands
+                        // back its value (`Interpreter::run_parse_time_begin`).
+                        Stmt::Phaser {
+                            kind: PhaserKind::Begin,
+                            body,
+                            scope,
+                            ..
+                        } if self.parse_time_begin_unit
+                            && !Self::is_var_trait_application(body) =>
+                        {
+                            self.compile_parse_time_begin_value(body, *scope);
                             self.emit_unit_tail_result();
                             continue;
                         }
