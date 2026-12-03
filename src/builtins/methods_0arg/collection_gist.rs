@@ -213,7 +213,9 @@ fn gist_item_into(v: &Value, out: &mut String) {
         // `$(...)` itemized element: `.gist` drops the itemization
         // sigil, so it gists like its inner value.
         ValueView::Scalar(inner) => gist_item_into(inner, out),
-        ValueView::Array(inner, kind) if kind != crate::value::ArrayKind::Lazy => {
+        ValueView::Array(inner, kind)
+            if kind != crate::value::ArrayKind::Lazy || inner.lazy_tail_done() =>
+        {
             let (open, close) = super::gist_array_brackets(kind);
             gist_items_into(inner.iter(), open, close, gist_item_into, out);
         }
@@ -247,7 +249,9 @@ fn gist_items_into<'a>(
 fn gist_item_node(v: &Value) -> String {
     match v.view() {
         ValueView::Nil => "Nil".to_string(),
-        ValueView::Array(_, crate::value::ArrayKind::Lazy) => "[...]".to_string(),
+        ValueView::Array(d, crate::value::ArrayKind::Lazy) if !d.lazy_tail_done() => {
+            "[...]".to_string()
+        }
         ValueView::LazyList(ll) if ll.is_genuinely_lazy() => {
             crate::value::lazy_list_placeholder("gist", ll.in_array_context())
         }
@@ -343,7 +347,9 @@ fn gist_real_array_item_into(v: &Value, out: &mut String) {
     }
     match v.view() {
         ValueView::Nil => out.push_str("(Any)"),
-        ValueView::Array(inner, kind) if kind.is_real_array() && !kind.is_lazy() => {
+        ValueView::Array(inner, kind)
+            if kind.is_real_array() && (!kind.is_lazy() || inner.lazy_tail_done()) =>
+        {
             let (open, close) = super::gist_array_brackets(kind);
             gist_items_into(inner.iter(), open, close, gist_real_array_item_into, out);
         }
@@ -389,7 +395,9 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
         // A lazy (infinite-backed) array renders a bounded placeholder rather
         // than materializing its (possibly capped 100k) backing, matching
         // Rakudo's `[...]`.
-        ValueView::Array(_, crate::value::ArrayKind::Lazy) => Value::str_from("[...]"),
+        ValueView::Array(d, crate::value::ArrayKind::Lazy) if !d.lazy_tail_done() => {
+            Value::str_from("[...]")
+        }
         ValueView::Array(items, kind) => {
             let elem_render: fn(&Value) -> String = if kind.is_real_array() {
                 gist_real_array_item
