@@ -618,7 +618,9 @@ pub(crate) mod compare;
 pub(crate) mod container_lock;
 pub(crate) mod container_read;
 mod dispatch_shape;
+mod hash_plain_read;
 pub(crate) mod mixin_identity;
+pub(crate) mod snapshot_version;
 pub(crate) use dispatch_shape::iterator_kind::native_iterator_is_lazy;
 mod pair_value_swap;
 pub(crate) mod render_guard;
@@ -2760,6 +2762,10 @@ pub struct HashData {
     /// class is `CORE::v6e::PseudoStash`, whose read of a symbol it does not
     /// hold is an `X::NoSuchSymbol` Failure rather than 6.c's `Nil`.
     pub pseudo_stash_6e: bool,
+    /// The mutation version a published lock-free snapshot of this node is
+    /// validated against (ADR-18637 S1, #19975); the `ArrayData` twin is its
+    /// `snapshot_version`. A copy of the node starts unset.
+    pub(crate) snapshot_version: snapshot_version::SnapshotVersion,
 }
 
 /// The type object of 6.e's `PseudoStash` class, as `CORE::v6e::PseudoStash`

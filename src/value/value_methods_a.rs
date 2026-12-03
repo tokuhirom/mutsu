@@ -848,6 +848,9 @@ impl Value {
             data.initialized = like.initialized.clone();
         }
         data.shape = like.shape.clone();
+        // The elements still to come from a lazy source stay the array's:
+        // coercing the reified prefix must not drop them (ADR-19760).
+        data.lazy_tail = like.lazy_tail.clone();
         crate::gc::Gc::new(data)
     }
     /// Build an `crate::gc::Gc<ArrayData>` from a plain element vector.

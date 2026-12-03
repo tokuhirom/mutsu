@@ -3314,6 +3314,16 @@ pub(crate) enum OpCode {
     /// (ADR-18637); anything else reads the upvalue and indexes it exactly as
     /// the unfused pair does.
     IndexUpvalue { index: u32, name_idx: u32 },
+    /// `GetUpvalue { index, name_idx }` fused with the associative
+    /// [`Self::Index`] that consumes it, `%var{$key}` for a key computed by
+    /// pure stack ops: the hash twin of [`Self::IndexUpvalue`]. Stack:
+    /// `[key] → [value]`.
+    ///
+    /// A present `Str`/`Int` key of a captured hash shared between threads is
+    /// then read from its cell's published snapshot (ADR-18637 for hashes,
+    /// #19975); anything else reads the upvalue and indexes it exactly as the
+    /// unfused pair does.
+    KeyUpvalue { index: u32, name_idx: u32 },
     /// Preserve an existing scalar cell in a List when indexing for `.VAR`.
     /// Other subscripts use the ordinary Index semantics.
     IndexVarRef { is_positional: bool },
@@ -11568,10 +11578,15 @@ impl CompiledCode {
     /// `compile_routine_closure_body` already promoted) would otherwise find no
     /// name-bearing op for that variable at all and silently RESET
     /// `free_var_syms` to empty, losing the capture record while
-    /// `upvalue_syms` still names it.
+    /// `upvalue_syms` still names it. The fused upvalue reads
+    /// (`IndexUpvalue`, `KeyUpvalue`) name their variable the same way: a
+    /// method body re-run through `compute_free_vars` after the fusion lost
+    /// `@var`/`%var` captures and read them as `Nil`.
     pub(crate) fn op_name_const_idx(op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetUpvalue { name_idx: idx, .. }
+            | OpCode::IndexUpvalue { name_idx: idx, .. }
+            | OpCode::KeyUpvalue { name_idx: idx, .. }
             | OpCode::GetGlobal(idx)
             | OpCode::GetLexFree { name_idx: idx, .. }
             | OpCode::GetGlobalDeferred(idx)

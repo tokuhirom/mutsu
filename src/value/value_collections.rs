@@ -61,6 +61,7 @@ impl HashData {
             bare_values: false,
             storage_cells: false,
             pseudo_stash_6e: false,
+            snapshot_version: Default::default(),
         }
     }
 

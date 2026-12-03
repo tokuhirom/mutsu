@@ -1494,7 +1494,18 @@ unsafe fn view_kind<'a>(kind: Kind, bits: u64) -> ValueView<'a> {
             Kind::ArrayItemList => ValueView::Array(gc_guard(bits), ArrayKind::ItemList),
             Kind::ArrayItemArray => ValueView::Array(gc_guard(bits), ArrayKind::ItemArray),
             Kind::ArrayShaped => ValueView::Array(gc_guard(bits), ArrayKind::Shaped),
-            Kind::ArrayLazy => ValueView::Array(gc_guard(bits), ArrayKind::Lazy),
+            // A handle packed while the array's lazy tail lived still says
+            // `Lazy`; once the tail is exhausted the array is eager and views
+            // as a plain `Array` (ADR-19760).
+            Kind::ArrayLazy => {
+                let data = gc_guard::<ArrayData>(bits);
+                let kind = if data.lazy_tail_done() {
+                    ArrayKind::Array
+                } else {
+                    ArrayKind::Lazy
+                };
+                ValueView::Array(data, kind)
+            }
             // ADR-12666: a raw VM collection views as the high-level `List` /
             // `Hash` over the same node, so every native builtin sees it the
             // way Rakudo's argument binder would hand it over (hllized). The

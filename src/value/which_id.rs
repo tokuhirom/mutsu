@@ -238,7 +238,11 @@ mod tests {
         // `foldhash::fast::RandomState` is one `u64` where std's `RandomState`
         // is two — 8 bytes back per map. A free shrink of the hottest container
         // type, pinned here so it cannot silently regress.
-        assert_eq!(size_of::<crate::value::HashData>(), 192);
+        // It went 192 -> 208 on 2026-12-03 (#19975): `snapshot_version`, the
+        // `ArrayData` twin above (a `OnceLock<Arc<_>>`, set race-free from
+        // `&self` without `unsafe`), so a shared hash's key read can be served
+        // from a lock-free snapshot (ADR-18637 for hashes).
+        assert_eq!(size_of::<crate::value::HashData>(), 208);
     }
 
     #[test]
