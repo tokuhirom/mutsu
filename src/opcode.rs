@@ -11578,10 +11578,15 @@ impl CompiledCode {
     /// `compile_routine_closure_body` already promoted) would otherwise find no
     /// name-bearing op for that variable at all and silently RESET
     /// `free_var_syms` to empty, losing the capture record while
-    /// `upvalue_syms` still names it.
+    /// `upvalue_syms` still names it. The fused upvalue reads
+    /// (`IndexUpvalue`, `KeyUpvalue`) name their variable the same way: a
+    /// method body re-run through `compute_free_vars` after the fusion lost
+    /// `@var`/`%var` captures and read them as `Nil`.
     pub(crate) fn op_name_const_idx(op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetUpvalue { name_idx: idx, .. }
+            | OpCode::IndexUpvalue { name_idx: idx, .. }
+            | OpCode::KeyUpvalue { name_idx: idx, .. }
             | OpCode::GetGlobal(idx)
             | OpCode::GetLexFree { name_idx: idx, .. }
             | OpCode::GetGlobalDeferred(idx)

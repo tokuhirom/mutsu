@@ -34,14 +34,24 @@ Making it general without slowing the array read took care. Single-threaded
 `bench-det` rows, measured against the merge base, stay within +0.24%. That
 covers bench-hash, hash-access, bench-json-fast and its decode benchmark, each
 with and without the JIT. bench-threads stays within it too.
+
 - **A tag per node type.** A snapshot word carries a separate tag for arrays
   and for hashes, so the array read checks its tag exactly as before.
 - **Cold pins out of the hot path.** The cold pins (a retire, a hash key read)
   go through a thread-local epoch participant. LLVM inlines
   `crossbeam_epoch::pin()` into the loop kernel's element read only while
   that read is the sole caller in its codegen unit. With a second caller,
-  every read paid about 16 more instructions. The CI Miri step for `value::cell_snapshot`
-also runs the new threaded race between hash readers and a writer that inserts,
-overwrites and replaces the slot. `t/concurrency/concurrent-shared-hash-snapshot-read.t`
-covers stores, rehashing inserts and deletes racing readers, and the
-visibility of each write after `await`.
+  every read paid about 16 more instructions.
+
+The CI Miri step for `value::cell_snapshot` also runs the new threaded race
+between hash readers and a writer that inserts, overwrites and replaces the
+slot. `t/concurrency/concurrent-shared-hash-snapshot-read.t` covers stores,
+rehashing inserts and deletes racing readers, and the visibility of each
+write after `await`.
+
+The change also fixes an existing bug. A method reading an element of
+an enclosing `@` lexical (`method m { @list[1] }`) answered `Nil` when the
+array was assigned after the class was declared. The fused read
+(`IndexUpvalue`) named no variable to the method body's capture analysis, so
+the capture was dropped. `KeyUpvalue` would have done the same to `%map<b>`.
+Both fused ops now name their variable there.
