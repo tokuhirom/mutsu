@@ -20,17 +20,17 @@ impl Compiler {
             }
             match expr {
                 Expr::Binary {
-                    left, op, right, ..
-                } if matches!(
-                    op,
-                    TokenKind::SlashSlash
+                    left,
+                    op:
+                        TokenKind::SlashSlash
                         | TokenKind::OrOr
                         | TokenKind::AndAnd
                         | TokenKind::XorXor
                         | TokenKind::OrWord
-                        | TokenKind::AndWord
-                ) =>
-                {
+                        | TokenKind::AndWord,
+                    right,
+                    ..
+                } => {
                     pending.push(left);
                     pending.push(right);
                 }
