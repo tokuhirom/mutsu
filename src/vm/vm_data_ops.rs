@@ -282,10 +282,6 @@ impl Interpreter {
                 _ => elems.push(val),
             }
         }
-        // `use fatal`: a list/array literal must not silently embed an
-        // unhandled Failure produced by one of its elements -- explode here,
-        // before the composite becomes a stored value.
-        self.explode_if_fatal_failure_in_composite(&elems)?;
         if !lazy_slots.is_empty() {
             let lazy = Self::lazy_literal_with_slipped_tail(elems, &lazy_slots, is_real_array);
             self.stack.push(lazy);
@@ -332,8 +328,6 @@ impl Interpreter {
                 _ => elems.push(val.hllize_operand()),
             }
         }
-        // `use fatal`: see the comment in `exec_make_array_op`.
-        self.explode_if_fatal_failure_in_composite(&elems)?;
         let result = Value::real_array(elems);
         let result = self.decay_nil_container_elements(result);
         // ADR-0040 slice 2: see `exec_make_array_op`.
@@ -350,10 +344,6 @@ impl Interpreter {
         let n = n as usize;
         let start = self.stack.len() - n * 2;
         let items: Vec<Value> = self.stack.drain(start..).collect();
-        // `use fatal`: see the comment in `exec_make_array_op`. A hash
-        // literal's key/value pairs are pushed flat (key, val, key, val, ...),
-        // so scanning the whole `items` slice checks both sides.
-        self.explode_if_fatal_failure_in_composite(&items)?;
         let mut map = ValueMap::default();
         for pair in items.chunks(2) {
             // A bare type-object key (`%(Int, 1)`) stringifies to "" with the
@@ -382,10 +372,6 @@ impl Interpreter {
         let n = n as usize;
         let start = self.stack.len() - n;
         let items: Vec<Value> = self.stack.drain(start..).collect();
-        // `use fatal`: see the comment in `exec_make_array_op`. Elements here
-        // are `Pair`/`ValuePair` values, so the composite check descends one
-        // level into the pair's value.
-        self.explode_if_fatal_failure_in_composite(&items)?;
         let mut map = ValueMap::default();
         for item in items {
             match item.view() {

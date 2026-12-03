@@ -68,6 +68,12 @@ pub(crate) struct VarMarks {
     /// declared but not bound, so a closure compiled in the remainder before it must not
     /// capture the name (#16351).
     pub(crate) static_bind_half: bool,
+    /// The static half split off a declaration with an initializer
+    /// (`runtime::phasers::split_var_decl`: `my $o;` of `my $o = 42`), whose
+    /// assignment runs at the declaration's position. It only creates the
+    /// container, so it runs no user code (#20001). Not part of
+    /// [`VarMarks::is_plain`]: the half compiles as the plain declaration it is.
+    pub(crate) static_half: bool,
     /// A `:=` declaration that aliases the container its initializer names
     /// (`my @a := @b`, `my $x := $y`, a pointy parameter): the compiler binds
     /// instead of storing a copy, so the bound container keeps its type (a

@@ -184,16 +184,6 @@ impl Interpreter {
         guard.module.fatal_mode = data.captured_fatal_mode;
         guard.module.lexical_fatal_mode = data.captured_fatal_mode;
         let result = guard.run_closure_light(&data, &cc, shape, base, compiled_fns);
-        let result = if guard.module.fatal_mode {
-            result.and_then(
-                |val| match guard.failure_to_runtime_error_if_unhandled(&val) {
-                    Some(err) => Err(err),
-                    None => Ok(val),
-                },
-            )
-        } else {
-            result
-        };
         drop(guard);
         self.current_unit = saved_unit;
         Some(result)

@@ -3636,12 +3636,6 @@ impl Interpreter {
         // When binding a Proxy to a variable, update FETCH/STORE closures' captured envs
         // so they can reference the Proxy by its binding variable name (simulating capture-by-ref).
         let val = Self::update_proxy_closure_envs(val, name);
-        if self.module.lexical_fatal_mode
-            && !name.contains("__mutsu_")
-            && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
-        {
-            return Err(err);
-        }
         // Moved, not cloned: a second holder would make every later
         // copy-on-write test on the stored container (`into_list_assignment_container`
         // below) see it as shared and copy it element by element. A bind reads

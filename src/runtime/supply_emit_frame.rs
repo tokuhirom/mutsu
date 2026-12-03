@@ -102,9 +102,11 @@ impl Interpreter {
     /// the frame so it reaches the consumer after them. Returns true when the
     /// caller must not deliver the quit now: it was held back, or the body
     /// already quit. Returns false when no such body is running, or when its
-    /// frame streams to a tap (the values before it are delivered already),
-    /// so the quit is delivered immediately.
-    // Cost: O(d), d = depth of the emit-buffer stack (nested supply bodies).
+    /// frame streams to a tap, or a tap was wired onto the emitter before the
+    /// body ran (`supply_derived_prewire`): the values before it are delivered
+    /// already, so the quit is delivered immediately.
+    // Cost: O(d + t), d = depth of the emit-buffer stack (nested supply
+    // bodies), t = taps of the supplier.
     pub(super) fn defer_on_demand_quit(&mut self, sid: u64, reason: &Value) -> bool {
         let Some(frame) = self
             .async_state
@@ -119,7 +121,9 @@ impl Interpreter {
             return true;
         }
         frame.quit_seen = true;
-        if frame.tap_stream.is_some() {
+        if frame.tap_stream.is_some()
+            || crate::runtime::native_methods::supplier_tap_count(sid) > 0
+        {
             return false;
         }
         frame.quit = Some(reason.clone());

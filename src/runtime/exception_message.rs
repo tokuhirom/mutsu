@@ -45,6 +45,15 @@ impl Interpreter {
             return None;
         }
         let attrs = attributes.as_map();
+        // A compile-time `X::Comp::AdHoc` gists as `X::Comp` does (#19994):
+        // `Exception`'s row renders it.
+        if method == "gist"
+            && attrs
+                .get("is-compile-time")
+                .is_some_and(|v| v.deref_container().truthy())
+        {
+            return None;
+        }
         let payload = attrs.get("payload").or_else(|| attrs.get("message"));
         if method == "payload" {
             return Some(

@@ -539,6 +539,11 @@ CATCH { default { say "threw" } }
   throws.
 - mutsu: `threw`.
 
+The same holds for a call written before the pragma in such a block:
+`{ my $f = mk(); use fatal; 1 }` keeps `mk()`'s Failure on rakudo, while a
+`sub`, a closure or a block with a `LEAVE { }` throws it, as mutsu does for
+all of them (#19910).
+
 - Reason: whether a block is inlined is an optimizer detail. Neither roast nor
   raku-doc ties `use fatal` to it, and roast's `S04-exceptions/fail.t` checks
   the pragma's lexical effect only in closures, where both agree.

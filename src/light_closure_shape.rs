@@ -194,6 +194,8 @@ impl LightClosureShape {
                 | OpCode::JumpIfTrue(_)
                 | OpCode::Dup
                 | OpCode::Pop
+                // A plain parameter handed out as the body's value (#17134).
+                | OpCode::ReadonlyParamCell
                 // Subscripts of a stack value (`$A[4]`, `@s[$j]` once the
                 // upvalue is on the stack). `Index` in an rw-return context
                 // reads a container by name; the light call refuses that

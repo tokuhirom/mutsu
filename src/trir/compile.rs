@@ -98,8 +98,6 @@ pub(crate) struct TrirCompiler<'a> {
     /// relative to the end of this body's own free variables, which is known
     /// only once the body is compiled.
     pub(super) inline_outer_fixups: Vec<usize>,
-    /// `use fatal` where this routine is declared.
-    pub(super) captured_fatal_mode: bool,
 }
 
 /// What the enclosing compile hands a routine's TRIR compile: the routines
@@ -111,8 +109,7 @@ pub(crate) struct TrirScope<'a> {
     pub(crate) routines: Option<&'a TrirRoutineMap>,
     pub(crate) fns: Option<&'a crate::opcode::CompiledFns>,
     pub(crate) frame_lexicals: &'a [Symbol],
-    /// Mirrors `CompiledFunction::captured_fatal_mode` (#9521); see
-    /// `TrChunk::captured_fatal_mode`'s doc comment.
+    /// `use fatal` where the routine is declared: TRIR declines such a body.
     pub(crate) captured_fatal_mode: bool,
 }
 
@@ -138,7 +135,10 @@ impl<'a> TrirCompiler<'a> {
             frame_lexicals,
             captured_fatal_mode,
         } = scope;
-        if !TrChunk::enabled() {
+        // Under `use fatal` every call result passes through FATALIZE, which
+        // the bytecode compiler emits (`OpCode::FatalizeCallResult`) and TRIR
+        // does not model, so such a routine stays on the interpreter (#19910).
+        if !TrChunk::enabled() || captured_fatal_mode {
             return None;
         }
         // A legacy bare-name parameter list carries no types at all, so
@@ -203,7 +203,6 @@ impl<'a> TrirCompiler<'a> {
             inline_regions: Vec::new(),
             readonly_slots: Vec::new(),
             inline_outer_fixups: Vec::new(),
-            captured_fatal_mode,
         };
         c.collect_inline_subs(body, frame_lexicals);
         if c.declare_params(param_defs).is_none() {
@@ -239,7 +238,6 @@ impl<'a> TrirCompiler<'a> {
             calls: c.calls,
             methods: c.methods,
             def_file: std::sync::OnceLock::new(),
-            captured_fatal_mode,
             is_hidden_from_backtrace: false,
             return_check,
             inline_regions: c.inline_regions,

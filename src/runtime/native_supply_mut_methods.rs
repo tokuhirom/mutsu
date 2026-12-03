@@ -458,11 +458,26 @@ impl Interpreter {
                         None
                     };
                     let is_block_body = Self::is_supply_block_producer(&on_demand_cb);
+                    // A derived stage's consumer is wired before its producer
+                    // starts the source (`supply_derived_prewire`, #19854).
+                    let prewired = !is_block_body
+                        && Self::derived_consumer_prewires(shared_on_demand, &tap_cb);
+                    if prewired {
+                        outer_tap_registered = true;
+                        upstream_taps.extend(Self::prewire_derived_consumer(
+                            &attrs,
+                            emitter_supplier_id,
+                            &tap_cb,
+                            &mut done_cb,
+                            delay_seconds,
+                        ));
+                    }
                     // Stream the body's plain emits to this tap as they happen
                     // (#11434). A shared block's first tap only starts it for
                     // every joined consumer, so it keeps collecting.
                     let do_cbs = Self::supply_do_callbacks(&attrs);
                     let stream = (!shared_on_demand
+                        && !prewired
                         && (Self::supply_has_active_callback(&tap_cb) || !do_cbs.is_empty()))
                     .then(|| {
                         TapStream::new(
@@ -1161,7 +1176,7 @@ impl Interpreter {
                                     ));
                                 }
                             }
-                        } else if !(shared_on_demand && outer_tap_registered) {
+                        } else if !prewired && !(shared_on_demand && outer_tap_registered) {
                             plain_values.push(item.clone());
                         }
                     }
