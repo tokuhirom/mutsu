@@ -1111,7 +1111,7 @@ impl Interpreter {
         // cached on the `CompiledFunction`. Interning them per call cost
         // ~26% on `benchmarks/bench-fib.raku`, since this is the hottest
         // dispatch path and `Symbol::intern` hashes the whole string.
-        self.push_routine_frame_with_result_use(
+        self.push_routine_with_visibility(
             cf.package_sym(),
             func_name_sym,
             self.current_source_line(),
@@ -1120,8 +1120,10 @@ impl Interpreter {
             cf.is_hidden_from_backtrace,
             Arc::as_ptr(&cf.code) as usize,
             cf.code.outer_is_unit,
-            value_only_result,
         );
+        if value_only_result {
+            self.mark_top_frame_value_only_result();
+        }
         let routine_frame_index = self.routine_stack_len() - 1;
 
         // A routine (sub/method) body is its own topicalizer for a bare

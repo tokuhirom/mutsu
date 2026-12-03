@@ -410,35 +410,6 @@ impl Interpreter {
         code: usize,
         unit_scoped: bool,
     ) {
-        self.push_routine_frame_with_result_use(
-            package,
-            name,
-            line,
-            file,
-            def_file,
-            is_hidden_from_backtrace,
-            code,
-            unit_scoped,
-            false,
-        );
-    }
-
-    /// [`Self::push_routine_with_visibility`] for a call whose site reads its
-    /// result only for its value ([`RoutineFrame::value_only_result`]).
-    // Cost: O(1) amortized.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn push_routine_frame_with_result_use(
-        &mut self,
-        package: Symbol,
-        name: Symbol,
-        line: Option<u32>,
-        file: Option<Symbol>,
-        def_file: Option<Symbol>,
-        is_hidden_from_backtrace: bool,
-        code: usize,
-        unit_scoped: bool,
-        value_only_result: bool,
-    ) {
         self.drop_inherited_topic_constraint();
         let invocation_id = self.take_invocation_id();
         let lexical_package = self.lexical_package_for_frame(def_file);
@@ -468,10 +439,17 @@ impl Interpreter {
             fixtures: 0,
             unit_scoped,
             fixtures_floor: 0,
-            value_only_result,
+            value_only_result: false,
         };
         self.record_profile_routine_frame(&frame);
         self.routine_stack.push(frame);
+    }
+
+    /// Mark the frame just pushed as one whose call site reads the result
+    /// only for its value ([`RoutineFrame::value_only_result`], #20099).
+    // Cost: O(1).
+    pub(crate) fn mark_top_frame_value_only_result(&mut self) {
+        self.routine_stack.mark_top_value_only_result();
     }
 
     /// Push a block/closure routine frame. `def_file` is the file the block's
