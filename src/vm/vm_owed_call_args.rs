@@ -18,7 +18,7 @@ impl Interpreter {
     /// the position its own result will take (a completion that owes it sets
     /// it again).
     // Cost: O(a) plus one light-cache probe when an argument is owed, a =
-    // the site's owed positions.
+    // the owed positions.
     pub(super) fn settle_owed_call_args(
         &mut self,
         code: &CompiledCode,
@@ -33,13 +33,10 @@ impl Interpreter {
             return;
         };
         if static_arg_types.owed_arg_consumer() {
-            let mask = code.owed_arg_mask(ip);
-            let mut owed = 0u32;
-            for pos in 0..32 {
-                if mask & (1 << pos) != 0 && self.locals.owed_mut().take(base + pos) {
-                    owed |= 1 << pos;
-                }
-            }
+            let owed = self
+                .locals
+                .owed_mut()
+                .take_mask(base, code.owed_arg_mask(ip));
             if owed != 0
                 && !self.owed_args_bind_by_value(
                     code,
@@ -49,12 +46,12 @@ impl Interpreter {
                     compiled_fns,
                 )
             {
-                for pos in 0..32 {
-                    if owed & (1 << pos) != 0 {
-                        let index = base + pos;
-                        let val = std::mem::replace(&mut self.stack[index], Value::NIL);
-                        self.stack[index] = Self::readonly_param_cell(val);
-                    }
+                let mut rest = owed;
+                while rest != 0 {
+                    let index = base + rest.trailing_zeros() as usize;
+                    rest &= rest - 1;
+                    let val = std::mem::replace(&mut self.stack[index], Value::NIL);
+                    self.stack[index] = Self::readonly_param_cell(val);
                 }
             }
         }
@@ -95,7 +92,7 @@ impl Interpreter {
         {
             return false;
         }
-        (0..32).filter(|pos| owed & (1 << pos) != 0).all(|pos| {
+        (0..=last).filter(|pos| owed & (1 << pos) != 0).all(|pos| {
             matches!(
                 cf.param_itemize_on_bind.get(pos),
                 Some(

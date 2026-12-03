@@ -117,6 +117,33 @@ impl OwedArgs {
         }
     }
 
+    /// The positions among `mask` (bit `i`: stack position `base + i`) that
+    /// owe their Scalar, clearing them.
+    // Cost: O(1).
+    pub(crate) fn take_mask(&mut self, base: usize, mask: u32) -> u32 {
+        if self.bits == 0 {
+            return 0;
+        }
+        let Some(off) = base.checked_sub(self.base as usize) else {
+            // The window starts above `base`: shift the mask down instead.
+            let below = self.base as usize - base;
+            if below >= 32 {
+                return 0;
+            }
+            let window = u64::from(mask >> below);
+            let owed = self.bits & window;
+            self.bits &= !owed;
+            return (owed << below) as u32;
+        };
+        if off >= 64 {
+            return 0;
+        }
+        let window = u64::from(mask) << off;
+        let owed = self.bits & window;
+        self.bits &= !owed;
+        (owed >> off) as u32
+    }
+
     /// Whether stack position `index` owes its Scalar, clearing it.
     // Cost: O(1).
     pub(crate) fn take(&mut self, index: usize) -> bool {
@@ -133,5 +160,35 @@ impl OwedArgs {
         let owed = self.bits & bit != 0;
         self.bits &= !bit;
         owed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OwedArgs;
+
+    #[test]
+    fn take_mask_reads_and_clears_only_the_masked_positions() {
+        let mut owed = OwedArgs::default();
+        assert!(owed.set(10));
+        assert!(owed.set(12));
+        assert!(owed.set(13));
+        // Base below the window start: positions 10, 12 are bits 2, 4.
+        assert_eq!(owed.take_mask(8, 0b10100), 0b10100);
+        assert_eq!(owed.take_mask(8, 0b10100), 0);
+        // Base inside the window; an unmasked owed position stays owed.
+        assert_eq!(owed.take_mask(12, 0b1100), 0);
+        assert_eq!(owed.take_mask(13, 0b1), 0b1);
+        assert_eq!(owed.take_mask(13, 0b1), 0);
+        assert_eq!(owed.take_mask(0, u32::MAX), 0);
+    }
+
+    #[test]
+    fn take_mask_outside_the_window_owes_nothing() {
+        let mut owed = OwedArgs::default();
+        assert!(owed.set(100));
+        assert_eq!(owed.take_mask(40, u32::MAX), 0);
+        assert_eq!(owed.take_mask(200, u32::MAX), 0);
+        assert!(owed.take(100));
     }
 }
