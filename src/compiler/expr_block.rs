@@ -12,43 +12,47 @@ impl Compiler {
     /// `with $!ver // $!version { ... $_ = ... }`).
     // Cost: O(n), n = nodes of the condition's operator spine.
     fn with_condition_is_value(expr: &Expr) -> bool {
-        let mut expr = expr;
-        while let Expr::Grouped(inner) = expr {
-            expr = inner;
-        }
-        match expr {
-            Expr::Binary {
-                left, op, right, ..
-            } if matches!(
-                op,
-                TokenKind::SlashSlash
-                    | TokenKind::OrOr
-                    | TokenKind::AndAnd
-                    | TokenKind::XorXor
-                    | TokenKind::OrWord
-                    | TokenKind::AndWord
-            ) =>
-            {
-                Self::with_condition_is_value(left) && Self::with_condition_is_value(right)
+        // The operands still to judge; every one must be a value.
+        let mut pending = vec![expr];
+        while let Some(mut expr) = pending.pop() {
+            while let Expr::Grouped(inner) = expr {
+                expr = inner;
             }
-            Expr::Ternary {
-                then_expr,
-                else_expr,
-                ..
-            } => {
-                Self::with_condition_is_value(then_expr) && Self::with_condition_is_value(else_expr)
-            }
-            _ => !matches!(
-                expr,
+            match expr {
+                Expr::Binary {
+                    left, op, right, ..
+                } if matches!(
+                    op,
+                    TokenKind::SlashSlash
+                        | TokenKind::OrOr
+                        | TokenKind::AndAnd
+                        | TokenKind::XorXor
+                        | TokenKind::OrWord
+                        | TokenKind::AndWord
+                ) =>
+                {
+                    pending.push(left);
+                    pending.push(right);
+                }
+                Expr::Ternary {
+                    then_expr,
+                    else_expr,
+                    ..
+                } => {
+                    pending.push(then_expr);
+                    pending.push(else_expr);
+                }
                 Expr::Var(_)
-                    | Expr::ArrayVar(_)
-                    | Expr::HashVar(_)
-                    | Expr::Index { .. }
-                    | Expr::DoStmt(_)
-                    | Expr::AssignExpr { .. }
-                    | Expr::CompoundAssign { .. }
-            ),
+                | Expr::ArrayVar(_)
+                | Expr::HashVar(_)
+                | Expr::Index { .. }
+                | Expr::DoStmt(_)
+                | Expr::AssignExpr { .. }
+                | Expr::CompoundAssign { .. } => return false,
+                _ => {}
+            }
         }
+        true
     }
 
     /// Whether an expression-position scalar declaration (`(my int $j =
