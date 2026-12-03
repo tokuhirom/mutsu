@@ -15,7 +15,8 @@ say 3 cmp { $_ };
 #   (\a, \b) from SETTING::src/core.c/Order.rakumod line 14
 ```
 
-That is the only pair of `infix:<cmp>` candidates that ties. `cmp` itself and
-the `min`/`max` and `minmax` folds share one check for it, and the message
+That is the only pair of `infix:<cmp>` candidates that ties. `cmp` itself,
+the `min`/`max`/`minmax` listops and the infix `min`/`max` share one check for
+it, each naming the operands in the order rakudo's own call does, and the message
 names the candidates from rakudo's own declarations. A string against a Block
 still compares (`'a' cmp { $_ }` is `More`).
