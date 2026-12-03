@@ -151,6 +151,12 @@ impl Interpreter {
     /// Enter a BEGIN-time region (`CheckPhaserStart`). At the outermost level
     /// this hides every hoisted-but-not-yet-reached declaration; a nested
     /// region only keeps the depth aligned.
+    /// Whether a BEGIN body is running (`begin_time_enter` .. `begin_time_leave`).
+    // Cost: O(1).
+    pub(crate) fn in_begin_time(&self) -> bool {
+        !self.control.begin_time_hidden.is_empty()
+    }
+
     pub(crate) fn begin_time_enter(&mut self) {
         if !self.control.begin_time_hidden.is_empty()
             || self.lexicals.hoisted_unreached_decls.is_empty()

@@ -2250,6 +2250,16 @@ impl Interpreter {
                             _ => runtime::coerce_to_array(raw_popped.clone()),
                         }
                     }
+                    // `my @a = $x` with a `$`-held Slip: the single item is the
+                    // Slip itself, one element, as rakudo's one-argument
+                    // assignment keeps any itemized value whole (#20025). A
+                    // bare Slip (`my @a = slip(1, 2)`) still flattens.
+                    ValueView::Slip(_)
+                        if raw_popped.slip_is_itemized()
+                            && !Self::is_destructure_staging_temp(name) =>
+                    {
+                        Value::real_array(vec![raw_popped.clone().with_slip_itemized(false)])
+                    }
                     _ => {
                         // Resolve bound-element sentinels before coercing to
                         // array.  Assignment (not binding) creates new

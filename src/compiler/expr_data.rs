@@ -466,6 +466,7 @@ impl Compiler {
                     site_id,
                 });
                 self.compile_block_inline(body);
+                self.emit_begin_tail_container(body);
                 self.code.patch_body_end(idx);
             }
             _ => self.compile_block_inline(body),

@@ -335,6 +335,22 @@ impl Walker<'_> {
         }
     }
 
+    /// The unit-level scalar a BEGIN body's value is, when its last statement
+    /// is a bare read of one: rakudo hands out the scalar's own container
+    /// (its static lexpad entry), so the BEGIN's value sees every later
+    /// assignment to it (ADR-19885). An inner lexical, which a lifted BEGIN
+    /// reads through a static cell, keeps the copied value.
+    // Cost: O(f + b), f = enclosing frames, b = their bindings.
+    pub(super) fn begin_container_tail(&self, body: &[Stmt]) -> Option<String> {
+        let Some(Stmt::Expr(Expr::Var(name))) = body.last() else {
+            return None;
+        };
+        (crate::compiler::Compiler::is_plain_lexical_name(name)
+            && self.find_binding(name, None).is_none()
+            && self.unit_names.contains(name.as_str()))
+        .then(|| name.clone())
+    }
+
     /// Lift `body`, the body of a phaser of `kind`, out of the scopes around it
     /// when every name it reads can be supplied outside them. A `BEGIN` goes
     /// into the prologue. An `INIT` or `CHECK` goes into the unit's own
