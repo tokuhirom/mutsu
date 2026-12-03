@@ -14,7 +14,9 @@
 //! declines the routine, so a new opcode can only make kernels rarer.
 
 use super::vm_jit_compile::with_engine;
-use super::vm_kernel_admit::{Shape, admit_signature, int_const, plain_decl, scan, scan_predicate};
+use super::vm_kernel_admit::{
+    Shape, admit_signature, int_const, plain_decl, scan, scan_predicate, scan_sub,
+};
 use super::*;
 
 use cranelift_codegen::ir::condcodes::IntCC;
@@ -39,14 +41,30 @@ pub(super) struct KernelCtx {
     pub(super) poll: u32,
     /// The depth past which a frame bails (from the native stack headroom).
     pub(super) depth_limit: u32,
+    /// Written by every `Return`: 1 when the returned i64 is a parameter
+    /// returned bare (`ReadonlyParamCell`), whose read-only Scalar the
+    /// kernel->interpreter boundary hands out (ADR-19288 amendment A2).
+    pub(super) ret_param: u32,
 }
 
 const CTX_BAIL: i32 = 0;
 const CTX_DEPTH: i32 = 4;
 const CTX_POLL: i32 = 8;
 const CTX_DEPTH_LIMIT: i32 = 12;
+const CTX_RET_PARAM: i32 = 16;
 
 pub(crate) use crate::opcode::kernel_slot::KernelInfo;
+
+/// Where a returned i64 came from, for [`KernelCtx::ret_param`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// A parameter returned bare (`ReadonlyParamCell`).
+    ParamCell,
+    /// A kernel call's result: the callee already wrote the bit.
+    Call,
+    /// Anything else: a computed value.
+    Plain,
+}
 
 /// The cold safepoint a kernel frame calls every [`POLL_EVERY`] calls. A
 /// kernel frame holds no `Value`, so the thread may park and a collection may
@@ -63,7 +81,7 @@ extern "C" fn kernel_poll(ctx: *mut KernelCtx) {
 pub(super) fn compile(cf: &CompiledFunction) -> Option<KernelInfo> {
     let params = admit_signature(cf)?;
     let code = &*cf.code;
-    let shape = scan(code, &params)?;
+    let shape = scan_sub(code, &params)?;
     let arity = params.len();
     let entry = with_engine(|module, n| build(module, n, code, &params, &shape))?;
     Some(KernelInfo {
@@ -180,8 +198,19 @@ fn build(
     b.ins().jump(start, &[]);
     b.switch_to_block(start);
 
-    // Return `v`: close this frame's depth first.
-    let ret = |b: &mut FunctionBuilder, v: ClValue| {
+    // Return `v`: record where it came from (amendment A2) and close this
+    // frame's depth first. A kernel call's result keeps the bit its callee
+    // wrote, so a returned call passes the callee's Scalar through.
+    let ret = |b: &mut FunctionBuilder, v: ClValue, origin: Origin| {
+        match origin {
+            Origin::ParamCell | Origin::Plain => {
+                let bit = b
+                    .ins()
+                    .iconst(types::I32, i64::from(origin == Origin::ParamCell));
+                b.ins().store(mf, bit, ctxp, CTX_RET_PARAM);
+            }
+            Origin::Call => {}
+        }
         let d = b.ins().load(types::I32, mf, ctxp, CTX_DEPTH);
         let d = b.ins().iadd_imm_s(d, -1);
         b.ins().store(mf, d, ctxp, CTX_DEPTH);
@@ -195,6 +224,21 @@ fn build(
     };
 
     let mut stack: Vec<ClValue> = Vec::new();
+    // The values a `ReadonlyParamCell` or a kernel call produced (each a
+    // fresh SSA value), for the result bit at `Return`.
+    let mut param_cells: std::collections::HashSet<ClValue> = Default::default();
+    let mut call_results: std::collections::HashSet<ClValue> = Default::default();
+    let origin_of = |v: ClValue,
+                     param_cells: &std::collections::HashSet<ClValue>,
+                     call_results: &std::collections::HashSet<ClValue>| {
+        if param_cells.contains(&v) {
+            Origin::ParamCell
+        } else if call_results.contains(&v) {
+            Origin::Call
+        } else {
+            Origin::Plain
+        }
+    };
     let mut open = true;
     let mut pending_decl: Option<u32> = None;
     for (i, op) in code.ops.iter().enumerate() {
@@ -291,6 +335,14 @@ fn build(
                 stack.push(b.ins().icmp(cc, x, y));
             }
             OpCode::ContainerizePair => {}
+            OpCode::ReadonlyParamCell => {
+                // A fresh SSA value, so a later read of the same slot through
+                // a plain `GetLocal` is not taken for the cell.
+                let v = stack.pop()?;
+                let cell = b.ins().iadd_imm_s(v, 0);
+                param_cells.insert(cell);
+                stack.push(cell);
+            }
             OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
                 let c = stack.pop()?;
                 let target = *blocks.get(&(*t as usize))?;
@@ -309,7 +361,8 @@ fn build(
             }
             OpCode::Return => {
                 let v = stack.pop()?;
-                ret(&mut b, v);
+                let origin = origin_of(v, &param_cells, &call_results);
+                ret(&mut b, v, origin);
                 open = false;
             }
             OpCode::SetVarDynamic { .. } => pending_decl = plain_decl(op),
@@ -328,6 +381,7 @@ fn build(
                 let flag = b.ins().load(types::I32, mf, ctxp, CTX_BAIL);
                 let ok = b.ins().icmp_imm_s(IntCC::Equal, flag, 0);
                 guard(&mut b, ok);
+                call_results.insert(r);
                 stack.push(r);
             }
             _ => return None,
@@ -336,12 +390,17 @@ fn build(
     if open {
         let v = stack.pop()?;
         // A predicate's comparison result is returned as 0 or 1.
+        let origin = if shape.result_bool {
+            Origin::Plain
+        } else {
+            origin_of(v, &param_cells, &call_results)
+        };
         let v = if shape.result_bool {
             b.ins().uextend(types::I64, v)
         } else {
             v
         };
-        ret(&mut b, v);
+        ret(&mut b, v, origin);
     }
     b.switch_to_block(bail);
     let one = b.ins().iconst(types::I32, 1);

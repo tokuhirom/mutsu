@@ -3,6 +3,24 @@ use crate::runtime::native_infix_dispatch::CoreInfixVerdict;
 use crate::token_kind::MetaAssignIdentity;
 use num_traits::ToPrimitive;
 
+/// An arithmetic or comparison operand read through a container that holds a
+/// plain `Int` or `Num`: a routine's parameter returned bare is its read-only
+/// Scalar (#17094), and `fib($n - 1) + fib($n - 2)` must still take the
+/// native fast path rather than the junction/coercion wrapper, which would
+/// read through the cell to the same value. Any other content (a Proxy, a
+/// junction, a list) is left for the general path.
+// Cost: O(1).
+#[inline]
+pub(super) fn numeric_through_cell(v: Value) -> Value {
+    if v.is_container_ref() {
+        let inner = v.deref_container();
+        if inner.as_int().is_some() || inner.as_num().is_some() {
+            return inner;
+        }
+    }
+    v
+}
+
 /// Whether the assignment metaop must seed this LHS with the operator's
 /// zero-argument value. Mirrors rakudo's `nqp::isconcrete` test: type objects
 /// (and `Nil`, which resets a container to its type object) are seeded; every
@@ -278,8 +296,8 @@ impl Interpreter {
     }
 
     pub(super) fn exec_add_op(&mut self) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let right = numeric_through_cell(self.stack.pop().unwrap());
+        let left = numeric_through_cell(self.stack.pop().unwrap());
         // A user-declared `infix:<+>` sub can override even native Int/Num
         // addition (roast S06-operator-overloading/infix.t), so the native
         // fast paths below must be skipped whenever one is in scope.
@@ -350,8 +368,8 @@ impl Interpreter {
     }
 
     pub(super) fn exec_sub_op(&mut self) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let right = numeric_through_cell(self.stack.pop().unwrap());
+        let left = numeric_through_cell(self.stack.pop().unwrap());
         // A user `infix:<->` overrides the native fast paths, same as `+`.
         let has_override = self.user_infix_override("infix:<->");
         // Fast path: Int - Int
@@ -662,8 +680,8 @@ impl Interpreter {
     }
 
     pub(super) fn exec_mul_op(&mut self) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let right = numeric_through_cell(self.stack.pop().unwrap());
+        let left = numeric_through_cell(self.stack.pop().unwrap());
         // A user `infix:<*>` overrides the native fast paths, same as `+`.
         let has_override = self.user_infix_override("infix:<*>");
         // Fast path: Int * Int

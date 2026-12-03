@@ -76,3 +76,11 @@ say "wrap=", $before, ",", w(5);
 
 # Calls from several threads.
 say "threads=", await((^4).map({ start { fib(18) } })).join(",");
+
+# A parameter returned bare is its read-only Scalar, from a kernel too
+# (ADR-19288 amendment A2): a base case, a tail call passing one through, a
+# computed result, and an `Int`-typed parameter, which is bound to the value.
+say "param-cell=", (fib(1).VAR.^name, id1(5).VAR.^name, fib(10).VAR.^name,
+    fib-typed(1).VAR.^name).join(",");
+my $pc := fib(1);
+say "param-cell-ro=", (try { $pc = 3; "assigned" }) // $!.^name;

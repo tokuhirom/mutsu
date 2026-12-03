@@ -1,3 +1,4 @@
+use super::vm_arith_ops::numeric_through_cell;
 use super::*;
 
 /// Check if a value is a concrete numeric type object (undefined) used as an
@@ -527,8 +528,8 @@ impl Interpreter {
     }
 
     pub(super) fn exec_num_eq_op(&mut self) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let right = numeric_through_cell(self.stack.pop().unwrap());
+        let left = numeric_through_cell(self.stack.pop().unwrap());
         let result = self.num_eq_values(left, right)?;
         self.stack.push(result);
         Ok(())
@@ -553,8 +554,8 @@ impl Interpreter {
     }
 
     pub(super) fn exec_num_ne_op(&mut self) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let right = numeric_through_cell(self.stack.pop().unwrap());
+        let left = numeric_through_cell(self.stack.pop().unwrap());
         let result = self.num_ne_values(left, right)?;
         self.stack.push(result);
         Ok(())
@@ -738,32 +739,32 @@ impl Interpreter {
     }
 
     pub(super) fn exec_num_lt_op(&mut self) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let right = numeric_through_cell(self.stack.pop().unwrap());
+        let left = numeric_through_cell(self.stack.pop().unwrap());
         let result = self.num_lt_values(left, right)?;
         self.stack.push(result);
         Ok(())
     }
 
     pub(super) fn exec_num_le_op(&mut self) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let right = numeric_through_cell(self.stack.pop().unwrap());
+        let left = numeric_through_cell(self.stack.pop().unwrap());
         let result = self.num_le_values(left, right)?;
         self.stack.push(result);
         Ok(())
     }
 
     pub(super) fn exec_num_gt_op(&mut self) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let right = numeric_through_cell(self.stack.pop().unwrap());
+        let left = numeric_through_cell(self.stack.pop().unwrap());
         let result = self.num_gt_values(left, right)?;
         self.stack.push(result);
         Ok(())
     }
 
     pub(super) fn exec_num_ge_op(&mut self) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let right = numeric_through_cell(self.stack.pop().unwrap());
+        let left = numeric_through_cell(self.stack.pop().unwrap());
         let result = self.num_ge_values(left, right)?;
         self.stack.push(result);
         Ok(())
