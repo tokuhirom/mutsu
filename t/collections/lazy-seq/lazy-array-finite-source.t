@@ -4,7 +4,7 @@ use Test;
 # `lazy 1..3`, a `.map` over one) keeps that source as its lazy tail, like an
 # infinite one. The array is lazy until a read exhausts the source; it is
 # eager from then on, and `.elems`/prefix `+` answer.
-plan 21;
+plan 25;
 
 {
     my @a = lazy gather { take $_ for 1..3 };
@@ -62,4 +62,13 @@ plan 21;
     my @h = lazy 1..3;
     is-deeply @h.eager, [1, 2, 3], '.eager reifies it';
     nok @h.is-lazy, 'and leaves it eager';
+}
+
+{
+    my Int @t = lazy gather { take 10; take 'x' };
+    ok @t.is-lazy, 'a typed array keeps a lazy source as its tail';
+    is @t[0], 10, 'and reads its elements';
+    throws-like { @t[1] }, X::TypeCheck::Assignment,
+        'an element of the wrong type fails when the array reaches it';
+    is @t.of, Int, 'the element type stays';
 }
