@@ -166,6 +166,9 @@ impl Interpreter {
                 hint,
             );
             self.record_build_attr_write(cell, attr_sym);
+            // A CStruct object owns its native body before BUILD runs, so the
+            // field lands in C memory too (ADR-11209, #20178).
+            self.cstruct_store_through(cell, attr_sym, &val);
             cell.insert(attr_sym, val.clone());
         }
         (val, outcome)

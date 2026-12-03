@@ -1179,6 +1179,14 @@ impl Interpreter {
         method_def: &std::sync::Arc<crate::runtime::MethodDef>,
         cc: &std::sync::Arc<CompiledCode>,
     ) {
+        // A CStruct/CUnion keeps its fields in native memory, which C may
+        // change between calls: every entry re-reads them into the cell
+        // (`seed_cstruct_fields_for_method`), which the cached fast call
+        // skips -- a method reading `$!field` saw the first call's value
+        // (#20178). The plain-method lane excludes these classes too.
+        if self.cstruct_class_name(receiver_class).is_some() {
+            return;
+        }
         // An `is rw` or explicit `is raw` parameter binds the argument's own
         // container, which only the full binder realizes (the shared-cell
         // lookup in `bind_function_args_values`); the fast path binds a copy,

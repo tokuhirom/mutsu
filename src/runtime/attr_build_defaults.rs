@@ -288,6 +288,16 @@ impl Interpreter {
                 val = val.detached_container_copy().unwrap_or(val);
                 val.stamp_descriptor_name(name);
             }
+            // A CStruct object already owns its body (allocated before BUILD).
+            // Its zeroed fields need no seed, a field BUILD's native call
+            // filled is initialized (rakudo tests a native attribute for
+            // zero), and any other initializer lands in C memory too.
+            if let Some(set) = crate::runtime::cstruct_body::owned_field_is_set(&cell, key) {
+                if set || d.default_is_seed {
+                    continue;
+                }
+                self.cstruct_store_through(&cell, key, &val);
+            }
             if d.default_is_seed {
                 cell.insert_seed(key, val);
             } else {

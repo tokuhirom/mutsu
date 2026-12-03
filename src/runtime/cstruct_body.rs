@@ -484,6 +484,36 @@ pub(crate) unsafe fn read_field_snapshot(
     (raw, child)
 }
 
+/// Whether the native body of the object owning `attributes` already holds a
+/// value in the field of attribute `key`: its bytes are not zero (a `Str` or
+/// pointer field is not NULL). This is how rakudo decides whether a native
+/// attribute is "initialized" when it applies a default after `BUILD`, so a
+/// field a native call filled in `BUILD` keeps what C wrote. `None` for an
+/// object with no body, or an attribute with no field in it.
+// Cost: O(f), f = fields of the struct.
+pub(crate) fn owned_field_is_set(
+    attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
+    key: Symbol,
+) -> Option<bool> {
+    let map = attributes.as_map();
+    let encoded = map.get(layout_key())?;
+    let ValueView::Int(base) = map.get(address_key())?.view() else {
+        return None;
+    };
+    let field = lookup_field(encoded, field_name_of_key(key.as_str()))?;
+    if matches!(field.ty, FieldType::Embedded { .. }) {
+        return Some(true);
+    }
+    // SAFETY: the body is owned by this object (its `BODY_ATTR` block is alive
+    // while `attributes` is) and laid out by the layout `field` came from.
+    let raw = unsafe { read_field(base as usize, &field) };
+    Some(match raw.view() {
+        ValueView::Int(i) => i != 0,
+        ValueView::Num(f) => f != 0.0,
+        _ => !raw.is_nil(),
+    })
+}
+
 /// Whether the attribute map `map` belongs to an object that owns a native body.
 // Cost: O(1).
 pub(crate) fn map_owns_body(map: &crate::value::AttrMap) -> bool {

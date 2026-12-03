@@ -2043,6 +2043,10 @@ impl Interpreter {
                 // `run_build_phase` / `run_tweak_phase` (formerly duplicated
                 // inline here).
                 inv_cell.commit_attrs(attrs);
+                // The REPR allocates before BUILD/TWEAK run, as rakudo's
+                // `CREATE` does: an `is repr('CStruct')` `self` there already
+                // has its native body, so a native call can take it (#20178).
+                self.install_cstruct_storage(&inv);
                 self.push_build_write_frame(&inv);
                 let build_result = if ctor_plan.new_skips_phases {
                     Ok(Ok(()))
