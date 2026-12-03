@@ -10,7 +10,7 @@ impl Interpreter {
         name_sym: Symbol,
         args: &[Value],
     ) -> Option<&'a Arc<CompiledFunction>> {
-        self.find_compiled_function_memo(compiled_fns, name, name_sym, args, &mut None)
+        self.find_compiled_function_memo(compiled_fns, name, name_sym, args, &mut None, &mut None)
     }
 
     /// [`Self::find_compiled_function`], handing back the multi resolution it
@@ -35,6 +35,11 @@ impl Interpreter {
     /// `dispatch_func_call_inner` the probe runs with the call's own
     /// `arg_sources` installed while the consumer ran with them already
     /// cleared — so the memoised answer is the more accurate of the two.
+    ///
+    /// A resolution that raised (a candidate's `where` died, an ambiguous
+    /// dispatch) is handed back in `failed`: rakudo runs the dispatch once,
+    /// so the caller raises that error where it would otherwise resolve the
+    /// call again, and the `where` runs once per call (#20035).
     pub(super) fn find_compiled_function_memo<'a>(
         &mut self,
         compiled_fns: &'a CompiledFns,
@@ -42,12 +47,13 @@ impl Interpreter {
         name_sym: Symbol,
         args: &[Value],
         memo: &mut Option<Arc<crate::ast::FunctionDef>>,
+        failed: &mut Option<RuntimeError>,
     ) -> Option<&'a Arc<CompiledFunction>> {
         // Pseudo-package names need interpreter's special resolution
         if self.is_interpreter_handled_function(name) {
             return None;
         }
-        self.find_compiled_function_inner(compiled_fns, name, name_sym, args, memo)
+        self.find_compiled_function_inner(compiled_fns, name, name_sym, args, memo, failed)
     }
 
     /// Get the cached package for a function, if available.
@@ -70,6 +76,7 @@ impl Interpreter {
         name_sym: Symbol,
         args: &[Value],
         memo: &mut Option<Arc<crate::ast::FunctionDef>>,
+        failed: &mut Option<RuntimeError>,
     ) -> Option<&'a Arc<CompiledFunction>> {
         // `lookup`, not `intern`: the assertion must not itself grow the symbol
         // table or move `symbol::intern_calls()`, which
@@ -116,13 +123,18 @@ impl Interpreter {
         // resolution itself is still cacheable whenever the candidates are
         // type+arity deterministic, and for a `multi` this call was otherwise a
         // full candidate walk on every single dispatch.
-        // A dispatch error is raised by the fallback path's own re-resolve.
-        let resolved_def = loan_env!(
+        // A dispatch error is handed to the caller, which raises it where the
+        // fallback path would resolve the call a second time (#20035).
+        let resolved_def = match loan_env!(
             self,
             resolve_function_multi_cached_sym(name, name_sym, args)
-        )
-        .ok()
-        .flatten();
+        ) {
+            Ok(def) => def,
+            Err(e) => {
+                *failed = Some(e);
+                None
+            }
+        };
         memo.clone_from(&resolved_def);
         let expected_fingerprint = resolved_def.as_ref().map(|def| def.body_fingerprint());
         // If runtime resolution fails, avoid reusing stale compiled cache entries.

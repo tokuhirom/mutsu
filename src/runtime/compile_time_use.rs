@@ -313,6 +313,19 @@ impl Interpreter {
         })
     }
 
+    /// [`Interpreter::parse_with_loader`] for a `Str.AST` unit, whose
+    /// unit-level `BEGIN`s run at parse time on this interpreter and stay in
+    /// the tree marked as run (ADR-18342 D1, D3).
+    // Cost: O(1) besides `parse`.
+    pub(crate) fn parse_ast_unit_with_loader<T>(
+        &mut self,
+        parse: impl FnOnce() -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        crate::runtime::compile_time_begin::with_ast_unit_parse(|| {
+            self.parse_unit_with_loader(parse)
+        })
+    }
+
     /// [`Interpreter::parse_with_loader`] for the program's own unit, whose
     /// unit-level `BEGIN`s may also run at parse time (ADR-17558 slice 5).
     // Cost: O(1) besides `parse`.

@@ -2489,6 +2489,9 @@ impl Interpreter {
             // The multi winner this resolves on the way, so the multi branch
             // below does not resolve the identical call a second time (#7573).
             let mut multi_def_memo: Option<Arc<crate::ast::FunctionDef>> = None;
+            // The error the memoised resolution raised, raised once below in
+            // place of resolving the call again (#20035).
+            let mut multi_def_failed: Option<RuntimeError> = None;
             // A lexical block called from the tail of an `is rw` routine must
             // retain the container it returns.  Do not let the ordinary
             // function cache turn that indirect call into a positional-light
@@ -2530,6 +2533,7 @@ impl Interpreter {
                     name_sym,
                     &args,
                     &mut multi_def_memo,
+                    &mut multi_def_failed,
                 )
             } else {
                 None
@@ -2847,8 +2851,10 @@ impl Interpreter {
                 // paths above instead rely on their own scoped-overlay merge to
                 // signal env_dirty only when a captured-outer write happened, so
                 // a pure compiled call no longer forces a per-call locals pull.
+                let mut proto_failed: Option<RuntimeError> = None;
                 if self.has_proto_cached_sym(name, name_sym)
-                    && let Some(def) = self.vm_resolve_trivial_proto_candidate(name, &args)
+                    && let Some(def) =
+                        self.vm_resolve_trivial_proto_candidate(name, &args, &mut proto_failed)
                 {
                     // VM-native proto dispatch (ledger §D, multi-dispatch VM-ization):
                     // a trivial-body proto (`proto foo {*}` / bodyless) resolves its
@@ -2893,6 +2899,10 @@ impl Interpreter {
                     self.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, !returns_container))
+                } else if let Some(e) = proto_failed {
+                    // The trivial proto's candidate resolution raised: that is
+                    // the call's error, raised once (#20035).
+                    Err(e)
                 } else if self.has_proto_cached_sym(name, name_sym)
                     && let Some(result) =
                         self.vm_try_run_nontrivial_proto_body(name, args.clone(), compiled_fns)
@@ -2938,6 +2948,9 @@ impl Interpreter {
                             // above, and only ever memoised when that answer is
                             // a pure function of the argument type keys.
                             memoised @ Some(_) => memoised,
+                            // The memoised resolution raised: the fallback
+                            // below raises it, without resolving again.
+                            None if multi_def_failed.is_some() => None,
                             None => loan_env!(self, resolve_function_multi_cached(name, &args)).ok().flatten(),
                         }
                         // A genuine multi candidate: the name is multi-cached, so
@@ -2962,7 +2975,11 @@ impl Interpreter {
                     } else {
                         crate::vm::vm_stats::record_function_fallback(name);
                         self.set_pending_call_arg_sources_shared(arg_sources);
-                        let result = self.vm_call_function_fallback(name, &args);
+                        let result = self.vm_call_function_fallback_with(
+                            name,
+                            &args,
+                            multi_def_failed.take(),
+                        );
                         self.set_pending_call_arg_sources(None);
                         let result = result?;
                         loan_env!(self, maybe_fetch_rw_proxy(result, true))
@@ -3043,7 +3060,8 @@ impl Interpreter {
                     }
                     crate::vm::vm_stats::record_function_fallback(name);
                     self.set_pending_call_arg_sources_shared(arg_sources);
-                    let result = self.vm_call_function_fallback(name, &args);
+                    let result =
+                        self.vm_call_function_fallback_with(name, &args, multi_def_failed.take());
                     self.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, true))
@@ -3059,7 +3077,8 @@ impl Interpreter {
                     // the declared signature calls for.
                     crate::vm::vm_stats::record_function_fallback(name);
                     self.set_pending_call_arg_sources_shared(arg_sources);
-                    let result = self.vm_call_function_fallback(name, &args);
+                    let result =
+                        self.vm_call_function_fallback_with(name, &args, multi_def_failed.take());
                     self.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, true))
@@ -3351,10 +3370,16 @@ impl Interpreter {
     ///   raises the proper `X::Multi::NoMatch` / `X::Multi::Ambiguous`);
     /// - the winning candidate is not OTF-compilable, or declares `state` (whose
     ///   shared-cell identity the OTF body-fingerprint cache cannot preserve).
+    ///
+    /// A candidate resolution that raises (a candidate's `where` died, an
+    /// ambiguous dispatch) answers `None` and leaves the error in `failed`:
+    /// the caller raises it rather than letting the interpreter resolve the
+    /// call again, so a `where` runs once per call, as in rakudo (#20035).
     pub(super) fn vm_resolve_trivial_proto_candidate(
         &mut self,
         name: &str,
         args: &[Value],
+        failed: &mut Option<RuntimeError>,
     ) -> Option<Arc<crate::ast::FunctionDef>> {
         use crate::ast::{Expr, Stmt};
         if self.is_interpreter_handled_function(name) {
@@ -3397,12 +3422,14 @@ impl Interpreter {
         if !proto_matches && !proto_allows_candidate {
             return None;
         }
-        // A dispatch error (ambiguity) falls through to the interpreter path, which
-        // re-resolves and raises it.
-        let def = self
-            .resolve_proto_candidate_with_types(name, args)
-            .ok()
-            .flatten()?;
+        // A dispatch error is handed to the caller, which raises it.
+        let def = match self.resolve_proto_candidate_with_types(name, args) {
+            Ok(def) => def?,
+            Err(e) => {
+                *failed = Some(e);
+                return None;
+            }
+        };
         if def.empty_sig && !args.is_empty() {
             return None;
         }

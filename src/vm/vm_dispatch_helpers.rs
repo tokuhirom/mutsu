@@ -977,8 +977,10 @@ impl Interpreter {
                 {
                     return result;
                 }
+                let mut proto_failed: Option<RuntimeError> = None;
                 if self.has_proto_cached(&name)
-                    && let Some(def) = self.vm_resolve_trivial_proto_candidate(&name, &args)
+                    && let Some(def) =
+                        self.vm_resolve_trivial_proto_candidate(&name, &args, &mut proto_failed)
                 {
                     let empty_fns = CompiledFns::default();
                     return self.compile_and_call_function_def(
@@ -986,6 +988,11 @@ impl Interpreter {
                         args,
                         compiled_fns.unwrap_or(&empty_fns),
                     );
+                }
+                // The candidate resolution raised: that is the call's error,
+                // raised once (#20035).
+                if let Some(e) = proto_failed {
+                    return Err(e);
                 }
             }
             return self.call_sub_value(target, args);

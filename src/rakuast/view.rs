@@ -102,7 +102,7 @@ pub(super) fn view_stmt(
     names: &NameScope,
     stmt: &Stmt,
 ) -> Result<Option<RakuAstNode>, RuntimeError> {
-    Ok(view_stmt_node(names, stmt)?.map(|node| super::stub_package::apply(stmt, node)))
+    super::begin_ran_view::view(stmt, |s| view_stmt_node(names, s))
 }
 
 fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>, RuntimeError> {
