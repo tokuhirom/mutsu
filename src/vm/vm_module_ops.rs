@@ -328,7 +328,15 @@ impl Interpreter {
             _ => vec![value.clone()],
         };
         for spec in specs {
-            self.add_one_lib_path(spec.to_string_value())?;
+            // An undefined spec is the empty string `Str` makes of a type
+            // object: `my $d; use lib $d` reads `$d` at BEGIN time, before it
+            // holds anything, and fails as X::LibEmpty (#20016).
+            let path = if crate::runtime::types::value_is_defined(&spec) {
+                spec.to_string_value()
+            } else {
+                String::new()
+            };
+            self.add_one_lib_path(path)?;
         }
         Ok(())
     }
@@ -337,7 +345,7 @@ impl Interpreter {
     fn add_one_lib_path(&mut self, path: String) -> Result<(), RuntimeError> {
         if path.is_empty() {
             return Err(RuntimeError::new(
-                "X::LibEmpty: Repository specification can not be an empty string",
+                "X::LibEmpty: Repository specification can not be an empty string.  Did you mean 'use lib \".\"' ?",
             ));
         }
         // Re-prepending the path that is already at the front of the chain
