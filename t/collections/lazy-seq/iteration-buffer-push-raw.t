@@ -3,9 +3,10 @@ use Test;
 
 # `IterationBuffer.push(Mu \value)` and `.unshift(Mu \value)` bind their
 # argument raw: the buffer holds the caller's container, so a later
-# assignment to the variable shows through (#17658).
+# assignment to the variable shows through (#17658). So does
+# `.BIND-POS(int $pos, Mu \value)` for its value (#20018).
 
-plan 7;
+plan 10;
 
 {
     my $b := IterationBuffer.new;
@@ -60,4 +61,28 @@ plan 7;
     @a.push($v);
     $v = 2;
     is @a, [1], 'Array.push still copies into a fresh container';
+}
+
+{
+    my $b := IterationBuffer.new;
+    my $s = 1;
+    $b.BIND-POS(0, $s);
+    $s = 5;
+    is $b.AT-POS(0), 5, 'BIND-POS binds the variable\'s container';
+}
+
+{
+    my $b := IterationBuffer.new;
+    $b.push(0);
+    $b.push(0);
+    my $i = 1;
+    $b.BIND-POS($i, 7);
+    $i = 0;
+    is-deeply $b.List, (0, 7), 'its position is a plain value';
+}
+
+{
+    my $b := IterationBuffer.new;
+    $b.BIND-POS(0, 42);
+    is-deeply $b.List, (42,), 'a literal value binds as itself';
 }
