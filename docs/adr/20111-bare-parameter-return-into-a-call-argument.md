@@ -1,6 +1,6 @@
 # ADR-20111: A parameter returned bare into a call argument owes its Scalar instead of allocating it
 
-- **Status**: Proposed (2026-12-03)
+- **Status**: Accepted (approved by the maintainer, 2026-12-03: Option S)
 - **Issue**: [#20111](https://github.com/tokuhirom/mutsu/issues/20111) (carrier); perf goal
   [#20099](https://github.com/tokuhirom/mutsu/issues/20099)
 - **Related**:
@@ -99,7 +99,7 @@ fit inline (a big `Int`, a `Str`, any pointer kind) is never tagged: the cell is
   constant, a slot, or anything `precomp_codec` encodes. The codec must still reject it, rather
   than encode it as an `Int`, so that a missed payment is loud.
 
-### Option S (recommended): a per-frame "owed Scalar" stack-slot bitset, scoped to direct call arguments
+### Option S (chosen): a per-frame "owed Scalar" stack-slot bitset, scoped to direct call arguments
 
 The debt lives beside the operand stack, not in the value, and it is confined to the one shape
 that needs it.
