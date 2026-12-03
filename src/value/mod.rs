@@ -57,11 +57,9 @@ pub(crate) fn lazylist_is_consumed(gc_ptr: &crate::gc::Gc<LazyList>) -> bool {
 ///
 /// A LazyList in this exact shape is single-pass like any other Seq: the
 /// first `seq_method_consumes` touch claims it here, and a second throws.
-/// Three shapes are exempt: a genuinely infinite/lazy source (still pulling
+/// Two shapes are exempt: a genuinely infinite/lazy source (still pulling
 /// on demand, so not `is_cache_only`) is guarded by `X::Cannot::Lazy`
-/// instead; one bound into an `@` array (`in_array_context`) is that array's
-/// own backing store, not a Seq — reading it repeatedly is Array semantics;
-/// and an explicit `.cache` call already re-tagged the list
+/// instead; and an explicit `.cache` call already re-tagged the list
 /// `is_cached_no_sink` ([`LazyList::cache_lazy_view`], which a `.lazy`-marked
 /// list reaches too since `is_lazy_marked` alone makes `is_genuinely_lazy`
 /// true) — that IS the raku-visible "add `.cache`" fix a `X::Seq::Consumed`
@@ -4452,21 +4450,19 @@ pub(crate) struct LazyList {
     pub(crate) fixtures: Option<crate::value::frame_fixtures::FrameFixtures>,
     pub(crate) cache: Mutex<Option<Vec<Value>>>,
     /// The sequence generator's OWN trailing history, kept separate from
-    /// `cache`. `cache` is the user-visible prefix and may hold an element
-    /// an `@`-array mutation (`@a[i] = v`, `@a[i]:delete`) overwrote in
-    /// place (`Interpreter::restore_lazy_array_slot`); `generation_state`
-    /// always holds the TRUE values the generator itself produced, so a
-    /// self-referential extension (`SequenceSpec::{Arithmetic,GeometricRat,
-    /// ..}` computing the next term from the previous one, or a closure-seq
-    /// generator reading its own trailing history) keeps computing from the
-    /// real prior elements instead of a value the user wrote over a display
-    /// slot (raku: `my @a = 1,2,4...Inf; @a[2]=99; @a[3]` is still `8`, not
-    /// derived from `99`). Grows in lockstep with `cache` (same length at
-    /// every extension step); only `cache` receives an override. `None` for
+    /// `cache`, the user-visible prefix: `generation_state` always holds the
+    /// values the generator itself produced, so a self-referential extension
+    /// (`SequenceSpec::{Arithmetic,GeometricRat,..}` computing the next term
+    /// from the previous one, or a closure-seq generator reading its own
+    /// trailing history) computes from the real prior elements. (An `@`
+    /// array's element store lands in its own `ArrayData`, never in this
+    /// list: `my @a = 1,2,4...Inf; @a[2]=99; @a[3]` is still `8`, ADR-19760.)
+    /// Grows in lockstep with `cache` (same length at every extension
+    /// step). `None` for
     /// every LazyList kind that does not derive its next elements from its
     /// own prior elements (gather coroutine, map/grep pipe, cat-pull,
     /// WALK-pending, scan -- those already keep their generator state in
-    /// their own dedicated spec, untouched by a cache override).
+    /// their own dedicated spec).
     pub(crate) generation_state: Mutex<Option<Vec<Value>>>,
     /// Pre-compiled bytecode for the gather body (used by VM-native forcing).
     pub(crate) compiled_code: Option<Arc<CompiledCode>>,
@@ -4524,13 +4520,6 @@ pub(crate) struct LazyList {
     /// but is orthogonal to it (a `.cache` view and an itemized scalar are
     /// different reasons to skip the same forcing).
     pub(crate) itemized: bool,
-    /// The indices an `@`-array's `:delete` emptied while it stays lazy
-    /// (`@a[i]:delete` reifies through `i` without collapsing the array), so
-    /// `:exists` answers `False` for them. It belongs to the list, not to the
-    /// variable's name: every holder of the array sees the same holes, and a
-    /// fresh array starts without any (ADR-0097; it was the
-    /// `__mutsu_deleted_index::` env key).
-    pub(crate) deleted_indices: Mutex<Option<std::collections::HashSet<usize>>>,
     /// For the `.clone` of a lazy closure-sequence array: the list it was cloned
     /// from. Rakudo's `Array.clone` shares the reifier, so the elements either
     /// array generates past the clone point are the same values in both; the

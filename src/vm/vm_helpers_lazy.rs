@@ -1180,172 +1180,6 @@ impl Interpreter {
         )
     }
 
-    /// If the variable `name` holds a lazy `@`-array backed by a cache-bearing
-    /// spec (infinite sequence/closure/scan), reify enough of its prefix into a
-    /// temporary real Array and write it back, so a subsequent element mutation
-    /// (`@a[i] = v`, `:delete`) can run the existing (LazyList-unaware)
-    /// element-assign/delete machinery unchanged. `touched_index`, when the
-    /// caller can cheaply determine it (a plain non-negative Int subscript on
-    /// top of the stack), bounds the reify to exactly the elements that
-    /// mutation needs -- matching raku, which reifies only up to the touched
-    /// index and keeps the rest of an infinite source live. Without a concrete
-    /// index (a slice assign, a WhateverCode delete index, ...) this falls back
-    /// to the historical capped prefix so a genuinely infinite source cannot
-    /// hang or blow memory.
-    ///
-    /// Returns the original `LazyList`'s `Gc` handle when it reified one, so
-    /// the caller can hand it to [`Self::restore_lazy_array_slot`] afterwards
-    /// and rebuild a still-lazy value around the mutated prefix and the SAME
-    /// live source -- an element write/delete on a lazy array must not
-    /// collapse it into a finite Array (raku: `@a.is-lazy` stays `True`,
-    /// `@a.elems` keeps throwing `X::Cannot::Lazy`, and a later out-of-range
-    /// read keeps pulling from the live source). (L2, bounded reify follow-up)
-    ///
-    /// `sym` is `name`'s interned form, passed in rather than re-interned: this
-    /// probe runs on EVERY element store and delete, and a lazy `@`-array is
-    /// rare, so the probe itself must not cost a string hash.
-    pub(super) fn reify_lazy_array_slot(
-        &mut self,
-        name: &str,
-        sym: crate::symbol::Symbol,
-        touched_index: Option<i64>,
-    ) -> Result<Option<crate::gc::Gc<LazyList>>, RuntimeError> {
-        let lazy = match self.env().get_sym(sym).map(Value::view) {
-            // Any `@`-array-context lazy list must materialize before an element
-            // mutation, not just the cache-backed infinite specs: a finite
-            // `(1..10).lazy` / `lazy gather {...}` is also a `LazyList` value with
-            // no backing Array, so a bare elem-assign would autovivify a fresh
-            // empty Array (losing the elements) instead of writing through.
-            Some(ValueView::LazyList(ll)) if ll.in_array_context() => Some(ll.clone()),
-            _ => None,
-        };
-        let Some(ll) = lazy else {
-            return Ok(None);
-        };
-        // A `.lazy`-on-a-finite-list is a pure cache-only `LazyList` (no source
-        // that can extend it). Its cache IS the complete data, so use it
-        // directly: `force_lazy_list_vm_n(cap)` would return an empty prefix
-        // (its cache-hit path needs `cache.len() >= needed`, which a short
-        // finite cache never satisfies) and drop the elements.
-        let has_extendable_source = ll.sequence_spec.is_some()
-            || ll.closure_seq.is_some()
-            || ll.scan_spec.is_some()
-            || ll.lazy_pipe.is_some()
-            || ll.coroutine.is_some()
-            || ll.walk_pending.is_some()
-            || ll.cat_pull.is_some()
-            || ll.compiled_code.is_some();
-        let items = if has_extendable_source {
-            const MAX_ARRAY_EXPAND: usize = 100_000;
-            let needed = match touched_index {
-                Some(i) if i >= 0 => (i as usize).saturating_add(1),
-                _ => MAX_ARRAY_EXPAND,
-            };
-            self.force_lazy_list_vm_n(&ll, needed)?
-        } else {
-            ll.cache.lock().unwrap().clone().unwrap_or_default()
-        };
-        self.env_mut()
-            .insert(name.to_string(), Value::real_array(items));
-        Ok(Some(ll))
-    }
-
-    /// Counterpart to [`Self::reify_lazy_array_slot`]: once the generic
-    /// element-assign/delete machinery has finished mutating the temporary
-    /// real Array that function installed, rebuild a still-lazy `LazyList`
-    /// around the mutated prefix and `source` (the SAME live sequence
-    /// spec/closure/gather coroutine/... the array was reified from), and
-    /// write it back over the temporary Array. No-op if the slot no longer
-    /// holds a plain Array (e.g. the mutation deleted the variable, or wrapped
-    /// it in a container the reify step did not anticipate) -- in that rare
-    /// case the array simply stays the finite prefix, no worse than before
-    /// this bounded-reify change.
-    ///
-    /// Also refreshes the caller's local slot (`code`/`slot`), not just env:
-    /// the element-assign/delete machinery this wraps writes its result
-    /// through the dual store's local-slot fast paths, so leaving the slot
-    /// holding the stale temporary Array would let a later per-statement
-    /// `locals`->`env` reconcile clobber the LazyList this function just
-    /// installed (surfaced by a `@a.is-lazy`/`.gist` touch between the
-    /// mutation and a later out-of-range read silently losing laziness).
-    pub(super) fn restore_lazy_array_slot(
-        &mut self,
-        code: &CompiledCode,
-        name: &str,
-        source: crate::gc::Gc<LazyList>,
-    ) {
-        let Some(current) = self.env().get(name).cloned() else {
-            return;
-        };
-        let ValueView::Array(items, _) = current.view() else {
-            return;
-        };
-        // A plain Array applies its `is default(...)` value to a hole
-        // transparently at READ time, via the embedded `ArrayData::default`
-        // field (`typed_container_default`) -- `LazyList` has no equivalent
-        // field, and the general lazy-array index-read path
-        // (`vm_var_index_ops.rs`) rebuilds a bare `Vec<Value>` from `cache`
-        // with no default metadata at all. So bake the default into a hole
-        // HERE, once, while the mutated prefix is still a real Array that
-        // knows its own default. Only a genuine hole (untracked by the
-        // array's `initialized` set) is substituted -- an explicit
-        // `@a[i] = Any` write stays `Any`, matching raku
-        // (`my @a is default(99) = 1,2,3; @a[1] = Any; @a[1]` is `Any`, not
-        // `99`, while `@a[1]:delete; @a[1]` IS `99`).
-        let initialized = items.initialized.clone();
-        // The prefix's holes are what `:delete` emptied, and they stay with
-        // the list for `:exists` (`LazyList::deleted_indices`).
-        for i in 0..items.len() {
-            if items.hole_at(i) {
-                source.mark_deleted_index(i);
-            } else {
-                source.clear_deleted_index(i);
-            }
-        }
-        // `typed_container_default` only reads the embedded `container_default`
-        // (plus type metadata); fall back to the name-keyed `var_default`
-        // table too, matching `exec_delete_index_named_op_inner`'s own
-        // `saved_default` computation -- a container that arrived here
-        // without ever having its embedded default re-tagged (e.g. an
-        // `is default(...)` declared before the array was ever reified)
-        // must still find it by name.
-        let default = self
-            .container_default(&current)
-            .or_else(|| self.var_default(name).cloned())
-            .unwrap_or_else(|| self.typed_container_default(&current));
-        let items: Vec<Value> = items
-            .iter()
-            .enumerate()
-            .map(|(i, v)| {
-                let is_hole = match v.view() {
-                    ValueView::Nil => true,
-                    ValueView::Package(_) => !initialized.as_ref().is_some_and(|s| s.contains(&i)),
-                    _ => false,
-                };
-                if is_hole { default.clone() } else { v.clone() }
-            })
-            .collect();
-        {
-            let mut cache = source.cache.lock().unwrap();
-            let cached = cache.get_or_insert_with(Vec::new);
-            // Overwrite only the mutated prefix (`items`). A longer tail the
-            // cache already held -- from an earlier out-of-range read, or an
-            // earlier `@a[j] = v` override at some `j` beyond this prefix --
-            // must survive untouched; replacing the whole cache would both
-            // discard that already-pulled tail (forcing a wasted re-pull)
-            // and silently revert any such earlier override.
-            if cached.len() < items.len() {
-                cached.resize(items.len(), Value::NIL);
-            }
-            for (i, v) in items.iter().enumerate() {
-                cached[i] = v.clone();
-            }
-        }
-        let restored = Value::lazy_list(source);
-        self.env_mut().insert(name.to_string(), restored.clone());
-        self.locals_set_by_name(code, name, restored);
-    }
-
     /// Whether `method` forces the LazyList whole first: the lazy step's
     /// reify table (`method_table::lazy_pull::reifies`, ADR-13891 §3), which
     /// the VM's lanes share. On an infinite pipe/sequence the caller throws
@@ -1679,39 +1513,19 @@ impl Interpreter {
         if r.is_ok() {
             list.mark_exhausted();
         }
-        // An array-context lazy list IS the array's element store: a Nil the
-        // pipe produced resets its fresh element container to Any, like any
-        // other store into an untyped array element (ADR-0049 slice 3:
-        // `decay_nil_vec_elements`, sharing the same store-time decay
-        // authority as every other construction/assignment site instead of
-        // hardcoding `Any` here independently).
-        // ...and, by the same token, it itemizes each element it hands out
-        // (ADR-0040 slices 1-2): the lazy source is the only construction path
-        // whose elements never pass a store-side hook, because the assignment
-        // stored ONE lazy value and the elements first exist here.
-        if list.in_array_context() {
-            return match r {
-                Ok(items) => Ok(Self::itemize_lazy_array_elements(
-                    self.decay_nil_vec_elements(items),
-                )),
-                err => err,
-            };
-        }
         r
     }
 
-    /// The element-store itemization (ADR-0040) for the elements an
-    /// ARRAY-CONTEXT lazy list hands out.
+    /// The element-store itemization (ADR-0040) for the elements an `Array`'s
+    /// lazy tail hands it (`Interpreter::reify_array_to`).
     ///
     /// A real `Array` stores every element in a container, which is why
     /// `my @a = 1, (2, 3); @a[1].raku` is `$(2, 3)`. A lazy source assigned to
     /// an `@` variable (`my @a = lazy gather {...}`) reaches none of the
-    /// store-side hooks -- the assignment stored a single `LazyList`, and the
-    /// elements are first materialized by the force -- so the itemization has
-    /// to happen here instead. `array_context` is what makes this sound: the
-    /// SAME `LazyList` shape backs a bare lazy `Seq`, whose elements are
-    /// values and must stay bare (`my $s = lazy gather {...}; $s[1].raku` is
-    /// `(2, 3)`).
+    /// store-side hooks -- the elements first exist when the tail is pulled --
+    /// so the itemization happens there. The source itself hands out bare
+    /// values: the same `LazyList` backs a lazy `Seq`, whose elements stay
+    /// bare (`my $s = lazy gather {...}; $s[1].raku` is `(2, 3)`).
     ///
     /// Pre-scanned with `needs_element_itemization` so the overwhelmingly
     /// common case -- a flat sequence of scalars -- keeps the vector it was

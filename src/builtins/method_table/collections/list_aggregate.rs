@@ -523,7 +523,6 @@ pub(crate) fn permutations(target: &Value, args: &[Value]) -> Option<Result<Valu
             hyper_kind: Default::default(),
             hyper_config: None,
             cached_no_sink: false,
-            deleted_indices: Default::default(),
             generator_origin: None,
             exhausted: Default::default(),
             itemized: false,

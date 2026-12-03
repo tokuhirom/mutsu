@@ -89,7 +89,7 @@ impl Interpreter {
     /// `var_name` does once the slots hold the hole marker, shared by the
     /// plain `:delete` and its adverb companions (`:v:delete`, #11320):
     /// drop the slots from the `initialized` set (which `:exists` reads,
-    /// through `ArrayData::hole_at` or a lazy array's `deleted_indices`), and
+    /// through `ArrayData::hole_at`), and
     /// trim trailing holes.
     // Cost: O(k + n), k = addressed indices, n = array length (the first
     // delete materializes the `initialized` set; the trim walks the tail).
@@ -287,7 +287,7 @@ impl Interpreter {
             *top = index;
         }
         let place = self.store_place(code, slot, false, &var_name);
-        let home = self.enter_delete_home(code, name_idx, slot, &var_name, place)?;
+        let home = self.enter_delete_home(code, slot, &var_name, place)?;
         let place = home.place;
         let result = self.exec_delete_index_named_op_inner(code, name_idx, slot, place);
         self.exit_delete_home(code, slot, &var_name, home);

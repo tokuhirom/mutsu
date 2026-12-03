@@ -414,7 +414,6 @@ mod vm_kernel_hash;
 mod vm_kernel_str;
 #[cfg(feature = "jit")]
 mod vm_kernel_upvalue;
-mod vm_lazy_front_mutate;
 mod vm_lazy_index_prefix;
 mod vm_lazy_slip;
 mod vm_lazy_strict_force;

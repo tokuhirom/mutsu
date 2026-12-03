@@ -283,7 +283,7 @@ fn array_descriptor(target: &Value) -> Option<(Option<Value>, Option<String>)> {
 fn default(
     _interp: &mut Interpreter,
     target: &Value,
-    list: &LazyList,
+    _list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
     if !args.is_empty() {
@@ -300,7 +300,7 @@ fn default(
 fn of(
     _interp: &mut Interpreter,
     target: &Value,
-    list: &LazyList,
+    _list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
     if !args.is_empty() {

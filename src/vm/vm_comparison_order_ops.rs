@@ -724,12 +724,10 @@ impl Interpreter {
     /// The `.WHAT`-flavoured type tag of a *genuinely lazy* iterable (one that
     /// `eqv` cannot compare without iterating forever), or `None` when the value
     /// is not lazy. The tag follows `.WHAT`: a bare lazy `Seq` is `Seq`, a
-    /// `.List`-coerced one is `List`, a `.Array`/`@`-coerced one is `Array`.
+    /// `.List`-coerced one is `List`, a lazy-tailed `Array` is `Array`.
     fn lazy_eqv_type(v: &Value) -> Option<&'static str> {
         match v.view() {
-            ValueView::LazyList(ll) if ll.eqv_would_hang() => Some(if ll.in_array_context() {
-                "Array"
-            } else if ll.in_list_context() {
+            ValueView::LazyList(ll) if ll.eqv_would_hang() => Some(if ll.in_list_context() {
                 "List"
             } else {
                 "Seq"
@@ -770,9 +768,7 @@ impl Interpreter {
             && !ll.eqv_would_hang()
         {
             let items = self.force_lazy_list_vm(&ll)?;
-            return Ok(if ll.in_array_context() {
-                Value::real_array(items)
-            } else if ll.in_list_context() {
+            return Ok(if ll.in_list_context() {
                 Value::array(items)
             } else {
                 Value::seq(items)

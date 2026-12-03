@@ -520,7 +520,6 @@ impl Interpreter {
             return;
         };
         if let ValueView::LazyList(list) = top.view()
-            && !list.in_array_context()
             && !list.is_itemized()
             && !list.is_cached_no_sink()
             // Only a list the array keeps lazy becomes its tail; any other
