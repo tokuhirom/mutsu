@@ -58,7 +58,7 @@ impl PartialEq for Value {
             (ValueView::Array(a, ..), ValueView::Slip(b))
             | (ValueView::Slip(b), ValueView::Array(a, ..)) => *a.items() == b[..],
             (ValueView::Seq(a), ValueView::Slip(b)) | (ValueView::Slip(b), ValueView::Seq(a)) => {
-                &a[..] == b.as_ref().as_slice()
+                a[..] == b[..]
             }
             (ValueView::Hash(a), ValueView::Hash(b)) => *a == *b,
             (ValueView::Rat(a1, b1), ValueView::Rat(a2, b2)) => {

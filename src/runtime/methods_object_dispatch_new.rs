@@ -1726,7 +1726,7 @@ impl Interpreter {
                         super::attribute_storage_key(&class_attrs_info, attr_name, attr.sigil);
                     let flat_items = if attr.sigil == '@' {
                         match attrs.get(storage_key).map(Value::view) {
-                            Some(ValueView::Slip(items)) => Some((**items).clone()),
+                            Some(ValueView::Slip(items)) => Some(items.to_vec()),
                             Some(ValueView::Seq(items)) => Some(items.to_vec()),
                             _ => None,
                         }

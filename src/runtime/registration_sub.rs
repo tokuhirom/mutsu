@@ -2794,7 +2794,7 @@ impl Interpreter {
                 let raw_items: Vec<Value> = match v.view() {
                     ValueView::Array(items, _) => items.as_ref().clone().into_items(),
                     ValueView::Seq(items) => items.to_vec(),
-                    ValueView::Slip(items) => items.as_ref().clone(),
+                    ValueView::Slip(items) => items.to_vec(),
                     ValueView::Hash(map) => map
                         .iter()
                         .map(|(k, v)| Value::pair(k.clone(), v.clone()))
@@ -2806,7 +2806,7 @@ impl Interpreter {
                     .into_iter()
                     .flat_map(|item| {
                         if let ValueView::Slip(inner) = item.view() {
-                            inner.as_ref().clone()
+                            inner.to_vec()
                         } else {
                             vec![item]
                         }
