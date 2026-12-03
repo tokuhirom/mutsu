@@ -1,0 +1,206 @@
+//! A topicalizer over a short-circuit choice (`given $a // 2`, `$a || $b`,
+//! `$a && $b`, `$c ?? $a !! $b`).
+//!
+//! rakudo's `//`, `||`, `&&`, their word forms and `?? !!` return the operand
+//! they chose, container and all, so `given $a // 2 { $_ = 5 }` writes `$a`
+//! when `$a` was chosen and dies (the topic is a read-only value) when `2`
+//! was. Which operand wins is known only at run time, so the topic is compiled
+//! branch by branch: each branch that leaves a plain scalar variable tags it
+//! as the topic's source (`OpCode::TagContainerRef`), and a branch that leaves
+//! any other value clears the tag (`OpCode::ClearContainerRefTag`). The
+//! `Given` op then aliases the tagged variable, or treats the untagged topic as
+//! read-only (#20102).
+
+use super::*;
+
+/// The operands of a choice topic, as `(test, chosen-if-test-wins,
+/// chosen-otherwise)` jump shapes.
+enum Choice<'a> {
+    /// `left // right`, `left || right`, `left or right`: the left operand
+    /// is the result when its test passes, else the right one.
+    LeftIfTest {
+        left: &'a Expr,
+        right: &'a Expr,
+        defined_test: bool,
+    },
+    /// `left && right`, `left and right`: the left operand is the result when
+    /// it is false, else the right one.
+    LeftIfFalse { left: &'a Expr, right: &'a Expr },
+    /// `cond ?? then !! else`.
+    Ternary {
+        cond: &'a Expr,
+        then_expr: &'a Expr,
+        else_expr: &'a Expr,
+    },
+}
+
+impl Compiler {
+    /// The plain scalar variable a choice operand leaves, which the topic may
+    /// alias: a `$x` lexical (not an attribute, a dynamic, a compile-time or a
+    /// `with` temp), or the scalar a declaration (`my $e = 3`) or a plain
+    /// assignment (`$e = 3`) evaluates to, parenthesized or not.
+    // Cost: O(d + |name|), d = the operand's grouping depth.
+    fn choice_operand_source(mut expr: &Expr) -> Option<&str> {
+        while let Expr::Grouped(inner) = expr {
+            expr = inner;
+        }
+        let name = match expr {
+            Expr::Var(name) => name,
+            Expr::AssignExpr {
+                name,
+                is_bind: false,
+                ..
+            } => name,
+            Expr::DoStmt(stmt) => match stmt.as_ref() {
+                Stmt::VarDecl {
+                    name,
+                    anonymous: false,
+                    bind: None,
+                    constant: None,
+                    ..
+                } => name,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        (!name.is_empty()
+            && name != "_"
+            && !name.starts_with(['@', '%', '&', '!', '.', '*', '?', '^', '=', '\\'])
+            && !name.contains("::")
+            && !crate::with_desugar::is_tmp_name(name))
+        .then_some(name.as_str())
+    }
+
+    /// The choice `topic` makes, peeled of grouping parentheses, when at least
+    /// one of the operands it can return is a plain scalar variable.
+    // Cost: O(d), d = the topic's grouping depth.
+    fn topic_choice(mut topic: &Expr) -> Option<Choice<'_>> {
+        while let Expr::Grouped(inner) = topic {
+            topic = inner;
+        }
+        let choice = match topic {
+            Expr::Binary {
+                left, op, right, ..
+            } => match op {
+                TokenKind::SlashSlash => Choice::LeftIfTest {
+                    left,
+                    right,
+                    defined_test: true,
+                },
+                TokenKind::OrOr | TokenKind::OrWord => Choice::LeftIfTest {
+                    left,
+                    right,
+                    defined_test: false,
+                },
+                TokenKind::AndAnd | TokenKind::AndWord => Choice::LeftIfFalse { left, right },
+                _ => return None,
+            },
+            Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => Choice::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            },
+            _ => return None,
+        };
+        let (a, b) = match &choice {
+            Choice::LeftIfTest { left, right, .. } | Choice::LeftIfFalse { left, right } => {
+                (*left, *right)
+            }
+            Choice::Ternary {
+                then_expr,
+                else_expr,
+                ..
+            } => (*then_expr, *else_expr),
+        };
+        (Self::choice_operand_source(a).is_some() || Self::choice_operand_source(b).is_some())
+            .then_some(choice)
+    }
+
+    /// Whether `topic` is a choice whose winning operand may be a variable
+    /// the topic aliases (see the module doc).
+    // Cost: O(d), d = the topic's grouping depth.
+    pub(super) fn is_choice_topic(topic: &Expr) -> bool {
+        Self::topic_choice(topic).is_some()
+    }
+
+    /// Tag (or clear the tag for) the operand a choice branch just left on
+    /// the stack.
+    // Cost: O(|name|).
+    fn emit_choice_branch_tag(&mut self, operand: &Expr) {
+        match Self::choice_operand_source(operand) {
+            Some(name) => {
+                let slot = self.local_map.get(name).copied();
+                let name_idx = self.code.add_constant(Value::str(name.to_string()));
+                self.code.emit(OpCode::TagContainerRef(name_idx, slot));
+            }
+            None => {
+                self.code.emit(OpCode::ClearContainerRefTag);
+            }
+        }
+    }
+
+    /// Compile a choice topic (`Self::is_choice_topic`), leaving the chosen
+    /// operand's value on the stack and the topic-source tag naming it when it
+    /// is a variable.
+    // Cost: O(n), n = AST nodes of the topic.
+    pub(super) fn compile_choice_topic(&mut self, topic: &Expr) {
+        let Some(choice) = Self::topic_choice(topic) else {
+            self.compile_expr(topic);
+            return;
+        };
+        match choice {
+            Choice::LeftIfTest {
+                left,
+                right,
+                defined_test,
+            } => {
+                // `JumpIfNotNil` / `JumpIfTrue` peek: the winning left operand
+                // stays on the stack.
+                self.compile_expr(left);
+                let jump_left = self.code.emit(if defined_test {
+                    OpCode::JumpIfNotNil(0)
+                } else {
+                    OpCode::JumpIfTrue(0)
+                });
+                self.code.emit(OpCode::Pop);
+                self.compile_expr(right);
+                self.emit_choice_branch_tag(right);
+                let jump_end = self.code.emit(OpCode::Jump(0));
+                self.code.patch_jump(jump_left);
+                self.emit_choice_branch_tag(left);
+                self.code.patch_jump(jump_end);
+            }
+            Choice::LeftIfFalse { left, right } => {
+                self.compile_expr(left);
+                self.code.emit(OpCode::Dup);
+                let jump_left = self.code.emit(OpCode::JumpIfFalse(0));
+                self.code.emit(OpCode::Pop);
+                self.compile_expr(right);
+                self.emit_choice_branch_tag(right);
+                let jump_end = self.code.emit(OpCode::Jump(0));
+                self.code.patch_jump(jump_left);
+                self.emit_choice_branch_tag(left);
+                self.code.patch_jump(jump_end);
+            }
+            Choice::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                self.compile_expr(cond);
+                let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
+                self.compile_expr(then_expr);
+                self.emit_choice_branch_tag(then_expr);
+                let jump_end = self.code.emit(OpCode::Jump(0));
+                self.code.patch_jump(jump_else);
+                self.compile_expr(else_expr);
+                self.emit_choice_branch_tag(else_expr);
+                self.code.patch_jump(jump_end);
+            }
+        }
+    }
+}

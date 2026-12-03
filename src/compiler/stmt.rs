@@ -3606,7 +3606,12 @@ impl Compiler {
                     // raw store left it: an rw call's deferred element token
                     // (`without slot(4) { $_ = 5 }`) must reach the topic
                     // unresolved, so the body's write lands in the element.
+                    // A short-circuit choice (`given $a // 2`) tags whichever
+                    // operand won, at run time (#20102).
+                    let choice_topic =
+                        !is_copy_topic && !alias_unobservable && Self::is_choice_topic(topic);
                     match topic {
+                        _ if choice_topic => self.compile_choice_topic(topic),
                         Expr::Var(name) if crate::with_desugar::is_tmp_name(name) => {
                             match self.local_map.get(name).copied() {
                                 Some(slot) => {
@@ -3651,7 +3656,7 @@ impl Compiler {
                     };
                     // `is copy` makes a detached copy, so suppress the
                     // source-writeback tag even for a bare-variable topic.
-                    let source_name = if is_copy_topic || alias_unobservable {
+                    let source_name = if is_copy_topic || alias_unobservable || choice_topic {
                         None
                     } else {
                         topic
@@ -3667,10 +3672,11 @@ impl Compiler {
                     }
                     // The topic names its source only if it ends in a tag (the
                     // one just emitted, or an assignment topic's own).
-                    tagged_source = matches!(
-                        self.code.ops.last(),
-                        Some(OpCode::TagContainerRef(..) | OpCode::TagContainerRefReversed(..))
-                    );
+                    tagged_source = choice_topic
+                        || matches!(
+                            self.code.ops.last(),
+                            Some(OpCode::TagContainerRef(..) | OpCode::TagContainerRefReversed(..))
+                        );
                     // A scalar assignment expression evaluates to its target
                     // container, just as a bare `$x` does. Its trailing tag
                     // identifies the writeback source. Array/hash assignments
@@ -3701,7 +3707,11 @@ impl Compiler {
                     // (`given my $x = ...`), or an `is copy` writable copy.
                     // `given @a` / `given 42` / `given expr()` are read-only (Raku
                     // errors on `$_ = ...`).
+                    // A choice topic is read-only exactly when the operand it
+                    // chose is not a variable: the `Given` op decides that from
+                    // the tag the chosen branch left (or cleared).
                     topic_readonly = !is_copy_topic
+                        && !choice_topic
                         && !matches!(topic, Expr::Var(name) if !self.with_value_temps.contains(name))
                         && topic_decl_scalar.is_none()
                         && !(scalar_assignment_topic && tagged_source);

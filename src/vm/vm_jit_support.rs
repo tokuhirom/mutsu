@@ -160,6 +160,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::ArrayPush { .. }
             | OpCode::TagContainerRef(..)
             | OpCode::TagContainerRefReversed(..)
+            | OpCode::ClearContainerRefTag
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::AttrContainerRef(..)

@@ -3681,6 +3681,10 @@ pub(crate) enum OpCode {
     /// Tag the current value as coming from a reversed named container (for
     /// `@a.reverse` writeback); same slot-baking contract as `TagContainerRef`.
     TagContainerRefReversed(u32, Option<u32>),
+    /// Drop the pending topic-source tag: the branch of a choice topic
+    /// (`given $a // 2`) that picked a value rather than a variable, so the
+    /// `given` neither aliases nor writes back to an earlier tag (#20102).
+    ClearContainerRefTag,
     /// Topicalize a container *element* (`given %h<k>` / `given @a[i]`) as an
     /// lvalue: pop the index and then the container value from the stack, read
     /// element `container[index]`,
