@@ -559,9 +559,15 @@ impl Interpreter {
             if pd.name.starts_with("__") && !pd.is_type_only() {
                 continue;
             }
-            // Only a bare identifier (letters/digits/_/-) starting uppercase is
-            // considered; anything decorated is skipped as potentially valid.
-            if tc.is_empty()
+            // A `::`-qualified name (`Foo::Nope`) is checked as a whole
+            // (#20015): see `qualified_param_type_is_known`.
+            if crate::qualified::is_qualified_str(tc) {
+                if self.qualified_param_type_is_known(tc, declared_types, declared_packages) {
+                    continue;
+                }
+            } else if tc.is_empty()
+                // Only a bare identifier (letters/digits/_/-) starting uppercase is
+                // considered; anything decorated is skipped as potentially valid.
                 || !tc.starts_with(|c: char| c.is_ascii_uppercase())
                 || !tc
                     .chars()
