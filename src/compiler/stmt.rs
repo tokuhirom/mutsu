@@ -840,7 +840,17 @@ impl Compiler {
     /// scalar — treated conservatively as forcing.
     pub(super) fn stmt_value_is_bare_container_read(expr: &Expr) -> bool {
         match expr {
-            Expr::Grouped(inner) => Self::stmt_value_is_bare_container_read(inner),
+            // A bare `X does R;` statement mixes into its target and leaves
+            // it there: rakudo does not sink it, so a Failure target (now a
+            // `Failure+{R}`) does not throw (`$f does R;`). The parenthesized
+            // `(X does R);` is an ordinary expression statement and does.
+            Expr::Binary { op, .. } => {
+                matches!(op, crate::token_kind::TokenKind::Ident(name) if name == "does")
+            }
+            Expr::Grouped(inner) => {
+                !matches!(inner.as_ref(), Expr::Binary { .. })
+                    && Self::stmt_value_is_bare_container_read(inner)
+            }
             Expr::Var(n) if n.starts_with(['$', '@', '%', '&']) => false,
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => true,
             _ => false,

@@ -11,7 +11,7 @@ impl Value {
             id,
             ..
         } = self.view()
-            && class_name.resolve() == "Failure"
+            && crate::value::failure_class::is_failure_class(class_name)
         {
             // Check the global registry first (shared across clones)
             if let Some(handled) = super::is_failure_handled(id) {
@@ -115,7 +115,7 @@ impl Value {
                     };
                     return exited_clean && signal == 0;
                 }
-                if class_name == crate::sym!("Failure") {
+                if crate::value::failure_class::is_failure_class(class_name) {
                     return false;
                 }
                 // `StrDistance.Bool` is its distance's: false when `tr///`

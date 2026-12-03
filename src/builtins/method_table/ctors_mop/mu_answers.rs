@@ -44,7 +44,7 @@ pub(super) static ROWS: &[MethodRow] = &[
 // Cost: O(1).
 fn handle_failure(target: &Value) {
     if let ValueView::Instance { class_name, .. } = target.view()
-        && class_name == crate::sym!("Failure")
+        && crate::value::failure_class::is_failure_class(class_name)
     {
         target.mark_failure_handled();
     }
@@ -135,7 +135,9 @@ pub(crate) fn sink(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
             crate::runtime::native_methods::proc_unsuccessful_sink_error(target)
                 .map_or(Ok(Value::NIL), Err),
         ),
-        ValueView::Instance { class_name, .. } if class_name == crate::sym!("Failure") => {
+        ValueView::Instance { class_name, .. }
+            if crate::value::failure_class::is_failure_class(class_name) =>
+        {
             Some(crate::runtime::Interpreter::unhandled_failure_error(target).map(|()| Value::NIL))
         }
         ValueView::Seq(body) => {

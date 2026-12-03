@@ -116,8 +116,7 @@ fn argfiles_new(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>
 
 // Cost: O(1).
 fn handled(_: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    if !matches!(t.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Failure"))
-    {
+    if !crate::value::failure_class::is_failure_value(t) {
         return None;
     }
     Interpreter::failure_handled_late(t, args).map(Ok)

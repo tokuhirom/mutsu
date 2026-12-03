@@ -627,7 +627,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                     ValueView::Nil | ValueView::Package(_) => false,
                     ValueView::Slip(items) if items.is_empty() => false,
                     ValueView::Instance { class_name, .. }
-                        if class_name == crate::sym!("Failure") =>
+                        if crate::value::failure_class::is_failure_class(class_name) =>
                     {
                         false
                     }

@@ -117,7 +117,7 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
             class_name,
             attributes,
             ..
-        } if class_name == crate::sym!("Failure") => {
+        } if crate::value::failure_class::is_failure_class(class_name) => {
             // `gist`, `raku` and `Str` are rows (`method_table::failure`). Any other
             // method (`Numeric`, `Int`, ...) used in a value context throws the
             // wrapped exception.

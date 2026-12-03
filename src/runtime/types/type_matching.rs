@@ -1557,7 +1557,7 @@ impl Interpreter {
             // values. Needed so `multi method m(Nil)` out-narrows a coercion
             // candidate like `m(Str() $s)` for a literal Nil argument.
             return matches!(value.view(), ValueView::Nil)
-                || matches!(value.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Failure"))
+                || crate::value::failure_class::is_failure_value(value)
                 || matches!(value.view(), ValueView::Package(name) if name == crate::sym!("Nil"));
         }
         // The type object of an `Int`-based enum is an `Int` type

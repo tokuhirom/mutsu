@@ -80,7 +80,7 @@ impl Interpreter {
             return true;
         }
         if let ValueView::Instance { class_name, .. } = val.view()
-            && class_name == crate::sym!("Failure")
+            && crate::value::failure_class::is_failure_class(class_name)
         {
             return true;
         }

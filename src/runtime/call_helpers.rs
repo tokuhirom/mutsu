@@ -403,7 +403,7 @@ impl Interpreter {
             attributes,
             ..
         } = val.view()
-            && class_name == crate::sym!("Failure")
+            && crate::value::failure_class::is_failure_class(class_name)
             && let Some(exception) = attributes.as_map().get("exception")
         {
             let message = if let ValueView::Instance {

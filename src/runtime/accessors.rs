@@ -227,7 +227,7 @@ impl Interpreter {
             attributes,
             ..
         } = v.view()
-            && class_name == crate::sym!("Failure")
+            && crate::value::failure_class::is_failure_class(class_name)
         {
             // The one "is this Failure handled?" answer (`.handled`, method-call
             // explosion and sinking all ask it): `.so`/`.Bool`/`.handled = True`
@@ -330,7 +330,7 @@ impl Interpreter {
         // per-capture `~$match` path.
         if !value
             .plain_instance_class()
-            .is_some_and(|c| c == crate::sym!("Failure"))
+            .is_some_and(crate::value::failure_class::is_failure_class)
         {
             return None;
         }
@@ -395,7 +395,7 @@ impl Interpreter {
             attributes,
             ..
         } = value.view()
-            && class_name == crate::sym!("Failure")
+            && crate::value::failure_class::is_failure_class(class_name)
             && let Some(ex) = attributes.as_map().get("exception")
         {
             return Self::failure_value_to_error(

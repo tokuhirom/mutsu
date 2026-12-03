@@ -244,7 +244,7 @@ impl Interpreter {
         }
         // Native Failure construction (mut path twin of the above).
         if let Some(class_name) = new_on_package
-            && class_name == crate::sym!("Failure")
+            && crate::value::failure_class::is_failure_class(class_name)
         {
             self.dispatch.method_dispatch_pure = true;
             return self.build_native_failure_value(&args);

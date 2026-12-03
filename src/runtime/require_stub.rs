@@ -31,7 +31,7 @@ impl Interpreter {
     fn is_unresolved_symbol(value: &Value) -> bool {
         matches!(
             value.view(),
-            ValueView::Instance { class_name, .. } if class_name == crate::sym!("Failure")
+            ValueView::Instance { class_name, .. } if crate::value::failure_class::is_failure_class(class_name)
         )
     }
 }

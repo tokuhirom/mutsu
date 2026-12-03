@@ -894,7 +894,7 @@ pub(crate) fn is_non_address_value(v: &Value) -> bool {
         | ValueView::Rat(..)
         | ValueView::FatRat(..)
         | ValueView::BigRat(..) => true,
-        ValueView::Instance { class_name, .. } => class_name.resolve() == "Failure",
+        ValueView::Instance { class_name, .. } => crate::value::failure_class::is_failure_class(class_name),
         _ => false,
     }
 }
