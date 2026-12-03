@@ -684,6 +684,12 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }))
         }
         "sort" => {
+            // A lone Callable binds `sort`'s `(&by, +values)` and `(+values)`
+            // candidates equally well: the interpreter's `sort` reports the
+            // ambiguity (#20113).
+            if matches!(arg.view(), ValueView::Sub(_) | ValueView::Routine { .. }) {
+                return None;
+            }
             // An object element may stringify through a user `Str`, which
             // only the interpreter's dispatched `cmp` can call.
             if let ValueView::Array(items, ..) = arg.view()

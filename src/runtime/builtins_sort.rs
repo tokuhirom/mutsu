@@ -159,10 +159,19 @@ impl Interpreter {
                 )
             })
             .collect::<String>();
-        let message = format!(
-            "Ambiguous call to '{}'; these signatures all match:{tied}",
-            Self::multi_call_profile("sort", args)
-        );
+        // rakudo names each argument by its type, a named one by its pair
+        // (`sort(Block, Int, :k)`).
+        let profile = args
+            .iter()
+            .map(|arg| match arg.view() {
+                ValueView::Pair(key, value) if matches!(value.view(), ValueView::Bool(_)) => {
+                    format!(":{}{}", if value.truthy() { "" } else { "!" }, key)
+                }
+                _ => super::value_type_name(arg).to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let message = format!("Ambiguous call to 'sort({profile})'; these signatures all match:{tied}");
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("message".to_string(), Value::str(message.clone()));
         let mut err = RuntimeError::new(message);
