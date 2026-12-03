@@ -7,20 +7,20 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.8%** (1338/1341) |
-| file parity | 99.9% (5190/5193) |
-| assertion parity | 100.0% |
+| **dist parity** (published headline) | **99.7%** (1341/1345) |
+| file parity | 99.9% (5194/5198) |
+| assertion parity | 99.9% |
 | accepted divergences (out of the KPI, ADR-0130) | 14 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 15 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `blocked_load` | 3 |
-| `green` | 1338 |
-| `no_baseline` | 331 |
+| `blocked_load` | 1 |
+| `green` | 1341 |
+| `no_baseline` | 329 |
 | `partial` | 2 |
-| `red` | 1 |
+| `red` | 2 |
 | out of scope (`exclude.txt`, any status) | 15 |
 
 ## Regressed since the previous ledger
@@ -29,10 +29,8 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-- `Array::Agnostic` 0.0.18: green → red (1 file lost parity: `t/01-basic.rakutest`)
-- `CSS::Properties` 0.10.11: green → partial (1 file lost parity: `t/extend.t`)
-- `Code::Coverable` 0.0.14: green → blocked_load
-- `Test::Coverage` 0.0.8: green → blocked_load
+- `Deps` 0.0.1: green → red (1 file lost parity: `t/01-basic.rakutest`)
+- `Grid` 0.0.5: green → red (1 file lost parity: `t/basic.t`)
 
 ## Distributions
 
@@ -160,7 +158,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Arduino::WiFi` | 0.0.1 | no_baseline | — |
 | `are` | 0.0.1 | green | 1/1 |
 | `Arithmetic::PaperAndPencil` | 0.0.2 | green | 5/5 |
-| `Array::Agnostic` | 0.0.18 | red | 0/1 |
+| `Array::Agnostic` | 0.0.18 | green | 1/1 |
 | `Array::Circular` | 0.0.7 | green | 2/2 |
 | `Array::Rounded` | 0.0.3 | green | 1/1 |
 | `Array::Shaped::Console` | 0.0.3 | green | 2/2 |
@@ -255,8 +253,8 @@ lost parity (a file rakudo now fails is not counted).
 | `Clipboard` | 0.1.2 | green | 3/3 |
 | `Clu` | 1.0.1 | no_baseline | — |
 | `cmark::Simple` | 0.0.3 | no_baseline | — |
-| `Code::Coverable` | 0.0.14 | blocked_load | — |
-| `Code::Coverage` | 0.0.9 | blocked_load | — |
+| `Code::Coverable` | 0.0.14 | green | 1/1 |
+| `Code::Coverage` | 0.0.9 | no_baseline | — |
 | `CodeUnit` | 0.0.11 | green | 1/1 |
 | `COIN-OR` | 0.0.4 | no_baseline | — |
 | `Collection` | 0.18.0 | green | 1/1 |
@@ -275,7 +273,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Compress::Zlib` | 2.0.0 | green | 4/4 |
 | `Compress::Zlib::Raw` | 2.0.0 | green | 2/2 |
 | `CompUnit::Util` | 0.7.0 | green | 8/8 |
-| `Concurrent::BoundedChannel` | 0.4.1 | no_baseline | — |
+| `Concurrent::BoundedChannel` | 0.4.1 | green | 1/1 |
 | `Concurrent::Iterator` | 1.1 | green | 3/3 |
 | `Concurrent::PChannel` | 0.0.4 | no_baseline | — |
 | `Concurrent::PriorityQueue` | 0.0.2 | green | 2/2 |
@@ -341,7 +339,7 @@ lost parity (a file rakudo now fails is not counted).
 | `CSS::Module` | 0.7.8 | green | 16/16 |
 | `CSS::Module::CSS3::Selectors` | 0.0.7 | green | 1/1 |
 | `CSS::Nested` | 0.0.1 | green | 1/1 |
-| `CSS::Properties` | 0.10.11 | partial | 24/25 |
+| `CSS::Properties` | 0.10.11 | green | 25/25 |
 | `CSS::Selector::To::XPath` | 0.0.9 | green | 4/4 |
 | `CSS::Specification` | 0.6.0 | green | 2/2 |
 | `CSS::Specification::Compiler` | 0.0.2 | green | 2/2 |
@@ -429,7 +427,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Deepgrep` | 0.1.4 | green | 1/1 |
 | `Definitely` | 2.1.4 | green | 2/2 |
 | `delete-old-until-size` | 0.0.5 | no_baseline | — |
-| `Deps` | 0.0.1 | green | 1/1 |
+| `Deps` | 0.0.1 | red | 0/1 |
 | `deredere` | 0.1.0 | green | 1/1 |
 | `Desktop::Notify` | 1.0.1 | green | 2/2 |
 | `Desktop::Notify::Progress` | 0.0.3 | green | 2/2 |
@@ -489,7 +487,7 @@ lost parity (a file rakudo now fails is not counted).
 | `DSL::Translators` | 0.1.2 | no_baseline | — |
 | `Duck::CSV` | 0.0.2 | green | 1/1 |
 | `Duckie` | 0.0.16 | green | 1/1 |
-| `Duckula` | 1.0.0 | green | 4/4 |
+| `Duckula` | 1.1.0 | green | 4/4 |
 | `EBNF::Grammar` | 0.1.6 | green | 5/5 |
 | `EC` | 0.6.6 | green | 4/4 |
 | `ECMA262Regex` | 1.2 | green | 3/3 |
@@ -648,7 +646,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Graphviz::DOT::Grammar` | 0.1.1 | green | 3/3 |
 | `Gray::Code::RBC` | 0.0.4 | green | 1/1 |
 | `Green` | 0.1.4 | green | 4/4 |
-| `Grid` | 0.0.5 | green | 1/1 |
+| `Grid` | 0.0.5 | red | 0/1 |
 | `Grok` | 0.0.3 | green | 2/2 |
 | `GTK::Simple` | 0.3.0 | green | 3/3 |
 | `GtkLayerShell` | 0.2.8 | no_baseline | — |
@@ -1124,7 +1122,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Number::Denominate` | 2.002002 | green | 5/5 |
 | `Number::More` | 0.2.12 | green | 11/11 |
 | `NYI` | 0.0.2 | green | 1/1 |
-| `Object::Delayed` | 0.0.13 | green | 3/3 |
+| `Object::Delayed` | 0.0.13 | green | 4/4 |
 | `Object::Permission` | 0.0.7 | green | 6/6 |
 | `Object::Permission::Group` | 0.0.7 | green | 3/3 |
 | `Object::Trampoline` | 0.0.12 | green | 3/3 |
@@ -1191,7 +1189,7 @@ lost parity (a file rakudo now fails is not counted).
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.5 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | partial | 47/48 |
+| `ParaSeq` | 0.2.7 | partial | 46/47 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1312,7 +1310,7 @@ lost parity (a file rakudo now fails is not counted).
 | `RakudoContainerfileBuilder` | 1.0.0 | no_baseline | — |
 | `RakudoPrereq` | 1.001005 | green | 2/2 |
 | `Rakuest` | 0.8.2 | green | 5/5 |
-| `Rakuish` | 1.2.0 | green | 45/45 |
+| `Rakuish` | 1.2.6 | partial | 45/46 |
 | `RakuPM` | 1.1.6 | green | 27/27 |
 | `RakuPMVerifyTmp` | 0.1.1 | green | 1/1 |
 | `RakupodObject` | 0.0.7 | no_baseline | — |
@@ -1367,7 +1365,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Scientist` | 0.0.4 | green | 3/3 |
 | `Script::Hash` | 0.0.3 | green | 1/1 |
 | `SDL2-ttf` | 0.0.3 | no_baseline | — |
-| `SelectiveImporting` | 0.1.3 | no_baseline | — |
+| `SelectiveImporting` | 0.1.3 | blocked_load | — |
 | `Selkie` | 0.16.0 | green | 96/96 |
 | `Selkie::UI` | 0.0.4 | green | 7/7 |
 | `SEO::WebChecker` | 1.0.0 | green | 2/2 |
@@ -1514,11 +1512,11 @@ lost parity (a file rakudo now fails is not counted).
 | `Terminal::Widgets` | 0.3.2 | green | 1/1 |
 | `Terminal::Width` | 1.001002 | green | 1/1 |
 | `Test::Assertion` | 0.0.6 | green | 1/1 |
-| `Test::Async` | 0.1.17 | no_baseline | — |
+| `Test::Async` | 0.1.17 | green | 1/1 |
 | `Test::Builder` | 0.0.4 | green | 2/2 |
 | `Test::Class` | 1.0 | green | 1/1 |
 | `Test::ContainerizedService` | 0.2 | green | 2/2 |
-| `Test::Coverage` | 0.0.8 | blocked_load | — |
+| `Test::Coverage` | 0.0.8 | green | 1/1 |
 | `Test::Declare` | 0.0.3 | green | 8/8 |
 | `Test::Describe` | 0.0.1 | green | 3/3 |
 | `Test::Differences` | 1.0.3 | green | 2/2 |

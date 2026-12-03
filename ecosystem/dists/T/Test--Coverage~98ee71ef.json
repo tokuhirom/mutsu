@@ -19,16 +19,39 @@
     "unresolved": []
   },
   "dist": "Test::Coverage",
-  "files": [],
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.57,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-basic.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.86,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
   "load": {
-    "Test::Coverage": "An exception occurred while evaluating a BEGIN"
+    "Test::Coverage": "ok"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-03",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "cf0fb536",
+    "mutsu_commit": "f91415b7",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -39,12 +62,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/T/ES/TEST_COVERAGE/a13ff3d7b5560ab641426b84d6e2e87ff708f777.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 8,
+    "baseline_files": 1,
+    "mutsu_assertions": 8,
+    "parity_files": 1,
     "regressed_files": 0
   },
   "version": "0.0.8"
