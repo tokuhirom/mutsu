@@ -1380,8 +1380,7 @@ impl Interpreter {
             index = coerced?;
         }
         // If target is a Failure, propagate it (// will catch it as undefined)
-        if crate::value::failure_class::is_failure_value(&target)
-        {
+        if crate::value::failure_class::is_failure_value(&target) {
             self.stack.push(target);
             return Ok(());
         }

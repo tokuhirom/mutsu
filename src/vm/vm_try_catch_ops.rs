@@ -312,9 +312,10 @@ impl Interpreter {
                 // answers (`my $s = try { $handled }` is that Failure, #18604).
                 if decay_failure
                     && failure_exception.is_some()
-                    && self.stack.last().is_some_and(|top| {
-                        crate::value::failure_class::is_failure_value(top)
-                    })
+                    && self
+                        .stack
+                        .last()
+                        .is_some_and(|top| crate::value::failure_class::is_failure_value(top))
                 {
                     self.stack.pop();
                     self.stack.push(Value::NIL);

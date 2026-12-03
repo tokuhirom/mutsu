@@ -124,8 +124,7 @@ pub(crate) fn invoke_unadmitted(
     let admitted = if flags.contains(RowFlags::OBJECT_ARGS) {
         args.iter().all(|arg| {
             let arg = arg.descalarize();
-            !arg.is_junction_value()
-                && !crate::value::failure_class::is_failure_value(arg)
+            !arg.is_junction_value() && !crate::value::failure_class::is_failure_value(arg)
         })
     } else {
         args.iter().all(is_builtin_value_argument)

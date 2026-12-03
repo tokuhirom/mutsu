@@ -1587,9 +1587,9 @@ impl Interpreter {
         }
         match val.view() {
             ValueView::Package(_) => Some(smiley == S::Undefined),
-            ValueView::Instance { class_name, .. } => {
-                Some(crate::value::failure_class::is_failure_class(class_name) || smiley == S::Definite)
-            }
+            ValueView::Instance { class_name, .. } => Some(
+                crate::value::failure_class::is_failure_class(class_name) || smiley == S::Definite,
+            ),
             ValueView::Int(_)
             | ValueView::BigInt(_)
             | ValueView::Str(_)

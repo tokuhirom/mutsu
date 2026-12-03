@@ -62,7 +62,9 @@ fn unhandled_failure_exception(target: &Value) -> Option<Value> {
             class_name,
             attributes,
             ..
-        } if crate::value::failure_class::is_failure_class(class_name) && !target.is_failure_handled() => {
+        } if crate::value::failure_class::is_failure_class(class_name)
+            && !target.is_failure_handled() =>
+        {
             attributes.as_map().get("exception").cloned()
         }
         _ => None,
@@ -98,7 +100,11 @@ fn value_defined(v: &Value) -> bool {
     match v.view() {
         ValueView::Nil | ValueView::Package(_) | ValueView::ParametricRole { .. } => false,
         ValueView::Slip(items) if items.is_empty() => false,
-        ValueView::Instance { class_name, .. } if crate::value::failure_class::is_failure_class(class_name) => false,
+        ValueView::Instance { class_name, .. }
+            if crate::value::failure_class::is_failure_class(class_name) =>
+        {
+            false
+        }
         ValueView::VarRef { value, .. } => crate::runtime::types::value_is_defined(value),
         ValueView::Junction { kind, values } => {
             let mut answers = values.iter().map(value_defined);

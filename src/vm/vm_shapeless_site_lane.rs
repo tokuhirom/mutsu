@@ -65,7 +65,9 @@ impl Interpreter {
                 (name, true)
             }
             ValueView::Instance { class_name, .. } => {
-                if crate::value::failure_class::is_failure_class(class_name) || self.stack[base].is_lazy_match_value() {
+                if crate::value::failure_class::is_failure_class(class_name)
+                    || self.stack[base].is_lazy_match_value()
+                {
                     return None;
                 }
                 (class_name, false)

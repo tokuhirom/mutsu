@@ -135,7 +135,9 @@ pub(crate) fn sink(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
             crate::runtime::native_methods::proc_unsuccessful_sink_error(target)
                 .map_or(Ok(Value::NIL), Err),
         ),
-        ValueView::Instance { class_name, .. } if crate::value::failure_class::is_failure_class(class_name) => {
+        ValueView::Instance { class_name, .. }
+            if crate::value::failure_class::is_failure_class(class_name) =>
+        {
             Some(crate::runtime::Interpreter::unhandled_failure_error(target).map(|()| Value::NIL))
         }
         ValueView::Seq(body) => {

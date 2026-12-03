@@ -1238,7 +1238,9 @@ pub(crate) fn shapeless_row(
         ValueView::Hash(_) if container => Symbol::intern("Hash"),
         _ if container => return None,
         // `Mu`'s answers reach a `Failure` too: asking its truth handles it.
-        ValueView::Instance { class_name, .. } if mu && crate::value::failure_class::is_failure_class(class_name) => {
+        ValueView::Instance { class_name, .. }
+            if mu && crate::value::failure_class::is_failure_class(class_name) =>
+        {
             mu_owner
         }
         // Without an interpreter no MRO can be read: `Mu`'s renderings answer
@@ -1308,7 +1310,9 @@ pub(crate) fn shapeless_row(
         {
             class_name
         }
-        ValueView::Instance { class_name, .. } if !crate::value::failure_class::is_failure_class(class_name) => {
+        ValueView::Instance { class_name, .. }
+            if !crate::value::failure_class::is_failure_class(class_name) =>
+        {
             let interp = interp?;
             // A class with its own `iterator` or `list` is listed through it,
             // which the interpreter does (§9.148).
