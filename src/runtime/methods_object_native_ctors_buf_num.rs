@@ -347,9 +347,8 @@ impl Interpreter {
     }
 
     /// Build an `IterationBuffer` from `.new(...)` as pure data: flatten each
-    /// argument (an Array/Seq/Slip is spread, another IterationBuffer's items
-    /// are taken, anything else is a single element) into the buffer's
-    /// `__mutsu_iterationbuffer_items` array.
+    /// argument (an Array/Seq/Slip, or another buffer -- a storage view -- is
+    /// spread, anything else is a single element) into a fresh storage node.
     pub(crate) fn build_native_iterationbuffer_value(class_name: Symbol, args: &[Value]) -> Value {
         let mut items = Vec::new();
         for arg in args {
@@ -357,24 +356,15 @@ impl Interpreter {
                 ValueView::Array(vals, ..) => items.extend(vals.iter().cloned()),
                 ValueView::Seq(vals) => items.extend(vals.iter().cloned()),
                 ValueView::Slip(vals) => items.extend(vals.iter().cloned()),
-                ValueView::Instance {
-                    class_name,
-                    attributes,
-                    ..
-                } if class_name == crate::sym!("IterationBuffer") => {
-                    match attributes
-                        .as_map()
-                        .get("__mutsu_iterationbuffer_items")
-                        .map(Value::view)
-                    {
-                        Some(ValueView::Array(vals, ..)) => items.extend(vals.iter().cloned()),
-                        Some(ValueView::Seq(vals)) => items.extend(vals.iter().cloned()),
-                        Some(ValueView::Slip(vals)) => items.extend(vals.iter().cloned()),
-                        _ => {}
-                    }
-                }
                 _ => items.push(arg.clone()),
             }
+        }
+        // `IterationBuffer` itself is a view of its storage node (ADR-12700
+        // §3.1); a `VMArray`-REPR subclass keeps its elements in an attribute.
+        if class_name == crate::symbol::wk::iteration_buffer_class() {
+            return Value::iteration_buffer_view(crate::gc::Gc::new(crate::value::ArrayData::new(
+                items,
+            )));
         }
         let mut attrs = HashMap::new();
         attrs.insert(

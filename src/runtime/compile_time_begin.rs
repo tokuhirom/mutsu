@@ -140,10 +140,9 @@ impl Interpreter {
         program.extend(lowered);
         // Compiled as the prologue compiles it, so a failure is the same
         // `X::Comp::BeginTime` the prologue would raise.
-        let mut compiler = crate::compiler::Compiler::new();
-        compiler.set_current_package(self.current_package());
-        compiler.is_mainline = true;
-        let (code, compiled_fns) = compiler.compile(&program);
+        // The imports it runs ahead of it bind for the program unit only, as
+        // its own parse-time imports do (ADR-17558 §7.19).
+        let (code, compiled_fns) = self.compile_program_fragment(&program);
         // The unit's variables it reaches are its free variables, which the
         // run resolves by name: bind each to its parse-time copy, starting
         // from what an earlier parse-time `BEGIN` left in it.

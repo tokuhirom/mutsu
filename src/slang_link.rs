@@ -187,6 +187,10 @@ impl SlangHost {
                             .unwrap_or_else(|| "GLOBAL".to_string()),
                     ),
                 };
+                // A declarator production's action runs with its token here.
+                if is_declarator_rule(rule) {
+                    crate::compile_time_loader::note_declarator_action();
+                }
                 let answer = crate::compile_time_loader::run_slang_hook(
                     request,
                     &mut |rule, pos, dynamics| {
@@ -276,6 +280,9 @@ impl SlangHost {
                             .unwrap_or_else(|| "GLOBAL".to_string()),
                     ),
                 };
+                if is_declarator_rule(rule) {
+                    crate::compile_time_loader::note_declarator_action();
+                }
                 let answer = crate::compile_time_loader::run_slang_hook(request, &mut |_, _, _| {
                     Err(format!(
                         "the action override {rule} asked the parser for a production"
@@ -409,4 +416,15 @@ impl SlangUseArg {
             _ => return None,
         })
     }
+}
+
+/// Whether `rule`, a production a slang overrides, is a declarator
+/// (`routine-declarator:sym<mold>`, `package-declarator:sym<…>`): its action
+/// declares something its enclosing package may observe (ADR-19959 slice 2).
+// Cost: O(n), n = length of `rule`.
+fn is_declarator_rule(rule: &str) -> bool {
+    matches!(
+        rule.split(':').next().unwrap_or(rule),
+        "routine-declarator" | "scope-declarator" | "package-declarator" | "package_declarator"
+    )
 }

@@ -489,6 +489,11 @@ impl Interpreter {
         &self,
         stmts: &[Stmt],
     ) -> Result<Vec<Stmt>, RuntimeError> {
+        if let Some((name, line)) = self.undeclared_type_arg_mainline(stmts) {
+            return Err(Self::undeclared_routines_report(vec![
+                self.undeclared_term_entry(&name, line),
+            ]));
+        }
         let terms = self.undeclared_terms_mainline(stmts);
         let mut guards = Vec::new();
         self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards, &terms)?;

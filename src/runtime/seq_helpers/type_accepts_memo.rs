@@ -399,6 +399,11 @@ impl Interpreter {
     /// hash itself, and refusing it cost ~19k instructions per check.
     // Cost: O(1).
     pub(crate) fn builtin_container_kind(left: &Value) -> Option<Symbol> {
+        // A raw collection or an `IterationBuffer` view decodes as a list but
+        // is no `List`: it smartmatches its own type only (ADR-12700).
+        if left.is_iteration_buffer_view() || left.is_vm_collection() {
+            return None;
+        }
         match left.view() {
             ValueView::Array(data, kind) => {
                 use crate::value::ArrayKind;

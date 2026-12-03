@@ -621,7 +621,7 @@ impl Compiler {
     /// attribute installs, when the object is a plain variable (so evaluating
     /// it twice has no effect) and the attribute a literal `$!storage` /
     /// `$!reified`.
-    fn bindattr_storage_rebind_target(name: &str, args: &[Expr]) -> Option<String> {
+    pub(crate) fn bindattr_storage_rebind_target(name: &str, args: &[Expr]) -> Option<String> {
         if name != "nqp::bindattr" || args.len() != 4 {
             return None;
         }
@@ -646,6 +646,23 @@ impl Compiler {
             {
                 Some(raw.clone())
             }
+            // The handle declared in place (`my $buf := nqp::create(...)`, as
+            // JSON::Fast's `parse-array` shape is often written): the variable
+            // exists once the operand ran, so it is rebound the same way
+            // (ADR-12700 §3.1 -- an `IterationBuffer` is a view, which cannot
+            // be re-pointed afterwards as the old instance shape was).
+            Expr::DoStmt(stmt) => match stmt.as_ref() {
+                crate::ast::Stmt::VarDecl {
+                    name,
+                    bind: Some(_),
+                    ..
+                } if !name.is_empty()
+                    && !name.starts_with(['@', '%', '&', '*', '!', '.', '?', '^', ':']) =>
+                {
+                    Some(name.clone())
+                }
+                _ => None,
+            },
             _ => None,
         }
     }

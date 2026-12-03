@@ -200,6 +200,11 @@ fn gist_item(v: &Value) -> String {
 /// bytes, not O(d^2) (#12714).
 // Cost: O(d), d = rendered size of the element.
 fn gist_item_into(v: &Value, out: &mut String) {
+    // An `IterationBuffer` (a storage view, ADR-12700) gists as its `.raku`.
+    if v.is_iteration_buffer_view() {
+        out.push_str(&crate::value::raku_repr::raku_value(v));
+        return;
+    }
     if let Some(rendered) = crate::value::render_guard::render_on_fresh_segment(|| gist_item(v)) {
         out.push_str(&rendered);
         return;
@@ -247,6 +252,9 @@ fn gist_items_into<'a>(
 /// The gist of one element that is not a list or a container.
 // Cost: O(d), d = rendered size of the element.
 fn gist_item_node(v: &Value) -> String {
+    if v.is_iteration_buffer_view() {
+        return crate::value::raku_repr::raku_value(v);
+    }
     match v.view() {
         ValueView::Nil => "Nil".to_string(),
         ValueView::Array(d, crate::value::ArrayKind::Lazy) if !d.lazy_tail_done() => {
@@ -339,6 +347,11 @@ fn gist_real_array_item(v: &Value) -> String {
 /// [`gist_real_array_item`], appended to `out`.
 // Cost: O(d), d = rendered size of the element.
 fn gist_real_array_item_into(v: &Value, out: &mut String) {
+    // An `IterationBuffer` (a storage view, ADR-12700) gists as its `.raku`.
+    if v.is_iteration_buffer_view() {
+        out.push_str(&crate::value::raku_repr::raku_value(v));
+        return;
+    }
     if let Some(rendered) =
         crate::value::render_guard::render_on_fresh_segment(|| gist_real_array_item(v))
     {

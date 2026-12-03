@@ -2,7 +2,8 @@
 //! `push`, `unshift`, `append`, `prepend`, `clear`, `List`, `Slip`, `Seq` and
 //! `iterator`, which Rakudo declares on `IterationBuffer`.
 //!
-//! A buffer is an instance keeping its elements in one attribute
+//! An `IterationBuffer` is a view of a storage node (ADR-12700 §3.1); an
+//! instance of a `VMArray`-REPR subclass keeps its elements in one attribute
 //! ([`ITERATION_BUFFER_ITEMS`]). The class has no dispatch shape; the rows are
 //! reached through their owner (`RowFlags::OWNER_ONLY`, `invoke_owner`) from the
 //! instance dispatch, where the arms that answered them by name were, for a
@@ -73,12 +74,36 @@ fn list_items(list: Option<&Value>) -> Vec<Value> {
 /// instance.
 // Cost: O(n), n = elements (copied).
 fn items(target: &Value) -> Option<Vec<Value>> {
+    if let Some(node) = view_node(target) {
+        return Some(node.to_vec());
+    }
     match target.view() {
         ValueView::Instance { attributes, .. } => {
             Some(list_items(attributes.as_map().get(ITERATION_BUFFER_ITEMS)))
         }
         _ => None,
     }
+}
+
+/// The storage node of an `IterationBuffer` (ADR-12700 §3.1: the type's own
+/// values are views of a storage node); `None` for an instance of a
+/// `VMArray`-REPR subclass, which keeps its elements in an attribute.
+// Cost: O(1).
+fn view_node(target: &Value) -> Option<crate::gc::Gc<crate::value::ArrayData>> {
+    if !target.is_iteration_buffer_view() {
+        return None;
+    }
+    match target.view() {
+        ValueView::Array(data, _) => Some(data.clone()),
+        _ => None,
+    }
+}
+
+/// Whether the rows answer for `target`: an `IterationBuffer` (a storage
+/// view) or an instance of a subclass of it.
+// Cost: O(1).
+fn is_buffer(target: &Value) -> bool {
+    target.is_iteration_buffer_view() || matches!(target.view(), ValueView::Instance { .. })
 }
 
 /// Runs `f` over the receiver's element storage in place -- the same store,
@@ -91,7 +116,7 @@ fn edit<R>(
     target: &Value,
     f: impl FnOnce(&mut Vec<Value>) -> R,
 ) -> Option<Result<R, RuntimeError>> {
-    if !matches!(target.view(), ValueView::Instance { .. }) {
+    if !is_buffer(target) {
         return None;
     }
     Some(Interpreter::nqp_with_elems_mut("push", target, f))
@@ -102,7 +127,7 @@ fn edit<R>(
 /// `None` for a receiver that is no instance.
 // Cost: O(a) amortized, a = values inserted.
 fn edit_front(target: &Value, values: Vec<Value>) -> Option<Result<(), RuntimeError>> {
-    if !matches!(target.view(), ValueView::Instance { .. }) {
+    if !is_buffer(target) {
         return None;
     }
     let mut values = Some(values);
@@ -129,12 +154,13 @@ fn edit_front(target: &Value, values: Vec<Value>) -> Option<Result<(), RuntimeEr
 /// elements, or the argument as a list.
 // Cost: O(n), n = elements.
 fn argument_items(value: &Value) -> Vec<Value> {
+    if let Some(node) = view_node(value) {
+        return node.to_vec();
+    }
     match value.view() {
-        ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } if class_name == crate::sym!("IterationBuffer") => {
+        ValueView::Instance { attributes, .. }
+            if attributes.as_map().contains_key(ITERATION_BUFFER_ITEMS) =>
+        {
             list_items(attributes.as_map().get(ITERATION_BUFFER_ITEMS))
         }
         _ => Interpreter::value_to_list(value),
@@ -165,9 +191,7 @@ fn refuse_opaque(target: &Value, what: &str) -> Option<RuntimeError> {
     else {
         return None;
     };
-    if class_name == crate::sym!("IterationBuffer")
-        || attributes.as_map().contains_key(ITERATION_BUFFER_ITEMS)
-    {
+    if attributes.as_map().contains_key(ITERATION_BUFFER_ITEMS) {
         return None;
     }
     if crate::value::value_buf::has_buf_elems(&attributes) {
@@ -185,7 +209,7 @@ fn elems(target: &Value, _args: &[Value]) -> Answer {
     if let Some(refused) = refuse_opaque(target, ELEMS) {
         return Some(Err(refused));
     }
-    if !matches!(target.view(), ValueView::Instance { .. }) {
+    if !is_buffer(target) {
         return None;
     }
     let len = Interpreter::nqp_elems_len_of(target).unwrap_or(0);
@@ -200,7 +224,7 @@ fn at_pos(target: &Value, args: &[Value]) -> Answer {
     if let Some(refused) = refuse_opaque(target, POSITIONAL) {
         return Some(Err(refused));
     }
-    if !matches!(target.view(), ValueView::Instance { .. }) {
+    if !is_buffer(target) {
         return None;
     }
     let len = Interpreter::nqp_elems_len_of(target).unwrap_or(0);
@@ -235,7 +259,7 @@ fn bind_pos(target: &Value, args: &[Value]) -> Answer {
     if let Some(refused) = refuse_opaque(target, POSITIONAL) {
         return Some(Err(refused));
     }
-    if !matches!(target.view(), ValueView::Instance { .. }) {
+    if !is_buffer(target) {
         return None;
     }
     Some(crate::runtime::nqp_backing::bind_elem(
@@ -309,6 +333,12 @@ fn list(target: &Value, _args: &[Value]) -> Answer {
     // the `IterationBuffer` as its `$!reified`), so an in-place `nqp::push` /
     // `nqp::shift` on the buffer shows through a `List` taken earlier -- the
     // sliding window of `Sequence::Generator`'s `LambdaN`.
+    if let Some(node) = view_node(target) {
+        return Some(Ok(Value::array_with_kind(
+            node,
+            crate::value::ArrayKind::List,
+        )));
+    }
     if let ValueView::Instance { attributes, .. } = target.view()
         && let Some(ValueView::Array(data, _)) = attributes
             .as_map()
@@ -330,6 +360,9 @@ fn list(target: &Value, _args: &[Value]) -> Answer {
 fn slip(target: &Value, _args: &[Value]) -> Answer {
     if let Some(refused) = refuse_opaque(target, POSITIONAL) {
         return Some(Err(refused));
+    }
+    if let Some(node) = view_node(target) {
+        return Some(Ok(Value::slip_shared(node)));
     }
     if let ValueView::Instance { attributes, .. } = target.view()
         && let Some(ValueView::Array(data, _)) = attributes

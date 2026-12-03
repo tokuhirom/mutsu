@@ -127,8 +127,7 @@ pub(crate) fn repr_is_vm_array(v: &Value) -> bool {
     match v.view() {
         ValueView::Package(name) => boot_array_elem(name.as_str()).is_some(),
         ValueView::Instance { class_name, .. } => {
-            class_name == crate::sym!("IterationBuffer")
-                || crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
+            crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
         }
         _ => false,
     }

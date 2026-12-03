@@ -86,6 +86,7 @@ mod builtins_operators_coerce;
 mod builtins_operators_fallback;
 mod failure_subclass;
 mod method_defer_lazy_where;
+mod reified_kind;
 mod fallback_prefailed;
 mod builtins_operators_infix;
 mod builtins_operators_infix_control;

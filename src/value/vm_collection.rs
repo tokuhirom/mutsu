@@ -23,7 +23,10 @@ impl Value {
     /// A fresh raw `VMArray` holding `items` (`nqp::list`).
     // Cost: O(1) beyond moving `items`.
     pub(crate) fn vm_array(items: Vec<Value>) -> Value {
-        Value::from_repr(ValueRepr::VmArray(Gc::new(ArrayData::new(items))))
+        let mut data = ArrayData::new(items);
+        // Its storage is a raw `VMArray` wherever it is bound (ADR-12700).
+        data.reified = ReifiedKind::VmArray;
+        Value::from_repr(ValueRepr::VmArray(Gc::new(data)))
     }
 
     /// A raw `VMArray` over an existing storage node.
@@ -49,20 +52,23 @@ impl Value {
     }
 
     /// The storage view of a collection's own node — what Rakudo's
-    /// `$!reified` / `$!storage` attribute holds (ADR-12666 §3.6): an
-    /// `IterationBuffer` for an `Array`, a raw `VMArray` for a `List`, a raw
-    /// `VMHash` for a `Map`/`Hash`. `None` for a value that is not a list or
-    /// hash.
+    /// `$!reified` / `$!storage` attribute holds (ADR-12666 §3.6): for a list,
+    /// the type its storage records (ADR-12700 §3.2) -- an `IterationBuffer`,
+    /// or a raw `VMArray` for an `nqp::list`, a comma-list literal and what a
+    /// raw handle was bound into -- and a raw `VMHash` for a `Map`/`Hash`.
+    /// `None` for a value that is not a list or hash.
     // Cost: O(1).
     pub(crate) fn raw_storage_view(&self) -> Option<Value> {
         match self.view() {
             ValueView::Array(data, kind)
-                if !self.is_vm_collection()
-                    && !matches!(kind, ArrayKind::List | ArrayKind::ItemList) =>
+                if self.is_vm_array()
+                    || data.reified == ReifiedKind::VmArray
+                    || (data.reified == ReifiedKind::CommaList
+                        && matches!(kind, ArrayKind::List | ArrayKind::ItemList)) =>
             {
-                Some(Value::iteration_buffer_view((*data).clone()))
+                Some(Value::vm_array_from_gc((*data).clone()))
             }
-            ValueView::Array(data, _) => Some(Value::vm_array_from_gc((*data).clone())),
+            ValueView::Array(data, _) => Some(Value::iteration_buffer_view((*data).clone())),
             ValueView::Hash(data) => Some(Value::vm_hash_from_gc((*data).clone())),
             _ => None,
         }
