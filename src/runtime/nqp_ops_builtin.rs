@@ -173,10 +173,15 @@ impl Interpreter {
                 // Scalar containers in Rakudo: a slot reads as the element's
                 // container, the one `@a[$i].VAR` and `atposref` hand out, so a
                 // bind to it writes through to the Array (#12698).
-                if list.is_iteration_buffer_view()
-                    && let Some(cell) = Self::reified_slot_container(&list, idx)
-                {
-                    return Some(Ok(cell));
+                // A slot bound to a bare value (`nqp::bindpos`, `BIND-POS`)
+                // has no container, so it reads as that value.
+                if list.is_iteration_buffer_view() {
+                    if let Some(bare) = Self::reified_slot_bound_value(&list, idx) {
+                        return Some(Ok(bare));
+                    }
+                    if let Some(cell) = Self::reified_slot_container(&list, idx) {
+                        return Some(Ok(cell));
+                    }
                 }
                 crate::runtime::nqp_backing::elem_at(&list, idx).map(|e| e.unwrap_or(Value::NIL))
             }
@@ -665,6 +670,23 @@ impl Interpreter {
             _ => {}
         }
         Ok(())
+    }
+
+    /// The value slot `idx` of an `IterationBuffer` view was bound to, when it
+    /// holds no container: a bare value bound into an element sits in a
+    /// read-only holder cell ([`Value::bound_element`]), which is no Scalar.
+    /// `None` for any other slot.
+    // Cost: O(1).
+    fn reified_slot_bound_value(view: &Value, idx: i64) -> Option<Value> {
+        let elem = crate::runtime::nqp_backing::elem_at(view, idx).ok()??;
+        match elem.view() {
+            ValueView::ContainerRef(cell)
+                if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Immutable) =>
+            {
+                Some(cell.load())
+            }
+            _ => None,
+        }
     }
 
     /// The container of slot `idx` of an Array's `$!reified` view; `None`
