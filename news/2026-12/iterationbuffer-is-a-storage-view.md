@@ -28,8 +28,8 @@ cases for it across a dozen runtime files.
   as the old instance was. The compiler's handle rebind (ADR-12666 §9)
   therefore now also covers a handle declared in place,
   `nqp::bindattr(@result, List, '$!reified', my $buffer := ...)`, which is
-  JSON::Fast's `parse-array`. TRIR leaves such a bind to the bytecode
-  compiler, which does the rebind.
+  JSON::Fast's `parse-array`. TRIR now emits the same rebind, so routines
+  like it stay on the typed path.
 
 An Array over storage that an `nqp::` op grew still renders the null slots as
 `Mu`/`Nil` instead of `Any`; that is #20085.

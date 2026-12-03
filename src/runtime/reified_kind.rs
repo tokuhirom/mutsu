@@ -49,15 +49,9 @@ impl Interpreter {
         // Rakudo renders a buffer as its elements' List repr with the type
         // appended (`(1, "two").IterationBuffer`), for `.gist` too, and its
         // `.Str` is `Mu`'s (`IterationBuffer<id>`).
-        let node = match target.view() {
-            ValueView::Array(data, _) => data.clone(),
-            _ => return None,
-        };
         match method {
             "raku" | "perl" | "gist" if args.is_empty() => {
-                let list = Value::array_with_kind(node, crate::value::ArrayKind::List);
-                let repr = crate::value::raku_repr::raku_value(&list);
-                return Some(Ok(Value::str(format!("{repr}.IterationBuffer"))));
+                return Some(Ok(Value::str(crate::value::raku_repr::raku_value(target))));
             }
             "Str" | "Stringy" if args.is_empty() => {
                 let id = crate::builtins::method_table::identity_where(target, &[])?

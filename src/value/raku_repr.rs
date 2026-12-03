@@ -253,6 +253,16 @@ pub(crate) fn raku_leaf_is_iterable(v: &Value) -> bool {
 }
 
 fn raku_raw_repr(v: &Value) -> Option<String> {
+    // An `IterationBuffer` (a view of a storage node, ADR-12700) renders as
+    // its elements' List repr with the type appended, as rakudo's does:
+    // `(1, "two").IterationBuffer`, `().IterationBuffer`.
+    if v.is_iteration_buffer_view() {
+        let ValueView::Array(node, _) = v.view() else {
+            return None;
+        };
+        let list = Value::array_with_kind(node.clone(), ArrayKind::List);
+        return Some(format!("{}.IterationBuffer", raku_value(&list)));
+    }
     match v.view() {
         ValueView::Pair(name, inner) if name == RAKU_RAW_KEY || name == RAKU_RAW_ITERABLE_KEY => {
             Some(inner.to_string_value())
@@ -463,6 +473,10 @@ pub(crate) fn raku_hash_value_repr(key: &str, value: &Value, repr: &str) -> Stri
 /// (`[List,]`, `[Map,]`) but not Set/Bag/Mix (QuantHashes are not Iterable
 /// in Rakudo), Pair, Buf, Junction, or scalars.
 fn element_needs_trailing_comma(v: &Value) -> bool {
+    // An `IterationBuffer` is no Iterable (ADR-12700): `[(5,).IterationBuffer]`.
+    if v.is_iteration_buffer_view() {
+        return false;
+    }
     match v.view() {
         ValueView::ContainerRef(cell) => {
             let inner = cell.load();
@@ -603,6 +617,10 @@ fn raku_value_as_element(v: &Value) -> String {
     // collision the ADR retires); it is unreachable now that the invariant
     // holds at the store, and `t/nil-element-store-decay.t` pins the store
     // side (not this render-side compensator, which is deleted).
+    // An `IterationBuffer` (a storage view, ADR-12700) renders as itself.
+    if v.is_iteration_buffer_view() {
+        return raku_value(v);
+    }
     match v.view() {
         ValueView::Array(items, kind) => {
             let decontainerized = match kind {
@@ -866,6 +884,11 @@ fn raku_value_array_into(items: &[Value], kind: ArrayKind, v: &Value, out: &mut 
 /// [`raku_value_as_element`], appended to `out`.
 // Cost: O(t), t = total output length of `v`'s subtree.
 fn raku_value_as_element_into(v: &Value, out: &mut String) {
+    // An `IterationBuffer` (a storage view, ADR-12700) renders as itself.
+    if v.is_iteration_buffer_view() {
+        out.push_str(&raku_value(v));
+        return;
+    }
     match v.view() {
         ValueView::Array(items, kind) => {
             let decontainerized = match kind {
