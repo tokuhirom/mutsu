@@ -28,6 +28,9 @@ pub(crate) enum CreateKind {
     VmHash,
     /// A bare `is repr('VMArray')` class: mutsu's own array.
     VmArray,
+    /// `IterationBuffer` itself: a view of a fresh, empty storage node
+    /// (ADR-12700 §3.1). A subclass is an instance (`Create`).
+    IterationBuffer,
     /// An `is repr('CArray')` class: an instance with native element storage
     /// of the type's `.^array_type` (#11209).
     CArray,
@@ -188,6 +191,9 @@ impl Interpreter {
             CreateKind::VmHash => Ok(Value::vm_hash(ValueMap::default())),
             // List-kind: a VMArray, not a high-level Array (see `nqp_backing`).
             CreateKind::VmArray => Ok(Value::vm_array(Vec::new())),
+            CreateKind::IterationBuffer => Ok(Value::iteration_buffer_view(crate::gc::Gc::new(
+                crate::value::ArrayData::new(Vec::new()),
+            ))),
             CreateKind::CArray => self.create_carray_instance(Symbol::intern(name), &ty),
             CreateKind::AsyncRepr(repr) => {
                 Ok(self.create_async_repr_instance(Symbol::intern(name), repr))
@@ -309,6 +315,8 @@ impl Interpreter {
         }
         let kind = if crate::runtime::boot_collection::is_boot_type_name(sym.as_str()) {
             CreateKind::Boot
+        } else if sym == crate::symbol::wk::iteration_buffer_class() {
+            CreateKind::IterationBuffer
         } else {
             let short = crate::qualified::unqualified_part(sym);
             self.create_kind(sym.as_str(), short.as_str())

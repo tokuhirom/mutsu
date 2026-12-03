@@ -31,4 +31,47 @@ impl Interpreter {
             _ => None,
         }
     }
+
+    /// A method call on an `IterationBuffer` view: `IterationBuffer`'s own
+    /// rows (`push`, `AT-POS`, `List`, ...), which a view answers as the type's
+    /// values do (ADR-12700 §3.1), not `List`'s. `None` for any other receiver
+    /// or method, which the ordinary dispatch answers (`Any`'s methods).
+    // Cost: O(1) to decline; otherwise the row's own cost.
+    pub(crate) fn iteration_buffer_view_method(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !target.is_iteration_buffer_view() {
+            return None;
+        }
+        // Rakudo renders a buffer as its elements' List repr with the type
+        // appended (`(1, "two").IterationBuffer`), for `.gist` too, and its
+        // `.Str` is `Mu`'s (`IterationBuffer<id>`).
+        let node = match target.view() {
+            ValueView::Array(data, _) => data.clone(),
+            _ => return None,
+        };
+        match method {
+            "raku" | "perl" | "gist" if args.is_empty() => {
+                let list = Value::array_with_kind(node, crate::value::ArrayKind::List);
+                let repr = crate::value::raku_repr::raku_value(&list);
+                return Some(Ok(Value::str(format!("{repr}.IterationBuffer"))));
+            }
+            "Str" | "Stringy" if args.is_empty() => {
+                let id = crate::builtins::method_table::identity_where(target, &[])?
+                    .map(|v| v.to_string_value());
+                return Some(id.map(|id| Value::str(format!("IterationBuffer<{id}>"))));
+            }
+            _ => {}
+        }
+        crate::builtins::method_table::invoke_owner(
+            self,
+            crate::builtins::method_table::carried_state::ITERATION_BUFFER,
+            method,
+            args,
+            || target.clone(),
+        )
+    }
 }

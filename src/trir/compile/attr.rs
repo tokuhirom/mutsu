@@ -22,6 +22,15 @@ impl TrirCompiler<'_> {
         if args.len() != arity {
             return None;
         }
+        // A storage bind that rebinds its handle variable afterwards
+        // (ADR-12666 §9) is the bytecode compiler's: TRIR has no rebind, and
+        // an `IterationBuffer` handle (a view since ADR-12700) would keep its
+        // detached node. Declining routes the routine to the bytecode path.
+        if crate::compiler::Compiler::bindattr_storage_rebind_target(&format!("nqp::{op}"), args)
+            .is_some()
+        {
+            return Some(None);
+        }
         let Expr::Literal(lit) = &args[2] else {
             return None;
         };

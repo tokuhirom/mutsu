@@ -30,11 +30,15 @@ pub(crate) fn iteration_buffer_items_key() -> crate::symbol::Symbol {
     *KEY
 }
 
-/// Whether `v` is an `IterationBuffer` or an instance of a subclass of one.
-/// A subclass instance is recognised by the element storage
+/// Whether `v` is an `IterationBuffer` -- a view of a storage node
+/// (ADR-12700 §3.1) -- or an instance of a subclass of one. A subclass
+/// instance is recognised by the element storage
 /// `Interpreter::create_instance` seeds into it.
 // Cost: O(1).
 pub(crate) fn is_iteration_buffer(v: &Value) -> bool {
+    if v.is_iteration_buffer_view() {
+        return true;
+    }
     // A lazy Match is no buffer; its `view()` would materialize it.
     if v.is_lazy_match_value() {
         return false;
@@ -62,23 +66,6 @@ fn iarg(args: &[Value], i: usize) -> i64 {
     args.get(i).map(crate::runtime::to_int).unwrap_or(0)
 }
 
-/// Re-point an `IterationBuffer` at `array`'s node, so the two are one store
-/// from here on. `false` when `storage` is not a buffer whose backing can be
-/// swapped (a plain array cannot — nothing owns the `Value` slot to rewrite).
-fn repoint_backing_array(storage: &Value, array: &Value) -> bool {
-    if let ValueView::Instance {
-        class_name,
-        attributes,
-        ..
-    } = storage.view()
-        && class_name == crate::sym!("IterationBuffer")
-        && matches!(array.view(), ValueView::Array(..))
-    {
-        attributes.insert(iteration_buffer_items_key(), array.clone());
-        return true;
-    }
-    false
-}
 
 impl Interpreter {
     /// Run `f` over a list-ish nqp value's elements in place. Covers a plain
@@ -313,15 +300,16 @@ impl Interpreter {
     /// mutsu has no wrapper — an Array/Hash IS its storage, which is already
     /// what `nqp_attr_value` answers a `'$!storage'` *read* with — so
     /// installing means the two values have to become ONE store: the container
-    /// takes the storage's current contents, and the storage object is
-    /// re-pointed at the container's node so later writes through either are
-    /// seen by both.
+    /// takes the storage's current contents and records the storage's type
+    /// (ADR-12700 §3.2), and the compiler rebinds the handle variable to the
+    /// container's own storage view afterwards (ADR-12666 §9), so later writes
+    /// through either are seen by both.
     ///
     /// Both halves are load-bearing, because nqp code does it in both orders.
     /// `JSON::Fast`'s `hllize-list` installs an already-filled buffer into a
     /// fresh `List` (needs the contents copied in); its `parse-array` installs
     /// an *empty* buffer into `@result` and only then pushes onto the buffer
-    /// (needs the re-point, or every element would land somewhere nothing
+    /// (needs the rebind, or every element would land somewhere nothing
     /// reads).
     ///
     /// `true` when this was such a bind and it has been handled.
@@ -335,31 +323,6 @@ impl Interpreter {
         }
         match container.view() {
             ValueView::Array(items, _) => {
-                // A buffer fresh from `nqp::create(IterationBuffer)` has no
-                // storage yet (`nqp_backing_array`'s vivify case), so there is
-                // nothing to copy in: the container is emptied and the buffer
-                // re-pointed at it. That is exactly what vivifying an empty
-                // store, copying it and re-pointing would leave behind, without
-                // allocating the store only to drop it again. JSON::Fast's
-                // `parse-array` does this once per array it decodes.
-                if let ValueView::Instance {
-                    class_name,
-                    attributes,
-                    ..
-                } = storage.view()
-                    && class_name == crate::sym!("IterationBuffer")
-                    && !attributes
-                        .as_map()
-                        .contains_key(iteration_buffer_items_key())
-                {
-                    // SAFETY: as below -- a plain element replacement with no
-                    // other borrow into the node live across it.
-                    let data = unsafe { crate::value::gc_contents_mut(&items) };
-                    *data.items_mut() = Vec::new();
-                    data.reified = crate::value::ReifiedKind::IterationBuffer;
-                    attributes.insert(iteration_buffer_items_key(), container.clone());
-                    return true;
-                }
                 let Some(elems) = Self::nqp_elems_of(storage) else {
                     return false;
                 };
@@ -373,7 +336,6 @@ impl Interpreter {
                 if let Some(kind) = Self::bound_storage_reified_kind(storage) {
                     data.reified = kind;
                 }
-                repoint_backing_array(storage, container);
                 true
             }
             ValueView::Hash(hash) => {
