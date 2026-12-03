@@ -4380,8 +4380,8 @@ impl Compiler {
             // left as a known gap for a follow-up.
             // A `Str.AST` unit's `BEGIN` that already ran (ADR-18342 D3):
             // only what it left is written, where the prologue writes it.
-            Stmt::BeginRan { left, .. } => {
-                self.compile_stmt(&Stmt::begin_replay(left));
+            Stmt::BeginRan { begin, left } => {
+                self.compile_stmt(&Stmt::ran_begin_replay(begin, left));
             }
             Stmt::Phaser { body, .. } if self.emit_block_placeholder_die(body) => {}
             // --- Phaser (BEGIN/CHECK/INIT) ---
