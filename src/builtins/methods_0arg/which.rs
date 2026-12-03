@@ -333,14 +333,17 @@ pub(crate) fn which_of(target: &Value) -> Value {
         // `crate::value::which_id`.
         // Cost: O(1) (a per-container id, no element walk).
         // A List is its own type (`(1, 2).WHICH` is `List|N`).
+        // A typed one names its parameterized type, its `.^name`
+        // (`my Int @a` is `Array[Int]|N`, `array[int]|N` for a native one,
+        // #20161).
         ValueView::Array(items, kind) => {
             let name = if matches!(
                 kind,
                 crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
             ) {
-                "List"
+                "List".to_string()
             } else {
-                "Array"
+                runtime::embedded_container_type_name(target).unwrap_or_else(|| "Array".to_string())
             };
             format!(
                 "{}|{}",
@@ -348,9 +351,12 @@ pub(crate) fn which_of(target: &Value) -> Value {
                 crate::value::which_id::shown(items.which_id.get())
             )
         }
-        ValueView::Hash(map) => {
-            format!("Hash|{}", crate::value::which_id::shown(map.which_id.get()))
-        }
+        // `my Int %h` is `Hash[Int]|N`, `my %h{Int}` is `Hash[Any,Int]|N`.
+        ValueView::Hash(map) => format!(
+            "{}|{}",
+            runtime::embedded_container_type_name(target).unwrap_or_else(|| "Hash".to_string()),
+            crate::value::which_id::shown(map.which_id.get())
+        ),
         // A reflected element is the same Scalar cell seen through every
         // alias, including a scalar variable bound to that element.
         ValueView::ContainerView(cell) => format!(
