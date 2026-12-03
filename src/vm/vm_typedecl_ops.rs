@@ -282,7 +282,10 @@ impl Interpreter {
             // second time (its hoisted registration and the one in place).
             if !*is_lexical
                 && !self.dispatch.parse_composed_packages.is_empty()
-                && self.dispatch.parse_composed_packages.contains(&qualified_sym)
+                && self
+                    .dispatch
+                    .parse_composed_packages
+                    .contains(&qualified_sym)
                 && self.has_class(&qualified_name)
             {
                 self.types.last_registered_class_key = Some(qualified_name);

@@ -128,7 +128,9 @@ pub(in crate::parser) fn import_unit_use(
     // TODO: import it at parse time too once the unit's routines are
     // installed when the parser reaches them (ADR-19959 §2.3).
     if let Stmt::Use { imports, .. } = use_stmt
-        && imports.iter().any(|name| crate::parser::unit_declares_name(name))
+        && imports
+            .iter()
+            .any(|name| crate::parser::unit_declares_name(name))
     {
         return Ok(());
     }
