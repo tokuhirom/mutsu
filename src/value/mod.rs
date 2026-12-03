@@ -2911,6 +2911,10 @@ pub(crate) struct LazyTail {
     /// eager from then on (rakudo's `is-lazy` turns False), though a handle
     /// may still carry the `Lazy` kind it was given while the tail lived.
     pub(crate) done: bool,
+    /// The `@` variable the array was stored into (`@s`), the name a
+    /// reified element's type-check failure reports, as rakudo's container
+    /// descriptor names it (#20160). `None` for an array no variable holds.
+    pub(crate) name: Option<crate::symbol::Symbol>,
 }
 
 /// See [`ArrayData::nqp_elem`]. MoarVM keeps the same distinction as the

@@ -431,6 +431,7 @@ impl Value {
             source,
             pulled: 0,
             done: false,
+            name: None,
         }));
         Value::array_with_kind(crate::gc::Gc::new(data), ArrayKind::Lazy)
     }

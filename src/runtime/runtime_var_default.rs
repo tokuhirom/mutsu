@@ -153,6 +153,7 @@ impl Interpreter {
             source: Value::lazy_list(crate::gc::Gc::new(list.clone())),
             pulled: 0,
             done: false,
+            name: Some(crate::symbol::Symbol::intern(name)),
         }));
         Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Lazy)
     }
