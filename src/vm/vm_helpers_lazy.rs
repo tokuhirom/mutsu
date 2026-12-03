@@ -2063,7 +2063,7 @@ impl Interpreter {
     /// non-negative index + 1, looking through nested lists and finite
     /// integer ranges. `None` when any leaf has no known finite bound.
     // Cost: O(n), n = total leaves of the (nested) index list.
-    fn index_list_needed(index: &Value) -> Option<usize> {
+    pub(super) fn index_list_needed(index: &Value) -> Option<usize> {
         match index.view() {
             ValueView::Int(i) if i >= 0 => Some((i as usize).saturating_add(1)),
             ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),

@@ -49,6 +49,8 @@ impl Interpreter {
         // throwing its exception, handled or not (rakudo), instead of being
         // wrapped as one slip item (#19958).
         Self::throw_if_failure(&val)?;
+        // A lazy-tailed Array slips as its lazy view (ADR-19760).
+        let val = Self::lazy_array_view(&val).unwrap_or(val);
         // `|$member` of a `my Array enum` slips its base value's elements.
         let val = Self::enum_aggregate_base(&val, "list").unwrap_or(val);
         // `|$obj` is `$obj.Slip`, which `Any` derives from `self.list`: an

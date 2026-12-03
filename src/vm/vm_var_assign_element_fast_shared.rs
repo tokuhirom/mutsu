@@ -46,7 +46,9 @@ impl Interpreter {
             return false;
         }
         if i == len {
-            return true;
+            // An append past the reified prefix of a lazy array would skip the
+            // tail's elements: the general path reifies first (ADR-19760).
+            return !items.is_lazy();
         }
         let Some(current) = items.items().get(i) else {
             return false;

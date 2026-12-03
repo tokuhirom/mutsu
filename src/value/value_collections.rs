@@ -181,7 +181,17 @@ impl ArrayData {
             bound_slice: false,
             row_view: false,
             snapshot_version: std::sync::OnceLock::new(),
+            lazy_tail: None,
         }
+    }
+
+    /// Whether elements still come from an unreified lazy source after the
+    /// reified prefix (ADR-19760). Such an array is lazy, as rakudo's
+    /// `Array.is-lazy` reports, and its length is unknown.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_lazy(&self) -> bool {
+        self.lazy_tail.is_some()
     }
 
     /// Whether container *type* metadata (element/key/declared type) is attached.
@@ -343,6 +353,9 @@ impl Clone for ArrayData {
             row_view: false,
             // A clone is a new node: no snapshot was taken of it yet.
             snapshot_version: std::sync::OnceLock::new(),
+            // The copy reifies from the same source on its own count; the
+            // source's cache keeps what either has pulled.
+            lazy_tail: self.lazy_tail.clone(),
         }
     }
 }

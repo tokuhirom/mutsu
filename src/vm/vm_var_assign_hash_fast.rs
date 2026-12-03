@@ -437,6 +437,10 @@ impl Interpreter {
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
         self.fetch_proxy_on_top()?;
+        // The element of a lazy-tailed array is reified first (ADR-19760).
+        if is_positional {
+            self.reify_named_root_for_store(code, name_idx, slot)?;
+        }
         if let Some(result) =
             self.try_fast_hash_element_incdec(code, name_idx, slot, increment, return_new)
         {

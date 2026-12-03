@@ -42,6 +42,11 @@ impl ArrayData {
         }
         let plain_misses = !self.has_type_meta() && self.default.is_none();
         let Some(elem) = self.get(i as usize) else {
+            // A lazy tail may still hold the element: the VM reifies it on
+            // the general path (ADR-19760).
+            if self.is_lazy() {
+                return None;
+            }
             // Past the end of an untyped real Array the read is its element
             // default, `Any` (`typed_container_default`); a List's is `Nil`,
             // which the general path answers.

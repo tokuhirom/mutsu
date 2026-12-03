@@ -122,9 +122,13 @@ impl Interpreter {
         // A lazy `@`-array (infinite source) cannot be pushed to: there is no
         // end to append after. raku throws `X::Cannot::Lazy`
         // ("Cannot push to a lazy list onto a Array"). (L2)
-        if let Some(ValueView::LazyList(ll)) = self.push_target(decl, target_sym).map(Value::view)
-            && ll.in_array_context()
-            && ll.is_genuinely_lazy()
+        // The same for an `Array` with a lazy tail (ADR-19760).
+        if let Some(target) = self.push_target(decl, target_sym)
+            && (matches!(target.view(), ValueView::LazyList(ll)
+                if ll.in_array_context() && ll.is_genuinely_lazy())
+                || target
+                    .with_array_inplace(|data, _| data.is_lazy())
+                    .unwrap_or(false))
         {
             let _ = self.stack.pop();
             return Err(RuntimeError::cannot_lazy_with_action("push to", "Array"));
