@@ -181,6 +181,18 @@ pub(crate) trait CompileTimeLoader {
     /// be precompiled) or this loader does not run the unit.
     fn reserve_decl_order(&mut self) -> Option<u64>;
 
+    /// Install `decl`, a `sub` declaration of the unit's top level that the
+    /// parser just finished, now, when its body reaches nothing of the unit
+    /// (ADR-19959 slice 1): rakudo installs a routine when the parser reaches
+    /// it. The unit adopts the installed routine when it runs. Whether it was
+    /// installed.
+    fn install_sub(&mut self, decl: &crate::ast::Stmt) -> bool;
+
+    /// The routine `&name` resolves to at this point of the parse: one the
+    /// unit installed at parse time or one an earlier parse-time `use`
+    /// imported (ADR-19959 slice 1).
+    fn parse_time_routine(&mut self, name: &str) -> Option<crate::value::Value>;
+
     /// Whether a declaration the parser finishes at the top level is
     /// installed for this loader's unit at parse time, as far as the order of
     /// later `use` loads goes: the same units [`Self::reserve_decl_order`]
@@ -275,6 +287,21 @@ pub(crate) fn slang_activation(
 // Cost: O(1) when there is no loader; the phaser's analysis and run otherwise.
 pub(crate) fn run_begin(begin: &crate::ast::Stmt, unit: &UnitAtParse<'_>) -> BeginOutcome {
     with_loader(|loader| loader.run_begin(begin, unit)).unwrap_or(BeginOutcome::NotTaken)
+}
+
+/// Ask this thread's current loader to install a `sub` declaration of the
+/// unit's top level the parser just finished (see
+/// [`CompileTimeLoader::install_sub`]).
+// Cost: O(1) when there is no loader; the analysis and the install otherwise.
+pub(crate) fn install_sub(decl: &crate::ast::Stmt) -> bool {
+    with_loader(|loader| loader.install_sub(decl)).unwrap_or(false)
+}
+
+/// The routine `&name` resolves to at this point of the parse (see
+/// [`CompileTimeLoader::parse_time_routine`]).
+// Cost: O(1) when there is no loader; one lookup otherwise.
+pub(crate) fn parse_time_routine(name: &str) -> Option<crate::value::Value> {
+    with_loader(|loader| loader.parse_time_routine(name)).flatten()
 }
 
 /// Ask this thread's current loader to run a production of a slang it hosts.

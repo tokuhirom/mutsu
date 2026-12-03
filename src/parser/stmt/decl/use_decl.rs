@@ -491,16 +491,16 @@ fn use_stmt_condition_free(use_stmt: &Stmt) -> bool {
 fn literal_use_args(arg: &Expr) -> Option<Vec<crate::value::Value>> {
     // `use M <x y>` keeps how its words were spelled (`Expr::Spelled`); the
     // values are the words themselves (#18091).
-    match arg.peel_parens() {
-        Expr::Literal(value) => Some(vec![value.clone()]),
-        Expr::ArrayLiteral(items) => items
-            .iter()
-            .map(|item| match item.peel_parens() {
-                Expr::Literal(value) => Some(value.clone()),
-                _ => None,
-            })
-            .collect(),
+    // A `&name` of a routine the unit installed at parse time is its value
+    // (`use M &handler`, ADR-19959 slice 1).
+    let value_of = |item: &Expr| match item.peel_parens() {
+        Expr::Literal(value) => Some(value.clone()),
+        Expr::CodeVar(name) => crate::compile_time_loader::parse_time_routine(name),
         _ => None,
+    };
+    match arg.peel_parens() {
+        Expr::ArrayLiteral(items) => items.iter().map(value_of).collect(),
+        single => value_of(single).map(|value| vec![value]),
     }
 }
 

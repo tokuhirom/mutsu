@@ -679,6 +679,7 @@ fn stmt_list_inner(
                 }
                 if !super::simple::in_nested_scope() {
                     super::simple::note_unit_prologue_effects_of(&stmt);
+                    super::simple::install_unit_sub(&stmt);
                 }
                 stmts.extend(hook);
                 stmts.push(stmt);

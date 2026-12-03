@@ -178,6 +178,26 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     }
 }
 
+/// Hand `stmt`, a finished statement of the unit's top level, to the loader
+/// for installing at parse time when it is a plain `sub` declaration outside
+/// any package (ADR-19959 slice 1). The loader decides whether the routine is
+/// closed enough to install ahead of the unit's frame.
+// Cost: O(1) unless `stmt` is such a declaration; the loader's install then.
+pub(in crate::parser) fn install_unit_sub(stmt: &Stmt) {
+    if matches!(
+        stmt,
+        Stmt::SubDecl {
+            multi: false,
+            name_expr: None,
+            ..
+        }
+    ) && !crate::parser::in_fragment_parse()
+        && super::statement_package().is_none()
+    {
+        crate::compile_time_loader::install_sub(stmt);
+    }
+}
+
 /// Note the prologue effects of `stmt`, a finished statement of the unit's top
 /// level (see [`UNIT_PROLOGUE_EFFECT_SEEN`]).
 // Cost: O(n), n = size of `stmt`, until the first effect; O(1) after it.

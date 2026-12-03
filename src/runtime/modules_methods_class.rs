@@ -78,6 +78,7 @@ mod main_unit_routines;
 mod repl_session_scope;
 pub(crate) mod compile_time_begin;
 pub(crate) mod compile_time_slang;
+mod compile_time_sub;
 pub(crate) mod compile_time_use;
 mod import_tags;
 mod module_preload_failure;
