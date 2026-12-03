@@ -256,27 +256,29 @@ pub(crate) fn with_then_branch(
 /// The name of the plain scalar a `with` condition declares
 /// (`my $y = 3`, optionally parenthesized), or `None` for any other condition.
 // Cost: O(d), d = the condition's grouping depth.
-fn declared_scalar_name(cond: &Expr) -> Option<String> {
-    match cond {
-        Expr::Grouped(inner) => declared_scalar_name(inner),
-        Expr::DoStmt(stmt) => match stmt.as_ref() {
-            Stmt::VarDecl {
-                name,
-                anonymous: false,
-                is_state: false,
-                is_our: false,
-                is_dynamic: false,
-                constant: None,
-                bind: None,
-                ..
-            } if !name.is_empty()
-                && !name.starts_with(['@', '%', '&', '\\', '!', '.', '*', '?'])
-                && !crate::with_desugar::is_tmp_name(name) =>
-            {
-                Some(name.clone())
-            }
-            _ => None,
-        },
+fn declared_scalar_name(mut cond: &Expr) -> Option<String> {
+    while let Expr::Grouped(inner) = cond {
+        cond = inner;
+    }
+    let Expr::DoStmt(stmt) = cond else {
+        return None;
+    };
+    match stmt.as_ref() {
+        Stmt::VarDecl {
+            name,
+            anonymous: false,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            constant: None,
+            bind: None,
+            ..
+        } if !name.is_empty()
+            && !name.starts_with(['@', '%', '&', '\\', '!', '.', '*', '?'])
+            && !crate::with_desugar::is_tmp_name(name) =>
+        {
+            Some(name.clone())
+        }
         _ => None,
     }
 }
