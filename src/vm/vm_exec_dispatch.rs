@@ -5247,6 +5247,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
+            OpCode::ClearContainerRefTag => {
+                self.topic_state.container_ref_var = None;
+                *ip += 1;
+            }
+            // Cost: O(1).
             OpCode::TagContainerRefReversed(name_idx, slot) => {
                 let name = code.const_sym(*name_idx);
                 self.topic_state.container_ref_var =
@@ -5842,12 +5847,16 @@ impl Interpreter {
                 if !*tagged_source {
                     self.topic_state.container_ref_var = None;
                 }
+                // A tagged topic whose tag was cleared (a choice topic that
+                // picked a value, `given $a // 2`) is a read-only value (#20102).
+                let topic_readonly = *topic_readonly
+                    || (*tagged_source && self.topic_state.container_ref_var.is_none());
                 if let Some(slot) = topic_slot {
                     self.exec_given_slot_op(
                         code,
                         *body_end,
                         *slot,
-                        *topic_readonly,
+                        topic_readonly,
                         ip,
                         compiled_fns,
                     )?;
@@ -5855,7 +5864,7 @@ impl Interpreter {
                     self.exec_given_op(
                         code,
                         *body_end,
-                        *topic_readonly,
+                        topic_readonly,
                         *pointy_param_idx,
                         *restore_outer_topic,
                         *has_pointy_topic_binding,

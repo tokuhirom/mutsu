@@ -1085,6 +1085,7 @@ mod lazy_named_arg;
 mod method_named_args;
 mod mu_bind_decl;
 mod outer_frame_vars;
+mod topic_choice;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
 mod atomic_elem_forms;
