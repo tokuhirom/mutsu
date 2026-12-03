@@ -1,6 +1,13 @@
 use super::*;
 
 pub(crate) fn parse_pointy_param(input: &str) -> PResult<'_, ParamDef> {
+    let (r, param) = parse_pointy_param_noted(input)?;
+    // The block body opened next binds it (ADR-18342 amendment 1).
+    crate::parser::stmt::simple::begin_scope_vars::note_signature_params(std::iter::once(&param));
+    Ok((r, param))
+}
+
+fn parse_pointy_param_noted(input: &str) -> PResult<'_, ParamDef> {
     let anon_states_before = crate::parser::stmt::simple::current_scope_anon_state_count();
     let (mut r, mut param) = parse_pointy_param_inner(input)?;
     crate::parser::stmt::sub_param::forget_anonymous_param_state(anon_states_before, &param);

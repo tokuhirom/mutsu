@@ -115,6 +115,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// at parse time (ADR-18342 slice 4), and it reaches none of the unit's
     /// variables and none of the caller's.
     pub(crate) nested: bool,
+    /// For a nested `BEGIN`: how each variable of the enclosing scopes is
+    /// reached at its position, innermost declaration first (ADR-18342
+    /// amendment 1). Empty at the top level.
+    pub(crate) scope_vars: &'a [(String, crate::parser::ScopeVarReach)],
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,

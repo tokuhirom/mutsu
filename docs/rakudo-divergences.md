@@ -644,39 +644,6 @@ is "not declared" on rakudo and `3` on mutsu, for the same reason.
   [#18342](https://github.com/tokuhirom/mutsu/issues/18342)
   (`src/runtime/compile_time_begin.rs`, `begin_prologue/nested/closed.rs`).
 
-### C17. A `Str.AST` `BEGIN` that reads a variable the unit declares outside its own top level waits for `EVAL`
-
-`Str.AST` runs a string's `BEGIN` while the parser reaches it, at the top level
-and nested in a block, a routine or a package body (ADR-18342). A nested `BEGIN`
-that reads a variable the unit declares (in an enclosing block, a routine's
-parameters, or the unit's top level), or a variable of the calling scope, stays
-in the tree and runs when the tree is lowered (`EVAL`). So does a top-level one
-that reads a unit variable which is not a plain `my` (a typed one, say). rakudo
-runs all of them during `.AST`, where such a variable holds its BEGIN-time value
-(usually none).
-
-```raku
-my @*L;
-my $ast = Q[my $x = 5; { BEGIN @*L.push($x // "undef") }].AST;
-say @*L;
-$ast.EVAL;
-say @*L;
-```
-
-- raku (rakudo 2026.11, MoarVM): `[undef]`, then `[undef]`.
-- mutsu: `[]`, then `[undef]`.
-
-- Reason: the parser does not record what an enclosing scope declares (its
-  `my`s, a routine's parameters), so it cannot tell such a variable from a caller
-  variable of the same name. A value written at the `BEGIN`'s position would also
-  not be where a top-level variable lives. The `BEGIN` still runs once and sees
-  the unit's variable, only later. This is the remainder of ADR-18342's
-  nested-`BEGIN` slice, which the ADR says is recorded here.
-- Decision: [ADR-18342](adr/18342-str-ast-runs-its-begin-time-code.md),
-  "The order of slices" item 4 (accepted 2026-12-03).
-- Refs: [#18342](https://github.com/tokuhirom/mutsu/issues/18342)
-  (`src/runtime/compile_time_begin.rs`).
-
 ### C18. Temporary: a slang `use` after a `BEGIN` that cannot run at parse time loads ahead of it
 
 mutsu runs a top-level `BEGIN` of the program when the parser reaches it, unless

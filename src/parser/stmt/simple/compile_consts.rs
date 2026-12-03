@@ -45,11 +45,13 @@ pub(crate) fn is_test_assertion_callable(name: &str) -> bool {
 /// Push a new lexical scope (called when entering a `{ }` block).
 pub(crate) fn push_scope() {
     SCOPES.with(|s| {
-        let nested = s
+        let mut nested = s
             .borrow()
             .last()
             .map(LexicalScope::nested)
             .unwrap_or_default();
+        // A routine or pointy body binds the signature just parsed.
+        nested.begin_scope_vars = super::begin_scope_vars::take_pending_params_for_scope();
         s.borrow_mut().push(nested);
     });
 }

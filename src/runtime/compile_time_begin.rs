@@ -117,14 +117,29 @@ impl Interpreter {
         // runs as `BEGIN { $x = EXPR }` over a unit variable `$x`, and what it
         // leaves is that variable's value.
         let declares = Self::begin_declared_scalar(begin);
-        // A nested one reaches none of the unit's variables: a variable of an
-        // enclosing block, routine or package holds no value before the unit
-        // runs, and a top-level one's left value would be written where the
-        // `BEGIN` stands, not where the variable is (it stays in the tree).
+        // A nested one reaches the plain `my` variables of the scopes around
+        // it, by the parser's table (ADR-18342 amendment 1): a parse-time
+        // copy, whose value its ran mark replays as a `BEGIN` where it stood,
+        // which the unit's lowering makes the variable's static value
+        // (ADR-0134). A parameter or a variable that is not plain keeps it in
+        // the tree.
+        let scope_var = |name: &str| {
+            unit.scope_vars
+                .iter()
+                .find(|(var, _)| var == name)
+                .map(|(_, reach)| reach)
+        };
         let unit_var = |name: &str| {
-            !nested
-                && (unit.vars.iter().any(|(var, _)| var == name)
-                    || declares.as_deref() == Some(name))
+            if nested {
+                return matches!(
+                    scope_var(name),
+                    Some(
+                        crate::parser::ScopeVarReach::Plain(_)
+                            | crate::parser::ScopeVarReach::Param(_)
+                    )
+                );
+            }
+            unit.vars.iter().any(|(var, _)| var == name) || declares.as_deref() == Some(name)
         };
         // A `Str.AST` unit's outer scope is the scope that called `.AST`
         // (ADR-18342 D2): its routines and variables, by name in the env the
@@ -137,12 +152,14 @@ impl Interpreter {
                     || self.env.get(&format!("&{name}")).is_some()
                     || self.has_function(name))
         };
-        // A nested `BEGIN` reaches none of the caller's variables: the parser
-        // does not know what its enclosing scopes (a routine's parameters, a
-        // block's `my`s) declare. (One the unit declares at its top level is
-        // checked below, against the parser's state.)
+        // A nested `BEGIN` reaches a caller variable the scopes around it do
+        // not declare or bind (the parser's table), when the name is an
+        // ordinary one: an implicit `$_`, `$/` or placeholder is the block's
+        // own. (One the unit declares at its top level is checked below,
+        // against the parser's state.)
         let caller_var = |name: &str| {
-            !nested && (self.env.get(name).is_some() || self.caller_local_slot(name).is_some())
+            (!nested || (scope_var(name).is_none() && Self::ordinary_var_name(name)))
+                && (self.env.get(name).is_some() || self.caller_local_slot(name).is_some())
         };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
@@ -212,12 +229,22 @@ impl Interpreter {
             .unit_vars
             .iter()
             .map(|name| {
-                let start = unit
-                    .vars
-                    .iter()
-                    .find(|(var, _)| var == name)
-                    .and_then(|(_, value)| value.clone())
-                    .unwrap_or_else(|| Self::parse_time_var_start(name));
+                let left = if nested {
+                    match scope_var(name) {
+                        Some(crate::parser::ScopeVarReach::Plain(left)) => left.clone(),
+                        // A parameter holds its type object at BEGIN time.
+                        Some(crate::parser::ScopeVarReach::Param(type_constraint)) => {
+                            Some(Self::param_begin_time_value(type_constraint.as_deref()))
+                        }
+                        _ => None,
+                    }
+                } else {
+                    unit.vars
+                        .iter()
+                        .find(|(var, _)| var == name)
+                        .and_then(|(_, value)| value.clone())
+                };
+                let start = left.unwrap_or_else(|| Self::parse_time_var_start(name));
                 (name.clone(), self.env.insert(name.clone(), start))
             })
             .collect();
@@ -329,6 +356,32 @@ impl Interpreter {
     // Cost: O(l), l = the frame's locals.
     fn caller_local_slot(&self, name: &str) -> Option<usize> {
         self.running_code()?.locals.iter().rposition(|local| local == name)
+    }
+
+    /// What a parameter declared with `type_constraint` holds at BEGIN time:
+    /// its nominal type object, `Any` for an untyped one.
+    // Cost: O(len(type_constraint)).
+    fn param_begin_time_value(type_constraint: Option<&str>) -> Value {
+        let base = type_constraint
+            .map(|tc| tc.split(['(', '[']).next().unwrap_or(tc))
+            .map(|tc| {
+                tc.strip_suffix(":D")
+                    .or_else(|| tc.strip_suffix(":U"))
+                    .or_else(|| tc.strip_suffix(":_"))
+                    .unwrap_or(tc)
+            })
+            .filter(|tc| !tc.is_empty())
+            .unwrap_or("Any");
+        Value::package(crate::symbol::Symbol::intern(base))
+    }
+
+    /// Whether `name` (the compiler's name) is an ordinary variable name: an
+    /// identifier after an optional `@`/`%`, not `_`, a placeholder or a
+    /// match/error variable, which a block always has of its own.
+    // Cost: O(1).
+    fn ordinary_var_name(name: &str) -> bool {
+        let bare = name.strip_prefix(['@', '%']).unwrap_or(name);
+        bare.chars().next().is_some_and(char::is_alphabetic)
     }
 
     /// The value a plain `my` variable named `name` (the compiler's name:

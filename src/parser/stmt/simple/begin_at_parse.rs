@@ -79,12 +79,12 @@ pub(in crate::parser) fn unit_declares_var(name: &str) -> bool {
     UNIT_DECLARED_VARS.with(|vars| vars.borrow().contains(name))
 }
 
-/// Note `stmt`, a finished statement of the unit's top level, if it declares
-/// a plain `my` variable a parse-time `BEGIN` may reach: a scalar, array or
-/// hash with no type, trait, shape, `where` or binding (its initializer runs
-/// at run time, so a `BEGIN` sees the variable without it, as on rakudo).
+/// The name of the plain `my` variable `stmt` declares, if it is one a
+/// parse-time `BEGIN` may reach: a scalar, array or hash with no type, trait,
+/// shape, `where` or binding (its initializer runs at run time, so a `BEGIN`
+/// sees the variable without it, as on rakudo).
 // Cost: O(1).
-fn note_unit_var(stmt: &Stmt) {
+pub(super) fn plain_var_decl_name(stmt: &Stmt) -> Option<&String> {
     let Stmt::VarDecl {
         name,
         anonymous: false,
@@ -100,7 +100,7 @@ fn note_unit_var(stmt: &Stmt) {
         ..
     } = stmt
     else {
-        return;
+        return None;
     };
     let plain_name = match name.as_bytes() {
         [b'@' | b'%', c, ..] | [c, ..] => c.is_ascii_alphabetic() || *c == b'_',
@@ -121,9 +121,17 @@ fn note_unit_var(stmt: &Stmt) {
         || marks.begin_static_definite
         || marks.static_bind_half
         || marks.bound);
-    if !plain_name || !custom_traits.is_empty() || !plain_marks {
+    (plain_name && custom_traits.is_empty() && plain_marks).then_some(name)
+}
+
+/// Note `stmt`, a finished statement of the unit's top level, if it declares
+/// a plain `my` variable a parse-time `BEGIN` may reach
+/// ([`plain_var_decl_name`]).
+// Cost: O(1).
+fn note_unit_var(stmt: &Stmt) {
+    let Some(name) = plain_var_decl_name(stmt) else {
         return;
-    }
+    };
     UNIT_VARS.with(|vars| {
         let mut vars = vars.borrow_mut();
         // A redeclaration is a new variable.
@@ -228,10 +236,16 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     crate::parser::stmt::trace::number_statements_so_far(&mut begin);
     let uses = UNIT_PARSE_TIME_USES.with(|uses| uses.borrow().clone());
     let vars = UNIT_VARS.with(|vars| vars.borrow().clone());
+    let scope_vars = if nested {
+        super::begin_scope_vars::scope_vars_snapshot(&vars)
+    } else {
+        Vec::new()
+    };
     let unit = crate::compile_time_loader::UnitAtParse {
         uses: &uses,
         vars: &vars,
         nested,
+        scope_vars: &scope_vars,
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
         crate::compile_time_loader::BeginOutcome::Ran(left) => {
@@ -256,8 +270,20 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             }
             UnitBegin::Ran(replay)
         }
-        crate::compile_time_loader::BeginOutcome::RanKept(left) => {
-            note_left_values(&left);
+        crate::compile_time_loader::BeginOutcome::RanKept(mut left) => {
+            // What it wrote to a parameter is not kept: the call binds it.
+            left.retain(|(name, _)| {
+                !scope_vars.iter().any(|(var, reach)| {
+                    var == name && matches!(reach, super::begin_scope_vars::ScopeVarReach::Param(_))
+                })
+            });
+            // A nested one wrote into the variables of the scopes around it;
+            // those of the unit's top level are also its unit-level copies.
+            if nested {
+                note_left_values(&super::begin_scope_vars::note_scope_left_values(&left));
+            } else {
+                note_left_values(&left);
+            }
             note_declared_var(body, bare, &left);
             UnitBegin::RanKept(left)
         }
