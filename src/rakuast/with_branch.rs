@@ -311,7 +311,7 @@ fn pure_choice_var(e: &Expr) -> bool {
             if !name.is_empty()
                 && name != "_"
                 && !name.starts_with(['!', '.', '*', '?', '^', '=', '\\'])
-                && !name.contains("::")
+                && !crate::qualified::is_qualified_str(name)
                 && !crate::with_desugar::is_tmp_name(name)
     )
 }
