@@ -17,6 +17,9 @@ itemizes; any other nominal type binds the value itself, so
 `sub t(Int $k) { $k }; t(1).VAR.^name` is `Int`. This rule now applies to
 blocks as well, where a typed parameter used to be wrapped too.
 
-TRIR-compiled routines emit the same wrap (`TrOp::ReadonlyParamCell`).
+TRIR-compiled routines emit the same wrap (`TrOp::ReadonlyParamCell`). A native int kernel
+(`fib`, `tak`) keeps running natively. It records in a result bit that its value is a
+parameter returned bare, and the Scalar is made only where the kernel hands the result back to
+the interpreter (ADR-19288 amendment A2).
 A declared return type (`--> Int`) checks the value inside the returned
 container.
