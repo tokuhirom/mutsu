@@ -534,12 +534,15 @@ fn first(
     interp.try_lazy_gather_first(list, args)
 }
 
-/// `Any.values` is `self.list` (Rakudo's `method values() { self.list }`):
-/// the list view of the sequence, which stays lazy. Without the pull an
-/// infinite sequence spec (`1, 2 ... *`) went on to a view that read only the
-/// elements already pulled, and answered `()`. A receiver that is not lazy
-/// declines, and is reified.
-// Cost: that of the receiver's `.list`.
+/// `values` of a lazy receiver, kept lazy. `Any.values` is `self.list`
+/// (Rakudo's `method values() { self.list }`), so a lazy `Seq` answers its
+/// list view; `List.values` (and so `Array.values`) is
+/// `Seq.new(self.iterator)`, so a lazy `List` or `Array` answers a lazy `Seq`
+/// of its elements. Without the pull an infinite sequence spec (`1, 2 ... *`)
+/// went on to a view that read only the elements already pulled, and
+/// answered `()`. A receiver that is not lazy declines, and is reified.
+// Cost: O(c) to clone the list, c = elements it cached; or that of the
+// receiver's `.list`.
 fn values(
     interp: &mut Interpreter,
     target: &Value,
@@ -548,8 +551,20 @@ fn values(
 ) -> Option<Result<Value, RuntimeError>> {
     // A sequence that will end reifies like any other method, and answers
     // from its elements.
-    (args.is_empty() && list.is_genuinely_lazy())
-        .then(|| interp.call_method_with_values(target.clone(), "list", Vec::new()))
+    if !args.is_empty() || !list.is_genuinely_lazy() {
+        return None;
+    }
+    // `List.values` (and so `Array.values`) is `Seq.new(self.iterator)`: a
+    // lazy `Seq` of the elements, not the list itself (#20136).
+    if matches!(
+        crate::value::type_name::value_type_name(target),
+        "Array" | "List"
+    ) {
+        return Some(Ok(Value::lazy_list(crate::gc::Gc::new(
+            list.with_seq_context(),
+        ))));
+    }
+    Some(interp.call_method_with_values(target.clone(), "list", Vec::new()))
 }
 
 /// The lazy sequence an itemized receiver (`$seq.item`, a `Scalar` around a
