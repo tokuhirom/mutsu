@@ -156,7 +156,9 @@ pub(crate) use stmt::control::source_body::check as check_source_body;
 /// initializer; the RakuAST lowering re-plants the same one.
 pub(crate) use stmt::decl::attribute_type_seed;
 pub(crate) use stmt::decl::default_decl_expr;
-pub(crate) use stmt::simple::{is_user_declared_sub, is_user_declared_value_term};
+pub(crate) use stmt::simple::{
+    is_user_declared_sub, is_user_declared_value_term, visible_user_infix_subs,
+};
 pub(crate) use stmt::simple_expr_stmt::predicates::index_bind_target_is_immutable;
 
 /// Parse a regex callable's argument list without exposing the parser's

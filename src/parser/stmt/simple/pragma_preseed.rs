@@ -67,6 +67,19 @@ pub(crate) fn is_user_declared_sub(name: &str) -> bool {
     })
 }
 
+/// The `infix:<…>` routines the open parser scopes declare, innermost last:
+/// the operators the code around a declaration composed at parse time
+/// applies (#20165).
+// Cost: O(s + k), s = open scopes, k = operator routines they declare.
+pub(crate) fn visible_user_infix_subs() -> Vec<String> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .flat_map(|scope| scope.infix_operator_subs.iter().cloned())
+            .collect()
+    })
+}
+
 /// Strip the `GLOBAL` pseudo-package from the head of a declared package name.
 /// `package GLOBAL::X::Foo` installs `X::Foo`; `GLOBAL` is not part of the
 /// composed name.

@@ -41,6 +41,11 @@ struct InlineHook {
     /// sigiled name, with their declaring statement's start offset
     /// (`parser::visible_scope_vars`).
     outer_vars: std::collections::HashMap<String, u32>,
+    /// The `infix:<…>` routines the unit's open scopes declare, as of the
+    /// last time its parser state was in place (the hook's start or its
+    /// latest back-call): a block's `sub infix:«>»` the code a production
+    /// builds applies (`parser::visible_user_infix_subs`, #20165).
+    unit_operators: Vec<String>,
 }
 
 thread_local! {
@@ -72,6 +77,7 @@ impl Interpreter {
         let back_call: *mut BackCall<'static> = unsafe { std::mem::transmute(back_call) };
         // Read from the unit's parser state before it is suspended.
         let outer_vars = crate::parser::visible_scope_vars();
+        let unit_operators = crate::parser::visible_user_infix_subs();
         let unit_parse = crate::parser::unit_state::suspend();
         INLINE_HOOKS.with(|hooks| {
             hooks.borrow_mut().push(InlineHook {
@@ -79,6 +85,7 @@ impl Interpreter {
                 unit_parse: Some(unit_parse),
                 unit_file: self.current_source_file_sym(),
                 outer_vars,
+                unit_operators,
             })
         });
         let answer = self.hook_answer(request, false);
@@ -105,6 +112,22 @@ impl Interpreter {
         };
         let _unit = crate::unit_source_file::ReplayUnitGuard::enter(unit_file);
         body(self)
+    }
+
+    /// The operator routines the unit's code around the innermost in-process
+    /// hook's production declares (`InlineHook::unit_operators`): code a
+    /// slang action builds from the unit's code at parse time applies them,
+    /// as the unit's own parse of that code does (#20165). Empty outside a
+    /// hook.
+    // Cost: O(k), k = the operator routines.
+    pub(crate) fn parse_position_operators() -> Vec<String> {
+        INLINE_HOOKS.with(|hooks| {
+            hooks
+                .borrow()
+                .last()
+                .map(|hook| hook.unit_operators.clone())
+                .unwrap_or_default()
+        })
     }
 
     /// The declaration of `name` the innermost in-process hook's production
@@ -156,10 +179,13 @@ impl Interpreter {
         // hook pushes its own entry.
         let answer = unsafe { (*back_call)(rule, pos, dynamics) };
         drop(guard);
+        // What the back-call parsed may have declared an operator.
+        let unit_operators = crate::parser::visible_user_infix_subs();
         let unit_parse = crate::parser::unit_state::suspend();
         INLINE_HOOKS.with(|hooks| {
             if let Some(hook) = hooks.borrow_mut().last_mut() {
                 hook.unit_parse = Some(unit_parse);
+                hook.unit_operators = unit_operators;
             }
         });
         drop(host_parse);

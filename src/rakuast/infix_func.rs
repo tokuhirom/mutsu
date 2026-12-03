@@ -261,20 +261,30 @@ pub(super) fn enter_scope(names: &NameScope) -> crate::scope::ListScope<'_> {
 /// Record the `infix:<…>` the statement `stmt` declares, if it declares one.
 // Cost: O(1).
 pub(super) fn note_declaration(names: &NameScope, stmt: &RakuAstNode) {
+    if let Some(name) = declared_operator(stmt) {
+        names.note_in_list(crate::scope::ListStack::Operators, name);
+    }
+}
+
+/// The `infix:<…>` routine the statement `stmt` declares, if it declares one,
+/// spelled with angle brackets: `sub infix:«>»` names the same routine as
+/// `infix:<>>` (#20165).
+// Cost: O(1).
+pub(super) fn declared_operator(stmt: &RakuAstNode) -> Option<String> {
     let target = if stmt.class == RakuAstClass::StatementExpression {
-        match named_child(stmt, "expression") {
-            Ok(inner) => inner,
-            Err(_) => return,
-        }
+        named_child(stmt, "expression").ok()?
     } else {
         stmt
     };
-    let Some(name) = super::declared_routines::declared_by(target) else {
-        return;
+    let name = super::declared_routines::declared_by(target)?;
+    let name = match name
+        .strip_prefix("infix:«")
+        .and_then(|op| op.strip_suffix('»'))
+    {
+        Some(op) => format!("infix:<{op}>"),
+        None => name,
     };
-    if name.starts_with("infix:<") && name.ends_with('>') {
-        names.note_in_list(crate::scope::ListStack::Operators, name);
-    }
+    (name.starts_with("infix:<") && name.ends_with('>')).then_some(name)
 }
 
 /// Whether an enclosing scope, or the scope that runs the `EVAL`, declares

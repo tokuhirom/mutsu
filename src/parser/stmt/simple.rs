@@ -142,7 +142,9 @@ pub(in crate::parser) use pragma_preseed::{
 /// constraint rather than a definite return value, independent of runtime
 /// sub-hoisting order (#8657).
 pub(crate) use pragma_preseed::{is_user_declared_enum_value, is_user_declared_type};
-pub(crate) use pragma_preseed::{is_user_declared_sub, term_keywords_shadowable};
+pub(crate) use pragma_preseed::{
+    is_user_declared_sub, term_keywords_shadowable, visible_user_infix_subs,
+};
 pub(crate) use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
     declare_keywords_snapshot, declared_loop_label_value, is_declared_loop_label, lookup_op_prec,
