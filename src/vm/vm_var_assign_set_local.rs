@@ -2224,8 +2224,7 @@ impl Interpreter {
                     // `my @a = |(1..*)`: `|` rides an unreifiable lazy list in a
                     // one-item Slip (see `exec_make_slip_op`), which the array
                     // keeps lazy exactly as it does the bare list.
-                    ValueView::Slip(items) if Self::is_lazy_array_slip(&items) =>
-                    {
+                    ValueView::Slip(items) if Self::is_lazy_array_slip(&items) => {
                         match items[0].view() {
                             ValueView::LazyList(list) => self.lazy_array_value(&list, name),
                             _ => runtime::coerce_to_array(raw_popped.clone()),

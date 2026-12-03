@@ -153,9 +153,7 @@ impl Interpreter {
                 ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => Some(items.to_vec()),
                 // A one-item Slip of an unreifiable lazy list (`|(1..*)`) is
                 // stored lazily, as the list itself is (below).
-                ValueView::Slip(items) if !Self::is_lazy_array_slip(&items) => {
-                    Some(items.to_vec())
-                }
+                ValueView::Slip(items) if !Self::is_lazy_array_slip(&items) => Some(items.to_vec()),
                 // A finite Range (`my Int @a = 1..7`) is reified here too, so
                 // the per-element check further below inspects the actual
                 // values. Without this, a finite Range fell through to the
