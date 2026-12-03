@@ -313,8 +313,8 @@ impl Interpreter {
             .insert(bare.to_string(), seq);
     }
 
-    /// Run `parse`, the parse of a unit this interpreter is about to run, with
-    /// this interpreter as its compile-time loader. A parse that failed because
+    /// Run `parse`, the parse of an `EVAL`'s code this interpreter is about to
+    /// run, with this interpreter as its compile-time loader. A parse that failed because
     /// a `use` failed to load reports the load's error.
     // Cost: O(1) besides `parse`.
     pub(crate) fn parse_with_loader<T>(
@@ -322,7 +322,7 @@ impl Interpreter {
         parse: impl FnOnce() -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
         crate::runtime::compile_time_begin::with_parse_kind(
-            crate::runtime::compile_time_begin::ParseKind::Other,
+            crate::runtime::compile_time_begin::ParseKind::Eval,
             || self.parse_unit_with_loader(parse),
         )
     }
