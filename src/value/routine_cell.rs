@@ -66,6 +66,12 @@ struct Inner {
     /// NativeCall's `nativecast(Signature, $ptr)`), which `.signature`
     /// answers from then on.
     signature: RwLock<Option<super::Value>>,
+    /// The `Signature` object `.signature` first materialized for the
+    /// routine: one per declaration, as rakudo's `Code.$!signature` is, so a
+    /// trait that edits its `Parameter`s through the MOP is seen by every
+    /// later value of the routine (a `multi` candidate's `.candidates` entry
+    /// included, #20040).
+    signature_object: RwLock<Option<super::Value>>,
     /// The type object the routine's return-type spelling names in its
     /// declaring scope (a `my class` storage name, an imported or `constant`
     /// type term), recorded where that scope is visible so `.returns` asked
@@ -244,6 +250,22 @@ impl RoutineCell {
     pub(crate) fn bind_signature(&self, signature: super::Value) {
         if let Ok(mut slot) = self.0.signature.write() {
             *slot = Some(signature);
+        }
+    }
+
+    /// The `Signature` object first materialized for the routine, if any.
+    // Cost: O(1).
+    pub(crate) fn signature_object(&self) -> Option<super::Value> {
+        self.0.signature_object.read().ok().and_then(|g| g.clone())
+    }
+
+    /// Remember `signature` as the routine's `Signature` object, unless one is.
+    // Cost: O(1).
+    pub(crate) fn remember_signature_object(&self, signature: &super::Value) {
+        if let Ok(mut slot) = self.0.signature_object.write()
+            && slot.is_none()
+        {
+            *slot = Some(signature.clone());
         }
     }
 

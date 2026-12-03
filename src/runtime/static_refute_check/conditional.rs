@@ -39,7 +39,7 @@ pub(crate) fn defer_past_check_phase(
             super::report::grouped(
                 refutations
                     .into_iter()
-                    .filter(|refutation| refutation.callee.is_none())
+                    .filter(|refutation| refutation.conditions.is_empty())
                     .map(|refutation| refutation.error)
                     .collect(),
             ),
@@ -63,10 +63,10 @@ impl Interpreter {
         }
         let mut kept = Vec::with_capacity(held.len());
         for refutation in held {
-            let stands = match &refutation.callee {
-                None => true,
-                Some((name, declared)) => self.signature_as_declared(name, declared),
-            };
+            let stands = refutation
+                .conditions
+                .iter()
+                .all(|(name, declared)| self.signature_as_declared(name, declared));
             if stands {
                 kept.push(refutation.error);
             }
@@ -81,10 +81,9 @@ impl Interpreter {
     /// through the MOP, or a routine that cannot be read, is not judged.
     // Cost: O(p), p = parameters.
     fn signature_as_declared(&mut self, name: &str, declared: &[ParamDef]) -> bool {
-        let Some(def) = self.resolve_function(name) else {
+        let Some(routine) = self.declared_routine(name, declared) else {
             return false;
         };
-        let routine = self.sub_value_from_function_def((*def).clone());
         let ValueView::Sub(data) = routine.view() else {
             return false;
         };
@@ -105,6 +104,19 @@ impl Interpreter {
                 let written = crate::value::signature::fresh_parameter_value_from_param_def(declared, None);
                 same_parameter(current, &written)
             })
+    }
+}
+
+impl Interpreter {
+    /// The routine `name` declared with the parameters `declared`: the
+    /// `multi` candidate whose parameters are those, or the `only` sub.
+    // Cost: O(f log f + c * p), f = registered functions, c = candidates.
+    fn declared_routine(&mut self, name: &str, declared: &[ParamDef]) -> Option<Value> {
+        if let Some(candidate) = self.declared_candidate_sub(name, declared) {
+            return Some(candidate);
+        }
+        let def = self.resolve_function(name)?;
+        Some(self.sub_value_from_function_def((*def).clone()))
     }
 }
 

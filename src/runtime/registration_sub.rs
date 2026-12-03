@@ -2217,6 +2217,10 @@ impl Interpreter {
                 // and its stable id.
                 let sub_val = if let Some(def) = installed_def {
                     self.sub_value_from_function_def((*def).clone())
+                } else if let Some(candidate) = self.declared_candidate_sub(name, param_defs) {
+                    // A multi candidate: the one `.candidates` hands out, whose
+                    // cell (and `Signature`) the trait's edits must reach.
+                    candidate
                 } else {
                     Value::make_sub(
                         Symbol::intern(&self.current_package()),
