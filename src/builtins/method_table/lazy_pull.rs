@@ -273,10 +273,7 @@ fn exists_pos(
 /// or the descriptor an array-context list carries. `None` for a receiver
 /// that is not a lazy `Array`.
 // Cost: O(1) plus the clone of the default value.
-fn array_descriptor(
-    target: &Value,
-    list: &LazyList,
-) -> Option<(Option<Value>, Option<String>)> {
+fn array_descriptor(target: &Value, list: &LazyList) -> Option<(Option<Value>, Option<String>)> {
     if let Some(found) = target
         .with_array_inplace(|data, _| (data.default.as_deref().cloned(), data.value_type.clone()))
     {
@@ -440,8 +437,8 @@ fn render(
     }
     // An `Array` receiver (one with a lazy tail, read through its view)
     // renders as the array it is: `[...]` (ADR-19760 §6).
-    let array = matches!(target.view(), crate::value::ValueView::Array(..))
-        || list.in_array_context();
+    let array =
+        matches!(target.view(), crate::value::ValueView::Array(..)) || list.in_array_context();
     if method == "raku" && !array && Interpreter::lazy_seq_raku_applies(list) {
         return Some(interp.lazy_seq_raku(list).map(Value::str));
     }
