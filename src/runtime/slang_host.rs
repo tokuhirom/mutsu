@@ -23,10 +23,9 @@
 
 use super::*;
 use std::cell::RefCell;
-use crate::slang_link::{FromHost, HostAnswer, HostEnd, ToHost};
+use crate::slang_link::HostAnswer;
 
 thread_local! {
-    static HOST_LINK: RefCell<Option<HostEnd>> = const { RefCell::new(None) };
     /// The entry of the Raku side of the host, evaluated on the first hook.
     static HOST_ENTRY: RefCell<Option<Value>> = const { RefCell::new(None) };
     /// How many hooks are running inside one another (a slang production in a
@@ -60,77 +59,10 @@ pub(super) const HOST_STUBS: &str = include_str!("slang_host_raku/stubs.raku");
 const HOST_ENTRY_SOURCE: &str = include_str!("slang_host_raku/entry.raku");
 
 impl Interpreter {
-    /// Serve parser requests until the parser drops its end (the unit's parse
-    /// is over). The slang's roles were recorded by `define_slang`.
-    // Cost: the slang's own code per request.
-    pub(super) fn serve_slang_host(&mut self) {
-        loop {
-            let message = HOST_LINK.with(|l| {
-                let link = l.borrow();
-                let link = link.as_ref()?;
-                crate::gc::block_quiescent(|| link.from_parser.recv()).ok()
-            });
-            let Some(ToHost::Hook {
-                rule,
-                source,
-                start,
-                node,
-                block,
-                span,
-            }) = message
-            else {
-                return;
-            };
-            if !self.answer_hook(&rule, &source, start, node, block, span) {
-                return;
-            }
-        }
-    }
-
-    /// Run one hook and send the parser its `Done`; `false` when the parser is
-    /// gone.
-    // Cost: the token and the action.
-    fn answer_hook(
-        &mut self,
-        rule: &str,
-        source: &str,
-        start: usize,
-        node: Option<Value>,
-        block: Option<Value>,
-        span: Option<crate::slang_link::ActionSpan>,
-    ) -> bool {
-        let roles = (
-            self.regex_state.slang_grammar_roles.clone(),
-            self.regex_state.slang_action_roles.clone(),
-        );
-        let request = crate::slang_link::HookRequest {
-            rule: rule.to_string(),
-            source: source.to_string(),
-            start,
-            node,
-            block,
-            span,
-            roles,
-            package: None,
-        };
-        let answer = self.hook_answer(request, true);
-        HOST_LINK.with(|l| {
-            l.borrow()
-                .as_ref()
-                .is_some_and(|link| link.to_parser.send(FromHost::Done(answer)).is_ok())
-        })
-    }
-
     /// Run one hook: compose the slang's grammar and actions, match the
-    /// production and read its node. `replay_log` records what the production
-    /// builds for the unit to replay (ADR-13370, ADR-17243), which a host that
-    /// is the unit's own interpreter does not need.
+    /// production and read its node.
     // Cost: the token and the action.
-    pub(super) fn hook_answer(
-        &mut self,
-        request: crate::slang_link::HookRequest,
-        replay_log: bool,
-    ) -> HostAnswer {
+    pub(super) fn hook_answer(&mut self, request: crate::slang_link::HookRequest) -> HostAnswer {
         let depth = HOOK_DEPTH.with(std::cell::Cell::get);
         if depth >= MAX_HOOK_DEPTH {
             return Err(format!(
@@ -138,19 +70,9 @@ impl Interpreter {
             ));
         }
         HOOK_DEPTH.with(|d| d.set(depth + 1));
-        // Composed outside the class log: the host's own grammar and
-        // actions are not classes the production installed, so they must
-        // not be replayed into the unit (where the grammar would lack its
-        // host base's `panic`).
-        let composed = self.compose_slang_host(&request.roles);
-        if replay_log {
-            super::slang_class_replay::begin_class_log();
-        }
-        let answer =
-            composed.and_then(|()| self.run_slang_hook(request));
-        if replay_log {
-            super::slang_class_replay::end_class_log();
-        }
+        let answer = self
+            .compose_slang_host(&request.roles)
+            .and_then(|()| self.run_slang_hook(request));
         HOOK_DEPTH.with(|d| d.set(depth));
         answer
     }
@@ -355,47 +277,7 @@ impl Interpreter {
         pos: usize,
         dynamics: crate::slang_link::BackCallDynamics,
     ) -> Result<HostAnswer, RuntimeError> {
-        if let Some(answer) = self.in_process_back_call(rule, pos, dynamics) {
-            return Ok(answer);
-        }
-        let lost = || RuntimeError::new("the parser stopped answering the slang shim");
-        HOST_LINK.with(|l| {
-            let link = l.borrow();
-            let link = link.as_ref().ok_or_else(lost)?;
-            link.to_parser
-                .send(FromHost::BackCall {
-                    rule: rule.to_string(),
-                    pos,
-                    dynamics,
-                })
-                .map_err(|_| lost())
-        })?;
-        loop {
-            let message = HOST_LINK.with(|l| {
-                let link = l.borrow();
-                let link = link.as_ref()?;
-                crate::gc::block_quiescent(|| link.from_parser.recv()).ok()
-            });
-            match message.ok_or_else(lost)? {
-                ToHost::BackReply(answer) => return Ok(answer),
-                ToHost::Hook {
-                    rule,
-                    source,
-                    start,
-                    node,
-                    block,
-                    span,
-                } => {
-                    if !self.answer_hook(&rule, &source, start, node, block, span) {
-                        return Err(lost());
-                    }
-                }
-            }
-        }
+        self.in_process_back_call(rule, pos, dynamics)
+            .ok_or_else(|| RuntimeError::new("a slang shim ran outside a slang production"))
     }
-}
-
-/// Keep the host's end of the connection on this (the host) thread.
-pub(super) fn install_host_end(end: HostEnd) {
-    HOST_LINK.with(|l| *l.borrow_mut() = Some(end));
 }

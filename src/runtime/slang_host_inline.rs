@@ -81,7 +81,7 @@ impl Interpreter {
                 outer_vars,
             })
         });
-        let answer = self.hook_answer(request, false);
+        let answer = self.hook_answer(request);
         // Dropping the entry puts the unit's parser state back.
         let hook = INLINE_HOOKS.with(|hooks| hooks.borrow_mut().pop());
         drop(hook);

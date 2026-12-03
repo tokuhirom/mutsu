@@ -1,33 +1,9 @@
-//! The connection between the parser and a slang host (ADR-15762 §2.2): two
-//! channels the threads alternate on. A leaf module -- the parser names it, the
-//! runtime's `slang_host` serves the other end.
+//! The connection between the parser and a slang host (ADR-15762 §2.2): the
+//! program interpreter, the parse's compile-time loader, runs a slang's
+//! productions through nested calls on the parse's thread (ADR-17558 §2.8).
+//! A leaf module -- the parser names it, the runtime's `slang_host` answers.
 
 use crate::value::{Value, ValueView};
-use std::sync::mpsc::{Receiver, Sender};
-
-/// A parser-to-host message.
-pub(crate) enum ToHost {
-    /// Match the slang's token `rule` (`statement-control:sym<twice>`) at
-    /// character offset `start` of `source`, then run its action. `source` is
-    /// the unit's text when the parser has it (the cursor's `.orig`, which a
-    /// slang reads to place what it matched), else the text from the
-    /// production on.
-    Hook {
-        rule: String,
-        source: String,
-        start: usize,
-        /// For an action override (`INFIX-EXPR`): the node the core action built.
-        node: Option<Value>,
-        /// For a `statementlist` wrapper: the routine whose body the list is,
-        /// bound to `$*BLOCK` while the slang's method runs (ADR-16888 §2.6).
-        block: Option<Value>,
-        /// For a `statement` action override: where the statement sits in
-        /// `source` (the `Match` spans `start..end`) and the unit's file.
-        span: Option<ActionSpan>,
-    },
-    /// The answer to a [`FromHost::BackCall`].
-    BackReply(HostAnswer),
-}
 
 /// Where the statement an action override is offered sits: its end (a
 /// character offset of the hook's source; `start` is the hook's own) and the
@@ -35,19 +11,6 @@ pub(crate) enum ToHost {
 pub(crate) struct ActionSpan {
     pub(crate) end: usize,
     pub(crate) file: Option<String>,
-}
-
-/// A host-to-parser message.
-pub(crate) enum FromHost {
-    /// Parse the core production `rule` at character offset `pos` of the hook's
-    /// source, and answer with [`ToHost::BackReply`].
-    BackCall {
-        rule: String,
-        pos: usize,
-        dynamics: BackCallDynamics,
-    },
-    /// The hook finished.
-    Done(HostAnswer),
 }
 
 /// The core dynamics in force where the host asked for a core production, which
@@ -63,12 +26,6 @@ pub(crate) struct BackCallDynamics {
 /// and built `node`. `Ok(None)`: no match. `Err`: a failure to report.
 pub(crate) type HostAnswer = Result<Option<(usize, Value)>, String>;
 
-/// The host's end of the connection.
-pub(crate) struct HostEnd {
-    pub(crate) to_parser: Sender<FromHost>,
-    pub(crate) from_parser: Receiver<ToHost>,
-}
-
 /// The parser's end of a slang host.
 pub(crate) struct SlangHost {
     link: HostLink,
@@ -76,11 +33,6 @@ pub(crate) struct SlangHost {
 
 /// Where a slang host runs.
 enum HostLink {
-    /// The activation interpreter, on its own thread (ADR-15762 §2.2).
-    Thread {
-        to_host: Sender<ToHost>,
-        from_host: Receiver<FromHost>,
-    },
     /// The program interpreter, the parse's compile-time loader, through
     /// nested calls on this thread (ADR-17558 §2.8, slice 4b), composing the
     /// slang's own grammar and actions roles.
@@ -93,7 +45,7 @@ enum HostLink {
     Replay,
 }
 
-/// One production a slang host runs (a [`ToHost::Hook`] without a channel).
+/// One production a slang host runs.
 pub(crate) struct HookRequest {
     pub(crate) rule: String,
     pub(crate) source: String,
@@ -105,9 +57,8 @@ pub(crate) struct HookRequest {
     /// one slang.
     pub(crate) roles: (Vec<Value>, Vec<Value>),
     /// The package the production stands in (`GLOBAL` at the top level), for
-    /// the resolver of an in-process host: an action binds into the unit's own
-    /// packages there (ADR-19903). `None` for the activation host, whose
-    /// bindings land in scratch packages and are replayed.
+    /// the resolver of the host: an action binds into the unit's own packages
+    /// there (ADR-19903).
     pub(crate) package: Option<String>,
 }
 
@@ -134,25 +85,9 @@ pub(crate) fn replay() -> SlangHost {
     }
 }
 
-/// Both ends of a fresh host connection.
-pub(crate) fn connect() -> (SlangHost, HostEnd) {
-    let (to_host, from_parser) = std::sync::mpsc::channel();
-    let (to_parser, from_host) = std::sync::mpsc::channel();
-    (
-        SlangHost {
-            link: HostLink::Thread { to_host, from_host },
-        },
-        HostEnd {
-            to_parser,
-            from_parser,
-        },
-    )
-}
-
 impl SlangHost {
     /// Run the hook for `rule` on `source`, answering the host's back-calls
-    /// through `back_call` until it reports `Done`. The parser blocks while the
-    /// host runs; it is quiescent for the GC meanwhile.
+    /// through `back_call`.
     // Cost: the slang's own token and action, plus one `back_call` per core
     // rule the token uses.
     /// `unit` is the unit's text and the character offset of `source` in it,
@@ -203,9 +138,8 @@ impl SlangHost {
                 })
             })
         };
-        let (to_host, from_host) = match &self.link {
-            HostLink::Thread { to_host, from_host } => (to_host, from_host),
-            HostLink::Replay => return Err("a replay host answers in `run_hook`".to_string()),
+        match &self.link {
+            HostLink::Replay => Err("a replay host answers in `run_hook`".to_string()),
             HostLink::InProcess {
                 grammar_roles,
                 action_roles,
@@ -236,39 +170,7 @@ impl SlangHost {
                             .map(|found| found.map(|(end, node)| (end + start, node)))
                     },
                 );
-                return shift(answer);
-            }
-        };
-        to_host
-            .send(ToHost::Hook {
-                rule: rule.to_string(),
-                source: text.to_string(),
-                start,
-                node: None,
-                block,
-                span: None,
-            })
-            .map_err(|_| "the slang host is gone".to_string())?;
-        loop {
-            let message = crate::gc::block_quiescent(|| from_host.recv())
-                .map_err(|_| "the slang host stopped answering".to_string())?;
-            match message {
-                FromHost::Done(answer) => return shift(answer),
-                FromHost::BackCall {
-                    rule,
-                    pos,
-                    dynamics,
-                } => {
-                    // The parser answers in `source`'s offsets; the host reads
-                    // them in the unit text's.
-                    // A shim's cursor position is the engine's code-point
-                    // offset, which the parser counts in too.
-                    let reply = back_call(&rule, pos.saturating_sub(start), dynamics)
-                        .map(|found| found.map(|(end, node)| (end + start, node)));
-                    to_host
-                        .send(ToHost::BackReply(reply))
-                        .map_err(|_| "the slang host is gone".to_string())?;
-                }
+                shift(answer)
             }
         }
     }
@@ -330,11 +232,8 @@ impl SlangHost {
         start: usize,
         span: Option<ActionSpan>,
     ) -> Result<Value, String> {
-        let (to_host, from_host) = match &self.link {
-            HostLink::Thread { to_host, from_host } => (to_host, from_host),
-            HostLink::Replay => {
-                return Err("a replay host answers in `run_action_at`".to_string());
-            }
+        match &self.link {
+            HostLink::Replay => Err("a replay host answers in `run_action_at`".to_string()),
             HostLink::InProcess {
                 grammar_roles,
                 action_roles,
@@ -362,32 +261,12 @@ impl SlangHost {
                         "the action override {rule} asked the parser for a production"
                     ))
                 });
-                return match answer {
+                match answer {
                     Ok(Some((_, node))) => Ok(node),
                     Ok(None) => Err(format!("the action override {rule} answered no node")),
                     Err(message) => Err(message),
-                };
+                }
             }
-        };
-        to_host
-            .send(ToHost::Hook {
-                rule: rule.to_string(),
-                source: source.to_string(),
-                start,
-                node: Some(node),
-                block: None,
-                span,
-            })
-            .map_err(|_| "the slang host is gone".to_string())?;
-        let message = crate::gc::block_quiescent(|| from_host.recv())
-            .map_err(|_| "the slang host stopped answering".to_string())?;
-        match message {
-            FromHost::Done(Ok(Some((_, node)))) => Ok(node),
-            FromHost::Done(Ok(None)) => Err(format!("the action override {rule} answered no node")),
-            FromHost::Done(Err(message)) => Err(message),
-            FromHost::BackCall { .. } => Err(format!(
-                "the action override {rule} asked the parser for a production"
-            )),
         }
     }
 }
