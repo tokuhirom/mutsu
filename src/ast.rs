@@ -3596,7 +3596,9 @@ impl Stmt {
     /// becomes [`Stmt::begin_replay`].
     // Cost: O(l), l = the values left.
     pub(crate) fn ran_begin_replay(begin: &Stmt, left: &[(String, crate::value::Value)]) -> Stmt {
-        if let Stmt::Phaser { bare: true, body, .. } = begin
+        if let Stmt::Phaser {
+            bare: true, body, ..
+        } = begin
             && let [Stmt::VarDecl { name, .. }] = body.as_slice()
             && let Some((_, value)) = left.iter().find(|(var, _)| var == name)
         {
