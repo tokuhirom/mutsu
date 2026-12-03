@@ -50,6 +50,10 @@ pub(crate) fn with_then_branch(
                 Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
             )
     );
+    // A scalar declaration (`with my $y = 3`, `with (my $y = 3)`) is an
+    // lvalue too: the condition declares and initializes `$y` once, and the
+    // topic aliases the declared variable, as `given my $y = 3` does (#20093).
+    let declared_scalar = declared_scalar_name(&cond_expr);
     // A short-circuit choice over variables and literals (`with $b // 2`)
     // yields the variable it chose, container and all; reading it again for
     // the `given` topic is unobservable, so it topicalizes like a plain
@@ -59,6 +63,7 @@ pub(crate) fn with_then_branch(
         &cond_expr,
         Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
     ) || topic_is_element_lvalue
+        || declared_scalar.is_some()
         || pure_choice;
     // A container/scalar pointy parameter on an lvalue condition is routed
     // through `given` so it shares `given`'s topic semantics: a plain `-> @p`
@@ -199,6 +204,10 @@ pub(crate) fn with_then_branch(
         }
         let given_topic = if topic_is_element_lvalue {
             tmp_var.clone()
+        } else if let Some(name) = &declared_scalar {
+            // The declaration already ran in the condition; read the variable
+            // it declared rather than running it a second time.
+            Expr::Var(name.clone())
         } else {
             cond_expr.clone()
         };
@@ -312,4 +321,34 @@ fn pure_choice_var(e: &Expr) -> bool {
                 && !crate::qualified::is_qualified_str(name)
                 && !crate::with_desugar::is_tmp_name(name)
     )
+}
+
+/// The name of the plain scalar a `with` condition declares
+/// (`my $y = 3`, optionally parenthesized), or `None` for any other condition.
+// Cost: O(d), d = the condition's grouping depth.
+fn declared_scalar_name(mut cond: &Expr) -> Option<String> {
+    while let Expr::Grouped(inner) = cond {
+        cond = inner;
+    }
+    let Expr::DoStmt(stmt) = cond else {
+        return None;
+    };
+    match stmt.as_ref() {
+        Stmt::VarDecl {
+            name,
+            anonymous: false,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            constant: None,
+            bind: None,
+            ..
+        } if !name.is_empty()
+            && !name.starts_with(['@', '%', '&', '\\', '!', '.', '*', '?'])
+            && !crate::with_desugar::is_tmp_name(name) =>
+        {
+            Some(name.clone())
+        }
+        _ => None,
+    }
 }

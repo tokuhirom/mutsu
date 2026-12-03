@@ -34,7 +34,7 @@ impl Interpreter {
         }
         // An element the tail hands a typed array is checked as a store of it
         // is: `my Int @a = lazy gather { take 'x' }` fails at `@a[0]`.
-        self.check_array_value_element_types(array, &fresh)?;
+        self.check_lazy_tail_element_types(array, &fresh)?;
         let fresh = self.array_store_elements(fresh);
         Self::append_from_lazy_tail(array, pulled, fresh, exhausted);
         Ok(())
@@ -60,7 +60,7 @@ impl Interpreter {
         }
         // An element the tail hands a typed array is checked as a store of it
         // is: `my Int @a = lazy gather { take 'x' }` fails at `@a[0]`.
-        self.check_array_value_element_types(array, &fresh)?;
+        self.check_lazy_tail_element_types(array, &fresh)?;
         let fresh = self.array_store_elements(fresh);
         Self::append_from_lazy_tail(array, pulled, fresh, true);
         Ok(())
@@ -183,6 +183,26 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// Type-check the elements `fresh` the lazy tail of `array` hands it, as a
+    /// store of them is checked; a failure names the variable the array was
+    /// stored into, as rakudo's container descriptor does (#20160).
+    // Cost: O(k) type checks, k = elements.
+    fn check_lazy_tail_element_types(
+        &mut self,
+        array: &Value,
+        fresh: &[Value],
+    ) -> Result<(), RuntimeError> {
+        let name = array
+            .with_array_inplace(|data, _| data.lazy_tail.as_deref().and_then(|tail| tail.name))
+            .flatten();
+        match name {
+            Some(name) => self.check_named_array_element_types(array, fresh, &name.resolve()),
+            None => self.check_array_value_element_types(array, fresh),
+        }
+    }
+}
+
+impl Interpreter {
     /// The lazy list an `Array` with a lazy tail reads its *elements* as: its
     /// reified prefix followed by the source's elements past the ones already
     /// taken. The readers that already answer a lazy list (`map`, `grep`,
@@ -228,12 +248,18 @@ impl Interpreter {
 
 impl Interpreter {
     /// A fresh `Array` whose elements all still come from the lazy `source`
-    /// (ADR-19760 D3): no reified prefix, and the tail at the source's start.
-    /// Its kind is `ArrayKind::Lazy`, which has no dispatch shape, so every
-    /// lane that answers a plain `Array` without the lazy step declines it.
+    /// (ADR-19760 D3, [`Value::lazy_tailed_array`]), stored into the `@`
+    /// variable `name`, which a reified element's type-check failure names
+    /// (#20160).
     // Cost: O(1).
-    pub(crate) fn lazy_tailed_array(source: Value) -> Value {
-        Value::lazy_tailed_array(source)
+    pub(crate) fn named_lazy_tailed_array(source: Value, name: &str) -> Value {
+        let array = Value::lazy_tailed_array(source);
+        array.with_array_inplace(|data, _| {
+            if let Some(tail) = data.lazy_tail.as_deref_mut() {
+                tail.name = Some(crate::symbol::Symbol::intern(name));
+            }
+        });
+        array
     }
 }
 

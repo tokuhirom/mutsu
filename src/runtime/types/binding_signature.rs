@@ -3049,7 +3049,7 @@ impl Interpreter {
                             // Named `$` params are item bindings too (raku:
                             // `f(v => [1,2])` binds `$v` as `$[1, 2]`); rw
                             // cells pass through untouched.
-                            let bound_value = Self::itemize_plain_scalar_param(pd, bound_value.clone());
+                            let bound_value = self.itemize_plain_scalar_param(pd, bound_value.clone());
                             self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), bound_value);
                             self.bind_param_type_constraint_sym(
                                 binding_name,
@@ -3114,7 +3114,7 @@ impl Interpreter {
                     // A `$` parameter's default is an item binding, like a
                     // supplied argument -- after any coercion (`List() :$a =
                     // []` binds `$()`), so it is one subscript key, not a slice.
-                    let value = Self::itemize_plain_scalar_param(pd, value);
+                    let value = self.itemize_plain_scalar_param(pd, value);
                     let mut value = if pd.captured_type_name().is_some() {
                         self.normalize_type_capture_value(value)
                     } else {
@@ -4444,7 +4444,7 @@ impl Interpreter {
                         } else {
                             value
                         };
-                        let value = Self::itemize_plain_scalar_param(pd, value);
+                        let value = self.itemize_plain_scalar_param(pd, value);
                         // A dynamic variable is not boxed into a shared cell
                         // here, but the parameter still aliases its container,
                         // whose descriptor names it (`.VAR.name`, #11196; Tee's
@@ -4502,7 +4502,7 @@ impl Interpreter {
                         // A `$` parameter's default is an item binding, like a
                         // supplied argument: `sub f($a = [])` binds `$[]`, a
                         // single subscript key rather than a slice.
-                        let value = Self::itemize_plain_scalar_param(pd, value);
+                        let value = self.itemize_plain_scalar_param(pd, value);
                         self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
                         self.bind_param_type_constraint_sym(
                             binding_name,
@@ -4684,7 +4684,9 @@ impl Interpreter {
                 } else if !has_mutable_trait {
                     self.mark_readonly_sym_with(
                         pd_name_sym,
-                        Self::readonly_kind_for_bind(Self::scalar_param_bind(pd)),
+                        Self::readonly_kind_for_bind(
+                            self.resolve_param_bind(Self::scalar_param_bind(pd), pd),
+                        ),
                     );
                 } else {
                     // Writable `is copy`/`is rw`/`is raw` scalar param: the

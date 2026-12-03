@@ -115,7 +115,7 @@ impl Interpreter {
                 Self::attributive_hash_param_value(v)
             }
             Some(v) if pd.name.starts_with('%') => v,
-            Some(v) => Self::itemize_plain_scalar_param(pd, v),
+            Some(v) => self.itemize_plain_scalar_param(pd, v),
             // An unsupplied optional named param binds its type-object
             // default. For an attributive param this overwrites the attribute
             // -- the slow path and rakudo both do (pinned by

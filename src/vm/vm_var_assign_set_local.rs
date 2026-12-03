@@ -2191,7 +2191,7 @@ impl Interpreter {
                             } else {
                                 // The array itself, its elements still to come
                                 // from the list (ADR-19760).
-                                Self::lazy_tailed_array(raw_popped.clone())
+                                Self::named_lazy_tailed_array(raw_popped.clone(), name)
                             }
                         } else {
                             let forced = self.force_lazy_list_vm(&list)?;
@@ -2219,7 +2219,10 @@ impl Interpreter {
                         runtime::utils::infinite_range_to_staging_list(&raw_popped).unwrap()
                     }
                     _ if let Some(source) = runtime::unbounded_range::lazy_list(&raw_popped) => {
-                        Self::lazy_tailed_array(Value::lazy_list(crate::gc::Gc::new(source)))
+                        Self::named_lazy_tailed_array(
+                            Value::lazy_list(crate::gc::Gc::new(source)),
+                            name,
+                        )
                     }
                     // `my @a = |(1..*)`: `|` rides an unreifiable lazy list in a
                     // one-item Slip (see `exec_make_slip_op`), which the array

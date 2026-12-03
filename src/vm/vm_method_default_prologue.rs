@@ -211,7 +211,7 @@ impl Interpreter {
             } else {
                 value
             };
-            let value = Self::itemize_plain_scalar_param(pd, value);
+            let value = self.itemize_plain_scalar_param(pd, value);
             let plan = method_def.frame_plan(owner_sym, cc);
             for (slot, init) in plan.locals.iter().enumerate() {
                 if matches!(init, LocalInit::Param(idx) if *idx as usize == d.param_idx) {

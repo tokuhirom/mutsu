@@ -913,7 +913,7 @@ impl Interpreter {
                     // registration time (`param_itemize_on_bind`). Re-deriving
                     // it per bind scanned the parameter's `traits:
                     // Vec<String>` twice with string compares.
-                    Self::bind_itemize_param(cf, param_idx, val)
+                    self.bind_itemize_param(cf, param_idx, val)
                 }
             } else {
                 // Omitted: bind the constant the precompute reduced this
@@ -1067,14 +1067,12 @@ impl Interpreter {
                 || (cf.aggregate_positional_params != 0 && param_name.starts_with(['@', '%']));
             match cf.param_name_syms.get(param_idx) {
                 Some(sym) if writable => self.unmark_readonly_sym(*sym),
-                Some(sym) => self.mark_readonly_sym_with(
-                    *sym,
-                    Self::compiled_param_readonly_kind(cf, param_idx),
-                ),
+                Some(sym) => self
+                    .mark_readonly_sym_with(*sym, self.compiled_param_readonly_kind(cf, param_idx)),
                 None if writable => self.unmark_readonly(&cf.param_defs[param_idx].name),
                 None => self.mark_readonly_with(
                     &cf.param_defs[param_idx].name,
-                    Self::compiled_param_readonly_kind(cf, param_idx),
+                    self.compiled_param_readonly_kind(cf, param_idx),
                 ),
             }
         }

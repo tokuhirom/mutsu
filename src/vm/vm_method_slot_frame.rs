@@ -328,22 +328,20 @@ impl Interpreter {
             // Each parameter seeds exactly one slot (`slot_frame_body_ok`), so
             // its argument is moved into it rather than cloned and dropped.
             let mut args = args;
-            let mut param_value = |idx: usize| -> Value {
+            let mut param_value = |this: &Self, idx: usize| -> Value {
                 match method_def.param_defs.get(idx) {
                     Some(pd) if pd.is_invocant => invocant.clone(),
                     Some(pd) if pd.slurpy => Value::NIL,
                     pd => args
                         .get_mut(idx - inv_offset)
-                        .map(|v| {
-                            Self::itemize_fast_method_arg(pd, std::mem::replace(v, Value::NIL))
-                        })
+                        .map(|v| this.itemize_fast_method_arg(pd, std::mem::replace(v, Value::NIL)))
                         .unwrap_or(Value::NIL),
                 }
             };
             let plan = method_def.frame_plan(owner_sym, cc);
             for (i, init) in plan.locals.iter().enumerate() {
-                self.locals[i] = match *init {
-                    LocalInit::Param(idx) => param_value(idx as usize),
+                let value = match *init {
+                    LocalInit::Param(idx) => param_value(self, idx as usize),
                     LocalInit::Invocant => base.clone(),
                     LocalInit::Class => class_val.clone(),
                     LocalInit::Role | LocalInit::Nil => Value::NIL,
@@ -359,6 +357,7 @@ impl Interpreter {
                     // Refused by `slot_frame_body_ok`.
                     LocalInit::Outer => Value::NIL,
                 };
+                self.locals[i] = value;
             }
         }
 
