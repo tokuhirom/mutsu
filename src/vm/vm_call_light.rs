@@ -385,6 +385,18 @@ impl Interpreter {
                     // Hash/Array/object: `$h` is a Scalar whatever it
                     // holds, and `$p = 5` must replace it (#11077).
                     let cell = self.capture_rw_arg_cell(caller_code, &name, inner, slot_hint);
+                    // A variable bound to a read-only cell (`my $v := s(1)` of
+                    // a parameter returned bare) is no writable container
+                    // either (#20137).
+                    if matches!(cell.view(), ValueView::ContainerRef(c) if c.is_readonly()) {
+                        let err = crate::runtime::utils::parameter_rw_not_container(
+                            &crate::runtime::types::param_display_name(pd),
+                            &self.stack[args_base + param_idx],
+                        );
+                        self.current_unit = saved_unit;
+                        self.stack.truncate(args_base);
+                        return Err(err);
+                    }
                     // The alias writes into the CALLER's container, so the
                     // caller's `of` (`my Str $t`) rides on the cell and a
                     // callee store is checked against it (#10146). Resolved
@@ -447,6 +459,13 @@ impl Interpreter {
         let saved_locals_base =
             self.locals
                 .push_frame(if params_fill_frame { 0 } else { num_locals });
+        // ADR-20111: the site's result is an argument of the enclosing call,
+        // so a parameter this body returns bare may owe its Scalar instead.
+        if self.static_call_args.owed_arg_result {
+            self.locals
+                .owed_mut()
+                .owe_result_of(Arc::as_ptr(&cf.code) as usize);
+        }
         // Isolate the caller's loop-body-local declaration scope (mirrors
         // `call_compiled_function` in vm_call_fast.rs). This fast path bypasses
         // `push_call_frame`/`run()`, so without clearing these a callee's
@@ -840,6 +859,10 @@ impl Interpreter {
             self.stack.truncate(args_base);
             return Err(err);
         }
+        // Whether the site reads the result only for its value, kept for
+        // this call's routine frame (#20099). Read before the binding below,
+        // which may run code (a `where` clause) that must not see it.
+        let value_only_result = self.static_call_args.value_only_result;
         // The binding is done: the call site's `static_arg_types` must not
         // reach a call the body makes through a route that publishes none.
         self.static_call_args = crate::runtime::StaticCallSite::default();
@@ -1044,9 +1067,15 @@ impl Interpreter {
                 || (cf.aggregate_positional_params != 0 && param_name.starts_with(['@', '%']));
             match cf.param_name_syms.get(param_idx) {
                 Some(sym) if writable => self.unmark_readonly_sym(*sym),
-                Some(sym) => self.mark_readonly_sym(*sym),
+                Some(sym) => self.mark_readonly_sym_with(
+                    *sym,
+                    Self::compiled_param_readonly_kind(cf, param_idx),
+                ),
                 None if writable => self.unmark_readonly(&cf.param_defs[param_idx].name),
-                None => self.mark_readonly(&cf.param_defs[param_idx].name),
+                None => self.mark_readonly_with(
+                    &cf.param_defs[param_idx].name,
+                    Self::compiled_param_readonly_kind(cf, param_idx),
+                ),
             }
         }
         // The arguments are consumed: drop their (now `Nil`) stack slots so the
@@ -1117,6 +1146,9 @@ impl Interpreter {
             Arc::as_ptr(&cf.code) as usize,
             cf.code.outer_is_unit,
         );
+        if value_only_result {
+            self.mark_top_frame_value_only_result();
+        }
         let routine_frame_index = self.routine_stack_len() - 1;
 
         // A routine (sub/method) body is its own topicalizer for a bare
@@ -1359,6 +1391,7 @@ impl Interpreter {
         } else {
             Vec::new()
         };
+        let owed_returned = self.locals.owed().result_owed();
         self.locals.pop_frame(saved_locals_base);
         self.topic_state
             .loop_local_vars
@@ -1439,6 +1472,13 @@ impl Interpreter {
             });
         }
 
+        // ADR-20111: the body returned a parameter bare under an owed site;
+        // its result lands at `args_base` of the caller's operand stack, where
+        // the enclosing call pays the Scalar or binds the value. A definite
+        // return replaces the value, so it owes nothing.
+        if owed_returned && result.is_ok() && !fail_bypass && definite_value.is_none() {
+            return Ok(self.owe_call_result(explicit_return.unwrap_or(ret_val), args_base));
+        }
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {
@@ -1523,6 +1563,12 @@ impl Interpreter {
         return_smiley: Option<crate::opcode::TypeSmiley>,
         check_val: &Value,
     ) -> Result<(), RuntimeError> {
+        // A returned container (a parameter's read-only Scalar, #17094) is
+        // checked by the value it holds.
+        if check_val.is_container_ref() {
+            let held = check_val.deref_container();
+            return self.light_check_return_type(rt, return_fast_type, return_smiley, &held);
+        }
         let passed = match return_fast_type {
             // `--> Bool:D`: the smiley first, then the base by tag. A
             // shape the smiley check cannot classify takes the general

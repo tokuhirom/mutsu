@@ -85,7 +85,7 @@ impl Interpreter {
     /// A slipped `lazy`-marked part keeps the whole list `.is-lazy` even when
     /// every part is finite (`(1, |(lazy 2, 3)).is-lazy` is True).
     // Cost: O(p), p = parts.
-    pub(crate) fn lazy_concat_pipe(parts: Vec<Value>, array_context: bool) -> Value {
+    pub(crate) fn lazy_concat_pipe(parts: Vec<Value>) -> Value {
         let lazy_marked = parts
             .iter()
             .any(|p| matches!(p.view(), ValueView::LazyList(ll) if ll.is_lazy_marked()));
@@ -101,9 +101,6 @@ impl Interpreter {
         );
         if lazy_marked {
             ll.mark_lazy();
-        }
-        if array_context {
-            ll = ll.with_array_context();
         }
         Value::lazy_list(crate::gc::Gc::new(ll))
     }
@@ -131,20 +128,16 @@ impl Interpreter {
     /// `[0, |(1...*)]`) as a lazy concatenation: each run of plain elements is
     /// one finite part, each slipped lazy list its own part, read in order.
     /// Rakudo keeps such a literal lazy (`.is-lazy` is True) and reifies only
-    /// what is read.
+    /// what is read. An `Array` literal (`is_real_array`) is an `Array` whose
+    /// lazy tail is the concatenation (ADR-19760): reifying it itemizes each
+    /// element as any array store does.
     // Cost: O(e), e = elements of the literal.
     pub(crate) fn lazy_literal_with_slipped_tail(
         elems: Vec<Value>,
         lazy_slots: &[usize],
         is_real_array: bool,
     ) -> Value {
-        let finite_part = |run: Vec<Value>| {
-            if is_real_array {
-                crate::runtime::utils::itemize_real_array_elements(Value::real_array(run))
-            } else {
-                Value::array(run)
-            }
-        };
+        let finite_part = Value::array;
         let mut parts = Vec::with_capacity(lazy_slots.len() * 2 + 1);
         let mut run = Vec::new();
         let mut slots = lazy_slots.iter().peekable();
@@ -162,7 +155,12 @@ impl Interpreter {
         if !run.is_empty() {
             parts.push(finite_part(run));
         }
-        Self::lazy_concat_pipe(parts, is_real_array)
+        let list = Self::lazy_concat_pipe(parts);
+        if is_real_array {
+            Value::lazy_tailed_array(list)
+        } else {
+            list
+        }
     }
 
     fn adaptor_pipe_value(source: Value, func: Value, adaptor: PipeAdaptor) -> Value {

@@ -32,6 +32,22 @@ impl Interpreter {
         }
     }
 
+    /// Whether the elements of `storage`, an `IterationBuffer` view a
+    /// `$!reified` bind moves into a list's node, are bare values (#20121).
+    /// `None` for any other storage, which leaves the node as it was.
+    // Cost: O(1).
+    pub(crate) fn bound_storage_bare_slots(storage: &Value) -> Option<bool> {
+        if !storage.is_iteration_buffer_view() {
+            return None;
+        }
+        match storage.view() {
+            ValueView::Array(data, _) => {
+                Some(data.bare_slots.load(std::sync::atomic::Ordering::Relaxed))
+            }
+            _ => None,
+        }
+    }
+
     /// A method call on an `IterationBuffer` view: `IterationBuffer`'s own
     /// rows (`push`, `AT-POS`, `List`, ...), which a view answers as the type's
     /// values do (ADR-12700 §3.1), not `List`'s. `None` for any other receiver

@@ -642,7 +642,7 @@ impl Value {
             }
             // Cost: O(t), t = total chars of the joined element strings (one `join`,
             // no repeated concatenation). Backs `.Str`, `~@a` and `"@a[]"`.
-            ValueView::Array(items, ..) => {
+            ValueView::Array(items, kind) => {
                 if let Some(rendered) =
                     crate::value::render_guard::render_on_fresh_segment(|| self.to_string_value())
                 {
@@ -666,7 +666,7 @@ impl Value {
                 // A hole stringifies as the container's `is default(...)` value,
                 // not the `Any` marker the slot holds (`items_with_default`).
                 let result = items
-                    .items_with_default()
+                    .items_with_default(kind)
                     .iter()
                     .map(|v| v.to_str_context())
                     .collect::<Vec<_>>()

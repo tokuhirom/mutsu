@@ -93,6 +93,8 @@ impl Interpreter {
             self.async_state.task_park.armed_call = None;
             return;
         };
+        // A resume restores this snapshot, not the owed record (ADR-20111).
+        self.pay_owed_args_from(frame_base);
         let call_depth = self.call_frames.len();
         let park = &mut self.async_state.task_park;
         park.arm_scratch.clear();
@@ -125,6 +127,10 @@ impl Interpreter {
     fn arm_call_func_cold(&mut self, code: &CompiledCode, ip: usize) {
         let op = &code.ops[ip];
         if is_await_call(code, op) {
+            // A resume restores this snapshot, not the owed record (ADR-20111).
+            if let Some(frame_base) = self.armable_frame_base(code) {
+                self.pay_owed_args_from(frame_base);
+            }
             self.async_state.task_park.armed = self.armable_snapshot(code, CallKind::Closure);
             return;
         }

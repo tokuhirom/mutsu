@@ -83,6 +83,7 @@ pub(crate) mod iterator_protocol;
 mod iterator_protocol_call;
 mod list_element_stringify;
 mod listop_functions;
+pub(crate) mod frame_facts;
 pub(crate) mod locals;
 mod lock_async_recursion;
 mod lock_reentry;

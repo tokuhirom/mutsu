@@ -857,14 +857,25 @@ impl Compiler {
                     }
                 }
             } else {
+                // `%var{...}`: a candidate for `KeyUpvalue` once the variable
+                // read turns out to be a captured one (ADR-18637 for hashes,
+                // #19975), as `@var[...]` is below.
+                let read_at = self.code.ops.len();
                 self.compile_expr(target);
+                let single_read = self.code.ops.len() == read_at + 1;
                 self.compile_subscript_index(index);
                 if use_autovivify {
                     self.emit_lex_import_subscript(is_positional);
                     self.code.emit(lazy_op);
                 } else {
                     self.emit_lex_import_subscript(is_positional);
+                    let index_at = self.code.ops.len();
                     self.code.emit(OpCode::Index { is_positional });
+                    if !is_positional && single_read {
+                        self.code
+                            .upvalue_index_candidates
+                            .push((read_at as u32, index_at as u32));
+                    }
                 }
             }
         } else if let Expr::PseudoStash(stash) = target

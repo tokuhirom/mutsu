@@ -300,36 +300,6 @@ impl Interpreter {
             .checked_sub(arity as usize + 1)
             .and_then(|i| self.stack.get(i))
             .is_some_and(Value::is_nil);
-        // A generator-backed lazy array is one shared list: its front is
-        // rewritten in place, so every holder (a caller's variable behind a
-        // `:@a` argument, a `Pair`, a closure capture) sees it.
-        if modifier_idx.is_none()
-            && let Some(target_idx) = self.stack.len().checked_sub(arity as usize + 1)
-        {
-            let target = self.stack[target_idx].clone();
-            let args = self.stack[target_idx + 1..].to_vec();
-            if let Some(result) = self.lazy_array_front_mutate_in_place(&target, name.raw, &args) {
-                self.stack.truncate(target_idx);
-                self.set_pending_call_arg_sources(None);
-                self.pending_call_arg_source_slots.clear();
-                self.stack.push(result?);
-                return Ok(());
-            }
-        }
-        // A front mutation of a lazy `@`-array over an infinite sequence runs on
-        // a reified prefix and is stitched back in front of the live tail
-        // afterwards (see `vm_lazy_front_mutate`).
-        let front_mutation = if modifier_idx.is_none() {
-            self.lazy_seq_front_mutation_prepare(
-                code,
-                name.raw,
-                arity,
-                Self::const_str(code, target_name_idx),
-            )
-            .transpose()?
-        } else {
-            None
-        };
         let result = self.exec_call_method_mut_op_impl(
             code,
             name,
@@ -341,15 +311,6 @@ impl Interpreter {
             arg_sources_idx,
             instance_front_missed,
         );
-        if let Some(pending) = front_mutation
-            && result.is_ok()
-        {
-            self.lazy_seq_front_mutation_finish(
-                code,
-                Self::const_str(code, target_name_idx),
-                pending,
-            );
-        }
         // Nil absorbs a method it does not define (raku's `Nil.FALLBACK`), the
         // same verdict the scalar `CallMethod` opcode and the hyper path reach.
         // This opcode -- a method call on a *named* receiver -- never applied
@@ -1091,52 +1052,12 @@ impl Interpreter {
             self.stack.push(weight);
             return Ok(());
         }
-        // Mutating a lazy `@`-array (infinite source). raku rejects operations
-        // that touch the (non-existent) end — push/pop/append — with
-        // `X::Cannot::Lazy`, but allows front operations (unshift/prepend/shift/
-        // splice). An array over an infinite sequence spec, an endpoint-less
-        // closure sequence or a triangle reduce keeps its laziness across
-        // those (`vm_lazy_front_mutate`, run before this impl); the finite
-        // shapes below (a closure sequence with an endpoint, a `lazy`-marked
-        // finite list) still reify to a real Array first, and an infinite one
-        // reaching here through another route answers the strict force's
-        // `X::Cannot::Lazy`. (L2)
+        // Mutating a lazy `@`-array. raku rejects operations that touch the
+        // (non-existent) end — push/pop/append — with `X::Cannot::Lazy`, but
+        // allows front operations (unshift/prepend/shift/splice).
         // An `Array` with a lazy tail (ADR-19760): see `lazy_tail_mut_receiver`.
+        let receiver = target.clone();
         let target = self.lazy_tail_mut_receiver(target, method, &args)?;
-        if let ValueView::LazyList(ll) = target.view()
-            && ll.in_array_context()
-            && ll.is_genuinely_lazy()
-            && let Some(action) = match method {
-                "push" => Some("push to"),
-                "pop" => Some("pop from"),
-                "append" => Some("append to"),
-                _ => None,
-            }
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmut",
-                "lazy-array-mutate-reject",
-            );
-            return Err(RuntimeError::cannot_lazy_with_action(action, "Array"));
-        }
-        let target = if let ValueView::LazyList(ll) = target.view()
-            && ll.in_array_context()
-            && (ll.closure_seq.is_some()
-                || ll.scan_spec.is_some()
-                // A `lazy`-marked list that is known finite and runs no user
-                // code to reify (`my @a = lazy <b c d>`, `my @a = <a>, |lazy
-                // <b c d>`): Rakudo reifies it for these mutators too.
-                || (ll.is_lazy_marked() && !ll.eqv_would_hang()))
-            && matches!(method, "shift" | "unshift" | "prepend" | "splice")
-        {
-            let items = self.force_lazy_list_vm(&ll)?;
-            let reified = Value::real_array(items);
-            self.env_mut()
-                .insert(target_name.to_string(), reified.clone());
-            reified
-        } else {
-            target
-        };
         // `Pair.freeze`: decontainerize the value (severing any Scalar-container
         // alias), make it read-only, and return the value (Pair.rakudoc).
         if method == "freeze"
@@ -1252,8 +1173,15 @@ impl Interpreter {
         // A lazy receiver's pull answers first, as in the `CallMethod` lane
         // (the lazy step, ADR-13891). It runs before the gather-coroutine
         // force below, which would hang on an infinite list.
+        // A tailed Array read through its view answers identity questions
+        // itself (ADR-19760 §6).
         if let ValueView::LazyList(ll) = target.view()
-            && let Some(answer) = self.lazy_receiver_pull(&target, &ll, method, &args)
+            && let Some(answer) = self.lazy_receiver_pull(
+                Self::lazy_step_receiver(&receiver, &target),
+                &ll,
+                method,
+                &args,
+            )
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "lazy-pull");
             self.stack.push(answer?);
@@ -2049,7 +1977,7 @@ impl Interpreter {
                         // out the backing array's own element containers, as
                         // for a plain `Array` (#19736).
                         if let Some(produced) = self
-                            .try_positional_subclass_element_producer(cn, &storage, method, &args)
+                            .try_positional_subclass_element_producer(cn, &storage, method, &args)?
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "callmethodmut",
@@ -2263,7 +2191,7 @@ impl Interpreter {
                     // builds its result, and there is no native producer to
                     // change when the user has replaced the method.
                     && !self.native_lever_a_user_override_sym(&target, method_sym)
-                    && let Some(produced) = self.try_element_container_producer(&target, method, &args)
+                    && let Some(produced) = self.try_element_container_producer(&target, method, &args)?
                 {
                     crate::vm::vm_stats::record_dispatch_entry_outcome(
                         "callmethodmut",

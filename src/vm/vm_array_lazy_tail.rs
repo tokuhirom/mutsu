@@ -32,6 +32,9 @@ impl Interpreter {
         for value in &fresh {
             Self::throw_if_failure(value)?;
         }
+        // An element the tail hands a typed array is checked as a store of it
+        // is: `my Int @a = lazy gather { take 'x' }` fails at `@a[0]`.
+        self.check_array_value_element_types(array, &fresh)?;
         let fresh = self.array_store_elements(fresh);
         Self::append_from_lazy_tail(array, pulled, fresh, exhausted);
         Ok(())
@@ -55,6 +58,9 @@ impl Interpreter {
         for value in &fresh {
             Self::throw_if_failure(value)?;
         }
+        // An element the tail hands a typed array is checked as a store of it
+        // is: `my Int @a = lazy gather { take 'x' }` fails at `@a[0]`.
+        self.check_array_value_element_types(array, &fresh)?;
         let fresh = self.array_store_elements(fresh);
         Self::append_from_lazy_tail(array, pulled, fresh, true);
         Ok(())
@@ -177,27 +183,24 @@ impl Interpreter {
 }
 
 impl Interpreter {
-    /// The array-context lazy list an `Array` with a lazy tail reads as: its
+    /// The lazy list an `Array` with a lazy tail reads its *elements* as: its
     /// reified prefix followed by the source's elements past the ones already
-    /// taken, with the array's `default` and element type. The readers that
-    /// already answer such a list (method calls, iteration, rendering) take
-    /// it in place of the array. `None` for any value without a tail.
+    /// taken. The readers that already answer a lazy list (`map`, `grep`,
+    /// iteration, slips, reductions, sequence seeds) take it in place of the
+    /// array. It is a plain list: a question about the array itself (its
+    /// rendering, `default`, `of`, the type a refusal names) is answered by
+    /// the array (ADR-19760 §6, Option C). `None` for any value without a
+    /// tail.
     ///
     /// The view is a fresh list each time, so it shares no pull position with
     /// the array: what it pulls lands in the source's cache, where the array's
     /// own `reify_array_to` finds it again.
     // Cost: O(n) to copy the n reified elements, plus O(1).
     pub(crate) fn lazy_array_view(array: &Value) -> Option<Value> {
-        let (prefix, source, pulled, default, value_type) = array
+        let (prefix, source, pulled) = array
             .with_array_inplace(|data, _| {
                 let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
-                Some((
-                    data.to_vec(),
-                    tail.source.clone(),
-                    tail.pulled,
-                    data.default.as_deref().cloned(),
-                    data.value_type.clone(),
-                ))
+                Some((data.to_vec(), tail.source.clone(), tail.pulled))
             })
             .flatten()?;
         let lazy_marked = matches!(source.view(), ValueView::LazyList(ll) if ll.is_lazy_marked());
@@ -219,19 +222,7 @@ impl Interpreter {
         } else {
             vec![Value::real_array(prefix), rest]
         };
-        let view = Self::lazy_concat_pipe(parts, true);
-        if default.is_none() && value_type.is_none() {
-            return Some(view);
-        }
-        let ValueView::LazyList(list) = view.view() else {
-            return Some(view);
-        };
-        let mut list = crate::value::LazyList::clone(&list);
-        list.descriptor = Some(std::sync::Arc::new(crate::value::LazyArrayDescriptor {
-            default,
-            value_type,
-        }));
-        Some(Value::lazy_list(crate::gc::Gc::new(list)))
+        Some(Self::lazy_concat_pipe(parts))
     }
 }
 
@@ -242,13 +233,7 @@ impl Interpreter {
     /// lane that answers a plain `Array` without the lazy step declines it.
     // Cost: O(1).
     pub(crate) fn lazy_tailed_array(source: Value) -> Value {
-        let mut data = crate::value::ArrayData::new(Vec::new());
-        data.lazy_tail = Some(Box::new(crate::value::LazyTail {
-            source,
-            pulled: 0,
-            done: false,
-        }));
-        Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Lazy)
+        Value::lazy_tailed_array(source)
     }
 }
 
@@ -261,12 +246,22 @@ impl Interpreter {
     // Cost: O(1) for an array without a tail; O(n) to build the view
     // otherwise, n = reified elements.
     pub(crate) fn lazy_array_receiver_view(target: &Value, method: &str) -> Option<Value> {
+        // A metamethod (`.^name`, `.^methods`) asks the array's own type.
+        if method.starts_with('^') {
+            return None;
+        }
         if matches!(
             method,
             "WHICH"
+                // `List.sink` is a no-op: sinking a lazy array never forces it.
+                | "sink"
                 | "WHERE"
                 | "VAR"
                 | "WHAT"
+                | "HOW"
+                | "isa"
+                | "does"
+                | "can"
                 | "push"
                 | "append"
                 | "pop"
@@ -286,6 +281,23 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// The receiver the lazy step's pulls see, for a call made on `original`
+    /// that now reads as `target`: an `Array` read through its lazy view
+    /// stays the receiver, so a pull answers its identity questions
+    /// (rendering, `default`, `of`, the type a refusal names) from the array
+    /// and its elements from the view (ADR-19760 §6). Any other call's
+    /// receiver is `target`.
+    // Cost: O(1).
+    pub(crate) fn lazy_step_receiver<'a>(original: &'a Value, target: &'a Value) -> &'a Value {
+        if matches!(original.view(), ValueView::Array(..))
+            && matches!(target.view(), ValueView::LazyList(_))
+        {
+            original
+        } else {
+            target
+        }
+    }
+
     /// The receiver a mutating-lane method call on `target` runs on, when
     /// `target` is an `Array` with a lazy tail. `push`/`pop`/`append` need
     /// the end of the array and refuse, as rakudo does. `shift` and a

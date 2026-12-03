@@ -326,11 +326,8 @@ impl Interpreter {
         // Snapshot the PRISTINE trailing history from `generation_state`, not
         // `cache`, without holding either lock across user-code execution:
         // the generator closure may read several trailing elements (e.g. a
-        // Fibonacci-style `1, 1, * + * ... *`), and `cache` may hold an
-        // element an `@`-array mutation overwrote in place
-        // (`Interpreter::restore_lazy_array_slot`) -- feeding that override
-        // back into the generator would corrupt every later term. See the
-        // `generation_state` field doc on `LazyList`.
+        // Fibonacci-style `1, 1, * + * ... *`). See the `generation_state`
+        // field doc on `LazyList`.
         //
         // The history is MOVED out of `generation_state` for the run and
         // moved back below (on every exit path): cloning it in and back out
@@ -536,20 +533,9 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Extend a sequence-spec lazy list's cache to at least `needed` elements.
-    /// This generates new elements using the sequence spec (arithmetic/geometric)
-    /// without needing any Interpreter or interpreter context.
-    // Cost: O(needed) for the copy, plus O(1) per new element.
-    pub(super) fn extend_sequence_cache(
-        list: &LazyList,
-        spec: &crate::value::SequenceSpec,
-        needed: usize,
-    ) -> Result<Vec<Value>, RuntimeError> {
-        Self::fill_sequence_cache(list, spec, needed);
-        Ok(list.cache_window(0, needed))
-    }
-
-    /// [`Self::extend_sequence_cache`] without the copy.
+    /// Extend a sequence-spec lazy list's cache to at least `needed` elements,
+    /// generating them from the spec (arithmetic/geometric/succ) without any
+    /// interpreter context.
     // Cost: O(1) amortized per new element.
     pub(super) fn fill_sequence_cache(
         list: &LazyList,
@@ -565,12 +551,8 @@ impl Interpreter {
             cached_len
         };
         // Generate new elements from `generation_state` -- the sequence's OWN
-        // trailing history -- NOT from `cache`. `cache` is the user-visible
-        // prefix and may hold an element an `@`-array mutation overwrote in
-        // place (`Interpreter::restore_lazy_array_slot`); extending from it
-        // would let that override corrupt later terms (raku: `@a[2]=99` on
-        // `1,2,4...Inf` still computes `8` at index 3, not a value derived
-        // from `99`). See the `generation_state` field doc on `LazyList`.
+        // trailing history -- not from `cache`. See the `generation_state`
+        // field doc on `LazyList`.
         let mut gen_state = list.generation_state.lock().unwrap();
         let items = gen_state.get_or_insert_with(Vec::new);
         while items.len() < needed {

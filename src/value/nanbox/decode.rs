@@ -247,17 +247,20 @@ unsafe fn decode_kind(kind: Kind, bits: u64) -> ValueRepr {
         | Kind::ArrayItemList
         | Kind::ArrayItemArray
         | Kind::ArrayShaped
-        | Kind::ArrayLazy => ValueRepr::Array(
-            unsafe { take_gc::<ArrayData>(bits) },
-            match kind {
+        | Kind::ArrayLazy => {
+            let data = unsafe { take_gc::<ArrayData>(bits) };
+            let kind = match kind {
                 Kind::ArrayList => ArrayKind::List,
                 Kind::ArrayArray => ArrayKind::Array,
                 Kind::ArrayItemList => ArrayKind::ItemList,
                 Kind::ArrayItemArray => ArrayKind::ItemArray,
                 Kind::ArrayShaped => ArrayKind::Shaped,
+                // An exhausted lazy tail leaves an eager `Array` (ADR-19760).
+                _ if data.lazy_tail_done() => ArrayKind::Array,
                 _ => ArrayKind::Lazy,
-            },
-        ),
+            };
+            ValueRepr::Array(data, kind)
+        }
         Kind::VmArray => ValueRepr::VmArray(unsafe { take_gc::<ArrayData>(bits) }),
         // SAFETY: each kind is packed only by `pack_gc` with the payload type
         // named here -- `VmIterBuf` with `Gc<ArrayData>`, the two shared-Slip

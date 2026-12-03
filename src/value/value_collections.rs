@@ -61,6 +61,7 @@ impl HashData {
             bare_values: false,
             storage_cells: false,
             pseudo_stash_6e: false,
+            snapshot_version: Default::default(),
         }
     }
 
@@ -181,6 +182,7 @@ impl ArrayData {
             bound_slice: false,
             row_view: false,
             reified: ReifiedKind::IterationBuffer,
+            bare_slots: std::sync::atomic::AtomicBool::new(false),
             snapshot_version: std::sync::OnceLock::new(),
             lazy_tail: None,
         }
@@ -363,6 +365,10 @@ impl Clone for ArrayData {
             // A clone is the same kind of storage (`nqp::clone` of an
             // `IterationBuffer` is an `IterationBuffer`, ADR-12700 §6).
             reified: self.reified,
+            // ... holding the same kind of elements.
+            bare_slots: std::sync::atomic::AtomicBool::new(
+                self.bare_slots.load(std::sync::atomic::Ordering::Relaxed),
+            ),
             // A clone is a new node: no snapshot was taken of it yet.
             snapshot_version: std::sync::OnceLock::new(),
             // The copy reifies from the same source on its own count; the
@@ -410,5 +416,28 @@ impl<'a> IntoIterator for &'a ArrayData {
     type IntoIter = std::slice::Iter<'a, Value>;
     fn into_iter(self) -> Self::IntoIter {
         self.items[self.head..].iter()
+    }
+}
+
+impl Value {
+    /// A fresh `Array` whose elements all still come from the lazy `source`
+    /// (ADR-19760 D3): no reified prefix, and the tail at the source's start.
+    /// Its kind is `ArrayKind::Lazy`, which has no dispatch shape, so every
+    /// lane that answers a plain `Array` without the lazy step declines it.
+    // Cost: O(1).
+    pub(crate) fn lazy_tailed_array(source: Value) -> Value {
+        let mut data = ArrayData::new(Vec::new());
+        data.lazy_tail = Some(Box::new(LazyTail {
+            source,
+            pulled: 0,
+            done: false,
+        }));
+        Value::array_with_kind(crate::gc::Gc::new(data), ArrayKind::Lazy)
+    }
+
+    /// [`Self::lazy_tailed_array`] over the lazy list `list`.
+    // Cost: O(1).
+    pub(crate) fn lazy_tailed_array_of(list: crate::value::LazyList) -> Value {
+        Self::lazy_tailed_array(Value::lazy_list(crate::gc::Gc::new(list)))
     }
 }

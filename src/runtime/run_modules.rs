@@ -450,7 +450,7 @@ impl Interpreter {
         source_path: &Path,
     ) -> Result<(Vec<crate::ast::Stmt>, bool), RuntimeError> {
         self.parse_module_source_in(module, source_path, None)
-            .map(|(stmts, precompiled, _)| (stmts, precompiled))
+            .map(|(stmts, precompiled, _, _)| (stmts, precompiled))
     }
 
     /// Replay the parser state a module's parse left behind (see
@@ -487,7 +487,8 @@ impl Interpreter {
         module: &str,
         source_path: &Path,
         unit: Option<&super::module_bytecode::ModuleUnit>,
-    ) -> Result<(Vec<crate::ast::Stmt>, bool, crate::precomp::ParseEffects), RuntimeError> {
+    ) -> Result<(Vec<crate::ast::Stmt>, bool, crate::precomp::ParseEffects, bool), RuntimeError>
+    {
         // Read source first so we can honor precompilation directives before cache lookup.
         let code = fs::read_to_string(source_path).map_err(|err| {
             RuntimeError::new(format!("Failed to read module {}: {}", module, err))
@@ -515,7 +516,7 @@ impl Interpreter {
             && (parse_session.is_none() || unit.effects.parse_session == parse_session)
         {
             self.replay_parse_effects(source_path, &unit.effects);
-            return Ok((unit.stmts, true, unit.effects));
+            return Ok((unit.stmts, true, unit.effects, false));
         }
 
         let preprocessed = Self::maybe_preprocess_roast_directives(&code);
@@ -535,9 +536,11 @@ impl Interpreter {
         self.module
             .module_loading_unit_stack
             .push((own_unit, self.routine_stack_len()));
-        let result = self.parse_with_loader(|| match unit {
-            Some(unit) => crate::anon_names::with_content_unit(unit.parse_session(), parse),
-            None => parse(),
+        let (result, parse_effects) = crate::compile_time_loader::with_parse_effects(|| {
+            self.parse_module_with_loader(|| match unit {
+                Some(unit) => crate::anon_names::with_content_unit(unit.parse_session(), parse),
+                None => parse(),
+            })
         });
         self.module.module_loading_unit_stack.pop();
         crate::parser::set_parser_module_unit(saved_module_unit);
@@ -609,12 +612,16 @@ impl Interpreter {
         Self::inject_deparse_prelude(&code, &mut stmts);
         Self::inject_container_descriptor_prelude(&code, &mut stmts);
 
+        // A compile whose parse had an effect a cache hit would skip (a
+        // declarator slang action, a package composed at parse time) is not
+        // cached (ADR-19959 §2.6).
+        let precomp_eligible = precomp_eligible && !parse_effects;
         // Save to precompilation cache when the module is eligible.
         if precomp_eligible {
             crate::precomp::save_cached_unit(source_path, &stmts, &effects);
         }
 
-        Ok((stmts, precomp_eligible, effects))
+        Ok((stmts, precomp_eligible, effects, parse_effects))
     }
 
     /// Return the name of a top-level `unit module/package/class` statement
@@ -1029,8 +1036,14 @@ impl Interpreter {
             }
             None => {
                 let env_keys_before_parse: HashSet<Symbol> = self.env.keys().copied().collect();
-                let (mut stmts, precompiled, effects) =
+                let (mut stmts, precompiled, effects, parse_effects) =
                     self.parse_module_source_in(module, &source_path, module_unit.as_ref())?;
+                // A parse with effects a cache hit would skip caches no
+                // bytecode either, which adopts what the parse made
+                // (ADR-19959 §2.6).
+                if parse_effects {
+                    module_unit = None;
+                }
                 // The module's own `use`s loaded while it parsed (ADR-17558),
                 // ahead of the body window below that tells the module's
                 // bindings from its importer's. What those loads left in the

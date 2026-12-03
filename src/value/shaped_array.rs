@@ -237,8 +237,8 @@ pub(crate) fn shaped_array_iteration_leaves(value: &Value) -> Option<Vec<Value>>
         .len();
     fn walk(value: &Value, depth: usize, out: &mut Vec<Value>) {
         match value.view() {
-            ValueView::Array(items, ..) if depth > 0 => {
-                for item in items.items_with_default().iter() {
+            ValueView::Array(items, kind) if depth > 0 => {
+                for item in items.items_with_default(kind).iter() {
                     walk(item, depth - 1, out);
                 }
             }
@@ -360,7 +360,7 @@ pub(crate) fn shaped_array_leaf_at(value: &Value, idx: usize) -> Option<Value> {
     let mut cur = value.clone();
     for i in leaf_path(&shape, idx)? {
         let next = match cur.view() {
-            ValueView::Array(items, ..) => items.items_with_default().get(i).cloned()?,
+            ValueView::Array(items, kind) => items.items_with_default(kind).get(i).cloned()?,
             _ => return None,
         };
         cur = next;

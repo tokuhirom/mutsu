@@ -39,13 +39,13 @@ impl Interpreter {
         storage: &Value,
         method: &str,
         args: &[Value],
-    ) -> Option<Value> {
+    ) -> Result<Option<Value>, RuntimeError> {
         if !self
             .mro_readonly(class_name)
             .iter()
             .any(|base| base == "Array")
         {
-            return None;
+            return Ok(None);
         }
         self.try_element_container_producer(storage, method, args)
     }

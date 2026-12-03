@@ -128,3 +128,112 @@ impl Compiler {
         Some(Value::pair(key.to_string(), line.clone()))
     }
 }
+
+impl super::Compiler {
+    /// The index of the op just emitted, when it is a `CallFunc`: the call
+    /// whose result is the value the expression compiled last left on the
+    /// stack.
+    // Cost: O(1).
+    pub(super) fn last_call_func_ip(&self) -> Option<usize> {
+        let ip = self.code.ops.len().checked_sub(1)?;
+        matches!(self.code.ops[ip], crate::opcode::OpCode::CallFunc { .. }).then_some(ip)
+    }
+
+    /// [`Self::last_call_func_ip`] for a positional argument just compiled:
+    /// the argument compiler may follow the call with a `ContainerizePair`,
+    /// which turns a bare Pair into a positional one and leaves every other
+    /// value alone (a call owes its argument's Scalar only for a non-Pair
+    /// result, `call_compiled_function_positional_light_impl`).
+    // Cost: O(1).
+    pub(super) fn arg_call_func_ip(&self) -> Option<usize> {
+        use crate::opcode::OpCode;
+        let mut ip = self.code.ops.len().checked_sub(1)?;
+        if matches!(self.code.ops[ip], OpCode::ContainerizePair) {
+            ip = ip.checked_sub(1)?;
+        }
+        matches!(self.code.ops[ip], OpCode::CallFunc { .. }).then_some(ip)
+    }
+
+    /// Whether `opcode` reads its operands only for their values: the
+    /// arithmetic and numeric-comparison ops, which read a container operand
+    /// through (`numeric_pair_through_cells`) and never hand it on.
+    // Cost: O(1).
+    pub(super) fn reads_operand_values_only(opcode: &crate::opcode::OpCode) -> bool {
+        use crate::opcode::OpCode;
+        matches!(
+            opcode,
+            OpCode::Add
+                | OpCode::Sub
+                | OpCode::Mul
+                | OpCode::NumLt
+                | OpCode::NumLe
+                | OpCode::NumGt
+                | OpCode::NumGe
+                | OpCode::NumEq
+                | OpCode::NumNe
+        )
+    }
+
+    /// Mark the `CallFunc` at `ip` as a site whose result is read only for
+    /// its value (`StaticArgTypes::with_value_only_result`, #20099).
+    // Cost: O(1).
+    pub(super) fn mark_call_result_value_only(&mut self, ip: usize) {
+        if let crate::opcode::OpCode::CallFunc {
+            static_arg_types, ..
+        } = &mut self.code.ops[ip]
+        {
+            *static_arg_types = static_arg_types.with_value_only_result();
+        }
+    }
+}
+
+impl super::Compiler {
+    /// Mark the `CallFunc` at `ip`, whose result a `Return` hands on, as an
+    /// owed-result site (ADR-20111).
+    // Cost: O(1).
+    pub(super) fn mark_owed_return_site(&mut self, ip: usize) {
+        if let crate::opcode::OpCode::CallFunc {
+            static_arg_types, ..
+        } = &mut self.code.ops[ip]
+        {
+            *static_arg_types = static_arg_types.with_owed_arg_result();
+        }
+    }
+
+    /// ADR-20111: mark the `CallFunc` just emitted, with `arity` stack
+    /// arguments, as the consumer of the call results among its positional
+    /// arguments (`call_result_args`, each its position and the op index of
+    /// the call producing it), and mark each producing call as an
+    /// owed-argument site. A position past 31 is left unmarked: its producer
+    /// then always makes the Scalar itself.
+    // Cost: O(a), a = call-result arguments.
+    pub(super) fn mark_owed_arg_sites(&mut self, call_result_args: &[(usize, usize)], arity: u32) {
+        use crate::opcode::OpCode;
+        let Some(consumer) = self.last_call_func_ip() else {
+            return;
+        };
+        let mut mask = 0u32;
+        for &(pos, ip) in call_result_args {
+            if pos >= 32 || pos >= arity as usize {
+                continue;
+            }
+            if let OpCode::CallFunc {
+                static_arg_types, ..
+            } = &mut self.code.ops[ip]
+            {
+                *static_arg_types = static_arg_types.with_owed_arg_result();
+                mask |= 1 << pos;
+            }
+        }
+        if mask == 0 {
+            return;
+        }
+        if let OpCode::CallFunc {
+            static_arg_types, ..
+        } = &mut self.code.ops[consumer]
+        {
+            *static_arg_types = static_arg_types.with_owed_arg_consumer();
+        }
+        self.code.note_owed_arg_consumer(consumer, mask);
+    }
+}

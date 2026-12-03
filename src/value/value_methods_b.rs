@@ -309,7 +309,7 @@ impl Value {
     /// still grows eagerly — the intermediate level must exist for the next
     /// subscript to descend it (the analogue of `hash_autovivify_cell`).
     pub fn array_slot_ref(&self, idx: usize, terminal: bool) -> Option<Value> {
-        if let ValueView::Array(arc, _kind) = self.view() {
+        if let ValueView::Array(arc, kind) = self.view() {
             // The bounds check and the promotion below write the node in place;
             // another thread's `push`/`shift` restructures it under the node's
             // stripe (ADR-0068), so take it too (a leaf: no user code runs).
@@ -360,6 +360,10 @@ impl Value {
                 .filter(|n| n.starts_with('@'))
                 .unwrap_or("@")
                 .to_string();
+            // An Array's nqp null (a hole holding the `Mu` marker) is promoted
+            // to a cell holding the array's default, which it reads as
+            // (#20085); the cell stays a hole until something is written.
+            let null_read = data.array_null_read(kind, idx, &data[idx]);
             let elem = &mut data[idx];
             // An already-promoted element hands out its own word, so a
             // holder's itemized flavour (ADR-0079) survives into the binding.
@@ -380,7 +384,9 @@ impl Value {
             // `mem::replace(elem, Nil)` left a window in which a lock-free reader on
             // another thread (`@a[1;1]` beside a `cas(@a[1;1], ..)`) saw `Nil` in
             // the slot (#17781).
-            let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(elem.clone()));
+            let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
+                null_read.unwrap_or_else(|| elem.clone()),
+            ));
             // The owner name defaults to the bare sigil, which is what raku
             // prints for an anonymous container; a promotion site that knows
             // the source variable retags it (`retag_element_owner`), so the

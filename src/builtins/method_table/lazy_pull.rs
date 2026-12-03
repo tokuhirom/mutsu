@@ -268,27 +268,30 @@ fn exists_pos(
     index(interp, "EXISTS-POS", list, args)
 }
 
-/// `Array.default` of a lazy `@` array: the container descriptor the list
-/// carries (`is default(...)`, else the element type, else `Any`), as an eager
-/// array answers it (#14101).
+/// The container descriptor a lazy `Array` receiver answers `default` and
+/// `of` from: the `ArrayData` of an `Array` with a lazy tail (ADR-19760 §6).
+/// `None` for a receiver that is not an `Array`.
+// Cost: O(1) plus the clone of the default value.
+fn array_descriptor(target: &Value) -> Option<(Option<Value>, Option<String>)> {
+    target.with_array_inplace(|data, _| (data.default.as_deref().cloned(), data.value_type.clone()))
+}
+
+/// `Array.default` of a lazy `@` array: its container descriptor
+/// (`is default(...)`, else the element type, else `Any`), as an eager array
+/// answers it (#14101).
 // Cost: O(1).
 fn default(
     _interp: &mut Interpreter,
-    _target: &Value,
-    list: &LazyList,
+    target: &Value,
+    _list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
-    if !args.is_empty() || !list.in_array_context() {
+    if !args.is_empty() {
         return None;
     }
-    let descriptor = list.descriptor.as_deref();
-    Some(Ok(descriptor
-        .and_then(|d| d.default.clone())
-        .or_else(|| {
-            descriptor
-                .and_then(|d| d.value_type.as_deref())
-                .map(|t| Value::package(crate::symbol::Symbol::intern(t)))
-        })
+    let (default, value_type) = array_descriptor(target)?;
+    Some(Ok(default
+        .or_else(|| value_type.map(|t| Value::package(crate::symbol::Symbol::intern(&t))))
         .unwrap_or_else(|| Value::package(crate::symbol::wk::any()))))
 }
 
@@ -296,20 +299,16 @@ fn default(
 // Cost: O(1).
 fn of(
     _interp: &mut Interpreter,
-    _target: &Value,
-    list: &LazyList,
+    target: &Value,
+    _list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
-    if !args.is_empty() || !list.in_array_context() {
+    if !args.is_empty() {
         return None;
     }
-    let value_type = list
-        .descriptor
-        .as_deref()
-        .and_then(|d| d.value_type.as_deref())
-        .unwrap_or("Mu");
+    let (_, value_type) = array_descriptor(target)?;
     Some(Ok(Value::package(crate::symbol::Symbol::intern(
-        value_type,
+        value_type.as_deref().unwrap_or("Mu"),
     ))))
 }
 
@@ -416,59 +415,62 @@ fn hyper_is_lazy(
 fn render(
     interp: &mut Interpreter,
     method: &str,
+    target: &Value,
     list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
     if !args.is_empty() || !list.renders_lazy_now() {
         return None;
     }
-    if method == "raku" && Interpreter::lazy_seq_raku_applies(list) {
+    // An `Array` receiver (one with a lazy tail, read through its view)
+    // renders as the array it is: `[...]` (ADR-19760 §6).
+    let array = matches!(target.view(), crate::value::ValueView::Array(..));
+    if method == "raku" && !array && Interpreter::lazy_seq_raku_applies(list) {
         return Some(interp.lazy_seq_raku(list).map(Value::str));
     }
     Some(Ok(Value::str(crate::value::lazy_list_placeholder(
-        method,
-        list.in_array_context(),
+        method, array,
     ))))
 }
 
 // Cost: as [`render`].
 fn gist(
     interp: &mut Interpreter,
-    _target: &Value,
+    target: &Value,
     list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
-    render(interp, "gist", list, args)
+    render(interp, "gist", target, list, args)
 }
 
 // Cost: as [`render`].
 fn str(
     interp: &mut Interpreter,
-    _target: &Value,
+    target: &Value,
     list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
-    render(interp, "Str", list, args)
+    render(interp, "Str", target, list, args)
 }
 
 // Cost: as [`render`].
 fn stringy(
     interp: &mut Interpreter,
-    _target: &Value,
+    target: &Value,
     list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
-    render(interp, "Stringy", list, args)
+    render(interp, "Stringy", target, list, args)
 }
 
 // Cost: as [`render`].
 fn raku(
     interp: &mut Interpreter,
-    _target: &Value,
+    target: &Value,
     list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
-    render(interp, "raku", list, args)
+    render(interp, "raku", target, list, args)
 }
 
 /// `join`: a list that may be infinite joins as `...` without being pulled

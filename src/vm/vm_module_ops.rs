@@ -520,9 +520,11 @@ impl Interpreter {
             return;
         };
         if let ValueView::LazyList(list) = top.view()
-            && !list.in_array_context()
             && !list.is_itemized()
             && !list.is_cached_no_sink()
+            // Only a list the array keeps lazy becomes its tail; any other
+            // is stored eagerly by the assignment itself (ADR-19760).
+            && list.preserve_lazy_on_array_assign()
         {
             let flagged = self.lazy_array_value(&list, Self::const_str(code, name_idx));
             if let Some(slot) = self.stack.last_mut() {

@@ -3,6 +3,36 @@ use crate::runtime::native_infix_dispatch::CoreInfixVerdict;
 use crate::token_kind::MetaAssignIdentity;
 use num_traits::ToPrimitive;
 
+/// An arithmetic or comparison operand read through a container that holds a
+/// plain `Int` or `Num`: a routine's parameter returned bare is its read-only
+/// Scalar (#17094), and `fib($n - 1) + fib($n - 2)` must still take the
+/// native fast path rather than the junction/coercion wrapper, which would
+/// read through the cell to the same value. Any other content (a Proxy, a
+/// junction, a list) is left for the general path.
+// Cost: O(1).
+#[inline]
+pub(super) fn numeric_through_cell(v: Value) -> Value {
+    if v.is_container_ref() {
+        let inner = v.deref_container();
+        if inner.as_int().is_some() || inner.as_num().is_some() {
+            return inner;
+        }
+    }
+    v
+}
+
+/// [`numeric_through_cell`] for an operand pair, after the one check the
+/// common case needs: two bare `Int`s (or any pair with no container) pass
+/// through untouched, so an arithmetic op's own fast path pays one tag test.
+// Cost: O(1).
+#[inline]
+pub(super) fn numeric_pair_through_cells(left: Value, right: Value) -> (Value, Value) {
+    if !left.is_container_ref() && !right.is_container_ref() {
+        return (left, right);
+    }
+    (numeric_through_cell(left), numeric_through_cell(right))
+}
+
 /// Whether the assignment metaop must seed this LHS with the operator's
 /// zero-argument value. Mirrors rakudo's `nqp::isconcrete` test: type objects
 /// (and `Nil`, which resets a container to its type object) are seeded; every
@@ -326,6 +356,18 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) is read through and the op retried, so it reaches the
+        // fast paths above. Checked only here, after they missed, so a bare
+        // numeric pair pays nothing for it.
+        if !has_override && (left.is_container_ref() || right.is_container_ref()) {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                self.stack.push(l);
+                self.stack.push(r);
+                return self.exec_add_op();
+            }
+        }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
         let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:<+>", &l, &r)? {
@@ -389,6 +431,18 @@ impl Interpreter {
         {
             self.stack.push(result);
             return Ok(());
+        }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) is read through and the op retried, so it reaches the
+        // fast paths above. Checked only here, after they missed, so a bare
+        // numeric pair pays nothing for it.
+        if !has_override && (left.is_container_ref() || right.is_container_ref()) {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                self.stack.push(l);
+                self.stack.push(r);
+                return self.exec_sub_op();
+            }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
         let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
@@ -701,6 +755,18 @@ impl Interpreter {
         {
             self.stack.push(result);
             return Ok(());
+        }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) is read through and the op retried, so it reaches the
+        // fast paths above. Checked only here, after they missed, so a bare
+        // numeric pair pays nothing for it.
+        if !has_override && (left.is_container_ref() || right.is_container_ref()) {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                self.stack.push(l);
+                self.stack.push(r);
+                return self.exec_mul_op();
+            }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
         // Fast path: Rat * Rat or Rat * Int. Neither operand is a junction, a

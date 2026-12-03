@@ -737,9 +737,15 @@ impl Interpreter {
                     // IS a writable lvalue even without a source variable
                     // name") — so the dispatch gate must agree, or a candidate
                     // the binder would happily bind is never reached.
-                    let is_container = raw_arg
-                        .map(|a| unwrap_varref_value(a.clone()).is_container_ref())
-                        .unwrap_or(false);
+                    // A read-only cell is not one: a routine's plain parameter
+                    // returned bare is its read-only Scalar (#17094), which an
+                    // `is rw` parameter refuses (#20137).
+                    let is_container = raw_arg.is_some_and(|a| {
+                        matches!(
+                            unwrap_varref_value(a.clone()).view(),
+                            ValueView::ContainerRef(cell) if !cell.is_readonly()
+                        )
+                    });
                     // A `Proxy` (an `is rw` method's result) is itself a writable lvalue.
                     let is_proxy = raw_arg
                         .map(|a| unwrap_varref_value(a.clone()).is_proxy_value())

@@ -971,6 +971,9 @@ impl Compiler {
             self.note_fatalize_exempt_condition(stmt);
         }
         self.compile_stmt_body(stmt);
+        if let Stmt::VarDecl { name, .. } = stmt {
+            self.publish_requested_outer_var(name);
+        }
         self.fatalize_exempt.truncate(exempt_mark);
     }
 
@@ -3456,7 +3459,22 @@ impl Compiler {
                 ) {
                     self.code.emit(OpCode::NormalizeReturnSlip);
                 }
+                // `return $k` of a plain parameter hands out the parameter's
+                // read-only Scalar, as the bare tail does (#17094).
+                if let Expr::Var(name) = expr
+                    && self.return_is_routine()
+                    && self.readonly_return_params.contains(name.as_str())
+                {
+                    self.emit_readonly_param_cell();
+                }
                 if self.return_is_routine() {
+                    // ADR-20111: `return f(...)` forwards what `f` owes; the
+                    // Return settles it (`Interpreter::settle_owed_return`).
+                    if matches!(expr, Expr::Call { .. })
+                        && let Some(ip) = self.last_call_func_ip()
+                    {
+                        self.mark_owed_return_site(ip);
+                    }
                     self.code.emit(OpCode::Return);
                 } else {
                     self.code.emit(OpCode::ReturnFromNonRoutine(
@@ -4372,8 +4390,8 @@ impl Compiler {
             // left as a known gap for a follow-up.
             // A `Str.AST` unit's `BEGIN` that already ran (ADR-18342 D3):
             // only what it left is written, where the prologue writes it.
-            Stmt::BeginRan { left, .. } => {
-                self.compile_stmt(&Stmt::begin_replay(left));
+            Stmt::BeginRan { begin, left } => {
+                self.compile_stmt(&Stmt::ran_begin_replay(begin, left));
             }
             Stmt::Phaser { body, .. } if self.emit_block_placeholder_die(body) => {}
             // --- Phaser (BEGIN/CHECK/INIT) ---
@@ -5599,11 +5617,12 @@ impl Compiler {
                 }
             }
             Stmt::TempMethodAssign { .. } => self.compile_temp_method_assign(stmt),
-            Stmt::SetLine(line, _) => {
+            Stmt::SetLine(line, span) => {
                 // No instruction: the line is static data. Attach it to every op
                 // emitted for the statements that follow (`CompiledCode::op_lines`),
                 // and let the VM read it back from `ip` where a line is observable.
                 self.last_source_line = Some(*line);
+                self.last_stmt_from = (*span != crate::ast::SrcSpan::NONE).then_some(span.from);
                 self.code.set_emit_line(*line);
                 // `MVM_COVERAGE_LOG`: one hit record per statement line, only in
                 // a process that asked for the log.

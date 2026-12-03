@@ -57,11 +57,9 @@ pub(crate) fn lazylist_is_consumed(gc_ptr: &crate::gc::Gc<LazyList>) -> bool {
 ///
 /// A LazyList in this exact shape is single-pass like any other Seq: the
 /// first `seq_method_consumes` touch claims it here, and a second throws.
-/// Three shapes are exempt: a genuinely infinite/lazy source (still pulling
+/// Two shapes are exempt: a genuinely infinite/lazy source (still pulling
 /// on demand, so not `is_cache_only`) is guarded by `X::Cannot::Lazy`
-/// instead; one bound into an `@` array (`in_array_context`) is that array's
-/// own backing store, not a Seq — reading it repeatedly is Array semantics;
-/// and an explicit `.cache` call already re-tagged the list
+/// instead; and an explicit `.cache` call already re-tagged the list
 /// `is_cached_no_sink` ([`LazyList::cache_lazy_view`], which a `.lazy`-marked
 /// list reaches too since `is_lazy_marked` alone makes `is_genuinely_lazy`
 /// true) — that IS the raku-visible "add `.cache`" fix a `X::Seq::Consumed`
@@ -69,7 +67,6 @@ pub(crate) fn lazylist_is_consumed(gc_ptr: &crate::gc::Gc<LazyList>) -> bool {
 pub(crate) fn claim_lazy_seq_touch(list: &crate::gc::Gc<LazyList>) -> Result<(), RuntimeError> {
     if list.is_cache_only()
         && list.is_lazy_marked()
-        && !list.in_array_context()
         && !list.is_cached_no_sink()
         && !lazylist_consume(list)
     {
@@ -618,7 +615,9 @@ pub(crate) mod compare;
 pub(crate) mod container_lock;
 pub(crate) mod container_read;
 mod dispatch_shape;
+mod hash_plain_read;
 pub(crate) mod mixin_identity;
+pub(crate) mod snapshot_version;
 pub(crate) use dispatch_shape::iterator_kind::native_iterator_is_lazy;
 mod pair_value_swap;
 pub(crate) mod render_guard;
@@ -2760,6 +2759,10 @@ pub struct HashData {
     /// class is `CORE::v6e::PseudoStash`, whose read of a symbol it does not
     /// hold is an `X::NoSuchSymbol` Failure rather than 6.c's `Nil`.
     pub pseudo_stash_6e: bool,
+    /// The mutation version a published lock-free snapshot of this node is
+    /// validated against (ADR-18637 S1, #19975); the `ArrayData` twin is its
+    /// `snapshot_version`. A copy of the node starts unset.
+    pub(crate) snapshot_version: snapshot_version::SnapshotVersion,
 }
 
 /// The type object of 6.e's `PseudoStash` class, as `CORE::v6e::PseudoStash`
@@ -2857,6 +2860,13 @@ pub struct ArrayData {
     /// It is a property of the storage, not of the wrapper: an `Array` bound
     /// with an `nqp::list` reads raw.
     pub reified: ReifiedKind,
+    /// This node's elements are bare values, not Scalar containers: an
+    /// `IterationBuffer` made by `nqp::create`, a List's storage, or an Array
+    /// bound over such a buffer. An Array's own elements are Scalars in
+    /// Rakudo, which a slot of its `$!reified` view reads as (`nqp::atpos`
+    /// hands out the element's container); a bare node's slot reads as its
+    /// value (#20121). Atomic so a read through a shared view can record it.
+    pub(crate) bare_slots: std::sync::atomic::AtomicBool,
     /// The mutation version a published lock-free snapshot of this node is
     /// validated against (ADR-18637 S1). Unset until a cell first publishes
     /// a snapshot of this node; from then on every mutable access to the node
@@ -4447,21 +4457,19 @@ pub(crate) struct LazyList {
     pub(crate) fixtures: Option<crate::value::frame_fixtures::FrameFixtures>,
     pub(crate) cache: Mutex<Option<Vec<Value>>>,
     /// The sequence generator's OWN trailing history, kept separate from
-    /// `cache`. `cache` is the user-visible prefix and may hold an element
-    /// an `@`-array mutation (`@a[i] = v`, `@a[i]:delete`) overwrote in
-    /// place (`Interpreter::restore_lazy_array_slot`); `generation_state`
-    /// always holds the TRUE values the generator itself produced, so a
-    /// self-referential extension (`SequenceSpec::{Arithmetic,GeometricRat,
-    /// ..}` computing the next term from the previous one, or a closure-seq
-    /// generator reading its own trailing history) keeps computing from the
-    /// real prior elements instead of a value the user wrote over a display
-    /// slot (raku: `my @a = 1,2,4...Inf; @a[2]=99; @a[3]` is still `8`, not
-    /// derived from `99`). Grows in lockstep with `cache` (same length at
-    /// every extension step); only `cache` receives an override. `None` for
+    /// `cache`, the user-visible prefix: `generation_state` always holds the
+    /// values the generator itself produced, so a self-referential extension
+    /// (`SequenceSpec::{Arithmetic,GeometricRat,..}` computing the next term
+    /// from the previous one, or a closure-seq generator reading its own
+    /// trailing history) computes from the real prior elements. (An `@`
+    /// array's element store lands in its own `ArrayData`, never in this
+    /// list: `my @a = 1,2,4...Inf; @a[2]=99; @a[3]` is still `8`, ADR-19760.)
+    /// Grows in lockstep with `cache` (same length at every extension
+    /// step). `None` for
     /// every LazyList kind that does not derive its next elements from its
     /// own prior elements (gather coroutine, map/grep pipe, cat-pull,
     /// WALK-pending, scan -- those already keep their generator state in
-    /// their own dedicated spec, untouched by a cache override).
+    /// their own dedicated spec).
     pub(crate) generation_state: Mutex<Option<Vec<Value>>>,
     /// Pre-compiled bytecode for the gather body (used by VM-native forcing).
     pub(crate) compiled_code: Option<Arc<CompiledCode>>,
@@ -4493,15 +4501,8 @@ pub(crate) struct LazyList {
     /// Lazy `IO::CatHandle.lines` / `.handles` generator (see `CatPullSpec`):
     /// each pull reads the next line / handle from the live cat instance.
     pub(crate) cat_pull: Option<Mutex<CatPullSpec>>,
-    /// Bound/assigned into an `@` array slot. A `Value::LazyList` carries no
-    /// `[`-vs-`(` context on its own, so this flag lets gist/`.WHAT` render
-    /// `[...]`/`Array` (held in `@a`) instead of `(...)`/`Seq` (a bare `$s`
-    /// Seq). Typed field (was the `__mutsu_lazylist_array_context` env
-    /// marker; see `todo/tickets/collapse-lazylist-cache-copies.md`).
-    pub(crate) array_context: bool,
     /// Coerced via `.List` (so `.WHAT` is `List`, not the default `Seq`).
-    /// Mutually exclusive with `array_context` in practice. Typed field (was
-    /// the `__mutsu_lazylist_list_context` env marker).
+    /// Typed field (was the `__mutsu_lazylist_list_context` env marker).
     pub(crate) list_context: bool,
     /// `.hyper` / `.race` of a lazy sequence (#13918): the sequence stays a
     /// lazy pull and reports `HyperSeq` / `RaceSeq`. The work is not batched
@@ -4526,18 +4527,6 @@ pub(crate) struct LazyList {
     /// but is orthogonal to it (a `.cache` view and an itemized scalar are
     /// different reasons to skip the same forcing).
     pub(crate) itemized: bool,
-    /// The indices an `@`-array's `:delete` emptied while it stays lazy
-    /// (`@a[i]:delete` reifies through `i` without collapsing the array), so
-    /// `:exists` answers `False` for them. It belongs to the list, not to the
-    /// variable's name: every holder of the array sees the same holes, and a
-    /// fresh array starts without any (ADR-0097; it was the
-    /// `__mutsu_deleted_index::` env key).
-    pub(crate) deleted_indices: Mutex<Option<std::collections::HashSet<usize>>>,
-    /// The `is default(...)` value and element type of the `@` array this list
-    /// was placed in (`my Int @t = lazy 1..*`): the container descriptor an
-    /// eager `ArrayData` carries, so `Array.default`/`.of` answer from the
-    /// value and survive the list leaving its variable (#14101).
-    pub(crate) descriptor: Option<Arc<LazyArrayDescriptor>>,
     /// For the `.clone` of a lazy closure-sequence array: the list it was cloned
     /// from. Rakudo's `Array.clone` shares the reifier, so the elements either
     /// array generates past the clone point are the same values in both; the
@@ -4560,13 +4549,6 @@ pub(crate) enum HyperKind {
     Plain,
     Hyper,
     Race,
-}
-
-/// See [`LazyList::descriptor`].
-#[derive(Debug)]
-pub(crate) struct LazyArrayDescriptor {
-    pub(crate) default: Option<Value>,
-    pub(crate) value_type: Option<String>,
 }
 
 /// Placeholder string rendered for a genuinely-lazy list under

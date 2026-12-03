@@ -127,6 +127,14 @@ pub(crate) fn container_clone(target: &Value) -> Option<Value> {
             // (Crane's `Crane::In.in(container, @path) = $value.clone`
             // depends on exactly that: a List value must land in the
             // target array as elements, not as one nested list.)
+            //
+            // An `IterationBuffer` is a view of its storage node (ADR-12700
+            // §3.1), so its copy is a view of the copied node: still an
+            // `IterationBuffer`, which a `multi` with an `IterationBuffer:D`
+            // candidate must keep choosing (#20115).
+            if target.is_iteration_buffer_view() {
+                return Some(Value::iteration_buffer_view(crate::gc::Gc::new(data)));
+            }
             Value::array_with_kind(crate::gc::Gc::new(data), kind.decontainerize())
         }
         ValueView::Hash(map) => Value::hash_with_data(Value::hash_arc((**map).clone())),

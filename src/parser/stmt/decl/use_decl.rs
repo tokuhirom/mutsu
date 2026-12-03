@@ -344,6 +344,16 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     // Positional arguments go to the module's `sub EXPORT`, which may import
     // anything; only a tag-only `use` selects `is export` traits.
     let import_tags = arg.is_none().then_some(use_tags.as_slice());
+    // The routines a top-level unit declared before this `use`, taken before
+    // the `use` registers its exports into the same scope: an import that
+    // extends one of them keeps its run-time import (`import_unit_use`).
+    let own_routines = if super::super::simple::in_nested_scope()
+        || super::super::simple::statement_package().is_some()
+    {
+        std::collections::HashSet::new()
+    } else {
+        super::super::simple::scope_own_routine_names()
+    };
     let mut imports = if empty_import {
         super::super::simple::register_module_type_names(&module);
         Vec::new()
@@ -412,7 +422,12 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     // including an unsupported grammar-rule override — fails the parse
     // loudly; continuing in the wrong grammar would be silently wrong.
     match super::super::simple::maybe_activate_slang_use(&module, arg.as_ref(), import_tags) {
-        Err(msg) => return Err(PError::fatal(msg)),
+        Err(msg) => {
+            // A `$*CU` re-parse that reached a slang `use` the unit's own
+            // parse has not reached yet builds the unit up to this statement.
+            crate::slang_replay::cut_before(input);
+            return Err(PError::fatal(msg));
+        }
         Ok(names) => {
             for name in names {
                 if !imports.contains(&name) {
@@ -460,7 +475,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         // A top-level `use` the loader took imports now too, as rakudo
         // imports at BEGIN time (ADR-17558 §7.19).
         if site != 0
-            && let Err(error) = super::super::simple::import_unit_use(&use_stmt)
+            && let Err(error) = super::super::simple::import_unit_use(&use_stmt, &own_routines)
         {
             let message = error.message.to_string();
             crate::compile_time_loader::note_failure(error);

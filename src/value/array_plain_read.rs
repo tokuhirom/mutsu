@@ -56,8 +56,16 @@ impl ArrayData {
             // In an untyped real Array a hole is the `Any` gap marker, and
             // `resolve_array_entry` answers it with the element default --
             // `Any` again -- while a type object stored there is read back as
-            // itself. A List's `Mu` hole reads as `Nil` instead.
-            ValueView::Package(..) if real_array && plain_misses => Some(elem.clone()),
+            // itself. The `Mu` marker of a null slot an `nqp::setelems` /
+            // `bindpos` past the end grew reads as `Any` too (#20085). A
+            // List's `Mu` hole reads as `Nil` instead.
+            ValueView::Package(name) if real_array && plain_misses => {
+                if name == crate::sym!("Mu") && self.hole_at(i as usize) {
+                    Some(Value::package(crate::symbol::wk::any()))
+                } else {
+                    Some(elem.clone())
+                }
+            }
             // A `:=`-bound element cell decontainerizes on read
             // (`resolve_array_entry`), unless it holds something the general
             // path still has to fetch or resolve.

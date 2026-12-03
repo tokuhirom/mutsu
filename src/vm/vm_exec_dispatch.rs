@@ -793,9 +793,11 @@ impl Interpreter {
                     && name_str.starts_with('@')
                     && let Some(top) = self.stack.last().cloned()
                     && let ValueView::LazyList(list) = top.view()
-                    && !list.in_array_context()
                     && !list.is_itemized()
                     && !list.is_cached_no_sink()
+                    // Only a list the array keeps lazy becomes its tail; any other
+                    // is stored eagerly by the assignment itself (ADR-19760).
+                    && list.preserve_lazy_on_array_assign()
                 {
                     let flagged = self.lazy_array_value(&list, name_str);
                     if let Some(slot) = self.stack.last_mut() {
@@ -3009,12 +3011,6 @@ impl Interpreter {
                 self.stack.push(normalized);
                 *ip += 1;
             }
-            // Cost: O(1).
-            OpCode::ReadonlyParamCell => {
-                let val = self.stack.pop().unwrap_or(Value::NIL);
-                self.stack.push(Self::readonly_param_cell(val));
-                *ip += 1;
-            }
             // Cost: O(e), e = elements of a Slip operand (copied into a Seq); O(1) otherwise.
             OpCode::DeSlip => {
                 // A `.Slip`/`slip(...)` VALUE handed to a `**@`-slurpy consumer
@@ -4429,9 +4425,7 @@ impl Interpreter {
                     // not drained by `sink` (the `SinkPop` rule): a module whose
                     // last statement is `our @A = 0, 1, {...} ... *;` must load
                     // without forcing the infinite sequence (#17035).
-                    && !(list.is_cached_no_sink()
-                        || list.is_itemized()
-                        || list.in_array_context())
+                    && !(list.is_cached_no_sink() || list.is_itemized())
                 {
                     // Sink context must realize lazy gathers for side effects.
                     self.force_lazy_list_vm(&list)?;
@@ -4535,8 +4529,7 @@ impl Interpreter {
                         // `@`-array is an Array, whose `sink` is a no-op, the
                         // same exemption `SinkPop` makes: sinking `%h<f> :=
                         // @fib` must not force an infinite sequence (#10861).
-                        Some(ValueView::LazyList(list))
-                            if list.is_cached_no_sink() || list.in_array_context() => {}
+                        Some(ValueView::LazyList(list)) if list.is_cached_no_sink() => {}
                         Some(ValueView::LazyList(list)) => {
                             self.force_lazy_list_vm(&list)?;
                         }
@@ -4994,6 +4987,12 @@ impl Interpreter {
             // `GetUpvalue` followed by `Index`.
             OpCode::IndexUpvalue { index, name_idx } => {
                 self.exec_index_upvalue_op(code, *index, *name_idx)?;
+                *ip += 1;
+            }
+            // Cost: O(1) expected for a snapshot hit (ADR-18637 for hashes,
+            // #19975); otherwise as `GetUpvalue` followed by `Index`.
+            OpCode::KeyUpvalue { index, name_idx } => {
+                self.exec_key_upvalue_op(code, *index, *name_idx)?;
                 *ip += 1;
             }
             // Cost: O(1).
@@ -6776,6 +6775,15 @@ impl Interpreter {
             // Cost: O(r), r = length of the record (a hash lookup; one write the first time).
             OpCode::CoverageHit(record_idx) => {
                 crate::coverage_log::hit(Self::const_str(code, *record_idx));
+                *ip += 1;
+            }
+            // Cost: O(1) expected (a slot promotion and one hash insert).
+            OpCode::PublishOuterVar {
+                slot,
+                file_idx,
+                from,
+            } => {
+                self.exec_publish_outer_var(code, *slot as usize, *file_idx, *from);
                 *ip += 1;
             }
             // Cost: O(n) plus hashed lookups, n = chars of the looked-up name (stringified and parsed per execution).

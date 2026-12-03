@@ -22,7 +22,6 @@ pub(super) struct DeleteHome {
     /// Where the op finds its container: the declaring slot of a local, else
     /// the name. A compunit's file-scope or an `our` variable is always `Named`.
     pub(super) place: StorePlace,
-    lazy_source: Option<crate::gc::Gc<LazyList>>,
     pre_delete_len: Option<usize>,
     unit_cell: Option<crate::gc::Gc<ContainerCell>>,
     saved_env_entry: Option<Option<Value>>,
@@ -34,12 +33,11 @@ pub(super) struct DeleteHome {
 
 impl Interpreter {
     /// Expose the container of `var_name` in env for `:delete`.
-    // Cost: O(1) beyond the lazy-array reify of `reify_lazy_array_slot`
+    // Cost: O(1) beyond the lazy-array reify of `reify_array_for_index`
     // (bounded by the touched index) and the slot sync.
     pub(super) fn enter_delete_home(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
         slot: Option<u32>,
         var_name: &str,
         mut place: StorePlace,
@@ -86,20 +84,6 @@ impl Interpreter {
         if place == StorePlace::Named {
             self.seed_env_from_scalar_slot(code, slot, &var_name);
         }
-        // A lazy `@`-array reifies a prefix before an element delete
-        // (`@a[i]:delete`) — delete needs a materialized backing Array to
-        // operate on. Peeking the (not-yet-popped) index bounds the reify to
-        // exactly the touched element for the common simple-Int-subscript
-        // shape; `restore_lazy_array_slot` at the end of this function
-        // rebuilds a still-lazy value around the mutated prefix and the SAME
-        // live source afterwards, so the array does not lose its infinite
-        // tail. (L2, bounded reify follow-up — see docs/lazy-arrays.md)
-        let delete_touched_index = self.stack.last().and_then(|idx| match idx.view() {
-            ValueView::Int(n) if n >= 0 => Some(n),
-            _ => None,
-        });
-        let lazy_source =
-            self.reify_lazy_array_slot(&var_name, code.const_sym(name_idx), delete_touched_index)?;
         // A lazy-tailed Array (ADR-19760) reifies the touched indices in
         // place, and keeps its length below (its tail is still beyond it).
         let tailed_root = self
@@ -112,18 +96,6 @@ impl Interpreter {
         if let (Some(root), Some(index)) = (&tailed_root, self.stack.last().cloned()) {
             self.reify_array_for_index(root, &index)?;
         }
-        // The place's own slot held the same lazy list: it takes the reified
-        // prefix too, and `exit_delete_home` rebuilds the list in both (the
-        // element-assignment handler does the same).
-        if let (Some(ll), StorePlace::Slot { slot: idx }) = (&lazy_source, place)
-            && matches!(
-                self.locals.get(idx).map(Value::view),
-                Some(ValueView::LazyList(held)) if crate::gc::Gc::ptr_eq(&held, ll)
-            )
-            && let Some(reified) = self.env().get(&var_name).cloned()
-        {
-            self.locals[idx] = reified;
-        }
         // A lazy array's reified prefix has a live tail beyond it, so
         // deleting its LAST touched slot must NOT shrink the array the way
         // `trim_trailing_array_holes` shrinks a genuinely finite one (raku:
@@ -132,16 +104,9 @@ impl Interpreter {
         // the reified prefix's length now, before `exec_delete_index_named_op_inner`
         // runs and (for a plain Array) may trim a trailing hole off; restored
         // below if trimming shortened it.
-        let pre_delete_len = match &tailed_root {
-            Some(root) => root.with_array_inplace(|data, _| data.len()),
-            None => lazy_source.as_ref().and_then(|_| {
-                self.place_env_get(place, &var_name)
-                    .and_then(|v| match v.view() {
-                        ValueView::Array(items, _) => Some(items.len()),
-                        _ => None,
-                    })
-            }),
-        };
+        let pre_delete_len = tailed_root
+            .as_ref()
+            .and_then(|root| root.with_array_inplace(|data, _| data.len()));
         let saved_env_entry = unit_cell.as_ref().map(|cell| {
             let saved = self.env().get(&var_name).cloned();
             let inner = cell.load();
@@ -207,7 +172,6 @@ impl Interpreter {
         };
         Ok(DeleteHome {
             place,
-            lazy_source,
             pre_delete_len,
             unit_cell,
             saved_env_entry,
@@ -231,7 +195,6 @@ impl Interpreter {
         let var_name = var_name.to_string();
         let DeleteHome {
             place,
-            lazy_source,
             pre_delete_len,
             unit_cell,
             saved_env_entry,
@@ -242,8 +205,7 @@ impl Interpreter {
         } = home;
         // A lazy-tailed Array (ADR-19760) keeps the positions of its tail: a
         // trailing-hole trim of its reified prefix is padded back in place.
-        if lazy_source.is_none()
-            && let Some(min_len) = pre_delete_len
+        if let Some(min_len) = pre_delete_len
             && let Some(root) = self
                 .place_env_get(place, &var_name)
                 .map(Value::deref_container)
@@ -253,46 +215,6 @@ impl Interpreter {
                     arr.push_gap(Value::package(crate::symbol::wk::any()));
                 }
             });
-        }
-        if let Some(ll) = lazy_source {
-            // A `Slot` place mutated the reified prefix in its slot; the
-            // padding and rebuild below work on the env copy, so hand it over.
-            if let StorePlace::Slot { slot: idx } = place
-                && matches!(self.locals[idx].view(), ValueView::Array(..))
-            {
-                let mutated = self.locals[idx].clone();
-                self.env_mut().insert(var_name.clone(), mutated);
-            }
-            // Undo a trailing-hole trim `exec_delete_index_named_op_inner`
-            // may have applied (see the `pre_delete_len` comment above): pad
-            // the array back to its reified length with the same `Any` hole
-            // value a delete of a non-trailing slot would have left, so the
-            // live tail's positions are not shifted.
-            if let Some(min_len) = pre_delete_len
-                && let Some(container) = self.env_mut().get_mut(&var_name)
-                && matches!(container.view(), ValueView::Array(items, _) if items.len() < min_len)
-            {
-                // Extend the SAME `ArrayData` node in place (not a fresh
-                // `Value::real_array`), so its embedded `default`/type
-                // metadata -- already re-tagged by
-                // `exec_delete_index_named_op_inner` above -- survives for
-                // `restore_lazy_array_slot` to read back.
-                container.with_array_mut(|items, _kind| {
-                    let arr = crate::value::gc_data_mut(items);
-                    while arr.len() < min_len {
-                        arr.push_gap(Value::package(crate::symbol::wk::any()));
-                    }
-                });
-                if let Some(padded_val) = self.env().get(&var_name).cloned() {
-                    self.locals_set_by_name(code, &var_name, padded_val);
-                }
-            }
-            self.restore_lazy_array_slot(code, &var_name, ll);
-            if let StorePlace::Slot { slot: idx } = place
-                && let Some(restored) = self.env().get(&var_name).cloned()
-            {
-                self.locals[idx] = restored;
-            }
         }
         if let Some(overrides) = mixin_overrides
             && let Some(mutated) = self.place_env_get(place, &var_name).cloned()

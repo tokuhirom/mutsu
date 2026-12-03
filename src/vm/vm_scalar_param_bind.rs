@@ -35,6 +35,23 @@ pub(crate) enum ScalarParamBind {
     Decont,
 }
 
+/// The value a read-only `Alias` binding cell holds (a parameter returned
+/// bare, `OpCode::ReadonlyParamCell`), or `None` for any other value. Such a
+/// cell refuses every store, so reading it once at bind time and reading it
+/// at every use see the same value.
+// Cost: O(1).
+#[inline]
+fn readonly_cell_value(val: &Value) -> Option<Value> {
+    match val.view() {
+        ValueView::ContainerRef(cell)
+            if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Alias) =>
+        {
+            Some(cell.load())
+        }
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// Apply `pd`'s [`ScalarParamBind`] to an argument bound to it.
     ///
@@ -93,6 +110,15 @@ impl Interpreter {
             val
         };
         match mode {
+            // A read-only Scalar argument (another routine's parameter
+            // returned bare, #17094) holds a value nothing can change: the
+            // parameter gets that value in its own item, as rakudo binds a
+            // fresh read-only container, rather than reading every use
+            // through the caller's cell (#20099).
+            ScalarParamBind::Itemize if val.is_container_ref() => match readonly_cell_value(&val) {
+                Some(inner) => Self::itemize_scalar_store_value(inner),
+                None => Self::itemize_scalar_store_value(val),
+            },
             ScalarParamBind::Itemize => Self::itemize_scalar_store_value(val),
             ScalarParamBind::Keep => val,
             ScalarParamBind::Decont => match val.view() {
@@ -105,6 +131,39 @@ impl Interpreter {
                 _ => val.deitemize_for_sigil_bind(),
             },
         }
+    }
+
+    /// The readonly kind a non-writable `$` parameter bound with `mode` is
+    /// marked with. A decontainerizing bind leaves the parameter no container
+    /// of its own, so `.VAR` answers the value and an assignment is "Cannot
+    /// assign to an immutable value", as for `my $b := 1` (#20128). Any other
+    /// is a read-only alias of a Scalar.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn readonly_kind_for_bind(mode: ScalarParamBind) -> crate::ast::ReadonlyKind {
+        match mode {
+            ScalarParamBind::Decont => crate::ast::ReadonlyKind::Immutable,
+            ScalarParamBind::Itemize | ScalarParamBind::Keep => crate::ast::ReadonlyKind::Alias,
+        }
+    }
+
+    /// The readonly kind of parameter `param_idx` of a compiled routine, from
+    /// its precomputed bind mode (see [`Self::readonly_kind_for_bind`]).
+    // Cost: O(1) (the per-declaration derivation for a chunk without the
+    // precompute).
+    #[inline]
+    pub(crate) fn compiled_param_readonly_kind(
+        cf: &crate::opcode::CompiledFunction,
+        param_idx: usize,
+    ) -> crate::ast::ReadonlyKind {
+        let mode = match cf.param_itemize_on_bind.get(param_idx) {
+            Some(mode) => *mode,
+            None => cf
+                .param_defs
+                .get(param_idx)
+                .map_or(ScalarParamBind::Itemize, Self::scalar_param_bind),
+        };
+        Self::readonly_kind_for_bind(mode)
     }
 
     /// The [`ScalarParamBind`] of a parameter declaration.
@@ -144,20 +203,31 @@ impl Interpreter {
 /// Does a `$` parameter whose nominal type is `tc` bind WITHOUT the read-only
 /// Scalar wrapper?
 ///
-/// Only the value kinds mutsu itemizes (Array/List/Hash/Seq/Slip/Range) can
-/// observe the difference, and the Iterable-unrelated nominal types those
-/// values satisfy are the three roles below: every other builtin either
-/// relates to Iterable (`Any`, `Cool`, `List`, `Map`, ... wrap) or admits none
-/// of those values. A `subset` of one of these roles still wraps: resolving a
-/// subset's refinee needs the runtime type registry, which this
-/// declaration-only predicate (precomputed per routine) does not have.
-// Cost: O(len(tc)), tc = the constraint's spelling.
+/// Rakudo's binder wraps a plain `$` parameter only when its nominal type
+/// relates to `Iterable` either way (`nqp::istype($nomtype, Iterable) ||
+/// nqp::istype(Iterable, $nomtype)`). Otherwise the value "can't flatten" and
+/// is bound as itself, so `.VAR` of an `Int $a` is the `Int` (#20128):
+///
+/// - `Mu`, `Any` and `Cool` (which `Iterable` is) and `Iterable` itself wrap;
+/// - a builtin type wraps exactly when it composes `Iterable` (`List`, `Hash`,
+///   `Seq`, `Range`, ...), per the raku-adjudicated type catalog;
+/// - any other builtin type (`Int`, `Str`, `Pair`, `Set`, `Junction`, ...)
+///   and a builtin role (`Numeric`, `Callable`, `Positional`, ...) does not.
+///
+/// A name the catalog does not know -- a user class or role, a subset --
+/// still wraps: this declaration-only predicate (precomputed per routine) has
+/// no type registry to tell whether it composes `Iterable`, and wrapping one
+/// that does would change how it flattens, not only what `.VAR` answers.
+// Cost: O(len(tc)) plus O(m) for a catalog type, m = its MRO length.
 fn nominal_type_skips_item_wrap(tc: &str) -> bool {
     // `Positional:D`, `Positional[Int]`, `Positional(Any)` (a coercion whose
     // nominal target is `Positional`) all reduce to the base name.
     let base = tc.split(['(', '[', ':']).next().unwrap_or(tc);
-    matches!(
-        base,
-        "Positional" | "Associative" | "PositionalBindFailover"
-    )
+    match base {
+        "Mu" | "Any" | "Cool" | "Iterable" => false,
+        _ if crate::builtin_types::catalog::builtin_type_info(base).is_some() => {
+            !crate::builtin_types::catalog::builtin_type_has_role(base, "Iterable")
+        }
+        _ => crate::builtin_types::catalog::is_catalog_role(base),
+    }
 }

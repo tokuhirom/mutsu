@@ -32,7 +32,7 @@ mod attribute_decl;
 mod attribute_group;
 mod bare_prefix;
 mod bareword;
-mod begin_ran_view;
+pub(crate) mod begin_ran_view;
 mod call_name_origins;
 mod call_origins;
 mod callable_context;
@@ -1930,7 +1930,7 @@ pub(crate) fn as_closure_statement(node: &Value, exists: &dyn Fn(&str) -> bool) 
 
 /// The lexical variables `node` uses (in first-use order) and those it declares.
 // Cost: O(size of the subtree).
-fn collect_lexicals(
+pub(crate) fn collect_lexicals(
     node: &RakuAstNode,
     used: &mut Vec<String>,
     declared: &mut std::collections::HashSet<String>,

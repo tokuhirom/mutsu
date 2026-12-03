@@ -224,8 +224,10 @@ impl SlangHost {
                     ),
                 };
                 // A declarator production's action runs with its token here.
-                if is_declarator_rule(rule) {
-                    crate::compile_time_loader::note_declarator_action();
+                if is_declarator_rule(rule)
+                    && let Some(package) = &request.package
+                {
+                    crate::compile_time_loader::note_declarator_action(package);
                 }
                 let answer = crate::compile_time_loader::run_slang_hook(
                     request,
@@ -350,8 +352,10 @@ impl SlangHost {
                             .unwrap_or_else(|| "GLOBAL".to_string()),
                     ),
                 };
-                if is_declarator_rule(rule) {
-                    crate::compile_time_loader::note_declarator_action();
+                if is_declarator_rule(rule)
+                    && let Some(package) = &request.package
+                {
+                    crate::compile_time_loader::note_declarator_action(package);
                 }
                 let answer = crate::compile_time_loader::run_slang_hook(request, &mut |_, _, _| {
                     Err(format!(

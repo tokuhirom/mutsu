@@ -10,7 +10,7 @@
 # (`MUTSU_JIT=off`). The shapes live in t/fixtures/kernel-int-shapes.raku.
 use Test;
 
-plan 8;
+plan 9;
 
 my $fixture = $?FILE.IO.parent(3).add('fixtures/kernel-int-shapes.raku').Str;
 ok $fixture.IO.e, "fixture is where this test expects it ($fixture)";
@@ -46,3 +46,8 @@ is-deeply
      'X::Numeric::DivideByZero', '9223372036854775808', 'Bool::True', 'IntStr',
      '3000', '3000,1015').List,
     'the transcript carries the expected answers';
+
+# A parameter returned bare keeps its read-only Scalar through a kernel and
+# a kernel's tail call (ADR-19288 amendment A2, #17094); checked against rakudo.
+is-deeply %got<param-cell param-cell-ro>.List, ('Scalar,Scalar,Int,Int', 'X::AdHoc').List,
+    'a kernel hands out a parameter returned bare as its Scalar';

@@ -105,14 +105,24 @@ pub(crate) fn no_zero_arg_meaning_failure(op: &str) -> Value {
 }
 
 /// If `value` is an unbounded range of any element type (`1..*`, `^Inf`,
-/// `1.5..*`, `"a"..*`; see `runtime::unbounded_range`), return it as a
-/// reify-on-demand `LazyList` tagged as living in `@` array context, so
-/// `my @a = 1..*` stays lazy (`@a[200000]` reifies, `@a.gist` is `[...]`,
-/// `.elems` throws) instead of being capped to a 100k `ArrayKind::Lazy` Array.
-/// Returns `None` for anything else (the caller falls back to
+/// `1.5..*`, `"a"..*`; see `runtime::unbounded_range`), return it as an
+/// `Array` whose lazy tail is the range's `.succ` sequence (ADR-19760), so
+/// `[1..*]` and an `@` attribute of one stay lazy (`[200000]` reifies, the
+/// gist is `[...]`, `.elems` throws) instead of being capped to a 100k
+/// prefix. Returns `None` for anything else (the caller falls back to
 /// `coerce_to_array`).
+// Cost: O(1).
 pub(crate) fn infinite_range_to_lazy_array(value: &Value) -> Option<Value> {
-    let ll = crate::runtime::unbounded_range::lazy_list(value)?.with_array_context();
+    let ll = crate::runtime::unbounded_range::lazy_list(value)?;
+    Some(Value::lazy_tailed_array_of(ll))
+}
+
+/// [`infinite_range_to_lazy_array`] for the list-destructuring staging temp,
+/// which is the RHS list itself rather than a user `Array`: the sequence as
+/// the plain `LazyList` the destructure pulls from.
+// Cost: O(1).
+pub(crate) fn infinite_range_to_staging_list(value: &Value) -> Option<Value> {
+    let ll = crate::runtime::unbounded_range::lazy_list(value)?;
     Some(Value::lazy_list(crate::gc::Gc::new(ll)))
 }
 

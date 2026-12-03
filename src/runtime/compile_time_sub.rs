@@ -69,6 +69,28 @@ impl Interpreter {
         if !crate::runtime::compile_time_begin::is_program_parse() {
             return Ok(());
         }
+        // A module's `proto` of a built-in operator replaces the operator for
+        // its importer. The registry path a parse-time import takes for a
+        // family (`families_on_registry`) loses that, and the run-time import
+        // then finds the family in place: such a `use` keeps its run-time
+        // import.
+        // TODO: import it at parse time too, once a family the parse-time
+        // import puts on the registry shadows the built-in as the importer's
+        // lexical binding does.
+        if let Stmt::Use {
+            module, imports, ..
+        } = use_stmt
+            && let Some(families) = self
+                .module
+                .module_own_families
+                .get(Self::split_dist_selectors(module).0)
+            && imports.iter().any(|name| {
+                crate::runtime::lexical_imports::extends_builtin_operator(name)
+                    && families.declares_proto(name)
+            })
+        {
+            return Ok(());
+        }
         let suspended = crate::parser::unit_state::suspend();
         let lowered = crate::rakuast::frontend::finish_unit(vec![use_stmt.clone()]);
         let Ok(lowered) = lowered else {
@@ -163,7 +185,8 @@ impl Interpreter {
     /// (`parse_composed_packages`). Whether it was composed.
     // Cost: the compilation and registration of the declaration.
     pub(crate) fn compose_parse_time_package(&mut self, decl: &Stmt, uses: &[Stmt]) -> bool {
-        if !crate::runtime::compile_time_begin::is_program_parse() {
+        let program = crate::runtime::compile_time_begin::is_program_parse();
+        if !program && !crate::runtime::compile_time_begin::is_module_parse() {
             return false;
         }
         let Stmt::ClassDecl {
@@ -175,6 +198,18 @@ impl Interpreter {
         else {
             return false;
         };
+        // A module's compile runs in its importer's interpreter state: the
+        // declaration registers in the module's package (ADR-19959 slice 4).
+        // What its `use`s import lands in the shared env, which the module's
+        // load hands to the module's own scope with the rest of its parse's
+        // loads.
+        let saved_package = (!program).then(|| {
+            let package = crate::parser::statement_package_name()
+                .map_or_else(crate::symbol::wk::global_package, |p| Symbol::intern(&p));
+            let saved = self.current_package_sym();
+            self.set_current_package_sym(package);
+            saved
+        });
         let suspended = crate::parser::unit_state::suspend();
         // The unit's parse-time `use`s run first, as the prologue runs them
         // ahead of the declaration: their modules are loaded, so running one
@@ -189,15 +224,22 @@ impl Interpreter {
         let (code, compiled_fns) = self.compile_program_fragment(&lowered);
         let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
-        if result.is_err() {
-            return false;
-        }
-        // The name `RegisterDecl` registers it under: bare in `GLOBAL`.
         let fq = if self.current_package_is_global_name() {
             *name
         } else {
             Symbol::intern(self.current_package_qualified(name.resolve()))
         };
+        if let Some(package) = saved_package {
+            self.set_current_package_sym(package);
+            // TODO: let a cached module carry the packages its compile
+            // composed (ADR-19959 §2.6); until then such a compile is not
+            // cached.
+            crate::compile_time_loader::note_uncacheable_parse_effect();
+        }
+        if result.is_err() {
+            return false;
+        }
+        // `fq` is the name `RegisterDecl` registers it under: bare in `GLOBAL`.
         self.dispatch.parse_composed_packages.insert(fq);
         true
     }
@@ -264,6 +306,8 @@ fn closed_core_names(sub: &Stmt) -> Option<Vec<String>> {
     let reach = crate::runtime::begin_prologue::UnitReach {
         imported: &no_import,
         unit_var: &no_unit_var,
+        caller: &no_import,
+        caller_var: &no_import,
     };
     let closed = crate::runtime::begin_prologue::begin_body_core_names(
         std::slice::from_ref(&anon),

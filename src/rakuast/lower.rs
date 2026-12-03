@@ -1476,15 +1476,13 @@ fn lower_constant(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Runtime
 /// other kind.
 fn lower_phaser(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
     // A `BEGIN` that ran when `Str.AST` parsed it does not run again: only
-    // what it left is written (ADR-18342 D3).
-    if let Some(left) = super::origin::begin_ran_left(node) {
-        return Ok(Stmt::begin_replay(&left));
-    }
+    // what it left is written (ADR-18342 D3, D5).
+    let ran = super::origin::begin_ran_left(node);
     let kind = phaser_kind(node)?;
     let child = named_child_or_positional(node)?;
     let bare = child.class != RakuAstClass::Block;
     let body = super::bare_prefix::lower_body(names, child)?;
-    Ok(Stmt::Phaser {
+    let phaser = Stmt::Phaser {
         spans: Default::default(),
         kind,
         body,
@@ -1496,6 +1494,10 @@ fn lower_phaser(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
         end_index: super::origin::end_index_of(node),
         bare,
         scope: 0,
+    };
+    Ok(match ran {
+        Some(left) => Stmt::ran_begin_replay(&phaser, &left),
+        None => phaser,
     })
 }
 

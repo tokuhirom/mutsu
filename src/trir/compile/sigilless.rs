@@ -63,5 +63,6 @@ fn reads_only_own_frame(op: &TrOp) -> bool {
             | TrOp::PopI
             | TrOp::BoxI
             | TrOp::BoxN
+            | TrOp::ReadonlyParamCell
     )
 }

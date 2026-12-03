@@ -30,6 +30,7 @@ mod io_stmts;
 mod l10n;
 mod lib_paths;
 mod module_exports;
+mod outer_vars;
 mod pragma_preseed;
 mod prologue_effects;
 mod registry;
@@ -43,8 +44,10 @@ mod user_ops;
 pub(in crate::parser) use begin_at_parse::{
     import_unit_use, install_unit_sub_for, note_parse_time_use, note_unit_prologue_effects_of,
     note_unit_sub, restore_parse_time_uses, restore_unit_effects_seen, take_parse_time_uses,
-    take_unit_effects_seen, unit_parse_time_uses,
+    take_unit_effects_seen, unit_declares_var, unit_parse_time_uses,
 };
+pub(in crate::parser) use outer_vars::note_scope_var_decl;
+pub(crate) use outer_vars::visible_scope_vars;
 
 // `pub` re-exports.
 pub use lib_paths::{
@@ -128,6 +131,9 @@ pub(in crate::parser) use pragma_preseed::{
     set_eval_operator_assoc_preseed, set_eval_operator_preseed, set_eval_user_sub_preseed,
     set_eval_user_type_preseed, set_eval_user_value_term_preseed,
 };
+pub(in crate::parser) use pragma_preseed::{
+    in_package_body, note_package_declared, note_unit_package, package_declared, statement_package,
+};
 /// Crate-wide (not just `pub(in crate::parser)` like its siblings above): the
 /// compiler's `is_definite_return_spec` twin needs this parse-time enum-value
 /// registry too (#8022), and has no interpreter to consult instead. Same for
@@ -137,9 +143,6 @@ pub(in crate::parser) use pragma_preseed::{
 /// sub-hoisting order (#8657).
 pub(crate) use pragma_preseed::{is_user_declared_enum_value, is_user_declared_type};
 pub(crate) use pragma_preseed::{is_user_declared_sub, term_keywords_shadowable};
-pub(in crate::parser) use pragma_preseed::{
-    note_package_declared, note_unit_package, package_declared, statement_package,
-};
 pub(crate) use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
     declare_keywords_snapshot, declared_loop_label_value, is_declared_loop_label, lookup_op_prec,
@@ -181,7 +184,7 @@ pub(in crate::parser) use user_ops::{
     match_user_declared_postcircumfix_op, match_user_declared_postfix_op,
     match_user_declared_prefix_op, match_user_declared_term_symbol,
     register_user_callable_term_symbol, register_user_sigiled_value_term,
-    register_user_term_symbol,
+    register_user_term_symbol, scope_own_routine_names,
 };
 pub(crate) use user_ops::{is_statement_prefix_word, is_user_declared_value_term};
 
@@ -195,6 +198,9 @@ enum TermBinding {
 #[derive(Clone, Default)]
 pub(in crate::parser) struct LexicalScope {
     user_subs: HashSet<String>,
+    /// The statement-level variable declarations of this scope, by sigiled
+    /// name, with the start offset of the statement (`outer_vars`).
+    declared_vars: HashMap<String, u32>,
     /// The slang hooks as they were before a `use` in this scope activated a
     /// slang: the activation ends with the scope, so leaving it restores them.
     slang_hooks_before_use: Option<slang_hooks::SlangHooks>,
@@ -589,6 +595,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&begin_at_parse::UNIT_PARSE_TIME_USES, Vec::new());
     unit.take(&begin_at_parse::UNIT_VARS, Vec::new());
     unit.take(&begin_at_parse::UNIT_SUB_NAMES, Vec::new());
+    unit.take(&begin_at_parse::UNIT_DECLARED_VARS, Default::default());
     registry::suspend_unit_state(unit);
     l10n::suspend_unit_state(unit);
     slang_lang::suspend_unit_state(unit);

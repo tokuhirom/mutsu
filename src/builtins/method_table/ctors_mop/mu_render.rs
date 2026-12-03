@@ -228,18 +228,11 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
         // A genuinely-lazy (infinite) list renders a `(...)`/`[...]`/`...`
         // placeholder rather than materializing — e.g. `[2,3].roll(*).gist`
         // (raku: `(...)`). Finite/`cat_pull` lazy lists fall through to force.
-        ValueView::LazyList(ll)
-            if (method == "gist" || method == "raku")
-                && ll.renders_lazy_now()
-                // A bare lazy Seq's `.raku` reifies a prefix, which needs the
-                // interpreter (`Interpreter::lazy_seq_raku`): decline.
-                && !(method != "gist" && !ll.in_array_context()) =>
-        {
-            Some(Ok(Value::str(crate::value::lazy_list_placeholder(
-                method,
-                ll.in_array_context(),
-            ))))
-        }
+        // A bare lazy Seq's `.raku` reifies a prefix, which needs the
+        // interpreter (`Interpreter::lazy_seq_raku`): it declines.
+        ValueView::LazyList(ll) if method == "gist" && ll.renders_lazy_now() => Some(Ok(
+            Value::str(crate::value::lazy_list_placeholder(method, false)),
+        )),
         ValueView::LazyList(_) => None, // fall through to runtime to force
         // Promise has no custom gist, so `.gist` is the default `.raku` form.
         ValueView::Promise(p) => Some(Ok(Value::str(promise_raku_repr(&p.status())))),

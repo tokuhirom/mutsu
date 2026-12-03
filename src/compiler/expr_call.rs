@@ -2285,6 +2285,9 @@ impl Compiler {
                 // and the synthetic callsite-line marker must remain an
                 // in-band pair for `peek_callsite_line`.
                 let mut named_entries: Vec<crate::opcode::NamedArgEntry> = Vec::new();
+                // ADR-20111: (position, op index) of each positional argument
+                // that is directly the result of a call.
+                let mut call_result_args: Vec<(usize, usize)> = Vec::new();
                 // A call a lexical import may answer (ADR-8751) keeps its named
                 // arguments in-band: `LexImportCall` hands the stack to a code
                 // object, which takes the pairs as they are.
@@ -2399,6 +2402,11 @@ impl Compiler {
                             arg,
                             escaping_args,
                         );
+                        if matches!(arg, Expr::Call { .. })
+                            && let Some(ip) = self.arg_call_func_ip()
+                        {
+                            call_result_args.push((i, ip));
+                        }
                         self.pending_rw_arg_list_callee = None;
                         self.pending_immutable_topic_block = false;
                         if i == 0
@@ -2439,6 +2447,7 @@ impl Compiler {
                         literal_native_args: self.literal_native_args_mask(name, args),
                         static_arg_types,
                     });
+                    self.mark_owed_arg_sites(&call_result_args, arity);
                 } else {
                     let spec_idx = self
                         .code

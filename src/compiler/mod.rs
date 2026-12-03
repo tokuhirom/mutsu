@@ -1084,6 +1084,7 @@ mod fatalize;
 mod lazy_named_arg;
 mod method_named_args;
 mod mu_bind_decl;
+mod outer_frame_vars;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
 mod atomic_elem_forms;
@@ -1150,6 +1151,7 @@ mod helpers_method_body;
 mod literal_index_assign;
 mod method_body_captures;
 mod pending_dynamics;
+pub(crate) mod readonly_return_params;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
@@ -1826,6 +1828,11 @@ pub(crate) struct Compiler {
     /// The plain (non-`rw`/`raw`/`copy`) scalar parameters of a Block body:
     /// a bare tail naming one reads its value (see [`Self::rw_tail_block`]).
     block_value_params: std::collections::HashSet<String>,
+    /// The routine's or block's parameters whose bare read as the return
+    /// value (the tail, or `return $k`) is a fresh read-only `Scalar`
+    /// (`OpCode::ReadonlyParamCell`, #17094; see the
+    /// `readonly_return_params` module).
+    readonly_return_params: std::collections::HashSet<String>,
     /// ADR-0059 Slice 2, extended to conditionals (#9060): set while compiling
     /// the value-position branches of an `if`/`elsif`/`else` that IS the tail
     /// of an `is rw` routine body. The taken branch's own tail expression is
@@ -2162,6 +2169,9 @@ pub(crate) struct Compiler {
     /// Line of the `Stmt::SetLine` marker last seen (the line attached to the ops
     /// emitted since; also the definition line of a block/sub compiled here).
     last_source_line: Option<i64>,
+    /// The start offset of the statement the last `SetLine` marked, which
+    /// names a declaration for `outer_frame_vars` (ADR-19959 §7.2).
+    last_stmt_from: Option<u32>,
     /// How many `BEGIN <expr>` sites with the same (package, line, body) identity
     /// this compilation has already emitted. Disambiguates two textually
     /// identical BEGINs on one line so they keep separate memo cells; see
@@ -2438,6 +2448,7 @@ impl Compiler {
             tail_raw_receiver: false,
             sigilless_bind_verdicts: 0,
             block_value_params: std::collections::HashSet::new(),
+            readonly_return_params: std::collections::HashSet::new(),
             rw_tail_branch: false,
             pending_rw_arg_list_callee: None,
             bind_target_direct: false,
@@ -2489,6 +2500,7 @@ impl Compiler {
             prebound_placeholder_params: std::collections::HashSet::new(),
             with_element_source_capture: None,
             last_source_line: None,
+            last_stmt_from: None,
             begin_site_seq: std::collections::HashMap::new(),
             augment_site_seq: std::collections::HashMap::new(),
             current_distribution: None,

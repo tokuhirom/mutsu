@@ -958,6 +958,18 @@ impl Interpreter {
         // needs the same scope-aware proto resolution as callwith/nextsame;
         // otherwise a same-named core builtin (notably `skip`) wins an
         // indirect call such as `.&skip`.
+        // A wrapped dispatcher runs its wrappers first (`&f.wrap` on an
+        // imported proto, #20117): resolving a candidate here would call it
+        // directly. `call_sub_value` runs the chain, and the wrappee it
+        // reaches dispatches the candidates.
+        if let ValueView::Sub(data) = target.view()
+            && data
+                .env
+                .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
+            && self.has_wrap_chain(data.id)
+        {
+            return self.call_sub_value(target, args);
+        }
         if let ValueView::Sub(data) = target.view()
             && data
                 .env
