@@ -476,6 +476,8 @@ fn element_needs_trailing_comma(v: &Value) -> bool {
         | ValueView::GenericRange { .. }
         | ValueView::Array(..)
         | ValueView::Seq(..)
+        // A Slip held as an element (`my $x = slip(1, 2); my @a = $x`): `[slip(1, 2),]`.
+        | ValueView::Slip(_)
         | ValueView::Hash(_) => true,
         ValueView::Package(name) => matches!(
             name.resolve().as_str(),
