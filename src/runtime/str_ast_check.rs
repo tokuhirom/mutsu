@@ -28,12 +28,19 @@ impl Interpreter {
         let ValueView::RakuAst(list) = tree.view() else {
             return Ok(tree);
         };
-        if list.class != crate::rakuast::RakuAstClass::StatementList {
+        if list.class != crate::rakuast::RakuAstClass::StatementList
+            || !crate::rakuast::begin_ran_view::has_check_phaser(&tree)
+        {
             return Ok(tree);
         }
         let operators = self.collect_operator_sub_names();
         let names = crate::rakuast::frontend::lower_scope(&operators);
-        let Ok(stmts) = crate::rakuast::lower(&names, list) else {
+        // Lowering reads the unit's own `use v6.x`; the caller's revision is
+        // what stays in force (as `restart_module_from_rewritten_cu` keeps it).
+        let caller_version = crate::parser::current_language_version();
+        let lowered = crate::rakuast::lower(&names, list);
+        crate::parser::set_current_language_version(&caller_version);
+        let Ok(stmts) = lowered else {
             return Ok(tree);
         };
         let checks: Vec<&Stmt> = stmts

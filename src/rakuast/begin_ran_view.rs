@@ -73,6 +73,18 @@ pub(crate) fn mark_check_phasers_ran(tree: &Value, ran: impl Fn(usize) -> bool) 
     Value::rakuast(Box::new(list))
 }
 
+/// Whether `tree`, a `StatementList`, has a top-level `CHECK` phaser.
+// Cost: O(s), s = the unit's top-level statements.
+pub(crate) fn has_check_phaser(tree: &Value) -> bool {
+    let ValueView::RakuAst(list) = tree.view() else {
+        return false;
+    };
+    list.fields.iter().any(|field| {
+        matches!(&field.value, RakuAstFieldValue::Node(held)
+            if matches!(held.view(), ValueView::RakuAst(statement) if is_check_statement(statement)))
+    })
+}
+
 /// Whether `statement` is a `CHECK { ... }` statement.
 // Cost: O(f), f = fields of `statement`.
 fn is_check_statement(statement: &RakuAstNode) -> bool {
