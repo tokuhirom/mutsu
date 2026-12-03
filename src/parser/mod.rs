@@ -245,6 +245,14 @@ pub(crate) fn unit_declares_name(name: &str) -> bool {
     stmt::simple::is_declared_symbol_name(name)
 }
 
+/// Whether the unit being parsed declares the variable `name` (the
+/// compiler's name: `x`, `@a`) in a top-level statement finished before the
+/// parse position, at any depth (ADR-18342 D2).
+// Cost: O(1).
+pub(crate) fn unit_declares_var(name: &str) -> bool {
+    stmt::simple::unit_declares_var(name)
+}
+
 /// Whether the unit being parsed provides `name` at the parse position: it
 /// declares it (a routine, a type, an enum value, a term) or a `use` before it
 /// imports it. A parse-time `BEGIN` that names one is left to the prologue
