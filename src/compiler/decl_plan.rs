@@ -239,6 +239,20 @@ impl Compiler {
         let name_chunk = name_expr.as_ref().map(|e| self.compile_decl_expr(e));
         let trait_args = self.compile_decl_trait_args(custom_traits);
         self.bubble_trait_arg_writes(trait_args.iter().flatten());
+        // A trait argument runs at registration, before the mainline's own
+        // declarations: a container it captures (`is probe(("x", $v))`) is the
+        // one `my $v` fills at run time, so that declaration boxes it into a
+        // shared cell (ADR-19885, through ADR-0032's capture edges).
+        if self.is_mainline {
+            for arg in trait_args.iter().flatten() {
+                if let crate::opcode::DeclTraitArg::Compiled(chunk) = arg
+                    && !chunk.code.container_ref_capture_syms.is_empty()
+                {
+                    let syms = chunk.code.container_ref_capture_syms.clone();
+                    self.bubble_container_ref_capture_syms(&syms);
+                }
+            }
+        }
         let idx = match self.with_param_type_aliases_resolved(stmt) {
             Some(resolved) => self
                 .code
