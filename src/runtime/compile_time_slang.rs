@@ -28,14 +28,16 @@ impl Interpreter {
         args_key: Option<Option<Vec<SlangUseArg>>>,
         load: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
     ) -> Result<(), RuntimeError> {
-        // The program's own `use`, not one in a module that loads during its
-        // parse.
-        // A `use` of the program's own parse or of a module's own compile,
-        // whose packages compose when the parser closes them (ADR-19959
-        // slices 2 and 4); not one in an `EVAL`.
-        let composes_at_parse = (self.module.module_load_stack.is_empty()
-            && crate::runtime::compile_time_begin::is_program_parse())
-            || crate::runtime::compile_time_begin::is_module_parse();
+        // A `use` of the program's own parse, of a module's own compile or of
+        // an `EVAL`'s code, whose packages compose when the parser closes
+        // them (ADR-19959 slices 2 and 4).
+        let composes_at_parse = match crate::runtime::compile_time_begin::parse_kind() {
+            Some(crate::runtime::compile_time_begin::ParseKind::Program) => {
+                self.module.module_load_stack.is_empty()
+            }
+            Some(_) => true,
+            None => false,
+        };
         let rules_before = self.regex_state.defined_slang_rules.len();
         let grammar_roles_before = self.regex_state.slang_grammar_roles.len();
         let action_roles_before = self.regex_state.slang_action_roles.len();
@@ -82,12 +84,12 @@ impl Interpreter {
         // closes it (ADR-19959 slice 2), and what the action compiles sees the
         // unit's imports, which a parse-time `use` performs at parse time
         // (ADR-17558 §7.19).
-        // The program's parse and a module's compile compose such a package
-        // (`compose_parse_time_package`, ADR-19959 slices 2 and 4).
-        // TODO: host an `EVAL`'s declarator slangs in process too, once its
-        // packages compose when its parser closes them. Until then they keep
-        // the activation interpreter's host, whose actions the unit replays
-        // when it runs (ADR-17243).
+        // The program's parse, a module's compile and an `EVAL`'s parse
+        // compose such a package (`compose_parse_time_package`, ADR-19959
+        // slices 2 and 4).
+        // TODO: compose a `Str.AST` unit's packages at parse time too; until
+        // then its declarator slangs keep the activation interpreter's host,
+        // whose actions the unit replays when it runs (ADR-17243).
         if !composes_at_parse
             && hosted
             && rules.iter().any(|rule| declares_through_host(&rule.name))

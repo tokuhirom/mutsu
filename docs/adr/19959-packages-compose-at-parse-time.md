@@ -305,3 +305,14 @@ and that cost falls only on scopes that hold a parse-time minted object.
   caches neither its AST nor its bytecode (`compile_time_loader::with_parse_effects`): a cache hit
   would skip the action, and the composed type object is live. The count is per parse, so a module
   that only loads such a module stays cacheable.
+
+### 7.7 Implementation note (2026-12-03): an `EVAL`'s parse
+
+- An `EVAL`'s parse has its own kind (`ParseKind::Eval`) and composes its packages like a module's
+  compile: under the parser's statement package, if its code declares one, and otherwise under the
+  package the `EVAL` runs in.
+- A module's compile or an `EVAL`'s parse may run inside a running frame (`require`, an `EVAL`
+  call), so the compose runs its declaration with `run_nested`, which leaves that frame as it was.
+- The `EVAL`'s redeclaration check (`check_eval_class_redeclarations`) takes a package its own parse
+  composed (`DispatchState::eval_unit_composed`) for the declaration itself.
+- A `Str.AST` unit's parse does not compose yet: its declarator slangs keep the activation host.
