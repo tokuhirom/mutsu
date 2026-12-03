@@ -46,17 +46,18 @@ impl Interpreter {
         declared_types: &std::collections::HashSet<String>,
         declared_packages: &std::collections::HashSet<String>,
     ) -> bool {
-        let segments: Vec<&str> = tc.split("::").collect();
+        let segments = crate::qualified::segments(crate::qualified::known_symbol(tc));
         let plain_chain = segments.iter().all(|seg| {
+            let seg = seg.as_str();
             seg.starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && seg
                     .chars()
                     .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'')
         });
-        if !plain_chain || PSEUDO_PACKAGES.contains(&segments[0]) {
+        if !plain_chain || PSEUDO_PACKAGES.contains(&segments[0].as_str()) {
             return true;
         }
-        let last = segments[segments.len() - 1];
+        let last = segments[segments.len() - 1].as_str();
         declared_types.contains(tc)
             || declared_types.contains(last)
             // A package of that name is rejected later, as insufficiently
