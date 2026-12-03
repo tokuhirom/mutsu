@@ -407,12 +407,6 @@ pub(crate) struct ModuleState {
     /// hidden while a module loads during the parse and dropped when the
     /// parse ends, before the unit's run imports into its mainline scope.
     pub(crate) parse_time_import_overlay: Vec<(crate::symbol::Symbol, Value)>,
-    /// The lexical import sets the program's parse-time imports filled, in
-    /// `use` order (ADR-17558 §7.19): code a slang action compiles during the
-    /// parse resolves names against them, as code of the unit at that
-    /// position does (ADR-19959 §7.2). Hidden and dropped with
-    /// `parse_time_import_overlay`.
-    pub(crate) parse_time_import_sets: Vec<crate::symbol::Symbol>,
     /// The `$*R.current-scope` a BEGIN phaser of a nested block answers, one
     /// per block id (`CheckPhaserStart::scope`), so every BEGIN of the block
     /// sees the same scope object (#17515).
@@ -855,7 +849,6 @@ impl ModuleState {
             pending_inner_export_subs: ValueMap::default(),
             pending_generated_lexicals: Vec::new(),
             parse_time_import_overlay: Vec::new(),
-            parse_time_import_sets: Vec::new(),
             begin_block_scopes: HashMap::new(),
             module_export_defs: HashMap::new(),
             module_own_families: HashMap::new(),
@@ -944,7 +937,6 @@ impl ModuleState {
             pending_inner_export_subs: ValueMap::default(),
             pending_generated_lexicals: Vec::new(),
             parse_time_import_overlay: Vec::new(),
-            parse_time_import_sets: Vec::new(),
             begin_block_scopes: HashMap::new(),
             module_export_defs: HashMap::new(),
             module_own_families: HashMap::new(),
