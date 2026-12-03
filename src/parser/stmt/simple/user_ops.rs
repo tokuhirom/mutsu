@@ -440,6 +440,27 @@ pub(crate) fn is_declared_symbol_name(name: &str) -> bool {
     })
 }
 
+/// The routine names the innermost parse scope declares itself so far: its
+/// `sub`/`proto`/`multi` declarations, not the names a `use` registered
+/// there. Taken before a `use` registers its exports, it says which of them
+/// extend a routine the unit wrote (ADR-17558 §7.19's run-time import).
+// Cost: O(u), u = routine names registered in the scope.
+pub(crate) fn scope_own_routine_names() -> HashSet<String> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .last()
+            .map(|scope| {
+                scope
+                    .user_subs
+                    .iter()
+                    .filter(|name| !scope.imported_functions.contains(*name))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
 /// What the parse's own scope tables say a bareword names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DeclaredNameKind {

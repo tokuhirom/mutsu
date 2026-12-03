@@ -148,6 +148,13 @@ pub(in crate::parser) fn statement_package() -> Option<String> {
     current_package_prefix().or_else(|| UNIT_PACKAGE.with(|p| p.borrow().clone()))
 }
 
+/// Whether the parse position is inside a package block's body (the
+/// enclosing package declarators, not a `unit` declaration).
+// Cost: O(1).
+pub(in crate::parser) fn in_package_body() -> bool {
+    PACKAGE_PATH.with(|p| !p.borrow().is_empty())
+}
+
 /// The `::`-joined path of the package-like declarators currently being parsed,
 /// or `None` at the top level.
 fn current_package_prefix() -> Option<String> {

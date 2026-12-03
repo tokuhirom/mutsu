@@ -111,9 +111,11 @@ pub(in crate::parser) fn note_parse_time_use(use_stmt: &Stmt) {
 /// exist yet.
 // TODO: import a block-scoped `use` at parse time too, once the block's scope
 // exists while it is parsed.
-// Cost: O(1) unless it imports; the import then.
+// Cost: O(i) unless it imports, i = the names the `use` imports; the import
+// then.
 pub(in crate::parser) fn import_unit_use(
     use_stmt: &Stmt,
+    own_routines: &std::collections::HashSet<String>,
 ) -> Result<(), crate::value::RuntimeError> {
     if super::in_nested_scope()
         || crate::parser::in_fragment_parse()
@@ -127,10 +129,11 @@ pub(in crate::parser) fn import_unit_use(
     // import in the run, in order after the declaration.
     // TODO: import it at parse time too once the unit's routines are
     // installed when the parser reaches them (ADR-19959 §2.3).
+    // `own_routines` are the names the unit declared before the `use`
+    // (`scope_own_routine_names`): an operator the `use` itself registered
+    // for the parse is no declaration of the unit's.
     if let Stmt::Use { imports, .. } = use_stmt
-        && imports
-            .iter()
-            .any(|name| crate::parser::unit_declares_name(name))
+        && imports.iter().any(|name| own_routines.contains(name))
     {
         return Ok(());
     }

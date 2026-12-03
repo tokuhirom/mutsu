@@ -256,3 +256,35 @@ and that cost falls only on scopes that hold a parse-time minted object.
 - The three replays and the activation interpreter are deleted once `$*CU`'s re-parse no longer
   starts it (#17558), as ADR-17558 §7.19(c) lists.
 - Parse-only paths are unaffected: no loader means no slang host and no minted objects (§2.5).
+
+### 7.5 Implementation note (2026-12-03)
+
+- **The minted code's unit.** A `.meta-object` a slang action takes during an in-process production
+  runs under the `ReplayUnitGuard` that the replay path already used (`at_parse_position` in
+  `src/runtime/slang_host_inline.rs`), stamped with the source file of the unit being parsed. A
+  closure the tree builds then belongs to that unit, whichever module's code asked for it, so it
+  sees the operators and imports the unit has in scope.
+- **Parse-time import.** §7.19's "keep the run-time import when the unit declared an imported
+  name" read the parser's scope tables after the `use` had registered its own exports there, so a
+  module whose operators the parser registered (Qwiratry::Query::Slang) never imported at parse
+  time. The check now reads the routines the scope declared before the `use`
+  (`scope_own_routine_names`).
+- **Outer lexicals (mechanism A).**
+  - Keys: the parser records each scope's statement-level `my`/`state` declarations by the start
+    offset of the declaring statement (`src/parser/stmt/simple/outer_vars.rs`), and an in-process
+    hook snapshots the variables visible at its production.
+  - Mint: a minted routine or block asks for the declarations of the scalars it names
+    (`crate::outer_frame_vars`), and its body starts with `my $x := __mutsu_outer_var(file, from)`.
+  - Compile and run: the unit's compile emits `OpCode::PublishOuterVar` after a requested
+    declaration. Each run of it promotes the slot to a shared cell and publishes it as the
+    declaration's latest container on the running thread. A call before the outer scope has run
+    on the thread gets one container per declaration, standing for the static value.
+  - Not covered yet: an `@`/`%` variable keeps the parse-time copy, and a declaration that is not a
+    statement of its own (`foo(my $x)`) has no key.
+- **Composition order.** The compose trigger records which packages ran a declarator action in their
+  body. A per-statement action count missed an action the parse ran in an attempt it backtracked
+  from. It tests package-block nesting only (`in_package_body`), not the unit package, which a cold
+  export scan can leak into the importer (#20130).
+- **Built-in operator protos.** A `use` whose module exports a `proto` of a built-in operator keeps
+  its run-time import: the registry path of a parse-time import loses the proto's shadowing of the
+  core operator (#20131).

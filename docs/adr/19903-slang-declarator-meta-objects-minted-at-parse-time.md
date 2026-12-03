@@ -1,7 +1,7 @@
 # ADR-19903: A slang declarator's meta-object is minted at parse time and adopted by the unit
 
 - **Status**: Accepted (2026-12-02, maintainer approval); routing suspended by the 2026-12-02
-  amendment (#19948, maintainer decision)
+  amendment (#19948, maintainer decision) and restored by ADR-19959 §7 (2026-12-03)
 - **Date**: 2026-12-02
 - **Issue**: [#19903](https://github.com/tokuhirom/mutsu/issues/19903), sub-issue of
   [#17558](https://github.com/tokuhirom/mutsu/issues/17558)
@@ -189,3 +189,8 @@ ADR-19959 adds them back (maintainer decision, 2026-12-02):
   `BEGIN` sees the actions' effects);
 - in `slang-declarator-proto-at-parse-time.t` (#19949), the same timing assertion and the four
   that the installed methods are the objects the action mixed a role into.
+
+**Routing restored (2026-12-03, ADR-19959 §7).** Packages now compose when the parser closes them
+(ADR-19959 slice 2), and code an action compiles at parse time sees its position's scope
+(ADR-19959 §7.2), so declarator slangs host in process again: the `declares_through_host` return
+is deleted, and the assertions listed above are back.

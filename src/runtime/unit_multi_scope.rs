@@ -41,6 +41,17 @@ pub(crate) struct OwnFamilies {
     imported: Vec<(Symbol, Arc<FunctionDef>)>,
 }
 
+impl OwnFamilies {
+    /// Whether the module declares a `proto` named `name` (by its last
+    /// segment: `infix:<div>`).
+    // Cost: O(p), p = the module's protos.
+    pub(crate) fn declares_proto(&self, name: &str) -> bool {
+        self.protos
+            .iter()
+            .any(|(key, _)| crate::qualified::last_segment(*key).with_str(|s| s == name))
+    }
+}
+
 /// What [`Interpreter::reinstate_own_families`] added, to take out again.
 #[derive(Default)]
 pub(crate) struct ReinstatedFamilies {

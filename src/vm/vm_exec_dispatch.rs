@@ -6781,6 +6781,15 @@ impl Interpreter {
                 crate::coverage_log::hit(Self::const_str(code, *record_idx));
                 *ip += 1;
             }
+            // Cost: O(1) expected (a slot promotion and one hash insert).
+            OpCode::PublishOuterVar {
+                slot,
+                file_idx,
+                from,
+            } => {
+                self.exec_publish_outer_var(code, *slot as usize, *file_idx, *from);
+                *ip += 1;
+            }
             // Cost: O(n) plus hashed lookups, n = chars of the looked-up name (stringified and parsed per execution).
             OpCode::IndirectTypeLookup => {
                 self.exec_indirect_type_lookup_op();

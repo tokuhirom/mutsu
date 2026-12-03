@@ -362,8 +362,19 @@ impl Interpreter {
         self.builtin_eval(std::slice::from_ref(node))
     }
 
+    /// [`Self::eval_rakuast_node`] for a tree that evaluates to a closure,
+    /// with `prologue` ahead of the closure's body (ADR-19959 §7.2).
+    // Cost: as `builtin_eval`, plus O(p), p = prologue statements.
+    pub(crate) fn eval_rakuast_closure_with_prologue(
+        &mut self,
+        node: &Value,
+        prologue: &[Stmt],
+    ) -> Result<Value, RuntimeError> {
+        self.builtin_eval_in(std::slice::from_ref(node), None, prologue)
+    }
+
     pub(super) fn builtin_eval(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        self.builtin_eval_in(args, None)
+        self.builtin_eval_in(args, None, &[])
     }
 
     /// `EVAL` of a source string as a REPL session's unit
@@ -379,14 +390,17 @@ impl Interpreter {
         code: &str,
         parent: Option<Symbol>,
     ) -> Result<Value, RuntimeError> {
-        self.builtin_eval_in(&[Value::str(code.to_string())], Some(ReplUnit { parent }))
+        self.builtin_eval_in(&[Value::str(code.to_string())], Some(ReplUnit { parent }), &[])
     }
 
     // Cost: as `builtin_eval`.
+    /// `prologue` goes ahead of the body of the closure a RakuAST tree
+    /// evaluates to (`inject_closure_prologue`); empty for every `EVAL`.
     fn builtin_eval_in(
         &mut self,
         args: &[Value],
         repl_unit: Option<ReplUnit>,
+        prologue: &[Stmt],
     ) -> Result<Value, RuntimeError> {
         // EVAL of a RakuAST node (ADR-0011 Phase 5): lower it to the internal AST
         // and run it through the existing evaluator — no new execution engine.
@@ -420,6 +434,9 @@ impl Interpreter {
                     args: Vec::new(),
                     listop: false,
                 }));
+            }
+            if !prologue.is_empty() {
+                Self::inject_closure_prologue(&mut stmts, prologue);
             }
             // The tree is the unit `$*CU` names while it compiles.
             let _unit = crate::unit_source_text::UnitSourceTextGuard::enter_tree(first_arg.clone());

@@ -53,7 +53,21 @@ pub(super) fn check_time_routine(
             .fields
             .retain(|field| !matches!(field.name, Some("name" | "multiness")));
         let statement = crate::rakuast::as_statement(&Value::rakuast(Box::new(anonymous)));
-        interp.eval_rakuast_node(&statement).ok()?
+        // An outer lexical of a slang production's scope is bound per call to
+        // that scope's latest frame (ADR-19959 §7.2).
+        let prologue = {
+            let env = interp.env();
+            let outer = Interpreter::parse_position_outer_vars(node, &|name: &str| {
+                env.contains_key(name)
+                    || name
+                        .strip_prefix('$')
+                        .is_some_and(|bare| env.contains_key(bare))
+            });
+            Interpreter::outer_var_prologue(&outer)
+        };
+        interp
+            .eval_rakuast_closure_with_prologue(&statement, &prologue)
+            .ok()?
     } else {
         // A resolution's declaration is held without its body (the resolver
         // keeps no copy of it): compile the declaration's own source text,

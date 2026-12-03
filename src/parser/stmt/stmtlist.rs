@@ -600,15 +600,15 @@ fn stmt_list_inner(
         let line_valid = crate::parser::primary::is_within_original_source(r);
         let input_before_stmt = r;
         let attempt = trace::begin(r, line, allow_mainline_capture && stmts.is_empty());
-        let declarator_actions_before = crate::compile_time_loader::declarator_actions();
         match statement(r) {
             Ok((r, stmt)) => {
                 // A package whose body ran a declarator slang action in
                 // process composes now, as rakudo composes it when its body
                 // closes (ADR-19959 slice 2).
-                if matches!(stmt, Stmt::ClassDecl { .. })
-                    && crate::compile_time_loader::declarator_actions() != declarator_actions_before
-                    && super::simple::statement_package().is_none()
+                // A package nested in another one's body composes with it.
+                if let Stmt::ClassDecl { name, .. } = &stmt
+                    && !super::simple::in_package_body()
+                    && crate::compile_time_loader::take_declarator_action(&name.resolve())
                 {
                     crate::compile_time_loader::compose_package(
                         &stmt,
@@ -685,10 +685,9 @@ fn stmt_list_inner(
                 trace::apply_pragma(&stmt);
                 open_terminator = !consumed.ends_with(';');
                 if emit_setline && line_valid {
-                    stmts.push(Stmt::SetLine(
-                        line,
-                        crate::parser::primary::statement_span(input_before_stmt, r),
-                    ));
+                    let span = crate::parser::primary::statement_span(input_before_stmt, r);
+                    super::simple::note_scope_var_decl(&stmt, span.from);
+                    stmts.push(Stmt::SetLine(line, span));
                 }
                 if !super::simple::in_nested_scope() {
                     super::simple::note_unit_prologue_effects_of(&stmt);

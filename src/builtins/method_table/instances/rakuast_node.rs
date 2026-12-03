@@ -377,16 +377,23 @@ pub(super) fn sub_value(
         }
         // A block's value is its closure.
         K::Block | K::PointyBlock => {
-            let statement = {
+            let (statement, prologue) = {
                 let env = interp.env();
-                crate::rakuast::as_closure_statement(target, &|name: &str| {
+                let in_env = |name: &str| {
                     env.contains_key(name)
                         || name
                             .strip_prefix('$')
                             .is_some_and(|bare| env.contains_key(bare))
-                })
+                };
+                // An outer lexical of the production's scope is bound per call
+                // to that scope's latest frame (ADR-19959 §7.2).
+                let outer = Interpreter::parse_position_outer_vars(node, &in_env);
+                let statement = crate::rakuast::as_closure_statement(target, &|name: &str| {
+                    in_env(name) || outer.iter().any(|(outer, ..)| outer == name)
+                });
+                (statement, Interpreter::outer_var_prologue(&outer))
             };
-            return Some(interp.eval_rakuast_node(&statement));
+            return Some(interp.eval_rakuast_closure_with_prologue(&statement, &prologue));
         }
         // A quoted regex is the `Regex` it denotes (`/.../` evaluates to it).
         // The `my regex` its `<name>` assertions resolved to is declared
@@ -422,8 +429,22 @@ pub(super) fn sub_value(
         _ => {}
     }
     let Some(name) = crate::rakuast::declared_sub_name(node) else {
-        // An anonymous sub is its own closure.
-        return (node.class == K::Sub).then(|| interp.eval_rakuast_node(target));
+        // An anonymous sub is its own closure; an outer lexical of the
+        // production's scope is bound per call (ADR-19959 §7.2).
+        if node.class != K::Sub {
+            return None;
+        }
+        let prologue = {
+            let env = interp.env();
+            let outer = Interpreter::parse_position_outer_vars(node, &|name: &str| {
+                env.contains_key(name)
+                    || name
+                        .strip_prefix('$')
+                        .is_some_and(|bare| env.contains_key(bare))
+            });
+            Interpreter::outer_var_prologue(&outer)
+        };
+        return Some(interp.eval_rakuast_closure_with_prologue(target, &prologue));
     };
     let routine = interp.resolve_code_var(&name);
     // A CHECK phaser runs before the unit's subs are installed as lexicals,
@@ -475,6 +496,18 @@ pub(super) fn sub_value(
 /// `Parameter.meta-object` of a `RakuAST::Parameter` node.
 // Cost: O(size of the parameter node).
 pub(super) fn parameter_meta_object(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    // A slang action's `.meta-object` at parse time builds code of the unit
+    // at the production's position (ADR-19959 §7.2).
+    interp.at_parse_position(|interp| meta_object_of(interp, target, args, named))
+}
+
+// Cost: as `parameter_meta_object`.
+fn meta_object_of(
     interp: &mut Interpreter,
     target: &Value,
     _args: &[Value],

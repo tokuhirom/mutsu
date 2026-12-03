@@ -358,6 +358,7 @@ impl Interpreter {
             | OpCode::MetaOpAssign { .. }
             | OpCode::MetaOpNary { .. }
             | OpCode::PhaserEnd { .. }
+            | OpCode::PublishOuterVar { .. }
             | OpCode::RegisterPackageStub { .. }
             | OpCode::SetPragma(..)
             | OpCode::StateVarInit(..)
