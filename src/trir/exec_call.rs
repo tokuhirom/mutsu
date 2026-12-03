@@ -21,47 +21,6 @@ use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
 impl Interpreter {
-    /// `use fatal`: explode an unhandled Failure among a call site's object
-    /// arguments before the callee runs, as every interpreter call arm does
-    /// (`explode_if_fatal_failure_in_call_args`). The arguments are read in
-    /// place -- a by-variable one from the frame's slot, an evaluated one from
-    /// the top of the object stack -- so nothing is popped. Native arguments
-    /// are machine integers and can never be a Failure.
-    ///
-    /// Gated on `chunk_captured_fatal_mode` -- the CALLING chunk's own
-    /// `captured_fatal_mode` (#9521), baked at compile time from whether
-    /// `use fatal` was lexically active where the chunk was declared -- not
-    /// `Interpreter::fatal_mode`/`lexical_fatal_mode`, neither of which a TRIR
-    /// chunk's own execution maintains (see `lexical_fatal_mode`'s doc
-    /// comment). `require`/`defined` are exempt for the same reason
-    /// `explode_if_fatal_failure_in_arg_values` exempts them.
-    fn trir_explode_fatal_args(
-        &self,
-        call: &super::TrInnerCall,
-        frame: TrFrame,
-        chunk_captured_fatal_mode: bool,
-    ) -> Result<(), RuntimeError> {
-        if !chunk_captured_fatal_mode
-            || matches!(call.name.resolve().as_str(), "require" | "defined")
-        {
-            return Ok(());
-        }
-        let n_obj = call
-            .args
-            .iter()
-            .filter(|a| matches!(a, TrArg::Value(TrKind::Obj)))
-            .count();
-        let os_base = self.trir.os.len().saturating_sub(n_obj);
-        let obase = frame.obase as usize;
-        let mut args: Vec<Value> = self.trir.os[os_base..].to_vec();
-        for arg in &call.args {
-            if let TrArg::Obj(s) = arg {
-                args.push(self.trir.ol[obase + *s as usize].clone());
-            }
-        }
-        self.explode_if_fatal_failure_in_composite_unconditional(&args)
-    }
-
     /// Execute a `CallTr` site. `Ok(None)` means the callee could not be
     /// served after all (it has been replaced, or wrapped), which bails the
     /// whole chunk.
@@ -87,7 +46,6 @@ impl Interpreter {
             return Ok(None);
         };
         self.trir_adopt_call_line(call.line);
-        self.trir_explode_fatal_args(call, frame, chunk.captured_fatal_mode)?;
         // ADR-0110 §3.3's run-time guard, as on the outermost door.
         if self.any_routine_wrapped() && self.routine_is_wrapped(&call.name.resolve()) {
             return Ok(None);
@@ -213,7 +171,6 @@ impl Interpreter {
     ) -> Result<Option<()>, RuntimeError> {
         let call = &chunk.calls[site as usize];
         self.trir_adopt_call_line(call.line);
-        self.trir_explode_fatal_args(call, frame, chunk.captured_fatal_mode)?;
         let linked = match self.try_trir_forward_link(call, frame, compiled_fns)? {
             super::gen_link::GenOutcome::NotLinked => {
                 self.try_trir_gen_link(chunk, site, call, frame, compiled_fns)?
@@ -384,9 +341,6 @@ impl Interpreter {
         self.trir_adopt_call_line(m.line);
         let n = m.arity as usize;
         let base = self.trir.os.len().saturating_sub(n);
-        // `use fatal`: the method-call arms' argument check (the receiver
-        // sits below the arguments and is not one of them).
-        self.explode_if_fatal_failure_in_arg_values("", &self.trir.os[base..])?;
         let args: Vec<Value> = self.trir.os.drain(base..).collect();
         let target = self.opop();
         let name = m.name.resolve();

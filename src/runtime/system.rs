@@ -477,7 +477,18 @@ impl Interpreter {
             let validated = self.validate_eval_source_with(to_judge, imports_unseen);
             self.module.eval_prerun_modules.clear();
             self.module.eval_prerun_sets.clear();
-            validated?;
+            // An undeclared routine or name is a CHECK-time report.
+            validated.map_err(|err| {
+                let undeclared = err.exception.as_deref().is_some_and(|exception| {
+                    matches!(exception.view(), ValueView::Instance { class_name, .. }
+                        if class_name.as_str() == "X::Undeclared::Symbols")
+                });
+                if undeclared {
+                    self.name_check_time_unit(err)
+                } else {
+                    err
+                }
+            })?;
             self.check_eval_static_refutations(&stmts, source)?;
             self.run_eval_unit_stmts(stmts)
         });

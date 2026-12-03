@@ -99,11 +99,6 @@ impl Interpreter {
         };
         let call_ip = ip + 1;
         self.sync_source_line(code, call_ip);
-        // `use fatal`: as the `CallFunc` itself checks its arguments.
-        self.explode_if_fatal_failure_in_call_args(
-            Self::const_str(code, name_idx),
-            arity as usize,
-        )?;
         let binding = match target {
             crate::runtime::lexical_imports::LexicalImport::Code(value) => {
                 CodeVarBinding::Bound(value)

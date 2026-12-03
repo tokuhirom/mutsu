@@ -673,6 +673,11 @@ impl Interpreter {
                 tags,
             );
         }
+        // A proto composed from a role had its traits applied once, when the
+        // role declared it, with `$*PACKAGE` the role (#20001).
+        if lexical_package != owner {
+            return Ok(());
+        }
         self.apply_method_is_traits(
             owner,
             &method_name,

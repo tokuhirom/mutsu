@@ -1,0 +1,3 @@
+# Assigning through an IterationBuffer's AT-POS
+
+`$ib.AT-POS(0) = 9` died with "No such method 'AT-POS'": the method-lvalue path looked for a user method on the buffer's class, but `IterationBuffer`'s `AT-POS` is a builtin row reached through its owner. It now reaches that row, as a read does. Rakudo's `AT-POS` is `is raw`, so the assignment writes through the container the buffer stores (`$ib.push($w)` binds `$w`, #20005). A stored value is `X::Assignment::RO` ("Cannot modify an immutable Int (1)"). A position past the end is `X::Assignment::RO` on the `Mu` it reads as, with rakudo's type-object wording ("Cannot modify an immutable 'Mu' type object") (#19998).

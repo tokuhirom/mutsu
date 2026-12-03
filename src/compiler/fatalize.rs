@@ -22,6 +22,17 @@ impl Compiler {
         self.fatalize_calls || self.fatal_pragma_active
     }
 
+    /// Whether a scope's own statements hold `use fatal`. The pragma covers
+    /// its whole enclosing block, the statements before it included: rakudo
+    /// fatalizes `sub s { my $f = mk(); use fatal; 7 }`'s `mk()` (#19910).
+    /// A nested block's `use fatal` is that block's.
+    // Cost: O(s), s = the scope's top-level statements.
+    pub(super) fn scope_declares_use_fatal(stmts: &[Stmt]) -> bool {
+        stmts
+            .iter()
+            .any(|s| matches!(s, Stmt::Use { module, .. } if module == "fatal"))
+    }
+
     /// Compile in a fatal scope: a carrier recompiling a closure body that
     /// was compiled in one (`CompiledCode::fatalize_calls`).
     // Cost: O(1).
@@ -30,17 +41,47 @@ impl Compiler {
     }
 
     /// The call-shaped expressions whose result `FATALIZE` sees: a named or
-    /// value call and a method call.
+    /// value call, a method call, and an operator, which rakudo compiles as a
+    /// call to its `prefix:<...>`/`infix:<...>` routine (`+"a"` and
+    /// `5 div 0` throw under `use fatal`, #19910). The forms rakudo compiles
+    /// to dedicated ops instead are not calls: short-circuit and
+    /// definedness operators, assignment and binding, the comma and pair
+    /// constructors, and smartmatch.
     // Cost: O(1).
     pub(super) fn is_fatalizable_call(expr: &Expr) -> bool {
-        matches!(
-            expr,
+        match expr {
             Expr::Call { .. }
-                | Expr::UserRoutineCall { .. }
-                | Expr::CallOn { .. }
-                | Expr::MethodCall { .. }
-                | Expr::DynamicMethodCall { .. }
-        )
+            | Expr::UserRoutineCall { .. }
+            | Expr::CallOn { .. }
+            | Expr::MethodCall { .. }
+            | Expr::DynamicMethodCall { .. }
+            | Expr::Unary { .. } => true,
+            Expr::Binary { op, .. } => !matches!(
+                op,
+                TokenKind::AndAnd
+                    | TokenKind::OrOr
+                    | TokenKind::XorXor
+                    | TokenKind::AndWord
+                    | TokenKind::OrWord
+                    | TokenKind::AndThen
+                    | TokenKind::OrElse
+                    | TokenKind::NotAndThen
+                    | TokenKind::SlashSlash
+                    | TokenKind::Eq
+                    | TokenKind::Bind
+                    | TokenKind::MatchAssign
+                    | TokenKind::PlusEq
+                    | TokenKind::MinusEq
+                    | TokenKind::TildeEq
+                    | TokenKind::StarEq
+                    | TokenKind::DotEq
+                    | TokenKind::Comma
+                    | TokenKind::FatArrow
+                    | TokenKind::SmartMatch
+                    | TokenKind::BangTilde
+            ),
+            _ => false,
+        }
     }
 
     fn exempt_from_fatalize(&mut self, operand: &Expr) {

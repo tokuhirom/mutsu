@@ -361,12 +361,6 @@ impl Interpreter {
         if !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&') {
             loan_env!(self, reset_atomic_var_key(name));
         }
-        if self.module.lexical_fatal_mode
-            && !name.contains("__mutsu_")
-            && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
-        {
-            return Err(err);
-        }
         // Apply the variable's declared element/key type to the container value
         // before it is stored, so the embedded `HashData` metadata (or array
         // side-table entry) is carried by every copy below.

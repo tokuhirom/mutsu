@@ -380,8 +380,10 @@ impl Interpreter {
                     Vec::new(),
                 );
                 // One declaration is one object however often `.candidates`
-                // is asked (`.WHERE`, `nqp::objectid`).
+                // is asked (`.WHERE`, `nqp::objectid`), and it keeps the roles
+                // a `does` composed into it (the declaration's cell, #19955).
                 data.id = stable_candidate_id(package_sym, name_sym, fingerprint);
+                data.routine_cell = def.routine_cell.clone();
                 Value::from_sub_data(data)
             })
             .collect()

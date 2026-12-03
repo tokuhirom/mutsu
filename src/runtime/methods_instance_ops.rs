@@ -1351,6 +1351,14 @@ impl Interpreter {
                         Self::signature_count_value(&info)
                     });
                 }
+                // A Method's `.candidates` are its dispatcher's own objects,
+                // with the roles a `does` mixed into them (#19955).
+                if args.is_empty()
+                    && let Some(current) =
+                        self.method_object_current_candidates(&cn, method, &attributes)
+                {
+                    return Ok(current);
+                }
                 let class_attrs = self.collect_class_attributes(&cn);
                 // A grammar *cursor* -- the invocant Raku hands to `FAILGOAL`
                 // and friends -- is an instance of the grammar itself, and

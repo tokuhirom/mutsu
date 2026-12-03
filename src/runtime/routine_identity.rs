@@ -67,6 +67,56 @@ impl Interpreter {
             .map(|def| def.routine_cell.clone())
     }
 
+    /// `candidate` as its routine currently is: a `Sub` through its own
+    /// composition cell ([`Self::routine_current_view`]), a `Method` object
+    /// through its declaration's ([`Self::method_object_cell`]). A routine's
+    /// `.candidates` are the dispatcher's own objects in rakudo, so a role a
+    /// `does` mixed into one is on it the next time it is asked (#19955).
+    // Cost: O(1) for a Sub; O(c) for a Method object (its family's lookup).
+    pub(crate) fn candidate_as_current(&self, candidate: Value) -> Value {
+        if let Some(current) = Self::routine_current_view(&candidate) {
+            return current;
+        }
+        let Some(overrides) = self
+            .method_object_cell(&candidate)
+            .and_then(|cell| cell.get())
+        else {
+            return candidate;
+        };
+        let inner = match candidate.view() {
+            ValueView::Mixin(_, current) if crate::gc::Gc::ptr_eq(current, &overrides) => {
+                return candidate;
+            }
+            ValueView::Mixin(inner, _) => inner.clone(),
+            _ => Arc::new(candidate),
+        };
+        Value::mixin_parts(inner, overrides)
+    }
+
+    /// `.candidates` / `.dispatchees` of a `Method`/`Submethod` object: the
+    /// candidates it was built with, each as its declaration currently is
+    /// ([`Self::candidate_as_current`]). `None` for any other call.
+    // Cost: O(c * c'), c = candidates, c' = their family's lookup.
+    pub(crate) fn method_object_current_candidates(
+        &self,
+        class_name: &str,
+        method: &str,
+        attributes: &crate::value::InstanceAttrs,
+    ) -> Option<Value> {
+        if !matches!(class_name, "Method" | "Submethod")
+            || !matches!(method, "candidates" | "dispatchees")
+        {
+            return None;
+        }
+        let (items, _) = attributes.as_map().get("candidates").cloned()?.into_array()?;
+        Some(Value::array(
+            items
+                .iter()
+                .map(|candidate| self.candidate_as_current(candidate.clone()))
+                .collect(),
+        ))
+    }
+
     /// `$method does R` on a method object: compose onto the declaration's
     /// current composition and record the result in its cell, so every later
     /// lookup of the method carries it (#12287).

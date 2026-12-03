@@ -356,12 +356,19 @@ impl Interpreter {
             ));
         }
         // rakudo's refutation is a compile error: its exception does
-        // `X::Comp` (`X::TypeCheck::Argument+{X::Comp}`).
+        // `X::Comp` (`X::TypeCheck::Argument+{X::Comp}`), whose position names
+        // the unit as its `$?FILE` spells it (#19994). The position is stored
+        // after the mixin, which initializes the role's own attributes.
+        let file = self.env.get("?FILE").cloned();
         for error in &mut errors {
             if let Some(exception) = error.exception.take() {
                 let comp = Value::package(crate::symbol::Symbol::intern("X::Comp"));
-                let mixed = self.eval_does_values(*exception.clone(), comp);
-                error.exception = Some(Box::new(mixed.unwrap_or(*exception)));
+                let mixed = self
+                    .eval_does_values(*exception.clone(), comp)
+                    .unwrap_or_else(|_| *exception.clone());
+                report::stamp_comp_position(&exception, &mixed, file.as_ref());
+                self.set_comp_role_position(&exception, &mixed, file.as_ref())?;
+                error.exception = Some(Box::new(mixed));
             }
         }
         report::grouped(errors)

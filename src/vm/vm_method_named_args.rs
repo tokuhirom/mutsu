@@ -147,9 +147,6 @@ impl Interpreter {
         // at all.
         let class_sym = self.stack[target_idx].package_symbol()?;
         self.sync_source_line(code, ip);
-        if let Err(e) = self.explode_if_fatal_failure_in_call_args("", arity) {
-            return Some(Err(e));
-        }
         let answer = if spec.entries.iter().all(|e| e.wrap.is_none()) {
             // The lane reads the values where they lie: the stack is lent
             // out for the attempt (the construction kernel neither pushes

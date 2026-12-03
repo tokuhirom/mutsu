@@ -338,7 +338,7 @@ impl Interpreter {
             {
                 continue;
             }
-            if let Err(error) = self.run_block_raw(std::slice::from_ref(&op.raw)) {
+            if let Err(error) = self.run_role_body_stmt(&op.raw) {
                 self.set_current_package(saved_package);
                 return Err(error);
             }

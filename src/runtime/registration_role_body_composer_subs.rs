@@ -156,7 +156,7 @@ impl Interpreter {
         for op in subs {
             result = match &op.chunk {
                 Some(chunk) => self.run_compiled_block_raw(&chunk.code, &chunk.fns),
-                None => self.run_block_raw(std::slice::from_ref(&op.raw)),
+                None => self.run_role_body_stmt(&op.raw),
             }
             .map(|_| ());
             if result.is_err() {

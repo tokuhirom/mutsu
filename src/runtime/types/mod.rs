@@ -556,6 +556,11 @@ impl Interpreter {
     /// (`Cannot modify an immutable Bar (Bar.new)`).
     // Cost: the value's `.gist`.
     pub(crate) fn assignment_ro_error_for(&mut self, value: Value) -> RuntimeError {
+        // A type object names its type, not a gist ("Cannot modify an
+        // immutable 'Mu' type object").
+        if let ValueView::Package(name) = value.view() {
+            return RuntimeError::assignment_ro_type_object(&name.resolve());
+        }
         match self.call_method_with_values(value.clone(), "gist", Vec::new()) {
             Ok(gist) => {
                 RuntimeError::assignment_ro_value_with_gist(value, &gist.to_string_value())
