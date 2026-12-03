@@ -798,6 +798,11 @@ pub(crate) struct CatchHandlerEntry {
     /// Present only when this region's CATCH can resume: the bytecode + range +
     /// function table needed to run the handler INLINE at a deep throw site.
     pub handler: Option<CatchHandlerCode>,
+    /// ADR-19969: how many nested VM runs (`with_nested_registers`) were open
+    /// when the region was entered, i.e. `control.nested_run_frames.len()`.
+    /// A throw inside a deeper nested run reaches this handler by swapping
+    /// that level's call frames back in for the handler's run.
+    pub nesting_level: usize,
 }
 
 /// Self-contained bytecode for running a resume-capable `CATCH` handler inline,

@@ -120,6 +120,12 @@ pub(crate) struct ControlState {
     /// returns to the `die`'s own call site with every intervening Rust frame
     /// still live. See `vm::CatchHandlerEntry`.
     pub(crate) catch_handlers: Vec<crate::vm::CatchHandlerEntry>,
+    /// ADR-19969: the call frames of each run a nested VM run
+    /// (`with_nested_registers`) suspended, outermost first: entry `k` holds
+    /// the frames of the run at nesting level `k`. An inline `CATCH` handler
+    /// installed at level `k` and reached from a deeper throw runs with them
+    /// swapped back in (`try_catch_inline`).
+    pub(crate) nested_run_frames: Vec<Vec<crate::vm::VmCallFrame>>,
     /// Monotonic id source for `CatchHandlerEntry::token`.
     pub(crate) catch_handler_seq: u64,
     /// `:catch` callables of the `$*SCHEDULER.cue` tasks running on this thread,
@@ -137,6 +143,12 @@ pub(crate) struct ControlState {
     /// Phaser word (`BEGIN`/`CHECK`) of each open `CheckPhaserStart`, aligned
     /// with `check_phaser_depth`; names the phaser in X::Comp::BeginTime.
     pub(crate) check_phaser_kinds: Vec<&'static str>,
+    /// `catch_handlers.len()` when each open BEGIN/CHECK region was entered,
+    /// aligned with `check_phaser_kinds`. The region registers a catch marker
+    /// there: it turns what escapes the phaser body into `X::Comp::BeginTime`,
+    /// so no `CATCH` outside it may see the raw exception at its throw site
+    /// (ADR-19969).
+    pub(crate) check_phaser_catch_marks: Vec<usize>,
     /// The block id (`CheckPhaserStart::scope`) of each open BEGIN-time
     /// region, aligned with `check_phaser_kinds`.
     pub(crate) check_phaser_scopes: Vec<u32>,
