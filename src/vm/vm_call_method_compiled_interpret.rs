@@ -807,7 +807,7 @@ impl Interpreter {
             && args.is_empty()
             && method == "Seq"
             && !self.native_lever_a_user_override_sym(&target, method_sym)
-            && let Some(result) = self.try_element_container_producer(&target, method, &args)
+            && let Some(result) = self.try_element_container_producer(&target, method, &args)?
         {
             return Ok(result);
         }

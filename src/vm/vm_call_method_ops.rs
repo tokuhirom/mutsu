@@ -2221,7 +2221,7 @@ impl Interpreter {
                         if raw_storage
                             && let Some(produced) = self.try_positional_subclass_element_producer(
                                 cn, &storage, method, &args,
-                            )
+                            )?
                         {
                             self.stack.push(produced);
                             return Ok(());
@@ -2478,7 +2478,7 @@ impl Interpreter {
                         && matches!(target.view(), ValueView::Array(..))
                         && !self.native_lever_a_user_override_sym(&target, method_sym)
                         && let Some(produced) =
-                            self.try_element_container_producer(&target, method, &args)
+                            self.try_element_container_producer(&target, method, &args)?
                     {
                         // A positional view of an Array that is not a named
                         // variable (`$a.list.kv`, `@$a.values`): the receiver

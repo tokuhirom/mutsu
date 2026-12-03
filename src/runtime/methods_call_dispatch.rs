@@ -581,7 +581,7 @@ impl Interpreter {
                 &storage,
                 method,
                 &args,
-            ) {
+            )? {
                 return Ok(produced);
             }
             let storage = self
