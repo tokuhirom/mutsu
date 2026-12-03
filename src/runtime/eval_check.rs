@@ -356,14 +356,25 @@ impl Interpreter {
         if types.imports_through_export_hook {
             return Ok(());
         }
-        let declared = types.types;
         // rakudo reports the argument as an undeclared routine (#20060).
-        if let Some(name) = scan(TypeArgs::new(self, &declared), stmts).found {
+        if let Some((name, line)) = self.first_undeclared_type_arg_in(stmts, &types.types) {
             return Err(Self::undeclared_routines_report(vec![
-                self.undeclared_term_entry(&name, 1),
+                self.undeclared_term_entry(&name, line),
             ]));
         }
         Ok(())
+    }
+
+    /// The first type-parameter argument of the unit that names no type in
+    /// `declared` nor a known one (`my Array[Numerix] $x`), with its line.
+    // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
+    pub(crate) fn first_undeclared_type_arg_in(
+        &self,
+        stmts: &[Stmt],
+        declared: &HashSet<String>,
+    ) -> Option<(String, i64)> {
+        let found = scan(TypeArgs::new(self, declared), stmts);
+        found.found.map(|name| (name, found.found_line))
     }
 
     /// If `tc` is `Base[arg, ...]`, return the first inner argument that names an
