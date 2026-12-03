@@ -24,8 +24,10 @@ impl Interpreter {
         );
         // Rakudo's `.AST` compiles the source: its `use`s load their modules
         // as the parser reaches them, and the parse reads what they provide
-        // (ADR-17558), exactly as for a program this interpreter runs.
-        let result = self.parse_with_loader(|| {
+        // (ADR-17558), exactly as for a program this interpreter runs. Its
+        // unit-level `BEGIN`s run there too, on this interpreter, and stay in
+        // the tree marked as run (ADR-18342).
+        let result = self.parse_ast_unit_with_loader(|| {
             crate::runtime::compile_time_use::parsing_for_ast(|| {
                 if compunit {
                 crate::rakuast::str_dot_ast_compunit(&scope, source, &Self::str_ast_unit_check)
@@ -93,7 +95,7 @@ impl Interpreter {
             self.str_ast_caller_terms(),
             self.str_ast_caller_trait_types(),
         );
-        let result = self.parse_with_loader(|| {
+        let result = self.parse_ast_unit_with_loader(|| {
             crate::runtime::compile_time_use::parsing_for_ast(|| {
                 crate::rakuast::str_dot_ast_with_slang(
                     &scope,

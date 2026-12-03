@@ -113,8 +113,11 @@ pub(crate) struct TypeState {
     /// Kept off the scoped `env` so the association
     /// survives sub/block returns between Seq creation and `.tail`/`.Numeric`
     /// (an env-keyed side table was lost on scope exit).
-    /// TODO: entries are never reclaimed; acceptable as predictive Seqs are rare.
-    pub(crate) predictive_seq_iters: HashMap<usize, Value>,
+    /// Each entry keeps a weak handle on the Seq's core: while it exists the
+    /// core's allocation cannot be handed to a different `Seq`, so an entry
+    /// never answers for a later sequence at the same address (#20061). An
+    /// entry whose Seq is gone is dropped when the next one is recorded.
+    pub(crate) predictive_seq_iters: HashMap<usize, PredictiveSeqIter>,
     /// Compiled bytecode for subset `where` predicates, keyed by subset name.
     /// A subset's predicate is a fixed `Expr`, so it is compiled once and reused
     /// across all type checks instead of recompiling + cloning the entire
@@ -476,4 +479,12 @@ impl TypeState {
 pub(crate) struct ClassDoesRoleMemo {
     pub(crate) generation: Option<u64>,
     pub(crate) answers: rustc_hash::FxHashMap<(crate::symbol::Symbol, crate::symbol::Symbol), bool>,
+}
+
+/// The `PredictiveIterator` a `Seq.new($iterator)` was built from (see
+/// `TypeState::predictive_seq_iters`).
+#[derive(Clone)]
+pub(crate) struct PredictiveSeqIter {
+    pub(crate) life: crate::value::seq_body::SeqLife,
+    pub(crate) iterator: Value,
 }

@@ -19,7 +19,7 @@
 //! gathered in the same traversal to keep them symmetric.
 
 use crate::ast::{Stmt, UndeclaredRoutineCall};
-use crate::value::{RuntimeError, RuntimeErrorCode};
+use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueMap};
 use std::collections::HashSet;
 
 use super::Interpreter;
@@ -30,7 +30,7 @@ mod names;
 mod package_scope;
 mod resolve;
 use names::{COMPILER_SPECIAL_CALL_NAMES, NATIVE_TYPE_NAMES};
-pub(crate) use names::{CORE_TERM_CONSTANTS, PHASER_SUGGESTION_NAMES};
+pub(crate) use names::CORE_TERM_CONSTANTS;
 
 mod scan;
 use scan::Scan;
@@ -426,16 +426,7 @@ impl Interpreter {
         line: i64,
         suggestions: Vec<String>,
     ) -> RuntimeError {
-        let mut msg = format!("Undeclared routine:\n    {} used at line {}", name, line);
-        if !suggestions.is_empty() {
-            msg.push_str(&format!(". Did you mean '{}'?", suggestions.join("', '")));
-        }
-        let mut err = RuntimeError::undeclared_routine_symbols(name, msg, suggestions);
-        err.set_code(Some(RuntimeErrorCode::ParseGeneric));
-        if line > 0 {
-            err.set_line(Some(line as usize));
-        }
-        err
+        Self::undeclared_routines_report(vec![(name.to_string(), line, suggestions)])
     }
 
     /// [`check_terms_in_source_order`] for an `EVAL`'d unit: a routine the
@@ -486,7 +477,21 @@ impl Interpreter {
         stmts: &[Stmt],
     ) -> Result<Vec<Stmt>, RuntimeError> {
         let mut guards = Vec::new();
-        self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards)?;
+        self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards, &[])?;
+        Ok(guards)
+    }
+
+    /// [`Self::check_undeclared_routines_with_guards`] for the program's own
+    /// unit, whose undeclared bareword terms join its undeclared routines in
+    /// one report, as rakudo's CHECK lists them (#20060).
+    // Cost: O(n * l + c * r), the two checks' costs.
+    pub(crate) fn check_undeclared_symbols_with_guards(
+        &self,
+        stmts: &[Stmt],
+    ) -> Result<Vec<Stmt>, RuntimeError> {
+        let terms = self.undeclared_terms_mainline(stmts);
+        let mut guards = Vec::new();
+        self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards, &terms)?;
         Ok(guards)
     }
 
@@ -505,7 +510,7 @@ impl Interpreter {
             return Ok(());
         };
         found.calls.retain(|(name, _)| !explained(name));
-        self.judge_found(&found, &mut Vec::new())
+        self.judge_found(&found, &mut Vec::new(), &[])
     }
 
     // Cost: O(n + c * r), as `check_eval_unit_routines`.
@@ -514,11 +519,20 @@ impl Interpreter {
         stmts: &[Stmt],
         mode: ScanMode,
         guards: &mut Vec<Stmt>,
+        terms: &[(String, i64)],
     ) -> Result<(), RuntimeError> {
         let Some(found) = unexplained_calls(stmts, mode) else {
-            return Ok(());
+            if terms.is_empty() {
+                return Ok(());
+            }
+            return Err(Self::undeclared_routines_report(
+                terms
+                    .iter()
+                    .map(|(name, line)| self.undeclared_term_entry(name, *line))
+                    .collect(),
+            ));
         };
-        self.judge_found(&found, guards)
+        self.judge_found(&found, guards, terms)
     }
 
     /// [`Self::check_undeclared_routines_with_guards`] for a unit whose AST
@@ -530,7 +544,7 @@ impl Interpreter {
     ) -> Result<Vec<Stmt>, RuntimeError> {
         let mut guards = Vec::new();
         if let Some(recorded) = recorded {
-            self.judge_found(&recorded.unexplained_now(), &mut guards)?;
+            self.judge_found(&recorded.unexplained_now(), &mut guards, &[])?;
         }
         Ok(guards)
     }
@@ -604,7 +618,17 @@ impl Interpreter {
     }
 
     // Cost: O(c * r), as `guards_for_recorded_calls`.
-    fn judge_found(&self, found: &Unexplained, guards: &mut Vec<Stmt>) -> Result<(), RuntimeError> {
+    //
+    // `terms` are the unit's undeclared bareword terms, reported in the same
+    // list as its undeclared routines (#20060). A term needs no guard: no
+    // conditional `use` explains it (the term check bails on unseen imports),
+    // so it is reported at once, alone if a routine waits on a condition.
+    fn judge_found(
+        &self,
+        found: &Unexplained,
+        guards: &mut Vec<Stmt>,
+        terms: &[(String, i64)],
+    ) -> Result<(), RuntimeError> {
         let mut guarded: HashSet<&str> = HashSet::new();
         // Without conditions every undeclared routine is reported at once, as
         // rakudo's CHECK does: one line per name, at its last use.
@@ -641,37 +665,110 @@ impl Interpreter {
             };
             guards.push(conditional::guard(call, &found.condition_slots));
         }
-        match undeclared.len() {
-            0 => Ok(()),
-            1 => {
-                let (name, line, suggestions) = undeclared.pop().expect("one entry");
-                Err(Self::undeclared_routine_error(name, line, suggestions))
-            }
-            _ => Err(Self::undeclared_routines_error(undeclared)),
+        let terms = terms
+            .iter()
+            .map(|(name, line)| self.undeclared_term_entry(name, *line));
+        let entries: Vec<(String, i64, Vec<String>)> = if found.condition_slots.is_empty() {
+            undeclared
+                .into_iter()
+                .map(|(name, line, suggestions)| (name.to_string(), line, suggestions))
+                .chain(terms)
+                .collect()
+        } else {
+            terms.collect()
+        };
+        if entries.is_empty() {
+            return Ok(());
         }
+        Err(Self::undeclared_routines_report(entries))
     }
 
-    /// [`Self::undeclared_routine_error`] for several names: rakudo's
-    /// `Undeclared routines:` list, sorted by name, each at its last use.
-    // Cost: O(u log u + m), u = the names, m = chars of the message.
-    fn undeclared_routines_error(mut undeclared: Vec<(&str, i64, Vec<String>)>) -> RuntimeError {
-        undeclared.sort_by(|a, b| a.0.cmp(b.0));
+    /// The report entry of an undeclared bareword term: a name that reads as a
+    /// routine carries the routine names close to it, and one that may be a
+    /// misspelled type the type names, as rakudo's `routine_suggestion` and
+    /// `type_suggestion` do (#20060, #20056).
+    // Cost: the cost of `suggest_routine_names` or `suggest_type_names`.
+    pub(crate) fn undeclared_term_entry(&self, name: &str, line: i64) -> (String, i64, Vec<String>) {
+        let suggestions = if name.starts_with('&') || name >= "a" {
+            self.suggest_routine_names(name)
+        } else {
+            self.suggest_type_names(name)
+        };
+        (name.to_string(), line, suggestions)
+    }
+
+    /// rakudo's report of undeclared routines: `Undeclared routine:` for one
+    /// name, `Undeclared routines:` for several, sorted by name, and the
+    /// error's `.line` that of the first name. An undeclared bareword term is in
+    /// the same list, because rakudo compiles `Foo` and `Foo.new` as a call
+    /// of a routine named `Foo` (#20060). A name used more than once is
+    /// reported at its last use. Each entry carries the suggestions for its
+    /// name: routine names for a lowercase one, type names for one that may
+    /// be a type. `entries` must not be empty.
+    // Cost: O(u^2 + u log u + m), u = the entries, m = chars of the message.
+    pub(crate) fn undeclared_routines_report(entries: Vec<(String, i64, Vec<String>)>) -> RuntimeError {
+        let mut undeclared: Vec<(String, i64, Vec<String>)> = Vec::with_capacity(entries.len());
+        for (name, line, suggestions) in entries {
+            match undeclared.iter_mut().find(|(n, ..)| *n == name) {
+                Some(seen) => seen.1 = line,
+                None => undeclared.push((name, line, suggestions)),
+            }
+        }
+        undeclared.sort_by(|a, b| a.0.cmp(&b.0));
+        // rakudo suggests routines for a name that reads as one (`&f`, or one
+        // that sorts at or after `a`) and prints them in the report. Any other
+        // name may be a misspelled type: its type suggestions go to
+        // `type_suggestion` only, and the report shows none.
+        let routine_like = |name: &str| name.starts_with('&') || name >= "a";
         let lines: Vec<String> = undeclared
             .iter()
             .map(|(name, line, suggestions)| {
                 let mut entry = format!("    {name} used at line {line}");
-                if !suggestions.is_empty() {
+                if routine_like(name) && !suggestions.is_empty() {
                     entry.push_str(&format!(". Did you mean '{}'?", suggestions.join("', '")));
                 }
                 entry
             })
             .collect();
-        let (first, first_line, _) = &undeclared[0];
-        let mut err = RuntimeError::undeclared_routine_symbols(
-            first,
-            format!("Undeclared routines:\n{}", lines.join("\n")),
-            Vec::new(),
+        let heading = if undeclared.len() == 1 {
+            "Undeclared routine:"
+        } else {
+            "Undeclared routines:"
+        };
+        // rakudo's attributes: every name in `unk_routines` with the line of
+        // its use, its suggestions under `routine_suggestion` or
+        // `type_suggestion`, and the type hashes empty (#20069).
+        let mut unk_routines = ValueMap::default();
+        let mut routine_suggestion = ValueMap::default();
+        let mut type_suggestion = ValueMap::default();
+        for (name, line, suggestions) in &undeclared {
+            unk_routines.insert(name.clone(), Value::array(vec![Value::int(*line)]));
+            let list = Value::array(suggestions.iter().cloned().map(Value::str).collect());
+            if routine_like(name) {
+                routine_suggestion.insert(name.clone(), list);
+            } else {
+                type_suggestion.insert(name.clone(), list);
+            }
+        }
+        let (first, first_line, first_suggestions) = &undeclared[0];
+        let mut attrs = ValueMap::default();
+        attrs.insert(
+            "message".to_string(),
+            Value::str(format!("{heading}\n{}", lines.join("\n"))),
         );
+        attrs.insert("symbol".to_string(), Value::str(first.clone()));
+        attrs.insert("unk_routines".to_string(), Value::hash(unk_routines));
+        attrs.insert("routine_suggestion".to_string(), Value::hash(routine_suggestion));
+        attrs.insert("type_suggestion".to_string(), Value::hash(type_suggestion));
+        attrs.insert("unk_types".to_string(), Value::hash(ValueMap::default()));
+        attrs.insert("post_types".to_string(), Value::hash(ValueMap::default()));
+        // mutsu's flat list of the first name's suggestions, which some
+        // callers read directly.
+        attrs.insert(
+            "suggestions".to_string(),
+            Value::array(first_suggestions.iter().cloned().map(Value::str).collect()),
+        );
+        let mut err = RuntimeError::typed("X::Undeclared::Symbols", attrs);
         err.set_code(Some(RuntimeErrorCode::ParseGeneric));
         if *first_line > 0 {
             err.set_line(Some(*first_line as usize));

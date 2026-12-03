@@ -141,6 +141,9 @@ pub(in crate::parser) enum UnitBegin {
     /// the prologue runs at its position: they write the values it left into
     /// the unit's variables (§7.17).
     Ran(Vec<Stmt>),
+    /// It ran now, in a `Str.AST` unit (ADR-18342): the parse keeps the
+    /// phaser, marked with the values it left in the unit's variables.
+    RanKept(Vec<(String, crate::value::Value)>),
     /// It died: the unit's compile fails at the `BEGIN` with this message
     /// (the loader keeps the error for the parse's caller).
     Failed(String),
@@ -190,17 +193,15 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
                     target_is_sigilless: false,
                 })
                 .collect();
-            UNIT_VARS.with(|vars| {
-                for (var, value) in vars.borrow_mut().iter_mut() {
-                    if let Some((_, left)) = left.iter().find(|(name, _)| name == var) {
-                        *value = Some(left.clone());
-                    }
-                }
-            });
+            note_left_values(&left);
             if !replay.is_empty() {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
             }
             UnitBegin::Ran(replay)
+        }
+        crate::compile_time_loader::BeginOutcome::RanKept(left) => {
+            note_left_values(&left);
+            UnitBegin::RanKept(left)
         }
         crate::compile_time_loader::BeginOutcome::Failed(error) => {
             let message = error.message.to_string();
@@ -266,6 +267,19 @@ pub(in crate::parser) fn install_unit_sub_for(name: &str) -> bool {
             .and_then(|(_, decl)| decl.take())
     });
     decl.is_some_and(|decl| crate::compile_time_loader::install_sub(&decl))
+}
+
+/// Record what a parse-time `BEGIN` left in the unit's variables, so a later
+/// one starts from it (§7.17).
+// Cost: O(v * l), v = the unit's variables, l = the values left.
+fn note_left_values(left: &[(String, crate::value::Value)]) {
+    UNIT_VARS.with(|vars| {
+        for (var, value) in vars.borrow_mut().iter_mut() {
+            if let Some((_, left)) = left.iter().find(|(name, _)| name == var) {
+                *value = Some(left.clone());
+            }
+        }
+    });
 }
 
 /// Note the prologue effects of `stmt`, a finished statement of the unit's top

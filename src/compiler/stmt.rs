@@ -2880,6 +2880,17 @@ impl Compiler {
                         let src_idx = self.code.add_constant(Value::str(format!("\\{src}")));
                         self.code.emit(OpCode::GetCallTempRaw(src_idx));
                     } else if let Expr::Var(src) = expr
+                        && src == "_"
+                        && !self.local_map.contains_key(src.as_str())
+                    {
+                        // `$x := $_` binds the topic's container as it is now,
+                        // not the name `$_`: a block's topic is rebound and
+                        // restored around it, and the alias must keep what it
+                        // was bound to (`if $v -> $_ { $x := $_ }` keeps the
+                        // value after the block, #20061).
+                        let src_idx = self.code.add_constant(Value::str(src.clone()));
+                        self.code.emit(OpCode::GetCallTempRaw(src_idx));
+                    } else if let Expr::Var(src) = expr
                         && self.for_param_names.contains(src)
                         && !self.local_map.contains_key(src.as_str())
                     {
@@ -3593,7 +3604,12 @@ impl Compiler {
                     // so `$_ = ...` / `s///` inside the block write back to `$x`.
                     // The declaration is wrapped in a `DoStmt`; the VarDecl name has
                     // no sigil for scalars (arrays/hashes carry `@`/`%`).
-                    let topic_decl_scalar = match topic {
+                    // Parentheses (`given (my $x = EXPR)`) change nothing.
+                    let mut decl_topic = topic;
+                    while let Expr::Grouped(inner) = decl_topic {
+                        decl_topic = inner;
+                    }
+                    let topic_decl_scalar = match decl_topic {
                         Expr::DoStmt(inner) => match inner.as_ref() {
                             Stmt::VarDecl { name, .. }
                                 if !name.starts_with('@')
@@ -4345,6 +4361,11 @@ impl Compiler {
             // (`helpers_block_inline.rs`, `expand_loop_phasers`) before ever
             // reaching this match, so they are not covered by this guard —
             // left as a known gap for a follow-up.
+            // A `Str.AST` unit's `BEGIN` that already ran (ADR-18342 D3):
+            // only what it left is written, where the prologue writes it.
+            Stmt::BeginRan { left, .. } => {
+                self.compile_stmt(&Stmt::begin_replay(left));
+            }
             Stmt::Phaser { body, .. } if self.emit_block_placeholder_die(body) => {}
             // --- Phaser (BEGIN/CHECK/INIT) ---
             // These are extracted before compilation by extract_check_init_phasers()

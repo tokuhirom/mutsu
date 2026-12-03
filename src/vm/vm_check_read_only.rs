@@ -227,6 +227,24 @@ impl Interpreter {
             })
     }
 
+    /// Whether local `slot` is a slot-closed `given` topic (ADR-19613) bound
+    /// to a value rather than a container: `given 3`, `given (3, 4)`,
+    /// `given @a`, a routine's decontainerized result. Such a topic has no
+    /// `Scalar`, so its `.VAR` is the value itself, as in rakudo (#20049). A
+    /// topic over a variable or an element holds that container's cell.
+    // Cost: O(1).
+    pub(super) fn given_topic_slot_holds_value(&self, code: &CompiledCode, slot: u32) -> bool {
+        code.locals_sym
+            .get(slot as usize)
+            .is_some_and(|sym| *sym == crate::symbol::wk::given_topic())
+            && self.locals.get(slot as usize).is_some_and(|v| {
+                !v.is_container_ref()
+                    && !v.is_proxy_value()
+                    && !v.is_varref()
+                    && !matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized())
+            })
+    }
+
     /// Whether local `slot` is a slot-closed `for` topic (ADR-19613 D1)
     /// holding a plain value while the loop marks `$_` read-only (a literal
     /// list's, a range's or an immutable source's item): it has no container

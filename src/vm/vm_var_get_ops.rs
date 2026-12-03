@@ -210,7 +210,7 @@ impl Interpreter {
             self.call_bare_routine_term(name, compiled_fns)?
         } else {
             return Err(RuntimeError::undeclared_symbols(format!(
-                "Undeclared name:\n    {name} used at line 1"
+                "Undeclared routine:\n    {name} used at line 1"
             )));
         };
         self.stack.push(value);
@@ -378,7 +378,7 @@ impl Interpreter {
                 return Ok(());
             }
             return Err(RuntimeError::undeclared_symbols(
-                "Undeclared name:\n    _ used at line 1",
+                "Undeclared routine:\n    _ used at line 1",
             ));
         }
         // A module's own bare declaration (`class OuterCls`, `constant C`)
@@ -1358,7 +1358,7 @@ impl Interpreter {
             // that had loaded `Cro::HTTP::Header` (whose body declares
             // `my grammar Header`).
             return Err(RuntimeError::new(format!(
-                "X::Undeclared::Symbols: Undeclared name:\n    {} used at line 1",
+                "X::Undeclared::Symbols: Undeclared routine:\n    {} used at line 1",
                 name,
             )));
         } else if self.types.class_body_enum_keys.contains(name) {

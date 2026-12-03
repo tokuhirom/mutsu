@@ -292,7 +292,8 @@ impl Interpreter {
             ..
         } = code.ops[ip]
             && Self::const_str(code, name_idx) == "VAR"
-            && self.readonly_term_holds_value(code, slot)
+            && (self.readonly_term_holds_value(code, slot)
+                || self.given_topic_slot_holds_value(code, slot))
         {
             return Ok(());
         }
@@ -338,9 +339,11 @@ impl Interpreter {
                 arg_sources_idx,
                 ..
             } => {
-                if *arity == 0 && Self::const_str(code, *name_idx) == "VAR" {
-                    self.publish_reflected_binding(code, *target_name_idx, *target_slot);
-                }
+                let publication = if *arity == 0 && Self::const_str(code, *name_idx) == "VAR" {
+                    self.publish_reflected_binding(code, *target_name_idx, *target_slot)
+                } else {
+                    None
+                };
                 // ADR-0072: `$ex.throw` on a named receiver is a resumable throw
                 // site too, exactly as in `exec_call_method_site`: a CATCH up
                 // the stack handles it INLINE, before the frames between unwind,
@@ -368,6 +371,7 @@ impl Interpreter {
                         )
                     },
                 );
+                self.unpublish_reflected_binding(publication);
                 if result.is_ok() {
                     self.retype_answer(code, *name_idx, retype_receiver);
                 }
