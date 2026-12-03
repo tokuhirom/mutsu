@@ -74,6 +74,15 @@ impl Interpreter {
         // closes it (ADR-19959 slice 2), and what the action compiles sees the
         // unit's imports, which a parse-time `use` performs at parse time
         // (ADR-17558 §7.19).
+        // TODO: host declarator slangs in process once code the action compiles
+        // at parse time reaches the enclosing block's lexicals as rakudo's
+        // compile-time closures do (Qwiratry's `wrapper` blocks over a
+        // subtest's `my`; ADR-19959 §2.3 amendment). Until then such a slang
+        // keeps the activation interpreter's host, whose actions the unit
+        // replays at the declaration's run-time position (ADR-17243).
+        if hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
+            return Ok(());
+        }
 
         let mut declarators: Vec<_> = self
             .regex_state
@@ -174,4 +183,16 @@ pub(super) fn slang_use_args_key(args: Option<&[Value]>) -> Option<Option<Vec<Sl
         Some(values) => values.iter().map(slang_use_arg_of).collect::<Option<Vec<_>>>().map(Some),
         None => Some(None),
     }
+}
+
+/// Whether `rule`, a production a slang overrides, is a declarator whose action
+/// the unit replays against the object it declares (`routine-declarator`,
+/// `scope-declarator`, `package-declarator`): see `load_activating_slang`.
+// Cost: O(n), n = length of `rule`.
+fn declares_through_host(rule: &str) -> bool {
+    let category = rule.split(':').next().unwrap_or(rule);
+    matches!(
+        category,
+        "routine-declarator" | "scope-declarator" | "package-declarator" | "package_declarator"
+    )
 }

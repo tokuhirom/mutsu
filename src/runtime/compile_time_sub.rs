@@ -98,7 +98,7 @@ impl Interpreter {
     /// code of every module loaded or run later would find them by name
     /// (ADR-17558 §7.19).
     // Cost: the compilation of `stmts`.
-    fn compile_program_fragment(
+    pub(super) fn compile_program_fragment(
         &self,
         stmts: &[Stmt],
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {

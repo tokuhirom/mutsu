@@ -121,6 +121,17 @@ pub(in crate::parser) fn import_unit_use(
     {
         return Ok(());
     }
+    // A routine the unit declared before the `use` (a `proto` an imported
+    // `multi` extends) is installed by the unit's run, not yet: importing
+    // ahead of it would build the family without it. Such a `use` keeps its
+    // import in the run, in order after the declaration.
+    // TODO: import it at parse time too once the unit's routines are
+    // installed when the parser reaches them (ADR-19959 §2.3).
+    if let Stmt::Use { imports, .. } = use_stmt
+        && imports.iter().any(|name| crate::parser::unit_declares_name(name))
+    {
+        return Ok(());
+    }
     crate::compile_time_loader::import_use(use_stmt)
 }
 
