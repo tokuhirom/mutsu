@@ -248,13 +248,7 @@ impl Interpreter {
     /// lane that answers a plain `Array` without the lazy step declines it.
     // Cost: O(1).
     pub(crate) fn lazy_tailed_array(source: Value) -> Value {
-        let mut data = crate::value::ArrayData::new(Vec::new());
-        data.lazy_tail = Some(Box::new(crate::value::LazyTail {
-            source,
-            pulled: 0,
-            done: false,
-        }));
-        Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Lazy)
+        Value::lazy_tailed_array(source)
     }
 }
 

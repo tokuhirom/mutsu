@@ -454,9 +454,10 @@ fn listify(target: &Value, want_array: bool) -> Option<Result<Value, RuntimeErro
                 || (ll.coroutine.is_some() && ll.cache.lock().unwrap().is_none()) =>
         {
             if want_array {
-                Some(Ok(Value::lazy_list(crate::gc::Gc::new(
-                    ll.with_array_context(),
-                ))))
+                // An Array whose lazy tail is the list (ADR-19760).
+                Some(Ok(Value::lazy_tailed_array_of(
+                    crate::value::LazyList::clone(&ll),
+                )))
             } else {
                 Some(Ok(Value::lazy_list(crate::gc::Gc::new(
                     ll.with_list_context(),

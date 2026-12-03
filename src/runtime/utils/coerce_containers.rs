@@ -499,7 +499,7 @@ pub(crate) fn coerce_to_array(value: Value) -> Value {
 /// keeps the itemization its source gave it
 /// ([`crate::value::array_coerce::coerce_finite_to_array_unitemized`]).
 pub(crate) fn coerce_to_staging_array(value: Value) -> Value {
-    if let Some(lazy) = crate::runtime::utils::infinite_range_to_lazy_array(&value) {
+    if let Some(lazy) = crate::runtime::utils::infinite_range_to_staging_list(&value) {
         return lazy;
     }
     crate::value::array_coerce::coerce_finite_to_array_unitemized(value)

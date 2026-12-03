@@ -497,6 +497,11 @@ impl Interpreter {
         let index = self.stack.pop().unwrap();
         let target = self.stack.pop().unwrap();
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);
+        // A lazy-tailed Array reifies far enough for the index before the
+        // deferred element container reads `items` (ADR-19760).
+        if is_positional {
+            self.reify_array_for_index(&target, &index)?;
+        }
 
         // A typed-key object hash checks the key, and a shaped / native array
         // the bounds, on the plain read; the deferred container path below

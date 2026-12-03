@@ -2335,9 +2335,11 @@ impl Interpreter {
                                 if let ValueView::LazyList(ll) = only.view()
                                     && ll.is_genuinely_lazy()
                                 {
-                                    Some(Value::lazy_list(crate::gc::Gc::new(
-                                        ll.with_array_context(),
-                                    )))
+                                    // The slurpy is an Array whose lazy
+                                    // tail is the list (ADR-19760).
+                                    Some(Value::lazy_tailed_array_of(
+                                        crate::value::LazyList::clone(&ll),
+                                    ))
                                 } else {
                                     // A bare infinite range (`f(1..Inf)` / `f(1..*)`)
                                     // also stays lazy: convert it to the same
