@@ -84,6 +84,7 @@ mod proxy_store;
 pub(crate) use builtins_multidim_subscript::PositionalMissing;
 mod builtins_operators_coerce;
 mod builtins_operators_fallback;
+mod failure_subclass;
 mod builtins_operators_infix;
 mod builtins_operators_infix_control;
 mod builtins_operators_infix_identity;

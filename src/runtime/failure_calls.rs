@@ -53,6 +53,18 @@ impl Interpreter {
         if !crate::builtins::method_table::failure::is_failure(target) {
             return None;
         }
+        // A class derived from `Failure` answers with its own methods and
+        // accessors first, as a subclass does (#20062).
+        if let ValueView::Instance { class_name, .. } = target.view()
+            && class_name != crate::sym!("Failure")
+        {
+            let method_sym = Symbol::intern(method);
+            if self.has_user_method_of(class_name, method_sym)
+                || self.has_public_accessor_memo(class_name, method_sym)
+            {
+                return None;
+            }
+        }
         if let Some(answer) =
             crate::builtins::method_table::failure::own_method(self, target, method, args)
         {
