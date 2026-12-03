@@ -319,6 +319,10 @@ impl Compiler {
                 is_positional: true,
                 raw_list_elem: false,
             });
+        } else if param.is_none() && params.is_empty() && Self::is_choice_topic(iterable) {
+            // `for $c // 2 { $_ = 5 }`: the loop's single item is the operand
+            // the choice picked, aliased when it is a variable (#20102).
+            self.compile_choice_topic_items(iterable);
         } else {
             self.compile_expr(&normalized_iterable);
             // `for $obj.attr <-> $v { $v = ... }` / `for $obj."$name"() { $_ = ... }`

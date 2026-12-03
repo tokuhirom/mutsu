@@ -50,10 +50,16 @@ pub(crate) fn with_then_branch(
                 Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
             )
     );
+    // A short-circuit choice over variables and literals (`with $b // 2`)
+    // yields the variable it chose, container and all; reading it again for
+    // the `given` topic is unobservable, so it topicalizes like a plain
+    // variable (#20102).
+    let pure_choice = is_pure_choice(&cond_expr);
     let cond_is_lvalue = matches!(
         &cond_expr,
         Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
-    ) || topic_is_element_lvalue;
+    ) || topic_is_element_lvalue
+        || pure_choice;
     // A container/scalar pointy parameter on an lvalue condition is routed
     // through `given` so it shares `given`'s topic semantics: a plain `-> @p`
     // aliases the source (writeback of `@p.push` / `@p[0]=v`), while `-> @p is
@@ -242,4 +248,70 @@ pub(crate) fn with_then_branch(
     }
 
     Ok(with_body)
+}
+
+/// Whether `cond` is a short-circuit choice (`//`, `||`, `&&`, their word
+/// forms, `?? !!`) whose operands are all scalar variables or literals and
+/// which can return a variable, so evaluating it a second time reads the same
+/// operand and has no effect.
+// Cost: O(d), d = the condition's grouping depth.
+fn is_pure_choice(mut cond: &Expr) -> bool {
+    use crate::token_kind::TokenKind;
+    while let Expr::Grouped(inner) = cond {
+        cond = inner;
+    }
+    let (operands, results): (Vec<&Expr>, [&Expr; 2]) = match cond {
+        Expr::Binary {
+            left, op, right, ..
+        } if matches!(
+            op,
+            TokenKind::SlashSlash
+                | TokenKind::OrOr
+                | TokenKind::OrWord
+                | TokenKind::AndAnd
+                | TokenKind::AndWord
+        ) =>
+        {
+            (
+                vec![left.as_ref(), right.as_ref()],
+                [left.as_ref(), right.as_ref()],
+            )
+        }
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+        } => (
+            vec![cond.as_ref(), then_expr.as_ref(), else_expr.as_ref()],
+            [then_expr.as_ref(), else_expr.as_ref()],
+        ),
+        _ => return false,
+    };
+    results.iter().any(|e| pure_choice_var(e))
+        && operands
+            .into_iter()
+            .all(|e| pure_choice_var(e) || matches!(peel_grouping(e), Expr::Literal(_)))
+}
+
+/// `e` without its grouping parentheses.
+// Cost: O(d), d = the grouping depth.
+fn peel_grouping(mut e: &Expr) -> &Expr {
+    while let Expr::Grouped(inner) = e {
+        e = inner;
+    }
+    e
+}
+
+/// Whether `e` is a plain `$x` lexical a choice may return and alias.
+// Cost: O(d + |name|), d = the grouping depth.
+fn pure_choice_var(e: &Expr) -> bool {
+    matches!(
+        peel_grouping(e),
+        Expr::Var(name)
+            if !name.is_empty()
+                && name != "_"
+                && !name.starts_with(['!', '.', '*', '?', '^', '=', '\\'])
+                && !name.contains("::")
+                && !crate::with_desugar::is_tmp_name(name)
+    )
 }

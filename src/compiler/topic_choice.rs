@@ -130,7 +130,13 @@ impl Compiler {
     /// Tag (or clear the tag for) the operand a choice branch just left on
     /// the stack.
     // Cost: O(|name|).
-    fn emit_choice_branch_tag(&mut self, operand: &Expr) {
+    fn emit_choice_branch_tag(&mut self, operand: &Expr, as_item: bool) {
+        if as_item {
+            // A `for` source: the operand is the loop's one item, as `for $c`
+            // iterates `$c` once whatever it holds.
+            self.code.emit(OpCode::Itemize);
+            self.code.emit(OpCode::MakeArray(1));
+        }
         match Self::choice_operand_source(operand) {
             Some(name) => {
                 let slot = self.local_map.get(name).copied();
@@ -148,6 +154,18 @@ impl Compiler {
     /// is a variable.
     // Cost: O(n), n = AST nodes of the topic.
     pub(super) fn compile_choice_topic(&mut self, topic: &Expr) {
+        self.compile_choice_topic_as(topic, false);
+    }
+
+    /// [`Self::compile_choice_topic`] for a `for` source: the chosen operand
+    /// is wrapped as the loop's single item.
+    // Cost: O(n), n = AST nodes of the topic.
+    pub(super) fn compile_choice_topic_items(&mut self, topic: &Expr) {
+        self.compile_choice_topic_as(topic, true);
+    }
+
+    // Cost: O(n), n = AST nodes of the topic.
+    fn compile_choice_topic_as(&mut self, topic: &Expr, as_item: bool) {
         let Some(choice) = Self::topic_choice(topic) else {
             self.compile_expr(topic);
             return;
@@ -168,10 +186,10 @@ impl Compiler {
                 });
                 self.code.emit(OpCode::Pop);
                 self.compile_expr(right);
-                self.emit_choice_branch_tag(right);
+                self.emit_choice_branch_tag(right, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_left);
-                self.emit_choice_branch_tag(left);
+                self.emit_choice_branch_tag(left, as_item);
                 self.code.patch_jump(jump_end);
             }
             Choice::LeftIfFalse { left, right } => {
@@ -180,10 +198,10 @@ impl Compiler {
                 let jump_left = self.code.emit(OpCode::JumpIfFalse(0));
                 self.code.emit(OpCode::Pop);
                 self.compile_expr(right);
-                self.emit_choice_branch_tag(right);
+                self.emit_choice_branch_tag(right, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_left);
-                self.emit_choice_branch_tag(left);
+                self.emit_choice_branch_tag(left, as_item);
                 self.code.patch_jump(jump_end);
             }
             Choice::Ternary {
@@ -194,11 +212,11 @@ impl Compiler {
                 self.compile_expr(cond);
                 let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
                 self.compile_expr(then_expr);
-                self.emit_choice_branch_tag(then_expr);
+                self.emit_choice_branch_tag(then_expr, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_else);
                 self.compile_expr(else_expr);
-                self.emit_choice_branch_tag(else_expr);
+                self.emit_choice_branch_tag(else_expr, as_item);
                 self.code.patch_jump(jump_end);
             }
         }
