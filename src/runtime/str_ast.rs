@@ -60,6 +60,9 @@ impl Interpreter {
             }
             e
         });
+        // The end of the compile runs the unit's CHECK phasers, which may
+        // rewrite the tree `.AST` returns (ADR-18342 D6).
+        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree));
         // Rakudo's `.AST` resolves the tree's lookups before handing it out:
         // a `<name>` assertion's `my regex` among them.
         let result = result.map(crate::rakuast::annotate_str_ast);

@@ -43,3 +43,56 @@ fn mark(mut statement: RakuAstNode, left: &[(String, Value)]) -> RakuAstNode {
     }
     statement
 }
+
+/// `tree`, a `Str.AST` unit's `StatementList`, with its `n`-th top-level
+/// `CHECK` phaser marked as run for every `n` that `ran` answers true for
+/// (ADR-18342 D6): lowering the tree skips it, as it skips a `BEGIN` that ran.
+// Cost: O(s), s = the unit's top-level statements.
+pub(crate) fn mark_check_phasers_ran(tree: &Value, ran: impl Fn(usize) -> bool) -> Value {
+    let ValueView::RakuAst(list) = tree.view() else {
+        return tree.clone();
+    };
+    let mut list = RakuAstNode::clone(list);
+    let mut nth = 0;
+    for field in &mut list.fields {
+        let RakuAstFieldValue::Node(held) = &mut field.value else {
+            continue;
+        };
+        let ValueView::RakuAst(statement) = held.view() else {
+            continue;
+        };
+        if !is_check_statement(statement) {
+            continue;
+        }
+        if ran(nth) {
+            let marked = mark(RakuAstNode::clone(statement), &[]);
+            *held = Value::rakuast(Box::new(marked));
+        }
+        nth += 1;
+    }
+    Value::rakuast(Box::new(list))
+}
+
+/// Whether `statement` is a `CHECK { ... }` statement.
+// Cost: O(f), f = fields of `statement`.
+fn is_check_statement(statement: &RakuAstNode) -> bool {
+    statement.class == super::RakuAstClass::StatementExpression
+        && statement.fields.iter().any(|f| {
+            f.name == Some("expression")
+                && matches!(&f.value, RakuAstFieldValue::Node(held)
+                    if matches!(held.view(), ValueView::RakuAst(node)
+                        if node.class == super::RakuAstClass::StatementPrefixPhaserCheck))
+        })
+}
+
+/// The `StatementList` a `CompUnit` holds.
+// Cost: O(f), f = fields of `cu`.
+pub(crate) fn compunit_statement_list(cu: &Value) -> Option<Value> {
+    let ValueView::RakuAst(node) = cu.view() else {
+        return None;
+    };
+    node.fields.iter().find_map(|f| match (&f.value, f.name) {
+        (RakuAstFieldValue::Node(list), Some("statement-list")) => Some(list.clone()),
+        _ => None,
+    })
+}
