@@ -117,6 +117,18 @@ impl Interpreter {
         Err(self.type_check_assignment_failure(name, "<anon>", val))
     }
 
+    /// Drop the catch markers of the BEGIN/CHECK regions this run entered
+    /// and an error is leaving (see `check_phaser_catch_marks`).
+    // Cost: O(r), r = the regions left.
+    fn unwind_check_phaser_catch_marks(&mut self, entry_regions: usize) {
+        if let Some(&mark) = self.control.check_phaser_catch_marks.get(entry_regions) {
+            self.control.catch_handlers.truncate(mark);
+            self.control
+                .check_phaser_catch_marks
+                .truncate(entry_regions);
+        }
+    }
+
     fn wrap_in_begin_time(inner: RuntimeError, phaser: &str) -> RuntimeError {
         let inner_exception = inner
             .exception
@@ -367,6 +379,7 @@ impl Interpreter {
                         self.control
                             .check_phaser_kinds
                             .truncate(entry_check_phaser_kinds);
+                        self.unwind_check_phaser_catch_marks(entry_check_phaser_kinds);
                         self.begin_time_unwind_to(entry_begin_time_depth);
                         return Err(wrapped);
                     }
@@ -374,6 +387,7 @@ impl Interpreter {
                     self.control
                         .check_phaser_kinds
                         .truncate(entry_check_phaser_kinds);
+                    self.unwind_check_phaser_catch_marks(entry_check_phaser_kinds);
                     self.begin_time_unwind_to(entry_begin_time_depth);
                     return Err(inner_err);
                 }
@@ -395,6 +409,7 @@ impl Interpreter {
                     self.control
                         .check_phaser_kinds
                         .truncate(entry_check_phaser_kinds);
+                    self.unwind_check_phaser_catch_marks(entry_check_phaser_kinds);
                     self.begin_time_unwind_to(entry_begin_time_depth);
                     return Err(wrapped);
                 }
@@ -402,6 +417,7 @@ impl Interpreter {
                 self.control
                     .check_phaser_kinds
                     .truncate(entry_check_phaser_kinds);
+                self.unwind_check_phaser_catch_marks(entry_check_phaser_kinds);
                 self.begin_time_unwind_to(entry_begin_time_depth);
                 return Err(e);
             }
@@ -511,14 +527,18 @@ impl Interpreter {
         let saved_stack = std::mem::take(&mut self.stack);
         let saved_locals_base = self.locals.push_frame(0);
         let saved_upvalues = std::mem::take(&mut self.upvalues);
-        let saved_call_frames = std::mem::take(&mut self.call_frames);
+        // ADR-19969: the suspended run's call frames are parked where an
+        // inline `CATCH` handler it installed can find them again.
+        self.control
+            .nested_run_frames
+            .push(std::mem::take(&mut self.call_frames));
         let saved_resume_ip = self.resume_ip.take();
-        // ADR-0072: a nested VM run (EVAL, a `dies-ok { }` block, the map/grep
-        // eager loops) is its own execution; a `die` inside it must not be
-        // inline-handled by a CATCH belonging to the outer run, for the same
-        // isolation reason `resume_ip` is cleared above. Such a throw keeps the
-        // ordinary unwinding path.
-        let saved_catch_handlers = std::mem::take(&mut self.control.catch_handlers);
+        // ADR-19969 (amending ADR-0072): the outer run's CATCH regions stay
+        // registered, so a `die` inside the nested run (a map/grep callback,
+        // an EVAL) runs an outer handler at its throw site and `.resume`
+        // continues the callback, as on rakudo. A region the nested run
+        // leaves open (it ended by unwinding) is dropped on the way out.
+        let saved_catch_handlers_len = self.control.catch_handlers.len();
         let saved_last_topic = self.topic_state.last_topic_value.take();
         let saved_topic_save_stack = std::mem::take(&mut self.topic_state.topic_save_stack);
         let saved_topic_source_var = self.topic_state.topic_source_var.take();
@@ -622,9 +642,11 @@ impl Interpreter {
         self.stack = saved_stack;
         self.locals.pop_frame(saved_locals_base);
         self.upvalues = saved_upvalues;
-        self.call_frames = saved_call_frames;
+        self.call_frames = self.control.nested_run_frames.pop().unwrap_or_default();
         self.resume_ip = saved_resume_ip;
-        self.control.catch_handlers = saved_catch_handlers;
+        self.control
+            .catch_handlers
+            .truncate(saved_catch_handlers_len);
         self.topic_state.last_topic_value = saved_last_topic;
         self.topic_state.topic_save_stack = saved_topic_save_stack;
         self.topic_state.topic_source_var = saved_topic_source_var;

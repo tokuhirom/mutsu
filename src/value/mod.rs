@@ -2875,6 +2875,10 @@ pub(crate) struct LazyTail {
     pub(crate) source: Value,
     /// How many of the source's elements the array has taken into `items`.
     pub(crate) pulled: usize,
+    /// The source ran out and every element is in `items`: the array is
+    /// eager from then on (rakudo's `is-lazy` turns False), though a handle
+    /// may still carry the `Lazy` kind it was given while the tail lived.
+    pub(crate) done: bool,
 }
 
 /// See [`ArrayData::nqp_elem`]. MoarVM keeps the same distinction as the

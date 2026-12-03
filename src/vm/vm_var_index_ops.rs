@@ -391,6 +391,12 @@ impl Interpreter {
         &mut self,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        // A lazy-tailed array reifies what the subscript reads first
+        // (ADR-19760), as on the general index path.
+        if is_positional && let Some(at) = self.stack.len().checked_sub(2) {
+            let (target, index) = (self.stack[at].clone(), self.stack[at + 1].clone());
+            self.reify_array_for_index(&target, &index)?;
+        }
         let has_elem_containers = self
             .stack
             .len()

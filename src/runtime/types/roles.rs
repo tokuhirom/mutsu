@@ -672,7 +672,11 @@ impl Interpreter {
             .map(|pd| pd.name.clone())
             .collect();
         let saved_env = self.env.clone();
-        let bound = self.bind_role_type_args_values(&candidate.type_param_defs, &sig_names, &[]);
+        // A default that dies is reported as X::Role::Instantiation below, so
+        // no `CATCH` outside sees the raw exception (ADR-19969).
+        let bound = self.with_catch_marker(|this| {
+            this.bind_role_type_args_values(&candidate.type_param_defs, &sig_names, &[])
+        });
         let mut bindings = Vec::new();
         if bound.is_ok() {
             for (i, sig_name) in sig_names.iter().enumerate() {

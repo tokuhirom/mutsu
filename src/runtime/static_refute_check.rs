@@ -304,7 +304,7 @@ impl Interpreter {
         report::grouped(
             refutations
                 .into_iter()
-                .filter(|refutation| refutation.callee.is_none())
+                .filter(|refutation| refutation.conditions.is_empty())
                 .map(|refutation| refutation.error)
                 .collect(),
         )
@@ -328,7 +328,7 @@ impl Interpreter {
         let callees = callees(stmts, &survey);
         let typed_vars = typed_vars(&survey);
         let mut errors: Vec<RuntimeError> = Vec::new();
-        let mut conditions: Vec<Option<(String, Vec<crate::ast::ParamDef>)>> = Vec::new();
+        let mut conditions: Vec<Vec<(String, Vec<crate::ast::ParamDef>)>> = Vec::new();
         for (index, site) in survey.sites.iter().enumerate() {
             if survey.code_vars.contains(site.name) {
                 continue;
@@ -337,11 +337,11 @@ impl Interpreter {
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 Some(None) => continue,
                 Some(Some(params)) => {
-                    inner = (Rules::Only, vec![params]);
-                    (&inner.0, &inner.1, false)
+                    inner = (Rules::Only, vec![params], vec![false]);
+                    (&inner.0, &inner.1, &inner.2)
                 }
                 None => match callees.get(site.name) {
-                    Some((rules, candidates, traited)) => (rules, candidates, *traited),
+                    Some((rules, candidates, traited)) => (rules, candidates, traited),
                     None => continue,
                 },
             };
@@ -377,7 +377,14 @@ impl Interpreter {
             errors.push(refutation_error(
                 site.name, *rules, candidates, &args, source, at,
             ));
-            conditions.push(traited.then(|| (site.name.to_string(), candidates[0].to_vec())));
+            conditions.push(
+                candidates
+                    .iter()
+                    .zip(traited)
+                    .filter(|(_, traited)| **traited)
+                    .map(|(params, _)| (site.name.to_string(), params.to_vec()))
+                    .collect(),
+            );
         }
         // rakudo's refutation is a compile error: its exception does
         // `X::Comp` (`X::TypeCheck::Argument+{X::Comp}`), whose position names
@@ -398,7 +405,7 @@ impl Interpreter {
         Ok(errors
             .into_iter()
             .zip(conditions)
-            .map(|(error, callee)| crate::unit_diagnostics::Refutation { error, callee })
+            .map(|(error, conditions)| crate::unit_diagnostics::Refutation { error, conditions })
             .collect())
     }
 

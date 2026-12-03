@@ -438,10 +438,19 @@ impl Interpreter {
         // scope of the closure it was last asked of (#18661, #18728).
         let binds_for_accepts =
             !is_primed && crate::value::signature::params_carry_code(&data.param_defs);
+        // The declaration's own object, when one was materialized: a trait
+        // that ran on the routine edited that one (#20040).
+        let per_declaration = !is_primed && !binds_for_accepts;
+        if per_declaration && let Some(object) = data.routine_cell.signature_object() {
+            return object;
+        }
         let cache_key = (!is_primed).then(|| Self::sub_signature_cache_key(data));
         if let Some(key) = &cache_key
             && let Some(cached) = cached_sub_signature(key)
         {
+            if per_declaration {
+                data.routine_cell.remember_signature_object(&cached);
+            }
             if binds_for_accepts && let ValueView::Instance { id, .. } = cached.view() {
                 crate::value::signature::set_sig_binder(
                     id,
@@ -655,6 +664,9 @@ impl Interpreter {
         }
         if let Some(key) = cache_key {
             cache_sub_signature(key, signature.clone());
+        }
+        if per_declaration {
+            data.routine_cell.remember_signature_object(&signature);
         }
         signature
     }

@@ -554,6 +554,44 @@ all of them (#19910).
 - Refs: [#18624](https://github.com/tokuhirom/mutsu/issues/18624)
   (`src/compiler/fatalize.rs`, `OpCode::FatalizeCallResult`).
 
+### C15. A call to a routine its traits rewrote is not refuted at compile time
+
+Rakudo's optimizer judges a call against the signature as the BEGIN-time
+traits left it. When a trait rewrote the signature, the call is still refuted
+at compile time if the new signature cannot bind it either. mutsu refutes a
+traited callee's call only when the signature is unchanged. When it changed,
+the call is left to the run-time binder.
+
+```raku
+multi trait_mod:<is>(Routine $r, :$opt!) {
+    for $r.signature.params -> $p {
+        my $a = $p.^attributes.first(*.name eq '$!flags');
+        $a.set_value($p, $a.get_value($p) +| 2048);   # SIG_ELEM_IS_OPTIONAL
+    }
+}
+say 1; sub g(Int $x) is opt {}; g("a")
+```
+
+- raku: `===SORRY!=== ... Calling g(Str) will never work with declared
+  signature (Int $x?)`, and nothing runs.
+- mutsu: prints `1`, then the run-time type-check error.
+
+A call the rewritten signature can bind (`g()` above) is not refuted on either,
+and both reach the run-time binder. A `multi` candidate with a user trait
+behaves the same way.
+
+- Reason: mutsu's judgment reads the declaration as written. Judging a
+  rewritten signature would need a second model of every `Parameter` edit a
+  trait can make through the MOP, and the binder must agree with it. Dropping
+  the refutation is never wrong about what binds: the worst case is a
+  run-time error where rakudo gives a compile-time one.
+- Decision: [ADR-18874](adr/18874-check-time-refutation-judges-the-post-trait-signature.md)
+  §2 (Accepted 2026-12-02), "Changed in any way, or not readable: the
+  refutation is dropped".
+- Refs: [#18874](https://github.com/tokuhirom/mutsu/issues/18874),
+  [#20040](https://github.com/tokuhirom/mutsu/issues/20040)
+  (`src/runtime/static_refute_check/conditional.rs`).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

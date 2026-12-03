@@ -559,9 +559,15 @@ impl Interpreter {
             if pd.name.starts_with("__") && !pd.is_type_only() {
                 continue;
             }
-            // Only a bare identifier (letters/digits/_/-) starting uppercase is
-            // considered; anything decorated is skipped as potentially valid.
-            if tc.is_empty()
+            // A `::`-qualified name (`Foo::Nope`) is checked as a whole
+            // (#20015): see `qualified_param_type_is_known`.
+            if crate::qualified::is_qualified_str(tc) {
+                if self.qualified_param_type_is_known(tc, declared_types, declared_packages) {
+                    continue;
+                }
+            } else if tc.is_empty()
+                // Only a bare identifier (letters/digits/_/-) starting uppercase is
+                // considered; anything decorated is skipped as potentially valid.
                 || !tc.starts_with(|c: char| c.is_ascii_uppercase())
                 || !tc
                     .chars()
@@ -2217,6 +2223,10 @@ impl Interpreter {
                 // and its stable id.
                 let sub_val = if let Some(def) = installed_def {
                     self.sub_value_from_function_def((*def).clone())
+                } else if let Some(candidate) = self.declared_candidate_sub(name, param_defs) {
+                    // A multi candidate: the one `.candidates` hands out, whose
+                    // cell (and `Signature`) the trait's edits must reach.
+                    candidate
                 } else {
                     Value::make_sub(
                         Symbol::intern(&self.current_package()),
