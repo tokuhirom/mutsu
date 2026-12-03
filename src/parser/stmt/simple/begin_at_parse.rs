@@ -26,6 +26,12 @@ thread_local! {
     /// `BEGIN` left in it (§7.17).
     pub(super) static UNIT_VARS: std::cell::RefCell<UnitVars> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// The unit's top-level `sub` declarations before the parse position, by
+    /// name, for parse-time code that needs one installed (ADR-19959 slice 1).
+    /// `None` for a name declared twice (a forward stub and its completion),
+    /// or already installed: the unit's own registration orders those.
+    pub(super) static UNIT_SUB_NAMES: std::cell::RefCell<UnitSubs> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -178,6 +184,60 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     }
 }
 
+/// The unit's top-level `sub` declarations, by name (see [`UNIT_SUB_NAMES`]).
+pub(in crate::parser) type UnitSubs = Vec<(crate::symbol::Symbol, Option<Box<Stmt>>)>;
+
+/// Note `stmt`, a finished statement of the unit's top level, when it is a
+/// plain `sub` declaration outside any package: parse-time code may need it
+/// installed later ([`install_unit_sub_for`]).
+// Cost: O(s) for such a declaration, s = the unit's subs so far, plus the copy
+// of the declaration; O(1) otherwise.
+pub(in crate::parser) fn note_unit_sub(stmt: &Stmt) {
+    let Stmt::SubDecl {
+        name,
+        multi: false,
+        name_expr: None,
+        ..
+    } = stmt
+    else {
+        return;
+    };
+    if crate::parser::in_fragment_parse() || super::statement_package().is_some() {
+        return;
+    }
+    let spans_of = |decl: &Stmt| match decl {
+        Stmt::SubDecl {
+            spans: Some(spans), ..
+        } => Some((spans.name.from, spans.name.to)),
+        _ => None,
+    };
+    UNIT_SUB_NAMES.with(|subs| {
+        let mut subs = subs.borrow_mut();
+        match subs.iter_mut().find(|(known, _)| known == name) {
+            // The same declaration again (the statement list is parsed again
+            // after a backtrack): keep it.
+            Some((_, Some(decl)))
+                if spans_of(decl).is_some() && spans_of(decl) == spans_of(stmt) => {}
+            Some((_, decl)) => *decl = None,
+            None => subs.push((*name, Some(Box::new(stmt.clone())))),
+        }
+    });
+}
+
+/// Install the unit's top-level `sub` `name` now, for parse-time code that
+/// needs it (`use M &name`), when the loader can install it ahead of the
+/// unit's frame (ADR-19959 slice 1). Whether `&name` now names it.
+// Cost: O(s), s = the unit's subs so far, plus the loader's install.
+pub(in crate::parser) fn install_unit_sub_for(name: &str) -> bool {
+    let decl = UNIT_SUB_NAMES.with(|subs| {
+        let mut subs = subs.borrow_mut();
+        subs.iter_mut()
+            .find(|(known, _)| known.resolve() == name)
+            .and_then(|(_, decl)| decl.take())
+    });
+    decl.is_some_and(|decl| crate::compile_time_loader::install_sub(&decl))
+}
+
 /// Note the prologue effects of `stmt`, a finished statement of the unit's top
 /// level (see [`UNIT_PROLOGUE_EFFECT_SEEN`]).
 // Cost: O(n), n = size of `stmt`, until the first effect; O(1) after it.
@@ -225,16 +285,20 @@ pub(in crate::parser) fn restore_unit_effects_seen((begin, prologue): (bool, boo
 /// to save around a nested parse that resets them
 /// ([`restore_parse_time_uses`]).
 // Cost: O(1).
-pub(in crate::parser) fn take_parse_time_uses() -> (Vec<Stmt>, UnitVars) {
+pub(in crate::parser) fn take_parse_time_uses() -> (Vec<Stmt>, UnitVars, UnitSubs) {
     (
         UNIT_PARSE_TIME_USES.with(|uses| std::mem::take(&mut *uses.borrow_mut())),
         UNIT_VARS.with(|vars| std::mem::take(&mut *vars.borrow_mut())),
+        UNIT_SUB_NAMES.with(|names| std::mem::take(&mut *names.borrow_mut())),
     )
 }
 
 /// Put back what [`take_parse_time_uses`] returned.
 // Cost: O(1).
-pub(in crate::parser) fn restore_parse_time_uses((uses, vars): (Vec<Stmt>, UnitVars)) {
+pub(in crate::parser) fn restore_parse_time_uses(
+    (uses, vars, sub_names): (Vec<Stmt>, UnitVars, UnitSubs),
+) {
     UNIT_PARSE_TIME_USES.with(|saved| *saved.borrow_mut() = uses);
     UNIT_VARS.with(|saved| *saved.borrow_mut() = vars);
+    UNIT_SUB_NAMES.with(|saved| *saved.borrow_mut() = sub_names);
 }
