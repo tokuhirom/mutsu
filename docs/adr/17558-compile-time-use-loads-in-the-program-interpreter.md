@@ -721,3 +721,63 @@ therefore replays those actions against the real objects. Hosting it in
 process needs the parse's nodes to carry the meta-objects the unit installs.
 That, and the slangs the loader does not take (§7.10), are what keeps the
 activation interpreter alive.
+
+### 7.19 Amendment (Accepted, 2026-12-03, #19959): a parse-time `use` also imports at parse time
+
+**Status of this amendment:** Accepted (approved by the maintainer, 2026-12-03).
+
+**Context.** §2.1 loads a `use`d module when the parser reaches the `use`, *without importing it*.
+§2.3 leaves the import to the unit's BEGIN-time prologue, at the `use`'s position. So between the
+parse-time load and the run, the program interpreter has the module loaded but none of its exports
+in scope. Today, three kinds of code run during the parse and need those exports:
+
+- a closed parse-time `BEGIN` (§7.16). It works around the gap by running the imports it needs
+  itself, ahead of its body;
+- a package composed when the parser closes it (ADR-19959 slice 2), which does the same;
+- a slang production hosted in process (§7.18, ADR-19903, ADR-19959). Its action may compile code
+  of the unit at parse time, and nothing runs the imports for it. Qwiratry's `mold` action compiles
+  the mold's `when` block with `compile-blockoid`, and that block uses `⪪⪪` from
+  `use Qwiratry::Operator::Set`. The compile fails. The run-time replay (ADR-17243) passed only
+  because it ran the action after the run-time import. This is the last blocker for hosting
+  declarator slangs in process (#19948, #19959).
+
+The workaround is per caller, and it is incomplete: an action's code is arbitrary and can reach
+any import.
+
+**Decision.** When the loader takes a `use` of the program's top level (not inside a
+block, a package or a fragment parse), it also performs that `use`'s import into the program
+interpreter's top-level scope, right after the load and before the parser goes on. This is the
+import the prologue would perform at that `use`'s position, with the same import set: the `use`'s
+tags, or the map a `sub EXPORT` hook returned for this `use`'s site (§7.11). The prologue's import
+of the same `use` then finds it done and does not import a second time, as §2.3 already keeps it
+from loading a second time.
+
+- **(a) Rakudo's semantics.** Rakudo performs a `use`'s import at BEGIN time, when its parser
+  reaches the statement: everything parsed after the `use`, and any code that runs during the parse
+  (a `BEGIN`, a slang action, a trait, a package's `compose`), sees the imported names. This
+  amendment gives mutsu the same point in time for the program's top-level `use`s. A `use` inside
+  a block keeps its run-time import for now: its import is lexical to that block, and the block's
+  scope does not exist at parse time. It is recorded as a TODO, the same transitional shape as
+  §7.12's closed `BEGIN`.
+- **(b) Analysis never executes.** Like the load itself (§2.5, §7.5), the import happens only in a
+  compiling parse with a loader. `src/analysis/`, `crates/mutsu-lsp` and `--dump-*` push no loader,
+  so they neither load nor import, and no new code runs on a parse-only path (docs/security.md:
+  "Running a script is trusted; nothing less may turn into it"). A test pins that
+  `--dump-ast` of a program whose `use` would import still executes nothing.
+- **(c) What retires.** With imports in place at parse time:
+  - declarator slangs are hosted in process for the program's parse and a module's compile, and
+    the `declares_through_host` route to the activation interpreter is deleted (ADR-19959 slice 3);
+  - the per-caller import workarounds go: the closed `BEGIN`'s and the package compose's re-run of
+    the unit's parse-time `use`s;
+  - the three replays (`slang_action_replay`, `slang_class_replay`, `slang_declarator_replay`) and
+    the activation interpreter are deleted once the remaining non-declarator cases (#17558:
+    `$*CU`'s re-parse) no longer start it (ADR-19959 §5 step 5, ADR-19903 §2.5).
+
+**Consequences.**
+- An import's side effects (an `EXPORT` map's values, a `trait_mod` it installs, an operator's
+  precedence) happen at the `use`'s position in parse order, as on rakudo, rather than at the
+  prologue's position. They are the same effects in the same relative order with respect to the
+  other `use`s and the parse-time `BEGIN`s, which already run at parse time.
+- A name the unit later declares itself still shadows the import, as today: the parser's scope
+  records the unit's own declaration after the import.
+- A failing import is a compile error at the `use`, as a failing load already is (§2.4).
