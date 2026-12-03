@@ -522,33 +522,42 @@ impl Interpreter {
         closures: &[Value],
         depth: usize,
     ) -> Result<Value, RuntimeError> {
-        let mut processed = Vec::new();
+        // rakudo: `first(@rest ?? self.map({ .tree(|@rest) }) !! self)`.
+        let mut processed = Vec::with_capacity(items.len());
         for item in items {
-            match item.view() {
-                ValueView::Array(inner, ..) if closures.len() > depth + 1 => {
-                    let sub_result = self.tree_with_closures(&inner, closures, depth + 1)?;
-                    processed.push(sub_result);
-                }
-                ValueView::Array(inner, ..) => {
-                    // Apply the last closure to leaf arrays
-                    if let Some(closure) = closures.last()
-                        && closures.len() > 1
-                    {
-                        processed.push(self.call_sub_value(
-                            closure.clone(),
-                            vec![Value::array_with_kind(inner.clone(), ArrayKind::List)])?);
-                    } else {
-                        processed.push(Value::array_with_kind(inner.clone(), ArrayKind::List)); // already Arc-wrapped
-                    }
-                }
-                _ => processed.push(item.clone()),
-            }
+            processed.push(self.tree_element_with_closures(item, closures, depth + 1)?);
         }
-        // Apply the closure at this depth level
-        if let Some(closure) = closures.get(depth) {
-            self.call_sub_value(closure.clone(), vec![Value::array(processed)])
-        } else {
-            Ok(Value::array(processed))
+        let Some(closure) = closures.get(depth) else {
+            return Ok(Value::array(processed));
+        };
+        self.call_sub_value(closure.clone(), vec![Value::seq(processed)])
+    }
+
+    /// `.tree(|@rest)` on one element, `closures[depth..]` being `@rest`.
+    /// Only an `Iterable` descends; anything else is itself.
+    fn tree_element_with_closures(
+        &mut self,
+        item: &Value,
+        closures: &[Value],
+        depth: usize,
+    ) -> Result<Value, RuntimeError> {
+        // An element read through its container (an Array element a routine
+        // parameter was bound to holds a container cell) is the list it
+        // holds: `.tree` descends into it (#20179, zef's `plugin-lookup`
+        // walk before `Zef::Client`'s repository tree).
+        let item = item.deref_container();
+        let ValueView::Array(inner, ..) = item.view() else {
+            return Ok(item.clone());
+        };
+        match closures.get(depth) {
+            None => Ok(item.clone()),
+            Some(_) if depth + 1 < closures.len() => {
+                self.tree_with_closures(&inner, closures, depth)
+            }
+            // `self` inside the method is the list, not its item container.
+            Some(last) => {
+                self.call_sub_value(last.clone(), vec![item.clone().deitemize_element()])
+            }
         }
     }
 }
