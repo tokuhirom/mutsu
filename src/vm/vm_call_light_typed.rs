@@ -647,9 +647,10 @@ impl Interpreter {
             {
                 // `param_name_syms` is `param_defs[i].name` pre-interned; fall
                 // back to interning for a chunk that never precomputed it.
+                let kind = Self::compiled_param_readonly_kind(cf, i);
                 match cf.param_name_syms.get(i) {
-                    Some(sym) => self.mark_readonly_sym(*sym),
-                    None => self.mark_readonly(&pd.name),
+                    Some(sym) => self.mark_readonly_sym_with(*sym, kind),
+                    None => self.mark_readonly_with(&pd.name, kind),
                 }
             }
         }

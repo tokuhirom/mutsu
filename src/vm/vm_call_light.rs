@@ -1067,9 +1067,15 @@ impl Interpreter {
                 || (cf.aggregate_positional_params != 0 && param_name.starts_with(['@', '%']));
             match cf.param_name_syms.get(param_idx) {
                 Some(sym) if writable => self.unmark_readonly_sym(*sym),
-                Some(sym) => self.mark_readonly_sym(*sym),
+                Some(sym) => self.mark_readonly_sym_with(
+                    *sym,
+                    Self::compiled_param_readonly_kind(cf, param_idx),
+                ),
                 None if writable => self.unmark_readonly(&cf.param_defs[param_idx].name),
-                None => self.mark_readonly(&cf.param_defs[param_idx].name),
+                None => self.mark_readonly_with(
+                    &cf.param_defs[param_idx].name,
+                    Self::compiled_param_readonly_kind(cf, param_idx),
+                ),
             }
         }
         // The arguments are consumed: drop their (now `Nil`) stack slots so the

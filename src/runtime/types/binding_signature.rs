@@ -4682,7 +4682,10 @@ impl Interpreter {
                 if raw_nonlvalue_params.contains(&pd.name) {
                     self.mark_readonly_sym_with(pd_name_sym, ReadonlyKind::Immutable);
                 } else if !has_mutable_trait {
-                    self.mark_readonly_sym(pd_name_sym);
+                    self.mark_readonly_sym_with(
+                        pd_name_sym,
+                        Self::readonly_kind_for_bind(Self::scalar_param_bind(pd)),
+                    );
                 } else {
                     // Writable `is copy`/`is rw`/`is raw` scalar param: the
                     // readonly set is keyed by bare name and shared across frames,

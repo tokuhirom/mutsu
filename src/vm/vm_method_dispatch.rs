@@ -1347,7 +1347,8 @@ impl Interpreter {
     ) {
         // Interned once per def, not per call (#10961).
         let name_syms = method_def.param_def_name_syms();
-        for (pd, &sym) in method_def.param_defs.iter().zip(name_syms) {
+        let kinds = method_def.param_readonly_kinds();
+        for ((pd, &sym), &kind) in method_def.param_defs.iter().zip(name_syms).zip(kinds) {
             if pd.name.is_empty()
                 || pd.is_type_only()
                 || pd.is_parens()
@@ -1376,11 +1377,11 @@ impl Interpreter {
                 }
                 continue;
             }
-            if self.is_readonly_sym(sym) {
-                continue; // already read-only (e.g. caller-owned same name)
+            if self.readonly_kind_sym(sym) == Some(kind) {
+                continue; // already read-only this way (e.g. caller-owned same name)
             }
             // Journaled — dropped again at `pop_call_frame`.
-            self.mark_readonly_sym(sym);
+            self.mark_readonly_sym_with(sym, kind);
         }
     }
 
