@@ -344,7 +344,6 @@ impl Interpreter {
             | OpCode::CheckPhaserStart { .. }
             | OpCode::ClearPackageStub { .. }
             | OpCode::CoverageHit(..)
-            | OpCode::PublishOuterVar { .. }
             | OpCode::DeclareRequireStub { .. }
             | OpCode::FlipFlopExpr { .. }
             | OpCode::HyperFuncOp { .. }
@@ -360,6 +359,7 @@ impl Interpreter {
             | OpCode::MetaOpAssign { .. }
             | OpCode::MetaOpNary { .. }
             | OpCode::PhaserEnd { .. }
+            | OpCode::PublishOuterVar { .. }
             | OpCode::RegisterPackageStub { .. }
             | OpCode::SetPragma(..)
             | OpCode::StateVarInit(..)

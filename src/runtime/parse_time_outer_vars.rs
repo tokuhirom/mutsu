@@ -79,13 +79,18 @@ impl Interpreter {
     /// closure, an anonymous routine).
     // Cost: O(s + p), s = top-level statements, p = prologue statements.
     pub(super) fn inject_closure_prologue(stmts: &mut [Stmt], prologue: &[Stmt]) {
+        // The closure itself, or the one `item(...)` wraps: one level, not
+        // a walk of the tree.
         fn body_of(expr: &mut Expr) -> Option<&mut Vec<Stmt>> {
-            match expr {
+            let closure = match expr {
+                Expr::Call { args, .. } if args.len() == 1 => &mut args[0],
+                other => other,
+            };
+            match closure {
                 Expr::AnonSub { body, .. }
                 | Expr::AnonSubParams { body, .. }
                 | Expr::Lambda { body, .. }
                 | Expr::Block(body) => Some(body),
-                Expr::Call { args, .. } if args.len() == 1 => body_of(&mut args[0]),
                 _ => None,
             }
         }
