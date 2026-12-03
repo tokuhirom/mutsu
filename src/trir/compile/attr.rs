@@ -26,10 +26,8 @@ impl TrirCompiler<'_> {
         // §9): the slot then holds what the object answers for the attribute,
         // as the bytecode compiler does. An `IterationBuffer` handle is a view
         // since ADR-12700, and would otherwise keep its detached node.
-        let rebind = crate::compiler::Compiler::bindattr_storage_rebind_target(
-            &format!("nqp::{op}"),
-            args,
-        );
+        let rebind =
+            crate::compiler::Compiler::bindattr_storage_rebind_target(&format!("nqp::{op}"), args);
         let Expr::Literal(lit) = &args[2] else {
             return None;
         };
