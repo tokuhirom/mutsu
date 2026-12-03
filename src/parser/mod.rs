@@ -253,6 +253,8 @@ pub(crate) fn unit_declares_name(name: &str) -> bool {
     stmt::simple::is_declared_symbol_name(name)
 }
 
+pub(crate) use stmt::simple::begin_scope_vars::ScopeVarReach;
+
 /// Whether the unit being parsed declares the variable `name` (the
 /// compiler's name: `x`, `@a`) in a top-level statement finished before the
 /// parse position, at any depth (ADR-18342 D2).

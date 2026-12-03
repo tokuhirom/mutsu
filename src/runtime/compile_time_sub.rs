@@ -96,7 +96,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return Ok(());
         };
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false);
         let before: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
         let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
@@ -119,14 +119,19 @@ impl Interpreter {
     /// rather than being aliased into the shared routine registry, where the
     /// code of every module loaded or run later would find them by name
     /// (ADR-17558 §7.19).
+    /// With `begin_value`, `stmts` ends with a `BEGIN` statement whose value
+    /// the run hands back.
     // Cost: the compilation of `stmts`.
     pub(super) fn compile_program_fragment(
         &self,
         stmts: &[Stmt],
+        begin_value: bool,
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
         let mut compiler = crate::compiler::Compiler::new();
         compiler.set_current_package(self.current_package());
         compiler.is_mainline = true;
+        compiler.parse_time_begin_unit = begin_value;
+        compiler.unit_tail_on_stack = begin_value;
         compiler.defer_unit_lexical_use_sets(stmts, false);
         compiler.compile(stmts)
     }
@@ -233,7 +238,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return false;
         };
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false);
         // The program's parse runs before its frame exists; a module's compile
         // or an `EVAL`'s may run inside a running frame (a `require`, an
         // `EVAL` call), which the declaration's run must leave as it was.

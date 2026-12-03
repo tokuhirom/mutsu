@@ -1,0 +1,204 @@
+//! The variable table a parse-time `BEGIN` nested in a block, a routine or a
+//! package body reads (ADR-18342 amendment 1, option A).
+//!
+//! Each parse scope records the variables its finished statements declare,
+//! and the parameters its body binds. A `BEGIN` the loader runs at parse time
+//! reaches an enclosing scope's plain `my` variable through a parse-time copy
+//! (`UnitAtParse::scope_vars`); what it leaves in the copy is kept here, so a
+//! later `BEGIN` starts from it. Its run-time effect is the ran mark's replay:
+//! a `BEGIN` of assignments where the `BEGIN` stood, which ADR-0134's lifting
+//! makes the variable's static value.
+//!
+//! A parameter, a variable that is not plain, and anything the table does not
+//! know make the `BEGIN` wait for `EVAL`. A table that knows too little only
+//! ever does that, never resolves a name to the wrong variable. The same
+//! table is kept for the program's parse (amendment 1, question 2), whose
+//! nested `BEGIN`s keep their prologue position (ADR-17558 §7.1).
+
+use super::*;
+use crate::value::Value;
+
+thread_local! {
+    /// The parameter names a signature parse just produced, for the body
+    /// scope [`super::push_scope`] opens next. Cleared when a statement
+    /// finishes, so a signature with no body (`:($x)`) does not reach far.
+    static PENDING_PARAMS: std::cell::RefCell<Vec<(String, Option<String>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What a scope records for a parse-time `BEGIN` (see the module docs).
+#[derive(Clone, Default)]
+pub(in crate::parser) struct BeginScopeVars {
+    /// The variables the scope's finished statements declare, by the
+    /// compiler's name, and whether each is a plain `my` variable.
+    declared: Vec<(String, bool)>,
+    /// The parameters the scope's body binds, by the compiler's name, each
+    /// with its declared type.
+    params: Vec<(String, Option<String>)>,
+    /// What a parse-time `BEGIN` left in a declared variable of this scope.
+    values: Vec<(String, Value)>,
+}
+
+/// How a parse-time `BEGIN` may reach a variable name (see
+/// [`scope_vars_snapshot`]).
+#[derive(Clone)]
+pub(crate) enum ScopeVarReach {
+    /// A plain `my` variable of an enclosing scope, with what an earlier
+    /// parse-time `BEGIN` left in it.
+    Plain(Option<Value>),
+    /// A parameter of an enclosing routine or block, with its declared
+    /// type: at BEGIN time it holds that type object (rakudo: `sub f(Int $p)
+    /// { BEGIN say $p.raku }` says `Int`), and what a `BEGIN` writes to it is
+    /// not kept (the call binds it).
+    Param(Option<String>),
+    /// A variable that is not plain: the `BEGIN` waits.
+    Blocked,
+}
+
+/// Note the parameters `params` of a signature just parsed, for the body
+/// scope opened next.
+// Cost: O(p), p = parameters.
+pub(in crate::parser) fn note_signature_params<'a>(
+    params: impl Iterator<Item = &'a crate::ast::ParamDef>,
+) {
+    PENDING_PARAMS.with(|pending| {
+        pending.borrow_mut().extend(
+            params
+                .filter(|pd| !pd.name.is_empty())
+                .map(|pd| (pd.name.clone(), pd.type_constraint.clone())),
+        );
+    });
+}
+
+/// Note the variables `stmt`, a declaration the parser just read (`my $x`,
+/// `my ($a, @b)`, an `if my $x = ...`), declares in the current scope.
+// Cost: O(n), n = size of `stmt` outside its expressions.
+pub(in crate::parser) fn note_declaration(stmt: &Stmt) {
+    SCOPES.with(|scopes| {
+        if let Some(scope) = scopes.borrow_mut().last_mut() {
+            let declared = &mut scope.begin_scope_vars.declared;
+            crate::ast_visit::Visit::visit_stmt(&mut Declared(declared), stmt);
+        }
+    });
+}
+
+/// The pending signature parameters, for a scope being opened.
+// Cost: O(p), p = pending parameters.
+pub(in crate::parser) fn take_pending_params_for_scope() -> BeginScopeVars {
+    BeginScopeVars {
+        params: PENDING_PARAMS.with(|pending| pending.borrow().clone()),
+        ..BeginScopeVars::default()
+    }
+}
+
+/// Collects the variables a statement declares into its own scope: a
+/// `VarDecl`, and those of a destructuring declaration's scopeless wrapper.
+/// The bodies of other statements (`if`, `for`, a block) and expressions (a
+/// closure in an initializer) have scopes of their own and are not entered.
+struct Declared<'a>(&'a mut Vec<(String, bool)>);
+
+impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::VarDecl { name, .. } => {
+                let plain = super::begin_at_parse::plain_var_decl_name(stmt).is_some();
+                self.0.retain(|(known, _)| known != name);
+                self.0.push((name.clone(), plain));
+            }
+            _ if stmt.scopeless_body().is_some() => crate::ast_visit::walk_stmt(self, stmt),
+            _ => {}
+        }
+    }
+
+    fn visit_expr(&mut self, _expr: &'ast crate::ast::Expr) {}
+}
+
+/// Note the variables `stmt`, a finished statement of the current scope,
+/// declares, and drop the pending signature parameters.
+// Cost: O(n), n = size of `stmt` outside its expressions.
+pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
+    PENDING_PARAMS.with(|pending| pending.borrow_mut().clear());
+    SCOPES.with(|scopes| {
+        if let Some(scope) = scopes.borrow_mut().last_mut() {
+            let declared = &mut scope.begin_scope_vars.declared;
+            crate::ast_visit::Visit::visit_stmt(&mut Declared(declared), stmt);
+        }
+    });
+}
+
+/// How each variable the enclosing scopes declare or bind is reached at the
+/// parse position: the innermost declaration of a name wins. A plain one at
+/// the unit's top level starts from what `unit_vars` (the unit-level
+/// parse-time copies) holds.
+// Cost: O(v), v = variables and parameters of the enclosing scopes.
+pub(in crate::parser) fn scope_vars_snapshot(
+    unit_vars: &[(String, Option<Value>)],
+) -> Vec<(String, ScopeVarReach)> {
+    SCOPES.with(|scopes| {
+        let scopes = scopes.borrow();
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut out = Vec::new();
+        for (depth, scope) in scopes.iter().enumerate().rev() {
+            let vars = &scope.begin_scope_vars;
+            for (name, type_constraint) in &vars.params {
+                if seen.insert(name.clone()) {
+                    out.push((name.clone(), ScopeVarReach::Param(type_constraint.clone())));
+                }
+            }
+            for (name, plain) in vars.declared.iter().rev() {
+                if !seen.insert(name.clone()) {
+                    continue;
+                }
+                let reach = if !plain {
+                    ScopeVarReach::Blocked
+                } else if depth == 0 {
+                    let left = unit_vars
+                        .iter()
+                        .find(|(var, _)| var == name)
+                        .and_then(|(_, value)| value.clone());
+                    ScopeVarReach::Plain(left)
+                } else {
+                    let left = vars
+                        .values
+                        .iter()
+                        .find(|(var, _)| var == name)
+                        .map(|(_, value)| value.clone());
+                    ScopeVarReach::Plain(left)
+                };
+                out.push((name.clone(), reach));
+            }
+        }
+        out
+    })
+}
+
+/// Record what a nested parse-time `BEGIN` left in the variables of the
+/// enclosing scopes, in the scope that declares each (the innermost one).
+/// Whether a name is the unit's top-level variable is returned, for the
+/// unit-level copies to take the value too.
+// Cost: O(l * v), l = values left, v = declarations of the enclosing scopes.
+pub(in crate::parser) fn note_scope_left_values(left: &[(String, Value)]) -> Vec<(String, Value)> {
+    let mut top_level = Vec::new();
+    SCOPES.with(|scopes| {
+        let mut scopes = scopes.borrow_mut();
+        for (name, value) in left {
+            let Some(depth) = scopes.iter().rposition(|scope| {
+                scope
+                    .begin_scope_vars
+                    .declared
+                    .iter()
+                    .any(|(var, _)| var == name)
+            }) else {
+                continue;
+            };
+            if depth == 0 {
+                top_level.push((name.clone(), value.clone()));
+                continue;
+            }
+            let values = &mut scopes[depth].begin_scope_vars.values;
+            values.retain(|(var, _)| var != name);
+            values.push((name.clone(), value.clone()));
+        }
+    });
+    top_level
+}

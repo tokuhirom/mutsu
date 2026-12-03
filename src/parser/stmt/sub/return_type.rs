@@ -244,6 +244,8 @@ pub(crate) fn parse_param_list_with_return(
 ) -> PResult<'_, (Vec<ParamDef>, Option<String>)> {
     let (rest, (params, return_type)) = parse_param_list_with_return_inner(input)?;
     check_duplicate_params(&params)?;
+    // The body scope opened next binds these (ADR-18342 amendment 1).
+    crate::parser::stmt::simple::begin_scope_vars::note_signature_params(params.iter());
     Ok((rest, (params, return_type)))
 }
 
