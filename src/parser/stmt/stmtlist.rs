@@ -606,12 +606,16 @@ fn stmt_list_inner(
                 // process composes now, as rakudo composes it when its body
                 // closes (ADR-19959 slice 2).
                 // A package nested in another one's body composes with it.
-                if let Stmt::ClassDecl { name, .. } = &stmt
+                // A package with a header (`is export`, `:ver<..>`) is the
+                // declaration inside it; the header's statements run with the
+                // unit.
+                if let Some(decl @ Stmt::ClassDecl { name, .. }) =
+                    crate::ast::package_header::declaration(&stmt)
                     && !super::simple::in_package_body()
                     && crate::compile_time_loader::take_declarator_action(&name.resolve())
                 {
                     crate::compile_time_loader::compose_package(
-                        &stmt,
+                        decl,
                         &super::simple::unit_parse_time_uses(),
                     );
                 }

@@ -22,17 +22,35 @@ thread_local! {
     /// `Str.AST` unit's (ADR-18342 D1): its unit-level `BEGIN`s run at parse
     /// time too, and the tree keeps each one, marked as run (D3).
     static AST_UNIT_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the innermost parse with a loader on this thread is a module's
+    /// own compile: a package of it whose body ran a declarator slang action
+    /// composes when the parser closes it, as the program's does (ADR-19959
+    /// slice 4).
+    static MODULE_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Run `parse` with [`PROGRAM_PARSE`] set to `program`, restoring it after.
-/// It is not a `Str.AST` unit's parse (a module the unit loads is compiled
-/// as itself).
+/// The kind of a parse with a loader: what its parse-time effects reach.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParseKind {
+    /// The program's own unit (`run`, `-c`).
+    Program,
+    /// A module's own compile.
+    Module,
+    /// Anything else: an `EVAL`, a `CompUnit` compile.
+    Other,
+}
+
+/// Run `parse` with [`PROGRAM_PARSE`] and [`MODULE_PARSE`] set for `kind`,
+/// restoring them after. It is not a `Str.AST` unit's parse (a module the
+/// unit loads is compiled as itself).
 // Cost: O(1) besides `parse`.
-pub(crate) fn with_parse_kind<T>(program: bool, parse: impl FnOnce() -> T) -> T {
-    let saved = PROGRAM_PARSE.with(|flag| flag.replace(program));
+pub(crate) fn with_parse_kind<T>(kind: ParseKind, parse: impl FnOnce() -> T) -> T {
+    let saved = PROGRAM_PARSE.with(|flag| flag.replace(kind == ParseKind::Program));
+    let saved_module = MODULE_PARSE.with(|flag| flag.replace(kind == ParseKind::Module));
     let saved_ast = AST_UNIT_PARSE.with(|flag| flag.replace(false));
     let result = parse();
     AST_UNIT_PARSE.with(|flag| flag.set(saved_ast));
+    MODULE_PARSE.with(|flag| flag.set(saved_module));
     PROGRAM_PARSE.with(|flag| flag.set(saved));
     result
 }
@@ -41,9 +59,11 @@ pub(crate) fn with_parse_kind<T>(program: bool, parse: impl FnOnce() -> T) -> T 
 // Cost: O(1) besides `parse`.
 pub(crate) fn with_ast_unit_parse<T>(parse: impl FnOnce() -> T) -> T {
     let saved = PROGRAM_PARSE.with(|flag| flag.replace(false));
+    let saved_module = MODULE_PARSE.with(|flag| flag.replace(false));
     let saved_ast = AST_UNIT_PARSE.with(|flag| flag.replace(true));
     let result = parse();
     AST_UNIT_PARSE.with(|flag| flag.set(saved_ast));
+    MODULE_PARSE.with(|flag| flag.set(saved_module));
     PROGRAM_PARSE.with(|flag| flag.set(saved));
     result
 }
@@ -53,6 +73,15 @@ pub(crate) fn with_ast_unit_parse<T>(parse: impl FnOnce() -> T) -> T {
 // Cost: O(1).
 pub(crate) fn is_ast_unit_parse() -> bool {
     AST_UNIT_PARSE.with(std::cell::Cell::get)
+}
+
+/// Whether the parse in progress is a module's own compile, on the program
+/// interpreter's thread (not the slang activation interpreter's).
+// Cost: O(1).
+pub(crate) fn is_module_parse() -> bool {
+    MODULE_PARSE.with(std::cell::Cell::get)
+        && std::thread::current().name()
+            != Some(crate::runtime::slang_activation::ACTIVATION_THREAD_NAME)
 }
 
 /// Whether the parse in progress is the program's own unit, on the program

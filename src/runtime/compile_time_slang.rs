@@ -30,8 +30,12 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // The program's own `use`, not one in a module that loads during its
         // parse.
-        let for_program = self.module.module_load_stack.is_empty()
-            && crate::runtime::compile_time_begin::is_program_parse();
+        // A `use` of the program's own parse or of a module's own compile,
+        // whose packages compose when the parser closes them (ADR-19959
+        // slices 2 and 4); not one in an `EVAL`.
+        let composes_at_parse = (self.module.module_load_stack.is_empty()
+            && crate::runtime::compile_time_begin::is_program_parse())
+            || crate::runtime::compile_time_begin::is_module_parse();
         let rules_before = self.regex_state.defined_slang_rules.len();
         let grammar_roles_before = self.regex_state.slang_grammar_roles.len();
         let action_roles_before = self.regex_state.slang_action_roles.len();
@@ -78,12 +82,16 @@ impl Interpreter {
         // closes it (ADR-19959 slice 2), and what the action compiles sees the
         // unit's imports, which a parse-time `use` performs at parse time
         // (ADR-17558 §7.19).
-        // TODO: host a module's declarator slangs in process too, once a
-        // module's packages compose when its parser closes them; only the
-        // program's parse does (`compose_parse_time_package`). Until then a
-        // module's declarator slang keeps the activation interpreter's host,
-        // whose actions the module replays when it runs (ADR-17243).
-        if !for_program && hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
+        // The program's parse and a module's compile compose such a package
+        // (`compose_parse_time_package`, ADR-19959 slices 2 and 4).
+        // TODO: host an `EVAL`'s declarator slangs in process too, once its
+        // packages compose when its parser closes them. Until then they keep
+        // the activation interpreter's host, whose actions the unit replays
+        // when it runs (ADR-17243).
+        if !composes_at_parse
+            && hosted
+            && rules.iter().any(|rule| declares_through_host(&rule.name))
+        {
             return Ok(());
         }
         let mut declarators: Vec<_> = self
