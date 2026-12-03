@@ -139,16 +139,15 @@ impl Interpreter {
     /// ADR-20111: the routine returns `val`, a callee's result that still owes
     /// the callee parameter's read-only Scalar. It is the routine's result as
     /// [`Self::exec_readonly_param_cell_at`] would hand out its own parameter:
-    /// bare to a value-only caller, still owed to an owed-argument site (the
-    /// light call completion records it), and paid to any other caller.
+    /// still owed to an owed-argument site (the light call completion records
+    /// it), bare to a value-only caller, and paid to any other caller.
     // Cost: O(f), as `routine_result_value_only`.
     fn settle_owed_return(&mut self, code: &CompiledCode, val: Value) -> Value {
-        if self.routine_result_value_only(code) {
-            val
-        } else if self
+        if self
             .locals
             .owed_mut()
             .claim_owed_result(code as *const CompiledCode as usize)
+            || self.routine_result_value_only(code)
         {
             val
         } else {
