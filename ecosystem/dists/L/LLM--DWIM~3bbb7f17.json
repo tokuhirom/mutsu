@@ -49,7 +49,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.19,
+        "secs": 1.43,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -59,29 +59,30 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 2.05,
+        "secs": 2.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 8,
+        "first_failure": "called llm-chat-function",
+        "nok": 4,
+        "ok": 4,
         "plan": 8,
-        "secs": 1.41,
+        "secs": 1.13,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/01-dwim.rakutest",
       "raku": {
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 2.07,
+        "secs": 2.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -98,7 +99,7 @@
     "date": "2026-12-03",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0d86711d",
+    "mutsu_commit": "ecbe45c3",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -109,13 +110,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/L/LM/LLM_DWIM/a7068fc4d7028a2da52f766af9ebfcd7166feeb4.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 9,
     "baseline_files": 2,
-    "mutsu_assertions": 9,
-    "parity_files": 2,
-    "regressed_files": 0
+    "mutsu_assertions": 5,
+    "parity_files": 1,
+    "regressed_files": 1
   },
   "version": "0.0.6"
 }

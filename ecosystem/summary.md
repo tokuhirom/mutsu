@@ -7,19 +7,19 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.8%** (1340/1343) |
-| file parity | 99.9% (5197/5200) |
-| assertion parity | 100.0% |
-| accepted divergences (out of the KPI, ADR-0130) | 13 file(s) |
+| **dist parity** (published headline) | **99.6%** (1337/1343) |
+| file parity | 99.9% (5190/5196) |
+| assertion parity | 99.9% |
+| accepted divergences (out of the KPI, ADR-0130) | 16 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 15 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 1 |
-| `green` | 1340 |
+| `green` | 1337 |
 | `no_baseline` | 331 |
-| `partial` | 1 |
+| `partial` | 4 |
 | `red` | 2 |
 | out of scope (`exclude.txt`, any status) | 15 |
 
@@ -29,7 +29,10 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-_None._
+- `Array::Sorted::Util` 0.0.11: green → partial (1 file lost parity: `t/05-iterationbuffer.rakutest`)
+- `Hash2Class` 0.1.7: green → red (1 file lost parity: `t/01-basic.rakutest`)
+- `LLM::DWIM` 0.0.6: green → partial (1 file lost parity: `t/01-dwim.rakutest`)
+- `Qwiratry` 0.11.0: green → partial (1 file lost parity: `t/unit/aggregate-aggsub.rakutest`)
 
 ## Distributions
 
@@ -162,7 +165,7 @@ _None._
 | `Array::Rounded` | 0.0.3 | green | 1/1 |
 | `Array::Shaped::Console` | 0.0.3 | green | 2/2 |
 | `Array::Sorted::Map` | 0.0.4 | green | 1/1 |
-| `Array::Sorted::Util` | 0.0.11 | green | 5/5 |
+| `Array::Sorted::Util` | 0.0.11 | partial | 4/5 |
 | `Array::Sparse` | 0.0.13 | green | 1/1 |
 | `Array::Unsorted::Map` | 0.0.4 | green | 1/1 |
 | `Arrow::IPC` | 0.1.2 | green | 1/1 |
@@ -224,7 +227,7 @@ _None._
 | `Business::CreditCard` | 0.2 | green | 2/2 |
 | `BusyIndicator` | 0.6.2 | green | 1/1 |
 | `C::Parser` | 0.3.3 | green | 9/9 |
-| `Cache::Async` | 0.3.4 | green | 9/9 |
+| `Cache::Async` | 0.3.4 | green | 8/8 |
 | `caelum` | 0.1.1 | no_baseline | — |
 | `Calendar` | 0.0.4 | no_baseline | — |
 | `CBOR::Simple` | 0.1.4 | green | 7/7 |
@@ -645,7 +648,7 @@ _None._
 | `Graphviz::DOT::Grammar` | 0.1.1 | green | 3/3 |
 | `Gray::Code::RBC` | 0.0.4 | green | 1/1 |
 | `Green` | 0.1.4 | green | 4/4 |
-| `Grid` | 0.0.5 | red | 0/1 |
+| `Grid` | 0.0.5 | green | 1/1 |
 | `Grok` | 0.0.3 | green | 2/2 |
 | `GTK::Simple` | 0.3.0 | green | 3/3 |
 | `GtkLayerShell` | 0.2.8 | no_baseline | — |
@@ -663,7 +666,7 @@ _None._
 | `HarfBuzz::Subset` | 0.0.5 | no_baseline | — |
 | `has-word` | 0.0.7 | green | 2/2 |
 | `Hash-with` | 0.0.6 | green | 1/1 |
-| `Hash2Class` | 0.1.7 | green | 1/1 |
+| `Hash2Class` | 0.1.7 | red | 0/1 |
 | `Hash::Agnostic` | 0.0.20 | green | 2/2 |
 | `Hash::Consistent` | 0.0.4 | green | 1/1 |
 | `Hash::int` | 0.0.7 | green | 1/1 |
@@ -707,7 +710,7 @@ _None._
 | `HTTP::Roles` | 0.2.3 | green | 1/1 |
 | `HTTP::Server::Async` | 0.2 | green | 8/8 |
 | `HTTP::Server::Async::Plugins::Router::Simple` | 0.1.2 | green | 1/1 |
-| `HTTP::Server::Logger` | 0.1.4 | green | 1/1 |
+| `HTTP::Server::Logger` | 0.1.4 | green | 2/2 |
 | `HTTP::Server::Middleware::JSON` | 0.0.3 | green | 1/1 |
 | `HTTP::Server::Router` | 0.1.7 | no_baseline | — |
 | `HTTP::Server::Router::YAML` | 0.0.1 | no_baseline | — |
@@ -902,7 +905,7 @@ _None._
 | `LLM::Data::ContentTag` | 0.1.4 | green | 4/4 |
 | `LLM::Data::Inference` | 0.13.0 | green | 17/17 |
 | `LLM::Data::Pipeline` | 0.8.0 | green | 3/3 |
-| `LLM::DWIM` | 0.0.6 | green | 2/2 |
+| `LLM::DWIM` | 0.0.6 | partial | 1/2 |
 | `LLM::Functions` | 0.6.0 | green | 8/8 |
 | `LLM::Graph` | 0.2.0 | green | 5/5 |
 | `LLM::Prompts` | 0.2.15 | green | 4/4 |
@@ -1015,7 +1018,7 @@ _None._
 | `Mathematica::Serializer` | 0.2.1 | green | 3/3 |
 | `MCP` | 0.33.6 | green | 10/10 |
 | `MCP::Client` | 0.6.2 | green | 25/25 |
-| `MCP::Server` | 0.7.2 | green | 24/24 |
+| `MCP::Server` | 0.7.2 | green | 23/23 |
 | `MCP::Server::Tool::Ask` | 0.1.5 | green | 5/5 |
 | `MCP::Server::Tool::FileSystem` | 0.3.6 | no_baseline | — |
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
@@ -1073,7 +1076,7 @@ _None._
 | `MUGS::UI::CLI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::TUI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::WebSimple` | 0.1.4 | no_baseline | — |
-| `Mux` | 0.0.4 | green | 2/2 |
+| `Mux` | 0.0.4 | green | 1/1 |
 | `mv2d` | 0.1.333 | green | 1/1 |
 | `MVC::Keayl` | 0.9.2 | green | 37/37 |
 | `MVC::Keayl::Admin` | 0.9.1 | green | 3/3 |
@@ -1188,7 +1191,7 @@ _None._
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.5 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | green | 48/48 |
+| `ParaSeq` | 0.2.7 | green | 46/46 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1279,7 +1282,7 @@ _None._
 | `Pythonic::Str` | 1.001001 | green | 2/2 |
 | `Qt::QtWidgets` | 0.0.7 | green | 2/2 |
 | `QueryOS` | 0.1.2 | green | 2/2 |
-| `Qwiratry` | 0.11.0 | green | 126/126 |
+| `Qwiratry` | 0.11.0 | partial | 124/125 |
 | `Qwiratry--Location--HTTP` | 0.0.2 | no_baseline | — |
 | `Qwiratry::Format::JSON` | 0.0.2 | green | 4/4 |
 | `Qwiratry::Format::XML` | 0.0.1 | green | 1/1 |
@@ -1309,7 +1312,7 @@ _None._
 | `RakudoContainerfileBuilder` | 1.0.0 | no_baseline | — |
 | `RakudoPrereq` | 1.001005 | green | 2/2 |
 | `Rakuest` | 0.8.2 | green | 5/5 |
-| `Rakuish` | 1.2.8 | partial | 45/46 |
+| `Rakuish` | 1.2.9 | partial | 45/46 |
 | `RakuPM` | 1.1.6 | green | 27/27 |
 | `RakuPMVerifyTmp` | 0.1.1 | green | 1/1 |
 | `RakupodObject` | 0.0.7 | no_baseline | — |
@@ -1436,7 +1439,7 @@ _None._
 | `Statistics` | 0.0.6 | no_baseline | — |
 | `Statistics::Distributions` | 0.1.8 | green | 4/4 |
 | `Statistics::LinearRegression` | 1.1.2 | green | 1/1 |
-| `Stomp` | 0.1.0 | green | 4/4 |
+| `Stomp` | 0.1.0 | green | 5/5 |
 | `Storable::Lite` | 0.0.2 | green | 2/2 |
 | `String::Color` | 0.0.11 | green | 1/1 |
 | `String::Fields` | 0.0.7 | green | 1/1 |
