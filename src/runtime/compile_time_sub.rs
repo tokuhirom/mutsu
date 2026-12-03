@@ -74,10 +74,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return Ok(());
         };
-        let mut compiler = crate::compiler::Compiler::new();
-        compiler.set_current_package(self.current_package());
-        compiler.is_mainline = true;
-        let (code, compiled_fns) = compiler.compile(&lowered);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered);
         let before: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
         let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
@@ -91,6 +88,25 @@ impl Interpreter {
             .collect();
         self.module.parse_time_import_overlay.extend(added);
         result.map(|_| ())
+    }
+
+    /// Compile `stmts`, top-level statements of the program the parse runs
+    /// ahead of the unit's run, as the unit's own compile does (`run_unit`):
+    /// each top-level `use` fills the program unit's lexical import set, so
+    /// the plain routines it imports bind there, for the unit's own code,
+    /// rather than being aliased into the shared routine registry, where the
+    /// code of every module loaded or run later would find them by name
+    /// (ADR-17558 §7.19).
+    // Cost: the compilation of `stmts`.
+    fn compile_program_fragment(
+        &self,
+        stmts: &[Stmt],
+    ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
+        let mut compiler = crate::compiler::Compiler::new();
+        compiler.set_current_package(self.current_package());
+        compiler.is_mainline = true;
+        compiler.defer_unit_lexical_use_sets(stmts, false);
+        compiler.compile(stmts)
     }
 
     /// Take the program's parse-time imports out of the env, for a module
@@ -170,10 +186,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return false;
         };
-        let mut compiler = crate::compiler::Compiler::new();
-        compiler.set_current_package(self.current_package());
-        compiler.is_mainline = true;
-        let (code, compiled_fns) = compiler.compile(&lowered);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered);
         let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
         if result.is_err() {

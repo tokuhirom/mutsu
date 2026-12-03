@@ -131,6 +131,13 @@ pub(crate) struct LexicalImportCapture {
     /// dispatcher in a block's set (ADR-8751 stage 2): trait application asks
     /// such a set's binding of the name (`Interpreter::lexical_trait_dispatcher`).
     pub(super) trait_families: HashSet<Symbol>,
+    /// Whether the import is the program's own top-level `use` running at
+    /// parse time (ADR-17558 §7.19): the parse has not yet seen the `multi`s
+    /// the unit declares after the `use`, which the set's id names at run
+    /// time (`BLOCK_MULTIS_MARK`), so every multi family keeps the registry
+    /// path, where the unit's candidates merge with it. Its plain routines
+    /// still bind in the set, the program's own.
+    families_on_registry: bool,
 }
 
 /// Whether `name` is one of the seven core array listops (ADR-0044 D1).
@@ -180,6 +187,9 @@ impl Interpreter {
             hook_routines: HashMap::new(),
             module_unit,
             trait_families: HashSet::new(),
+            families_on_registry: !module_unit
+                && !self.module_load_active()
+                && crate::runtime::compile_time_begin::is_program_parse(),
         };
         self.module.lexical_import_capture.replace(capture)
     }
@@ -349,6 +359,14 @@ impl Interpreter {
         entries: &[(Symbol, std::sync::Arc<crate::ast::FunctionDef>)],
         proto: Option<&crate::ast::FunctionDef>,
     ) -> bool {
+        if self
+            .module
+            .lexical_import_capture
+            .as_ref()
+            .is_some_and(|capture| capture.families_on_registry)
+        {
+            return false;
+        }
         // An only-star proto with no candidates (a bodied one imports as a
         // plain routine) has nothing to dispatch to, but binding it keeps the
         // import out of the registry, where it would hide the importer's
@@ -708,6 +726,7 @@ impl Interpreter {
         let importer = self.executing_unit_sym_for_module_load();
         if let Some(capture) = self.module.lexical_import_capture.as_mut()
             && capture.unit == importer
+            && !capture.families_on_registry
             && !capture.block_multis.contains(&Symbol::intern(name))
         {
             capture
