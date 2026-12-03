@@ -722,9 +722,9 @@ process needs the parse's nodes to carry the meta-objects the unit installs.
 That, and the slangs the loader does not take (§7.10), are what keeps the
 activation interpreter alive.
 
-### 7.19 Amendment (Proposed, 2026-12-03, #19959): a parse-time `use` also imports at parse time
+### 7.19 Amendment (Accepted, 2026-12-03, #19959): a parse-time `use` also imports at parse time
 
-**Status of this amendment:** Proposed, awaiting the maintainer.
+**Status of this amendment:** Accepted (approved by the maintainer, 2026-12-03).
 
 **Context.** §2.1 loads a `use`d module when the parser reaches the `use`, *without importing it*.
 §2.3 leaves the import to the unit's BEGIN-time prologue, at the `use`'s position. So between the
@@ -744,7 +744,7 @@ in scope. Today, three kinds of code run during the parse and need those exports
 The workaround is per caller, and it is incomplete: an action's code is arbitrary and can reach
 any import.
 
-**Decision (proposed).** When the loader takes a `use` of the program's top level (not inside a
+**Decision.** When the loader takes a `use` of the program's top level (not inside a
 block, a package or a fragment parse), it also performs that `use`'s import into the program
 interpreter's top-level scope, right after the load and before the parser goes on. This is the
 import the prologue would perform at that `use`'s position, with the same import set: the `use`'s
