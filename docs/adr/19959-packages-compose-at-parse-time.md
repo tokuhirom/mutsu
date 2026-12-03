@@ -1,6 +1,6 @@
 # ADR-19959: A package is declared and composed when the parser closes its body, and the unit adopts it
 
-- **Status**: Proposed
+- **Status**: Accepted (approved by the maintainer, 2026-12-02, as the follow-up to #19948)
 - **Date**: 2026-12-02
 - **Issue**: [#19959](https://github.com/tokuhirom/mutsu/issues/19959), sub-issue of
   [#17558](https://github.com/tokuhirom/mutsu/issues/17558); found through
