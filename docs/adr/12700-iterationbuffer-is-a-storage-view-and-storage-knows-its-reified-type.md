@@ -1,6 +1,6 @@
 # ADR-12700: `IterationBuffer` is a storage view, and a list's storage knows its reified type
 
-- **Status**: Proposed
+- **Status**: Accepted (approved by the maintainer, 2026-12-03)
 - **Date**: 2026-12-03
 - **Issue**: [#12700](https://github.com/tokuhirom/mutsu/issues/12700)
 - **Builds on**: [ADR-12666](12666-raw-vm-collections-are-a-view-of-shared-storage.md)
