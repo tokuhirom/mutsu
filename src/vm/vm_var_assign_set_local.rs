@@ -2209,6 +2209,14 @@ impl Interpreter {
                     // instead of being capped to a 100k `ArrayKind::Lazy` Array. (L2)
                     // It is the array itself, its elements still to come from
                     // the range (ADR-19760).
+                    // The destructuring staging temp (`my ($a, @r) = 1..*`) is
+                    // the RHS list, not a user Array: it keeps the lazy list the
+                    // destructure pulls from.
+                    _ if Self::is_destructure_staging_temp(name)
+                        && runtime::utils::infinite_range_to_lazy_array(&raw_popped).is_some() =>
+                    {
+                        runtime::utils::infinite_range_to_lazy_array(&raw_popped).unwrap()
+                    }
                     _ if let Some(source) = runtime::unbounded_range::lazy_list(&raw_popped) => {
                         Self::lazy_tailed_array(Value::lazy_list(crate::gc::Gc::new(source)))
                     }
