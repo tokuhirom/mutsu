@@ -53,7 +53,7 @@ impl Interpreter {
             return false;
         }
         if let Stmt::SubDecl { name, .. } = decl {
-            let fq = Symbol::intern(&self.current_package_qualified(&name.resolve()));
+            let fq = Symbol::intern(self.current_package_qualified(name.resolve()));
             self.dispatch.parse_installed_subs.insert(fq);
         }
         true

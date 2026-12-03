@@ -1077,7 +1077,7 @@ impl Interpreter {
         // `use M &name` may have handed out at parse time, so the unit keeps
         // it rather than declaring it a second time.
         if !restarting_unit && !multi && !self.dispatch.parse_installed_subs.is_empty() {
-            let fq_sym = Symbol::intern(&self.current_package_qualified(name));
+            let fq_sym = Symbol::intern(self.current_package_qualified(name));
             if self.routines().functions.contains_key(&fq_sym)
                 && self.dispatch.parse_installed_subs.remove(&fq_sym)
             {
