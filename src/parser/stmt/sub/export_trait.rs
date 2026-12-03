@@ -62,8 +62,9 @@ pub(crate) fn parse_export_trait_tags(input: &str) -> PResult<'_, Vec<String>> {
         }
         // A bare identifier (no `:` adverb prefix) inside `export(...)` is a term
         // reference, not an export tag (`export(:FOO)` is the tag form). An
-        // undeclared bare name there is X::Undeclared::Symbols, matching rakudo
-        // ("Undeclared name: WTF").
+        // undeclared bare name there is X::Undeclared::Symbols, matching rakudo,
+        // which looks it up as the routine `&WTF` while applying the trait
+        // (#20060).
         if c.is_alphabetic() || c == '_' {
             let start = i;
             while i < inner.len() {
@@ -76,7 +77,7 @@ pub(crate) fn parse_export_trait_tags(input: &str) -> PResult<'_, Vec<String>> {
             }
             let name = &inner[start..i];
             return Err(PError::fatal(format!(
-                "X::Undeclared::Symbols: Undeclared name:\n    {} used at line 1",
+                "X::Undeclared::Symbols: Undeclared routine:\n    &{} used at line -1",
                 name
             )));
         }

@@ -375,8 +375,12 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
                 self.found = Some(name.clone());
                 self.found_line = self.line;
             }
-            if self.collect_all && !self.all.iter().any(|(n, _)| n == name) {
-                self.all.push((name.clone(), self.line));
+            // rakudo reports a term at its last use.
+            if self.collect_all {
+                match self.all.iter_mut().find(|(n, _)| n == name) {
+                    Some(seen) => seen.1 = self.line,
+                    None => self.all.push((name.clone(), self.line)),
+                }
             }
             return;
         }
@@ -632,41 +636,22 @@ impl Interpreter {
         declared.extend(self.active_lexical_import_hook_terms());
         declared.extend(self.eval_unit_hook_terms(stmts));
         let undeclared = self.undeclared_names(stmts, &declared, false, true);
-        // Lowercase barewords are routines to rakudo: "Undeclared routine(s):", every
-        // one of them, sorted by name.
-        if !undeclared.is_empty()
-            && undeclared
-                .iter()
-                .all(|(name, _)| !name.starts_with(|c: char| c.is_ascii_uppercase()))
-        {
-            let mut routines = undeclared;
-            for call in self.eval_undeclared_call_names(stmts) {
-                if !routines.iter().any(|(name, _)| *name == call.0) {
-                    routines.push(call);
-                }
+        // A bareword term is a routine call to rakudo, so it is reported in one
+        // "Undeclared routine(s):" list with the snippet's undeclared calls,
+        // sorted by name (#20060).
+        if undeclared.is_empty() {
+            return Ok(());
+        }
+        let mut entries: Vec<(String, i64, Vec<String>)> = undeclared
+            .iter()
+            .map(|(name, line)| self.undeclared_term_entry(name, *line))
+            .collect();
+        for (name, line) in self.eval_undeclared_call_names(stmts) {
+            if !entries.iter().any(|(n, ..)| *n == name) {
+                entries.push((name, line, Vec::new()));
             }
-            routines.sort();
-            let lines: Vec<String> = routines
-                .iter()
-                .map(|(name, line)| format!("    {name} used at line {line}"))
-                .collect();
-            let plural = if routines.len() == 1 { "routine" } else { "routines" };
-            let first = routines[0].0.clone();
-            return Err(RuntimeError::undeclared_type_symbols(
-                &first,
-                format!("Undeclared {plural}:\n{}", lines.join("\n")),
-                Vec::new(),
-            ));
         }
-        if let Some((name, _)) = undeclared.into_iter().next() {
-            let suggestions = self.suggest_type_names(&name);
-            return Err(RuntimeError::undeclared_type_symbols(
-                &name,
-                format!("Undeclared name:\n    {} used at line 1", name),
-                suggestions,
-            ));
-        }
-        Ok(())
+        Err(Self::undeclared_routines_report(entries))
     }
 }
 

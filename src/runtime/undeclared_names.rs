@@ -1,8 +1,9 @@
 //! Compile-time detection of undeclared bareword terms in the mainline.
 //!
 //! Rakudo resolves a bareword term at compile time: `say FooBarBaz.^name`
-//! dies with `===SORRY!=== ... Undeclared name:\n    FooBarBaz used at line 1`
-//! before anything runs. Without this check the term reached `GetBareWord`
+//! dies with `===SORRY!=== ... Undeclared routine:\n    FooBarBaz used at line 1`
+//! before anything runs: it compiles the term as a call of a routine of that
+//! name, so the report lists it with the unit's undeclared routines (#20060). Without this check the term reached `GetBareWord`
 //! at run time, whose last resort is the name as a `Str`, so a typo'd type
 //! name silently became a string (#9768).
 //!
@@ -16,7 +17,6 @@
 use super::undeclared_routines::{module_imports_no_names, scope_blind_declared_names};
 use super::*;
 use crate::ast_visit::{NameKind, Visit, walk_stmt, walk_stmts};
-use crate::value::RuntimeErrorCode;
 
 /// Whether the unit declares a sub or class under a name only its run-time value
 /// knows (`class ::($name) { }`): any bareword may then be that name.
@@ -90,20 +90,19 @@ impl<'ast> Visit<'ast> for UnseenImports {
 }
 
 impl Interpreter {
-    /// Reject a bareword term of the mainline that names nothing — no type,
+    /// The bareword terms of the mainline that name nothing -- no type,
     /// routine, constant or other declaration of the unit, and nothing the
-    /// interpreter already has in scope (rakudo's compile-time "Undeclared
-    /// name", X::Undeclared::Symbols).
+    /// interpreter already has in scope -- each with the line of a use.
+    /// rakudo reports them at CHECK time as undeclared routines
+    /// (X::Undeclared::Symbols), in one list with the unit's undeclared
+    /// routine calls (`check_undeclared_symbols_with_guards`, #20060).
     // Cost: O(n * l), n = size of the unit's AST, l = cost of one
     // registry/env lookup.
-    pub(crate) fn check_undeclared_names_mainline(
-        &self,
-        stmts: &[Stmt],
-    ) -> Result<(), RuntimeError> {
+    pub(crate) fn undeclared_terms_mainline(&self, stmts: &[Stmt]) -> Vec<(String, i64)> {
         let mut unseen = UnseenImports::default();
         walk_stmts(&mut unseen, stmts);
         if unseen.found {
-            return Ok(());
+            return Vec::new();
         }
         let mut declared = scope_blind_declared_names(stmts);
         let types = Self::unit_declared_types(stmts);
@@ -115,23 +114,6 @@ impl Interpreter {
             body.iter()
                 .any(|stmt| matches!(stmt, Stmt::Use { module, .. } if use_imports_terms(module)))
         };
-        let first = self
-            .undeclared_names_in(stmts, &declared, true, false, Some(&opaque))
-            .into_iter()
-            .next();
-        let Some((name, line)) = first else {
-            return Ok(());
-        };
-        let suggestions = self.suggest_type_names(&name);
-        let mut err = RuntimeError::undeclared_type_symbols(
-            &name,
-            format!("Undeclared name:\n    {name} used at line {line}"),
-            suggestions,
-        );
-        err.set_code(Some(RuntimeErrorCode::ParseGeneric));
-        if line > 0 {
-            err.set_line(Some(line as usize));
-        }
-        Err(err)
+        self.undeclared_names_in(stmts, &declared, true, true, Some(&opaque))
     }
 }

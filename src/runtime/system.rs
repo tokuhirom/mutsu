@@ -802,7 +802,11 @@ impl Interpreter {
         if let Ok(value) = &outcome
             && self.eval_result_is_unresolved_bareword(&stmts, value)
         {
-            outcome = Err(RuntimeError::undeclared_symbols("Undeclared name"));
+            // An undeclared bareword is an undeclared routine to rakudo (#20060).
+            let name = value.to_string_value();
+            outcome = Err(Self::undeclared_routines_report(vec![
+                self.undeclared_term_entry(&name, 1),
+            ]));
         }
         if outcome.is_ok()
             && let Err(e) = self.check_unresolved_stubs_excluding(&eval_pre_stubs)
