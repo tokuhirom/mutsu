@@ -2240,7 +2240,8 @@ impl Interpreter {
                     // assignment keeps any itemized value whole (#20025). A
                     // bare Slip (`my @a = slip(1, 2)`) still flattens.
                     ValueView::Slip(_)
-                        if raw_popped.slip_is_itemized() && !Self::is_destructure_staging_temp(name) =>
+                        if raw_popped.slip_is_itemized()
+                            && !Self::is_destructure_staging_temp(name) =>
                     {
                         Value::real_array(vec![raw_popped.clone().with_slip_itemized(false)])
                     }
