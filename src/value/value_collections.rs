@@ -191,7 +191,15 @@ impl ArrayData {
     // Cost: O(1).
     #[inline]
     pub(crate) fn is_lazy(&self) -> bool {
-        self.lazy_tail.is_some()
+        self.lazy_tail.as_ref().is_some_and(|tail| !tail.done)
+    }
+
+    /// Whether this array had a lazy tail that is now exhausted: it is
+    /// eager, whatever `Lazy` kind a handle to it still carries (ADR-19760).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn lazy_tail_done(&self) -> bool {
+        self.lazy_tail.as_ref().is_some_and(|tail| tail.done)
     }
 
     /// Whether container *type* metadata (element/key/declared type) is attached.

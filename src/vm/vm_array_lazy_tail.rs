@@ -52,8 +52,9 @@ impl Interpreter {
 
     /// Reify a lazy-tailed array (or a container holding one) far enough for
     /// a positional subscript `index` to read from `items`. An index with no
-    /// finite bound (`*-1`, a lazy index list) reifies the whole array, as
-    /// the subscript of an array-context `LazyList` forces it.
+    /// finite bound (a lazy index list) reifies the whole array, as the
+    /// subscript of an array-context `LazyList` forces it; a computed one
+    /// (`*-1`) reifies nothing.
     // Cost: O(1) for an array without a tail; otherwise as `reify_array_to` /
     // `reify_array_all`, plus O(k) to bound a k-leaf index list.
     pub(crate) fn reify_array_for_index(
@@ -73,6 +74,9 @@ impl Interpreter {
         }
         match Self::index_list_needed(index) {
             Some(n) => self.reify_array_to(&array, n),
+            // A computed index (`*-1`) asks the array's `.elems`, which a lazy
+            // array refuses, as rakudo's does: nothing to reify for it.
+            None if matches!(index.view(), ValueView::Sub(_)) => Ok(()),
             None => self.reify_array_all(&array),
         }
     }
@@ -83,7 +87,7 @@ impl Interpreter {
     fn lazy_tail_request(array: &Value, n: Option<usize>) -> Option<(Value, usize, usize)> {
         array
             .with_array_inplace(|data, _| {
-                let tail = data.lazy_tail.as_deref()?;
+                let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
                 let missing = match n {
                     Some(n) => n.checked_sub(data.len()).filter(|m| *m > 0)?,
                     None => usize::MAX,
@@ -137,20 +141,19 @@ impl Interpreter {
     // Cost: O(k), k = fresh elements.
     fn append_from_lazy_tail(array: &Value, pulled: usize, fresh: Vec<Value>, exhausted: bool) {
         array.with_array_inplace(|data, _| {
-            if data
-                .lazy_tail
-                .as_ref()
-                .is_none_or(|tail| tail.pulled != pulled)
-            {
+            let Some(tail) = data.lazy_tail.as_deref_mut() else {
+                return;
+            };
+            if tail.done || tail.pulled != pulled {
                 return;
             }
-            let taken = fresh.len();
-            data.extend(fresh);
-            match (&mut data.lazy_tail, exhausted) {
-                (tail, true) => *tail = None,
-                (Some(tail), false) => tail.pulled = pulled + taken,
-                (None, false) => {}
+            tail.pulled = pulled + fresh.len();
+            if exhausted {
+                // The source is released; the array is eager from now on.
+                tail.done = true;
+                tail.source = Value::NIL;
             }
+            data.extend(fresh);
         });
     }
 }
@@ -169,7 +172,7 @@ impl Interpreter {
     pub(crate) fn lazy_array_view(array: &Value) -> Option<Value> {
         let (prefix, source, pulled, default, value_type) = array
             .with_array_inplace(|data, _| {
-                let tail = data.lazy_tail.as_deref()?;
+                let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
                 Some((
                     data.to_vec(),
                     tail.source.clone(),
@@ -222,7 +225,11 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn lazy_tailed_array(source: Value) -> Value {
         let mut data = crate::value::ArrayData::new(Vec::new());
-        data.lazy_tail = Some(Box::new(crate::value::LazyTail { source, pulled: 0 }));
+        data.lazy_tail = Some(Box::new(crate::value::LazyTail {
+            source,
+            pulled: 0,
+            done: false,
+        }));
         Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Lazy)
     }
 }
@@ -276,10 +283,13 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if !target
-            .with_array_inplace(|data, _| data.is_lazy())
-            .unwrap_or(false)
-        {
+        let (lazy, done) = target
+            .with_array_inplace(|data, _| (data.is_lazy(), data.lazy_tail_done()))
+            .unwrap_or((false, false));
+        if done {
+            return Ok(Self::settled_lazy_array(target));
+        }
+        if !lazy {
             return Ok(target);
         }
         let action = match method {
@@ -293,6 +303,16 @@ impl Interpreter {
         }
         match method {
             "unshift" | "prepend" => Ok(target),
+            // `.eager` reifies the whole array and answers it, eager.
+            "eager" => {
+                self.reify_array_all(&target)?;
+                Ok(match target.view() {
+                    ValueView::Array(data, _) => {
+                        Value::array_with_kind(data.clone(), crate::value::ArrayKind::Array)
+                    }
+                    _ => target,
+                })
+            }
             "shift" => {
                 self.reify_array_to(&target, 1)?;
                 Ok(target)
@@ -337,6 +357,21 @@ impl Interpreter {
         match root {
             Some(root) => self.reify_array_for_index(&root, &index),
             None => Ok(()),
+        }
+    }
+}
+
+impl Interpreter {
+    /// An array whose lazy tail is exhausted, as the eager `Array` it now is:
+    /// a handle that still carries the `Lazy` kind is re-tagged. Any other
+    /// value is returned as it is.
+    // Cost: O(1).
+    pub(crate) fn settled_lazy_array(value: Value) -> Value {
+        match value.view() {
+            ValueView::Array(data, crate::value::ArrayKind::Lazy) if data.lazy_tail_done() => {
+                Value::array_with_kind(data.clone(), crate::value::ArrayKind::Array)
+            }
+            _ => value,
         }
     }
 }
