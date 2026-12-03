@@ -336,6 +336,12 @@ impl Interpreter {
                 if let Some(kind) = Self::bound_storage_reified_kind(storage) {
                     data.reified = kind;
                 }
+                // ... and holds the kind of elements that storage held: an
+                // Array bound over a fresh buffer has no Scalars (#20121).
+                if let Some(bare) = Self::bound_storage_bare_slots(storage) {
+                    data.bare_slots
+                        .store(bare, std::sync::atomic::Ordering::Relaxed);
+                }
                 true
             }
             ValueView::Hash(hash) => {

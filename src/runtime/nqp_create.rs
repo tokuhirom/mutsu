@@ -191,9 +191,14 @@ impl Interpreter {
             CreateKind::VmHash => Ok(Value::vm_hash(ValueMap::default())),
             // List-kind: a VMArray, not a high-level Array (see `nqp_backing`).
             CreateKind::VmArray => Ok(Value::vm_array(Vec::new())),
-            CreateKind::IterationBuffer => Ok(Value::iteration_buffer_view(crate::gc::Gc::new(
-                crate::value::ArrayData::new(Vec::new()),
-            ))),
+            CreateKind::IterationBuffer => {
+                // A buffer holds what is pushed into it, with no Scalar of its
+                // own around each element (#20121).
+                let data = crate::value::ArrayData::new(Vec::new());
+                data.bare_slots
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok(Value::iteration_buffer_view(crate::gc::Gc::new(data)))
+            }
             CreateKind::CArray => self.create_carray_instance(Symbol::intern(name), &ty),
             CreateKind::AsyncRepr(repr) => {
                 Ok(self.create_async_repr_instance(Symbol::intern(name), repr))

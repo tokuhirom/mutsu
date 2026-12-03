@@ -2863,6 +2863,13 @@ pub struct ArrayData {
     /// It is a property of the storage, not of the wrapper: an `Array` bound
     /// with an `nqp::list` reads raw.
     pub reified: ReifiedKind,
+    /// This node's elements are bare values, not Scalar containers: an
+    /// `IterationBuffer` made by `nqp::create`, a List's storage, or an Array
+    /// bound over such a buffer. An Array's own elements are Scalars in
+    /// Rakudo, which a slot of its `$!reified` view reads as (`nqp::atpos`
+    /// hands out the element's container); a bare node's slot reads as its
+    /// value (#20121). Atomic so a read through a shared view can record it.
+    pub(crate) bare_slots: std::sync::atomic::AtomicBool,
     /// The mutation version a published lock-free snapshot of this node is
     /// validated against (ADR-18637 S1). Unset until a cell first publishes
     /// a snapshot of this node; from then on every mutable access to the node

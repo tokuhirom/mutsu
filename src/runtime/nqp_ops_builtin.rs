@@ -693,6 +693,12 @@ impl Interpreter {
     /// past the end or for a hole, which read as the op's plain answer.
     // Cost: O(1) (the slot is promoted to a shared cell once).
     fn reified_slot_container(view: &Value, idx: i64) -> Option<Value> {
+        // A buffer of bare values hands out no container (#20121).
+        if let ValueView::Array(data, _) = view.view()
+            && data.bare_slots.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return None;
+        }
         let len = Self::nqp_elems_len_of(view)?;
         let i = crate::runtime::nqp_backing::resolve_index(idx, len).ok()?;
         if i >= len || Self::nqp_elem_at(view, i).is_none_or(|e| e.is_nil()) {
