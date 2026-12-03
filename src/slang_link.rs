@@ -285,15 +285,13 @@ pub(crate) struct SlangActivation {
     /// `LEXICAL::<EXPORTHOW>` (`EXPORTHOW::SUPERSEDE`).
     pub(crate) supersede_keywords: Vec<String>,
     /// The parser's end of the slang host, when a rule is a production hook
-    /// (ADR-15762): the interpreter that loaded the slang stays alive to run
-    /// its tokens and actions.
+    /// (ADR-15762): the program interpreter, which loaded the slang, runs its
+    /// tokens and actions.
     pub(crate) host: Option<SlangHost>,
     /// The routines the module exports to the activating `use` (under its
-    /// import tags), with their operator precedence: an activation in the
-    /// activation interpreter stands in for the parse-time load of a slang
-    /// module, so the importer's parse learns them here (#18091). Empty when
-    /// the program interpreter loaded the module, whose loaded unit supplies
-    /// them as for any other `use`.
+    /// import tags), with their operator precedence, for a replayed
+    /// activation (`crate::slang_replay`). Empty for a parse-time load, whose
+    /// loaded unit supplies them as for any other `use`.
     pub(crate) exports: Vec<crate::compile_time_loader::LoadedExport>,
 }
 

@@ -210,7 +210,7 @@ impl Interpreter {
                 crate::parser::statement_package_name()
                     .map_or_else(crate::symbol::wk::global_package, |p| Symbol::intern(&p)),
             ),
-            ParseKind::Eval => crate::parser::statement_package_name()
+            ParseKind::Eval | ParseKind::AstUnit => crate::parser::statement_package_name()
                 .map(|p| Symbol::intern(&p)),
         };
         let saved_package = package.map(|package| {
@@ -237,7 +237,9 @@ impl Interpreter {
             ParseKind::Program => {
                 self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns))
             }
-            ParseKind::Module | ParseKind::Eval => self.run_nested(&code, &compiled_fns),
+            ParseKind::Module | ParseKind::Eval | ParseKind::AstUnit => {
+                self.run_nested(&code, &compiled_fns)
+            }
         };
         drop(suspended);
         let fq = if self.current_package_is_global_name() {
@@ -258,7 +260,7 @@ impl Interpreter {
         }
         // `fq` is the name `RegisterDecl` registers it under: bare in `GLOBAL`.
         self.dispatch.parse_composed_packages.insert(fq);
-        if kind == ParseKind::Eval {
+        if matches!(kind, ParseKind::Eval | ParseKind::AstUnit) {
             self.dispatch.eval_unit_composed.push(fq);
         }
         true

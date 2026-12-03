@@ -3,8 +3,7 @@
 //! A slang module the program interpreter loaded at parse time (slice 4a) has
 //! its productions run by that same interpreter: the parser's request reaches
 //! it through the compile-time loader as a nested call on the parse's own
-//! thread, instead of a message to the activation interpreter's thread
-//! (`slang_host.rs`). The protocol keeps its shape:
+//! thread. The protocol:
 //!
 //! ```text
 //! parser  -> run_in_process_slang_hook(rule, source)   the slang's token
@@ -18,8 +17,9 @@
 //! parse: a regex compiled at run time, an `EVAL`) and put back for each
 //! back-call, which parses the unit's text in the unit's state. A production
 //! runs in the interpreter that runs the unit, so what it builds (a class, a
-//! registration an action makes) is already there: nothing is logged for the
-//! unit to replay (ADR-13370, ADR-17243).
+//! registration an action makes) is already there, at parse time, as on
+//! rakudo. (The separate activation interpreter and the replays of what its
+//! productions did, ADR-13370 and ADR-17243, are retired: ADR-17558 §7.20.)
 
 use super::*;
 use crate::compile_time_loader::CompileTimeLoader;
@@ -93,9 +93,8 @@ impl Interpreter {
     /// production the innermost in-process hook runs (ADR-19959 §7.2): a
     /// closure the tree builds belongs to that unit, whichever module's code
     /// (`Mold::Compiler.compile-block-expr`) asked for it, so the operators
-    /// and imports in scope for it are the unit's. A replayed action does the
-    /// same (`slang_action_replay`). Outside an in-process hook, `body` runs
-    /// as it is.
+    /// and imports in scope for it are the unit's. Outside an in-process
+    /// hook, `body` runs as it is.
     // Cost: O(1) beyond `body`.
     pub(crate) fn at_parse_position<T>(&mut self, body: impl FnOnce(&mut Self) -> T) -> T {
         let Some(unit_file) =

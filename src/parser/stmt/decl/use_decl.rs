@@ -379,7 +379,8 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     // the slang for the rest of the unit (ADR-17558 §7.20; the order
     // difference is `docs/rakudo-divergences.md` C18).
     let activates_slang = super::super::simple::module_activates_slang(&module);
-    if module != "lib" && (!super::super::simple::unit_compile_time_effect_seen() || activates_slang)
+    if module != "lib"
+        && (!super::super::simple::unit_compile_time_effect_seen() || activates_slang)
     {
         let candidate_site = crate::compile_time_loader::next_use_site();
         let lib_paths = super::super::simple::parser_lib_paths();

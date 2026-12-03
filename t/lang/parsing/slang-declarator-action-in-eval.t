@@ -6,7 +6,7 @@ use Test;
 # body closes, as the program's and a module's do (ADR-19959). Checked against
 # rakudo (RakuAST frontend).
 
-plan 6;
+plan 7;
 
 my $collected = EVAL q[
     use ComposeCollectSlang;
@@ -44,3 +44,11 @@ throws-like { EVAL q[class Again { }] }, X::Redeclaration,
     'a later EVAL declaring the same package is still a redeclaration';
 
 is EVAL(q[First.alpha]), 'a', 'the package stays declared after its EVAL';
+
+# A `Str.AST` unit's packages compose while `.AST` parses it, and its `EVAL`
+# adopts them.
+my $ast = Q[use ComposeCollectSlang; use ComposeCollectHOW;
+collector AstFirst { collected eta { 'e' } }
+collector AstSecond { collected theta { 't' } }
+(AstFirst.HOW.collected.join(','), AstSecond.HOW.collected.join(','), AstSecond.theta).join('|')].AST;
+is $ast.EVAL, 'eta|theta|t', 'a Str.AST unit composes its packages and its EVAL adopts them';

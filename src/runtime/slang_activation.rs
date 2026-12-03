@@ -1,12 +1,12 @@
-//! Parse-time slang activation (ADR-0026 §2.1/§2.2, extended by ADR-0091).
+//! Parse-time slang activation (ADR-0026 §2.2, extended by ADR-0091).
 //!
 //! When the parser meets `use X` where module X activates a slang — its source
-//! either directly `use`s Slangify or calls `$*LANG.define_slang` itself — it
-//! runs X's whole load, mainline plus `sub EXPORT` (or the Slangify-generated
-//! inner `&EXPORT`), in a fresh [`Interpreter`] on a fresh thread with a
-//! compile-time `$*LANG` object bound. Slangify's inner EXPORT calls
-//! `$*LANG.define_slang('MAIN', $*LANG.slang_grammar('MAIN').^mixin($role),
-//! ...)`; `define_slang` then does two things with the roles' declared rules:
+//! either directly `use`s Slangify or calls `$*LANG.define_slang` itself — the
+//! program interpreter loads X at parse time with a compile-time `$*LANG`
+//! object bound (ADR-17558 slice 4, `compile_time_slang.rs`). Slangify's inner
+//! EXPORT calls `$*LANG.define_slang('MAIN',
+//! $*LANG.slang_grammar('MAIN').^mixin($role), ...)`; `define_slang` then does
+//! two things with the roles' declared rules:
 //!
 //! - a rule that **overrides** an existing grammar rule maps onto a parser
 //!   mode or an L10N vocabulary entry (`apply_slang_overrides`), erroring hard
@@ -14,10 +14,9 @@
 //! - a `package_declarator:sym<name>` candidate **adds** a package declarator,
 //!   read out of the candidate by [`super::slang_declarator`] (ADR-0091).
 //!
-//! Both travel back to the parser via the thread's return value
-//! ([`SlangActivation`]); the fresh thread means the in-progress outer parse's
-//! thread-local state is untouched — no save/restore of parser state is
-//! needed at all.
+//! Both reach the parser as the `use`'s recorded activation
+//! (`crate::slang_link::SlangActivation`). ADR-0026 §2.1 ran this load in a
+//! separate interpreter on its own thread; ADR-17558 §7.20 retired it.
 //!
 //! The `$*LANG` object graph is deliberately minimal (ADR-0026 §4 rejects
 //! executing the Rakudo-internal token bodies, and ADR-0091 keeps the
@@ -29,7 +28,7 @@
 use super::*;
 use crate::runtime::slang_declarator::{declarator_keyword, delegates_to_package_def};
 pub(crate) use crate::slang_link::{
-    SlangActivation, SlangDeclarator, SlangRuleOverride, SlangUseArg,
+    SlangDeclarator, SlangRuleOverride, SlangUseArg,
 };
 use crate::value::ValueView;
 
@@ -51,10 +50,6 @@ pub(crate) fn is_slang_handle_class(class_name: &str) -> bool {
     class_name == COMP_LANG_CLASS || class_name.starts_with("Mutsu::Slang::")
 }
 
-/// The thread name marks the activation sub-interpreter, so the parser hook
-/// can refuse to recurse from inside one (a slang module chain that somehow
-/// names another slang-activating module).
-pub(crate) const ACTIVATION_THREAD_NAME: &str = "mutsu-slang-activation";
 
 /// Which half of a `define_slang('MAIN', $grammar, $actions)` registration a
 /// role was mixed into. The two halves spell an override differently, so the
@@ -454,32 +449,5 @@ impl Interpreter {
             .unwrap_or_default();
         roles.extend(extra_roles.iter().cloned());
         handle_instance(class_name, &kind, roles)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `parser::stmt::simple::slang_use::maybe_activate_slang_use` refuses to
-    /// recurse by checking `std::thread::current().name() ==
-    /// Some(ACTIVATION_THREAD_NAME)` — that recursion guard silently vanishes
-    /// if the activation thread ever stops reporting this name (e.g. a future
-    /// refactor of `spawn_user_thread` that stops passing `name` through to
-    /// `Builder::name`). Pin the name directly, on the actual spawned thread,
-    /// rather than trusting `spawn_user_thread`'s doc comment.
-    #[test]
-    fn activation_thread_reports_the_name_the_recursion_guard_checks() {
-        // The GC worker-registration counters are process-global; serialize
-        // against other tests that touch them (same convention as
-        // `gc::stw`'s own tests).
-        let _s = crate::gc::test_support::serial_lock();
-        let handle =
-            crate::runtime::builtins_system::spawn_user_thread(ACTIVATION_THREAD_NAME, || {
-                std::thread::current().name().map(str::to_string)
-            });
-        let name =
-            crate::gc::block_quiescent(|| handle.join()).expect("activation thread panicked");
-        assert_eq!(name.as_deref(), Some(ACTIVATION_THREAD_NAME));
     }
 }

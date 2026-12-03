@@ -211,7 +211,7 @@ pub(in crate::parser) fn maybe_activate_slang_use(
 /// `slang_lang`) activates that language's slangs again.
 ///
 /// Returns the routines the module exports to `import_tags` (see
-/// [`crate::runtime::slang_activation::SlangActivation::exports`]).
+/// [`crate::slang_link::SlangActivation::exports`]).
 pub(in crate::parser) fn activate_slang_module(
     module: &str,
     use_args: Option<Vec<SlangUseArg>>,
@@ -225,23 +225,17 @@ pub(in crate::parser) fn activate_slang_module(
     // An export scan of a module the program's parse-time loader then loads
     // only predicts what the module provides: the module's own compile
     // activates its slangs in process, and the load reads its exports from
-    // the loaded unit, so the prediction does not start an activation
-    // interpreter for them (ADR-17558 §7.10).
+    // the loaded unit, so the prediction activates nothing (ADR-17558
+    // §7.10).
     if super::module_exports::in_export_scan_before_parse_time_load() {
-        return Ok(Vec::new());
-    }
-    // No recursive activation: the activation sub-interpreter's own parses
-    // (the slang module chain) must not spawn further activation threads.
-    if std::thread::current().name()
-        == Some(crate::runtime::slang_activation::ACTIVATION_THREAD_NAME)
-    {
         return Ok(Vec::new());
     }
     // The interpreter compiling this unit loaded the module when the parser
     // reached its `use` and recorded the slang it registered (ADR-17558
     // slice 4); its exports reached the parse as the loaded unit's. A slang
-    // it did not activate (no loader, a `use` it does not take, or a slang
-    // whose productions need a host) activates in the activation interpreter.
+    // it did not activate (no loader, or a `use` it does not take) is refused:
+    // the separate activation interpreter that stood in for it is retired
+    // (ADR-17558 §7.20).
     //
     // The re-parse of a unit that builds its `$*CU` runs no slang: it applies
     // the activation the unit's own parse applied, whose host answers what

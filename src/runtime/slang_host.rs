@@ -1,25 +1,16 @@
-//! The slang host (ADR-15762 §2.2): the interpreter that loaded a slang module
-//! stays alive for the rest of the unit's parse and runs the slang's tokens and
-//! actions when the parser reaches a hookable production.
-//!
-//! The parser thread and the host thread alternate on a strict call stack over
-//! two channels, so neither touches the other's state:
-//!
-//! ```text
-//! parser  --Hook{rule, source}------------------>  host   runs the token
-//! parser  <--BackCall{rule, pos}----------------   host   a core rule (`<block>`)
-//! parser  --BackReply(end, node)---------------->  host   needs the parser
-//! parser  <--Done(end, node)--------------------   host   token + action done
-//! ```
+//! The slang host (ADR-15762 §2.2): runs a slang's tokens and actions when the
+//! parser reaches a hookable production. The host is the program interpreter,
+//! which loaded the slang module at parse time; the parser reaches it through
+//! nested calls on the parse's own thread (`slang_host_inline.rs`, ADR-17558
+//! §2.8). The separate host thread and its channels are retired (§7.20).
 //!
 //! Positions are character offsets into `source`, the unit's text when the
 //! parser has it (the production then starts at the hook's `start`, and the
 //! cursor's `.orig` and `.from` are the unit's, as rakudo's are), else the text
-//! from the start of the production to the end of the unit. The host owns the composed grammar
-//! and actions objects; a RakuAST node crosses the boundary as the `Value` it
-//! is (both threads are registered GC mutators).
+//! from the start of the production to the end of the unit. The host owns the
+//! composed grammar and actions objects.
 //!
-//! The channel types are in [`crate::slang_link`], a leaf the parser may name.
+//! The request types are in [`crate::slang_link`], a leaf the parser may name.
 
 use super::*;
 use std::cell::RefCell;
@@ -51,8 +42,7 @@ const MAX_HOOK_DEPTH: u32 = 64;
 const HOST_PRELUDE: &str = include_str!("slang_host_raku/prelude.raku");
 
 /// The stubs of the resolver, compilation unit and base actions a production reads
-/// (`$*R`, `$*CU`, `attach`). The unit evaluates them too, to replay an action there
-/// (ADR-17243).
+/// (`$*R`, `$*CU`, `attach`).
 pub(super) const HOST_STUBS: &str = include_str!("slang_host_raku/stubs.raku");
 
 /// The entry of the host: runs one production and answers its node.
@@ -148,14 +138,13 @@ impl Interpreter {
                     if let Some(block) = block {
                         args.push(Value::pair("block".to_string(), block));
                     }
-                    // An in-process host's resolver binds into the unit's
-                    // own packages (ADR-19903).
+                    // The host's resolver binds into the unit's own packages
+                    // (ADR-19903).
                     if let Some(package) = package {
                         args.push(Value::pair(
                             "package".to_string(),
                             Value::package(Symbol::intern(&package)),
                         ));
-                        args.push(Value::pair("in-process".to_string(), Value::TRUE));
                     }
                     if let Some(span) = span {
                         args.push(Value::pair(

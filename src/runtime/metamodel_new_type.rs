@@ -215,7 +215,6 @@ impl Interpreter {
                 .insert(name.clone(), instance);
         }
         let minted = Value::package(Symbol::intern(&name));
-        self.record_slang_new_type(how_class, args, &minted);
         Ok(minted)
     }
 }
