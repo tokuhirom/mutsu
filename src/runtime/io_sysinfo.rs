@@ -529,7 +529,10 @@ impl Interpreter {
 
     pub(super) fn make_vm_instance() -> Value {
         let mut attrs = ValueMap::default();
-        attrs.insert("name".to_string(), Value::str_from("mutsu"));
+        attrs.insert(
+            "name".to_string(),
+            Value::str(super::io_sysinfo_vm_config::reported_vm_name()),
+        );
         attrs.insert("auth".to_string(), Value::str_from("github.com/tokuhirom"));
         attrs.insert(
             "version".to_string(),

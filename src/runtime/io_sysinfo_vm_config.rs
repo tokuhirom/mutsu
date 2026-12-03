@@ -28,6 +28,20 @@ pub(crate) fn osname() -> &'static str {
     }
 }
 
+/// The name `$*VM.name` reports: `mutsu`, unless `MUTSU_VM_NAME` names
+/// another (user decision on #20156). mutsu identifies as itself by default
+/// (`docs/rakudo-divergences.md` D1); a build script that only knows MoarVM
+/// (LibraryMake's `get-vars` dies "Unknown VM" for any name but `moar` and
+/// `jvm`) runs with `MUTSU_VM_NAME=moar`.
+// Cost: O(1), one environment lookup.
+pub(crate) fn reported_vm_name() -> String {
+    std::env::var("MUTSU_VM_NAME")
+        .ok()
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "mutsu".to_string())
+}
+
 fn env_or(key: &str, fallback: &str) -> String {
     std::env::var(key)
         .ok()
@@ -64,7 +78,9 @@ pub(crate) fn vm_config() -> ValueMap {
         config.insert(k.to_string(), Value::str(v));
     };
 
-    set("name", "mutsu".to_string());
+    let name = reported_vm_name();
+    let moar = name == "moar";
+    set("name", name);
     set("osname", osname().to_string());
     // be: 0 for little-endian, 1 for big-endian.
     set(
@@ -117,6 +133,20 @@ pub(crate) fn vm_config() -> ValueMap {
             format!("lib%s{load_ext}")
         },
     );
+    // Reporting `moar`, the VM also carries the MoarVM build keys the
+    // `moar` branch of a build script reads beyond the ones above
+    // (LibraryMake's `get-vars`: `ldusr`, a sprintf pattern for linking a
+    // library by name, and `make`).
+    if moar {
+        set(
+            "ldusr",
+            if is_windows { "%s.lib" } else { "-l%s" }.to_string(),
+        );
+        set(
+            "make",
+            env_or("MAKE", if is_windows { "nmake" } else { "make" }),
+        );
+    }
 
     config
 }

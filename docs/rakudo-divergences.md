@@ -720,6 +720,16 @@ use EnvSlang;
   reported (user decision 2026-09-25,
   [#12829](https://github.com/tokuhirom/mutsu/issues/12829),
   [#15266](https://github.com/tokuhirom/mutsu/issues/15266)).
+  - The environment variable `MUTSU_VM_NAME` overrides the reported name, as
+    an explicit opt-in. With `MUTSU_VM_NAME=moar`, `$*VM.config` also carries
+    the MoarVM build keys `ldusr` and `make`, so a build script that only
+    knows MoarVM runs: LibraryMake's `get-vars` otherwise dies "Unknown VM;
+    don't know how to build". The precompilation target stays `mutsu`
+    (user decision 2026-12-03,
+    [#20156](https://github.com/tokuhirom/mutsu/issues/20156)).
+  - Repro: `mutsu -e 'say $*VM.name'` prints `mutsu`;
+    `MUTSU_VM_NAME=moar mutsu -e 'say $*VM.name'` prints `moar`; rakudo
+    prints `moar`.
 - No `raku`-named executable is installed
   ([#15807](https://github.com/tokuhirom/mutsu/issues/15807), user decision
   2026-11-03).
