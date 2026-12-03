@@ -143,8 +143,22 @@ impl Interpreter {
         let left = left.deitemize_element();
         let right = right.deitemize_element();
         // A lazy-tailed Array seeds the sequence as its lazy view
-        // (ADR-19760).
-        let left = Self::lazy_array_view(&left.deref_container()).unwrap_or(left);
+        // (ADR-19760). One whose source ends is read whole first, as rakudo
+        // reifies it (`my @abc = lazy <a b c>; @abc ... *` leaves `@abc`
+        // eager), and its elements become the deduction seeds.
+        let left_array = left.deref_container();
+        if left_array
+            .with_array_inplace(|data, _| {
+                data.is_lazy()
+                    && data.lazy_tail.as_deref().is_some_and(|tail| {
+                        !matches!(tail.source.view(), ValueView::LazyList(ll) if ll.is_lazy_infinite())
+                    })
+            })
+            .unwrap_or(false)
+        {
+            self.reify_array_all(&left_array)?;
+        }
+        let left = Self::lazy_array_view(&left_array).unwrap_or(left);
         let left = match left.view() {
             ValueView::Array(items, kind) if items.iter().any(Value::is_container_ref) => {
                 Value::array_with_kind(

@@ -32,6 +32,9 @@ impl Interpreter {
         for value in &fresh {
             Self::throw_if_failure(value)?;
         }
+        // An element the tail hands a typed array is checked as a store of it
+        // is: `my Int @a = lazy gather { take 'x' }` fails at `@a[0]`.
+        self.check_array_value_element_types(array, &fresh)?;
         let fresh = self.array_store_elements(fresh);
         Self::append_from_lazy_tail(array, pulled, fresh, exhausted);
         Ok(())
@@ -55,6 +58,9 @@ impl Interpreter {
         for value in &fresh {
             Self::throw_if_failure(value)?;
         }
+        // An element the tail hands a typed array is checked as a store of it
+        // is: `my Int @a = lazy gather { take 'x' }` fails at `@a[0]`.
+        self.check_array_value_element_types(array, &fresh)?;
         let fresh = self.array_store_elements(fresh);
         Self::append_from_lazy_tail(array, pulled, fresh, true);
         Ok(())
