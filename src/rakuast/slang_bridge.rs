@@ -258,6 +258,17 @@ fn production_node(stmt: &Stmt) -> Result<Value, RuntimeError> {
 /// stands for at the hook.
 // Cost: O(n), n = size of the node.
 pub(crate) fn lower_statement(node: &Value) -> Result<Stmt, RuntimeError> {
+    // The operators the scopes around the hook declare are the statement's
+    // caller's (#20165).
+    let names =
+        NameScope::default().with_caller_operators(&crate::parser::visible_user_infix_subs());
+    lower_statement_in(&names, node)
+}
+
+/// [`lower_statement`] in `names`, the scope of the statement list it stands
+/// in.
+// Cost: O(n), n = size of the node.
+fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, RuntimeError> {
     let ValueView::RakuAst(node) = node.view() else {
         return Err(RuntimeError::new(
             "slang production produced no RakuAST node",
@@ -275,13 +286,16 @@ pub(crate) fn lower_statement(node: &Value) -> Result<Stmt, RuntimeError> {
                 _ => None,
             });
         match (children.next(), children.next()) {
-            (Some(only), None) => return lower_statement(only),
+            (Some(only), None) => return lower_statement_in(names, only),
             // A package declarator's replay and the lexicals it binds run in
             // order: the lexicals read what the replay imported (ADR-17741).
             (Some(first), Some(second)) if is_declarator_replay(first) => {
-                let mut stmts = vec![lower_statement(first)?, lower_statement(second)?];
+                let mut stmts = vec![
+                    lower_statement_in(names, first)?,
+                    lower_statement_in(names, second)?,
+                ];
                 for rest in children {
-                    stmts.push(lower_statement(rest)?);
+                    stmts.push(lower_statement_in(names, rest)?);
                 }
                 return Ok(Stmt::SyntheticBlock(stmts));
             }
@@ -302,8 +316,8 @@ pub(crate) fn lower_statement(node: &Value) -> Result<Stmt, RuntimeError> {
                         other => (other, None),
                     }
                 }
-                let (replay, _) = plain(lower_statement(first)?);
-                let (kept, kept_node) = plain(lower_statement(second)?);
+                let (replay, _) = plain(lower_statement_in(names, first)?);
+                let (kept, kept_node) = plain(lower_statement_in(names, second)?);
                 // rakudo runs a production's actions at compile time, after the
                 // declarations it installs and before any statement runs. So a
                 // production that declares runs first and the replay sees what
@@ -317,7 +331,7 @@ pub(crate) fn lower_statement(node: &Value) -> Result<Stmt, RuntimeError> {
                     vec![replay, kept]
                 };
                 for rest in children {
-                    stmts.push(plain(lower_statement(rest)?).0);
+                    stmts.push(plain(lower_statement_in(names, rest)?).0);
                 }
                 return Ok(Stmt::Ast(Box::new(
                     crate::ast::parsed::ParsedStmt::Lowered {
@@ -333,8 +347,7 @@ pub(crate) fn lower_statement(node: &Value) -> Result<Stmt, RuntimeError> {
             _ => {}
         }
     }
-    let names = NameScope::default();
-    let lowered = super::lower::lower_fragment(&names, node)?;
+    let lowered = super::lower::lower_fragment(names, node)?;
     // A production that attaches an expression stands for a statement: rakudo's
     // `statement` action wraps it in a `Statement::Expression`, so a tree that
     // keeps the node (a block body a slang deparses) lists it as one.
@@ -438,6 +451,12 @@ pub(crate) fn lower_statements(node: &Value) -> Result<Vec<Stmt>, RuntimeError> 
     if list.class != super::RakuAstClass::StatementList {
         return Ok(vec![lower_statement(node)?]);
     }
+    // An operator one statement declares (a block's `sub infix:«>»`) is the
+    // one the statements after it apply, as in a statement list the unit's own
+    // parse lowers; so is one the scopes around the list declare (#20165).
+    // They are the caller's operators of each statement, which its own
+    // lowering keeps (a fragment's unit scope starts its own list stacks).
+    let mut operators = crate::parser::visible_user_infix_subs();
     let mut stmts = Vec::new();
     for field in &list.fields {
         if super::origin::is_origin(field) {
@@ -446,12 +465,15 @@ pub(crate) fn lower_statements(node: &Value) -> Result<Vec<Stmt>, RuntimeError> 
         let RakuAstFieldValue::Node(child) = &field.value else {
             continue;
         };
-        if let ValueView::RakuAst(inner) = child.view()
-            && inner.class == super::RakuAstClass::StatementEmpty
-        {
+        let ValueView::RakuAst(inner) = child.view() else {
+            continue;
+        };
+        if inner.class == super::RakuAstClass::StatementEmpty {
             continue;
         }
-        stmts.push(lower_statement(child)?);
+        operators.extend(super::infix_func::declared_operator(inner));
+        let names = NameScope::default().with_caller_operators(&operators);
+        stmts.push(lower_statement_in(&names, child)?);
     }
     Ok(stmts)
 }

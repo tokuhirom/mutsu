@@ -288,6 +288,22 @@ impl Interpreter {
                     .contains(&qualified_sym)
                 && self.has_class(&qualified_name)
             {
+                // Its body's run-time part still runs (ADR-19959 §2.2): its
+                // methods take the bodies the unit compiled in this scope,
+                // and they (and a grammar's rules) close over this frame,
+                // where the lexicals the parse-time compose could not see
+                // live (a block's `sub infix:«>»`, #20165).
+                let adopted =
+                    self.adopt_unit_compiled_methods(&qualified_name, method_decls, compiled_fns);
+                if self.capture_declared_method_envs(
+                    code,
+                    &qualified_name,
+                    method_outer_lexical_slots,
+                ) || adopted
+                {
+                    self.registry_mut().bump_method_generation();
+                }
+                self.capture_declared_token_envs(code, &qualified_name, method_outer_lexical_slots);
                 self.types.last_registered_class_key = Some(qualified_name);
                 return Ok(());
             }

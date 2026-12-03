@@ -25,6 +25,7 @@ mod import_type_aliases;
 mod lexical_package_keys;
 mod loaded_export_terms;
 pub(crate) mod minted_meta_objects;
+mod parse_composed_adoption;
 mod tolerance;
 mod unmerged_package_vars;
 /// A per-package table of per-name entries: `package -> name -> V`, carrying

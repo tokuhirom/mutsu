@@ -218,6 +218,10 @@ impl Interpreter {
             self.set_current_package_sym(package);
             saved
         });
+        // The operators the scopes around the declaration declare (a block's
+        // `sub infix:«>»`): its code applies them, as the unit's own lowering
+        // of it does (#20165). Read before the unit's parse is suspended.
+        let operators = crate::parser::visible_user_infix_subs();
         let suspended = crate::parser::unit_state::suspend();
         // The unit's parse-time `use`s run first, as the prologue runs them
         // ahead of the declaration: their modules are loaded, so running one
@@ -225,7 +229,7 @@ impl Interpreter {
         // body calls).
         let mut program: Vec<Stmt> = uses.to_vec();
         program.push(decl.clone());
-        let lowered = crate::rakuast::frontend::finish_unit(program);
+        let lowered = crate::rakuast::frontend::finish_composed_unit(program, &operators);
         let Ok(lowered) = lowered else {
             return false;
         };
