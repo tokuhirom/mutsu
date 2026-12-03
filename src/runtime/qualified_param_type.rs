@@ -12,8 +12,23 @@ use super::*;
 /// The pseudo-packages a qualified name can start with (`CORE::Int`,
 /// `GLOBAL::Foo`, `OUR::Bar`): such a name is resolved at run time, not here.
 const PSEUDO_PACKAGES: &[&str] = &[
-    "CORE", "GLOBAL", "OUR", "MY", "OUTER", "CALLER", "CALLERS", "DYNAMIC", "UNIT", "SETTING",
-    "PROCESS", "COMPILING", "CLIENT", "LEXICAL", "OUTERS", "PARENT", "SELF",
+    "CORE",
+    "GLOBAL",
+    "OUR",
+    "MY",
+    "OUTER",
+    "CALLER",
+    "CALLERS",
+    "DYNAMIC",
+    "UNIT",
+    "SETTING",
+    "PROCESS",
+    "COMPILING",
+    "CLIENT",
+    "LEXICAL",
+    "OUTERS",
+    "PARENT",
+    "SELF",
 ];
 
 impl Interpreter {
