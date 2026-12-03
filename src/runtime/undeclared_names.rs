@@ -116,4 +116,19 @@ impl Interpreter {
         };
         self.undeclared_names_in(stmts, &declared, true, true, Some(&opaque))
     }
+
+    /// The first type-parameter argument of the mainline that names no type
+    /// (`my Array[Numerix] $x`), with its line. rakudo rejects it while
+    /// parsing, so it is reported alone, ahead of the CHECK-time list
+    /// (#20068). Like the term check, a unit that imports names the walk
+    /// cannot see is not judged.
+    // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
+    pub(crate) fn undeclared_type_arg_mainline(&self, stmts: &[Stmt]) -> Option<(String, i64)> {
+        let mut unseen = UnseenImports::default();
+        walk_stmts(&mut unseen, stmts);
+        if unseen.found {
+            return None;
+        }
+        self.first_undeclared_type_arg_in(stmts, &Self::unit_declared_types(stmts).types)
+    }
 }
