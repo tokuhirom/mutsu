@@ -726,6 +726,14 @@ impl Trace for MixinOverrides {
 }
 
 impl Trace for HashData {
+    /// ADR-18637 S1 for hashes (#19975): a write is about to happen, so a
+    /// snapshot of this node must stop being served.
+    // Cost: O(1).
+    #[inline]
+    fn note_mutable_access(&self) {
+        self.snapshot_version.bump();
+    }
+
     fn trace(&self, visit: &mut dyn FnMut(&ErasedGc)) {
         for v in self.map.values() {
             v.gc_trace(visit);

@@ -3314,6 +3314,16 @@ pub(crate) enum OpCode {
     /// (ADR-18637); anything else reads the upvalue and indexes it exactly as
     /// the unfused pair does.
     IndexUpvalue { index: u32, name_idx: u32 },
+    /// `GetUpvalue { index, name_idx }` fused with the associative
+    /// [`Self::Index`] that consumes it, `%var{$key}` for a key computed by
+    /// pure stack ops: the hash twin of [`Self::IndexUpvalue`]. Stack:
+    /// `[key] → [value]`.
+    ///
+    /// A present `Str`/`Int` key of a captured hash shared between threads is
+    /// then read from its cell's published snapshot (ADR-18637 for hashes,
+    /// #19975); anything else reads the upvalue and indexes it exactly as the
+    /// unfused pair does.
+    KeyUpvalue { index: u32, name_idx: u32 },
     /// Preserve an existing scalar cell in a List when indexing for `.VAR`.
     /// Other subscripts use the ordinary Index semantics.
     IndexVarRef { is_positional: bool },

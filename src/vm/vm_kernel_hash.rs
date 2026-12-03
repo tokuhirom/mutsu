@@ -135,12 +135,7 @@ fn plain_hash_node(
 #[inline(always)]
 fn read_value(interp: &Interpreter, slot: u32, key: i64) -> Option<Value> {
     let hash = plain_hash_node(interp, slot, false)?;
-    let key = DecimalKey::of(key);
-    let entry = hash.get(key.as_str())?;
-    match entry.view() {
-        ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Nil => None,
-        _ => Some(entry.clone()),
-    }
+    hash.plain_key_read(DecimalKey::of(key).as_str())
 }
 
 /// `%h{$int}` for a value that is a plain `Int`.
@@ -474,13 +469,7 @@ fn read_value_prefixed(
     key: i64,
 ) -> Option<Value> {
     let hash = plain_hash_node(interp, slot, false)?;
-    with_prefixed_key(code, prefix, key, |text| {
-        let entry = hash.get(text)?;
-        match entry.view() {
-            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Nil => None,
-            _ => Some(entry.clone()),
-        }
-    })
+    with_prefixed_key(code, prefix, key, |text| hash.plain_key_read(text))
 }
 
 /// `%h{"prefix$int"}` for a value that is a plain `Int`.
