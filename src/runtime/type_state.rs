@@ -101,6 +101,10 @@ pub(crate) struct TypeState {
     /// `registry_write_gen` (the answer reads the registry and the builtin
     /// catalog only). Its generation is `None` until first used.
     pub(crate) class_does_role_memo: std::cell::RefCell<ClassDoesRoleMemo>,
+    /// Per-type memo of whether a `$` parameter of that user nominal type
+    /// binds its value bare (`Interpreter::resolve_param_bind`), valid for
+    /// one `registry_write_gen` like `class_does_role_memo`.
+    pub(crate) nominal_bind_memo: std::cell::RefCell<NominalBindMemo>,
     /// Classes/roles hidden from package stash lookups (e.g. `Example2::.keys`).
     /// Populated when a `use X::Y` loads modules whose dependency chain neither
     /// declares a class matching the module name nor includes a `package X {}`
@@ -343,6 +347,7 @@ impl TypeState {
             swap_generations: Default::default(),
             attr_type_constraint_cache: Default::default(),
             class_does_role_memo: Default::default(),
+            nominal_bind_memo: Default::default(),
             package_stash_hidden: Default::default(),
             predictive_seq_iters: HashMap::new(),
             subset_predicate_cache: HashMap::new(),
@@ -421,6 +426,7 @@ impl TypeState {
             swap_generations: Default::default(),
             attr_type_constraint_cache: Default::default(),
             class_does_role_memo: Default::default(),
+            nominal_bind_memo: Default::default(),
             package_stash_hidden: self.package_stash_hidden.clone(),
             predictive_seq_iters: self.predictive_seq_iters.clone(),
             subset_predicate_cache: HashMap::new(),
@@ -472,6 +478,13 @@ impl TypeState {
             user_declared_classes: self.user_declared_classes.clone(),
         }
     }
+}
+
+/// See [`TypeState::nominal_bind_memo`].
+#[derive(Default)]
+pub(crate) struct NominalBindMemo {
+    pub(crate) generation: Option<u64>,
+    pub(crate) answers: rustc_hash::FxHashMap<crate::symbol::Symbol, bool>,
 }
 
 /// See [`TypeState::class_does_role_memo`].

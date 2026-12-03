@@ -258,8 +258,34 @@ impl Interpreter {
     /// compose `Iterable`. A subset answers for its refinee. Rakudo decides
     /// the same at compile time, from `nqp::istype($nomtype, Iterable)` (no
     /// user type is a supertype of `Iterable`).
-    // Cost: O(d) memoized role probes, d = subset nesting depth.
+    // Cost: O(1) once memoized for the current registry generation;
+    // otherwise O(d) role probes, d = subset nesting depth.
     fn user_type_skips_item_wrap(&self, name: &str) -> bool {
+        let sym = crate::symbol::Symbol::lookup(name)
+            .unwrap_or_else(|| crate::symbol::Symbol::intern(name));
+        let generation = self.registry_write_generation();
+        {
+            let mut memo = self.types.nominal_bind_memo.borrow_mut();
+            if memo.generation != Some(generation) {
+                memo.answers.clear();
+                memo.generation = Some(generation);
+            } else if let Some(hit) = memo.answers.get(&sym) {
+                return *hit;
+            }
+        }
+        let answer = self.user_type_skips_item_wrap_uncached(name);
+        if self.registry_write_generation() == generation {
+            self.types
+                .nominal_bind_memo
+                .borrow_mut()
+                .answers
+                .insert(sym, answer);
+        }
+        answer
+    }
+
+    // Cost: O(d) role probes, d = subset nesting depth.
+    fn user_type_skips_item_wrap_uncached(&self, name: &str) -> bool {
         let mut name = name.to_string();
         // A subset chain cannot be longer than the registry; the bound only
         // stops a cyclic `subset A of B; subset B of A` from looping.
