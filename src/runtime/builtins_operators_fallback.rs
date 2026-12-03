@@ -48,10 +48,11 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn call_function_fallback(
+    pub(crate) fn call_function_fallback_with(
         &mut self,
         name: &str,
         args: &[Value],
+        mut prefailed: Option<RuntimeError>,
     ) -> Result<Value, RuntimeError> {
         // The re-entrant (EVAL / embedded-block) twin of the VM-side increment
         // dispatch in `exec_call_func_op`: rank the native `++`/`--` candidate
@@ -72,7 +73,7 @@ impl Interpreter {
             .strip_prefix("prefix:<")
             .and_then(|s| s.strip_suffix('>'))
         {
-            if let Some(def) = self.resolve_function_with_alias(name, args)? {
+            if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
                 return self.call_routine_def(&def, args.to_vec());
             }
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
@@ -173,7 +174,7 @@ impl Interpreter {
             .strip_prefix("postfix:<")
             .and_then(|s| s.strip_suffix('>'))
         {
-            if let Some(def) = self.resolve_function_with_alias(name, args)? {
+            if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
                 return self.call_routine_def(&def, args.to_vec());
             }
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
@@ -453,6 +454,7 @@ impl Interpreter {
         // without it `sub pick(Int, Int)` lost `pick(1, "two")` to the native
         // `pick`, turning a binding failure into a silent success).
         let user_shadows_builtin = (Self::is_builtin_function(name)
+            && prefailed.is_none()
             && self
                 .resolve_function_with_alias(name, args)
                 .is_ok_and(|def| def.is_some()))
@@ -610,7 +612,7 @@ impl Interpreter {
         {
             return self.call_sub_value(sub_val, args.to_vec());
         }
-        if let Some(def) = self.resolve_function_with_alias(name, args)? {
+        if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
             // Collect remaining candidates for callsame/nextcallee/callwith.
             // Use all multi candidates (not just matching ones) because callwith()
             // can re-dispatch with different arguments.
