@@ -140,15 +140,21 @@ impl Interpreter {
     /// The `is default(...)` value of the variable `name` resolves to in the
     /// current scope, if it was declared with one.
     // Cost: O(1) expected.
-    /// `list` placed in the `@` array variable `name`: tagged with array
-    /// context and carrying the variable's `is default(...)` value and element
-    /// type, so `Array.default`/`.of` answer from the value (#14101).
-    // Cost: O(1) lookups plus the clone `with_array_context` makes.
+    /// `list` placed in the `@` array variable `name`: an `Array` whose
+    /// elements all still come from `list` (its lazy tail, ADR-19760),
+    /// carrying the variable's `is default(...)` value and element type, so
+    /// `Array.default`/`.of` answer from the value (#14101).
+    // Cost: O(1) lookups.
     pub(crate) fn lazy_array_value(&self, list: &crate::value::LazyList, name: &str) -> Value {
-        Value::lazy_list(crate::gc::Gc::new(list.with_array_descriptor(
-            self.var_default(name).cloned(),
-            self.var_type_constraint(name),
-        )))
+        let mut data = crate::value::ArrayData::new(Vec::new());
+        data.default = self.var_default(name).cloned().map(Box::new);
+        data.value_type = self.var_type_constraint(name);
+        data.lazy_tail = Some(Box::new(crate::value::LazyTail {
+            source: Value::lazy_list(crate::gc::Gc::new(list.clone())),
+            pulled: 0,
+            done: false,
+        }));
+        Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Lazy)
     }
 
     /// [`Self::lazy_array_value`], except that `raw` (the `Value` holding `list`)
