@@ -2902,7 +2902,7 @@ impl Interpreter {
                 } else if let Some(e) = proto_failed {
                     // The trivial proto's candidate resolution raised: that is
                     // the call's error, raised once (#20035).
-                    return Err(e);
+                    Err(e)
                 } else if self.has_proto_cached_sym(name, name_sym)
                     && let Some(result) =
                         self.vm_try_run_nontrivial_proto_body(name, args.clone(), compiled_fns)
