@@ -315,7 +315,7 @@ impl Interpreter {
                     && self
                         .stack
                         .last()
-                        .is_some_and(|top| crate::value::failure_class::is_failure_value(top))
+                        .is_some_and(crate::value::failure_class::is_failure_value)
                 {
                     self.stack.pop();
                     self.stack.push(Value::NIL);
