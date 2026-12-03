@@ -207,7 +207,10 @@ impl EqvInstanceHook for RakudoInstanceEqv<'_> {
         if let (Some(_), ValueView::Instance { class_name: cb, .. }) = (&mode, b.view())
             && cb == class_name
             && (self.is_exception_class(class_name)
-                || self.interp.cstruct_class_name(class_name.as_str()).is_some())
+                || self
+                    .interp
+                    .cstruct_class_name(class_name.as_str())
+                    .is_some())
         {
             if let Some(ra) = self.render_raku(a)
                 && let Some(rb) = self.render_raku(b)
