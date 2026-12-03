@@ -268,6 +268,9 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut result = instance;
         for (role_name, args) in Self::mixin_role_applications(mixins) {
+            if Self::already_composed(&result, &role_name) {
+                continue;
+            }
             // The instance is the fresh `Base` this construction made, so the
             // role is composed into it (a rebless into the mixin class, which
             // runs the mixin class's own BUILDPLAN), not into a copy. A
@@ -299,12 +302,24 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut result = instance;
         for (role_name, args) in Self::mixin_role_applications(mixins) {
+            if Self::already_composed(&result, &role_name) {
+                continue;
+            }
             let is_param = args.is_some();
             let args = args.unwrap_or_default();
             result = self.compose_role_on_value(result, &role_name, &args, is_param)?;
             result = self.stamp_role_application_group(result, std::slice::from_ref(&role_name));
         }
         Ok(result)
+    }
+
+    /// Whether the freshly constructed `instance` already carries `role` (a
+    /// role pun's instance is built doing it): constructing the type is not a
+    /// second application, which would layer the role again (#20004).
+    // Cost: O(1).
+    fn already_composed(instance: &Value, role: &str) -> bool {
+        matches!(instance.view(), ValueView::Mixin(_, overrides)
+            if overrides.contains_key(&crate::meta_ns::MetaNs::Role.owned_key_for_str(role)))
     }
 
     /// The roles a mixin carries, as `(role name, type arguments)`, in a
