@@ -3583,7 +3583,12 @@ impl Compiler {
                     // so `$_ = ...` / `s///` inside the block write back to `$x`.
                     // The declaration is wrapped in a `DoStmt`; the VarDecl name has
                     // no sigil for scalars (arrays/hashes carry `@`/`%`).
-                    let topic_decl_scalar = match topic {
+                    // Parentheses (`given (my $x = EXPR)`) change nothing.
+                    let mut decl_topic = topic;
+                    while let Expr::Grouped(inner) = decl_topic {
+                        decl_topic = inner;
+                    }
+                    let topic_decl_scalar = match decl_topic {
                         Expr::DoStmt(inner) => match inner.as_ref() {
                             Stmt::VarDecl { name, .. }
                                 if !name.starts_with('@')
