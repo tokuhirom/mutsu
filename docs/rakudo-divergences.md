@@ -581,6 +581,22 @@ A call the rewritten signature can bind (`g()` above) is not refuted on either,
 and both reach the run-time binder. A `multi` candidate with a user trait
 behaves the same way.
 
+A routine whose trait comes from a `use`d module is not refuted at compile time
+at all, even when the trait leaves the signature as written. mutsu runs a
+routine's trait in the BEGIN prologue only when the unit declares the
+`trait_mod` itself. An imported one runs when the declaration executes, after
+the CHECK-time report, so there is no post-trait signature to judge yet
+(#20089):
+
+```raku
+# OptTrait exports `multi trait_mod:<is>(Routine $r, :$noop!) { }`
+use OptTrait; say 1; sub f(Int $x) is noop { }; f("a")
+```
+
+- raku: `===SORRY!=== ... Calling f(Str) will never work with declared
+  signature (Int $x)`, and nothing runs.
+- mutsu: prints `1`, then the same message as a run-time error.
+
 - Reason: mutsu's judgment reads the declaration as written. Judging a
   rewritten signature would need a second model of every `Parameter` edit a
   trait can make through the MOP, and the binder must agree with it. Dropping
@@ -590,7 +606,8 @@ behaves the same way.
   §2 (Accepted 2026-12-02), "Changed in any way, or not readable: the
   refutation is dropped".
 - Refs: [#18874](https://github.com/tokuhirom/mutsu/issues/18874),
-  [#20040](https://github.com/tokuhirom/mutsu/issues/20040)
+  [#20040](https://github.com/tokuhirom/mutsu/issues/20040),
+  [#20089](https://github.com/tokuhirom/mutsu/issues/20089)
   (`src/runtime/static_refute_check/conditional.rs`).
 
 ## D. Implementation identity

@@ -69,8 +69,12 @@ accessor! {
 }
 
 /// The attribute `key` of the `Parameter` instance, `Nil` when it carries none.
+// Cost: O(m), m = mixin layers around the instance.
 fn attribute(target: &Value, key: &str) -> Answer {
-    let ValueView::Instance { attributes, .. } = target.view() else {
+    // A role mixed into the parameter (Deps' `$p does Injected`) wraps the
+    // same instance, whose attributes still answer (#20089).
+    let (core, _) = crate::value::routine_cell::peel_mixins(target);
+    let ValueView::Instance { attributes, .. } = core.view() else {
         return None;
     };
     let map = attributes.as_map();

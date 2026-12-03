@@ -34,7 +34,28 @@ pub(crate) fn defer_past_check_phase(
         });
     match verdict {
         Ok(refutations) if refutations.is_empty() => (Ok(()), None),
-        Ok(refutations) if check_phase => (Ok(()), Some(refutations)),
+        Ok(refutations) if check_phase => {
+            // A conditional refutation is judged by the signature the traits
+            // left, so its callee's traits must have run before the report:
+            // its declaration is in the BEGIN prologue. A routine whose trait
+            // is imported (Deps' `is injected`) is declared after it, and its
+            // call is left to the run-time binder (#20089).
+            let prologue = &stmts[..prologue_len.min(stmts.len())];
+            let refutations: Vec<_> = refutations
+                .into_iter()
+                .filter(|refutation| {
+                    refutation
+                        .conditions
+                        .iter()
+                        .all(|(name, declared)| declared_in(prologue, name, declared))
+                })
+                .collect();
+            if refutations.is_empty() {
+                (Ok(()), None)
+            } else {
+                (Ok(()), Some(refutations))
+            }
+        }
         Ok(refutations) => (
             super::report::grouped(
                 refutations
@@ -47,6 +68,26 @@ pub(crate) fn defer_past_check_phase(
         ),
         Err(error) => (Err(error), None),
     }
+}
+
+/// Whether `stmts` declare the routine `name` with the parameters `declared`
+/// (as written) among their scope members.
+// Cost: O(s * p), s = statements walked, p = parameters compared.
+fn declared_in(stmts: &[Stmt], name: &str, declared: &[ParamDef]) -> bool {
+    let wanted = params_hash(declared);
+    crate::ast::scope_members(stmts).any(|stmt| {
+        matches!(stmt, Stmt::SubDecl { name: decl, param_defs, .. }
+            if decl.resolve() == name && params_hash(param_defs) == wanted)
+    })
+}
+
+/// A hash of `params` as written.
+// Cost: O(p), p = the size of `params`.
+fn params_hash(params: &[ParamDef]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    params.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl Interpreter {
@@ -115,6 +156,15 @@ impl Interpreter {
         if let Some(candidate) = self.declared_candidate_sub(name, declared) {
             return Some(candidate);
         }
+        // The routine the program reaches as `&name`, whose signature the
+        // trait saw and may have rewritten in place (Deps' `is injected` sets
+        // each Parameter's `$!flags` optional, #20089), under any role the
+        // trait mixed in. A Sub rebuilt from the declaration would show the
+        // signature as written.
+        let (routine, _) = crate::value::routine_cell::peel_mixins(&self.resolve_code_var(name));
+        if matches!(routine.view(), ValueView::Sub(_)) {
+            return Some((*routine).clone());
+        }
         let def = self.resolve_function(name)?;
         Some(self.sub_value_from_function_def((*def).clone()))
     }
@@ -123,9 +173,10 @@ impl Interpreter {
 /// Whether the `Parameter` `current` binds as `written` does: the same
 /// `$!flags` word (optionality, named-ness, slurpiness, `is rw`/`copy`/`raw`,
 /// ...), name and type.
-// Cost: O(1).
+// Cost: O(m), m = mixin layers around `current`.
 fn same_parameter(current: &Value, written: &Value) -> bool {
-    let current = current.deref_container();
+    // A role mixed into the parameter wraps the instance the trait edited.
+    let (current, _) = crate::value::routine_cell::peel_mixins(&current.deref_container());
     let (ValueView::Instance { attributes: a, .. }, ValueView::Instance { attributes: b, .. }) =
         (current.view(), written.view())
     else {
