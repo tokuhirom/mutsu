@@ -151,7 +151,9 @@ impl Interpreter {
         if var_name.is_some_and(|name| name.starts_with('@')) {
             let reified = match value.view() {
                 ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => Some(items.to_vec()),
-                ValueView::Slip(items) => Some(items.to_vec()),
+                // A one-item Slip of an unreifiable lazy list (`|(1..*)`) is
+                // stored lazily, as the list itself is (below).
+                ValueView::Slip(items) if !Self::is_lazy_array_slip(&items) => Some(items.to_vec()),
                 // A finite Range (`my Int @a = 1..7`) is reified here too, so
                 // the per-element check further below inspects the actual
                 // values. Without this, a finite Range fell through to the
@@ -234,8 +236,13 @@ impl Interpreter {
         }
         // A genuinely-lazy list bound to a *boxed* typed array stays lazy; accept it
         // without eager element checking (its elements are checked on reification).
+        // So do an unbounded Range (`my Int @t = 1..*`) and a slip of a lazy
+        // list (`|(1..*)`): the store makes each the array's lazy tail
+        // (ADR-19760), which checks every element it reifies (#20119).
         if var_name.is_some_and(|name| name.starts_with('@'))
-            && matches!(value.view(), ValueView::LazyList(_))
+            && (matches!(value.view(), ValueView::LazyList(_))
+                || runtime::unbounded_range::lazy_list(&value).is_some()
+                || matches!(value.view(), ValueView::Slip(items) if Self::is_lazy_array_slip(&items)))
         {
             return Ok(());
         }

@@ -405,3 +405,16 @@ impl Interpreter {
         }
     }
 }
+
+impl Interpreter {
+    /// Whether a Slip's `items` are the one-item Slip `|` makes of a lazy
+    /// list an `@` store keeps lazy (`my @a = |(1..*)`, see
+    /// `exec_make_slip_op`): the store makes that list the array's tail.
+    // Cost: O(1).
+    pub(crate) fn is_lazy_array_slip(items: &[Value]) -> bool {
+        matches!(
+            items,
+            [only] if matches!(only.view(), ValueView::LazyList(l) if l.preserve_lazy_on_array_assign())
+        )
+    }
+}
