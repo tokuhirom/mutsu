@@ -5,7 +5,7 @@ use Test;
 # submethod runner took any `return` for the submethod's own and swallowed it,
 # so the routine went on (Grid's `has-subgrid` answered a column count for an
 # index list that is not a subgrid).
-plan 6;
+plan 9;
 
 role R { submethod BUILD { die "r" } }
 
@@ -26,3 +26,15 @@ is sized([1, 2, 3], 4), -1, 'and one whose BUILD dies';
 role Q { submethod BUILD { return; die "never" } }
 my $q = 5;
 lives-ok { $q does Q }, 'the submethod\'s own return still ends it';
+
+role T { submethod TWEAK { die "t" } }
+sub tweak-dies { my $a = 1; $a does T; "ok"; CATCH { default { return "tweak" } } }
+is tweak-dies(), "tweak", 'a TWEAK that dies, too';
+
+role S { submethod BUILD { die "s"; CATCH { default { return } } } }
+sub own-catch { my $a = 1; $a does S; "own" }
+is own-catch(), "own", 'a CATCH inside BUILD still ends only BUILD';
+
+my %h;
+sub hash-target { %h does R; "ok"; CATCH { default { return "hash" } } }
+is hash-target(), "hash", 'a hash target';

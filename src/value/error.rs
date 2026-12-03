@@ -549,6 +549,16 @@ impl RuntimeError {
     pub(crate) fn catch_return_passes_frame(&self, frame_index: usize) -> Option<bool> {
         self.catch_return_depth().map(|depth| frame_index >= depth)
     }
+    /// Whether this is a `return` a `CATCH` of another routine raised at the
+    /// throw site (ADR-19969: also inside a nested VM run). A boundary that
+    /// runs user code with no routine frame of its own (a role submethod run
+    /// by `does`) lets it pass to that routine rather than take it as its
+    /// own `return` (#20090). A `CATCH` in the same routine as the throw sets
+    /// no depth, so its `return` still ends the code it is in.
+    // Cost: O(1).
+    pub(crate) fn is_outer_catch_return(&self) -> bool {
+        self.is_return() && self.catch_return_depth().is_some()
+    }
     pub(crate) fn set_catch_inline_verdict(&mut self, v: Option<(u64, CatchInlineVerdict)>) {
         self.cold_mut().catch_inline_verdict = v;
     }

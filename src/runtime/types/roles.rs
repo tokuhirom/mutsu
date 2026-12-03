@@ -1375,9 +1375,10 @@ fn attr_env_key(sigil: char, attr_name: &str) -> String {
 impl Interpreter {
     /// Whether `err` is the role submethod's own `return`, which ends the
     /// submethod: not a `return` an outer `CATCH` raised while handling an
-    /// exception thrown inside it, which belongs to that handler's routine.
+    /// exception thrown inside it, which belongs to that handler's routine
+    /// (`RuntimeError::is_outer_catch_return`).
     // Cost: O(1).
     fn ends_role_submethod(err: &RuntimeError) -> bool {
-        err.is_return() && err.raised_by_catch().is_none()
+        err.is_return() && !err.is_outer_catch_return()
     }
 }
