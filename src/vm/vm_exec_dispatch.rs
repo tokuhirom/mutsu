@@ -5238,9 +5238,8 @@ impl Interpreter {
             OpCode::SupplyBodyDone => {
                 return Err(RuntimeError::supply_body_done_signal());
             }
-            // Cost: O(c + r), c = the subset chain of the type, r = the roles and
-            // parents a class-does-role walk visits (memoized per registry
-            // generation).
+            // Cost: O(1) once the type's answer is memoized for the registry
+            // generation; O(d) role probes otherwise, d = subset nesting depth.
             OpCode::ReadonlyParamCellTyped(type_idx) => {
                 self.exec_readonly_param_cell_typed_at(code, *type_idx, ip)?;
             }

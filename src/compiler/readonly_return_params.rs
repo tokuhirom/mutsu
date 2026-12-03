@@ -61,20 +61,16 @@ fn nominal_base(raw: &str) -> &str {
 }
 
 /// The nominal type of a parameter whose itemization only the type registry
-/// can answer: a name that is neither in [`param_type_itemizes`]' table nor a
-/// CORE type (a user class or role, a subset). A subset of `Any` or a class
-/// doing `Iterable` itemizes in rakudo, a plain user class does not
-/// (`OpCode::ReadonlyParamCellTyped`, #20065).
-// Cost: O(|type_name|).
+/// can answer: a user class, role or subset, which the CORE catalog does not
+/// know (`vm_scalar_param_bind::nominal_type_skips_item_wrap` is `None`). Its
+/// bare return is decided at run time (`OpCode::ReadonlyParamCellTyped`,
+/// #20065) by the same resolver the binder uses (#20151).
+// Cost: O(|type_name|) plus O(m) for a catalog type, m = its MRO length.
 pub(crate) fn param_user_type(type_name: Option<&str>) -> Option<&str> {
+    use crate::vm::vm_scalar_param_bind::{nominal_base, nominal_type_skips_item_wrap};
     let raw = type_name?;
-    let base = nominal_base(raw);
-    (!param_type_itemizes(Some(raw))
-        && !base.is_empty()
-        && base.as_bytes()[0].is_ascii_uppercase()
-        && crate::builtin_types::catalog::builtin_type_info(base).is_none()
-        && !crate::known_types::is_known_type_constraint(base))
-    .then_some(base)
+    (!param_type_itemizes(Some(raw)) && nominal_type_skips_item_wrap(raw).is_none())
+        .then(|| nominal_base(raw))
 }
 
 /// The plain (non-`rw`/`raw`/`copy`) scalar parameters of a routine or block
