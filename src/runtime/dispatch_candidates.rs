@@ -417,7 +417,18 @@ impl Interpreter {
         // not out-ranked by a candidate that did match. Deciding that needs the
         // winner, so the exception is parked here until the ranking below.
         let mut threw: Option<(Arc<FunctionDef>, RuntimeError)> = None;
+        // A tier holding a refined candidate is trial-bound in declaration
+        // order: rakudo stops at the first candidate that binds, so neither a
+        // candidate of a later tier nor one of the same tier declared after a
+        // bound one is ever tried, and its `where` never runs (#20064). The
+        // tier and the earliest declaration that bound in it.
+        let mut trial_bound_first: Option<(u32, u64)> = None;
         for (key, def) in ranked {
+            if let Some((tier, decl)) = trial_bound_first
+                && (key.tier > tier || (key.tier == tier && key.decl_order > decl))
+            {
+                continue;
+            }
             // Strictly wider than the narrowest candidate that already bound:
             // every candidate from here on is too, since the list is sorted.
             // Not for one that is incomparable with it (#11943): that one may
@@ -472,6 +483,12 @@ impl Interpreter {
                 // No fingerprint filter here: `ranked` is already unique by
                 // fingerprint (see the `retain` above), so every match is a
                 // distinct declaration.
+                if key.tier_bind_check {
+                    trial_bound_first = Some(match trial_bound_first {
+                        Some((tier, decl)) if tier == key.tier => (tier, decl.min(key.decl_order)),
+                        _ => (key.tier, key.decl_order),
+                    });
+                }
                 best_key.get_or_insert(key);
                 matches.push((key, def));
             }
