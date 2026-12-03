@@ -4,19 +4,37 @@ use crate::value::ValueView;
 
 impl Interpreter {
     /// Look up the PredictiveIterator backing a `Seq.new(iterator)` by seq_id.
-    /// Prefers the non-scoped `predictive_seq_iters` map (survives scope), then
-    /// falls back to the legacy env key for any in-scope registrations.
     /// `pub(crate)` (not `pub(in crate::runtime)`): also read by
     /// `vm::vm_helpers_lazy`'s ADR-0034 dispatch guard, which must recognize
     /// and skip this placeholder body BEFORE `dispatch_tail`/`.Numeric` get a
     /// chance to resolve it (see that call site's comment).
+    // Cost: O(1) expected.
     pub(crate) fn predictive_seq_iter_for(&self, seq_id: usize) -> Option<Value> {
-        if let Some(iter) = self.types.predictive_seq_iters.get(&seq_id) {
-            return Some(iter.clone());
-        }
-        self.env
-            .get(&MetaNs::PredictiveSeqIter.key_for_id(seq_id as u64))
-            .cloned()
+        self.types
+            .predictive_seq_iters
+            .get(&seq_id)
+            .filter(|entry| entry.life.is_alive())
+            .map(|entry| entry.iterator.clone())
+    }
+
+    /// Record the PredictiveIterator `seq` was built from, keyed by its
+    /// identity, with a weak handle on it so the key cannot be reused by a
+    /// later Seq (#20061). Entries of Seqs that are gone are dropped first.
+    // Cost: O(n), n = recorded entries (the sweep); predictive Seqs are rare.
+    pub(crate) fn record_predictive_seq_iter(
+        &mut self,
+        seq: &std::sync::Arc<crate::value::SeqBody>,
+        iterator: Value,
+    ) {
+        let table = &mut self.types.predictive_seq_iters;
+        table.retain(|_, entry| entry.life.is_alive());
+        table.insert(
+            seq.identity(),
+            crate::runtime::type_state::PredictiveSeqIter {
+                life: seq.life(),
+                iterator,
+            },
+        );
     }
 
     /// Cost: O(k), k = elements requested (1 for `.tail`), on an Array, a List or a
@@ -45,7 +63,6 @@ impl Interpreter {
             && items.is_empty()
         {
             let seq_id = items.identity();
-            let key = MetaNs::PredictiveSeqIter.key_for_id(seq_id as u64);
             if let Some(iterator) = self.predictive_seq_iter_for(seq_id) {
                 let iter_slot = "$mutsu_predictive_tail_iterator";
                 let saved_iter = self.env.get(iter_slot).cloned();
@@ -119,12 +136,8 @@ impl Interpreter {
                             }
                         }
                     }
-                    // Persist the advanced iterator state in both the non-scoped
-                    // map (authoritative, survives scope) and the legacy env key.
-                    self.types
-                        .predictive_seq_iters
-                        .insert(seq_id, updated_iter.clone());
-                    self.env.insert(key, updated_iter);
+                    // Persist the advanced iterator state.
+                    self.record_predictive_seq_iter(&items, updated_iter);
                 }
                 if let Some(prev) = saved_iter {
                     self.env.insert(iter_slot.to_string(), prev);

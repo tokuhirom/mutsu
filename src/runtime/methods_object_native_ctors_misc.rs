@@ -1,5 +1,4 @@
 use super::*;
-use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 
 impl Interpreter {
@@ -196,8 +195,7 @@ impl Interpreter {
     /// — and thus `$!` — is identical at the call site).
     /// VM-native construction for `Seq.new($iterator?)`. Construction reads and
     /// writes only VM-owned state: a `PredictiveIterator` argument is stashed in
-    /// the `predictive_seq_iters` carrier table (plus an `__mutsu_*` env side
-    /// table so the association survives sub/block returns), any other iterator
+    /// the `predictive_seq_iters` carrier table, any other iterator
     /// (built-in or user-defined `does Iterator`) is registered as a deferred
     /// (lazy) iterator keyed off the new Seq's own Arc — pulled only when the Seq
     /// is consumed — and the no-arg form yields a pre-consumed Seq. No FS / process / user
@@ -219,16 +217,9 @@ impl Interpreter {
                 // predictive role) returned nothing at all.
                 let seq = Value::seq_deferred(crate::value::SeqSource::Iterator(iterator.clone()));
                 if let ValueView::Seq(items) = seq.view() {
-                    let seq_id = items.identity();
                     // Store off the scoped env so the association
                     // survives sub/block returns (see field docs).
-                    self.types
-                        .predictive_seq_iters
-                        .insert(seq_id, iterator.clone());
-                    self.env.insert(
-                        MetaNs::PredictiveSeqIter.key_for_id(seq_id as u64),
-                        iterator.clone(),
-                    );
+                    self.record_predictive_seq_iter(&items, iterator.clone());
                 }
                 return seq;
             }
