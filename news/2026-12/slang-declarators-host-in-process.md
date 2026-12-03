@@ -16,11 +16,9 @@ the program at the production's position:
   when the code runs, as rakudo's compile-time closures are. A Qwiratry `wrapper` sees a `my` of
   the subtest that declares it, on every run of that subtest.
 
-Two more fixes came with this:
-
-- A module whose export scan runs during the parse (a cold cache) no longer leaks its
-  `unit role X;` into the importing program.
-- A package whose body ran a declarator action composes when the parser closes it, also when the
-  parse ran the action in an attempt it backtracked from.
+A package whose body ran a declarator action composes when the parser closes it, also when the
+parse ran the action in an attempt it backtracked from. A top-level `use` whose module exports
+routines now really imports at parse time: before, a check mistook the names the `use` itself
+registered for the program's own declarations and skipped the import.
 
 The assertions #20030 set aside are back. Qwiratry, Grammar::BNF and EEL match rakudo.

@@ -283,4 +283,8 @@ and that cost falls only on scopes that hold a parse-time minted object.
     statement of its own (`foo(my $x)`) has no key.
 - **Composition order.** The compose trigger records which packages ran a declarator action in their
   body. A per-statement action count missed an action the parse ran in an attempt it backtracked
-  from.
+  from. It tests package-block nesting only (`in_package_body`), not the unit package, which a cold
+  export scan can leak into the importer (#20130).
+- **Built-in operator protos.** A `use` whose module exports a `proto` of a built-in operator keeps
+  its run-time import: the registry path of a parse-time import loses the proto's shadowing of the
+  core operator (#20131).
