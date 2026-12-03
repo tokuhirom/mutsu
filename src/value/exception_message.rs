@@ -403,19 +403,22 @@ fn attr_str_or(attrs: &AttrMap, key: &str, default: &str) -> String {
 // Cost: O(m), m = chars of the message.
 pub(crate) fn undeclared_message(what: &str, symbol: &str, suggestions: &[String]) -> String {
     let msg = format!("{} '{}' is not declared", what, symbol);
-    match suggestions {
-        [] => crate::word_wrap::naive_word_wrap(
-            &format!(
+    // rakudo's `X::Undeclared.message` wraps the whole text
+    // (`.naive-word-wrapper`), the suggestions included (#20056).
+    let msg = match suggestions {
+        [] if what == "Variable" => {
+            format!(
                 "{msg}. Perhaps you forgot a 'sub' if this was intended to be part of a signature?"
-            ),
-            72,
-        ),
+            )
+        }
+        [] => msg,
         [one] => format!("{msg}. Did you mean '{one}'?"),
         many => {
             let quoted: Vec<String> = many.iter().map(|s| format!("'{}'", s)).collect();
             format!("{msg}. Did you mean any of these: {}?", quoted.join(", "))
         }
-    }
+    };
+    crate::word_wrap::naive_word_wrap(&msg, 72)
 }
 
 fn suggestion_list(v: &Value) -> Vec<String> {
