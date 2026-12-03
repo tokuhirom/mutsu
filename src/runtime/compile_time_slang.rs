@@ -67,10 +67,22 @@ impl Interpreter {
         });
         // A declarator production's action works on the code object or
         // package it declares (`$method.meta-object does Tallied`, EEL's
-        // `pattern`, a `FOREIGN-LANG` package): the object is minted at parse
-        // time and the unit adopts it (ADR-19903). A module whose compile does
-        // that is not cached (`decl_plan::compile_class_body_plan`), so no
-        // precompiled form has to carry the minted object (§5).
+        // `pattern`, a `FOREIGN-LANG` package), and often on state the
+        // enclosing package's `compose` reads (Qwiratry's `mold` registers into
+        // a list its `transformer` HOW collects when the package closes), or on
+        // packages the unit declares as well (Grammar::BNF's stub packages).
+        // Rakudo runs the actions and the package declarations at parse time,
+        // interleaved. mutsu declares and composes a package only when the
+        // unit runs, so an action run at parse time would run ahead of all of
+        // them (#19948). Such a slang keeps the activation interpreter's host,
+        // whose actions the unit replays (ADR-17243, ADR-17741) at the
+        // declaration's run-time position, just before its package composes.
+        // TODO: declare and compose a package when the parser closes its body
+        // (ADR-19959); then declarator slangs are hosted here, their
+        // meta-objects minted at parse time (ADR-19903), and the replays go.
+        if hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
+            return Ok(());
+        }
 
         let mut declarators: Vec<_> = self
             .regex_state
@@ -145,4 +157,16 @@ impl Interpreter {
             exports: Vec::new(),
         })
     }
+}
+
+/// Whether `rule`, a production a slang overrides, is a declarator whose action
+/// the unit replays against the object it declares (`routine-declarator`,
+/// `scope-declarator`, `package-declarator`): see `load_activating_slang`.
+// Cost: O(n), n = length of `rule`.
+fn declares_through_host(rule: &str) -> bool {
+    let category = rule.split(':').next().unwrap_or(rule);
+    matches!(
+        category,
+        "routine-declarator" | "scope-declarator" | "package-declarator" | "package_declarator"
+    )
 }
