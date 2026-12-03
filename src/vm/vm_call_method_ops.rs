@@ -1983,14 +1983,21 @@ impl Interpreter {
         } else {
             target
         };
-        // An `Array` with a lazy tail reads as its lazy view (ADR-19760).
+        // An `Array` with a lazy tail reads its elements through its lazy
+        // view, and answers identity questions itself (ADR-19760 §6).
+        let receiver = target.clone();
         let target = self.lazy_tail_mut_receiver(target, method, &args)?;
         // A lazy receiver's pull answers first: the placeholders of
         // `gist`/`Str`/`raku`, `cache`, `values`, and the refusals of the
         // counting methods (the lazy step, ADR-13891).
         if !target.is_lazy_match_value()
             && let ValueView::LazyList(ll) = target.view()
-            && let Some(answer) = self.lazy_receiver_pull(&target, &ll, method, &args)
+            && let Some(answer) = self.lazy_receiver_pull(
+                Self::lazy_step_receiver(&receiver, &target),
+                &ll,
+                method,
+                &args,
+            )
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "lazy-pull");
             self.stack.push(answer?);
