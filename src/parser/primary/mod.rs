@@ -255,6 +255,15 @@ pub(crate) fn unit_text_at(input: &str) -> Option<(std::sync::Arc<str>, usize)> 
     })
 }
 
+/// The address and length of the buffer being parsed.
+// Cost: O(1).
+pub(crate) fn parsing_buffer() -> (usize, usize) {
+    ORIGINAL_SOURCE.with(|s| {
+        let origin = s.borrow();
+        (origin.ptr, origin.len)
+    })
+}
+
 /// Set the original source for $?LINE computation.
 pub(super) fn set_original_source(source: &str) {
     let newlines = newline_index(source);

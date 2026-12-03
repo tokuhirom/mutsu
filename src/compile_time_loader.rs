@@ -110,11 +110,17 @@ pub(crate) struct UnitAtParse<'a> {
     /// `BEGIN` (by the compiler's name), each with the value an earlier
     /// parse-time `BEGIN` left in it, or `None` while none has.
     pub(crate) vars: &'a [(String, Option<crate::value::Value>)],
+    /// The `BEGIN` stands in a block, a routine or a package body rather
+    /// than at the unit's top level: only a `Str.AST` unit runs such a one
+    /// at parse time (ADR-18342 slice 4), and it reaches none of the unit's
+    /// variables and none of the caller's.
+    pub(crate) nested: bool,
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,
 /// `postfix:<USD>`) and, for an operator declared with `is tighter` / `is
 /// looser` / `is equiv` / `is assoc`, its `Routine.prec` record.
+#[derive(Clone)]
 pub(crate) struct LoadedExport {
     pub(crate) name: String,
     pub(crate) op_prec: Option<crate::op_prec::OpPrec>,
@@ -334,22 +340,28 @@ pub(crate) fn compose_package(decl: &crate::ast::Stmt, uses: &[crate::ast::Stmt]
 }
 
 thread_local! {
-    /// How many declarator slang actions an in-process host has run on this
-    /// thread (ADR-19959 slice 2): a package whose body ran one composes when
-    /// the parser closes it.
-    static DECLARATOR_ACTIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The packages whose bodies ran a declarator slang action in an
+    /// in-process host on this thread (ADR-19959 slice 2): such a package
+    /// composes when the parser closes it.
+    static DECLARATOR_PACKAGES: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
 }
 
-/// Note that an in-process slang host ran a declarator production's action.
-// Cost: O(1).
-pub(crate) fn note_declarator_action() {
-    DECLARATOR_ACTIONS.with(|count| count.set(count.get() + 1));
+/// Note that an in-process slang host ran a declarator production's action in
+/// the body of `package` (the statement package of the production). Kept by
+/// package rather than counted per statement: the parse may run the action in
+/// an attempt it backtracks from and keep the production's result.
+// Cost: O(n) expected, n = length of `package`.
+pub(crate) fn note_declarator_action(package: &str) {
+    DECLARATOR_PACKAGES.with(|packages| {
+        packages.borrow_mut().insert(package.to_string());
+    });
 }
 
-/// How many declarator actions in-process hosts have run so far on this thread.
-// Cost: O(1).
-pub(crate) fn declarator_actions() -> u64 {
-    DECLARATOR_ACTIONS.with(std::cell::Cell::get)
+/// Whether a declarator action ran in the body of `package`, forgetting it.
+// Cost: O(n) expected, n = length of `package`.
+pub(crate) fn take_declarator_action(package: &str) -> bool {
+    DECLARATOR_PACKAGES.with(|packages| packages.borrow_mut().remove(package))
 }
 
 /// The routine `&name` resolves to at this point of the parse (see

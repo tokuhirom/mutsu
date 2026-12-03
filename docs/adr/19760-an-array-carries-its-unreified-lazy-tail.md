@@ -1,6 +1,7 @@
 # ADR-19760: An `Array` carries its unreified lazy tail; `@a = <lazy>` stores into the same `ArrayData`
 
-- **Status**: Accepted (2026-12-03, the maintainer approved PR #19984)
+- **Status**: Accepted (2026-12-03, the maintainer approved PR #19984); §6 amendment Accepted
+  (2026-12-03, the maintainer chose Option C on PR #20132)
 - **Issue**: [#19760](https://github.com/tokuhirom/mutsu/issues/19760)
 - **Related**: [ADR-0034](0034-seq-reification-is-in-place-and-distinct-from-consumption.md),
   [ADR-0119](0119-seq-sources-pulled-a-prefix-at-a-time.md),
@@ -142,3 +143,61 @@ Each stage is a green PR.
   accessor, which can re-enter the interpreter while the caller holds a borrow of the
   `ArrayData`. Rejected for now. D2's explicit VM-layer primitive keeps that re-entry visible at
   each call site.
+
+## 6. Amendment (Accepted, 2026-12-03): how a lazy-tailed `Array` is read, before S3
+
+### 6.1 Where S2 left things
+
+S2 is done. Every `@` store and every Array-valued expression now builds an `Array` with a tail. The stores are `my`/`our`/global `@`, attributes and `state`. The expressions are `[lazy]`, `.Array` and a lazy slurpy. They all go through one constructor, `Value::lazy_tailed_array` (#20036, #20045, #20108, #20125, #20129).
+
+An array-context `LazyList` (`LazyList::array_context`) is still produced in three places:
+
+1. **`@a := LIST`** (`lazy_array_value_shared`). A binding keeps the list it is given: `my @i := (lazy 1,).cache` is a `List` on rakudo.
+2. **The destructuring staging temp** (`infinite_range_to_staging_list`). It is the RHS list the destructure pulls from, not a user Array.
+3. **The lazy view of a tailed Array** (`lazy_array_view` → `lazy_concat_pipe(parts, true)`). The readers that already answer a lazy list take this view in place of the Array:
+   - non-mutating method calls (`lazy_array_receiver_view`)
+   - `for` iteration
+   - `|@a`
+   - the sequence operator's seeds
+   - reductions
+
+S3 was to retire `restore_lazy_array_slot` (3 sites) and the array-context arms: 39 `in_array_context()` reads in 27 files. Point 3 blocks that. The view is itself an array-context `LazyList`, so the arms still serve every tailed Array.
+
+### 6.2 What the flag answers on the view
+
+**Experiment** (main at 25d883b30b): build the view without the flag (`lazy_concat_pipe(parts, false)`) and run `t/collections` and `t/types`. 13 files fail, all in `t/collections/lazy-seq/`. Every failure is a question about the **Array's own identity**, not about its elements:
+
+| question | with the flag | without |
+| --- | --- | --- |
+| `.gist`, `.Str` | `[...]` | `(...)` |
+| `.raku` | `[...]` | `(1, 2, 3, …)`, a prefix |
+| `.default`, `.of` (the descriptor) | answered | `No such method 'default' for invocant of type 'Seq'` |
+| the type in `X::Cannot::Lazy` (`.sum`, `.pick`) | `onto a Array` | `onto a Seq` / `onto a List` |
+
+Element-producing readers (`map`, `grep`, `head`, `first`, iteration, slip, reductions, sequence seeds) answered the same either way.
+
+### 6.3 Options
+
+- **A. Keep the flagged view (status quo).** Nothing to change. The array-context arms then stay for good, because every tailed Array reaches them through its view. S3 shrinks to removing the arms that only the old `@`-slot `LazyList` used, and those cannot be told apart from the ones the view needs. Two representations of "a lazy Array" stay, which is the band-aid this ADR set out to remove.
+- **B. Readers take the `Array` directly.** Teach each `Array` method, and each VM reader, to pull through `reify_array_to` instead of reading a view. This is the most direct option, but it is large. It means a tail-aware implementation of every element-producing method that the lazy step (ADR-13891) already answers for lazy lists, so it duplicates that layer. That breaks the one-implementation rule for primitives (ADR-0117/0118).
+- **C. Split by question (recommended).** The view is a plain lazy pipe with no flag, used only for **element** questions. **Identity** questions are answered by the `Array` itself, before any view is built. That set is: `gist`, `Str`, `raku`, `WHAT`, `WHICH`, `default`, `of`, the receiver type of an `X::Cannot::Lazy` refusal, and the mutators already excluded.
+  - Most of this exists already. `lazy_array_receiver_view` keeps the Array for `WHICH`/`WHAT`/`VAR` and the mutators. The value layer renders an `ArrayKind::Lazy` Array as `[...]` (`gist.rs`, `display.rs`, `raku_repr.rs`, `collection_gist.rs`, `mu_str.rs`, `render_names.rs`).
+  - So C moves a few more names to the Array side:
+    - `gist`/`Str`/`raku`/`default`/`of`
+    - the refusal type, passed to the lazy step as the receiver's type name rather than read from the list
+
+  With the view unflagged, the remaining array-context producers are points 1 and 2 of §6.1:
+  - A binding then binds the plain list.
+  - The staging temp gets its own marker, or reads the list without one.
+
+  After that the array-context arms have no producer and S3 can delete them.
+
+### 6.4 Recommendation and staging
+
+Option C, as three green PRs:
+
+1. **S3a.** Route the identity questions of §6.2 to the Array: extend `lazy_array_receiver_view`'s exclusions, and give the lazy step's refusal the receiver's type name. Then build the view without the flag. The 13 files of §6.2 are the pins.
+2. **S3b.** A binding keeps its plain list. The staging temp stops using `array_context`.
+3. **S3c.** Delete `restore_lazy_array_slot` and the array-context arms. Their producers are gone, so `make check-*`, `t/` and roast catch any arm still reached.
+
+Each stage is checked against rakudo with the same probes, and C adds no new representation. The risk is the one §4 names for S2: a reader missed in S3a renders a tailed Array as a list (`(...)`). That is deterministic and pinned by the files above, not flaky.

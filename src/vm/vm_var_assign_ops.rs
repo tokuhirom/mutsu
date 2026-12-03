@@ -1106,7 +1106,7 @@ impl Interpreter {
             // container keeps its own `is default(...)`, and every element of
             // the new contents is a present one -- iterating the RHS yields a
             // hole as its default (or `Any`), never as an absence.
-            new_data.settle_for_list_assignment();
+            new_data.settle_for_list_assignment(kind);
             new_data.default = old_gc.default.clone();
             // The descriptor belongs to the destination container, not to the
             // source whose node was cloned: `@e = @a; @e.name` is `@e`.

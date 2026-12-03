@@ -236,6 +236,31 @@ amendment:
   carried `Int` slot are admitted, with their readonly check made at entry. `+&`, `+|`, `+^` and
   `%` are admitted on two `Int`s.
 
+### Amendment A2 (accepted 2026-12-03; proposed 2026-12-03): a parameter returned bare, with its Scalar
+
+#17094 makes a routine that returns one of its plain `$` parameters bare (`return $n`, a tail
+`$n`) hand out that parameter's read-only `Scalar`, as rakudo does. The bytecode marks such a
+read with `OpCode::ReadonlyParamCell`, which D1's closed list did not admit. Without it, `fib` and
+`tak` lost their kernels: their JIT-on rows went from ~52M to ~5.4G Ir. rakudo keeps the Scalar
+through a pass-through (`sub g($n) { s($n) }; g(1).VAR` is `Scalar`), so a kernel cannot simply
+drop the marker. The amendment:
+
+- **`ReadonlyParamCell` is admitted on an i64 operand** and lowers to nothing. The abstract stack
+  records where an i64 came from: a parameter cell, a kernel call's result, or anything else.
+- **The result carries one bit beside the i64.** `KernelCtx` gains `ret_param: u32`. Every
+  `Return` writes it, so the native ABI's `-> i64` is unchanged:
+  - `1` when the returned value is a `ReadonlyParamCell`;
+  - left as the callee wrote it when the value is a kernel call's result, so a tail call passes
+    the callee's Scalar through;
+  - `0` otherwise.
+- **The kernel→interpreter boundary wraps.** The light call path's kernel entry reads the bit
+  after a successful (non-bailing) run. When it is set, it hands out a fresh read-only `Scalar`
+  around the `Int`, exactly as `OpCode::ReadonlyParamCell` does. Inside a kernel the bit is never
+  observed: a call result there is only ever combined arithmetically or returned. The admitted op
+  list has nothing that could see a container.
+
+A bail is unaffected: the rerun on the generic path produces the Scalar itself.
+
 ## 3. Consequences
 
 - The rows of §1.1 should end up within a small factor of rakupp, or ahead of it: a kernel call

@@ -497,6 +497,11 @@ impl Interpreter {
         let index = self.stack.pop().unwrap();
         let target = self.stack.pop().unwrap();
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);
+        // A lazy-tailed Array reifies far enough for the index before the
+        // deferred element container reads `items` (ADR-19760).
+        if is_positional {
+            self.reify_array_for_index(&target, &index)?;
+        }
 
         // A typed-key object hash checks the key, and a shaped / native array
         // the bounds, on the plain read; the deferred container path below
@@ -970,55 +975,28 @@ impl Interpreter {
 
     /// The associative twin of [`Interpreter::index_fast_path_element`]:
     /// `%h{$k}` for a plain `Str` or `Int` key that is PRESENT in a hash with
-    /// no object-hash key type. A plain hash keys an `Int` by its decimal
-    /// `Str`, so an `Int` key is looked up by that text, formatted on the
-    /// stack instead of into a fresh `String` (#19289).
-    ///
-    /// A present entry answers itself whatever metadata the hash carries, so
-    /// the element type, the `is default(...)` and `hash_autovivify` are all
-    /// irrelevant here — every one of them only decides what a MISS answers,
-    /// and a miss falls through to the general path. What does matter is a key
-    /// type (the lookup is then `.WHICH`-keyed, not by the literal string) and
-    /// a `:=`-bound entry cell or deferred bind token (which resolve to
-    /// something other than themselves); each of those bails.
+    /// no object-hash key type ([`crate::value::HashData::plain_key_read`],
+    /// which a cell snapshot's key read shares).
     #[inline]
     // Cost: O(1) expected (one hash probe; an `Int` key is formatted in O(d),
     // d <= 20 digits).
     fn hash_fast_path_element(target: &Value, index: &Value) -> Option<Value> {
-        let int_key;
-        let str_key;
-        let key: &str = match index.view() {
-            ValueView::Str(key) => {
-                str_key = key;
-                str_key.as_str()
-            }
-            ValueView::Int(n) => {
-                int_key = super::vm_decimal_key::DecimalKey::of(n);
-                int_key.as_str()
-            }
-            _ => return None,
-        };
         let ValueView::Hash(items) = target.view() else {
             return None;
         };
-        // Another thread can be inserting into (and rehashing) the table or
-        // refilling it in place, which rewrites every field of the node; read
-        // under its stripe, the key-type test included, as the positional
-        // twin does (ADR-0068, #18651, #18667). One relaxed load until a
-        // second mutator thread exists.
-        let _structure = if crate::value::container_lock::multi_mutator_threads_live() {
-            crate::value::container_lock::ContainerStructGuard::acquire_for(None, target)
-        } else {
-            None
-        };
-        if items.key_type.is_some() || items.has_typed_keys() {
-            return None;
-        }
-        let entry = items.get(key)?;
-        match entry.view() {
-            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Nil => None,
-            _ => Some(entry.clone()),
-        }
+        super::vm_decimal_key::with_plain_key_text(index, |key| {
+            // Another thread can be inserting into (and rehashing) the table
+            // or refilling it in place, which rewrites every field of the
+            // node; read under its stripe, the key-type test included, as the
+            // positional twin does (ADR-0068, #18651, #18667). One relaxed
+            // load until a second mutator thread exists.
+            let _structure = if crate::value::container_lock::multi_mutator_threads_live() {
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, target)
+            } else {
+                None
+            };
+            items.plain_key_read(key)
+        })
     }
 
     // Cost: O(1) for a single `Int` index (a `*-1` WhateverCode index is one closure

@@ -195,9 +195,9 @@ impl Interpreter {
         target: &Value,
         method: &str,
         args: &[Value],
-    ) -> Option<Value> {
+    ) -> Result<Option<Value>, RuntimeError> {
         if !args.is_empty() || !ELEMENT_PRODUCERS.contains(&method) {
-            return None;
+            return Ok(None);
         }
         // Promoting the slots walks the backing `Vec`/`HashMap` and installs
         // element cells into it, so it must exclude a concurrent structural
@@ -210,7 +210,7 @@ impl Interpreter {
         match target.view() {
             ValueView::Array(..) => self.array_element_producer(target, method),
             ValueView::Hash(..) if !matches!(method, "reverse" | "sort") => {
-                self.hash_element_producer(target, method)
+                Ok(self.hash_element_producer(target, method))
             }
             // A role mixed into a hash (`my %h does R`) keeps the hash's own
             // storage: its elements are the same containers (bound ones stay
@@ -220,9 +220,9 @@ impl Interpreter {
                 if matches!(inner.view(), ValueView::Hash(..))
                     && !matches!(method, "reverse" | "sort") =>
             {
-                self.hash_element_producer(inner.as_ref(), method)
+                Ok(self.hash_element_producer(inner.as_ref(), method))
             }
-            _ => None,
+            _ => Ok(None),
         }
     }
 
@@ -303,7 +303,13 @@ impl Interpreter {
         matches!(cell.view(), ValueView::ContainerRef(_)).then_some(cell)
     }
 
-    fn array_element_producer(&mut self, target: &Value, method: &str) -> Option<Value> {
+    // Cost: O(n) for `sort` (O(n log n) comparisons), O(1) per pulled element
+    // otherwise, n = elements.
+    fn array_element_producer(
+        &mut self,
+        target: &Value,
+        method: &str,
+    ) -> Result<Option<Value>, RuntimeError> {
         // `.pairs` over a multi-dimensional shaped array is keyed by index tuple
         // and takes the recursive path, which walks down to the leaves itself;
         // the other producers keep whatever they do today.
@@ -331,13 +337,13 @@ impl Interpreter {
             && Self::promotable_array_len(target).is_some()
             && !crate::value::shaped_array::shaped_array_has_rows(target)
         {
-            return Some(Value::seq_list_gen(
+            return Ok(Some(Value::seq_list_gen(
                 crate::value::ListGen::positional(target.clone(), mode, true),
                 true,
-            ));
+            )));
         }
         let Some(cells) = Self::array_element_cells(target) else {
-            return match (target.view(), method) {
+            return Ok(match (target.view(), method) {
                 (ValueView::Array(data, crate::value::ArrayKind::Shaped), "pairs")
                     if data.native_storage_node().is_none()
                         && data.shape.as_ref().is_some_and(|s| s.len() > 1) =>
@@ -345,9 +351,9 @@ impl Interpreter {
                     self.shaped_multidim_pairs(target)
                 }
                 _ => None,
-            };
+            });
         };
-        Some(match method {
+        Ok(Some(match method {
             "reverse" => {
                 let mut cells = cells;
                 cells.reverse();
@@ -372,18 +378,31 @@ impl Interpreter {
                     .iter()
                     .any(|(_, v)| v.is_proxy_value() || self.has_user_stringifier_operand(v))
                 {
+                    // The first failing comparison ends the sort and throws, as
+                    // the generic `.sort` does (#20094).
+                    let mut failure = None;
                     keyed.sort_by(|a, b| {
+                        if failure.is_some() {
+                            return std::cmp::Ordering::Equal;
+                        }
                         crate::runtime::methods_collection_ops::sort::dispatched_cmp_ordering(
                             self, &a.1, &b.1,
                         )
+                        .unwrap_or_else(|err| {
+                            failure = Some(err);
+                            std::cmp::Ordering::Equal
+                        })
                     });
+                    if let Some(err) = failure {
+                        return Err(err);
+                    }
                 } else {
                     keyed.sort_by(|a, b| crate::runtime::compare_values(&a.1, &b.1).cmp(&0));
                 }
                 Value::seq_element_containers(keyed.into_iter().map(|(c, _)| c).collect())
             }
-            _ => return None,
-        })
+            _ => return Ok(None),
+        }))
     }
 
     /// `.pairs` over a multi-dimensional shaped array. Raku keys each pair by

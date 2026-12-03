@@ -73,7 +73,6 @@ impl Interpreter {
             | OpCode::NormalizeReturnSlip
             | OpCode::Pow
             | OpCode::PushEnterResult
-            | OpCode::ReadonlyParamCell
             | OpCode::RestoreTopic
             | OpCode::SaveTopic
             | OpCode::SetTopic
@@ -258,6 +257,7 @@ impl Interpreter {
             | OpCode::IndexTailElem { .. }
             | OpCode::IndexUpvalue { .. }
             | OpCode::IndexVarRef { .. }
+            | OpCode::KeyUpvalue { .. }
             | OpCode::Last(..)
             | OpCode::LastValue
             | OpCode::LoopControlLabelArg(..)
@@ -358,6 +358,7 @@ impl Interpreter {
             | OpCode::MetaOpAssign { .. }
             | OpCode::MetaOpNary { .. }
             | OpCode::PhaserEnd { .. }
+            | OpCode::PublishOuterVar { .. }
             | OpCode::RegisterPackageStub { .. }
             | OpCode::SetPragma(..)
             | OpCode::StateVarInit(..)
@@ -453,6 +454,8 @@ impl Interpreter {
             | OpCode::JumpIfFalse(..)
             | OpCode::LoadConst(..)
             | OpCode::NqpIsTypeC(..)
+            | OpCode::ReadonlyParamCell
+            | OpCode::ReadonlyParamLocal(..)
             | OpCode::SinkPop(..)
             | OpCode::SinkPopCall(..)
             | OpCode::SinkPopKeepProxy(..) => Err(RuntimeError::new(

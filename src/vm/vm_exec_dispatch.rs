@@ -796,6 +796,9 @@ impl Interpreter {
                     && !list.in_array_context()
                     && !list.is_itemized()
                     && !list.is_cached_no_sink()
+                    // Only a list the array keeps lazy becomes its tail; any other
+                    // is stored eagerly by the assignment itself (ADR-19760).
+                    && list.preserve_lazy_on_array_assign()
                 {
                     let flagged = self.lazy_array_value(&list, name_str);
                     if let Some(slot) = self.stack.last_mut() {
@@ -3009,12 +3012,6 @@ impl Interpreter {
                 self.stack.push(normalized);
                 *ip += 1;
             }
-            // Cost: O(1).
-            OpCode::ReadonlyParamCell => {
-                let val = self.stack.pop().unwrap_or(Value::NIL);
-                self.stack.push(Self::readonly_param_cell(val));
-                *ip += 1;
-            }
             // Cost: O(e), e = elements of a Slip operand (copied into a Seq); O(1) otherwise.
             OpCode::DeSlip => {
                 // A `.Slip`/`slip(...)` VALUE handed to a `**@`-slurpy consumer
@@ -4996,6 +4993,12 @@ impl Interpreter {
                 self.exec_index_upvalue_op(code, *index, *name_idx)?;
                 *ip += 1;
             }
+            // Cost: O(1) expected for a snapshot hit (ADR-18637 for hashes,
+            // #19975); otherwise as `GetUpvalue` followed by `Index`.
+            OpCode::KeyUpvalue { index, name_idx } => {
+                self.exec_key_upvalue_op(code, *index, *name_idx)?;
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::WrapGroupedRoleArg => {
                 self.exec_wrap_grouped_role_arg_op();
@@ -6776,6 +6779,15 @@ impl Interpreter {
             // Cost: O(r), r = length of the record (a hash lookup; one write the first time).
             OpCode::CoverageHit(record_idx) => {
                 crate::coverage_log::hit(Self::const_str(code, *record_idx));
+                *ip += 1;
+            }
+            // Cost: O(1) expected (a slot promotion and one hash insert).
+            OpCode::PublishOuterVar {
+                slot,
+                file_idx,
+                from,
+            } => {
+                self.exec_publish_outer_var(code, *slot as usize, *file_idx, *from);
                 *ip += 1;
             }
             // Cost: O(n) plus hashed lookups, n = chars of the looked-up name (stringified and parsed per execution).

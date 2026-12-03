@@ -141,6 +141,19 @@ impl Interpreter {
                 {
                     default
                 }
+                // An `Array`'s null slot -- one an `nqp::setelems` or an
+                // `nqp::bindpos` past the end grew, holding the `Mu` marker --
+                // reads as the container's default, as rakudo's `Array.AT-POS`
+                // does (`nqp::ifnull(..., $!descriptor.default)`, #20085).
+                ValueView::Package(name)
+                    if kind.is_real_array() && name == crate::sym!("Mu") && items.hole_at(idx) =>
+                {
+                    if default.is_nil() {
+                        items.array_hole_value()
+                    } else {
+                        default
+                    }
+                }
                 // A `List` hole reads as `Nil` (rakudo's `List.AT-POS` on an
                 // nqp null): the `Mu` slot a Match's `.list` view leaves for
                 // an unbound positional capture (`match_list_view`).

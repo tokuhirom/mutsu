@@ -128,3 +128,46 @@ impl Compiler {
         Some(Value::pair(key.to_string(), line.clone()))
     }
 }
+
+impl super::Compiler {
+    /// The index of the op just emitted, when it is a `CallFunc`: the call
+    /// whose result is the value the expression compiled last left on the
+    /// stack.
+    // Cost: O(1).
+    pub(super) fn last_call_func_ip(&self) -> Option<usize> {
+        let ip = self.code.ops.len().checked_sub(1)?;
+        matches!(self.code.ops[ip], crate::opcode::OpCode::CallFunc { .. }).then_some(ip)
+    }
+
+    /// Whether `opcode` reads its operands only for their values: the
+    /// arithmetic and numeric-comparison ops, which read a container operand
+    /// through (`numeric_pair_through_cells`) and never hand it on.
+    // Cost: O(1).
+    pub(super) fn reads_operand_values_only(opcode: &crate::opcode::OpCode) -> bool {
+        use crate::opcode::OpCode;
+        matches!(
+            opcode,
+            OpCode::Add
+                | OpCode::Sub
+                | OpCode::Mul
+                | OpCode::NumLt
+                | OpCode::NumLe
+                | OpCode::NumGt
+                | OpCode::NumGe
+                | OpCode::NumEq
+                | OpCode::NumNe
+        )
+    }
+
+    /// Mark the `CallFunc` at `ip` as a site whose result is read only for
+    /// its value (`StaticArgTypes::with_value_only_result`, #20099).
+    // Cost: O(1).
+    pub(super) fn mark_call_result_value_only(&mut self, ip: usize) {
+        if let crate::opcode::OpCode::CallFunc {
+            static_arg_types, ..
+        } = &mut self.code.ops[ip]
+        {
+            *static_arg_types = static_arg_types.with_value_only_result();
+        }
+    }
+}

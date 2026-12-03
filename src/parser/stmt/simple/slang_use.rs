@@ -242,16 +242,39 @@ pub(in crate::parser) fn activate_slang_module(
     // slice 4); its exports reached the parse as the loaded unit's. A slang
     // it did not activate (no loader, a `use` it does not take, or a slang
     // whose productions need a host) activates in the activation interpreter.
-    let activation = match crate::compile_time_loader::slang_activation(module, use_args.as_deref())
+    //
+    // The re-parse of a unit that builds its `$*CU` runs no slang: it applies
+    // the activation the unit's own parse applied, whose host answers what
+    // that parse was answered (`crate::slang_replay`).
+    let buffer = crate::parser::primary::parsing_buffer();
+    let activation = if let Some(replayed) =
+        crate::slang_replay::replayed_activation(module, use_args.as_deref(), buffer)
     {
-        Some(activation) => activation,
-        None => crate::runtime::slang_activation::run_slang_activation(
+        replayed.map_err(|e| format!("slang activation for '{module}' failed: {e}"))?
+    } else if let Some(activation) =
+        crate::compile_time_loader::slang_activation(module, use_args.as_deref())
+    {
+        // The loaded unit supplies the exports of an in-process activation.
+        let loaded = crate::compile_time_loader::loaded_facts(module, import_tags.as_deref())
+            .map(|facts| facts.exports)
+            .unwrap_or_default();
+        crate::slang_replay::record_activation(module, use_args.as_deref(), &activation, loaded);
+        activation
+    } else {
+        let activation = crate::runtime::slang_activation::run_slang_activation(
             module.to_string(),
             parser_lib_paths(),
             use_args.clone(),
             import_tags,
         )
-        .map_err(|e| format!("slang activation for '{module}' failed: {e}"))?,
+        .map_err(|e| format!("slang activation for '{module}' failed: {e}"))?;
+        crate::slang_replay::record_activation(
+            module,
+            use_args.as_deref(),
+            &activation,
+            Vec::new(),
+        );
+        activation
     };
     // The language from here on includes this slang (`$?LANG`, `slang_lang`);
     // the activation ends with the enclosing block like its hooks do.

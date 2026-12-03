@@ -50,6 +50,11 @@ impl TrirCompiler<'_> {
             [] => self.ops.push(TrOp::ReturnNil),
             [e] => {
                 let kind = self.compile_expr(e)?;
+                let kind = if self.returns_nil {
+                    kind
+                } else {
+                    self.wrap_readonly_return(e, kind)?
+                };
                 if self.returns_nil {
                     // `--> Nil` discards the value, exactly as the fall-off
                     // return does.
@@ -75,6 +80,27 @@ impl TrirCompiler<'_> {
 }
 
 impl TrirCompiler<'_> {
+    /// The routine's value `e` (its tail, or a `return`'s argument) of kind
+    /// `kind`: a bare read of a plain parameter hands out a fresh read-only
+    /// `Scalar` around its value, as the bytecode path's
+    /// `OpCode::ReadonlyParamCell` does (#17094). Only the routine's own
+    /// body: an inlined inner sub's tail is that sub's value.
+    pub(super) fn wrap_readonly_return(&mut self, e: &Expr, kind: TrKind) -> Option<TrKind> {
+        let Expr::Var(name) = e else {
+            return Some(kind);
+        };
+        if !self.inline_stack.is_empty() || !self.readonly_return.contains(name.as_str()) {
+            return Some(kind);
+        }
+        match kind {
+            TrKind::Int => self.ops.push(TrOp::BoxI),
+            TrKind::Num => self.ops.push(TrOp::BoxN),
+            TrKind::Obj => {}
+        }
+        self.ops.push(TrOp::ReadonlyParamCell);
+        Some(TrKind::Obj)
+    }
+
     /// Return the routine's definite return value (`--> True`).
     pub(super) fn push_definite_return(&mut self) {
         let v = self

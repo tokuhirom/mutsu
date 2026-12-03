@@ -35,6 +35,23 @@ pub(crate) enum ScalarParamBind {
     Decont,
 }
 
+/// The value a read-only `Alias` binding cell holds (a parameter returned
+/// bare, `OpCode::ReadonlyParamCell`), or `None` for any other value. Such a
+/// cell refuses every store, so reading it once at bind time and reading it
+/// at every use see the same value.
+// Cost: O(1).
+#[inline]
+fn readonly_cell_value(val: &Value) -> Option<Value> {
+    match val.view() {
+        ValueView::ContainerRef(cell)
+            if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Alias) =>
+        {
+            Some(cell.load())
+        }
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// Apply `pd`'s [`ScalarParamBind`] to an argument bound to it.
     ///
@@ -93,6 +110,15 @@ impl Interpreter {
             val
         };
         match mode {
+            // A read-only Scalar argument (another routine's parameter
+            // returned bare, #17094) holds a value nothing can change: the
+            // parameter gets that value in its own item, as rakudo binds a
+            // fresh read-only container, rather than reading every use
+            // through the caller's cell (#20099).
+            ScalarParamBind::Itemize if val.is_container_ref() => match readonly_cell_value(&val) {
+                Some(inner) => Self::itemize_scalar_store_value(inner),
+                None => Self::itemize_scalar_store_value(val),
+            },
             ScalarParamBind::Itemize => Self::itemize_scalar_store_value(val),
             ScalarParamBind::Keep => val,
             ScalarParamBind::Decont => match val.view() {

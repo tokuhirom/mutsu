@@ -439,9 +439,17 @@ impl Interpreter {
             fixtures: 0,
             unit_scoped,
             fixtures_floor: 0,
+            value_only_result: false,
         };
         self.record_profile_routine_frame(&frame);
         self.routine_stack.push(frame);
+    }
+
+    /// Mark the frame just pushed as one whose call site reads the result
+    /// only for its value ([`RoutineFrame::value_only_result`], #20099).
+    // Cost: O(1).
+    pub(crate) fn mark_top_frame_value_only_result(&mut self) {
+        self.routine_stack.mark_top_value_only_result();
     }
 
     /// Push a block/closure routine frame. `def_file` is the file the block's
@@ -521,6 +529,7 @@ impl Interpreter {
             fixtures: 0,
             unit_scoped: false,
             fixtures_floor: 0,
+            value_only_result: false,
         };
         self.record_profile_routine_frame(&frame);
         self.routine_stack.push(frame);
@@ -1859,6 +1868,7 @@ mod call_site_file_tests {
             fixtures: 0,
             unit_scoped: false,
             fixtures_floor: 0,
+            value_only_result: false,
         }
     }
 

@@ -91,7 +91,8 @@ pub(crate) mod slang_activation;
 pub(crate) mod slang_class_replay;
 pub(crate) mod slang_action_replay;
 pub(crate) mod slang_host;
-mod slang_host_inline;
+mod parse_time_outer_vars;
+pub(crate) mod slang_host_inline;
 pub(crate) mod slang_declarator;
 mod slang_foreign_lang;
 mod slang_declarator_replay;
@@ -104,6 +105,7 @@ mod sprintf_helpers;
 mod sprintf_hexfloat;
 mod sprintf_validate;
 mod str_ast;
+mod str_ast_check;
 mod package_meta_object;
 /// Address-space budget for user-code thread stacks (ADR-0123).
 pub(crate) mod stack_budget;

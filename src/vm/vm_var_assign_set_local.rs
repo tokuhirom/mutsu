@@ -2189,14 +2189,7 @@ impl Interpreter {
                         // a pipe over one) is `.is-lazy` False and
                         // materializes eagerly.
                         if list.preserve_lazy_on_array_assign() {
-                            // Only a source that never ends moves into the
-                            // array for now: a finite lazy source's array turns
-                            // eager once exhausted, which the tail does not
-                            // model yet (ADR-19760 S2b).
-                            if list.in_array_context()
-                                || Self::is_destructure_staging_temp(name)
-                                || !list.is_lazy_infinite()
-                            {
+                            if list.in_array_context() || Self::is_destructure_staging_temp(name) {
                                 // Already the array's flagged list (`our @A = ...`
                                 // flagged it before duplicating, #17035): keep the
                                 // same list so every store of it shares one cache.
@@ -2228,9 +2221,10 @@ impl Interpreter {
                     // the RHS list, not a user Array: it keeps the lazy list the
                     // destructure pulls from.
                     _ if Self::is_destructure_staging_temp(name)
-                        && runtime::utils::infinite_range_to_lazy_array(&raw_popped).is_some() =>
+                        && runtime::utils::infinite_range_to_staging_list(&raw_popped)
+                            .is_some() =>
                     {
-                        runtime::utils::infinite_range_to_lazy_array(&raw_popped).unwrap()
+                        runtime::utils::infinite_range_to_staging_list(&raw_popped).unwrap()
                     }
                     _ if let Some(source) = runtime::unbounded_range::lazy_list(&raw_popped) => {
                         Self::lazy_tailed_array(Value::lazy_list(crate::gc::Gc::new(source)))

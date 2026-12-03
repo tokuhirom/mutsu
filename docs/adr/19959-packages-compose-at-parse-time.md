@@ -163,3 +163,128 @@ files on a cold precomp cache.
   well as by origin?
 - **Augment.** `augment class` at parse time needs `MONKEY-TYPING`'s checks at parse time.
 - **Precompilation.** How a cached module carries parse-time types (§2.6).
+
+## 7. Amendment (Accepted, 2026-12-03, #20096): code a slang action compiles at parse time sees its position's lexical scope
+
+**Status of this amendment:** Accepted (approved by the maintainer, 2026-12-03; mechanism A).
+
+### 7.1 Context
+
+#20095 composes a package when the parser closes it (slice 2) and performs a top-level `use`'s
+import at parse time (ADR-17558 §7.19). With those in place, hosting declarator slangs in process
+still fails two of Qwiratry's files. Both failures have the same cause: **code a slang action
+compiles at parse time does not see the lexical scope of the production's position.**
+
+Qwiratry's `mold` action compiles the mold's `when` and `do` blocks with
+`RakuAST::Block.to-begin-time` + `.meta-object` (`Qwiratry::Mold::Compiler.compile-blockoid`), and
+its `wrapper` action does the same. mutsu builds those code objects in the program interpreter's
+parse-time environment, which differs from the position's scope in two ways:
+
+1. **Imports.** Since §7.19 a parse-time import binds into the program unit's lexical import set,
+   so that module code never sees it. A block compiled outside that set cannot resolve the imported
+   `⪪⪪` / `∩` operators. Effect: `mold-when-query`, with the route on, extracts no when-query.
+2. **Enclosing-block lexicals.** In
+   `subtest { my $match-called = False; transformer T { wrapper MOLD_MATCHER { $match-called = True; … } } … }`
+   the wrapper block binds a parse-time copy of `$match-called`, so the variable the subtest block
+   creates when it runs never changes (`wrapper-system` test 2).
+
+Rakudo compiles the same block against the static scope at the production's position. Imports are
+in that scope. An outer lexical the block names resolves at call time through its outer's frame:
+an un-cloned code object uses the outer's most recent invocation (`p6capturelex` / the static
+chain). The replay passed both tests only because it ran the action at run time, inside the
+subtest's frame.
+
+### 7.2 Decision
+
+A code object a slang action makes at parse time, from code of the unit
+(`RakuAST::Block`/`Sub` `.meta-object`, `to-begin-time`, `EVAL` of an attached node), is compiled
+**as code of the unit at the production's position**:
+
+- **Names.** It resolves against the lexical import set of the scope it stands in, the same set its
+  position's statements compile against (`defer_unit_lexical_use_sets` / the scope's set id), so it
+  sees the unit's imports and nothing a module imported.
+- **Outer lexicals.** They resolve **at call time through the enclosing scope's current frame**
+  (mechanism A below): the most recent live frame of the block or routine the production stands in,
+  else the unit's mainline frame, as rakudo resolves an un-cloned code object's outer lexicals.
+
+### 7.3 The two mechanisms compared
+
+**A. Resolve through the outer's current frame at call time.** The minted code object records its
+static outer: the scope id of the block or routine the production stands in. Each scope's frame,
+while it runs, is published in a per-scope "current frame" slot, pushed on entry and popped on
+exit (the same discipline as a `state`/`ENTER` scope). The object's free lexicals are looked up
+there when it runs.
+- *Soundness:* this is rakudo's semantics, with one difference: rakudo also falls back to the
+  static (BEGIN-time) value when the outer is not running, and this mechanism does the same, using
+  the parse-time value (§2.3(1)). It needs no analysis of who writes the variable, so it cannot miss
+  a write (AGENTS.md "Gain and risk": a cell-sharing mechanism, not a snapshot).
+- *Flakiness risk:* the "most recent frame" is ambiguous only where it is ambiguous on rakudo too:
+  recursion, and two threads running the same scope. There, rakudo gives the latest invocation, and
+  so does this mechanism. The per-scope slot is per thread (a frame belongs to the thread that
+  entered it), so no cross-thread race is introduced. The result is deterministic for a given
+  execution.
+- *Cost:* a push/pop per entry of a scope that has a minted object standing in it (none for every
+  other scope: the slot exists only where the parse recorded such an object), plus a name lookup
+  per access from the minted object, the same cost an `EVAL`'d closure pays today.
+
+**B. Declared-ahead cells (ADR-17472 §5).** At parse time, each enclosing lexical the object names
+gets a shared container, and the unit's own declaration of that variable binds the same container
+when it runs (`declared_ahead_vars::rewrite`).
+- *Soundness:* exact for a variable declared once (the unit's top level). For a variable of a block
+  that runs more than once (a loop body, a routine called twice, a `subtest` block called per
+  test), every entry of the block would share **one** container. A value one iteration leaves would
+  be visible to the next. Rakudo gives each entry a fresh variable and lets the un-cloned closure see
+  the latest one. That is a silent wrong answer whenever the re-entered scope's variable is
+  initialised from something per-entry.
+- *Flakiness risk:* deterministic, but the shared container is also shared between threads running
+  the block, which turns a per-entry variable into cross-thread shared state. That is a new data race
+  the program did not write (ADR-12814's line: a race the program did not create must not appear).
+- *Cost:* none at run time.
+
+**Recommendation: A.** It is the semantics rakudo has. B is only right for the unit's top level, so
+it would be one more mechanism with a correctness boundary that an analysis has to police, which is
+what AGENTS.md's "Gain and risk" warns against. A also covers the top level (the mainline frame is
+the outer's current frame there), so it needs no second path. B's only advantage is run-time cost,
+and that cost falls only on scopes that hold a parse-time minted object.
+
+### 7.4 Consequences
+
+- With 7.2 in place, declarator slangs host in process: the `declares_through_host` route to the
+  activation interpreter is deleted. The seven assertions #20030 removed come back in that PR
+  (`slang-declarator-action-at-parse-time.t` ×2, `slang-declarator-proto-at-parse-time.t` ×5),
+  along with Qwiratry 11/11, Grammar::BNF 5/5 and EEL next to rakudo.
+- The three replays and the activation interpreter are deleted once `$*CU`'s re-parse no longer
+  starts it (#17558), as ADR-17558 §7.19(c) lists.
+- Parse-only paths are unaffected: no loader means no slang host and no minted objects (§2.5).
+
+### 7.5 Implementation note (2026-12-03)
+
+- **The minted code's unit.** A `.meta-object` a slang action takes during an in-process production
+  runs under the `ReplayUnitGuard` that the replay path already used (`at_parse_position` in
+  `src/runtime/slang_host_inline.rs`), stamped with the source file of the unit being parsed. A
+  closure the tree builds then belongs to that unit, whichever module's code asked for it, so it
+  sees the operators and imports the unit has in scope.
+- **Parse-time import.** §7.19's "keep the run-time import when the unit declared an imported
+  name" read the parser's scope tables after the `use` had registered its own exports there, so a
+  module whose operators the parser registered (Qwiratry::Query::Slang) never imported at parse
+  time. The check now reads the routines the scope declared before the `use`
+  (`scope_own_routine_names`).
+- **Outer lexicals (mechanism A).**
+  - Keys: the parser records each scope's statement-level `my`/`state` declarations by the start
+    offset of the declaring statement (`src/parser/stmt/simple/outer_vars.rs`), and an in-process
+    hook snapshots the variables visible at its production.
+  - Mint: a minted routine or block asks for the declarations of the scalars it names
+    (`crate::outer_frame_vars`), and its body starts with `my $x := __mutsu_outer_var(file, from)`.
+  - Compile and run: the unit's compile emits `OpCode::PublishOuterVar` after a requested
+    declaration. Each run of it promotes the slot to a shared cell and publishes it as the
+    declaration's latest container on the running thread. A call before the outer scope has run
+    on the thread gets one container per declaration, standing for the static value.
+  - Not covered yet: an `@`/`%` variable keeps the parse-time copy, and a declaration that is not a
+    statement of its own (`foo(my $x)`) has no key.
+- **Composition order.** The compose trigger records which packages ran a declarator action in their
+  body. A per-statement action count missed an action the parse ran in an attempt it backtracked
+  from. It tests package-block nesting only (`in_package_body`), not the unit package, which a cold
+  export scan can leak into the importer (#20130).
+- **Built-in operator protos.** A `use` whose module exports a `proto` of a built-in operator keeps
+  its run-time import: the registry path of a parse-time import loses the proto's shadowing of the
+  core operator (#20131).

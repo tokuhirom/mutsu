@@ -1102,6 +1102,7 @@ impl Interpreter {
         // reaching here through another route answers the strict force's
         // `X::Cannot::Lazy`. (L2)
         // An `Array` with a lazy tail (ADR-19760): see `lazy_tail_mut_receiver`.
+        let receiver = target.clone();
         let target = self.lazy_tail_mut_receiver(target, method, &args)?;
         if let ValueView::LazyList(ll) = target.view()
             && ll.in_array_context()
@@ -1252,8 +1253,15 @@ impl Interpreter {
         // A lazy receiver's pull answers first, as in the `CallMethod` lane
         // (the lazy step, ADR-13891). It runs before the gather-coroutine
         // force below, which would hang on an infinite list.
+        // A tailed Array read through its view answers identity questions
+        // itself (ADR-19760 §6).
         if let ValueView::LazyList(ll) = target.view()
-            && let Some(answer) = self.lazy_receiver_pull(&target, &ll, method, &args)
+            && let Some(answer) = self.lazy_receiver_pull(
+                Self::lazy_step_receiver(&receiver, &target),
+                &ll,
+                method,
+                &args,
+            )
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "lazy-pull");
             self.stack.push(answer?);
@@ -2049,7 +2057,7 @@ impl Interpreter {
                         // out the backing array's own element containers, as
                         // for a plain `Array` (#19736).
                         if let Some(produced) = self
-                            .try_positional_subclass_element_producer(cn, &storage, method, &args)
+                            .try_positional_subclass_element_producer(cn, &storage, method, &args)?
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "callmethodmut",
@@ -2263,7 +2271,7 @@ impl Interpreter {
                     // builds its result, and there is no native producer to
                     // change when the user has replaced the method.
                     && !self.native_lever_a_user_override_sym(&target, method_sym)
-                    && let Some(produced) = self.try_element_container_producer(&target, method, &args)
+                    && let Some(produced) = self.try_element_container_producer(&target, method, &args)?
                 {
                     crate::vm::vm_stats::record_dispatch_entry_outcome(
                         "callmethodmut",

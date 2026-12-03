@@ -343,6 +343,21 @@ impl RoutineStack {
         }
     }
 
+    /// Set [`RoutineFrame::value_only_result`] on the frame just pushed. The
+    /// one in-place change a frame takes: it is made before any code runs in
+    /// the frame, so no snapshot node describes the frame yet (snapshots are
+    /// built lazily, for frames already on the stack when one is taken).
+    // Cost: O(1).
+    pub(crate) fn mark_top_value_only_result(&mut self) {
+        debug_assert!(
+            self.nodes.borrow().len() < self.frames.len(),
+            "a snapshot already describes the frame being marked"
+        );
+        if let Some(frame) = self.frames.last_mut() {
+            frame.value_only_result = true;
+        }
+    }
+
     /// An immutable snapshot of the live frames, as the innermost frame's
     /// node (`None` for an empty stack).
     ///
@@ -407,6 +422,7 @@ mod tests {
             fixtures: 0,
             unit_scoped: false,
             fixtures_floor: 0,
+            value_only_result: false,
         }
     }
 

@@ -1558,6 +1558,11 @@ pub(crate) struct RoutineFrame {
     /// registration id identifies the frame). Read by
     /// `Interpreter::return_target_is_live`.
     pub callable_id: u64,
+    /// The call that pushed this frame reads its result only for its value
+    /// (`StaticArgTypes::value_only_result`, set by the positional light call
+    /// path): a parameter returned bare by THIS frame's own code needs no
+    /// read-only Scalar (#20099). False for every other push.
+    pub value_only_result: bool,
     /// The address of the running routine's `CompiledCode`, for a routine
     /// frame pushed by a compiled call path; `0` when the frame does not
     /// record it. Identifies which of several same-named routines is running
@@ -1894,6 +1899,9 @@ pub(crate) struct StaticCallSite {
     /// An `Array` of each positional argument's declared variable type (`Str`)
     /// or `Nil`, when some argument is a typed variable (#19071).
     pub(crate) var_types: Option<Value>,
+    /// The call's result is read only for its value
+    /// ([`crate::opcode::StaticArgTypes::value_only_result`]).
+    pub(crate) value_only_result: bool,
 }
 
 impl StaticCallSite {
@@ -1929,6 +1937,7 @@ impl StaticCallSite {
                         .collect(),
                 )
             }),
+            value_only_result: false,
         }
     }
 
@@ -1940,6 +1949,7 @@ impl StaticCallSite {
             var_types: s
                 .var_types_idx()
                 .map(|i| code.constants[i as usize].clone()),
+            value_only_result: s.value_only_result(),
         }
     }
 }

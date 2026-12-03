@@ -221,21 +221,94 @@ fn detect_method_cmp_block(data: &crate::value::SubData) -> Option<(String, bool
 /// a single sort implementation (no duplicate orchestration).
 pub(crate) trait SortCaller {
     /// Call a callable (Sub / Routine / WhateverCode) with positional `args`.
-    fn call_callable(&mut self, callable: &Value, args: Vec<Value>) -> Value;
+    fn call_callable(&mut self, callable: &Value, args: Vec<Value>)
+    -> Result<Value, RuntimeError>;
     /// Call the 0-arg method `name` on `recv` (Schwartzian key extraction).
-    fn call_method(&mut self, recv: Value, name: &str) -> Value;
+    fn call_method(&mut self, recv: Value, name: &str) -> Result<Value, RuntimeError>;
     /// Resolve the arity of the sort callable (0 = none, 1 = mapper, >=2 =
     /// comparator). Delegates to the single shared `Interpreter::sort_callable_arity`.
     fn callable_arity(&self, callable: Option<&Value>) -> Result<usize, RuntimeError>;
-    /// Extract every Schwartzian key in ONE batch, or `None` to fall back to a
-    /// [`Self::call_callable`] per element. See [`sort_keys_batched`].
-    fn map_keys(&mut self, callable: &Value, items: &[Value]) -> Option<Vec<Value>>;
+    /// Extract every Schwartzian key in ONE batch, or `Ok(None)` to fall back
+    /// to a [`Self::call_callable`] per element. See [`sort_keys_batched`].
+    fn map_keys(
+        &mut self,
+        callable: &Value,
+        items: &[Value],
+    ) -> Result<Option<Vec<Value>>, RuntimeError>;
     /// Whether the default order must dispatch `cmp` instead of using the pure
     /// [`compare_values`]: user stringifiers need method dispatch, and a Proxy
     /// needs `FETCH` before its value can be compared.
     fn needs_dispatched_cmp(&mut self, item: &Value) -> bool;
     /// The default order through the dispatched `infix:<cmp>`.
-    fn dispatched_cmp(&mut self, a: &Value, b: &Value) -> std::cmp::Ordering;
+    fn dispatched_cmp(&mut self, a: &Value, b: &Value)
+    -> Result<std::cmp::Ordering, RuntimeError>;
+}
+
+/// The first error a comparison raised during a sort. The merge sorts take an
+/// infallible comparator, so a failing comparison records its error here and
+/// answers `Equal`; every later comparison answers `Equal` without calling
+/// user code again, and the sort returns the error once it unwinds. A
+/// comparator that dies therefore ends the sort, as in rakudo (#20094).
+#[derive(Default)]
+struct FirstError(Option<RuntimeError>);
+
+impl FirstError {
+    /// Whether an earlier comparison already failed.
+    // Cost: O(1).
+    fn failed(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// The ordering of a comparison's result, recording its error.
+    // Cost: O(1).
+    fn ordering(
+        &mut self,
+        result: Result<std::cmp::Ordering, RuntimeError>,
+    ) -> std::cmp::Ordering {
+        result.unwrap_or_else(|err| {
+            self.0.get_or_insert(err);
+            std::cmp::Ordering::Equal
+        })
+    }
+
+    /// `Ok(value)`, or the recorded error.
+    // Cost: O(1).
+    fn into_result<T>(self, value: T) -> Result<T, RuntimeError> {
+        match self.0 {
+            Some(err) => Err(err),
+            None => Ok(value),
+        }
+    }
+}
+
+/// Every key of `items`: the batched map when `caller` offers one, else one
+/// `call_callable` per element. The first failing key ends the extraction.
+// Cost: O(e) calls, e = elements.
+fn extract_keys(
+    caller: &mut dyn SortCaller,
+    callable: &Value,
+    items: &[Value],
+) -> Result<Vec<Value>, RuntimeError> {
+    if let Some(keys) = caller.map_keys(callable, items)? {
+        return Ok(keys);
+    }
+    items
+        .iter()
+        .map(|item| caller.call_callable(callable, vec![item.clone()]))
+        .collect()
+}
+
+/// The 0-arg method `name` of every element (a Schwartzian key).
+// Cost: O(e) calls, e = elements.
+fn method_keys(
+    caller: &mut dyn SortCaller,
+    items: &[Value],
+    name: &str,
+) -> Result<Vec<Value>, RuntimeError> {
+    items
+        .iter()
+        .map(|item| caller.call_method(item.clone(), name))
+        .collect()
 }
 
 /// Extract all sort keys with a single `.map` over `items`.
@@ -259,37 +332,33 @@ pub(crate) trait SortCaller {
 /// - a result that is not a concrete list of exactly `items.len()` values (a
 ///   key extractor returning a `Slip` is flattened by the map loop, and a
 ///   deferred/lazy map result is not a key vector at all);
-/// - an error, since the per-element loop turns a failing key into `Nil` rather
-///   than aborting the whole sort. Falling back re-runs the keys computed
-///   before the failure, so a key extractor that both errors *and* has side
-///   effects would see them twice — vanishingly rare, and the alternative is
-///   changing when `.sort` throws.
+///
+/// An error from the key extractor ends the sort: it is returned, as rakudo's
+/// `.sort` dies with it (#20094).
 pub(crate) fn sort_keys_batched(
     interp: &mut Interpreter,
     callable: &Value,
     items: &[Value],
-) -> Option<Vec<Value>> {
+) -> Result<Option<Vec<Value>>, RuntimeError> {
     if items.is_empty() {
-        return Some(Vec::new());
+        return Ok(Some(Vec::new()));
     }
     if !matches!(callable.view(), ValueView::Sub(_)) {
-        return None;
+        return Ok(None);
     }
     if items
         .iter()
         .any(|v| matches!(v.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
     {
-        return None;
+        return Ok(None);
     }
-    let mapped = interp
-        .eval_map_over_items(Some(callable.clone()), items.to_vec())
-        .ok()?;
+    let mapped = interp.eval_map_over_items(Some(callable.clone()), items.to_vec())?;
     let keys = match mapped.view() {
         ValueView::Array(mapped_items, _) => mapped_items.to_vec(),
         ValueView::Seq(mapped_items) => mapped_items.to_vec(),
-        _ => return None,
+        _ => return Ok(None),
     };
-    (keys.len() == items.len()).then_some(keys)
+    Ok((keys.len() == items.len()).then_some(keys))
 }
 
 /// The [`SortCaller`]: every `.sort` (the `Any`/`Map`/`Seq` rows'
@@ -298,7 +367,11 @@ pub(crate) fn sort_keys_batched(
 pub(crate) struct InterpCaller<'a>(pub(crate) &'a mut Interpreter);
 
 impl SortCaller for InterpCaller<'_> {
-    fn call_callable(&mut self, callable: &Value, args: Vec<Value>) -> Value {
+    fn call_callable(
+        &mut self,
+        callable: &Value,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
         // Hash iteration yields `Pair` elements; bind them positionally so
         // a comparator/mapper block sees `$^a`/`$_` (not a named argument that
         // leaves the block with zero positionals). See `pair_as_positional`.
@@ -306,12 +379,10 @@ impl SortCaller for InterpCaller<'_> {
             .iter()
             .map(crate::runtime::utils::pair_as_positional)
             .collect();
-        self.0
-            .vm_call_on_value(callable.clone(), args, None)
-            .unwrap_or(Value::NIL)
+        self.0.vm_call_on_value(callable.clone(), args, None)
     }
 
-    fn call_method(&mut self, recv: Value, name: &str) -> Value {
+    fn call_method(&mut self, recv: Value, name: &str) -> Result<Value, RuntimeError> {
         // Schwartzian key extraction (`.sort(*.elems)`/`{ .elems }`,
         // `{ $^a.foo <=> $^b.foo }`) reads `recv` as a plain value: a
         // `ContainerRef`-wrapped element (e.g. an inner `@component` pushed
@@ -324,14 +395,17 @@ impl SortCaller for InterpCaller<'_> {
         // order untouched (#9009).
         self.0
             .try_compiled_method_or_interpret(recv.deref_container(), name, vec![])
-            .unwrap_or(Value::NIL)
     }
 
     fn callable_arity(&self, callable: Option<&Value>) -> Result<usize, RuntimeError> {
         self.0.sort_callable_arity(callable)
     }
 
-    fn map_keys(&mut self, callable: &Value, items: &[Value]) -> Option<Vec<Value>> {
+    fn map_keys(
+        &mut self,
+        callable: &Value,
+        items: &[Value],
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
         sort_keys_batched(self.0, callable, items)
     }
 
@@ -340,29 +414,28 @@ impl SortCaller for InterpCaller<'_> {
         item.is_proxy_value() || self.0.has_user_stringifier_operand(&item)
     }
 
-    fn dispatched_cmp(&mut self, a: &Value, b: &Value) -> std::cmp::Ordering {
+    fn dispatched_cmp(
+        &mut self,
+        a: &Value,
+        b: &Value,
+    ) -> Result<std::cmp::Ordering, RuntimeError> {
         dispatched_cmp_ordering(self.0, a, b)
     }
 }
 
 /// `a cmp b` through [`Interpreter::cmp_value`], for a default-order sort
-/// whose elements need interpreter dispatch (a user `Str`).
+/// whose elements need interpreter dispatch (a user `Str`, a Proxy). An error
+/// from the `Str` or `FETCH` it runs is returned (#20094).
+// Cost: O(1) plus the dispatched `cmp`.
 pub(crate) fn dispatched_cmp_ordering(
     interp: &mut Interpreter,
     a: &Value,
     b: &Value,
-) -> std::cmp::Ordering {
-    let left = a.deref_container();
-    let right = b.deref_container();
-    let left = interp.auto_fetch_proxy(&left);
-    let right = interp.auto_fetch_proxy(&right);
-    match (left, right) {
-        (Ok(left), Ok(right)) => interp
-            .cmp_value(left, right)
-        .map(|r| sort_result_to_ordering(&r))
-            .unwrap_or(std::cmp::Ordering::Equal),
-        _ => std::cmp::Ordering::Equal,
-    }
+) -> Result<std::cmp::Ordering, RuntimeError> {
+    let left = interp.auto_fetch_proxy(&a.deref_container())?;
+    let right = interp.auto_fetch_proxy(&b.deref_container())?;
+    let result = interp.cmp_value(left, right)?;
+    Ok(sort_result_to_ordering(&result))
 }
 
 /// Map a comparator block's return value to an `Ordering`.
@@ -409,7 +482,7 @@ pub(crate) fn sort_items_generic(
     items: &mut [Value],
     callable: Option<&Value>,
     arity: usize,
-) {
+) -> Result<(), RuntimeError> {
     match callable {
         Some(c) if arity >= 2 => {
             if let ValueView::Sub(data) = c.view() {
@@ -421,7 +494,7 @@ pub(crate) fn sort_items_generic(
                     // order no user code observes, so an adaptive stable sort.
                     if let Some(keys) = pure_sort_keys(items, !is_string_cmp) {
                         pure_sort(items, keys, reverse);
-                        return;
+                        return Ok(());
                     }
                     merge_sort_with_cmp(items, &mut |a: &Value, b: &Value| {
                         let (l, r) = if reverse { (b, a) } else { (a, b) };
@@ -431,15 +504,12 @@ pub(crate) fn sort_items_generic(
                             inline_numeric_cmp(l, r)
                         }
                     });
-                    return;
+                    return Ok(());
                 }
                 // `{ $^a.method <=> $^b.method }`: Schwartzian over the keys.
                 if let Some((method_name, reverse, is_string_cmp)) = detect_method_cmp_block(&data)
                 {
-                    let keys: Vec<Value> = items
-                        .iter()
-                        .map(|item| caller.call_method(item.clone(), &method_name))
-                        .collect();
+                    let keys = method_keys(caller, items, &method_name)?;
                     let mut indices: Vec<usize> = (0..items.len()).collect();
                     indices.sort_by(|&i, &j| {
                         let (l, r) = if reverse { (j, i) } else { (i, j) };
@@ -451,60 +521,70 @@ pub(crate) fn sort_items_generic(
                     });
                     let sorted: Vec<Value> = indices.iter().map(|&i| items[i].clone()).collect();
                     items.clone_from_slice(&sorted);
-                    return;
+                    return Ok(());
                 }
             }
-            // General comparator (Sub / Routine): merge sort calling it per pair.
+            // General comparator (Sub / Routine): merge sort calling it per
+            // pair, until a call fails.
             let c = c.clone();
+            let mut failure = FirstError::default();
             merge_sort_with_cmp(items, &mut |a: &Value, b: &Value| {
-                let result = caller.call_callable(&c, vec![a.clone(), b.clone()]);
-                sort_result_to_ordering(&result)
+                if failure.failed() {
+                    return std::cmp::Ordering::Equal;
+                }
+                let result = caller
+                    .call_callable(&c, vec![a.clone(), b.clone()])
+                    .map(|r| sort_result_to_ordering(&r));
+                failure.ordering(result)
             });
+            failure.into_result(())
         }
         Some(c) => {
             // arity <= 1: mapper. `{ .method }` is a Schwartzian over a 0-arg
             // method; any other 1-arity callable is a Schwartzian over the block.
-            if let ValueView::Sub(data) = c.view()
+            let keys = if let ValueView::Sub(data) = c.view()
                 && let Some(method_name) = detect_simple_mapper_block(&data)
             {
-                let keys: Vec<Value> = items
-                    .iter()
-                    .map(|item| caller.call_method(item.clone(), &method_name))
-                    .collect();
-                schwartzian_by_keys(items, &keys);
-                return;
-            }
-            let c = c.clone();
-            // One batched `.map` over the items when that is faithful, else a
-            // call per element. See `sort_keys_batched`.
-            let keys: Vec<Value> = caller.map_keys(&c, items).unwrap_or_else(|| {
-                items
-                    .iter()
-                    .map(|item| caller.call_callable(&c, vec![item.clone()]))
-                    .collect()
-            });
+                method_keys(caller, items, &method_name)?
+            } else {
+                // One batched `.map` over the items when that is faithful, else
+                // a call per element. See `sort_keys_batched`.
+                extract_keys(caller, c, items)?
+            };
             schwartzian_by_keys(items, &keys);
+            Ok(())
         }
         // Default order: the pure `cmp`, unless an element stringifies
         // through its own `Str`/`Stringy`, which only a dispatched `cmp` sees.
         None if items.iter().any(|v| caller.needs_dispatched_cmp(v)) => {
+            let mut failure = FirstError::default();
             merge_sort_with_cmp(items, &mut |a: &Value, b: &Value| {
-                caller.dispatched_cmp(a, b)
+                if failure.failed() {
+                    return std::cmp::Ordering::Equal;
+                }
+                let result = caller.dispatched_cmp(a, b);
+                failure.ordering(result)
             });
+            failure.into_result(())
         }
-        None => items.sort_by(|a, b| compare_values(a, b).cmp(&0)),
+        None => {
+            items.sort_by(|a, b| compare_values(a, b).cmp(&0));
+            Ok(())
+        }
     }
 }
 
 /// Like [`sort_items_generic`] but returns the original indices in sorted order
 /// (the `:k` adverb).
+// Cost: as `sort_items_generic`.
 pub(crate) fn sort_indices_generic(
     caller: &mut dyn SortCaller,
     items: &[Value],
     callable: Option<&Value>,
     arity: usize,
-) -> Vec<Value> {
+) -> Result<Vec<Value>, RuntimeError> {
     let mut perm: Vec<usize> = (0..items.len()).collect();
+    let indices = |perm: Vec<usize>| perm.into_iter().map(|i| Value::int(i as i64)).collect();
     match callable {
         Some(c) if arity >= 2 => {
             if let ValueView::Sub(data) = c.view() {
@@ -519,14 +599,11 @@ pub(crate) fn sort_indices_generic(
                             inline_numeric_cmp(l, r)
                         }
                     });
-                    return perm.into_iter().map(|i| Value::int(i as i64)).collect();
+                    return Ok(indices(perm));
                 }
                 if let Some((method_name, reverse, is_string_cmp)) = detect_method_cmp_block(&data)
                 {
-                    let keys: Vec<Value> = items
-                        .iter()
-                        .map(|item| caller.call_method(item.clone(), &method_name))
-                        .collect();
+                    let keys = method_keys(caller, items, &method_name)?;
                     perm.sort_by(|&i, &j| {
                         let (l, r) = if reverse { (j, i) } else { (i, j) };
                         if is_string_cmp {
@@ -535,41 +612,47 @@ pub(crate) fn sort_indices_generic(
                             inline_numeric_cmp(&keys[l], &keys[r])
                         }
                     });
-                    return perm.into_iter().map(|i| Value::int(i as i64)).collect();
+                    return Ok(indices(perm));
                 }
             }
             let c = c.clone();
+            let mut failure = FirstError::default();
             merge_sort_indices(&mut perm, items, &mut |a, b| {
-                let result = caller.call_callable(&c, vec![a.clone(), b.clone()]);
-                sort_result_to_ordering(&result)
+                if failure.failed() {
+                    return std::cmp::Ordering::Equal;
+                }
+                let result = caller
+                    .call_callable(&c, vec![a.clone(), b.clone()])
+                    .map(|r| sort_result_to_ordering(&r));
+                failure.ordering(result)
             });
+            failure.into_result(())?;
         }
         Some(c) => {
-            let keys: Vec<Value> = if let ValueView::Sub(data) = c.view()
+            let keys = if let ValueView::Sub(data) = c.view()
                 && let Some(method_name) = detect_simple_mapper_block(&data)
             {
-                items
-                    .iter()
-                    .map(|item| caller.call_method(item.clone(), &method_name))
-                    .collect()
+                method_keys(caller, items, &method_name)?
             } else {
-                let c = c.clone();
                 // One batched `.map` when faithful, else a call per element.
-                caller.map_keys(&c, items).unwrap_or_else(|| {
-                    items
-                        .iter()
-                        .map(|item| caller.call_callable(&c, vec![item.clone()]))
-                        .collect()
-                })
+                extract_keys(caller, c, items)?
             };
             perm.sort_by(|&i, &j| compare_values(&keys[i], &keys[j]).cmp(&0));
         }
         None if items.iter().any(|v| caller.needs_dispatched_cmp(v)) => {
-            perm.sort_by(|&i, &j| caller.dispatched_cmp(&items[i], &items[j]));
+            let mut failure = FirstError::default();
+            perm.sort_by(|&i, &j| {
+                if failure.failed() {
+                    return std::cmp::Ordering::Equal;
+                }
+                let result = caller.dispatched_cmp(&items[i], &items[j]);
+                failure.ordering(result)
+            });
+            failure.into_result(())?;
         }
         None => perm.sort_by(|&i, &j| compare_values(&items[i], &items[j]).cmp(&0)),
     }
-    perm.into_iter().map(|i| Value::int(i as i64)).collect()
+    Ok(indices(perm))
 }
 
 pub(crate) fn detect_simple_cmp_block(data: &crate::value::SubData) -> Option<(bool, bool)> {
@@ -773,9 +856,9 @@ pub(crate) fn sort_value_generic(
                         &leaves,
                         callable_ref,
                         arity,
-                    )))
+                    )?))
                 } else {
-                    sort_items_generic(caller, &mut leaves, callable_ref, arity);
+                    sort_items_generic(caller, &mut leaves, callable_ref, arity)?;
                     Ok(Value::seq(leaves))
                 }
             } else {
@@ -787,9 +870,9 @@ pub(crate) fn sort_value_generic(
                         items_mut,
                         callable_ref,
                         arity,
-                    )))
+                    )?))
                 } else {
-                    sort_items_generic(caller, items_mut, callable_ref, arity);
+                    sort_items_generic(caller, items_mut, callable_ref, arity)?;
                     Ok(Value::seq(items_mut.to_vec()))
                 }
             }
@@ -802,9 +885,9 @@ pub(crate) fn sort_value_generic(
                     &sorted,
                     callable_ref,
                     arity,
-                )))
+                )?))
             } else {
-                sort_items_generic(caller, &mut sorted, callable_ref, arity);
+                sort_items_generic(caller, &mut sorted, callable_ref, arity)?;
                 Ok(Value::seq(sorted))
             }
         }
@@ -820,9 +903,9 @@ pub(crate) fn sort_value_generic(
                     &sorted,
                     callable_ref,
                     arity,
-                )))
+                )?))
             } else {
-                sort_items_generic(caller, &mut sorted, callable_ref, arity);
+                sort_items_generic(caller, &mut sorted, callable_ref, arity)?;
                 Ok(Value::seq(sorted))
             }
         }

@@ -419,7 +419,7 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
             };
             // A hole gists as the container's `is default(...)` value, not the
             // `Any` marker the slot holds (`ArrayData::items_with_default`).
-            let items = items.items_with_default();
+            let items = items.items_with_default(kind);
             // Only an actual multidimensional shape has rows. A 1-D shaped
             // array may hold an Array as one of its leaf values.
             if kind == crate::value::ArrayKind::Shaped

@@ -90,9 +90,9 @@ impl LightClosureShape {
         };
         for op in &cc.ops {
             match op {
-                OpCode::GetUpvalue { index, .. } | OpCode::IndexUpvalue { index, .. } => {
-                    upvalues.push(*index)
-                }
+                OpCode::GetUpvalue { index, .. }
+                | OpCode::IndexUpvalue { index, .. }
+                | OpCode::KeyUpvalue { index, .. } => upvalues.push(*index),
                 OpCode::LexImportBuiltinOp { .. } => lex_import_ops = true,
                 OpCode::GetLocal(idx) if (*idx as usize) < cc.locals.len() => {}
                 OpCode::GetLocalDeferred(idx) if (*idx as usize) < cc.locals.len() => {
@@ -196,6 +196,7 @@ impl LightClosureShape {
                 | OpCode::Pop
                 // A plain parameter handed out as the body's value (#17134).
                 | OpCode::ReadonlyParamCell
+                | OpCode::ReadonlyParamLocal(_)
                 // Subscripts of a stack value (`$A[4]`, `@s[$j]` once the
                 // upvalue is on the stack). `Index` in an rw-return context
                 // reads a container by name; the light call refuses that

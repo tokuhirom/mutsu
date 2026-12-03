@@ -509,12 +509,13 @@ pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, 
         }
     };
     if let Some(ll) = crate::runtime::unbounded_range::lazy_list(target) {
-        let ll = if want_array {
-            ll.with_array_context()
+        // `.Array` of an unbounded range is an Array whose lazy tail is the
+        // range's sequence (ADR-19760); `.List` stays the list.
+        return Some(Ok(if want_array {
+            Value::lazy_tailed_array_of(ll)
         } else {
-            ll.with_list_context()
-        };
-        return Some(Ok(Value::lazy_list(crate::gc::Gc::new(ll))));
+            Value::lazy_list(crate::gc::Gc::new(ll.with_list_context()))
+        }));
     }
     // An open end of an Int range (`i64::MIN`/`MAX`) becomes a lazy array
     // (supports indexing; `.Capture` on it throws).

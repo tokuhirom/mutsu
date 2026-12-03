@@ -28,6 +28,10 @@ impl Interpreter {
         args_key: Option<Option<Vec<SlangUseArg>>>,
         load: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
     ) -> Result<(), RuntimeError> {
+        // The program's own `use`, not one in a module that loads during its
+        // parse.
+        let for_program = self.module.module_load_stack.is_empty()
+            && crate::runtime::compile_time_begin::is_program_parse();
         let rules_before = self.regex_state.defined_slang_rules.len();
         let grammar_roles_before = self.regex_state.slang_grammar_roles.len();
         let action_roles_before = self.regex_state.slang_action_roles.len();
@@ -74,16 +78,14 @@ impl Interpreter {
         // closes it (ADR-19959 slice 2), and what the action compiles sees the
         // unit's imports, which a parse-time `use` performs at parse time
         // (ADR-17558 §7.19).
-        // TODO: host declarator slangs in process once code the action compiles
-        // at parse time reaches the enclosing block's lexicals as rakudo's
-        // compile-time closures do (Qwiratry's `wrapper` blocks over a
-        // subtest's `my`; ADR-19959 §2.3 amendment). Until then such a slang
-        // keeps the activation interpreter's host, whose actions the unit
-        // replays at the declaration's run-time position (ADR-17243).
-        if hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
+        // TODO: host a module's declarator slangs in process too, once a
+        // module's packages compose when its parser closes them; only the
+        // program's parse does (`compose_parse_time_package`). Until then a
+        // module's declarator slang keeps the activation interpreter's host,
+        // whose actions the module replays when it runs (ADR-17243).
+        if !for_program && hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
             return Ok(());
         }
-
         let mut declarators: Vec<_> = self
             .regex_state
             .defined_slang_declarators
@@ -186,8 +188,8 @@ pub(super) fn slang_use_args_key(args: Option<&[Value]>) -> Option<Option<Vec<Sl
 }
 
 /// Whether `rule`, a production a slang overrides, is a declarator whose action
-/// the unit replays against the object it declares (`routine-declarator`,
-/// `scope-declarator`, `package-declarator`): see `load_activating_slang`.
+/// works on the object it declares (`routine-declarator`, `scope-declarator`,
+/// `package-declarator`): see `load_activating_slang`.
 // Cost: O(n), n = length of `rule`.
 fn declares_through_host(rule: &str) -> bool {
     let category = rule.split(':').next().unwrap_or(rule);
