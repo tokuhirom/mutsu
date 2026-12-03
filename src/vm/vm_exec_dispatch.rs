@@ -3009,17 +3009,6 @@ impl Interpreter {
                 self.stack.push(normalized);
                 *ip += 1;
             }
-            // Cost: O(1).
-            OpCode::ReadonlyParamCell => {
-                let val = self.stack.pop().unwrap_or(Value::NIL);
-                let val = if self.routine_result_value_only(code) {
-                    val
-                } else {
-                    Self::readonly_param_cell(val)
-                };
-                self.stack.push(val);
-                *ip += 1;
-            }
             // Cost: O(e), e = elements of a Slip operand (copied into a Seq); O(1) otherwise.
             OpCode::DeSlip => {
                 // A `.Slip`/`slip(...)` VALUE handed to a `**@`-slurpy consumer

@@ -142,6 +142,24 @@ impl Interpreter {
         ))
     }
 
+    /// `OpCode::ReadonlyParamCell` at `ip`: the parameter value on the stack
+    /// top becomes its read-only Scalar, unless the routine's caller reads
+    /// the result only for its value (#20099).
+    // Cost: O(1), plus O(b) as `routine_result_value_only`.
+    #[inline(never)]
+    pub(super) fn exec_readonly_param_cell_at(
+        &mut self,
+        code: &CompiledCode,
+        ip: &mut usize,
+    ) -> Result<(), RuntimeError> {
+        if !self.routine_result_value_only(code) {
+            let val = self.stack.pop().unwrap_or(Value::NIL);
+            self.stack.push(Self::readonly_param_cell(val));
+        }
+        *ip += 1;
+        Ok(())
+    }
+
     /// Whether the routine whose `code` is running was called from a site
     /// that reads its result only for its value
     /// ([`crate::runtime::RoutineFrame::value_only_result`]): its frame is the
