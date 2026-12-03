@@ -5,7 +5,7 @@ use Test;
 # `with` over a sigilless binding aliases the container it is bound to
 # (#20155). Every answer is rakudo's; checked against it.
 
-plan 8;
+plan 10;
 
 sub rw($t is rw) { $t = 7 }
 sub r(\t) { t.VAR.^name }
@@ -43,3 +43,12 @@ is $z, 7, '... writing the variable';
 sub h(\obj) { with obj { $_ = 9 } }
 my $v = 1; h($v);
 is $v, 9, 'assigning the topic of with over a sigilless parameter writes it';
+
+# A nested routine's sigilless parameter relayed from a `$_` argument: the
+# topic is the element, not some other frame's `$_`.
+module M {
+    our sub a(\obj) { my $r; sub j(\o) { with o { $r = "<$_>" } }; j(obj); $r }
+    our sub b(\obj) { my $r; sub j(\o) { given o { $r = "<$_>" } }; j(obj); $r }
+}
+is <a b>.map({ M::a($_) }).join(','), '<a>,<b>', 'with over a relayed sigilless parameter';
+is <a b>.map({ M::b($_) }).join(','), '<a>,<b>', 'given over a relayed sigilless parameter';
