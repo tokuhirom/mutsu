@@ -139,11 +139,14 @@ impl CompileTimeLoader for Interpreter {
         // A slang module registers its slang for this parse while it loads
         // (its `EXPORT` hook calls `$*LANG.define_slang`), as on rakudo; the
         // parser reads what it registered (ADR-17558 slice 4).
+        // The module's own load does not see its importer's parse-time imports.
+        let hidden_imports = self.hide_parse_time_imports();
         let result = if request.activates_slang {
             self.load_activating_slang(bare, args_key, preload)
         } else {
             preload(self)
         };
+        self.restore_parse_time_imports(hidden_imports);
         self.module.parse_time_hook_depth = saved_hook_depth;
         self.module.parse_time_hook_site = saved_hook_site;
         if let Some(saved) = replaced_import_target {
@@ -330,9 +333,12 @@ impl Interpreter {
         &mut self,
         parse: impl FnOnce() -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
-        crate::runtime::compile_time_begin::with_parse_kind(true, || {
+        let result = crate::runtime::compile_time_begin::with_parse_kind(true, || {
             self.parse_unit_with_loader(parse)
-        })
+        });
+        // The run imports each `use` into the mainline scope itself.
+        self.drop_parse_time_imports();
+        result
     }
 
     // Cost: O(1) besides `parse`.

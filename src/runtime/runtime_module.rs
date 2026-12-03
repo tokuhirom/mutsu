@@ -665,7 +665,11 @@ impl Interpreter {
         // `need`, so suspend the flag for exactly this nested load.
         let saved_suppress_exports = std::mem::replace(&mut self.module.suppress_exports, false);
         let saved_no_import = std::mem::replace(&mut self.module.loading_without_import, false);
-        let result = self.use_module_with_tags_inner(module, tags, import);
+        // A module never sees its importer's parse-time imports (ADR-17558
+        // §7.19).
+        let result = self.with_parse_time_imports_hidden(|interp| {
+            interp.use_module_with_tags_inner(module, tags, import)
+        });
         self.module.loading_without_import = saved_no_import;
         self.module.suppress_exports = saved_suppress_exports;
         self.module.pending_dist_selectors = saved;

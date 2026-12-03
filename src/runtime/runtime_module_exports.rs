@@ -1704,6 +1704,12 @@ impl Interpreter {
 
     /// Load a module without importing its exports (Raku `need` keyword).
     pub(crate) fn need_module(&mut self, module: &str) -> Result<(), RuntimeError> {
+        // A module never sees its importer's parse-time imports (ADR-17558
+        // §7.19).
+        self.with_parse_time_imports_hidden(|interp| interp.need_module_inner(module))
+    }
+
+    fn need_module_inner(&mut self, module: &str) -> Result<(), RuntimeError> {
         let is_nested_need = !self.module.module_load_stack.is_empty();
         // Another thread loading the same module finishes first (ADR-17216).
         let _claim = self.claim_module_load(module);
