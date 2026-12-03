@@ -11,6 +11,10 @@
 //! (`ContainerCell::snapshot_element`), which touches no shared line; when
 //! there is none, or the node has changed since, it runs exactly the unfused
 //! pair and counts the slow read, so a read-mostly array earns a snapshot.
+//!
+//! `OpCode::KeyUpvalue` is the hash twin, `%h{$k}` in a closure (ADR-18637's
+//! S4 extended to hashes, #19975): a present `Str`/`Int` key is read from the
+//! cell's hash snapshot (`ContainerCell::snapshot_key`).
 
 use super::*;
 
@@ -30,20 +34,53 @@ impl Interpreter {
             *top = elem;
             return Ok(());
         }
-        // The unfused pair: push the upvalue's value under the subscript, then
-        // index it exactly as `Index { is_positional: true }` does.
+        self.index_upvalue_unfused(code, index, name_idx, true)
+    }
+
+    /// Execute `KeyUpvalue { index, name_idx }` with the key on top of the
+    /// stack.
+    // Cost: O(1) expected for a snapshot hit; otherwise as `GetUpvalue` then
+    // `Index`.
+    pub(super) fn exec_key_upvalue_op(
+        &mut self,
+        code: &CompiledCode,
+        index: u32,
+        name_idx: u32,
+    ) -> Result<(), RuntimeError> {
+        if let Some(value) = self.key_upvalue_snapshot_value(index)
+            && let Some(top) = self.stack.last_mut()
+        {
+            *top = value;
+            return Ok(());
+        }
+        self.index_upvalue_unfused(code, index, name_idx, false)
+    }
+
+    /// The unfused pair: push the upvalue's value under the subscript, index
+    /// it exactly as `Index { is_positional }` does, and count the slow read,
+    /// so a read-mostly container earns a snapshot.
+    // Cost: as `GetUpvalue` then `Index`.
+    fn index_upvalue_unfused(
+        &mut self,
+        code: &CompiledCode,
+        index: u32,
+        name_idx: u32,
+        is_positional: bool,
+    ) -> Result<(), RuntimeError> {
         let Some(subscript) = self.stack.pop() else {
-            return Err(RuntimeError::new(
-                "Interpreter stack underflow in IndexUpvalue",
-            ));
+            return Err(RuntimeError::new(if is_positional {
+                "Interpreter stack underflow in IndexUpvalue"
+            } else {
+                "Interpreter stack underflow in KeyUpvalue"
+            }));
         };
         let mut get_ip = 0usize;
         self.exec_get_upvalue_op(code, index, name_idx, &mut get_ip)?;
         self.stack.push(subscript);
         if self.rw_return_context {
-            self.exec_index_autovivify_lazy_op(true, true)?;
+            self.exec_index_autovivify_lazy_op(true, is_positional)?;
         } else {
-            self.exec_index_op_with_positional(true)?;
+            self.exec_index_op_with_positional(is_positional)?;
             self.decont_native_pos_ref_on_top()?;
         }
         self.with_shared_upvalue_cell(index, |cell| {
@@ -97,5 +134,25 @@ impl Interpreter {
             return None;
         }
         Some(elem)
+    }
+
+    /// The value the key on top of the stack selects, read from the captured
+    /// cell's hash snapshot, or `None` for the unfused path.
+    // Cost: O(1) expected.
+    #[inline]
+    fn key_upvalue_snapshot_value(&self, index: u32) -> Option<Value> {
+        if self.rw_return_context || self.dispatch.skip_postcircumfix_overload {
+            return None;
+        }
+        let key = self.stack.last()?;
+        let value = self.with_shared_upvalue_cell(index, |cell| {
+            super::vm_decimal_key::with_plain_key_text(key, |text| cell.snapshot_key(text))
+        })?;
+        // A user `postcircumfix:<{ }>` candidate outranks the core subscript
+        // for the hashes it accepts: leave the read to the general path.
+        if self.user_subscript_routine_may_answer(false) {
+            return None;
+        }
+        Some(value)
     }
 }

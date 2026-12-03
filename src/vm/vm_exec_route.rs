@@ -258,6 +258,7 @@ impl Interpreter {
             | OpCode::IndexTailElem { .. }
             | OpCode::IndexUpvalue { .. }
             | OpCode::IndexVarRef { .. }
+            | OpCode::KeyUpvalue { .. }
             | OpCode::Last(..)
             | OpCode::LastValue
             | OpCode::LoopControlLabelArg(..)

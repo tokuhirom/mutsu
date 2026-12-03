@@ -4996,6 +4996,12 @@ impl Interpreter {
                 self.exec_index_upvalue_op(code, *index, *name_idx)?;
                 *ip += 1;
             }
+            // Cost: O(1) expected for a snapshot hit (ADR-18637 for hashes,
+            // #19975); otherwise as `GetUpvalue` followed by `Index`.
+            OpCode::KeyUpvalue { index, name_idx } => {
+                self.exec_key_upvalue_op(code, *index, *name_idx)?;
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::WrapGroupedRoleArg => {
                 self.exec_wrap_grouped_role_arg_op();

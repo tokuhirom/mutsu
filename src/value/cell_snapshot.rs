@@ -1,21 +1,30 @@
-//! A shared array's element read that writes no shared cache line
-//! (ADR-18637, the amendment of ADR-8069 D3).
+//! A shared array's element read, and a shared hash's key read, that write
+//! no shared cache line (ADR-18637, the amendment of ADR-8069 D3; hashes
+//! follow by its S4, #19975).
 //!
 //! An array held by a `ContainerCell` is mutated in place by every writer
 //! (`ArrayData::items_mut()`), so a reader cannot look at the live node
 //! without exclusion. Instead the cell can publish an immutable **snapshot**:
 //! a private copy of the node, validated against a mutation version the node
-//! carries (`ArrayData::snapshot_version`, bumped by
-//! `Trace::note_mutable_access` before every in-place write). A reader pins
-//! the epoch, loads the snapshot, checks the version, and reads the element
-//! out of the copy; anything else takes ADR-0068's locked path.
+//! carries (`ArrayData::snapshot_version` / `HashData::snapshot_version`,
+//! bumped by `Trace::note_mutable_access` before every in-place write). A
+//! reader pins the epoch, loads the snapshot, checks the version, and reads
+//! the element or the key's entry out of the copy; anything else takes
+//! ADR-0068's locked path.
+//!
+//! A hash snapshot is a clone of the `HashData`: the table is copied as is
+//! (its control bytes and the hasher seed), so building it rehashes nothing,
+//! and a key read probes the copy exactly as it would the live node. Only a
+//! present key of a plain hash is answered from it
+//! (`HashData::plain_key_read`); iteration and every miss stay on the locked
+//! path, so the copy's iteration order is never observed.
 //!
 //! # Why the read cannot race (ADR-18637 §6.1)
 //!
 //! 1. The cell's `published` word is an `AtomicU64`; only a holder of the
 //!    cell's mutex stores to it (`cell_publish`'s protocol). A snapshot word
-//!    is the snapshot's address tagged with [`SNAP_TAG`] in page 0, which no
-//!    value word uses.
+//!    is the snapshot's address tagged with [`ARRAY_TAG`] or [`HASH_TAG`] in
+//!    page 0, which no value word uses.
 //! 2. A snapshot is built completely by the rebuilding reader under the
 //!    cell's mutex and ADR-0068 stripes, then published with a release swap.
 //!    A reader's acquire load synchronizes with it. Nothing writes a snapshot
@@ -36,74 +45,153 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use super::cell_publish::{PUB_EMPTY, PUB_ESCAPED};
 use super::container_lock::{ContainerStructGuard, multi_mutator_threads_live};
-use super::{ArrayData, ArrayKind, ContainerCell, Value, ValueView};
+use super::{ArrayData, ArrayKind, ContainerCell, HashData, Value, ValueView};
 
-/// The tag a snapshot word carries in its low bits. The word's page (top 16
-/// bits) is 0, which no value uses; `cell_publish`'s sentinels are 0 and 1.
-const SNAP_TAG: u64 = 2;
+/// The tag a snapshot word carries in its low bits, naming the node type the
+/// snapshot copies. The word's page (top 16 bits) is 0, which no value uses;
+/// `cell_publish`'s sentinels are 0 and 1. A snapshot box is 8-aligned, so
+/// the low three bits are free. A separate tag per node type, rather than an
+/// enum inside one snapshot type, keeps the array read's check exactly what
+/// it was before hashes joined (one compare on the word it already loads).
+const ARRAY_TAG: u64 = 2;
+const HASH_TAG: u64 = 3;
 const TAG_MASK: u64 = 7;
 
-/// An immutable copy of a cell's array node, valid while `version` still
-/// reads `seen`.
-pub(crate) struct CellSnapshot {
-    array: ArrayData,
-    kind: ArrayKind,
+/// An immutable copy of a cell's node, valid while `version` still reads
+/// `seen`. `N` is [`ArrayNode`] or [`HashData`]; the word's tag says which.
+pub(crate) struct CellSnapshot<N> {
+    node: N,
     version: Arc<AtomicU64>,
     seen: u64,
 }
 
-/// The snapshot a published word names, if it names one.
-// Cost: O(1).
-#[inline]
-fn snapshot_ptr(word: u64) -> Option<*const CellSnapshot> {
-    (word >> 48 == 0 && word & TAG_MASK == SNAP_TAG)
-        .then(|| std::ptr::with_exposed_provenance::<CellSnapshot>((word & !TAG_MASK) as usize))
+/// An array snapshot's node: the copied array and the kind it was seen as.
+pub(crate) struct ArrayNode(ArrayData, ArrayKind);
+
+/// A node type a snapshot can copy, and the tag its words carry. `Send`, so a
+/// retired snapshot can be dropped on whichever thread advances the epoch.
+pub(crate) trait SnapshotNode: Send + 'static {
+    const TAG: u64;
 }
 
-/// Whether `word` names a snapshot.
+impl SnapshotNode for ArrayNode {
+    const TAG: u64 = ARRAY_TAG;
+}
+
+impl SnapshotNode for HashData {
+    const TAG: u64 = HASH_TAG;
+}
+
+/// The `N` snapshot a published word names, if it names one.
+// Cost: O(1).
+#[inline]
+fn snapshot_ptr<N: SnapshotNode>(word: u64) -> Option<*const CellSnapshot<N>> {
+    (word >> 48 == 0 && word & TAG_MASK == N::TAG)
+        .then(|| std::ptr::with_exposed_provenance::<CellSnapshot<N>>((word & !TAG_MASK) as usize))
+}
+
+/// Whether `word` names a snapshot of either node type.
 // Cost: O(1).
 #[inline]
 pub(crate) fn is_snapshot_word(word: u64) -> bool {
-    snapshot_ptr(word).is_some()
+    word >> 48 == 0 && matches!(word & TAG_MASK, ARRAY_TAG | HASH_TAG)
 }
 
 /// Hand a word that was just unlinked from a cell (under its mutex) to the
 /// epoch, so the snapshot it names is freed once no pinned reader can still
 /// be reading it. A word that names no snapshot needs nothing.
 // Cost: O(1) amortized (the deferred free runs on a later epoch advance).
+#[inline]
 pub(crate) fn retire_word(word: u64) {
-    if snapshot_ptr(word).is_none() {
+    // Nearly every word names no snapshot: one test, no call.
+    if !is_snapshot_word(word) {
         return;
     }
-    let addr = (word & !TAG_MASK) as usize;
-    let guard = crossbeam_epoch::pin();
-    // SAFETY: `word` was unlinked from its cell by the caller (a swap under
-    // the cell's mutex), so no reader that pins from now on can load it; the
-    // epoch runs this closure only after every thread pinned before the
-    // unlink has unpinned, so no reader is still inside the snapshot. The box
-    // was created by `Box::into_raw` in `publish_snapshot` and is freed once,
-    // here: a word is unlinked at most once. `CellSnapshot` holds only
-    // `Send` data (`Value`, `ArrayData`, `Arc<AtomicU64>`), so dropping it on
-    // whichever thread advances the epoch is sound.
-    unsafe {
-        guard.defer_unchecked(move || {
-            drop(Box::from_raw(std::ptr::with_exposed_provenance_mut::<
-                CellSnapshot,
-            >(addr)));
-        });
+    if word & TAG_MASK == ARRAY_TAG {
+        retire(word, free_now::<ArrayNode>);
+    } else {
+        retire(word, free_now::<HashData>);
     }
+}
+
+/// [`retire_word`] for a word that names a snapshot, freed by `free` (the
+/// [`free_now`] of its node type). Not generic, so the epoch pin has one
+/// call site here whatever the node types: more sites made LLVM stop
+/// inlining `crossbeam_epoch::pin` into the hot element read.
+// Cost: O(1) amortized.
+#[inline(never)]
+fn retire(word: u64, free: fn(u64)) {
+    // `word` was unlinked from its cell by the caller (a swap under the
+    // cell's mutex), so no reader that pins from now on can load it; the
+    // epoch runs `free` only after every thread pinned before the unlink has
+    // unpinned, so no reader is still inside the snapshot (the guarantee
+    // `free_now` needs). It runs once: a word is unlinked at most once. The
+    // closure is `Send + 'static` (a `u64` and a `fn` pointer), so the safe
+    // `defer` takes it, and the snapshot it frees holds only `Send` data.
+    pin_cold().defer(move || free(word));
+}
+
+thread_local! {
+    /// This thread's participant in the default epoch for the cold pins
+    /// ([`pin_cold`]).
+    static COLD_HANDLE: crossbeam_epoch::LocalHandle =
+        crossbeam_epoch::default_collector().register();
+}
+
+/// A pin of the default epoch for the cold paths (a retire, a hash key
+/// read), through this thread's own participant rather than
+/// `crossbeam_epoch::pin()`.
+///
+/// The loop kernel's element read ([`ContainerCell::snapshot_element`]) is
+/// the one hot `crossbeam_epoch::pin()` site, and LLVM inlines that call only
+/// while it is the sole caller in its codegen unit. A second caller there
+/// made it a call: bench-threads +2.8% instructions under the JIT, about 16
+/// per read. Which functions share a unit depends on how the crate is
+/// partitioned, so these paths do not call `crossbeam_epoch::pin()` at all.
+///
+/// Both participants belong to the default collector, so a deferred free
+/// still waits for every thread pinned through either. A thread whose
+/// `COLD_HANDLE` is already destroyed (a cell dropped by a later
+/// thread-local destructor) pins through a fresh participant: its guard
+/// keeps that participant alive after the handle drops.
+// Cost: O(1), plus a registration on a thread's first cold pin.
+#[inline(never)]
+fn pin_cold() -> crossbeam_epoch::Guard {
+    COLD_HANDLE
+        .try_with(crossbeam_epoch::LocalHandle::pin)
+        .unwrap_or_else(|_| crossbeam_epoch::default_collector().register().pin())
 }
 
 /// Free the snapshot `word` names right away. For a caller holding
 /// `&mut ContainerCell`: no other reference to the cell exists, so no reader
 /// can be inside the snapshot.
-// Cost: O(n), n = the snapshot's elements.
+// Cost: O(n), n = the snapshot's elements or entries; O(1) for a word that
+// names none.
+#[inline]
 pub(crate) fn free_word_now(word: u64) {
-    if let Some(ptr) = snapshot_ptr(word) {
-        // SAFETY: the caller holds the only reference to the cell that owned
-        // the word, so no reader can have loaded it and still be reading; the
-        // box came from `Box::into_raw` in `publish_snapshot` and the word is
-        // being dropped from the cell, so this is its single free.
+    // Every cell drop comes here, and nearly every word names no snapshot:
+    // one test, no call.
+    if !is_snapshot_word(word) {
+        return;
+    }
+    if word & TAG_MASK == ARRAY_TAG {
+        free_now::<ArrayNode>(word);
+    } else {
+        free_now::<HashData>(word);
+    }
+}
+
+/// Free the `N` snapshot `word` names; a word of another tag is left alone.
+/// The caller guarantees no reader can still be inside it: it holds the only
+/// reference to the cell ([`free_word_now`]), or the epoch has released it
+/// ([`retire`]).
+// Cost: O(n), n = the snapshot's elements or entries.
+fn free_now<N: SnapshotNode>(word: u64) {
+    if let Some(ptr) = snapshot_ptr::<N>(word) {
+        // SAFETY: no reader can be inside the snapshot (the caller's
+        // guarantee above); the box came from `Box::into_raw` in `publish` as
+        // a `CellSnapshot<N>` (the word's tag is `N::TAG`), and the word has
+        // left its cell, which happens once, so this is its single free.
         drop(unsafe { Box::from_raw(ptr.cast_mut()) });
     }
 }
@@ -112,22 +200,44 @@ pub(crate) fn free_word_now(word: u64) {
 /// slot's content: the same node (by its version counter) seen as the same
 /// kind. The caller holds the cell's mutex.
 // Cost: O(1).
+#[inline]
 pub(crate) fn snapshot_matches_slot(word: u64, value: &Value) -> bool {
-    let Some(ptr) = snapshot_ptr(word) else {
+    // Every guard drop asks this while a second thread lives, and nearly
+    // every word names no snapshot: test the word before classifying the
+    // value.
+    if !is_snapshot_word(word) {
         return false;
-    };
-    let ValueView::Array(node, kind) = value.view() else {
+    }
+    match value.view() {
+        ValueView::Array(node, kind) => {
+            same_source::<ArrayNode>(word, node.snapshot_version.get(), |n| n.1 == kind)
+        }
+        ValueView::Hash(node) => {
+            same_source::<HashData>(word, node.snapshot_version.get(), |_| true)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `word` names an `N` snapshot taken of the node whose version
+/// counter is `version`, and `same_kind` accepts its copied node. The caller
+/// holds the cell's mutex.
+// Cost: O(1).
+#[inline]
+fn same_source<N: SnapshotNode>(
+    word: u64,
+    version: Option<&Arc<AtomicU64>>,
+    same_kind: impl FnOnce(&N) -> bool,
+) -> bool {
+    let Some(ptr) = snapshot_ptr::<N>(word) else {
         return false;
     };
     // SAFETY: `word` is still the cell's published word and the caller holds
     // the cell's mutex, which every unlink of the word requires, so the
-    // snapshot has not been retired and is alive.
+    // snapshot has not been retired and is alive; its tag says it is an `N`
+    // snapshot.
     let snapshot = unsafe { &*ptr };
-    snapshot.kind == kind
-        && node
-            .snapshot_version
-            .get()
-            .is_some_and(|version| Arc::ptr_eq(version, &snapshot.version))
+    same_kind(&snapshot.node) && version.is_some_and(|v| Arc::ptr_eq(v, &snapshot.version))
 }
 
 /// Slow reads a snapshot rebuild has to be preceded by: the copy then costs at
@@ -148,32 +258,60 @@ pub(crate) struct SnapshotCounters {
 
 impl ContainerCell {
     /// `self[i]` read lock-free from the published snapshot, when the cell
-    /// has one and its node has not been written since. `None` sends the
-    /// caller to the locked path.
+    /// has one of an array and its node has not been written since. `None`
+    /// sends the caller to the locked path.
+    ///
+    /// The body is the hash read's twin ([`Self::snapshot_key`]) rather than
+    /// a shared helper, and the only inlined `crossbeam_epoch::pin` site: the
+    /// loop kernel's element read inlines it (see [`pin_cold`]).
     // Cost: O(1): one pin, two atomic loads and the element clone.
     #[inline]
     pub(crate) fn snapshot_element(&self, i: i64) -> Option<Value> {
-        // Unpinned pre-check: a cell with no snapshot pays one load.
-        if !is_snapshot_word(self.published.load(Ordering::Relaxed)) {
-            return None;
-        }
+        // Unpinned pre-check: a cell with no array snapshot pays one load.
+        snapshot_ptr::<ArrayNode>(self.published.load(Ordering::Relaxed))?;
         let _pin = crossbeam_epoch::pin();
-        let ptr = snapshot_ptr(self.published.load(Ordering::Acquire))?;
+        let ptr = snapshot_ptr::<ArrayNode>(self.published.load(Ordering::Acquire))?;
         // SAFETY: this thread pinned the epoch before loading the word, and a
         // snapshot is freed only through `retire_word` after its unlink, which
         // waits for every such pin to end (module docs, point 3); the publish
         // was a release swap this acquire load synchronizes with, so the
         // snapshot is fully built, and nothing writes it afterwards (point 2).
+        // The word's tag says it is an array snapshot.
         let snapshot = unsafe { &*ptr };
         if snapshot.version.load(Ordering::Acquire) != snapshot.seen {
             return None;
         }
-        snapshot.array.plain_positional_read(snapshot.kind, i)
+        let ArrayNode(array, kind) = &snapshot.node;
+        array.plain_positional_read(*kind, i)
     }
 
-    /// Count an indexed read of this cell that took the locked path, and
-    /// publish a snapshot once enough of them have paid for its copy.
-    // Cost: O(1), or O(n) on the read that rebuilds, n = the array's length.
+    /// `self{key}` read lock-free from the published snapshot, when the cell
+    /// has one of a hash, its node has not been written since, and the key is
+    /// present (`HashData::plain_key_read`). `key` is the text the hash files
+    /// the key under. `None` sends the caller to the locked path.
+    // Cost: O(1) expected: one pin, two atomic loads, one probe and the
+    // entry clone.
+    #[inline]
+    pub(crate) fn snapshot_key(&self, key: &str) -> Option<Value> {
+        // Unpinned pre-check: a cell with no hash snapshot pays one load.
+        snapshot_ptr::<HashData>(self.published.load(Ordering::Relaxed))?;
+        let _pin = pin_cold();
+        let ptr = snapshot_ptr::<HashData>(self.published.load(Ordering::Acquire))?;
+        // SAFETY: as in `snapshot_element`: pinned before the load, freed
+        // only through the epoch after its unlink, fully built before the
+        // release swap this acquire load synchronizes with, never written
+        // afterwards. The word's tag says it is a hash snapshot.
+        let snapshot = unsafe { &*ptr };
+        if snapshot.version.load(Ordering::Acquire) != snapshot.seen {
+            return None;
+        }
+        snapshot.node.plain_key_read(key)
+    }
+
+    /// Count an indexed (array) or keyed (hash) read of this cell that took
+    /// the locked path, and publish a snapshot once enough of them have paid
+    /// for its copy.
+    // Cost: O(1), or O(n) on the read that rebuilds, n = the node's length.
     pub(crate) fn note_slow_indexed_read(&self) {
         if !multi_mutator_threads_live() {
             return;
@@ -186,9 +324,9 @@ impl ContainerCell {
         self.try_publish_snapshot(reads);
     }
 
-    /// Build and publish a snapshot of the array this cell holds, if it is
-    /// eligible and `reads` slow reads have paid for the copy.
-    // Cost: O(n), n = the array's length.
+    /// Build and publish a snapshot of the array or hash this cell holds, if
+    /// it is eligible and `reads` slow reads have paid for the copy.
+    // Cost: O(n), n = the array's length or the hash's entry count.
     fn try_publish_snapshot(&self, reads: u32) {
         // The stripes exclude every writer of the cell and of its node
         // (ADR-0068). A thread that already holds a stripe gets `None` and
@@ -205,35 +343,58 @@ impl ContainerCell {
         if current == PUB_ESCAPED || is_snapshot_word(current) {
             return;
         }
-        let ValueView::Array(node, kind) = slot.view() else {
-            return;
-        };
-        if !matches!(
-            kind,
-            ArrayKind::List | ArrayKind::Array | ArrayKind::ItemArray
-        ) || node.has_native_backing()
-        {
-            return;
+        debug_assert_eq!(current, PUB_EMPTY);
+        // Each arm checks eligibility and the threshold before copying.
+        // `seen` is read before the copy is taken: the stripes held above
+        // exclude every writer of the node anyway, but a bump that raced in
+        // between could then only invalidate the snapshot, never validate a
+        // stale one.
+        match slot.view() {
+            ValueView::Array(node, kind) => {
+                if !matches!(
+                    kind,
+                    ArrayKind::List | ArrayKind::Array | ArrayKind::ItemArray
+                ) || node.has_native_backing()
+                    || !self.threshold_met(reads, node.len())
+                {
+                    return;
+                }
+                let version = Arc::clone(
+                    node.snapshot_version
+                        .get_or_init(|| Arc::new(AtomicU64::new(0))),
+                );
+                let seen = version.load(Ordering::Acquire);
+                self.publish(ArrayNode(ArrayData::clone(&node), kind), version, seen);
+            }
+            // An object hash's or typed-key hash's read is `.WHICH`-keyed,
+            // which `plain_key_read` never answers: no snapshot would serve it.
+            ValueView::Hash(node) => {
+                if node.key_type.is_some()
+                    || node.has_typed_keys()
+                    || !self.threshold_met(reads, node.len())
+                {
+                    return;
+                }
+                let version = Arc::clone(node.snapshot_version.get_or_init());
+                let seen = version.load(Ordering::Acquire);
+                self.publish(HashData::clone(&node), version, seen);
+            }
+            _ => return,
         }
-        let threshold = rebuild_threshold(node.len());
-        if reads < threshold {
-            self.snapshot_counters
-                .next_attempt
-                .store(threshold, Ordering::Relaxed);
-            return;
-        }
-        let version = Arc::clone(
-            node.snapshot_version
-                .get_or_init(|| Arc::new(AtomicU64::new(0))),
-        );
-        let seen = version.load(Ordering::Acquire);
-        let snapshot = Box::new(CellSnapshot {
-            array: ArrayData::clone(&node),
-            kind,
+        // Dropping `slot` re-syncs the word: the slot still holds this node,
+        // so the snapshot stays (`snapshot_matches_slot`).
+        drop(slot);
+    }
+
+    /// Publish a snapshot of `node` taken at version `seen` of `version`. The
+    /// caller holds the cell's mutex and stripes, and the word is empty.
+    // Cost: O(1).
+    fn publish<N: SnapshotNode>(&self, node: N, version: Arc<AtomicU64>, seen: u64) {
+        let ptr = Box::into_raw(Box::new(CellSnapshot {
+            node,
             version,
             seen,
-        });
-        let ptr = Box::into_raw(snapshot);
+        }));
         let addr = ptr.expose_provenance() as u64;
         if addr >> 48 != 0 || addr & TAG_MASK != 0 {
             // Not representable in page 0 on this target: publish nothing.
@@ -242,8 +403,7 @@ impl ContainerCell {
             drop(unsafe { Box::from_raw(ptr) });
             return;
         }
-        debug_assert_eq!(current, PUB_EMPTY);
-        let unlinked = self.published.swap(addr | SNAP_TAG, Ordering::AcqRel);
+        let unlinked = self.published.swap(addr | N::TAG, Ordering::AcqRel);
         retire_word(unlinked);
         self.snapshot_counters
             .slow_reads
@@ -251,11 +411,26 @@ impl ContainerCell {
         self.snapshot_counters
             .next_attempt
             .store(0, Ordering::Relaxed);
-        // Dropping `slot` re-syncs the word: the slot still holds this node,
-        // so the snapshot stays (`snapshot_matches_slot`).
-        drop(slot);
+    }
+
+    /// Whether `reads` slow reads pay for copying a node of `len` entries;
+    /// when they do not yet, the next attempt waits for the threshold.
+    // Cost: O(1).
+    fn threshold_met(&self, reads: u32, len: usize) -> bool {
+        let threshold = rebuild_threshold(len);
+        if reads < threshold {
+            self.snapshot_counters
+                .next_attempt
+                .store(threshold, Ordering::Relaxed);
+            return false;
+        }
+        true
     }
 }
+
+#[cfg(test)]
+#[path = "cell_snapshot_hash_tests.rs"]
+mod hash_tests;
 
 #[cfg(test)]
 mod tests {
@@ -274,7 +449,8 @@ mod tests {
         assert!(!is_snapshot_word(PUB_EMPTY));
         assert!(!is_snapshot_word(PUB_ESCAPED));
         assert!(!is_snapshot_word(Value::Int(7).nanbox_bits()));
-        assert!(is_snapshot_word(0x1000 | SNAP_TAG));
+        assert!(is_snapshot_word(0x1000 | ARRAY_TAG));
+        assert!(is_snapshot_word(0x1000 | HASH_TAG));
     }
 
     #[test]

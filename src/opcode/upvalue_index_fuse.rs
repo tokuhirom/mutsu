@@ -1,6 +1,8 @@
 //! Fuse a captured array's element read, `GetUpvalue` ... `Index`, into
-//! `OpCode::IndexUpvalue` (ADR-18637), so the VM can read the element from
-//! the captured cell's published snapshot instead of cloning the array.
+//! `OpCode::IndexUpvalue` (ADR-18637), and a captured hash's key read into
+//! `OpCode::KeyUpvalue` (#19975), so the VM can read the element or the
+//! entry from the captured cell's published snapshot instead of cloning the
+//! container.
 use super::*;
 
 /// The most ops a fused subscript may span. A subscript that long is no
@@ -22,11 +24,12 @@ fn pure_subscript_op_effect(op: &OpCode) -> Option<(usize, usize)> {
 }
 
 impl CompiledCode {
-    /// Rewrite each recorded `@var[subscript]` candidate
+    /// Rewrite each recorded `@var[subscript]` / `%var{subscript}` candidate
     /// (`upvalue_index_candidates`) whose variable read became
     /// `GetUpvalue { index, name_idx }` at `p`, and whose subscript up to the
-    /// positional `Index` at `q` is pure subscript ops only, into `Jump(p + 1)`
-    /// at `p` and `IndexUpvalue { index, name_idx }` at `q`. The rewrite is in
+    /// `Index` at `q` is pure subscript ops only, into `Jump(p + 1)` at `p`
+    /// and `IndexUpvalue { index, name_idx }` (positional) or
+    /// `KeyUpvalue { index, name_idx }` (associative) at `q`. The rewrite is in
     /// place, so no op moves and no jump target changes. The compiler records
     /// a candidate only for a single-op variable read, so control enters the
     /// span only at `p`; the pure ops hold no jump either.
@@ -41,14 +44,9 @@ impl CompiledCode {
             let OpCode::GetUpvalue { index, name_idx } = self.ops[p] else {
                 continue;
             };
-            if !matches!(
-                self.ops[q],
-                OpCode::Index {
-                    is_positional: true
-                }
-            ) {
+            let OpCode::Index { is_positional } = self.ops[q] else {
                 continue;
-            }
+            };
             // Every op strictly between the read and the `Index` must be a
             // pure subscript op, never consuming the upvalue's own value, and
             // together they must leave exactly the subscript on the stack.
@@ -62,7 +60,11 @@ impl CompiledCode {
             let fused_at = (depth == Some(1)).then_some(q);
             if let Some(q) = fused_at {
                 self.ops[p] = OpCode::Jump((p + 1) as i32);
-                self.ops[q] = OpCode::IndexUpvalue { index, name_idx };
+                self.ops[q] = if is_positional {
+                    OpCode::IndexUpvalue { index, name_idx }
+                } else {
+                    OpCode::KeyUpvalue { index, name_idx }
+                };
             }
         }
     }
@@ -106,19 +108,29 @@ mod tests {
     }
 
     #[test]
-    fn leaves_other_shapes_alone() {
-        // An associative subscript.
+    fn fuses_an_associative_subscript() {
         let ops = fused(vec![
             OpCode::GetUpvalue {
                 index: 0,
                 name_idx: 4,
             },
-            OpCode::LoadConst(5),
+            OpCode::GetLocal(1),
             OpCode::Index {
                 is_positional: false,
             },
         ]);
-        assert!(matches!(ops[0], OpCode::GetUpvalue { .. }));
+        assert!(matches!(ops[0], OpCode::Jump(1)));
+        assert!(matches!(
+            ops[2],
+            OpCode::KeyUpvalue {
+                index: 0,
+                name_idx: 4
+            }
+        ));
+    }
+
+    #[test]
+    fn leaves_other_shapes_alone() {
         // An op that consumes the upvalue's value before any `Index`.
         let ops = fused(vec![
             OpCode::GetUpvalue {
