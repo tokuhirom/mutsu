@@ -7138,9 +7138,7 @@ impl Interpreter {
                 self.report_compile_diagnostics(sorries, worries)?;
                 // A call the CHECK-time pass refuted fails here, after the
                 // CHECK phasers, as rakudo's optimizer reports it (#18874).
-                if let Some(error) = crate::unit_diagnostics::take_deferred_refutation() {
-                    return Err(error);
-                }
+                self.report_deferred_refutations()?;
                 if let Some(cu) = &rewritten
                     && crate::unit_source_text::request_module_restart(cu)
                 {

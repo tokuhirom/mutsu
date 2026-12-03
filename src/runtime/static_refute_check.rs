@@ -56,8 +56,10 @@ use super::Interpreter;
 
 mod args;
 mod callees;
+mod conditional;
 mod eval_unit;
 mod report;
+pub(crate) use conditional::defer_past_check_phase;
 use args::{
     static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars,
 };
@@ -298,27 +300,48 @@ impl Interpreter {
         stmts: &[Stmt],
         source: &str,
     ) -> Result<(), RuntimeError> {
+        let refutations = self.static_refutations(stmts, source)?;
+        report::grouped(
+            refutations
+                .into_iter()
+                .filter(|refutation| refutation.callee.is_none())
+                .map(|refutation| refutation.error)
+                .collect(),
+        )
+    }
+
+    /// Every call the CHECK-time pass refutes, in source order. A call to a
+    /// routine with a user trait is conditional on the trait leaving the
+    /// signature as written (ADR-18874), which only the unit's BEGIN-time
+    /// run can tell: it names the callee.
+    // Cost: as `check_static_refutations`.
+    pub(crate) fn static_refutations(
+        &mut self,
+        stmts: &[Stmt],
+        source: &str,
+    ) -> Result<Vec<crate::unit_diagnostics::Refutation>, RuntimeError> {
         let mut survey = Survey::default();
         survey.visit_stmts(stmts);
         if survey.sites.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let callees = callees(stmts, &survey);
         let typed_vars = typed_vars(&survey);
         let mut errors: Vec<RuntimeError> = Vec::new();
+        let mut conditions: Vec<Option<(String, Vec<crate::ast::ParamDef>)>> = Vec::new();
         for (index, site) in survey.sites.iter().enumerate() {
             if survey.code_vars.contains(site.name) {
                 continue;
             }
             let inner;
-            let (rules, candidates) = match survey.inner_callee(site) {
+            let (rules, candidates, traited) = match survey.inner_callee(site) {
                 Some(None) => continue,
                 Some(Some(params)) => {
                     inner = (Rules::Only, vec![params]);
-                    (&inner.0, &inner.1)
+                    (&inner.0, &inner.1, false)
                 }
                 None => match callees.get(site.name) {
-                    Some((rules, candidates)) => (rules, candidates),
+                    Some((rules, candidates, traited)) => (rules, candidates, *traited),
                     None => continue,
                 },
             };
@@ -354,6 +377,7 @@ impl Interpreter {
             errors.push(refutation_error(
                 site.name, *rules, candidates, &args, source, at,
             ));
+            conditions.push(traited.then(|| (site.name.to_string(), candidates[0].to_vec())));
         }
         // rakudo's refutation is a compile error: its exception does
         // `X::Comp` (`X::TypeCheck::Argument+{X::Comp}`), whose position names
@@ -371,7 +395,11 @@ impl Interpreter {
                 error.exception = Some(Box::new(mixed));
             }
         }
-        report::grouped(errors)
+        Ok(errors
+            .into_iter()
+            .zip(conditions)
+            .map(|(error, callee)| crate::unit_diagnostics::Refutation { error, callee })
+            .collect())
     }
 
     /// Whether no binding of `args` to `params` can ever succeed, by the
@@ -452,28 +480,3 @@ impl Interpreter {
     }
 }
 
-/// The CHECK-time verdict split into what fails now and what waits: rakudo
-/// reports a refuted call after the unit's CHECK phasers ran, so a unit with
-/// a CHECK phase (CHECK phasers, or a BEGIN prologue that may queue check
-/// code) holds it until the phase ends (`RunCheckCode`).
-// Cost: O(s), s = top-level statements.
-pub(crate) fn defer_past_check_phase(
-    verdict: Result<(), RuntimeError>,
-    prologue_len: usize,
-    stmts: &[Stmt],
-) -> (Result<(), RuntimeError>, Option<RuntimeError>) {
-    let check_phase = prologue_len > 0
-        || stmts.iter().any(|stmt| {
-            matches!(
-                stmt,
-                Stmt::Phaser {
-                    kind: crate::ast::PhaserKind::Check,
-                    ..
-                }
-            )
-        });
-    match verdict {
-        Err(error) if check_phase => (Ok(()), Some(error)),
-        verdict => (verdict, None),
-    }
-}
