@@ -280,8 +280,8 @@ impl Interpreter {
         // callee's `nqp::push($buf, $_)` captured the caller's loop element
         // and rebound its own `$_` to it (#20044). A block called without one
         // keeps the outer topic, and its source with it.
-        let saved_topic_source = (!cc.is_routine && !args.is_empty())
-            .then(|| self.topic_state.topic_source_var.take());
+        let saved_topic_source =
+            (!cc.is_routine && !args.is_empty()).then(|| self.topic_state.topic_source_var.take());
         let result = self.call_compiled_closure_in_unit(data, cc, args, topic, compiled_fns);
         if let Some(saved) = saved_topic_source {
             self.topic_state.topic_source_var = saved;
