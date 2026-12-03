@@ -1,7 +1,7 @@
 # ADR-18342: `Str.AST` runs its source's BEGIN-time code on the calling interpreter, once
 
 - **Status**: Accepted (2026-12-03, the maintainer's decision: D1-D6 as proposed, and the lowered-away-lexical artefact is not copied).
-  Amendment 1 (nested `BEGIN` reaching variables) is Proposed.
+  Amendment 1 (nested `BEGIN` reaching variables) is Accepted (2026-12-03, the maintainer's decision: option A, and the table also feeds the program parse).
 - Date: 2026-12-02
 - Related: #18342 (this decision), #18293 and #19127 (its sub-issues), ADR-17558 (compile-time `use` and parse-time `BEGIN` in the program interpreter), ADR-10723 (RakuAST is the frontend IR), [docs/security.md](../security.md) ("Analysis never executes")
 
@@ -103,7 +103,7 @@ The maintainer decided both open questions on 2026-12-03:
 1. The scope is D1-D6 as proposed.
 2. D2's divergence stands. A caller lexical stays visible with its value, even where rakudo's optimizer lowers it away. The entry in docs/rakudo-divergences.md lands with the slice that implements D2.
 
-## Amendment 1 (Proposed, 2026-12-03): a nested `BEGIN` that reaches variables
+## Amendment 1 (Accepted, 2026-12-03): a nested `BEGIN` that reaches variables
 
 Slice 4 (#20134) runs a nested `BEGIN` at `.AST` time only when its body reaches no variable at all. A nested `BEGIN` that reads or writes a variable still waits for `EVAL`. That remainder is divergence C17 in docs/rakudo-divergences.md. Closing it needs two decisions that D1-D6 do not cover.
 
@@ -139,3 +139,10 @@ mutsu gives the same results for the program and for `EVAL`. ADR-0134 lifts such
 
 1. Adopt option A? It changes the parser's scope bookkeeping (a variable table per scope) and how a ran `BEGIN`'s values lower (into the declaration's static half rather than an assignment at the `BEGIN`).
 2. Should the same variable table also feed the program parse? Under ADR-17558 §7.1, nested program `BEGIN`s keep their prologue position, so it would change nothing there now. It would be the groundwork for running them at parse time later.
+
+### Decision
+
+The maintainer decided both questions on 2026-12-03 (recorded on #20138 and #18342):
+
+1. Option A: a parse-time variable table per scope, with a value a nested `BEGIN` writes carried on the tree into the declaration's ADR-0134 static half.
+2. Yes: the same variable table also feeds the program parse, not only `Str.AST`.
