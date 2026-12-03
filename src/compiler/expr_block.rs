@@ -234,7 +234,7 @@ impl Compiler {
                 let topic_slot = if restore_outer_topic || has_element_source {
                     None
                 } else {
-                    self.alloc_topic_slot(body)
+                    self.alloc_topic_slot(body, topic_readonly)
                 };
                 let given_idx = self.code.emit(OpCode::DoGivenExpr {
                     body_end: 0,

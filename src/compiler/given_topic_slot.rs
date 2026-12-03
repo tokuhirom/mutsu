@@ -28,18 +28,23 @@
 //!   the same rules).
 //!
 //! A write to `$_` itself (`$_ = ...`, `.=`, `++`, `:=`) is refused. A bare
-//! `$_` argument of a read-only topic is compiled as a value, as a readonly
-//! parameter's is (`Compiler::readonly_topic_slot`), so an `is rw` parameter
-//! refuses it without the env name's read-only mark.
+//! `$_` positional argument of a named call while the topic is read-only
+//! passes the slot's content as it stands (`Compiler::readonly_topic_slot`):
+//! the source's cell when the topic aliases one, else the value, which an `is
+//! rw` parameter refuses without the env name's read-only mark. As a named or
+//! a method argument it is still refused.
 
-use crate::ast::{AssignOp, Expr, Stmt};
+use crate::ast::{AssignOp, CallArg, Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};
 use crate::token_kind::TokenKind;
 
 /// Whether `body` (a `given`/`with` body) can read its topic from a slot alone.
 // Cost: O(n), n = AST nodes of the body.
-pub(crate) fn topic_slot_closed(body: &[Stmt]) -> bool {
-    let mut scan = SlotScan { ok: true };
+pub(crate) fn topic_slot_closed(body: &[Stmt], topic_readonly: bool) -> bool {
+    let mut scan = SlotScan {
+        ok: true,
+        topic_readonly,
+    };
     for stmt in body {
         scan.visit_stmt(stmt);
         if !scan.ok {
@@ -51,6 +56,41 @@ pub(crate) fn topic_slot_closed(body: &[Stmt]) -> bool {
 
 struct SlotScan {
     ok: bool,
+    topic_readonly: bool,
+}
+
+impl SlotScan {
+    /// A read-only topic may be a bare positional argument of a named call
+    /// (compiled to the slot's content), but not a method or named argument.
+    fn method_args_ok(&self, args: &[Expr]) -> bool {
+        !self.topic_readonly || !args.iter().any(is_topic)
+    }
+
+    fn named_args_ok(&self, args: &[Expr]) -> bool {
+        !self.topic_readonly
+            || !args.iter().any(|a| match a {
+                Expr::Binary {
+                    op: TokenKind::FatArrow,
+                    right,
+                    ..
+                } => is_topic(right),
+                Expr::Unary {
+                    op: TokenKind::Pipe,
+                    expr,
+                    ..
+                } => is_topic(expr),
+                _ => false,
+            })
+    }
+
+    fn stmt_named_args_ok(&self, args: &[CallArg]) -> bool {
+        !self.topic_readonly
+            || !args.iter().any(|a| match a {
+                CallArg::Named { value, .. } => value.as_ref().is_some_and(is_topic),
+                CallArg::Slip(e) => is_topic(e),
+                _ => false,
+            })
+    }
 }
 
 fn is_topic(expr: &Expr) -> bool {
@@ -104,7 +144,9 @@ impl<'ast> Visit<'ast> for SlotScan {
             // A bare block runs at once, and its `$_` is the enclosing one
             // (`"{.uc}"` interpolates through `DoStmt(Block)`).
             | Stmt::Block(_) => true,
-            Stmt::Call { name, args, .. } => !args.is_empty() && !refused_call(name.as_str()),
+            Stmt::Call { name, args, .. } => {
+                !args.is_empty() && !refused_call(name.as_str()) && self.stmt_named_args_ok(args)
+            }
             Stmt::If {
                 binding_var: None, ..
             } => true,
@@ -174,9 +216,11 @@ impl<'ast> Visit<'ast> for SlotScan {
             Expr::CompoundAssign { target, .. } => !is_topic(target),
             // `.EVAL` runs code that reads `$_` by name (a RakuAST
             // `TopicCall`, a string).
-            Expr::MethodCall { name, .. } => !refused_call(name.as_str()),
+            Expr::MethodCall { name, args, .. } => {
+                !refused_call(name.as_str()) && self.method_args_ok(args)
+            }
             Expr::Call { name, args, .. } | Expr::UserRoutineCall { name, args, .. } => {
-                !args.is_empty() && !refused_call(name.as_str())
+                !args.is_empty() && !refused_call(name.as_str()) && self.named_args_ok(args)
             }
             _ => false,
         };
@@ -244,8 +288,8 @@ impl super::Compiler {
     /// The fresh `$_` slot of a slot-closed topicalizer body, or `None` when
     /// `body` keeps the env-held topic.
     // Cost: O(n), n = AST nodes of the body.
-    pub(super) fn alloc_topic_slot(&mut self, body: &[Stmt]) -> Option<u32> {
-        topic_slot_closed(body)
+    pub(super) fn alloc_topic_slot(&mut self, body: &[Stmt], topic_readonly: bool) -> Option<u32> {
+        topic_slot_closed(body, topic_readonly)
             .then(|| self.alloc_fresh_local(crate::symbol::wk::given_topic().as_str()))
     }
 }

@@ -3783,7 +3783,7 @@ impl Compiler {
                 {
                     None
                 } else {
-                    self.alloc_topic_slot(body)
+                    self.alloc_topic_slot(body, topic_readonly)
                 };
                 let given_idx = self.code.emit(OpCode::Given {
                     body_end: 0,
