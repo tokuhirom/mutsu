@@ -541,7 +541,7 @@ impl Interpreter {
             (_, ValueView::Nil) => match left.view() {
                 ValueView::Nil => true,
                 ValueView::Instance { class_name, .. } => {
-                    class_name == crate::sym!("Failure")
+                    crate::value::failure_class::is_failure_class(class_name)
                         || self.class_mro(class_name.as_str()).iter().any(|c| *c == crate::sym!("Nil"))
                 }
                 ValueView::Package(name) => {

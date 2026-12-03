@@ -492,7 +492,7 @@ impl Interpreter {
         if method == "handled"
             && method_args.is_empty()
             && let ValueView::Instance { class_name, id, .. } = target.view()
-            && class_name.resolve() == "Failure"
+            && crate::value::failure_class::is_failure_class(class_name)
         {
             let handled = value.truthy();
             crate::value::set_failure_handled(id, handled);

@@ -1042,9 +1042,6 @@ pub(crate) mod wk {
         /// sees (`Value::boot_scalar_type_object`): a symbol compare, not an
         /// `as_str` plus three string compares per bind.
         boot_int => "BOOTInt";
-        /// The `Failure` class, asked by every definedness test on an instance
-        /// (`value_is_defined`, `value_is_concrete`).
-        failure_class => "Failure";
         boot_num => "BOOTNum";
         boot_str => "BOOTStr";
         /// The backing attributes of an Array-, Hash- or Baggy-subclass

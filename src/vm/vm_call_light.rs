@@ -1588,7 +1588,7 @@ impl Interpreter {
         match val.view() {
             ValueView::Package(_) => Some(smiley == S::Undefined),
             ValueView::Instance { class_name, .. } => {
-                Some(class_name.resolve() == "Failure" || smiley == S::Definite)
+                Some(crate::value::failure_class::is_failure_class(class_name) || smiley == S::Definite)
             }
             ValueView::Int(_)
             | ValueView::BigInt(_)
@@ -1776,7 +1776,7 @@ impl Interpreter {
             return true;
         }
         if let ValueView::Instance { class_name, .. } = val.view()
-            && class_name.resolve() == "Failure"
+            && crate::value::failure_class::is_failure_class(class_name)
         {
             return true;
         }
@@ -1831,7 +1831,7 @@ impl Interpreter {
             // does (`value_type_name` can never equal one of the five concrete
             // type names for an instance).
             ValueView::Instance { class_name, .. } => {
-                class_name.resolve() == "Failure" || kind == T::Wild
+                crate::value::failure_class::is_failure_class(class_name) || kind == T::Wild
             }
             // A returned type object satisfies the return type it is named
             // after; `Mu` takes every one (`sub f(Mu $n --> Mu) {

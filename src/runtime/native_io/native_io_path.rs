@@ -286,8 +286,7 @@ impl Interpreter {
             // there when `IoPath` is opened to the `Cool` rows.
             "Real" | "Int" | "Rat" | "Num" | "FatRat" => {
                 let numeric = self.io_path_numeric(attributes)?;
-                let failed = matches!(numeric.view(), ValueView::Instance { class_name, .. }
-                    if class_name == crate::sym!("Failure"));
+                let failed = crate::value::failure_class::is_failure_value(&numeric);
                 if failed || method == "Real" {
                     Ok(numeric)
                 } else {

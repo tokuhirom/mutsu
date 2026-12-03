@@ -263,6 +263,8 @@ impl Interpreter {
             parents
         };
         let parents = parents.as_slice();
+        // A class over `Failure` (a mixin type or `is Failure`) is a Failure.
+        crate::value::failure_class::note_class_parents(name, parents);
         // Source order of every parent, header and `also is` alike, before the
         // deferred ones are split off below.
         let source_parents = parents;

@@ -561,7 +561,7 @@ impl Interpreter {
                 class_name,
                 attributes,
                 ..
-            } if class_name == crate::sym!("Failure") => {
+            } if crate::value::failure_class::is_failure_class(class_name) => {
                 if let Some(ex) = attributes.as_map().get("exception") {
                     return Err(Self::failure_to_error(ex));
                 }

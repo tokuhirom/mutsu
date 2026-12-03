@@ -421,7 +421,7 @@ impl Interpreter {
                 .iter()
                 .any(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
             && let ValueView::Instance { class_name, .. } = target.view()
-            && class_name == crate::sym!("Failure")
+            && crate::value::failure_class::is_failure_class(class_name)
             && !target.is_failure_handled()
         {
             return Some(Self::print_routine_no_match_error(method, target, args));

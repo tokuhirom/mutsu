@@ -296,7 +296,7 @@ impl Interpreter {
                 // reported every such block as *died*.
                 let mut failure_exception = None;
                 if let Some(top) = self.stack.last()
-                    && matches!(top.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Failure"))
+                    && crate::value::failure_class::is_failure_value(top)
                     && !top.is_failure_handled()
                 {
                     top.mark_failure_handled();
@@ -313,7 +313,7 @@ impl Interpreter {
                 if decay_failure
                     && failure_exception.is_some()
                     && self.stack.last().is_some_and(|top| {
-                        matches!(top.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Failure"))
+                        crate::value::failure_class::is_failure_value(top)
                     })
                 {
                     self.stack.pop();

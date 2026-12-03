@@ -1170,7 +1170,7 @@ impl Value {
                 class_name,
                 attributes,
                 ..
-            } if class_name == crate::sym!("Failure") => {
+            } if crate::value::failure_class::is_failure_class(class_name) => {
                 let msg = attributes
                     .as_map()
                     .get("exception")

@@ -47,7 +47,7 @@ impl Interpreter {
             }
             Err(err) => return Err(CoercionBindError::Coerce(err)),
         };
-        if !matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.resolve() == "Failure")
+        if !crate::value::failure_class::is_failure_value(&value)
             && !self.type_matches_value(target, &value)
         {
             return Err(CoercionBindError::Impossible(coerce_impossible_error(

@@ -54,7 +54,7 @@ impl Interpreter {
             attributes,
             ..
         } = v.view()
-            && class_name == crate::sym!("Failure")
+            && crate::value::failure_class::is_failure_class(class_name)
             && let Some(ex) = attributes.as_map().get("exception")
         {
             return ex.clone();

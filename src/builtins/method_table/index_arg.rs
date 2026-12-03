@@ -127,7 +127,7 @@ pub(crate) fn invoke(
 /// Whether `arg` is a `Failure`.
 // Cost: O(1), a tag probe.
 fn is_failure(arg: &Value) -> bool {
-    matches!(arg.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Failure"))
+    crate::value::failure_class::is_failure_value(arg)
 }
 
 /// The `Int` an argument that does `Int` stands for: a `Bool`, an `Int`-valued

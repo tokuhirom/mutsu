@@ -47,7 +47,7 @@ impl Interpreter {
             attributes,
             ..
         } = value.view()
-            && class_name.resolve() == "Failure"
+            && crate::value::failure_class::is_failure_class(class_name)
             && let Some(exc) = attributes.as_map().get("exception").cloned()
         {
             unwrapped = exc;
@@ -203,7 +203,7 @@ impl Interpreter {
                 attributes,
                 ..
             } = v.view()
-                && class_name.resolve() == "Failure"
+                && crate::value::failure_class::is_failure_class(class_name)
                 && let Some(exc) = attributes.as_map().get("exception").cloned()
             {
                 return Err(self.runtime_error_from_die_value(&exc, "Failed", true));
