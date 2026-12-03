@@ -7,8 +7,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.8%** (1339/1342) |
-| file parity | 99.9% (5193/5196) |
+| **dist parity** (published headline) | **99.7%** (1340/1344) |
+| file parity | 99.9% (5195/5199) |
 | assertion parity | 100.0% |
 | accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 15 |
@@ -17,9 +17,9 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 1 |
-| `green` | 1339 |
-| `no_baseline` | 332 |
-| `partial` | 3 |
+| `green` | 1340 |
+| `no_baseline` | 330 |
+| `partial` | 4 |
 | out of scope (`exclude.txt`, any status) | 15 |
 
 ## Regressed since the previous ledger
@@ -28,7 +28,7 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-_None._
+- `EEL` 0.3: green → partial (1 file lost parity: `t/28-index-runtime.t`)
 
 ## Distributions
 
@@ -124,7 +124,7 @@ _None._
 | `App::RaCoCo` | 2.0.1 | green | 17/17 |
 | `App::Racoco::Report::ReporterCoveralls` | 2.0.2 | green | 9/9 |
 | `App::Rak` | 0.3.21 | green | 1/1 |
-| `App::Rak::Complete` | 0.0.13 | no_baseline | — |
+| `App::Rak::Complete` | 0.0.13 | green | 1/1 |
 | `App::Rak::Markdown` | 0.0.5 | green | 1/1 |
 | `App::Raku::Log` | 0.0.37 | green | 1/1 |
 | `App::RakuCron` | 0.0.1 | no_baseline | — |
@@ -223,7 +223,7 @@ _None._
 | `Business::CreditCard` | 0.2 | green | 2/2 |
 | `BusyIndicator` | 0.6.2 | green | 1/1 |
 | `C::Parser` | 0.3.3 | green | 9/9 |
-| `Cache::Async` | 0.3.4 | green | 7/7 |
+| `Cache::Async` | 0.3.4 | green | 8/8 |
 | `caelum` | 0.1.1 | no_baseline | — |
 | `Calendar` | 0.0.4 | no_baseline | — |
 | `CBOR::Simple` | 0.1.4 | green | 7/7 |
@@ -271,7 +271,7 @@ _None._
 | `Compress::Zlib` | 2.0.0 | green | 4/4 |
 | `Compress::Zlib::Raw` | 2.0.0 | green | 2/2 |
 | `CompUnit::Util` | 0.7.0 | green | 8/8 |
-| `Concurrent::BoundedChannel` | 0.4.1 | no_baseline | — |
+| `Concurrent::BoundedChannel` | 0.4.1 | green | 1/1 |
 | `Concurrent::Iterator` | 1.1 | green | 3/3 |
 | `Concurrent::PChannel` | 0.0.4 | no_baseline | — |
 | `Concurrent::PriorityQueue` | 0.0.2 | green | 2/2 |
@@ -495,7 +495,7 @@ _None._
 | `Ecosystem::Cache` | 0.0.6 | no_baseline | — |
 | `EcosystemMakerFaker` | 0.1.1 | no_baseline | — |
 | `Edit::Files` | 0.0.7 | green | 1/1 |
-| `EEL` | 0.3 | green | 36/36 |
+| `EEL` | 0.3 | partial | 35/36 |
 | `EERPG` | 0.0.2 | green | 11/11 |
 | `eigenstates` | 0.0.12 | green | 1/1 |
 | `Elucid8::Build` | 0.13.5 | no_baseline | — |
@@ -699,7 +699,7 @@ _None._
 | `HTML::Strip` | 0.1.3 | green | 1/1 |
 | `HTML::Tag` | 0.1.2 | green | 4/4 |
 | `HTML::Template` | 0.0.1 | green | 3/3 |
-| `HTTP::Core` | 0.1.0 | green | 1/1 |
+| `HTTP::Core` | 0.1.0 | green | 2/2 |
 | `HTTP::Easy` | 1.3 | green | 1/1 |
 | `HTTP::HPACK` | 1.0.3 | green | 2/2 |
 | `HTTP::RequestTarget::Raw` | 0.1.0 | green | 1/1 |
@@ -1072,7 +1072,7 @@ _None._
 | `MUGS::UI::CLI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::TUI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::WebSimple` | 0.1.4 | no_baseline | — |
-| `Mux` | 0.0.4 | green | 2/2 |
+| `Mux` | 0.0.4 | green | 1/1 |
 | `mv2d` | 0.1.333 | green | 1/1 |
 | `MVC::Keayl` | 0.9.2 | green | 37/37 |
 | `MVC::Keayl::Admin` | 0.9.1 | green | 3/3 |
