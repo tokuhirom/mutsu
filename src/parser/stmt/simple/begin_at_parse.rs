@@ -26,6 +26,12 @@ thread_local! {
     /// `BEGIN` left in it (§7.17).
     pub(super) static UNIT_VARS: std::cell::RefCell<UnitVars> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// The names of the unit's top-level `sub` declarations before the parse
+    /// position, installed at parse time or not: a later declaration of the
+    /// same name (a forward stub's completion) is left to the unit's own
+    /// registration, which orders the two (ADR-19959 slice 1).
+    pub(super) static UNIT_SUB_NAMES: std::cell::RefCell<Vec<crate::symbol::Symbol>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -184,16 +190,27 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
 /// closed enough to install ahead of the unit's frame.
 // Cost: O(1) unless `stmt` is such a declaration; the loader's install then.
 pub(in crate::parser) fn install_unit_sub(stmt: &Stmt) {
-    if matches!(
-        stmt,
-        Stmt::SubDecl {
-            multi: false,
-            name_expr: None,
-            ..
+    let Stmt::SubDecl {
+        name,
+        multi: false,
+        name_expr: None,
+        ..
+    } = stmt
+    else {
+        return;
+    };
+    if crate::parser::in_fragment_parse() || super::statement_package().is_some() {
+        return;
+    }
+    let repeated = UNIT_SUB_NAMES.with(|names| {
+        let mut names = names.borrow_mut();
+        let repeated = names.contains(name);
+        if !repeated {
+            names.push(*name);
         }
-    ) && !crate::parser::in_fragment_parse()
-        && super::statement_package().is_none()
-    {
+        repeated
+    });
+    if !repeated {
         crate::compile_time_loader::install_sub(stmt);
     }
 }
@@ -245,16 +262,21 @@ pub(in crate::parser) fn restore_unit_effects_seen((begin, prologue): (bool, boo
 /// to save around a nested parse that resets them
 /// ([`restore_parse_time_uses`]).
 // Cost: O(1).
-pub(in crate::parser) fn take_parse_time_uses() -> (Vec<Stmt>, UnitVars) {
+pub(in crate::parser) fn take_parse_time_uses()
+-> (Vec<Stmt>, UnitVars, Vec<crate::symbol::Symbol>) {
     (
         UNIT_PARSE_TIME_USES.with(|uses| std::mem::take(&mut *uses.borrow_mut())),
         UNIT_VARS.with(|vars| std::mem::take(&mut *vars.borrow_mut())),
+        UNIT_SUB_NAMES.with(|names| std::mem::take(&mut *names.borrow_mut())),
     )
 }
 
 /// Put back what [`take_parse_time_uses`] returned.
 // Cost: O(1).
-pub(in crate::parser) fn restore_parse_time_uses((uses, vars): (Vec<Stmt>, UnitVars)) {
+pub(in crate::parser) fn restore_parse_time_uses(
+    (uses, vars, sub_names): (Vec<Stmt>, UnitVars, Vec<crate::symbol::Symbol>),
+) {
     UNIT_PARSE_TIME_USES.with(|saved| *saved.borrow_mut() = uses);
     UNIT_VARS.with(|saved| *saved.borrow_mut() = vars);
+    UNIT_SUB_NAMES.with(|saved| *saved.borrow_mut() = sub_names);
 }

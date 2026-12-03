@@ -41,7 +41,10 @@ impl Interpreter {
         compiler.set_current_package(self.current_package());
         compiler.is_mainline = true;
         let (code, compiled_fns) = compiler.compile(&lowered);
-        let result = self.run_top(&code, &compiled_fns);
+        // Registered as the program's mainline registers it, so it is
+        // indistinguishable from the unit's own install (its clone id lives off
+        // the frame env, `toplevel_callable_ids`).
+        let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
         result.is_ok()
     }
@@ -84,7 +87,12 @@ fn closed_core_names(sub: &Stmt) -> Option<Vec<String>> {
     else {
         return None;
     };
-    if !signature_alternates.is_empty() || !custom_traits.is_empty() {
+    // A stub (`{...}`) is completed by a later declaration, which the unit's
+    // registration orders after it.
+    if !signature_alternates.is_empty()
+        || !custom_traits.is_empty()
+        || Interpreter::is_stub_routine_body(body)
+    {
         return None;
     }
     let anon = Stmt::Expr(Expr::AnonSubParams {
