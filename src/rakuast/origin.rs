@@ -210,7 +210,9 @@ pub(super) fn end_index_of(node: &RakuAstNode) -> Option<u32> {
 /// which no renderer shows.
 // Cost: O(1).
 pub(super) fn is_origin(field: &RakuAstField) -> bool {
-    field.name == Some(END_INDEX) || field.name == Some(TRACE_FIELD) || field.name == Some(BEGIN_LEFT)
+    field.name == Some(END_INDEX)
+        || field.name == Some(TRACE_FIELD)
+        || field.name == Some(BEGIN_LEFT)
 }
 
 /// The hidden field on the phaser of a `Str.AST` unit's `BEGIN` that ran

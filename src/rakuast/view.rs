@@ -421,7 +421,10 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             let Some(mut statement) = view_stmt_node(names, begin)? else {
                 return Ok(None);
             };
-            if let Some(field) = statement.fields.iter_mut().find(|f| f.name == Some("expression"))
+            if let Some(field) = statement
+                .fields
+                .iter_mut()
+                .find(|f| f.name == Some("expression"))
                 && let RakuAstFieldValue::Node(held) = &mut field.value
                 && let ValueView::RakuAst(phaser) = held.view()
             {
