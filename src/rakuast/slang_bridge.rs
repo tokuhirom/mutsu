@@ -290,7 +290,10 @@ fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, RuntimeEr
             // A package declarator's replay and the lexicals it binds run in
             // order: the lexicals read what the replay imported (ADR-17741).
             (Some(first), Some(second)) if is_declarator_replay(first) => {
-                let mut stmts = vec![lower_statement_in(names, first)?, lower_statement_in(names, second)?];
+                let mut stmts = vec![
+                    lower_statement_in(names, first)?,
+                    lower_statement_in(names, second)?,
+                ];
                 for rest in children {
                     stmts.push(lower_statement_in(names, rest)?);
                 }
