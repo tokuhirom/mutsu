@@ -313,6 +313,11 @@ impl Compiler {
                 super::readonly_return_params::readonly_return_param_names(
                     params, param_defs, body,
                 );
+            sub_compiler.readonly_return_param_types =
+                super::readonly_return_params::readonly_return_param_user_types(
+                    &sub_compiler.readonly_return_params,
+                    param_defs,
+                );
         }
         // A method body carries the synthetic `?CLASS` parameter injected by the
         // MethodDecl lowering. Methods always provide an implicit `*%_` / `*@_`
@@ -999,7 +1004,7 @@ impl Compiler {
             // a per-call read-only Scalar around its value, as rakudo does
             // (#17134, #17094).
             self.with_stmt_root(|c| c.compile_expr(expr));
-            self.emit_readonly_param_cell();
+            self.emit_readonly_param_cell_for(name);
         } else if self.rw_tail && self.rw_tail_shape_is_container(expr) {
             self.compile_return_rw_arg(expr);
         } else if let Expr::Literal(v) = expr
@@ -1527,6 +1532,11 @@ impl Compiler {
             sub_compiler.readonly_return_params =
                 super::readonly_return_params::readonly_return_param_names(
                     params, param_defs, body,
+                );
+            sub_compiler.readonly_return_param_types =
+                super::readonly_return_params::readonly_return_param_user_types(
+                    &sub_compiler.readonly_return_params,
+                    param_defs,
                 );
         }
         sub_compiler.promoted_expr_decl_names = promoted_decls.iter().cloned().collect();

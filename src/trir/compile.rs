@@ -36,6 +36,10 @@ pub(crate) struct TrirCompiler<'a> {
     /// read-only `Scalar` (#17094): the bytecode compiler's set, from the
     /// same `readonly_return_param_names`.
     readonly_return: HashSet<String>,
+    /// Of `readonly_return`, the parameters of a user type: whether their
+    /// return is a Scalar is a run-time question (`OpCode::ReadonlyParamCellTyped`,
+    /// #20065), so a body that returns one is left to the bytecode path.
+    readonly_return_user_typed: HashSet<String>,
     /// Boxed slots this body assigns to after their declaration.
     obj_written: Vec<bool>,
     /// Boxed slots whose declaration is native `str`, rather than untyped.
@@ -188,6 +192,7 @@ impl<'a> TrirCompiler<'a> {
             readonly_return: crate::compiler::readonly_return_params::readonly_return_param_names(
                 params, param_defs, body,
             ),
+            readonly_return_user_typed: HashSet::new(),
             obj_written: Vec::new(),
             native_str_slots: HashSet::new(),
             calls: Vec::new(),
@@ -211,6 +216,13 @@ impl<'a> TrirCompiler<'a> {
             readonly_slots: Vec::new(),
             inline_outer_fixups: Vec::new(),
         };
+        c.readonly_return_user_typed =
+            crate::compiler::readonly_return_params::readonly_return_param_user_types(
+                &c.readonly_return,
+                param_defs,
+            )
+            .into_keys()
+            .collect();
         c.collect_inline_subs(body, frame_lexicals);
         if c.declare_params(param_defs).is_none() {
             return c.declined(name);

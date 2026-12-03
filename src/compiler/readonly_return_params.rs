@@ -9,7 +9,7 @@
 //! `Iterable` (`Int $k`, `Str:D $k`, `Positional $k`) is bound to the value
 //! itself, so `sub t(Int $k) { $k }; t(1).VAR.^name` is `Int`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::ast::{ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit};
@@ -18,20 +18,16 @@ use crate::ast_visit::{NameKind, Visit};
 /// read-only `Scalar` (rakudo itemizes it). `None` (no type) does.
 ///
 /// The types that itemize are the classes `List` inherits from (`Mu`, `Any`,
-/// `Cool`) and the `Iterable` types themselves; every other nominal type
-/// binds the bare value. A name this table does not know (a user class, a
-/// subset) is treated as non-itemizing.
-// TODO: resolve a user type through the type registry at run time (a subset
-// of `Any`, or a class doing `Iterable`, itemizes in rakudo); the compiler
-// only sees the type's name here.
+/// `Cool`) and the `Iterable` types themselves; every other CORE nominal type
+/// binds the bare value. A name neither this table nor CORE knows (a user
+/// class, a subset) is decided at run time ([`param_user_type`]).
 // Cost: O(1).
 pub(crate) fn param_type_itemizes(type_name: Option<&str>) -> bool {
     let Some(raw) = type_name else {
         return true;
     };
     // `Int(Str)` coerces to `Int`; `Any:D` keeps the base type.
-    let base = raw.split('(').next().unwrap_or(raw);
-    let base = base.split(':').next().unwrap_or(base);
+    let base = nominal_base(raw);
     matches!(
         base,
         "Mu" | "Any"
@@ -56,6 +52,31 @@ pub(crate) fn param_type_itemizes(type_name: Option<&str>) -> bool {
     )
 }
 
+/// The base spelling of a parameter's nominal type: `Int(Str)` coerces to
+/// `Int`, `Any:D` keeps `Any`.
+// Cost: O(|type_name|).
+fn nominal_base(raw: &str) -> &str {
+    let base = raw.split('(').next().unwrap_or(raw);
+    base.split(':').next().unwrap_or(base)
+}
+
+/// The nominal type of a parameter whose itemization only the type registry
+/// can answer: a name that is neither in [`param_type_itemizes`]' table nor a
+/// CORE type (a user class or role, a subset). A subset of `Any` or a class
+/// doing `Iterable` itemizes in rakudo, a plain user class does not
+/// (`OpCode::ReadonlyParamCellTyped`, #20065).
+// Cost: O(|type_name|).
+pub(crate) fn param_user_type(type_name: Option<&str>) -> Option<&str> {
+    let raw = type_name?;
+    let base = nominal_base(raw);
+    (!param_type_itemizes(Some(raw))
+        && !base.is_empty()
+        && base.as_bytes()[0].is_ascii_uppercase()
+        && crate::builtin_types::catalog::builtin_type_info(base).is_none()
+        && !crate::known_types::is_known_type_constraint(base))
+    .then_some(base)
+}
+
 /// The plain (non-`rw`/`raw`/`copy`) scalar parameters of a routine or block
 /// whose bare read as the return value is a fresh read-only `Scalar`: those
 /// [`param_type_itemizes`] accepts, minus any name the body declares again
@@ -77,7 +98,8 @@ pub(crate) fn readonly_return_param_names(
                 && !pd.is_invocant
                 && pd.sub_signature.is_none()
                 && !pd.name.starts_with(['@', '%', '&', '?', '!', '.'])
-                && param_type_itemizes(pd.type_constraint.as_deref())
+                && (param_type_itemizes(pd.type_constraint.as_deref())
+                    || param_user_type(pd.type_constraint.as_deref()).is_some())
                 && !pd
                     .traits
                     .iter()
@@ -110,6 +132,24 @@ pub(crate) fn readonly_return_param_names(
     names
 }
 
+/// Of [`readonly_return_param_names`]' result `names`, the parameters whose
+/// nominal type is a user type ([`param_user_type`]), with that type: their
+/// bare return is decided at run time.
+// Cost: O(p), p = the parameters.
+pub(crate) fn readonly_return_param_user_types(
+    names: &HashSet<String>,
+    param_defs: &[ParamDef],
+) -> HashMap<String, String> {
+    param_defs
+        .iter()
+        .filter(|pd| names.contains(&pd.name))
+        .filter_map(|pd| {
+            param_user_type(pd.type_constraint.as_deref())
+                .map(|ty| (pd.name.clone(), ty.to_string()))
+        })
+        .collect()
+}
+
 /// The walk of [`readonly_return_param_names`] (ADR-0137): which of `names`
 /// a `my`/`our`/`state` declaration in the body declares again.
 struct DeclaredScalars<'a> {
@@ -129,6 +169,22 @@ impl<'ast> Visit<'ast> for DeclaredScalars<'_> {
 }
 
 impl super::Compiler {
+    /// Emit the read-only Scalar of parameter `name` just read as the return
+    /// value: [`Self::emit_readonly_param_cell`], or, for a parameter of a
+    /// user type, [`crate::opcode::OpCode::ReadonlyParamCellTyped`], which
+    /// asks the type registry whether that type itemizes.
+    // Cost: O(1) expected.
+    pub(super) fn emit_readonly_param_cell_for(&mut self, name: &str) {
+        match self.readonly_return_param_types.get(name) {
+            Some(ty) => {
+                let idx = self.code.add_constant(crate::value::Value::str(ty.clone()));
+                self.code
+                    .emit(crate::opcode::OpCode::ReadonlyParamCellTyped(idx));
+            }
+            None => self.emit_readonly_param_cell(),
+        }
+    }
+
     /// Emit [`crate::opcode::OpCode::ReadonlyParamCell`] after the parameter read just
     /// compiled, fusing a plain `GetLocal(slot)` into
     /// [`crate::opcode::OpCode::ReadonlyParamLocal`].

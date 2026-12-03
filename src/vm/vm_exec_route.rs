@@ -270,6 +270,7 @@ impl Interpreter {
             | OpCode::NextValue
             | OpCode::Proceed
             | OpCode::ReactDone
+            | OpCode::ReadonlyParamCellTyped(..)
             | OpCode::Redo(..)
             | OpCode::RwArgCalleeBindsContainer(..)
             | OpCode::StringConcat(..)

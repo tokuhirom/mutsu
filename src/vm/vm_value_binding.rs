@@ -172,6 +172,47 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `OpCode::ReadonlyParamCellTyped`: `OpCode::ReadonlyParamCell` when the
+    /// parameter's user type itemizes, else nothing (the value stays bare).
+    // Cost: O(c + r), as `user_param_type_itemizes`.
+    pub(super) fn exec_readonly_param_cell_typed_at(
+        &mut self,
+        code: &CompiledCode,
+        type_idx: u32,
+        ip: &mut usize,
+    ) -> Result<(), RuntimeError> {
+        if self.user_param_type_itemizes(Self::const_str(code, type_idx)) {
+            self.exec_readonly_param_cell_at(code, ip)
+        } else {
+            *ip += 1;
+            Ok(())
+        }
+    }
+
+    /// Whether a parameter of the user type `ty` is bound inside a read-only
+    /// `Scalar`, as rakudo's binder decides: when its nominal type could hold
+    /// an `Iterable` (`nqp::istype($nomtype, Iterable) || nqp::istype(Iterable,
+    /// $nomtype)`). A subset answers for its refinee; a class or role that
+    /// does `Iterable`, or inherits an `Iterable` CORE class, itemizes; any
+    /// other user type does not.
+    // Cost: O(c + r), c = the subset chain, r = the class's roles and parents.
+    pub(crate) fn user_param_type_itemizes(&self, ty: &str) -> bool {
+        use crate::compiler::readonly_return_params::{param_type_itemizes, param_user_type};
+        let nominal = self.resolve_subset_base_type(ty);
+        if param_user_type(Some(&nominal)).is_none() {
+            // A CORE type (or one of the itemizing ones) after the subset chain.
+            return param_type_itemizes(Some(&nominal));
+        }
+        let base = nominal.split(['(', ':', '[']).next().unwrap_or(&nominal);
+        self.class_does_role(base, "Iterable")
+            || self.registry().class_mro_cached(base).is_some_and(|mro| {
+                mro.iter().any(|parent| {
+                    let parent = parent.as_str();
+                    !matches!(parent, "Mu" | "Any" | "Cool") && param_type_itemizes(Some(parent))
+                })
+            })
+    }
+
     /// ADR-20111: pay the read-only Scalar of every owed argument at or above
     /// operand-stack position `from` in place, before the operand stack is
     /// saved for a resume that will not restore the owed record (a parked

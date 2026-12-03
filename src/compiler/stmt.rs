@@ -3465,7 +3465,7 @@ impl Compiler {
                     && self.return_is_routine()
                     && self.readonly_return_params.contains(name.as_str())
                 {
-                    self.emit_readonly_param_cell();
+                    self.emit_readonly_param_cell_for(name);
                 }
                 if self.return_is_routine() {
                     // ADR-20111: `return f(...)` forwards what `f` owes; the

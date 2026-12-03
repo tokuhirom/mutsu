@@ -5238,6 +5238,12 @@ impl Interpreter {
             OpCode::SupplyBodyDone => {
                 return Err(RuntimeError::supply_body_done_signal());
             }
+            // Cost: O(c + r), c = the subset chain of the type, r = the roles and
+            // parents a class-does-role walk visits (memoized per registry
+            // generation).
+            OpCode::ReadonlyParamCellTyped(type_idx) => {
+                self.exec_readonly_param_cell_typed_at(code, *type_idx, ip)?;
+            }
             // Cost: O(1).
             OpCode::TagContainerRef(name_idx, slot) => {
                 let name = code.const_sym(*name_idx);

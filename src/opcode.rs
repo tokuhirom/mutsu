@@ -1768,6 +1768,11 @@ pub(crate) enum OpCode {
     /// two on every base case of a recursive routine that returns its
     /// parameter (#20099).
     ReadonlyParamLocal(u32),
+    /// [`OpCode::ReadonlyParamCell`] for a parameter whose nominal type (the
+    /// constant at the index) is a user type: only the type registry knows
+    /// whether it itemizes (a subset of `Any`, a class doing `Iterable`), so
+    /// a type that does not leaves the value bare (#20065).
+    ReadonlyParamCellTyped(u32),
     /// Read a `ContainerRef` on the stack top through its cell, pushing the
     /// plain value it holds (a no-op for everything else). Emitted where a
     /// compiler-synthesized temp must hold a *value snapshot* rather than an
