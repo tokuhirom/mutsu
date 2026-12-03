@@ -338,7 +338,7 @@ impl Interpreter {
                                 Some(base),
                             );
                         }
-                        let val = Self::bind_itemize_param(cf, i, val);
+                        let val = self.bind_itemize_param(cf, i, val);
                         bind_value!(ppb.slot, ppb.needs_env, val);
                     } else if ppb.required {
                         let got = args
@@ -483,7 +483,7 @@ impl Interpreter {
                 ));
                 break 'bind;
             }
-            let v = Self::bind_itemize_param(cf, i, v);
+            let v = self.bind_itemize_param(cf, i, v);
             // A sub_signature rename (`:color(:$colour)`) binds every inner
             // name to the value as well.
             for (alias_name, alias_slot) in &npb.alias_binds {
@@ -647,7 +647,7 @@ impl Interpreter {
             {
                 // `param_name_syms` is `param_defs[i].name` pre-interned; fall
                 // back to interning for a chunk that never precomputed it.
-                let kind = Self::compiled_param_readonly_kind(cf, i);
+                let kind = self.compiled_param_readonly_kind(cf, i);
                 match cf.param_name_syms.get(i) {
                     Some(sym) => self.mark_readonly_sym_with(*sym, kind),
                     None => self.mark_readonly_with(&pd.name, kind),

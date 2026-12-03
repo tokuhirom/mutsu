@@ -137,7 +137,7 @@ impl Interpreter {
                         continue;
                     }
                     if n.as_str() == name {
-                        found = Self::itemize_fast_method_arg(Some(pd), args[arg].clone());
+                        found = self.itemize_fast_method_arg(Some(pd), args[arg].clone());
                         break;
                     }
                     arg += 1;

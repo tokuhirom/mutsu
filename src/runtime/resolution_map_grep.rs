@@ -1024,7 +1024,7 @@ impl Interpreter {
                                 // below stays raw (implicit `$_` does not
                                 // itemize in raku).
                                 let bound = match data.param_defs.get(assumed_count) {
-                                    Some(pd) => Self::itemize_plain_scalar_param(pd, item.clone()),
+                                    Some(pd) => vm.itemize_plain_scalar_param(pd, item.clone()),
                                     None if !p.starts_with(['@', '%', '&', '\\']) => {
                                         Self::itemize_scalar_store(p, item.clone())
                                     }
@@ -1065,7 +1065,7 @@ impl Interpreter {
                                 if i + idx < src.buf.len() {
                                     let item = src.buf[i + idx].clone();
                                     let bound = match data.param_defs.get(assumed_count + idx) {
-                                        Some(pd) => Self::itemize_plain_scalar_param(pd, item),
+                                        Some(pd) => vm.itemize_plain_scalar_param(pd, item),
                                         None if !p.starts_with(['@', '%', '&', '\\']) => {
                                             Self::itemize_scalar_store(p, item)
                                         }
@@ -1420,7 +1420,7 @@ impl Interpreter {
                     if let Some(p) = data.params.first() {
                         // `-> $v` grep/first param: item binding, like map.
                         let bound = match data.param_defs.first() {
-                            Some(pd) => Self::itemize_plain_scalar_param(pd, call_item.clone()),
+                            Some(pd) => vm.itemize_plain_scalar_param(pd, call_item.clone()),
                             None if !p.starts_with(['@', '%', '&', '\\']) => {
                                 Self::itemize_scalar_store(p, call_item.clone())
                             }

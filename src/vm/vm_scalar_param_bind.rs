@@ -33,6 +33,12 @@ pub(crate) enum ScalarParamBind {
     /// (`Positional $x`): the argument is decontainerized, so even an
     /// itemized `$[1, 2]` flattens.
     Decont,
+    /// A `$` parameter whose nominal type is a user class, role or subset:
+    /// whether it relates to `Iterable` is the type registry's answer, so
+    /// the binder resolves it to [`Self::Itemize`] or [`Self::Decont`]
+    /// ([`Interpreter::resolve_param_bind`], #20151). Where nothing resolves
+    /// it (the compiler's `@a = $x`), it is `Itemize`.
+    Nominal,
 }
 
 /// The value a read-only `Alias` binding cell holds (a parameter returned
@@ -64,8 +70,15 @@ impl Interpreter {
     /// not the itemized `$("a", "b", "c")`.
     // Cost: O(1) (a trait scan of the declaration; the value flip shares its Gc).
     #[inline]
-    pub(crate) fn itemize_plain_scalar_param(pd: &crate::ast::ParamDef, val: Value) -> Value {
-        Self::apply_scalar_param_bind(Self::scalar_param_bind(pd), val)
+    pub(crate) fn itemize_plain_scalar_param(
+        &self,
+        pd: &crate::ast::ParamDef,
+        val: Value,
+    ) -> Value {
+        Self::apply_scalar_param_bind(
+            self.resolve_param_bind(Self::scalar_param_bind(pd), pd),
+            val,
+        )
     }
 
     /// [`Self::itemize_plain_scalar_param`] for a positional argument the
@@ -75,9 +88,13 @@ impl Interpreter {
     /// no declaration for binds the argument as passed.
     // Cost: O(1), as `itemize_plain_scalar_param`.
     #[inline]
-    pub(super) fn itemize_fast_method_arg(pd: Option<&crate::ast::ParamDef>, val: Value) -> Value {
+    pub(super) fn itemize_fast_method_arg(
+        &self,
+        pd: Option<&crate::ast::ParamDef>,
+        val: Value,
+    ) -> Value {
         match pd {
-            Some(pd) => Self::itemize_plain_scalar_param(pd, val),
+            Some(pd) => self.itemize_plain_scalar_param(pd, val),
             None => val,
         }
     }
@@ -89,13 +106,18 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(crate) fn bind_itemize_param(
+        &self,
         cf: &crate::opcode::CompiledFunction,
         param_idx: usize,
         val: Value,
     ) -> Value {
         match cf.param_itemize_on_bind.get(param_idx) {
+            Some(&ScalarParamBind::Nominal) => Self::apply_scalar_param_bind(
+                self.resolve_param_bind(ScalarParamBind::Nominal, &cf.param_defs[param_idx]),
+                val,
+            ),
             Some(mode) => Self::apply_scalar_param_bind(*mode, val),
-            None => Self::itemize_plain_scalar_param(&cf.param_defs[param_idx], val),
+            None => self.itemize_plain_scalar_param(&cf.param_defs[param_idx], val),
         }
     }
 
@@ -115,11 +137,16 @@ impl Interpreter {
             // parameter gets that value in its own item, as rakudo binds a
             // fresh read-only container, rather than reading every use
             // through the caller's cell (#20099).
-            ScalarParamBind::Itemize if val.is_container_ref() => match readonly_cell_value(&val) {
-                Some(inner) => Self::itemize_scalar_store_value(inner),
-                None => Self::itemize_scalar_store_value(val),
-            },
-            ScalarParamBind::Itemize => Self::itemize_scalar_store_value(val),
+            ScalarParamBind::Itemize | ScalarParamBind::Nominal if val.is_container_ref() => {
+                match readonly_cell_value(&val) {
+                    Some(inner) => Self::itemize_scalar_store_value(inner),
+                    None => Self::itemize_scalar_store_value(val),
+                }
+            }
+            // An unresolved user nominal type keeps the wrap.
+            ScalarParamBind::Itemize | ScalarParamBind::Nominal => {
+                Self::itemize_scalar_store_value(val)
+            }
             ScalarParamBind::Keep => val,
             ScalarParamBind::Decont => match val.view() {
                 // The `@`-sourced container share (`binding_signature.rs`)
@@ -143,7 +170,9 @@ impl Interpreter {
     pub(crate) fn readonly_kind_for_bind(mode: ScalarParamBind) -> crate::ast::ReadonlyKind {
         match mode {
             ScalarParamBind::Decont => crate::ast::ReadonlyKind::Immutable,
-            ScalarParamBind::Itemize | ScalarParamBind::Keep => crate::ast::ReadonlyKind::Alias,
+            ScalarParamBind::Itemize | ScalarParamBind::Keep | ScalarParamBind::Nominal => {
+                crate::ast::ReadonlyKind::Alias
+            }
         }
     }
 
@@ -153,17 +182,18 @@ impl Interpreter {
     // precompute).
     #[inline]
     pub(crate) fn compiled_param_readonly_kind(
+        &self,
         cf: &crate::opcode::CompiledFunction,
         param_idx: usize,
     ) -> crate::ast::ReadonlyKind {
+        let Some(pd) = cf.param_defs.get(param_idx) else {
+            return crate::ast::ReadonlyKind::Alias;
+        };
         let mode = match cf.param_itemize_on_bind.get(param_idx) {
             Some(mode) => *mode,
-            None => cf
-                .param_defs
-                .get(param_idx)
-                .map_or(ScalarParamBind::Itemize, Self::scalar_param_bind),
+            None => Self::scalar_param_bind(pd),
         };
-        Self::readonly_kind_for_bind(mode)
+        Self::readonly_kind_for_bind(self.resolve_param_bind(mode, pd))
     }
 
     /// The [`ScalarParamBind`] of a parameter declaration.
@@ -188,20 +218,88 @@ impl Interpreter {
         {
             return ScalarParamBind::Keep;
         }
-        if !has_trait("copy")
-            && pd
-                .type_constraint
-                .as_deref()
-                .is_some_and(nominal_type_skips_item_wrap)
-        {
-            return ScalarParamBind::Decont;
+        if has_trait("copy") {
+            return ScalarParamBind::Itemize;
         }
-        ScalarParamBind::Itemize
+        match pd
+            .type_constraint
+            .as_deref()
+            .map(nominal_type_skips_item_wrap)
+        {
+            Some(Some(true)) => ScalarParamBind::Decont,
+            Some(None) => ScalarParamBind::Nominal,
+            Some(Some(false)) | None => ScalarParamBind::Itemize,
+        }
+    }
+
+    /// `mode`, the bind mode of parameter `pd`, with a user nominal type
+    /// ([`ScalarParamBind::Nominal`]) resolved against the type registry:
+    /// `Decont` when the type does not relate to `Iterable`, `Itemize` when it
+    /// does or is not registered (yet). Any other mode is returned as is.
+    // Cost: O(1) for a mode that needs no resolution; otherwise the memoized
+    // `class_does_role` probe, once per subset link.
+    #[inline]
+    pub(crate) fn resolve_param_bind(
+        &self,
+        mode: ScalarParamBind,
+        pd: &crate::ast::ParamDef,
+    ) -> ScalarParamBind {
+        if mode != ScalarParamBind::Nominal {
+            return mode;
+        }
+        match pd.type_constraint.as_deref() {
+            Some(tc) if self.user_type_skips_item_wrap(nominal_base(tc)) => ScalarParamBind::Decont,
+            _ => ScalarParamBind::Itemize,
+        }
+    }
+
+    /// Whether the user type `name` (a class, role or subset) binds a `$`
+    /// parameter without the read-only Scalar: it is registered and does not
+    /// compose `Iterable`. A subset answers for its refinee. Rakudo decides
+    /// the same at compile time, from `nqp::istype($nomtype, Iterable)` (no
+    /// user type is a supertype of `Iterable`).
+    // Cost: O(d) memoized role probes, d = subset nesting depth.
+    fn user_type_skips_item_wrap(&self, name: &str) -> bool {
+        let mut name = name.to_string();
+        // A subset chain cannot be longer than the registry; the bound only
+        // stops a cyclic `subset A of B; subset B of A` from looping.
+        for _ in 0..64 {
+            let base = self
+                .registry()
+                .subsets
+                .get(name.as_str())
+                .map(|def| def.base.clone());
+            match base {
+                Some(base) => {
+                    let base = nominal_base(&base).to_string();
+                    if let Some(answer) = nominal_type_skips_item_wrap(&base) {
+                        return answer;
+                    }
+                    name = base;
+                }
+                None => {
+                    return self.has_type_direct(&name) && !self.class_does_role(&name, "Iterable");
+                }
+            }
+        }
+        false
     }
 }
 
+/// The nominal type a constraint names: `Positional:D`, `Positional[Int]` and
+/// `Positional(Any)` (a coercion whose nominal target is `Positional`) all
+/// reduce to `Positional`; a qualified `Foo::Bar` stays whole.
+// Cost: O(len(tc)).
+fn nominal_base(tc: &str) -> &str {
+    let base = tc.split(['(', '[']).next().unwrap_or(tc);
+    base.strip_suffix(":D")
+        .or_else(|| base.strip_suffix(":U"))
+        .or_else(|| base.strip_suffix(":_"))
+        .unwrap_or(base)
+}
+
 /// Does a `$` parameter whose nominal type is `tc` bind WITHOUT the read-only
-/// Scalar wrapper?
+/// Scalar wrapper? `None` for a type only the registry can answer for.
 ///
 /// Rakudo's binder wraps a plain `$` parameter only when its nominal type
 /// relates to `Iterable` either way (`nqp::istype($nomtype, Iterable) ||
@@ -215,19 +313,18 @@ impl Interpreter {
 ///   and a builtin role (`Numeric`, `Callable`, `Positional`, ...) does not.
 ///
 /// A name the catalog does not know -- a user class or role, a subset --
-/// still wraps: this declaration-only predicate (precomputed per routine) has
-/// no type registry to tell whether it composes `Iterable`, and wrapping one
-/// that does would change how it flattens, not only what `.VAR` answers.
+/// is `None`: whether it composes `Iterable` is in the type registry, which
+/// this declaration-only predicate (precomputed per routine) does not have.
+/// The binder resolves it ([`Interpreter::resolve_param_bind`], #20151).
 // Cost: O(len(tc)) plus O(m) for a catalog type, m = its MRO length.
-fn nominal_type_skips_item_wrap(tc: &str) -> bool {
-    // `Positional:D`, `Positional[Int]`, `Positional(Any)` (a coercion whose
-    // nominal target is `Positional`) all reduce to the base name.
-    let base = tc.split(['(', '[', ':']).next().unwrap_or(tc);
+fn nominal_type_skips_item_wrap(tc: &str) -> Option<bool> {
+    let base = nominal_base(tc);
     match base {
-        "Mu" | "Any" | "Cool" | "Iterable" => false,
-        _ if crate::builtin_types::catalog::builtin_type_info(base).is_some() => {
-            !crate::builtin_types::catalog::builtin_type_has_role(base, "Iterable")
-        }
-        _ => crate::builtin_types::catalog::is_catalog_role(base),
+        "Mu" | "Any" | "Cool" | "Iterable" => Some(false),
+        _ if crate::builtin_types::catalog::builtin_type_info(base).is_some() => Some(
+            !crate::builtin_types::catalog::builtin_type_has_role(base, "Iterable"),
+        ),
+        _ if crate::builtin_types::catalog::is_catalog_role(base) => Some(true),
+        _ => None,
     }
 }
