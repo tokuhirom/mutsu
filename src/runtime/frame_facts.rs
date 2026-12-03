@@ -80,25 +80,57 @@ impl SlotVerdicts {
 /// window, so a callee's frame starts with none and the caller's comes back
 /// when the callee's frame closes.
 ///
-/// `site_code` and `returned` describe the executing frame's own result: the
-/// body (`CompiledCode` address) whose bare parameter return is owed, and
-/// whether one was made.
+/// The site word describes the executing frame's own result: the body
+/// (`CompiledCode` address) whose bare parameter return is owed, and whether
+/// one was made.
+///
+/// The record is 16 bytes: every frame push saves it and every pop restores
+/// it, so its size is a per-call cost.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct OwedArgs {
+    /// Bit `i` set: stack position `base + i` holds an owed value.
+    bits: u32,
     /// Absolute operand-stack index of bit 0 of `bits`.
     base: u32,
-    /// Bit `i` set: stack position `base + i` holds an owed value.
-    bits: u64,
-    /// The body whose bare parameter return is owed (0: none).
-    pub(crate) site_code: usize,
-    /// Whether the executing frame returned a parameter bare under
-    /// `site_code`.
-    pub(crate) returned: bool,
+    /// The owed body's address (0: none), with bit 0 set once the frame
+    /// returned a parameter bare under it. A `CompiledCode` is at least
+    /// 8-aligned, so bit 0 of its address is free.
+    site: usize,
 }
 
 impl OwedArgs {
+    /// Make the executing frame's bare parameter return of the body at
+    /// `code` owed to its caller.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn owe_result_of(&mut self, code: usize) {
+        debug_assert_eq!(code & 1, 0, "a CompiledCode address is aligned");
+        self.site = code;
+    }
+
+    /// Whether the body at `code` returns into an owed site; if so, the
+    /// return is recorded as made.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn claim_owed_result(&mut self, code: usize) -> bool {
+        if self.site & !1 == code && code != 0 {
+            self.site |= 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Whether the executing frame returned a parameter bare into its owed
+    /// site.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn result_owed(&self) -> bool {
+        self.site & 1 != 0
+    }
+
     /// Record stack position `index` as owing its Scalar; `false` when it
-    /// falls outside the 64-position window the record covers, in which case
+    /// falls outside the 32-position window the record covers, in which case
     /// the caller pays the Scalar at once.
     // Cost: O(1).
     pub(crate) fn set(&mut self, index: usize) -> bool {
@@ -109,7 +141,7 @@ impl OwedArgs {
             self.base = index;
         }
         match index.checked_sub(self.base) {
-            Some(off) if off < 64 => {
+            Some(off) if off < 32 => {
                 self.bits |= 1 << off;
                 true
             }
@@ -124,24 +156,17 @@ impl OwedArgs {
         if self.bits == 0 {
             return 0;
         }
-        let Some(off) = base.checked_sub(self.base as usize) else {
-            // The window starts above `base`: shift the mask down instead.
-            let below = self.base as usize - base;
-            if below >= 32 {
-                return 0;
-            }
-            let window = u64::from(mask >> below);
-            let owed = self.bits & window;
-            self.bits &= !owed;
-            return (owed << below) as u32;
+        let window = u64::from(self.bits) << 32;
+        // Shift both to a common origin 32 below the window start.
+        let Some(shift) = (base + 32).checked_sub(self.base as usize) else {
+            return 0;
         };
-        if off >= 64 {
+        if shift >= 64 {
             return 0;
         }
-        let window = u64::from(mask) << off;
-        let owed = self.bits & window;
-        self.bits &= !owed;
-        (owed >> off) as u32
+        let owed = window & (u64::from(mask) << shift);
+        self.bits &= !((owed >> 32) as u32);
+        (owed >> shift) as u32
     }
 
     /// Whether stack position `index` owes its Scalar, clearing it.
@@ -153,10 +178,10 @@ impl OwedArgs {
         let Some(off) = index.checked_sub(self.base as usize) else {
             return false;
         };
-        if off >= 64 {
+        if off >= 32 {
             return false;
         }
-        let bit = 1u64 << off;
+        let bit = 1u32 << off;
         let owed = self.bits & bit != 0;
         self.bits &= !bit;
         owed
@@ -184,11 +209,29 @@ mod tests {
     }
 
     #[test]
+    fn the_record_is_two_words() {
+        assert_eq!(std::mem::size_of::<OwedArgs>(), 16);
+    }
+
+    #[test]
+    fn a_claimed_site_records_the_owed_return() {
+        let mut owed = OwedArgs::default();
+        assert!(!owed.claim_owed_result(0));
+        owed.owe_result_of(0x1000);
+        assert!(!owed.claim_owed_result(0x2000));
+        assert!(!owed.result_owed());
+        assert!(owed.claim_owed_result(0x1000));
+        assert!(owed.result_owed());
+        assert!(owed.claim_owed_result(0x1000));
+    }
+
+    #[test]
     fn take_mask_outside_the_window_owes_nothing() {
         let mut owed = OwedArgs::default();
         assert!(owed.set(100));
         assert_eq!(owed.take_mask(40, u32::MAX), 0);
         assert_eq!(owed.take_mask(200, u32::MAX), 0);
+        assert!(!owed.set(132));
         assert!(owed.take(100));
     }
 }

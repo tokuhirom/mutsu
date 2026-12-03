@@ -154,10 +154,13 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         if self.routine_result_value_only(code) {
             // The caller reads only the value (#20099).
-        } else if self.locals.owed().site_code == code as *const CompiledCode as usize {
+        } else if self
+            .locals
+            .owed_mut()
+            .claim_owed_result(code as *const CompiledCode as usize)
+        {
             // The result is an argument of the caller's enclosing call, which
             // pays the Scalar unless it binds the value (ADR-20111).
-            self.locals.owed_mut().returned = true;
         } else {
             let val = self.stack.pop().unwrap_or(Value::NIL);
             self.stack.push(Self::readonly_param_cell(val));

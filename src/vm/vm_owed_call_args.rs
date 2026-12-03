@@ -145,8 +145,11 @@ impl Interpreter {
     fn settle_owed_return(&mut self, code: &CompiledCode, val: Value) -> Value {
         if self.routine_result_value_only(code) {
             val
-        } else if self.locals.owed().site_code == code as *const CompiledCode as usize {
-            self.locals.owed_mut().returned = true;
+        } else if self
+            .locals
+            .owed_mut()
+            .claim_owed_result(code as *const CompiledCode as usize)
+        {
             val
         } else {
             Self::readonly_param_cell(val)
