@@ -254,6 +254,12 @@ impl Interpreter {
         if effective_args.is_empty() {
             return Ok(Value::seq(Vec::new()));
         }
+        // An `Array` with a lazy tail is a stream of its elements: its lazy
+        // view, not its reified prefix alone (ADR-19760, #20142).
+        let effective_args: Vec<Value> = effective_args
+            .into_iter()
+            .map(|a| Self::lazy_array_view(&a.deref_container()).unwrap_or(a))
+            .collect();
 
         let stream_items = |arg: &Value| -> Vec<Value> {
             match arg.view() {
