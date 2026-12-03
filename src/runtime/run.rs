@@ -782,14 +782,13 @@ impl Interpreter {
         // that run right after the prologue, which decides the condition
         // (#10331).
         self.premerge_top_level_uses(crate::runtime::main_unit(), &body_main);
-        // An undeclared bareword term is the same CHECK-time failure
-        // ("Undeclared name", #9768).
+        // An undeclared bareword term is the same CHECK-time failure, listed
+        // with the undeclared routines (#9768, #20060).
         let (static_refuted, deferred_refutation) =
             super::static_refute_check::defer_past_check_phase(static_refuted, prologue_len, &body_main);
         let checked = self
-            .check_undeclared_routines_with_guards(&body_main)
+            .check_undeclared_symbols_with_guards(&body_main)
             .and_then(|guards| {
-                self.check_undeclared_names_mainline(&body_main)?;
                 post_declared?;
                 premature_term?;
                 static_refuted?;

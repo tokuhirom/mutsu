@@ -19,7 +19,7 @@
 //! gathered in the same traversal to keep them symmetric.
 
 use crate::ast::{Stmt, UndeclaredRoutineCall};
-use crate::value::{RuntimeError, RuntimeErrorCode};
+use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueMap, ValueView};
 use std::collections::HashSet;
 
 use super::Interpreter;
@@ -486,7 +486,21 @@ impl Interpreter {
         stmts: &[Stmt],
     ) -> Result<Vec<Stmt>, RuntimeError> {
         let mut guards = Vec::new();
-        self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards)?;
+        self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards, &[])?;
+        Ok(guards)
+    }
+
+    /// [`Self::check_undeclared_routines_with_guards`] for the program's own
+    /// unit, whose undeclared bareword terms join its undeclared routines in
+    /// one report, as rakudo's CHECK lists them (#20060).
+    // Cost: O(n * l + c * r), the two checks' costs.
+    pub(crate) fn check_undeclared_symbols_with_guards(
+        &self,
+        stmts: &[Stmt],
+    ) -> Result<Vec<Stmt>, RuntimeError> {
+        let terms = self.undeclared_terms_mainline(stmts);
+        let mut guards = Vec::new();
+        self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards, &terms)?;
         Ok(guards)
     }
 
@@ -505,7 +519,7 @@ impl Interpreter {
             return Ok(());
         };
         found.calls.retain(|(name, _)| !explained(name));
-        self.judge_found(&found, &mut Vec::new())
+        self.judge_found(&found, &mut Vec::new(), &[])
     }
 
     // Cost: O(n + c * r), as `check_eval_unit_routines`.
@@ -514,11 +528,20 @@ impl Interpreter {
         stmts: &[Stmt],
         mode: ScanMode,
         guards: &mut Vec<Stmt>,
+        terms: &[(String, i64)],
     ) -> Result<(), RuntimeError> {
         let Some(found) = unexplained_calls(stmts, mode) else {
-            return Ok(());
+            if terms.is_empty() {
+                return Ok(());
+            }
+            return Err(Self::undeclared_routines_report(
+                terms
+                    .iter()
+                    .map(|(name, line)| self.undeclared_term_entry(name, *line))
+                    .collect(),
+            ));
         };
-        self.judge_found(&found, guards)
+        self.judge_found(&found, guards, terms)
     }
 
     /// [`Self::check_undeclared_routines_with_guards`] for a unit whose AST
@@ -530,7 +553,7 @@ impl Interpreter {
     ) -> Result<Vec<Stmt>, RuntimeError> {
         let mut guards = Vec::new();
         if let Some(recorded) = recorded {
-            self.judge_found(&recorded.unexplained_now(), &mut guards)?;
+            self.judge_found(&recorded.unexplained_now(), &mut guards, &[])?;
         }
         Ok(guards)
     }
@@ -604,7 +627,17 @@ impl Interpreter {
     }
 
     // Cost: O(c * r), as `guards_for_recorded_calls`.
-    fn judge_found(&self, found: &Unexplained, guards: &mut Vec<Stmt>) -> Result<(), RuntimeError> {
+    //
+    // `terms` are the unit's undeclared bareword terms, reported in the same
+    // list as its undeclared routines (#20060). A term needs no guard: no
+    // conditional `use` explains it (the term check bails on unseen imports),
+    // so it is reported at once, alone if a routine waits on a condition.
+    fn judge_found(
+        &self,
+        found: &Unexplained,
+        guards: &mut Vec<Stmt>,
+        terms: &[(String, i64)],
+    ) -> Result<(), RuntimeError> {
         let mut guarded: HashSet<&str> = HashSet::new();
         // Without conditions every undeclared routine is reported at once, as
         // rakudo's CHECK does: one line per name, at its last use.
@@ -641,14 +674,86 @@ impl Interpreter {
             };
             guards.push(conditional::guard(call, &found.condition_slots));
         }
-        match undeclared.len() {
-            0 => Ok(()),
-            1 => {
-                let (name, line, suggestions) = undeclared.pop().expect("one entry");
-                Err(Self::undeclared_routine_error(name, line, suggestions))
-            }
-            _ => Err(Self::undeclared_routines_error(undeclared)),
+        let terms = terms
+            .iter()
+            .map(|(name, line)| self.undeclared_term_entry(name, *line));
+        let entries: Vec<(String, i64, Vec<String>)> = if found.condition_slots.is_empty() {
+            undeclared
+                .into_iter()
+                .map(|(name, line, suggestions)| (name.to_string(), line, suggestions))
+                .chain(terms)
+                .collect()
+        } else {
+            terms.collect()
+        };
+        if entries.is_empty() {
+            return Ok(());
         }
+        Err(Self::undeclared_routines_report(entries))
+    }
+
+    /// The report entry of an undeclared bareword term: a name that may be a
+    /// misspelled type carries the type names close to it, as rakudo's
+    /// `type_suggestion` does (#20060).
+    // Cost: O(t), t = the cost of `suggest_type_names`.
+    pub(crate) fn undeclared_term_entry(&self, name: &str, line: i64) -> (String, i64, Vec<String>) {
+        let suggestions = if name.starts_with('&') || name >= "a" {
+            Vec::new()
+        } else {
+            self.suggest_type_names(name)
+        };
+        (name.to_string(), line, suggestions)
+    }
+
+    /// rakudo's report of undeclared routines: one name is
+    /// [`Self::undeclared_routine_error`], several are
+    /// [`Self::undeclared_routines_error`]. An undeclared bareword term is in
+    /// the same list, because rakudo compiles `Foo` and `Foo.new` as a call
+    /// of a routine named `Foo` (#20060). A name used more than once is
+    /// reported at its last use. Each entry carries the suggestions for its
+    /// name: routine names for a lowercase one, type names for one that may
+    /// be a type. `entries` must not be empty.
+    // Cost: O(u^2 + u log u + m), u = the entries, m = chars of the message.
+    pub(crate) fn undeclared_routines_report(entries: Vec<(String, i64, Vec<String>)>) -> RuntimeError {
+        let mut undeclared: Vec<(String, i64, Vec<String>)> = Vec::with_capacity(entries.len());
+        for (name, line, suggestions) in entries {
+            match undeclared.iter_mut().find(|(n, ..)| *n == name) {
+                Some(seen) => seen.1 = line,
+                None => undeclared.push((name, line, suggestions)),
+            }
+        }
+        // rakudo suggests routines for a name that reads as one (`&f`, or one
+        // that sorts at or after `a`) and prints them in the report. Any other
+        // name may be a misspelled type: its type suggestions go to
+        // `type_suggestion` only, and the report shows none.
+        let mut type_suggestion = ValueMap::default();
+        for (name, _, suggestions) in &mut undeclared {
+            if !(name.starts_with('&') || name.as_str() >= "a") {
+                let types = std::mem::take(suggestions);
+                type_suggestion.insert(
+                    name.clone(),
+                    Value::array(types.into_iter().map(Value::str).collect()),
+                );
+            }
+        }
+        let err = if undeclared.len() == 1 {
+            let (name, line, suggestions) = undeclared.pop().expect("one entry");
+            Self::undeclared_routine_error(&name, line, suggestions)
+        } else {
+            Self::undeclared_routines_error(
+                undeclared
+                    .iter()
+                    .map(|(name, line, suggestions)| (name.as_str(), *line, suggestions.clone()))
+                    .collect(),
+            )
+        };
+        if !type_suggestion.is_empty()
+            && let Some(ex) = err.exception.as_deref()
+            && let ValueView::Instance { attributes, .. } = ex.view()
+        {
+            attributes.insert("type_suggestion", Value::hash(type_suggestion));
+        }
+        err
     }
 
     /// [`Self::undeclared_routine_error`] for several names: rakudo's

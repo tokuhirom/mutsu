@@ -2,7 +2,7 @@ use Test;
 
 # A bare identifier inside `is export(...)` is a term reference, not an export
 # tag (`:FOO` is the tag form). An undeclared bare name there is
-# X::Undeclared::Symbols, matching rakudo ("Undeclared name: WTF").
+# X::Undeclared::Symbols, matching rakudo ("Undeclared routine: &WTF").
 
 plan 4;
 

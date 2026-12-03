@@ -357,13 +357,11 @@ impl Interpreter {
             return Ok(());
         }
         let declared = types.types;
+        // rakudo reports the argument as an undeclared routine (#20060).
         if let Some(name) = scan(TypeArgs::new(self, &declared), stmts).found {
-            let suggestions = self.suggest_type_names(&name);
-            return Err(RuntimeError::undeclared_type_symbols(
-                &name,
-                format!("Undeclared name:\n    {} used at line 1", name),
-                suggestions,
-            ));
+            return Err(Self::undeclared_routines_report(vec![
+                self.undeclared_term_entry(&name, 1),
+            ]));
         }
         Ok(())
     }
