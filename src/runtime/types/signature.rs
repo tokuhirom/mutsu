@@ -32,7 +32,7 @@ pub(in crate::runtime) fn positional_values_from_unpack_target(value: &Value) ->
         // single opaque element, which fails the destructuring arity check.
         ValueView::Array(data, _) => data.items().to_vec(),
         ValueView::Seq(items) => items.to_vec(),
-        ValueView::Slip(items) => (**items).clone(),
+        ValueView::Slip(items) => items.to_vec(),
         // `Hash.Capture` is purely named: no positional part.
         ValueView::Hash(..) => Vec::new(),
         // A `Match` destructures through its `.Capture`: the positional

@@ -304,7 +304,14 @@ pub(crate) fn which_of(target: &Value) -> Value {
         ValueView::Slip(items) => {
             format!(
                 "Slip|{}",
-                crate::value::which_id::shown(crate::value::which_id::slip_which_id(&items))
+                crate::value::which_id::shown(match items.owned_arc() {
+                    Some(arc) => crate::value::which_id::slip_which_id(arc),
+                    // A shared Slip is its node (ADR-17658).
+                    None => match &items {
+                        crate::value::SlipItems::Shared(node) => node.which_id.get(),
+                        crate::value::SlipItems::Owned(_) => 0,
+                    },
+                })
             )
         }
         ValueView::RakuAst(node) => {

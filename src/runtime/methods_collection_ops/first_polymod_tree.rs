@@ -291,7 +291,7 @@ impl Interpreter {
             match v.view() {
                 ValueView::Array(items, ..) => items.as_ref().clone().into_items(),
                 ValueView::Seq(items) => items.to_vec(),
-                ValueView::Slip(items) => items.as_ref().clone(),
+                ValueView::Slip(items) => items.to_vec(),
                 ValueView::LazyList(ll) => ll.cache.lock().unwrap().clone().unwrap_or_default(),
                 _ => vec![v.clone()],
             }
