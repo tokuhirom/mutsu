@@ -121,6 +121,7 @@ fn closed_core_names(sub: &Stmt) -> Option<Vec<String>> {
     let reach = crate::runtime::begin_prologue::UnitReach {
         imported: &no_import,
         unit_var: &no_unit_var,
+        caller: &no_import,
     };
     let closed = crate::runtime::begin_prologue::begin_body_core_names(
         std::slice::from_ref(&anon),
