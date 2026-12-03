@@ -201,8 +201,16 @@ fn build(
     // Return `v`: record where it came from (amendment A2) and close this
     // frame's depth first. A kernel call's result keeps the bit its callee
     // wrote, so a returned call passes the callee's Scalar through.
+    // A kernel with no `ReadonlyParamCell` never sets the bit, and calls only
+    // itself, so the bit stays the 0 the entry seeded and no return need
+    // write it (`bench-fib`'s `Int $n` paid 2% for the store otherwise).
+    let tracks_param_cells = code
+        .ops
+        .iter()
+        .any(|op| matches!(op, OpCode::ReadonlyParamCell));
     let ret = |b: &mut FunctionBuilder, v: ClValue, origin: Origin| {
         match origin {
+            _ if !tracks_param_cells => {}
             Origin::ParamCell | Origin::Plain => {
                 let bit = b
                     .ins()
