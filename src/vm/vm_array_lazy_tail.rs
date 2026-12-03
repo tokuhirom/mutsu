@@ -222,7 +222,7 @@ impl Interpreter {
         } else {
             vec![Value::real_array(prefix), rest]
         };
-        Some(Self::lazy_concat_pipe(parts, false))
+        Some(Self::lazy_concat_pipe(parts))
     }
 }
 

@@ -157,32 +157,6 @@ impl Interpreter {
         Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Lazy)
     }
 
-    /// `list` bound to the `@` variable `name` (`@a := LIST`, and the
-    /// destructuring staging temp): the list itself, tagged with array context
-    /// and carrying the variable's default and element type. A binding keeps
-    /// the list it is given (`my @i := (lazy 1,).cache` is a `List`), so it is
-    /// not wrapped in a lazy-tailed `Array` as an assignment is. `raw` is
-    /// returned as is when it is already an `@` array's list carrying no
-    /// descriptor of its own to add: the stores of one `our @A = LIST` and its
-    /// importers then share a single lazy list and generation cache (#17035).
-    // Cost: O(1) lookups plus the clone `with_array_context` makes.
-    pub(crate) fn lazy_array_value_shared(
-        &self,
-        raw: &Value,
-        list: &crate::value::LazyList,
-        name: &str,
-    ) -> Value {
-        let default = self.var_default(name).cloned();
-        let value_type = self.var_type_constraint(name);
-        if list.in_array_context() && default.is_none() && value_type.is_none() {
-            raw.clone()
-        } else {
-            Value::lazy_list(crate::gc::Gc::new(
-                list.with_array_descriptor(default, value_type),
-            ))
-        }
-    }
-
     pub(crate) fn var_default(&self, name: &str) -> Option<&Value> {
         if is_attr_twigil_name(name) {
             if self.types.attr_var_defaults.is_empty() {

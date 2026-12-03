@@ -605,7 +605,7 @@ impl Interpreter {
                         }
                     }
                     flush(&mut plain, &mut parts);
-                    return Some(Ok(Self::lazy_concat_pipe(parts, false)));
+                    return Some(Ok(Self::lazy_concat_pipe(parts)));
                 }
                 let mut forced_args = Vec::with_capacity(args.len());
                 for arg in args {

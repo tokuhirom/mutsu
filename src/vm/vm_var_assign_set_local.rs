@@ -230,13 +230,11 @@ impl Interpreter {
             // gather is `.is-lazy` False (`is_genuinely_lazy()` alone
             // would miss it) but binding must still not force it — that
             // is the whole point of `:=` vs `=` (t/gather-lazy.t tests
-            // 1/3) — so `coroutine.is_some()` is checked too. Tag it as
-            // living in `@` array context so gist/`.WHAT` render
-            // `[...]`/`Array` rather than `(...)`/`Seq`.
-            // An already-flagged list (an imported `our @A`) is bound as is, so
-            // the importer indexes the very list the exporter's code does (#17035).
+            // 1/3) — so `coroutine.is_some()` is checked too. A binding keeps
+            // the list it is given, as rakudo's does: `my @i := (1..*).list`
+            // is a `List` that renders `(...)` (ADR-19760 §6).
             ValueView::LazyList(list) if list.coroutine.is_some() || list.is_genuinely_lazy() => {
-                self.lazy_array_value_shared(raw_popped, &list, name)
+                raw_popped.clone()
             }
             ValueView::LazyList(list) => Value::real_array(self.force_lazy_list_vm(&list)?),
             ValueView::Seq(body) if body.is_io_lines_source() => {
@@ -2189,13 +2187,10 @@ impl Interpreter {
                         // a pipe over one) is `.is-lazy` False and
                         // materializes eagerly.
                         if list.preserve_lazy_on_array_assign() {
-                            if list.in_array_context() || Self::is_destructure_staging_temp(name) {
-                                // Already the array's flagged list (`our @A = ...`
-                                // flagged it before duplicating, #17035): keep the
-                                // same list so every store of it shares one cache.
+                            if Self::is_destructure_staging_temp(name) {
                                 // The destructuring staging temp is the RHS list
-                                // itself.
-                                self.lazy_array_value_shared(&raw_popped, &list, name)
+                                // itself, not a user Array.
+                                raw_popped.clone()
                             } else {
                                 // The array itself, its elements still to come
                                 // from the list (ADR-19760).
