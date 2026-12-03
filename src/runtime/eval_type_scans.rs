@@ -122,13 +122,19 @@ pub(super) type HarvestFn<'a> = dyn Fn(&str, Option<&[String]>, &mut HashSet<Str
 pub(super) struct TypeDecls<'a> {
     pub(super) harvest: Option<&'a HarvestFn<'a>>,
     pub(super) out: DeclaredTypes,
-    /// Whether the scan walks into a statement's children. A shallow one
-    /// collects only the names the statement itself declares.
-    pub(super) deep: bool,
 }
 
 impl<'ast> Visit<'ast> for TypeDecls<'_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        self.collect_declared(stmt);
+        walk_stmt(self, stmt);
+    }
+}
+
+impl TypeDecls<'_> {
+    /// The names `stmt` itself declares, not those of its children.
+    // Cost: O(1) plus the harvest of a `use`d module.
+    pub(super) fn collect_declared(&mut self, stmt: &Stmt) {
         let out = &mut self.out;
         match stmt {
             // An `import` of a module a `need` loaded imports what a `use`
@@ -234,9 +240,6 @@ impl<'ast> Visit<'ast> for TypeDecls<'_> {
                 }
             }
             _ => {}
-        }
-        if self.deep {
-            walk_stmt(self, stmt);
         }
     }
 }
@@ -489,9 +492,8 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
         let mut own = TypeDecls {
             harvest: None,
             out: DeclaredTypes::default(),
-            deep: false,
         };
-        own.visit_stmt(stmt);
+        own.collect_declared(stmt);
         for name in own.out.types {
             self.pending.remove(&name);
             self.visible.insert(name);

@@ -300,7 +300,6 @@ impl Interpreter {
             TypeDecls {
                 harvest: Some(&harvest),
                 out: DeclaredTypes::default(),
-                deep: true,
             },
             stmts,
         )
@@ -334,7 +333,6 @@ impl Interpreter {
             TypeDecls {
                 harvest: None,
                 out: DeclaredTypes::default(),
-                deep: true,
             },
             stmts,
         )
