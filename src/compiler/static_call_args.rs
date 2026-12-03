@@ -139,6 +139,21 @@ impl super::Compiler {
         matches!(self.code.ops[ip], crate::opcode::OpCode::CallFunc { .. }).then_some(ip)
     }
 
+    /// [`Self::last_call_func_ip`] for a positional argument just compiled:
+    /// the argument compiler may follow the call with a `ContainerizePair`,
+    /// which turns a bare Pair into a positional one and leaves every other
+    /// value alone (a call owes its argument's Scalar only for a non-Pair
+    /// result, `call_compiled_function_positional_light_impl`).
+    // Cost: O(1).
+    pub(super) fn arg_call_func_ip(&self) -> Option<usize> {
+        use crate::opcode::OpCode;
+        let mut ip = self.code.ops.len().checked_sub(1)?;
+        if matches!(self.code.ops[ip], OpCode::ContainerizePair) {
+            ip = ip.checked_sub(1)?;
+        }
+        matches!(self.code.ops[ip], OpCode::CallFunc { .. }).then_some(ip)
+    }
+
     /// Whether `opcode` reads its operands only for their values: the
     /// arithmetic and numeric-comparison ops, which read a container operand
     /// through (`numeric_pair_through_cells`) and never hand it on.

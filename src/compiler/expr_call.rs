@@ -2403,7 +2403,7 @@ impl Compiler {
                             escaping_args,
                         );
                         if matches!(arg, Expr::Call { .. })
-                            && let Some(ip) = self.last_call_func_ip()
+                            && let Some(ip) = self.arg_call_func_ip()
                         {
                             call_result_args.push((i, ip));
                         }

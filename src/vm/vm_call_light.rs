@@ -1470,7 +1470,13 @@ impl Interpreter {
             }
             Err(e) => Err(e),
         };
-        if owed && !self.locals.owed_mut().set(args_base) {
+        // A Pair result is paid at once: the argument compiler's
+        // `ContainerizePair` would turn the bare Pair into a positional one
+        // that the read-only Scalar never was.
+        if owed
+            && (value.as_ref().is_ok_and(Value::is_any_pair_value)
+                || !self.locals.owed_mut().set(args_base))
+        {
             return value.map(Self::readonly_param_cell);
         }
         value

@@ -5,7 +5,7 @@ use Test;
 # Scalar; the enclosing call pays the Scalar unless its parameter binds the
 # value (#20099). Every observable answer is rakudo's; checked against it.
 
-plan 14;
+plan 18;
 
 sub tak($x, $y, $z) {
     if $y < $x { return tak(tak($x - 1, $y, $z), tak($y - 1, $z, $x), tak($z - 1, $x, $y)) }
@@ -43,3 +43,13 @@ is (s(3), s(4)).map({ .VAR.^name }).join(','), 'Scalar,Scalar', 'list elements k
 
 sub deep($n) { $n < 1 ?? 0 !! deep(s($n) - 1) }
 is deep(50), 0, 'an owed argument inside an operator operand';
+
+# A Pair result: the argument stays a positional Pair in its Scalar.
+sub pp($p) { $p }
+sub pk($a) { $a.^name ~ '/' ~ $a.VAR.^name ~ '/' ~ $a.key }
+is pk(pp((a => 1))), 'Pair/Scalar/a', 'a Pair passed through binds a plain parameter';
+is r(pp((b => 2))), 'Scalar', 'a Pair passed through keeps its Scalar';
+sub pn(*%h) { %h.keys.sort.join(',') ~ '|' }
+is pn(|pp((c => 3))), 'c|', 'a slipped Pair result is a named argument';
+sub pos(*@a) { @a.map(*.^name).join(',') }
+is pos(pp((d => 4)), pp(5)), 'Pair,Int', 'a Pair result stays positional';
