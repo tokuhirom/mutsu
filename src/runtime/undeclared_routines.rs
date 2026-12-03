@@ -19,7 +19,7 @@
 //! gathered in the same traversal to keep them symmetric.
 
 use crate::ast::{Stmt, UndeclaredRoutineCall};
-use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueMap, ValueView};
+use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueMap};
 use std::collections::HashSet;
 
 use super::Interpreter;
@@ -426,16 +426,7 @@ impl Interpreter {
         line: i64,
         suggestions: Vec<String>,
     ) -> RuntimeError {
-        let mut msg = format!("Undeclared routine:\n    {} used at line {}", name, line);
-        if !suggestions.is_empty() {
-            msg.push_str(&format!(". Did you mean '{}'?", suggestions.join("', '")));
-        }
-        let mut err = RuntimeError::undeclared_routine_symbols(name, msg, suggestions);
-        err.set_code(Some(RuntimeErrorCode::ParseGeneric));
-        if line > 0 {
-            err.set_line(Some(line as usize));
-        }
-        err
+        Self::undeclared_routines_report(vec![(name.to_string(), line, suggestions)])
     }
 
     /// [`check_terms_in_source_order`] for an `EVAL`'d unit: a routine the
@@ -706,9 +697,9 @@ impl Interpreter {
         (name.to_string(), line, suggestions)
     }
 
-    /// rakudo's report of undeclared routines: one name is
-    /// [`Self::undeclared_routine_error`], several are
-    /// [`Self::undeclared_routines_error`]. An undeclared bareword term is in
+    /// rakudo's report of undeclared routines: `Undeclared routine:` for one
+    /// name, `Undeclared routines:` for several, sorted by name, and the
+    /// error's `.line` that of the first name. An undeclared bareword term is in
     /// the same list, because rakudo compiles `Foo` and `Foo.new` as a call
     /// of a routine named `Foo` (#20060). A name used more than once is
     /// reported at its last use. Each entry carries the suggestions for its
@@ -723,61 +714,61 @@ impl Interpreter {
                 None => undeclared.push((name, line, suggestions)),
             }
         }
+        undeclared.sort_by(|a, b| a.0.cmp(&b.0));
         // rakudo suggests routines for a name that reads as one (`&f`, or one
         // that sorts at or after `a`) and prints them in the report. Any other
         // name may be a misspelled type: its type suggestions go to
         // `type_suggestion` only, and the report shows none.
-        let mut type_suggestion = ValueMap::default();
-        for (name, _, suggestions) in &mut undeclared {
-            if !(name.starts_with('&') || name.as_str() >= "a") {
-                let types = std::mem::take(suggestions);
-                type_suggestion.insert(
-                    name.clone(),
-                    Value::array(types.into_iter().map(Value::str).collect()),
-                );
-            }
-        }
-        let err = if undeclared.len() == 1 {
-            let (name, line, suggestions) = undeclared.pop().expect("one entry");
-            Self::undeclared_routine_error(&name, line, suggestions)
-        } else {
-            Self::undeclared_routines_error(
-                undeclared
-                    .iter()
-                    .map(|(name, line, suggestions)| (name.as_str(), *line, suggestions.clone()))
-                    .collect(),
-            )
-        };
-        if !type_suggestion.is_empty()
-            && let Some(ex) = err.exception.as_deref()
-            && let ValueView::Instance { attributes, .. } = ex.view()
-        {
-            attributes.insert("type_suggestion", Value::hash(type_suggestion));
-        }
-        err
-    }
-
-    /// [`Self::undeclared_routine_error`] for several names: rakudo's
-    /// `Undeclared routines:` list, sorted by name, each at its last use.
-    // Cost: O(u log u + m), u = the names, m = chars of the message.
-    fn undeclared_routines_error(mut undeclared: Vec<(&str, i64, Vec<String>)>) -> RuntimeError {
-        undeclared.sort_by(|a, b| a.0.cmp(b.0));
+        let routine_like = |name: &str| name.starts_with('&') || name >= "a";
         let lines: Vec<String> = undeclared
             .iter()
             .map(|(name, line, suggestions)| {
                 let mut entry = format!("    {name} used at line {line}");
-                if !suggestions.is_empty() {
+                if routine_like(name) && !suggestions.is_empty() {
                     entry.push_str(&format!(". Did you mean '{}'?", suggestions.join("', '")));
                 }
                 entry
             })
             .collect();
-        let (first, first_line, _) = &undeclared[0];
-        let mut err = RuntimeError::undeclared_routine_symbols(
-            first,
-            format!("Undeclared routines:\n{}", lines.join("\n")),
-            Vec::new(),
+        let heading = if undeclared.len() == 1 {
+            "Undeclared routine:"
+        } else {
+            "Undeclared routines:"
+        };
+        // rakudo's attributes: every name in `unk_routines` with the line of
+        // its use, its suggestions under `routine_suggestion` or
+        // `type_suggestion`, and the type hashes empty (#20069).
+        let mut unk_routines = ValueMap::default();
+        let mut routine_suggestion = ValueMap::default();
+        let mut type_suggestion = ValueMap::default();
+        for (name, line, suggestions) in &undeclared {
+            unk_routines.insert(name.clone(), Value::array(vec![Value::int(*line)]));
+            let list = Value::array(suggestions.iter().cloned().map(Value::str).collect());
+            if routine_like(name) {
+                routine_suggestion.insert(name.clone(), list);
+            } else {
+                type_suggestion.insert(name.clone(), list);
+            }
+        }
+        let (first, first_line, first_suggestions) = &undeclared[0];
+        let mut attrs = ValueMap::default();
+        attrs.insert(
+            "message".to_string(),
+            Value::str(format!("{heading}\n{}", lines.join("\n"))),
         );
+        attrs.insert("symbol".to_string(), Value::str(first.clone()));
+        attrs.insert("unk_routines".to_string(), Value::hash(unk_routines));
+        attrs.insert("routine_suggestion".to_string(), Value::hash(routine_suggestion));
+        attrs.insert("type_suggestion".to_string(), Value::hash(type_suggestion));
+        attrs.insert("unk_types".to_string(), Value::hash(ValueMap::default()));
+        attrs.insert("post_types".to_string(), Value::hash(ValueMap::default()));
+        // mutsu's flat list of the first name's suggestions, which some
+        // callers read directly.
+        attrs.insert(
+            "suggestions".to_string(),
+            Value::array(first_suggestions.iter().cloned().map(Value::str).collect()),
+        );
+        let mut err = RuntimeError::typed("X::Undeclared::Symbols", attrs);
         err.set_code(Some(RuntimeErrorCode::ParseGeneric));
         if *first_line > 0 {
             err.set_line(Some(*first_line as usize));
