@@ -33,6 +33,10 @@ impl Interpreter {
                 let proxy = self.stack[n - 2].clone();
                 self.stack[n - 2] = self.auto_fetch_proxy(&proxy)?;
             }
+            // A lazy-tailed array reifies the indices asked about
+            // (ADR-19760).
+            let (target, index) = (self.stack[n - 2].clone(), self.stack[n - 1].clone());
+            self.reify_array_for_index(&target, &index)?;
         }
 
         // Determine effective negation

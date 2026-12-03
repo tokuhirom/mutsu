@@ -100,6 +100,15 @@ impl Interpreter {
         });
         let lazy_source =
             self.reify_lazy_array_slot(&var_name, code.const_sym(name_idx), delete_touched_index)?;
+        // A lazy-tailed Array (ADR-19760) reifies the touched indices in
+        // place, and keeps its length below (its tail is still beyond it).
+        let tailed_root = self
+            .place_env_get(place, &var_name)
+            .map(Value::deref_container)
+            .filter(|root| root.with_array_inplace(|data, _| data.is_lazy()).unwrap_or(false));
+        if let (Some(root), Some(index)) = (&tailed_root, self.stack.last().cloned()) {
+            self.reify_array_for_index(root, &index)?;
+        }
         // The place's own slot held the same lazy list: it takes the reified
         // prefix too, and `exit_delete_home` rebuilds the list in both (the
         // element-assignment handler does the same).
@@ -120,13 +129,16 @@ impl Interpreter {
         // the reified prefix's length now, before `exec_delete_index_named_op_inner`
         // runs and (for a plain Array) may trim a trailing hole off; restored
         // below if trimming shortened it.
-        let pre_delete_len = lazy_source.as_ref().and_then(|_| {
-            self.place_env_get(place, &var_name)
-                .and_then(|v| match v.view() {
-                    ValueView::Array(items, _) => Some(items.len()),
-                    _ => None,
-                })
-        });
+        let pre_delete_len = match &tailed_root {
+            Some(root) => root.with_array_inplace(|data, _| data.len()),
+            None => lazy_source.as_ref().and_then(|_| {
+                self.place_env_get(place, &var_name)
+                    .and_then(|v| match v.view() {
+                        ValueView::Array(items, _) => Some(items.len()),
+                        _ => None,
+                    })
+            }),
+        };
         let saved_env_entry = unit_cell.as_ref().map(|cell| {
             let saved = self.env().get(&var_name).cloned();
             let inner = cell.load();
@@ -225,6 +237,18 @@ impl Interpreter {
             bound_cell,
             mixin_overrides,
         } = home;
+        // A lazy-tailed Array (ADR-19760) keeps the positions of its tail: a
+        // trailing-hole trim of its reified prefix is padded back in place.
+        if lazy_source.is_none()
+            && let Some(min_len) = pre_delete_len
+            && let Some(root) = self.place_env_get(place, &var_name).map(Value::deref_container)
+        {
+            root.with_array_inplace(|arr, _| {
+                while arr.len() < min_len {
+                    arr.push_gap(Value::package(crate::symbol::wk::any()));
+                }
+            });
+        }
         if let Some(ll) = lazy_source {
             // A `Slot` place mutated the reified prefix in its slot; the
             // padding and rebuild below work on the env copy, so hand it over.
