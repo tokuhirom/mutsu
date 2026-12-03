@@ -1,6 +1,7 @@
 # ADR-18342: `Str.AST` runs its source's BEGIN-time code on the calling interpreter, once
 
 - **Status**: Accepted (2026-12-03, the maintainer's decision: D1-D6 as proposed, and the lowered-away-lexical artefact is not copied).
+  Amendment 1 (nested `BEGIN` reaching variables) is Accepted (2026-12-03, the maintainer's decision: option A, and the table also feeds the program parse).
 - Date: 2026-12-02
 - Related: #18342 (this decision), #18293 and #19127 (its sub-issues), ADR-17558 (compile-time `use` and parse-time `BEGIN` in the program interpreter), ADR-10723 (RakuAST is the frontend IR), [docs/security.md](../security.md) ("Analysis never executes")
 
@@ -101,3 +102,47 @@ The maintainer decided both open questions on 2026-12-03:
 
 1. The scope is D1-D6 as proposed.
 2. D2's divergence stands. A caller lexical stays visible with its value, even where rakudo's optimizer lowers it away. The entry in docs/rakudo-divergences.md lands with the slice that implements D2.
+
+## Amendment 1 (Accepted, 2026-12-03): a nested `BEGIN` that reaches variables
+
+Slice 4 (#20134) runs a nested `BEGIN` at `.AST` time only when its body reaches no variable at all. A nested `BEGIN` that reads or writes a variable still waits for `EVAL`. That remainder is divergence C17 in docs/rakudo-divergences.md. Closing it needs two decisions that D1-D6 do not cover.
+
+### What rakudo does
+
+A variable that a nested `BEGIN` reaches holds its BEGIN-time value, which is usually none. What the `BEGIN` writes becomes the variable's **static** value. Every entry of the variable's scope starts from that value, from the scope's first statement on, not only from the `BEGIN`'s position. This is ADR-0134 §2.1's contract:
+
+```raku
+sub f($p) { BEGIN say "p=", $p.raku }            # p=Any, during the parse
+{ my $v; say "before=", $v; BEGIN $v = 5 }      # before=5
+sub g { my $w; BEGIN $w = 6; $w++; $w }; say g(), g();   # 77
+Q[{ my $v; say $v; BEGIN $v = 5 }].AST.EVAL;    # 5
+```
+
+mutsu gives the same results for the program and for `EVAL`. ADR-0134 lifts such a `BEGIN` into the unit's prologue and gives each variable it reaches a static cell. At `.AST` time there is no prologue and no frame, so slice 4 leaves the `BEGIN` in the tree.
+
+### The two gaps
+
+1. **Which variable a name means.** At the `BEGIN`'s position the parser must tell a variable of an enclosing scope from a caller variable of the same name. Enclosing-scope variables include a block's `my`s, a routine's or pointy block's parameters, and a `my` inside an expression (`if my $x = ...`). The parser's scopes (`LexicalScope`) record routines, types and terms, but not variables. Slice 4 records only the variables of finished top-level statements (`UNIT_DECLARED_VARS`).
+2. **Where a written value goes.** D3 writes what a `BEGIN` left as an assignment where the `BEGIN` stood. That is right for a top-level `BEGIN` over a unit variable, where the unit's prologue replays it in order (ADR-17558 §7.17). It is wrong for an enclosing-scope variable, which must start from the value on every entry of its scope. `before=5` and `77` above both depend on that.
+
+### Options
+
+- **A (recommended). Parse-time variable table and static values carried on the tree.**
+  - Each `LexicalScope` records the variables its declarations introduce. That covers a `my` declarator when it is parsed, at any depth, and a signature's parameters when the body's scope is pushed (`sub_decl`, `method_decl`, the pointy-block and `for` paths).
+  - A nested `BEGIN` may then reach a variable of an enclosing scope. It runs over a parse-time copy of that variable, starting from an earlier `BEGIN`'s value or else from the undefined value of its type (`Any` for `$`, an empty array or hash). A caller variable stays reachable only when no enclosing scope declares the name.
+  - The `BeginRan` mark keeps the values keyed by the declaring scope as well as the name. Lowering gives that `VarDecl` the ADR-0134 static half (`VarMarks::begin_static`) initialized from the value, as the prologue's static cells do. The `BEGIN`'s own replay at its position then writes nothing for such a variable.
+  - Parameters keep their BEGIN-time `Any` and are not writable at BEGIN time, as on rakudo.
+- **B. Post-parse lifting.** At the end of the `.AST` parse, run the remaining nested `BEGIN`s through ADR-0134's lifting over the finished tree, with static cells, in source order among themselves. It reuses the existing machinery. However, those `BEGIN`s then run after every later top-level `BEGIN` of the string, so output order and a later `BEGIN` that reads their effect diverge from rakudo.
+- **C. Keep C17.** The `BEGIN` runs once and sees the right variable, only at `EVAL` time.
+
+### Questions for the maintainer
+
+1. Adopt option A? It changes the parser's scope bookkeeping (a variable table per scope) and how a ran `BEGIN`'s values lower (into the declaration's static half rather than an assignment at the `BEGIN`).
+2. Should the same variable table also feed the program parse? Under ADR-17558 §7.1, nested program `BEGIN`s keep their prologue position, so it would change nothing there now. It would be the groundwork for running them at parse time later.
+
+### Decision
+
+The maintainer decided both questions on 2026-12-03 (recorded on #20138 and #18342):
+
+1. Option A: a parse-time variable table per scope, with a value a nested `BEGIN` writes carried on the tree into the declaration's ADR-0134 static half.
+2. Yes: the same variable table also feeds the program parse, not only `Str.AST`.
