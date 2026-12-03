@@ -323,17 +323,6 @@ impl Interpreter {
             self.stack.push(Value::int(result));
             return Ok(());
         }
-        // A container operand holding a plain number (a parameter returned
-        // bare, #17094) reads through and retries the Int fast path.
-        let (left, right) = numeric_pair_through_cells(left, right);
-        if !has_override
-            && let Some(a) = left.as_int()
-            && let Some(b) = right.as_int()
-            && let Some(result) = a.checked_add(b)
-        {
-            self.stack.push(Value::int(result));
-            return Ok(());
-        }
         // Fast path: Num + Num
         if !has_override
             && let Some(a) = left.as_num()
@@ -366,6 +355,18 @@ impl Interpreter {
         {
             self.stack.push(result);
             return Ok(());
+        }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) is read through and the op retried, so it reaches the
+        // fast paths above. Checked only here, after they missed, so a bare
+        // numeric pair pays nothing for it.
+        if !has_override && (left.is_container_ref() || right.is_container_ref()) {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                self.stack.push(l);
+                self.stack.push(r);
+                return self.exec_add_op();
+            }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
         let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
@@ -404,17 +405,6 @@ impl Interpreter {
             self.stack.push(Value::int(result));
             return Ok(());
         }
-        // A container operand holding a plain number (a parameter returned
-        // bare, #17094) reads through and retries the Int fast path.
-        let (left, right) = numeric_pair_through_cells(left, right);
-        if !has_override
-            && let Some(a) = left.as_int()
-            && let Some(b) = right.as_int()
-            && let Some(result) = a.checked_sub(b)
-        {
-            self.stack.push(Value::int(result));
-            return Ok(());
-        }
         // Fast path: Num - Num
         if !has_override
             && let Some(a) = left.as_num()
@@ -441,6 +431,18 @@ impl Interpreter {
         {
             self.stack.push(result);
             return Ok(());
+        }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) is read through and the op retried, so it reaches the
+        // fast paths above. Checked only here, after they missed, so a bare
+        // numeric pair pays nothing for it.
+        if !has_override && (left.is_container_ref() || right.is_container_ref()) {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                self.stack.push(l);
+                self.stack.push(r);
+                return self.exec_sub_op();
+            }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
         let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
@@ -727,17 +729,6 @@ impl Interpreter {
             self.stack.push(Value::int(result));
             return Ok(());
         }
-        // A container operand holding a plain number (a parameter returned
-        // bare, #17094) reads through and retries the Int fast path.
-        let (left, right) = numeric_pair_through_cells(left, right);
-        if !has_override
-            && let Some(a) = left.as_int()
-            && let Some(b) = right.as_int()
-            && let Some(result) = a.checked_mul(b)
-        {
-            self.stack.push(Value::int(result));
-            return Ok(());
-        }
         // Fast path: Num * Num
         if !has_override
             && let Some(a) = left.as_num()
@@ -764,6 +755,18 @@ impl Interpreter {
         {
             self.stack.push(result);
             return Ok(());
+        }
+        // A container operand holding a plain number (a parameter returned
+        // bare, #17094) is read through and the op retried, so it reaches the
+        // fast paths above. Checked only here, after they missed, so a bare
+        // numeric pair pays nothing for it.
+        if !has_override && (left.is_container_ref() || right.is_container_ref()) {
+            let (l, r) = numeric_pair_through_cells(left.clone(), right.clone());
+            if !l.is_container_ref() && !r.is_container_ref() {
+                self.stack.push(l);
+                self.stack.push(r);
+                return self.exec_mul_op();
+            }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
         // Fast path: Rat * Rat or Rat * Int. Neither operand is a junction, a
