@@ -68,6 +68,10 @@ pub(crate) struct UnitReach<'a> {
     /// called `Str.AST`, which is the unit's outer scope (ADR-18342 D2).
     /// Nothing for the program's own unit, which has no outer scope.
     pub(crate) caller: &'a dyn Fn(&str) -> bool,
+    /// Whether the scope the unit is compiled in provides this variable (the
+    /// compiler's name), which the unit itself does not declare: `caller`'s
+    /// variables (ADR-18342 D2).
+    pub(crate) caller_var: &'a dyn Fn(&str) -> bool,
 }
 
 /// The names `body`, the body of a unit-level statement-form `BEGIN`, uses,
@@ -149,7 +153,7 @@ pub(crate) fn begin_body_core_names(
             None if (reach.unit_var)(free.as_str()) => unit_vars.push(free.resolve()),
             // A variable of the scope that called `Str.AST`: the run reads
             // and writes it there, by name.
-            None if (reach.caller)(free.as_str()) => note_caller(free.resolve()),
+            None if (reach.caller_var)(free.as_str()) => note_caller(free.resolve()),
             None => return None,
         }
     }

@@ -110,6 +110,11 @@ pub(crate) struct UnitAtParse<'a> {
     /// `BEGIN` (by the compiler's name), each with the value an earlier
     /// parse-time `BEGIN` left in it, or `None` while none has.
     pub(crate) vars: &'a [(String, Option<crate::value::Value>)],
+    /// The `BEGIN` stands in a block, a routine or a package body rather
+    /// than at the unit's top level: only a `Str.AST` unit runs such a one
+    /// at parse time (ADR-18342 slice 4), and it reaches none of the unit's
+    /// variables and none of the caller's.
+    pub(crate) nested: bool,
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,

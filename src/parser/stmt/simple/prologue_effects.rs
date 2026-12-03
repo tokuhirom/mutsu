@@ -31,6 +31,11 @@ impl<'ast> Visit<'ast> for Finder {
         if self.found {
             return;
         }
+        // A `BEGIN` a `Str.AST` unit already ran (ADR-18342 D3) left the
+        // prologue nothing to run ahead of a later one.
+        if matches!(stmt, Stmt::BeginRan { .. }) {
+            return;
+        }
         self.found = match stmt {
             Stmt::Phaser {
                 kind: PhaserKind::Begin,

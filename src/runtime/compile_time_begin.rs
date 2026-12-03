@@ -83,6 +83,13 @@ impl Interpreter {
         if !is_program_parse() && !is_ast_unit_parse() {
             return BeginOutcome::NotTaken;
         }
+        // A `BEGIN` in a block, a routine or a package body runs at parse
+        // time in a `Str.AST` unit only (ADR-18342 slice 4); the program's
+        // stays in the BEGIN-time prologue.
+        let nested = unit.nested;
+        if nested && !is_ast_unit_parse() {
+            return BeginOutcome::NotTaken;
+        }
         let uses = unit.uses;
         let imports_name = |use_stmt: &Stmt, name: &str| {
             matches!(use_stmt, Stmt::Use { imports, .. } if imports.iter().any(|i| i == name))
@@ -92,8 +99,14 @@ impl Interpreter {
         // runs as `BEGIN { $x = EXPR }` over a unit variable `$x`, and what it
         // leaves is that variable's value.
         let declares = Self::begin_declared_scalar(begin);
+        // A nested one reaches none of the unit's variables: a variable of an
+        // enclosing block, routine or package holds no value before the unit
+        // runs, and a top-level one's left value would be written where the
+        // `BEGIN` stands, not where the variable is (it stays in the tree).
         let unit_var = |name: &str| {
-            unit.vars.iter().any(|(var, _)| var == name) || declares.as_deref() == Some(name)
+            !nested
+                && (unit.vars.iter().any(|(var, _)| var == name)
+                    || declares.as_deref() == Some(name))
         };
         // A `Str.AST` unit's outer scope is the scope that called `.AST`
         // (ADR-18342 D2): its routines and variables, by name in the env the
@@ -106,10 +119,18 @@ impl Interpreter {
                     || self.env.get(&format!("&{name}")).is_some()
                     || self.has_function(name))
         };
+        // A nested `BEGIN` reaches none of the caller's variables: the parser
+        // does not know what its enclosing scopes (a routine's parameters, a
+        // block's `my`s) declare. (One the unit declares at its top level is
+        // checked below, against the parser's state.)
+        let caller_var = |name: &str| {
+            !nested && (self.env.get(name).is_some() || self.caller_local_slot(name).is_some())
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
             unit_var: &unit_var,
             caller: &caller,
+            caller_var: &caller_var,
         };
         // The lowering and the run are not part of the unit's parse: a parse
         // they trigger (the lowering itself, a regex compiled at run time)
@@ -135,6 +156,9 @@ impl Interpreter {
         if closed.core.iter().any(|name| crate::parser::unit_provides_name(name))
             || closed.imported.iter().any(|name| crate::parser::unit_declares_name(name))
             || closed.caller.iter().any(|name| crate::parser::unit_declares_name(name))
+            // A variable the unit declares is the unit's, whatever the caller
+            // has of the same name (ADR-18342 D2).
+            || closed.caller.iter().any(|name| crate::parser::unit_declares_var(name))
         {
             return BeginOutcome::NotTaken;
         }

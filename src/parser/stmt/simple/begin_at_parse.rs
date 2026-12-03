@@ -32,6 +32,13 @@ thread_local! {
     /// or already installed: the unit's own registration orders those.
     pub(super) static UNIT_SUB_NAMES: std::cell::RefCell<UnitSubs> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// Every variable the unit's finished top-level statements declare, at
+    /// any depth (by the compiler's name): a `Str.AST` unit's `BEGIN` that
+    /// names one means the unit's variable, never the caller's of the same
+    /// name (ADR-18342 D2). A declaration in a nested block counts too, which
+    /// only ever keeps a `BEGIN` in the tree.
+    pub(super) static UNIT_DECLARED_VARS: std::cell::RefCell<UnitDeclaredVars> =
+        std::cell::RefCell::new(UnitDeclaredVars::default());
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -39,6 +46,38 @@ thread_local! {
 
 /// See [`UNIT_VARS`].
 pub(super) type UnitVars = Vec<(String, Option<crate::value::Value>)>;
+
+/// See [`UNIT_DECLARED_VARS`].
+pub(super) type UnitDeclaredVars = rustc_hash::FxHashSet<String>;
+
+/// Collects the variables a statement declares (see [`UNIT_DECLARED_VARS`]).
+struct DeclaredVars<'a>(&'a mut UnitDeclaredVars);
+
+impl<'ast> crate::ast_visit::Visit<'ast> for DeclaredVars<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::VarDecl { name, .. } = stmt {
+            self.0.insert(name.clone());
+        }
+        crate::ast_visit::walk_stmt(self, stmt);
+    }
+}
+
+/// Note every variable `stmt`, a finished statement of the unit's top level,
+/// declares (see [`UNIT_DECLARED_VARS`]).
+// Cost: O(n), n = size of `stmt`.
+fn note_unit_declared_vars(stmt: &Stmt) {
+    UNIT_DECLARED_VARS.with(|vars| {
+        let mut vars = vars.borrow_mut();
+        crate::ast_visit::Visit::visit_stmt(&mut DeclaredVars(&mut vars), stmt);
+    });
+}
+
+/// Whether the unit's top-level statements finished so far declare the
+/// variable `name` (the compiler's name), at any depth.
+// Cost: O(1).
+pub(in crate::parser) fn unit_declares_var(name: &str) -> bool {
+    UNIT_DECLARED_VARS.with(|vars| vars.borrow().contains(name))
+}
 
 /// Note `stmt`, a finished statement of the unit's top level, if it declares
 /// a plain `my` variable a parse-time `BEGIN` may reach: a scalar, array or
@@ -161,13 +200,15 @@ pub(in crate::parser) enum UnitBegin {
 }
 
 /// Run the `BEGIN` phaser with `body` (`bare`: written without braces) now,
-/// if it stands at the unit's top level and the loader takes it.
+/// if the loader takes it: one at the unit's top level, or (in a `Str.AST`
+/// unit) one nested in a block, a routine or a package body.
 // Cost: O(n) besides the loader's run, n = size of `body`.
 pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin {
-    let candidate = !super::in_nested_scope()
-        && !UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get)
-        && !crate::parser::in_fragment_parse()
-        && super::statement_package().is_none();
+    // A `BEGIN` in a block, a routine or a package body is a candidate too:
+    // the loader runs one only in a `Str.AST` unit (ADR-18342 slice 4).
+    let nested = super::in_nested_scope() || super::statement_package().is_some();
+    let candidate = !UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get)
+        && !crate::parser::in_fragment_parse();
     if !candidate {
         super::note_unit_compile_time_effect();
         return UnitBegin::Kept;
@@ -190,6 +231,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     let unit = crate::compile_time_loader::UnitAtParse {
         uses: &uses,
         vars: &vars,
+        nested,
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
         crate::compile_time_loader::BeginOutcome::Ran(left) => {
@@ -332,6 +374,7 @@ fn note_left_values(left: &[(String, crate::value::Value)]) {
 // Cost: O(n), n = size of `stmt`, until the first effect; O(1) after it.
 pub(in crate::parser) fn note_unit_prologue_effects_of(stmt: &Stmt) {
     note_unit_var(stmt);
+    note_unit_declared_vars(stmt);
     // The replay of a parse-time `BEGIN` (a `BEGIN` of plain assignments)
     // is not one.
     if REPLAY_RETURNED.with(|flag| flag.replace(false))
@@ -374,22 +417,27 @@ pub(in crate::parser) fn restore_unit_effects_seen((begin, prologue): (bool, boo
 /// to save around a nested parse that resets them
 /// ([`restore_parse_time_uses`]).
 // Cost: O(1).
-pub(in crate::parser) fn take_parse_time_uses() -> (Vec<Stmt>, UnitVars, UnitSubs) {
+pub(in crate::parser) fn take_parse_time_uses() -> ParseTimeUnitState {
     (
         UNIT_PARSE_TIME_USES.with(|uses| std::mem::take(&mut *uses.borrow_mut())),
         UNIT_VARS.with(|vars| std::mem::take(&mut *vars.borrow_mut())),
         UNIT_SUB_NAMES.with(|names| std::mem::take(&mut *names.borrow_mut())),
+        UNIT_DECLARED_VARS.with(|vars| std::mem::take(&mut *vars.borrow_mut())),
     )
 }
+
+/// What [`take_parse_time_uses`] saves.
+pub(in crate::parser) type ParseTimeUnitState = (Vec<Stmt>, UnitVars, UnitSubs, UnitDeclaredVars);
 
 /// Put back what [`take_parse_time_uses`] returned.
 // Cost: O(1).
 pub(in crate::parser) fn restore_parse_time_uses(
-    (uses, vars, sub_names): (Vec<Stmt>, UnitVars, UnitSubs),
+    (uses, vars, sub_names, declared): ParseTimeUnitState,
 ) {
     UNIT_PARSE_TIME_USES.with(|saved| *saved.borrow_mut() = uses);
     UNIT_VARS.with(|saved| *saved.borrow_mut() = vars);
     UNIT_SUB_NAMES.with(|saved| *saved.borrow_mut() = sub_names);
+    UNIT_DECLARED_VARS.with(|saved| *saved.borrow_mut() = declared);
 }
 
 /// The unit's parse-time `use` statements so far ([`UNIT_PARSE_TIME_USES`]).
