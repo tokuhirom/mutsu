@@ -110,17 +110,32 @@ pub(super) fn int_const(code: &CompiledCode, idx: u32) -> Option<i64> {
 
 // Cost: O(n), n = ops.
 pub(super) fn scan(code: &CompiledCode, params: &[usize]) -> Option<Shape> {
-    scan_ending(code, params, false)
+    scan_ending(code, params, false, false)
+}
+
+/// [`scan`] for a sub kernel, which also admits `ReadonlyParamCell` on an
+/// i64: the parameter returned bare, whose Scalar the kernel's result bit
+/// carries to the interpreter boundary (ADR-19288 amendment A2). A callback
+/// kernel's value is collected by its caller without that boundary, so it
+/// keeps declining the op.
+// Cost: O(n), n = ops.
+pub(super) fn scan_sub(code: &CompiledCode, params: &[usize]) -> Option<Shape> {
+    scan_ending(code, params, false, true)
 }
 
 /// [`scan`] for a predicate body (a `.grep` callback): the value falling off
 /// the end may also be a comparison result.
 // Cost: O(n), n = ops.
 pub(super) fn scan_predicate(code: &CompiledCode, params: &[usize]) -> Option<Shape> {
-    scan_ending(code, params, true)
+    scan_ending(code, params, true, false)
 }
 
-fn scan_ending(code: &CompiledCode, params: &[usize], allow_bool: bool) -> Option<Shape> {
+fn scan_ending(
+    code: &CompiledCode,
+    params: &[usize],
+    allow_bool: bool,
+    allow_param_cell: bool,
+) -> Option<Shape> {
     let ops = &code.ops;
     let len = ops.len();
     let mut targets = std::collections::BTreeSet::new();
@@ -216,6 +231,11 @@ fn scan_ending(code: &CompiledCode, params: &[usize], allow_bool: bool) -> Optio
                 stack.push(K::Bool);
             }
             OpCode::ContainerizePair => {
+                if *stack.last()? != K::Int {
+                    return None;
+                }
+            }
+            OpCode::ReadonlyParamCell if allow_param_cell => {
                 if *stack.last()? != K::Int {
                     return None;
                 }
