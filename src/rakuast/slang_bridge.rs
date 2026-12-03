@@ -471,7 +471,7 @@ pub(crate) fn lower_statements(node: &Value) -> Result<Vec<Stmt>, RuntimeError> 
         if inner.class == super::RakuAstClass::StatementEmpty {
             continue;
         }
-        operators.extend(super::infix_func::declared_operator(&inner));
+        operators.extend(super::infix_func::declared_operator(inner));
         let names = NameScope::default().with_caller_operators(&operators);
         stmts.push(lower_statement_in(&names, child)?);
     }
