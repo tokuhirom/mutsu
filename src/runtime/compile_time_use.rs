@@ -55,19 +55,13 @@ impl CompileTimeLoader for Interpreter {
         // this `use` below, as rakudo runs it once per `use` statement, so
         // the parse reads the slang from here rather than from the activation
         // interpreter (ADR-17558 §7.10).
+        let args_key = super::compile_time_slang::slang_use_args_key(request.literal_args.as_deref());
         let activation_recorded = request.activates_slang
-            && match request.literal_args.as_deref() {
-                None => self.parse_time_slang_activation(bare, None).is_some(),
-                Some(values) => match values
-                    .iter()
-                    .map(crate::runtime::slang_activation::SlangUseArg::from_literal)
-                    .collect::<Option<Vec<_>>>()
-                {
-                    Some(args) => self.parse_time_slang_activation(bare, Some(&args)).is_some(),
-                    // Arguments the activation key cannot spell: nothing to
-                    // look up, as before.
-                    None => true,
-                },
+            && match &args_key {
+                Some(args) => self.parse_time_slang_activation(bare, args.as_deref()).is_some(),
+                // Arguments the activation key cannot spell: nothing to look
+                // up, as before.
+                None => true,
             };
         if already_loaded
             && (activation_recorded
@@ -146,7 +140,7 @@ impl CompileTimeLoader for Interpreter {
         // (its `EXPORT` hook calls `$*LANG.define_slang`), as on rakudo; the
         // parser reads what it registered (ADR-17558 slice 4).
         let result = if request.activates_slang {
-            self.load_activating_slang(bare, request.literal_args.as_deref(), preload)
+            self.load_activating_slang(bare, args_key, preload)
         } else {
             preload(self)
         };
@@ -246,6 +240,17 @@ impl CompileTimeLoader for Interpreter {
         back_call: &mut crate::slang_link::BackCall<'_>,
     ) -> crate::slang_link::HostAnswer {
         self.run_in_process_slang_hook(request, back_call)
+    }
+
+    // Cost: O(n) for the analysis, n = size of the declaration; its install
+    // otherwise.
+    fn install_sub(&mut self, decl: &Stmt) -> bool {
+        self.install_parse_time_sub(decl)
+    }
+
+    // Cost: O(1).
+    fn parse_time_routine(&mut self, name: &str) -> Option<Value> {
+        self.parse_time_routine_value(name)
     }
 
     // Cost: O(1).

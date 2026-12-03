@@ -322,6 +322,11 @@ pub(crate) struct DispatchState {
     /// `sha256` silently computed with `sha512`'s 64-bit rotations.
     pub(crate) registered_fn_fingerprints:
         rustc_hash::FxHashMap<Symbol, (u64, std::sync::Arc<FunctionDef>)>,
+    /// The fully-qualified names of the `sub`s of the program the parse
+    /// installed for parse-time code that needed them (ADR-19959 slice 1):
+    /// the unit's own registration of such a declaration keeps the installed
+    /// routine, once.
+    pub(crate) parse_installed_subs: rustc_hash::FxHashSet<Symbol>,
     /// Declaration sites (fully-qualified name, compile-time site fingerprint)
     /// that registered a yada-stub routine. A `RegisterSub` executes both
     /// hoisted at block top and in place, so a stub's in-place re-arrival can
