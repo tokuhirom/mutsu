@@ -104,6 +104,7 @@ mod sprintf_helpers;
 mod sprintf_hexfloat;
 mod sprintf_validate;
 mod str_ast;
+mod str_ast_check;
 mod package_meta_object;
 /// Address-space budget for user-code thread stacks (ADR-0123).
 pub(crate) mod stack_budget;
