@@ -126,6 +126,17 @@ impl Interpreter {
     /// Seat a containerless value in the binding's own immutable home when
     /// doing so preserves its iteration and itemization semantics.
     // Cost: O(1).
+    /// A block's plain scalar parameter handed out as the block's value
+    /// (`OpCode::ReadonlyParamCell`): a fresh read-only `Scalar` around the
+    /// value, refusing assignment as a parameter does.
+    // Cost: O(1).
+    pub(super) fn readonly_param_cell(value: Value) -> Value {
+        if value.is_container_ref() {
+            return value;
+        }
+        Self::readonly_value_binding(value, crate::ast::ReadonlyKind::Alias)
+    }
+
     pub(crate) fn readonly_value_binding(value: Value, kind: crate::ast::ReadonlyKind) -> Value {
         if Self::binding_cell_keeps_value_semantics(&value) {
             Value::container_ref(crate::gc::Gc::new(
