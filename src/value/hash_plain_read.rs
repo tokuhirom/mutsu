@@ -19,7 +19,11 @@ impl HashData {
     /// than themselves); each of those answers `None` too, and the caller's
     /// general path decides.
     // Cost: O(1) expected (one hash probe).
-    #[inline]
+    //
+    // `inline(always)`: the loop kernels' hash reads and the interpreter's
+    // `%h{$k}` lane called this logic inline before it was shared, and a call
+    // per read cost bench-hash 0.1% of its instructions.
+    #[inline(always)]
     pub(crate) fn plain_key_read(&self, key: &str) -> Option<Value> {
         if self.key_type.is_some() || self.has_typed_keys() {
             return None;
