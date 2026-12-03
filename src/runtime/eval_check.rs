@@ -300,6 +300,7 @@ impl Interpreter {
             TypeDecls {
                 harvest: Some(&harvest),
                 out: DeclaredTypes::default(),
+                deep: true,
             },
             stmts,
         )
@@ -333,6 +334,7 @@ impl Interpreter {
             TypeDecls {
                 harvest: None,
                 out: DeclaredTypes::default(),
+                deep: true,
             },
             stmts,
         )
@@ -342,8 +344,9 @@ impl Interpreter {
     /// Reject a type-parameter argument that names an undeclared type, e.g.
     /// `my Array[Numerix] $x` -> X::Undeclared::Symbols (gist mentions `Numerix`).
     /// Only the inner `[...]` arguments are checked here (the base type's
-    /// parametric-ness is X::NotParametric, handled elsewhere). All declared type
-    /// names are collected first so forward references are honored.
+    /// parametric-ness is X::NotParametric, handled elsewhere). A type the unit
+    /// declares is visible from its declaration (or a forward stub) on, as
+    /// rakudo resolves the argument where it is written (#20084).
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
     pub(crate) fn check_eval_undeclared_type_args(
         &self,
@@ -373,18 +376,21 @@ impl Interpreter {
         stmts: &[Stmt],
         declared: &HashSet<String>,
     ) -> Option<(String, i64)> {
-        let found = scan(TypeArgs::new(self, declared), stmts);
+        let own = Self::unit_declared_types(stmts).types;
+        let found = scan(TypeArgs::new(self, declared, &own), stmts);
         found.found.map(|name| (name, found.found_line))
     }
 
     /// If `tc` is `Base[arg, ...]`, return the first inner argument that names an
     /// undeclared type (an uppercase bareword that is neither declared nor a known
     /// built-in / resolvable type). `::T` capture args and lowercase/native args
-    /// are ignored.
+    /// are ignored. A name in `pending` is the unit's own type, declared
+    /// further down: not visible yet (#20084).
     pub(super) fn first_undeclared_type_arg(
         &self,
         tc: &str,
         declared: &HashSet<String>,
+        pending: &HashSet<String>,
         captures: &Captures,
     ) -> Option<String> {
         let open = tc.find('[')?;
@@ -415,7 +421,9 @@ impl Interpreter {
             {
                 continue;
             }
-            if declared.contains(arg) || self.has_type(arg) || self.is_resolvable_type(arg) {
+            if !pending.contains(arg)
+                && (declared.contains(arg) || self.has_type(arg) || self.is_resolvable_type(arg))
+            {
                 continue;
             }
             return Some(arg.to_string());

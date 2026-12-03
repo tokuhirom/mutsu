@@ -122,6 +122,9 @@ pub(super) type HarvestFn<'a> = dyn Fn(&str, Option<&[String]>, &mut HashSet<Str
 pub(super) struct TypeDecls<'a> {
     pub(super) harvest: Option<&'a HarvestFn<'a>>,
     pub(super) out: DeclaredTypes,
+    /// Whether the scan walks into a statement's children. A shallow one
+    /// collects only the names the statement itself declares.
+    pub(super) deep: bool,
 }
 
 impl<'ast> Visit<'ast> for TypeDecls<'_> {
@@ -232,7 +235,9 @@ impl<'ast> Visit<'ast> for TypeDecls<'_> {
             }
             _ => {}
         }
-        walk_stmt(self, stmt);
+        if self.deep {
+            walk_stmt(self, stmt);
+        }
     }
 }
 
@@ -423,7 +428,15 @@ impl<'ast> Visit<'ast> for CaptureInheritance {
 /// type, in a variable, attribute, parameter or return type.
 pub(super) struct TypeArgs<'a> {
     pub(super) interp: &'a Interpreter,
-    pub(super) declared: &'a HashSet<String>,
+    /// The type names visible at the statement being walked: those declared
+    /// outside the unit, and the unit's own once their declaration is
+    /// reached. rakudo resolves a type argument where it is written, so a
+    /// type declared further down is not visible yet (#20084). A forward
+    /// stub (`class B { ... }`) declares it.
+    visible: HashSet<String>,
+    /// The unit's own type names whose declaration is not reached yet: not
+    /// visible, even if the registry already holds them.
+    pending: HashSet<String>,
     captures: Captures,
     pub(super) found: Option<String>,
     /// The line of the statement being walked, and of the argument found.
@@ -432,10 +445,18 @@ pub(super) struct TypeArgs<'a> {
 }
 
 impl<'a> TypeArgs<'a> {
-    pub(super) fn new(interp: &'a Interpreter, declared: &'a HashSet<String>) -> Self {
+    /// `declared` holds every name the scan accepts; `own` those of them the
+    /// unit itself declares, visible from their declaration on.
+    // Cost: O(d), d = declared names.
+    pub(super) fn new(
+        interp: &'a Interpreter,
+        declared: &HashSet<String>,
+        own: &HashSet<String>,
+    ) -> Self {
         TypeArgs {
             interp,
-            declared,
+            visible: declared.difference(own).cloned().collect(),
+            pending: own.clone(),
             captures: Captures::default(),
             found: None,
             line: 1,
@@ -449,7 +470,7 @@ impl<'a> TypeArgs<'a> {
         {
             self.found = self
                 .interp
-                .first_undeclared_type_arg(tc, self.declared, &self.captures);
+                .first_undeclared_type_arg(tc, &self.visible, &self.pending, &self.captures);
             self.found_line = self.line;
         }
     }
@@ -462,6 +483,18 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
         }
         if let Stmt::SetLine(n, _) = stmt {
             self.line = *n;
+        }
+        // A type is visible inside its own declaration (`class A { has
+        // Array[A] $.next }`) and after it.
+        let mut own = TypeDecls {
+            harvest: None,
+            out: DeclaredTypes::default(),
+            deep: false,
+        };
+        own.visit_stmt(stmt);
+        for name in own.out.types {
+            self.pending.remove(&name);
+            self.visible.insert(name);
         }
         match stmt {
             Stmt::VarDecl {
