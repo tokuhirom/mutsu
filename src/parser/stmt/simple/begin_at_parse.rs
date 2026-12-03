@@ -143,6 +143,10 @@ pub(in crate::parser) enum UnitBegin {
     /// the prologue runs at its position: they write the values it left into
     /// the unit's variables (§7.17).
     Ran(Vec<Stmt>),
+    /// A bare `BEGIN my $x = EXPR` ran now: the parse keeps this declaration
+    /// of `$x`, a bare `BEGIN` holding the value `EXPR` gave, which the
+    /// prologue runs at its position (ADR-18342 D5).
+    Declared(Stmt),
     /// It ran now, in a `Str.AST` unit (ADR-18342): the parse keeps the
     /// phaser, marked with the values it left in the unit's variables.
     RanKept(Vec<(String, crate::value::Value)>),
@@ -186,6 +190,13 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
         crate::compile_time_loader::BeginOutcome::Ran(left) => {
+            note_left_values(&left);
+            // `BEGIN my $x = EXPR` declares `$x` in the unit: the prologue
+            // declares it with the value `EXPR` gave (ADR-18342 D5).
+            if note_declared_var(body, bare, &left) {
+                REPLAY_RETURNED.with(|flag| flag.set(true));
+                return UnitBegin::Declared(Stmt::ran_begin_replay(&begin, &left));
+            }
             let replay: Vec<Stmt> = left
                 .iter()
                 .map(|(name, value)| Stmt::Assign {
@@ -195,7 +206,6 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
                     target_is_sigilless: false,
                 })
                 .collect();
-            note_left_values(&left);
             if !replay.is_empty() {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
             }
@@ -203,6 +213,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
         }
         crate::compile_time_loader::BeginOutcome::RanKept(left) => {
             note_left_values(&left);
+            note_declared_var(body, bare, &left);
             UnitBegin::RanKept(left)
         }
         crate::compile_time_loader::BeginOutcome::Failed(error) => {
@@ -269,6 +280,35 @@ pub(in crate::parser) fn install_unit_sub_for(name: &str) -> bool {
             .and_then(|(_, decl)| decl.take())
     });
     decl.is_some_and(|decl| crate::compile_time_loader::install_sub(&decl))
+}
+
+/// Note the variable a bare `BEGIN my $x = EXPR` that ran at parse time
+/// declared in the unit, holding what `EXPR` gave (ADR-18342 D5), so later
+/// BEGIN-time code reads it. Whether it was one.
+// Cost: O(l), l = the values left.
+fn note_declared_var(body: &[Stmt], bare: bool, left: &[(String, crate::value::Value)]) -> bool {
+    if bare
+        && let [Stmt::VarDecl { name, .. }] = body
+        && let Some((_, value)) = left.iter().find(|(var, _)| var == name)
+    {
+        UNIT_VARS.with(|vars| vars.borrow_mut().push((name.clone(), Some(value.clone()))));
+        return true;
+    }
+    false
+}
+
+/// The value a parse-time `BEGIN` left in the unit's top-level variable
+/// `name` (the compiler's name), when one did (ADR-18342 D5): what a
+/// compile-time construct after it reads, such as `class ::($name)`.
+// Cost: O(v), v = the unit's variables.
+pub(crate) fn begin_time_value(name: &str) -> Option<crate::value::Value> {
+    UNIT_VARS.with(|vars| {
+        vars.borrow()
+            .iter()
+            .rev()
+            .find(|(var, _)| var == name)
+            .and_then(|(_, value)| value.clone())
+    })
 }
 
 /// Record what a parse-time `BEGIN` left in the unit's variables, so a later

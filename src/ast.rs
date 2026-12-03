@@ -3589,6 +3589,30 @@ impl Stmt {
     /// variables, which the prologue runs at this position; an empty block
     /// when it left none.
     // Cost: O(l), l = the values left.
+    /// What `begin`, a `BEGIN` phaser that ran at parse time leaving `left`,
+    /// stands for in the unit (ADR-18342 D3, D5). A bare `BEGIN my $x = EXPR`
+    /// declares `$x` in the unit: it becomes that declaration with the value
+    /// `EXPR` gave, so the expression does not run again. Any other `BEGIN`
+    /// becomes [`Stmt::begin_replay`].
+    // Cost: O(l), l = the values left.
+    pub(crate) fn ran_begin_replay(begin: &Stmt, left: &[(String, crate::value::Value)]) -> Stmt {
+        if let Stmt::Phaser { bare: true, body, .. } = begin
+            && let [Stmt::VarDecl { name, .. }] = body.as_slice()
+            && let Some((_, value)) = left.iter().find(|(var, _)| var == name)
+        {
+            let mut decl = body[0].clone();
+            if let Stmt::VarDecl { expr, .. } = &mut decl {
+                *expr = Expr::Literal(value.clone());
+            }
+            let mut phaser = begin.clone();
+            if let Stmt::Phaser { body, .. } = &mut phaser {
+                *body = vec![decl];
+            }
+            return phaser;
+        }
+        Stmt::begin_replay(left)
+    }
+
     pub(crate) fn begin_replay(left: &[(String, crate::value::Value)]) -> Stmt {
         if left.is_empty() {
             return Stmt::Block(Vec::new());

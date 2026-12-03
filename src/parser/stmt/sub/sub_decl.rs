@@ -20,6 +20,13 @@ pub(crate) fn parse_indirect_decl_name(input: &str) -> PResult<'_, (String, Expr
         s.to_string()
     } else if let Expr::BareWord(s) = &expr {
         s.clone()
+    } else if let Expr::Var(var) = &expr
+        && let Some(value) = crate::parser::stmt::simple::begin_at_parse::begin_time_value(var)
+        && !value.is_nil()
+    {
+        // A unit variable a parse-time `BEGIN` set (ADR-18342 D5): the name is
+        // known now, as on rakudo, so a later bareword naming it is a type.
+        value.to_string_value()
     } else {
         INDIRECT_DECL_NAME.to_string()
     };
