@@ -76,6 +76,7 @@ mod scope;
 pub(crate) mod sigilless_alias_index;
 pub(crate) mod signal_table;
 pub(crate) mod slang_link;
+pub(crate) mod slang_replay;
 pub(crate) mod source_comments;
 pub(crate) mod source_excerpt;
 pub(crate) mod spec_gate;

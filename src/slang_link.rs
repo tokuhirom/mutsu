@@ -88,6 +88,9 @@ enum HostLink {
         grammar_roles: Vec<Value>,
         action_roles: Vec<Value>,
     },
+    /// No host: the re-parse that builds a unit's `$*CU` answers each call
+    /// with what the unit's own parse was answered (`crate::slang_replay`).
+    Replay,
 }
 
 /// One production a slang host runs (a [`ToHost::Hook`] without a channel).
@@ -123,6 +126,14 @@ pub(crate) fn in_process(grammar_roles: Vec<Value>, action_roles: Vec<Value>) ->
     }
 }
 
+/// The host of a replayed activation, which runs nothing.
+// Cost: O(1).
+pub(crate) fn replay() -> SlangHost {
+    SlangHost {
+        link: HostLink::Replay,
+    }
+}
+
 /// Both ends of a fresh host connection.
 pub(crate) fn connect() -> (SlangHost, HostEnd) {
     let (to_host, from_parser) = std::sync::mpsc::channel();
@@ -147,6 +158,9 @@ impl SlangHost {
     /// `unit` is the unit's text and the character offset of `source` in it,
     /// when the parser has them: the host then matches in the whole text, and
     /// the positions it reports are translated back to `source`'s.
+    ///
+    /// The answer is recorded for the unit's `$*CU` re-parse, which a
+    /// [`HostLink::Replay`] host answers from (`crate::slang_replay`).
     pub(crate) fn run_hook(
         &self,
         rule: &str,
@@ -156,6 +170,27 @@ impl SlangHost {
         back_call: &mut dyn FnMut(&str, usize, BackCallDynamics) -> HostAnswer,
     ) -> HostAnswer {
         let (text, start) = unit.unwrap_or((source, 0));
+        use crate::slang_replay::{hook_key, record_answer, recording_target, replayed_answer};
+        if matches!(self.link, HostLink::Replay) {
+            return replayed_answer(&hook_key(rule, text, start));
+        }
+        let records = recording_target();
+        let answer = self.run_hook_live(rule, text, start, block, back_call);
+        if let Some(records) = records {
+            record_answer(&records, hook_key(rule, text, start), &answer);
+        }
+        answer
+    }
+
+    // Cost: as [`Self::run_hook`].
+    fn run_hook_live(
+        &self,
+        rule: &str,
+        text: &str,
+        start: usize,
+        block: Option<Value>,
+        back_call: &mut dyn FnMut(&str, usize, BackCallDynamics) -> HostAnswer,
+    ) -> HostAnswer {
         // The parser sends code-point offsets, the engine's own unit. The host
         // converts the initial offset for its public `subparse(:pos)` call;
         // shim cursor positions remain code points. A finished production's
@@ -170,6 +205,7 @@ impl SlangHost {
         };
         let (to_host, from_host) = match &self.link {
             HostLink::Thread { to_host, from_host } => (to_host, from_host),
+            HostLink::Replay => return Err("a replay host answers in `run_hook`".to_string()),
             HostLink::InProcess {
                 grammar_roles,
                 action_roles,
@@ -261,8 +297,42 @@ impl SlangHost {
         start: usize,
         span: Option<ActionSpan>,
     ) -> Result<Value, String> {
+        use crate::slang_replay::{action_key, record_answer, recording_target, replayed_answer};
+        let as_answer = |found: &Result<Value, String>| -> HostAnswer {
+            found.clone().map(|node| Some((start, node)))
+        };
+        if matches!(self.link, HostLink::Replay) {
+            return match replayed_answer(&action_key(rule, &node, source, start)) {
+                Ok(Some((_, node))) => Ok(node),
+                Ok(None) => Err(format!("the action override {rule} answered no node")),
+                Err(message) => Err(message),
+            };
+        }
+        let records = recording_target();
+        let key = records
+            .as_ref()
+            .map(|_| action_key(rule, &node, source, start));
+        let found = self.run_action_live(rule, node, source, start, span);
+        if let (Some(records), Some(key)) = (records, key) {
+            record_answer(&records, key, &as_answer(&found));
+        }
+        found
+    }
+
+    // Cost: as [`Self::run_action_at`].
+    fn run_action_live(
+        &self,
+        rule: &str,
+        node: Value,
+        source: &str,
+        start: usize,
+        span: Option<ActionSpan>,
+    ) -> Result<Value, String> {
         let (to_host, from_host) = match &self.link {
             HostLink::Thread { to_host, from_host } => (to_host, from_host),
+            HostLink::Replay => {
+                return Err("a replay host answers in `run_action_at`".to_string());
+            }
             HostLink::InProcess {
                 grammar_roles,
                 action_roles,
