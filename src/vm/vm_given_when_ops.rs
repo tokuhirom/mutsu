@@ -19,7 +19,15 @@ impl Interpreter {
         // A topic expression the compiler cannot see is an lvalue (a method
         // call) may still hand back a container -- `@a.tail`, an `is rw`
         // accessor -- and then the topic aliases it rw, as in raku.
-        let topic_readonly = topic_readonly && !matches!(topic.view(), ValueView::ContainerRef(_));
+        // An `is rw` routine's deferred hash-entry token or Proxy is such a
+        // location too (`without slot(4) { $_ = 5 }`, `with lv() { $_ = 'a' }`,
+        // #20087).
+        let topic_readonly = topic_readonly
+            && !matches!(
+                topic.view(),
+                ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
+            )
+            && !topic.is_proxy_value();
         // For a pointy block (`given @a -> @p { ... }`), the writeback reads the
         // bound parameter's final value rather than `$_` (Raku binds `@p` to the
         // topic but leaves `$_` undefined). `is copy` is not recorded here, so it

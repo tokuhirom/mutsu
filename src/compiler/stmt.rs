@@ -3684,7 +3684,7 @@ impl Compiler {
                     // `given @a` / `given 42` / `given expr()` are read-only (Raku
                     // errors on `$_ = ...`).
                     topic_readonly = !is_copy_topic
-                        && !matches!(topic, Expr::Var(_))
+                        && !matches!(topic, Expr::Var(name) if !self.with_value_temps.contains(name))
                         && topic_decl_scalar.is_none()
                         && !(scalar_assignment_topic && tagged_source);
                 }

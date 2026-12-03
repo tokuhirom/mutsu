@@ -1477,6 +1477,11 @@ pub(crate) struct Compiler {
     /// direct read boxes (`SmartMatchLhs::Var::boxed_native`). A parameter of
     /// the same name removes the entry.
     boxed_native_scalars: HashSet<String>,
+    /// The `with` temps (`__with_tmp_N`) whose condition is a value
+    /// expression, not a location: a literal, an operator, a routine or method
+    /// call. The `given` over such a temp binds a read-only topic (#20087);
+    /// an `is rw` call still hands back its container, which the op aliases.
+    with_value_temps: HashSet<String>,
     /// How the atomic routine being compiled was spelled at its call site, and
     /// whether it is an integer-only `nqp::` op. Set around the lowering of the
     /// call by `with_atomic_spelling`; read by `atomic_target.rs`.
@@ -2371,6 +2376,7 @@ impl Compiler {
             type_shells_after: 0,
             local_types: HashMap::new(),
             boxed_native_scalars: HashSet::new(),
+            with_value_temps: HashSet::new(),
             atomic_spelling: None,
             provably_bare_receiver_vars: HashSet::new(),
             native_rw_params: HashSet::new(),
