@@ -36,10 +36,23 @@ impl Interpreter {
         // topicalizer, as `exec_given_op` consumes it: left set, it would make
         // a later env-path `given` write its topic into that element.
         self.topic_state.element_source = None;
+        // As the env path (`exec_given_op`): a sigilless source's binding is
+        // a writable container or a value, which only the captured source
+        // cell tells, so a read-only verdict does not exclude it. The slot
+        // then holds the caller's cell, and a bare `$_` argument (compiled as
+        // the slot's content) writes through it.
         let topic = match &source {
-            Some((name, source_slot)) => self
-                .given_topic_alias_cell(code, &topic, Some(name), *source_slot, topic_readonly)
-                .unwrap_or(topic),
+            Some((name, source_slot)) => {
+                let sigilless_source = crate::runtime::term_names::term_spelling(name).is_some();
+                self.given_topic_alias_cell(
+                    code,
+                    &topic,
+                    Some(name),
+                    *source_slot,
+                    topic_readonly && !sigilless_source,
+                )
+                .unwrap_or(topic)
+            }
             None => topic,
         };
         let slot = slot as usize;

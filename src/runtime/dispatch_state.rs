@@ -331,6 +331,9 @@ pub(crate) struct DispatchState {
     /// composed when it closed them (ADR-19959 slice 2): the unit's own
     /// `RegisterDecl` of such a declaration adopts the composed package.
     pub(crate) parse_composed_packages: rustc_hash::FxHashSet<Symbol>,
+    /// The packages the parse of the `EVAL` being compiled composed: its
+    /// redeclaration check takes each for the unit's own declaration.
+    pub(crate) eval_unit_composed: Vec<Symbol>,
     /// Declaration sites (fully-qualified name, compile-time site fingerprint)
     /// that registered a yada-stub routine. A `RegisterSub` executes both
     /// hoisted at block top and in place, so a stub's in-place re-arrival can

@@ -338,7 +338,8 @@ impl Interpreter {
         Ok(rest)
     }
 
-    pub(super) fn parse_and_eval_with_operators(
+    // Cost: the parse and run of `src`.
+    pub(super) fn parse_and_eval_unit(
         &mut self,
         src: &str,
         op_names: &[String],

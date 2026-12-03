@@ -297,11 +297,18 @@ impl Interpreter {
                     // `{ my class Foo {} }; EVAL q[class Foo {}]` raises no
                     // error). See `Registry::lexical_classes`'s doc comment.
                     let qualified = qualify_type_name(&name);
+                    // A package the `EVAL`'s own parse composed when it closed
+                    // it (ADR-19959) is this declaration.
                     if !is_stub
                         && !*is_lexical
                         && !self.module.suppress_cross_eval_class_redeclaration_check
                         && self.has_class(&qualified)
                         && !self.registry().lexical_classes.contains(&qualified)
+                        && !self
+                            .dispatch
+                            .eval_unit_composed
+                            .iter()
+                            .any(|composed| composed.as_str() == qualified)
                     {
                         return Err(type_redeclaration(&name));
                     }

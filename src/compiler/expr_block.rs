@@ -228,19 +228,20 @@ impl Compiler {
                     _ => false,
                 });
                 // ADR-19613, as the statement `Given` arm. Only a bare
-                // variable topic is writable; anything else is read-only for
-                // the scan's bare-`$_`-argument rule.
+                // variable topic is writable; anything else is read-only, and
+                // a bare `$_` argument in the body is passed as a value.
+                let topic_readonly = !matches!(topic, Expr::Var(_));
                 let topic_slot = if restore_outer_topic || has_element_source {
                     None
                 } else {
-                    self.alloc_topic_slot(body, !matches!(topic, Expr::Var(_)))
+                    self.alloc_topic_slot(body, topic_readonly)
                 };
                 let given_idx = self.code.emit(OpCode::DoGivenExpr {
                     body_end: 0,
                     restore_outer_topic,
                     topic_slot,
                 });
-                let topic_scope = self.enter_topic_slot_scope(topic_slot);
+                let topic_scope = self.enter_topic_slot_scope(topic_slot, topic_readonly);
                 let is_statement_modifier = *is_statement_modifier;
                 self.compile_if_value_branch(body, |c| {
                     if is_statement_modifier {

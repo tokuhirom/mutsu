@@ -27,10 +27,9 @@ const TYPENAME_NEWBIES: &[(&str, &[&str])] = &[
 fn core_scope_names() -> &'static [String] {
     static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     NAMES.get_or_init(|| {
-        let routines = crate::builtin_functions::BUILTIN_FUNCTION_NAMES
+        // The setting's routines, as `CORE::` lists them (#20079).
+        let routines = crate::runtime::setting_routine_names::core_routine_names()
             .iter()
-            .chain(Interpreter::core_code_ref_function_names().iter())
-            .filter(|name| !name.is_empty() && !name.starts_with("__"))
             .map(|name| format!("&{name}"));
         let types = ["Mu", "Any"]
             .into_iter()

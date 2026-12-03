@@ -130,4 +130,20 @@ impl Interpreter {
         }
         result
     }
+
+    /// Parse and run `src`, an `EVAL`'s code. The packages its parse composes
+    /// (ADR-19959) are its own: an `EVAL` its parse runs (a `BEGIN EVAL`)
+    /// keeps its own apart.
+    // Cost: the parse and run of `src`.
+    pub(super) fn parse_and_eval_with_operators(
+        &mut self,
+        src: &str,
+        op_names: &[String],
+        op_assoc: &HashMap<String, String>,
+    ) -> Result<Value, RuntimeError> {
+        let outer = std::mem::take(&mut self.dispatch.eval_unit_composed);
+        let result = self.parse_and_eval_unit(src, op_names, op_assoc);
+        self.dispatch.eval_unit_composed = outer;
+        result
+    }
 }
