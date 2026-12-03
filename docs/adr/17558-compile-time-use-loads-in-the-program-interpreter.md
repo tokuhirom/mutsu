@@ -802,3 +802,55 @@ Two shapes keep their import in the run, as TODOs:
 
 Declarator slangs stay on the activation interpreter until code their actions compile at parse
 time reaches the enclosing block's lexicals (ADR-19959 §2.3).
+
+### 7.20 Amendment (Proposed, 2026-12-03, #19959): a slang `use` loads at parse time after a prologue-bound `BEGIN`
+
+**Status of this amendment:** Proposed. The maintainer decides between this amendment (option B)
+and finishing slice 5b first (option A, #20166).
+
+**Context.** §7.1's transitional rule keeps a `use` in the prologue when a `BEGIN` of the unit that
+could not run at parse time precedes it. For a slang `use` the parser still needs the slang while
+it parses, so it activates the slang in the separate activation interpreter (ADR-0026 §2.1), and
+the unit replays the slang's declarator actions at run time (ADR-17243). This is the last route
+that starts the activation interpreter in `t/` (#19959). With `run_slang_activation` turned into an
+error, only `t/control/begin-after-literal-use-lib.t` fails. A `BEGIN` stays in the prologue when
+it reads `$*REPO`, contains a closure or a WhateverCode, or calls a routine the unit declares.
+
+Today such a slang module is loaded twice:
+
+1. in the activation interpreter, when the parser reaches the `use`, ahead of the prologue-bound
+   `BEGIN`;
+2. in the program interpreter, in the prologue, after that `BEGIN`.
+
+Load-time output therefore appears twice, and the slang the parser uses comes from the first load,
+which did not see the `BEGIN`'s effects.
+
+**Proposal (option B).** A `use` whose module activates a slang (`UseRequest::activates_slang`)
+loads at parse time in the program interpreter even after a prologue-bound `BEGIN`. It is loaded
+and imported once, as §7.19 does for any parse-time `use`. The prologue's run of the same `use`
+finds it done. Other `use`s keep the transitional rule.
+
+- **Order.** The slang module's load moves ahead of the prologue-bound `BEGIN`. That is where its
+  first load (the activation interpreter's) runs today, so its load-time output keeps its position
+  and appears once instead of twice. What changes: the module's load no longer sees an effect of
+  that `BEGIN` (an `%*ENV` it sets, a repository it registers), which the prologue's second load
+  saw. The slang the parser applies never saw it, today or under this amendment.
+- **Divergence.** Rakudo runs the `BEGIN` first. Until §7.1's slice 5 lands (#20166), this is
+  recorded in `docs/rakudo-divergences.md`, with the repro of #20166.
+- **What retires.** With an `EVAL`'s and a module's declarator slangs already hosted in process
+  (ADR-19959 §7.6 and §7.7, the latter in its own PR), nothing else starts the activation interpreter. It and the three
+  replays (`slang_action_replay`, `slang_class_replay`, `slang_declarator_replay`) are deleted, as
+  §7.19(c) plans. Two cases are left for that PR: a `Str.AST` unit's declarator slang, and a slang
+  `use` the loader does not take for another reason (§7.10: a `:from`, or non-literal arguments to
+  `sub EXPORT`). It either brings them in process or records each as a refusal.
+
+**Alternative (option A, #20166).** Finish slice 5b: every top-level `BEGIN` runs at parse time,
+including one that reads the unit's routines or contains closures, which needs the unit's static
+state during the parse. Then no `use` falls back to the prologue, and §7.1's rule is retired with
+no divergence. A is the correct long-term architecture. Before it the activation interpreter
+stays, and A is large.
+
+**Recommendation.** B now, and A as #20166. B deletes a whole parallel mechanism (the activation
+interpreter and three replays), and its observable change only affects a slang module whose load
+reads an effect of a `BEGIN` before it that cannot run at parse time. A later supersedes B's
+divergence without undoing the deletion.
