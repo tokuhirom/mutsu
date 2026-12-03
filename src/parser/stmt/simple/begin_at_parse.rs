@@ -285,8 +285,7 @@ pub(in crate::parser) fn restore_unit_effects_seen((begin, prologue): (bool, boo
 /// to save around a nested parse that resets them
 /// ([`restore_parse_time_uses`]).
 // Cost: O(1).
-pub(in crate::parser) fn take_parse_time_uses()
--> (Vec<Stmt>, UnitVars, UnitSubs) {
+pub(in crate::parser) fn take_parse_time_uses() -> (Vec<Stmt>, UnitVars, UnitSubs) {
     (
         UNIT_PARSE_TIME_USES.with(|uses| std::mem::take(&mut *uses.borrow_mut())),
         UNIT_VARS.with(|vars| std::mem::take(&mut *vars.borrow_mut())),
