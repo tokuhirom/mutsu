@@ -803,10 +803,11 @@ Two shapes keep their import in the run, as TODOs:
 Declarator slangs stay on the activation interpreter until code their actions compile at parse
 time reaches the enclosing block's lexicals (ADR-19959 §2.3).
 
-### 7.20 Amendment (Proposed, 2026-12-03, #19959): a slang `use` loads at parse time after a prologue-bound `BEGIN`
+### 7.20 Amendment (Accepted, 2026-12-03, #19959): a slang `use` loads at parse time after a prologue-bound `BEGIN`
 
-**Status of this amendment:** Proposed. The maintainer decides between this amendment (option B)
-and finishing slice 5b first (option A, #20166).
+**Status of this amendment:** Accepted (maintainer decision, 2026-12-03, on #20167: option B).
+Option A stays the long-term architecture as #20166, and retires this amendment's divergence
+(`docs/rakudo-divergences.md` C18) when it lands.
 
 **Context.** §7.1's transitional rule keeps a `use` in the prologue when a `BEGIN` of the unit that
 could not run at parse time precedes it. For a slang `use` the parser still needs the slang while
@@ -836,7 +837,7 @@ finds it done. Other `use`s keep the transitional rule.
   that `BEGIN` (an `%*ENV` it sets, a repository it registers), which the prologue's second load
   saw. The slang the parser applies never saw it, today or under this amendment.
 - **Divergence.** Rakudo runs the `BEGIN` first. Until §7.1's slice 5 lands (#20166), this is
-  recorded in `docs/rakudo-divergences.md`, with the repro of #20166.
+  recorded in `docs/rakudo-divergences.md` (C18).
 - **What retires.** With an `EVAL`'s and a module's declarator slangs already hosted in process
   (ADR-19959 §7.6 and §7.7, the latter in its own PR), nothing else starts the activation interpreter. It and the three
   replays (`slang_action_replay`, `slang_class_replay`, `slang_declarator_replay`) are deleted, as
