@@ -405,6 +405,8 @@ pub(crate) fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt)
             names(v, export_tags, NameKind::Module);
             traits(v, custom_traits);
         }
+        // What the phaser left is values, not code.
+        Stmt::BeginRan { begin, left: _ } => v.visit_stmt(begin),
         Stmt::Phaser {
             spans: _,
             kind: _,

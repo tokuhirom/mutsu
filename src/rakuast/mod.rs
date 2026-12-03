@@ -32,6 +32,7 @@ mod attribute_decl;
 mod attribute_group;
 mod bare_prefix;
 mod bareword;
+mod begin_ran_view;
 mod call_name_origins;
 mod call_origins;
 mod callable_context;

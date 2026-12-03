@@ -206,10 +206,49 @@ pub(super) fn end_index_of(node: &RakuAstNode) -> Option<u32> {
     }
 }
 
-/// Whether `field` is the hidden origin or `END` number, which no renderer shows.
+/// Whether `field` is the hidden origin, `END` number or BEGIN-time record,
+/// which no renderer shows.
 // Cost: O(1).
 pub(super) fn is_origin(field: &RakuAstField) -> bool {
-    field.name == Some(END_INDEX) || field.name == Some(TRACE_FIELD)
+    field.name == Some(END_INDEX)
+        || field.name == Some(TRACE_FIELD)
+        || field.name == Some(BEGIN_LEFT)
+}
+
+/// The hidden field on the phaser of a `Str.AST` unit's `BEGIN` that ran
+/// at parse time (ADR-18342 D3): the values it left in the unit's variables,
+/// as `name => value` pairs.
+const BEGIN_LEFT: &str = "begin-time-left";
+
+/// Mark `phaser`, a `BEGIN` phaser node, as run with `left`.
+// Cost: O(l), l = the values left.
+pub(super) fn mark_begin_ran(phaser: &mut RakuAstNode, left: &[(String, Value)]) {
+    phaser.fields.push(RakuAstField {
+        name: Some(BEGIN_LEFT),
+        value: RakuAstFieldValue::List(
+            left.iter()
+                .map(|(name, value)| Value::pair(name.clone(), value.clone()))
+                .collect(),
+        ),
+    });
+}
+
+/// What `phaser`, a `BEGIN` node, left when it ran at parse time, if it did.
+// Cost: O(f + l), f = fields of `phaser`, l = the values left.
+pub(super) fn begin_ran_left(phaser: &RakuAstNode) -> Option<Vec<(String, Value)>> {
+    let field = phaser.fields.iter().find(|f| f.name == Some(BEGIN_LEFT))?;
+    let RakuAstFieldValue::List(pairs) = &field.value else {
+        return None;
+    };
+    Some(
+        pairs
+            .iter()
+            .filter_map(|pair| match pair.view() {
+                ValueView::Pair(name, value) => Some((name.to_string(), (*value).clone())),
+                _ => None,
+            })
+            .collect(),
+    )
 }
 
 /// The line `node`'s statement began on, when the node carries one.

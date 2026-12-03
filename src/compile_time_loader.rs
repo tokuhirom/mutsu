@@ -85,6 +85,11 @@ pub(crate) enum BeginOutcome {
     /// the compiler's name), which the prologue writes into them at its
     /// position (ADR-17558 §7.17).
     Ran(Vec<(String, crate::value::Value)>),
+    /// The phaser of a `Str.AST` unit ran now (ADR-18342 D1). The tree keeps
+    /// it, marked as run with what it left (D3): its DEPARSE shows the
+    /// phaser, and lowering the tree writes the values instead of running it
+    /// again.
+    RanKept(Vec<(String, crate::value::Value)>),
     /// The loader did not take it (no loader, a parse that is not the
     /// program's, a body that reads or names something of the unit); it runs
     /// in the unit's BEGIN prologue as before.

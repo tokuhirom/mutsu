@@ -1475,6 +1475,11 @@ fn lower_constant(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Runtime
 /// `reorder_phasers_for_eval` handles `CHECK`/`INIT`, so `BEGIN` lowers like any
 /// other kind.
 fn lower_phaser(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+    // A `BEGIN` that ran when `Str.AST` parsed it does not run again: only
+    // what it left is written (ADR-18342 D3).
+    if let Some(left) = super::origin::begin_ran_left(node) {
+        return Ok(Stmt::begin_replay(&left));
+    }
     let kind = phaser_kind(node)?;
     let child = named_child_or_positional(node)?;
     let bare = child.class != RakuAstClass::Block;

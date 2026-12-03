@@ -18,15 +18,41 @@ thread_local! {
     /// or a `Str.AST`: only the program's unit-level `BEGIN`s run at parse
     /// time for now.
     static PROGRAM_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the innermost parse with a loader on this thread is a
+    /// `Str.AST` unit's (ADR-18342 D1): its unit-level `BEGIN`s run at parse
+    /// time too, and the tree keeps each one, marked as run (D3).
+    static AST_UNIT_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Run `parse` with [`PROGRAM_PARSE`] set to `program`, restoring it after.
+/// It is not a `Str.AST` unit's parse (a module the unit loads is compiled
+/// as itself).
 // Cost: O(1) besides `parse`.
 pub(crate) fn with_parse_kind<T>(program: bool, parse: impl FnOnce() -> T) -> T {
     let saved = PROGRAM_PARSE.with(|flag| flag.replace(program));
+    let saved_ast = AST_UNIT_PARSE.with(|flag| flag.replace(false));
     let result = parse();
+    AST_UNIT_PARSE.with(|flag| flag.set(saved_ast));
     PROGRAM_PARSE.with(|flag| flag.set(saved));
     result
+}
+
+/// Run `parse`, a `Str.AST` unit's parse, with [`AST_UNIT_PARSE`] set.
+// Cost: O(1) besides `parse`.
+pub(crate) fn with_ast_unit_parse<T>(parse: impl FnOnce() -> T) -> T {
+    let saved = PROGRAM_PARSE.with(|flag| flag.replace(false));
+    let saved_ast = AST_UNIT_PARSE.with(|flag| flag.replace(true));
+    let result = parse();
+    AST_UNIT_PARSE.with(|flag| flag.set(saved_ast));
+    PROGRAM_PARSE.with(|flag| flag.set(saved));
+    result
+}
+
+/// Whether the parse in progress is a `Str.AST` unit's (see
+/// [`AST_UNIT_PARSE`]).
+// Cost: O(1).
+pub(crate) fn is_ast_unit_parse() -> bool {
+    AST_UNIT_PARSE.with(std::cell::Cell::get)
 }
 
 /// Whether the parse in progress is the program's own unit, on the program
@@ -54,7 +80,7 @@ impl Interpreter {
         begin: &Stmt,
         unit: &crate::compile_time_loader::UnitAtParse<'_>,
     ) -> BeginOutcome {
-        if !is_program_parse() {
+        if !is_program_parse() && !is_ast_unit_parse() {
             return BeginOutcome::NotTaken;
         }
         let uses = unit.uses;
@@ -134,7 +160,14 @@ impl Interpreter {
                 (name.clone(), self.env.insert(name.clone(), start))
             })
             .collect();
-        let result = self.run_top(&code, &compiled_fns);
+        // A `Str.AST` unit's parse runs inside the caller's frame, which this
+        // run must leave as it was: a nested run (ADR-18342 D1). The program's
+        // parse has no frame yet.
+        let result = if is_ast_unit_parse() {
+            self.run_nested(&code, &compiled_fns)
+        } else {
+            self.run_top(&code, &compiled_fns)
+        };
         let mut left = Vec::with_capacity(saved.len());
         for (name, previous) in saved {
             let value = match previous {
@@ -152,6 +185,7 @@ impl Interpreter {
             return BeginOutcome::Failed(RuntimeError::new("exit in a parse-time BEGIN"));
         }
         match result {
+            Ok(_) if is_ast_unit_parse() => BeginOutcome::RanKept(left),
             Ok(_) => BeginOutcome::Ran(left),
             Err(err) => BeginOutcome::Failed(err),
         }
