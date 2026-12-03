@@ -273,7 +273,10 @@ impl RuntimeError {
         let (class_name, text) = Self::split_typed_message_convention(&self.message)
             .unwrap_or((self.untyped_exception_class(), self.message.as_ref()));
         let mut attrs = HashMap::new();
-        attrs.insert("message".to_string(), Value::str_from(text));
+        attrs.insert(
+            "message".to_string(),
+            Value::str(exception_message_text(class_name, text)),
+        );
         // An `X::AdHoc`'s message IS its payload in rakudo; the class declares
         // `$.payload` (#18654), so its accessor reads that slot.
         if class_name == "X::AdHoc" {
@@ -413,11 +416,15 @@ impl RuntimeError {
 
     /// Create a typed exception error with the given class name and attributes.
     /// This is the general-purpose constructor for structured exceptions.
-    pub(crate) fn typed(class_name: &str, attrs: ValueMap) -> Self {
+    pub(crate) fn typed(class_name: &str, mut attrs: ValueMap) -> Self {
         let msg = attrs
             .get("message")
             .map(|v| v.to_string_value())
             .unwrap_or_else(|| class_name.to_string());
+        if let Some(text) = attrs.get("message").map(Value::to_string_value) {
+            let text = exception_message_text(class_name, &text);
+            attrs.insert("message".to_string(), Value::str(text));
+        }
         let ex = Value::make_instance(Symbol::intern(class_name), attrs);
         let mut err = Self::new(msg);
         err.exception = Some(Box::new(ex));
@@ -428,7 +435,10 @@ impl RuntimeError {
     pub(crate) fn typed_msg(class_name: &str, message: impl Into<String>) -> Self {
         let message = message.into();
         let mut attrs = HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.clone()));
+        attrs.insert(
+            "message".to_string(),
+            Value::str(exception_message_text(class_name, &message)),
+        );
         let ex = Value::make_instance(Symbol::intern(class_name), attrs);
         let mut err = Self::new(message);
         err.exception = Some(Box::new(ex));
@@ -811,5 +821,20 @@ impl RuntimeError {
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
         Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    }
+}
+
+/// The `message` an exception of `class_name` carries for the error text
+/// `text`. `X::Undeclared::Symbols` builds its message as one line per
+/// report, each ending in a newline, so it ends with one (#20013):
+/// `try EVAL q[foo()]; $!.message` is `"Undeclared routine:\n    foo used at
+/// line 1\n"`. The error's own text (what the uncaught report prints) is
+/// left as it is.
+// Cost: O(n), n = length of `text`.
+pub(crate) fn exception_message_text(class_name: &str, text: &str) -> String {
+    if class_name == "X::Undeclared::Symbols" && !text.ends_with('\n') {
+        format!("{text}\n")
+    } else {
+        text.to_string()
     }
 }
