@@ -13,7 +13,8 @@ is IndirectlyNamedClass.value, 42, 'a bareword names the indirectly named class'
 is $name, 'IndirectlyNamedClass', 'the BEGIN-declared variable keeps its value at run time';
 
 BEGIN my $n = 3;
-BEGIN { is $n * 2, 6, 'a later BEGIN reads the BEGIN-declared variable' }
+my $doubled = BEGIN $n * 2;
+is $doubled, 6, 'a later BEGIN reads the BEGIN-declared variable';
 
 my $src = Q:to/END/;
 BEGIN my $cls = "ViaStrAst";
