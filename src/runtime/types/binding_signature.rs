@@ -3427,10 +3427,15 @@ impl Interpreter {
                         // match (PDF::COS::Coercer's `$obj is rw` candidates).
                         // So is a sigilless term bound to a plain value (`my
                         // \h = $map<a>`), marked readonly by its bind (#17677).
+                        // So is a variable bound to a read-only cell (`my $v :=
+                        // s(1)` of a parameter returned bare, #20137).
                         if is_rw
-                            && arg_source_name
-                                .as_deref()
-                                .is_some_and(|name| self.name_is_readonly_binding(name))
+                            && arg_source_name.as_deref().is_some_and(|name| {
+                                self.name_is_readonly_binding(name)
+                                    || self.env.get(name).is_some_and(|v| {
+                                        matches!(v.view(), ValueView::ContainerRef(c) if c.is_readonly())
+                                    })
+                            })
                             && !arg_is_container_ref
                         {
                             return Err(crate::runtime::utils::parameter_rw_not_container(
