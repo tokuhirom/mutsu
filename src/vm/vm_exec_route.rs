@@ -453,6 +453,7 @@ impl Interpreter {
             | OpCode::LoadConst(..)
             | OpCode::NqpIsTypeC(..)
             | OpCode::ReadonlyParamCell
+            | OpCode::ReadonlyParamLocal(..)
             | OpCode::SinkPop(..)
             | OpCode::SinkPopCall(..)
             | OpCode::SinkPopKeepProxy(..) => Err(RuntimeError::new(

@@ -160,6 +160,21 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `OpCode::ReadonlyParamLocal(slot)` at `ip`: the parameter in local
+    /// `slot`, read as `GetLocal` reads it, then made its read-only Scalar
+    /// as `ReadonlyParamCell` does.
+    // Cost: O(1), plus O(b) as `routine_result_value_only`.
+    #[inline(never)]
+    pub(super) fn exec_readonly_param_local_at(
+        &mut self,
+        code: &CompiledCode,
+        slot: u32,
+        ip: &mut usize,
+    ) -> Result<(), RuntimeError> {
+        self.exec_get_local_op(code, slot)?;
+        self.exec_readonly_param_cell_at(code, ip)
+    }
+
     /// Whether the routine whose `code` is running was called from a site
     /// that reads its result only for its value
     /// ([`crate::runtime::RoutineFrame::value_only_result`]): its frame is the

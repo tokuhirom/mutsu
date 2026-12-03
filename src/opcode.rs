@@ -1731,6 +1731,11 @@ pub(crate) enum OpCode {
     /// with no item semantics behind a cell (a list, a `Seq`) and a container
     /// pass through unchanged.
     ReadonlyParamCell,
+    /// `GetLocal(slot)` followed by [`OpCode::ReadonlyParamCell`], fused: a
+    /// plain parameter in local `slot` returned bare. One dispatch instead of
+    /// two on every base case of a recursive routine that returns its
+    /// parameter (#20099).
+    ReadonlyParamLocal(u32),
     /// Read a `ContainerRef` on the stack top through its cell, pushing the
     /// plain value it holds (a no-op for everything else). Emitted where a
     /// compiler-synthesized temp must hold a *value snapshot* rather than an
@@ -9080,6 +9085,7 @@ impl CompiledCode {
             let slot = match op {
                 OpCode::GetLocal(slot)
                 | OpCode::GetLocalRaw(slot)
+                | OpCode::ReadonlyParamLocal(slot)
                 | OpCode::StrEqLocalConst { slot, .. }
                 | OpCode::SetLocal(slot)
                 | OpCode::SetLocalRaw(slot)

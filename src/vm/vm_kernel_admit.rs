@@ -203,6 +203,12 @@ fn scan_ending(
                 }
                 stack.push(K::Int);
             }
+            OpCode::ReadonlyParamLocal(s) if allow_param_cell => {
+                if !*assigned.get(*s as usize)? {
+                    return None;
+                }
+                stack.push(K::Int);
+            }
             OpCode::LoadConst(k) => {
                 int_const(code, *k)?;
                 stack.push(K::Int);
