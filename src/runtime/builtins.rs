@@ -55,6 +55,10 @@ const CORE_CODE_REF_FUNCTION_NAMES: &[&str] = &[
     "msb",
     "await",
     "srand",
+    // Called by name through the builtin match below (#20164).
+    "getc",
+    "shell",
+    "signal",
 ];
 
 
@@ -921,6 +925,7 @@ impl Interpreter {
             "copy" => self.builtin_copy(&args),
             "rename" | "move" => self.builtin_rename(name, &args),
             "chmod" => self.builtin_chmod(&args),
+            "chown" => self.builtin_chown(&args),
             "mkdir" => self.builtin_mkdir(&args),
             "rmdir" => self.builtin_rmdir(&args),
             "chdir" => self.builtin_chdir(&args),
@@ -1004,7 +1009,7 @@ impl Interpreter {
             "syscall" => self.builtin_syscall(&args),
             "sleep" => self.builtin_sleep(&args),
             "sleep-timer" => self.builtin_sleep_timer(&args),
-            "sleep-till" | "sleep-until" => self.builtin_sleep_till(&args),
+            "sleep-until" => self.builtin_sleep_until(&args),
             // Concurrency (single-threaded simulation)
             "start" => self.builtin_start(args),
             "await" => self.builtin_await(&args),

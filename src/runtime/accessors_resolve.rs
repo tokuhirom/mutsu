@@ -1018,7 +1018,7 @@ impl Interpreter {
         }
         if def.is_none() && core_visible {
             match lookup_name {
-                "sleep" | "sleep-timer" | "now" | "time" => {
+                "sleep" | "sleep-timer" | "sleep-until" | "now" | "time" => {
                     return self.native_callable_sub(lookup_name, lookup_name);
                 }
                 "term:<now>" => {
