@@ -164,9 +164,9 @@ files on a cold precomp cache.
 - **Augment.** `augment class` at parse time needs `MONKEY-TYPING`'s checks at parse time.
 - **Precompilation.** How a cached module carries parse-time types (§2.6).
 
-## 7. Amendment (Proposed, 2026-12-03): code a slang action compiles at parse time sees its position's lexical scope
+## 7. Amendment (Accepted, 2026-12-03, #20096): code a slang action compiles at parse time sees its position's lexical scope
 
-**Status of this amendment:** Proposed, awaiting the maintainer.
+**Status of this amendment:** Accepted (approved by the maintainer, 2026-12-03; mechanism A).
 
 ### 7.1 Context
 
@@ -194,7 +194,7 @@ an un-cloned code object uses the outer's most recent invocation (`p6capturelex`
 chain). The replay passed both tests only because it ran the action at run time, inside the
 subtest's frame.
 
-### 7.2 Decision (proposed)
+### 7.2 Decision
 
 A code object a slang action makes at parse time, from code of the unit
 (`RakuAST::Block`/`Sub` `.meta-object`, `to-begin-time`, `EVAL` of an attached node), is compiled
