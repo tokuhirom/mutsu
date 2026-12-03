@@ -5,8 +5,8 @@ use Test;
 # routine it declares at parse time (ADR-19903). That object answers the name
 # it is declared with and, for a `proto`, that it is a dispatcher; and the
 # proto the class installs is the object the action mixed a role into, as a
-# plain method is (#19949, EEL's `proto pattern`). Checked against rakudo
-# (RakuAST frontend).
+# plain method is (#19949, EEL's `proto pattern`). The class composes when
+# the parser closes it (ADR-19959). Checked against rakudo (RakuAST frontend).
 
 use ParseTimeProtoDeclaratorSlang;
 

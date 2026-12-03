@@ -5,8 +5,8 @@ use Test;
 # the production, in the interpreter that runs the program (ADR-19903): the
 # method the class installs is the object the action mixed a role into, also
 # when the slang's roles are lexical to its module, which a replay of the
-# action in the unit could not name (#17008). Checked against rakudo
-# (RakuAST frontend).
+# action in the unit could not name (#17008). Its package composes when the
+# parser closes it (ADR-19959). Checked against rakudo (RakuAST frontend).
 
 use ParseTimeDeclaratorSlang;
 
