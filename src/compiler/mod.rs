@@ -1961,6 +1961,11 @@ pub(crate) struct Compiler {
     /// reaches the name's slot (a body `my`, an inline loop or block
     /// parameter, see `alloc_local`) removes the name.
     readonly_scalar_params: std::collections::HashSet<String>,
+    /// The slot of the slot-closed `given`/`with` topic `$_` now maps to, when
+    /// that topic is read-only (ADR-19613): a bare `$_` argument is then passed
+    /// as a value, as a readonly parameter is, so an `is rw` parameter refuses
+    /// it (#20135).
+    readonly_topic_slot: Option<u32>,
     /// The scalar names the compilation unit rebinds with `:=` anywhere
     /// ([`rebound_scalars::rebound_scalars`], scanned once per unit and shared
     /// by its nested compilers). A `my $x := <value>` declaration is readonly
@@ -2467,6 +2472,7 @@ impl Compiler {
             enclosing_noncontainer_bound_vars: std::collections::HashSet::new(),
             decont_scalar_params: std::collections::HashSet::new(),
             readonly_scalar_params: std::collections::HashSet::new(),
+            readonly_topic_slot: None,
             rebound_scalars: Default::default(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
@@ -4484,6 +4490,10 @@ impl Compiler {
     // Cost: O(d), d = the depth of the lexical scope chain.
     pub(super) fn is_readonly_scalar_param(&self, name: &str) -> bool {
         self.readonly_scalar_params.contains(name)
+            || (name == "_"
+                && self
+                    .readonly_topic_slot
+                    .is_some_and(|slot| self.local_map.get("_") == Some(&slot)))
             || (self.enclosing_readonly_scalar_params.contains(name)
                 && !self.local_map.contains_key(name))
             || self.scope_readonly_scalar(name)

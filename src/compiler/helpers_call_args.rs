@@ -1221,6 +1221,21 @@ impl Compiler {
         escaping: bool,
     ) {
         let arg = Self::peel_assign_parens(arg);
+        // A bare `$_` of a read-only slot-closed topic (ADR-19613) is the
+        // slot's content as it stands: the source's own cell when the topic
+        // aliases a container (a sigilless source bound to a variable), so the
+        // callee writes through it, and the value otherwise, which an `is rw`
+        // parameter refuses (#20135).
+        if positional.is_some()
+            && matches!(arg, Expr::Var(name) if name == "_")
+            && let Some(slot) = self
+                .readonly_topic_slot
+                .filter(|slot| self.local_map.get("_") == Some(slot))
+        {
+            self.code.emit(OpCode::GetLocalRaw(slot));
+            self.code.emit(OpCode::ContainerizePair);
+            return;
+        }
         // `f(@a[1] = v)`: bind the element's container when the callee wants
         // one, else pass the assignment's value (see `compile_gated_assigned_arg`).
         if self.is_readonly_param_operand(arg) {
