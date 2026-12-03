@@ -793,7 +793,6 @@ impl Interpreter {
                     && name_str.starts_with('@')
                     && let Some(top) = self.stack.last().cloned()
                     && let ValueView::LazyList(list) = top.view()
-                    && !list.in_array_context()
                     && !list.is_itemized()
                     && !list.is_cached_no_sink()
                     // Only a list the array keeps lazy becomes its tail; any other
@@ -4426,9 +4425,7 @@ impl Interpreter {
                     // not drained by `sink` (the `SinkPop` rule): a module whose
                     // last statement is `our @A = 0, 1, {...} ... *;` must load
                     // without forcing the infinite sequence (#17035).
-                    && !(list.is_cached_no_sink()
-                        || list.is_itemized()
-                        || list.in_array_context())
+                    && !(list.is_cached_no_sink() || list.is_itemized())
                 {
                     // Sink context must realize lazy gathers for side effects.
                     self.force_lazy_list_vm(&list)?;
@@ -4532,8 +4529,7 @@ impl Interpreter {
                         // `@`-array is an Array, whose `sink` is a no-op, the
                         // same exemption `SinkPop` makes: sinking `%h<f> :=
                         // @fib` must not force an infinite sequence (#10861).
-                        Some(ValueView::LazyList(list))
-                            if list.is_cached_no_sink() || list.in_array_context() => {}
+                        Some(ValueView::LazyList(list)) if list.is_cached_no_sink() => {}
                         Some(ValueView::LazyList(list)) => {
                             self.force_lazy_list_vm(&list)?;
                         }

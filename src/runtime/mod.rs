@@ -1902,6 +1902,9 @@ pub(crate) struct StaticCallSite {
     /// The call's result is read only for its value
     /// ([`crate::opcode::StaticArgTypes::value_only_result`]).
     pub(crate) value_only_result: bool,
+    /// The call's result is a positional argument of the enclosing call
+    /// ([`crate::opcode::StaticArgTypes::owed_arg_result`], ADR-20111).
+    pub(crate) owed_arg_result: bool,
 }
 
 impl StaticCallSite {
@@ -1938,6 +1941,7 @@ impl StaticCallSite {
                 )
             }),
             value_only_result: false,
+            owed_arg_result: false,
         }
     }
 
@@ -1950,6 +1954,7 @@ impl StaticCallSite {
                 .var_types_idx()
                 .map(|i| code.constants[i as usize].clone()),
             value_only_result: s.value_only_result(),
+            owed_arg_result: s.owed_arg_result(),
         }
     }
 }
@@ -2560,15 +2565,6 @@ pub(crate) fn embedded_container_type_info(value: &Value) -> Option<ContainerTyp
         ValueView::Set(items, _) => embedded_type_info!(items),
         ValueView::Bag(items, _) => embedded_type_info!(items),
         ValueView::Hash(items) => Interpreter::hashdata_type_info(&items),
-        // A lazy `@` array carries its element type (#14101).
-        ValueView::LazyList(list) => {
-            let value_type = list.descriptor.as_deref()?.value_type.clone()?;
-            Some(ContainerTypeInfo {
-                value_type,
-                key_type: None,
-                declared_type: None,
-            })
-        }
         _ => None,
     }
 }
@@ -2586,10 +2582,6 @@ pub(crate) fn has_container_type_metadata_with(
         ValueView::Set(items, _) => items.has_type_meta(),
         ValueView::Bag(items, _) => items.has_type_meta(),
         ValueView::Hash(items) => items.has_type_meta(),
-        ValueView::LazyList(list) => list
-            .descriptor
-            .as_deref()
-            .is_some_and(|d| d.value_type.is_some()),
         ValueView::Instance { id, .. } => instance_meta.read().unwrap().contains_key(&id),
         ValueView::Mixin(inner, _) => has_container_type_metadata_with(inner, instance_meta),
         ValueView::ContainerRef(cell) => {

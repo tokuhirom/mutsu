@@ -261,7 +261,7 @@ fn gist_item_node(v: &Value) -> String {
             "[...]".to_string()
         }
         ValueView::LazyList(ll) if ll.is_genuinely_lazy() => {
-            crate::value::lazy_list_placeholder("gist", ll.in_array_context())
+            crate::value::lazy_list_placeholder("gist", false)
         }
         // A pulled finite lazy list (a `gather` element) is a Seq:
         // the shared gist renders it parenthesised.

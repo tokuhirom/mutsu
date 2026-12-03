@@ -41,6 +41,15 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         self.sync_source_line(code, ip);
+        // ADR-20111: owed arguments are settled before anything can save the
+        // operand stack (the `await` arming below).
+        if let OpCode::CallFunc {
+            static_arg_types, ..
+        } = &code.ops[ip]
+            && (static_arg_types.owed_arg_consumer() || static_arg_types.owed_arg_result())
+        {
+            self.settle_owed_call_args(code, ip, compiled_fns);
+        }
         // ADR-17790/ADR-19820: a parkable frame's `await`, or a call of a
         // routine that may join the chain of parkable frames.
         self.arm_task_root_await(code, ip);
@@ -502,7 +511,7 @@ impl Interpreter {
     /// pushed its result, so execution continues at the next opcode; otherwise
     /// the return signal (or the rebound call's error) is returned.
     pub(super) fn exec_return_site(&mut self, code: &CompiledCode) -> Result<(), RuntimeError> {
-        let val = self.stack.pop().unwrap_or(Value::NIL);
+        let val = self.pop_return_value(code);
         // Check if &return has been lexically rebound; if so, call the rebound
         // function instead of performing a built-in return. Pre-interned
         // (`wk::rebound_return`) and gated on the process-global latch

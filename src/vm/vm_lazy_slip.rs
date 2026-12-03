@@ -155,7 +155,7 @@ impl Interpreter {
         if parts.len() == 1 {
             return parts.remove(0);
         }
-        Self::lazy_concat_pipe(parts, false)
+        Self::lazy_concat_pipe(parts)
     }
 
     /// `args` with each lazy-tail Slip passed through

@@ -172,9 +172,7 @@ impl Interpreter {
                 // `my @a = 1..*; @a.unshift(0);` must not force the
                 // infinite list (#10846).
                 Some(ValueView::LazyList(list))
-                    if list.is_cached_no_sink()
-                        || list.is_itemized()
-                        || list.in_array_context() => {}
+                    if list.is_cached_no_sink() || list.is_itemized() => {}
                 Some(ValueView::LazyList(list)) => {
                     if !self.sink_lazy_pipe_in_gather(
                         &list,

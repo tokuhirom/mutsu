@@ -385,6 +385,18 @@ impl Interpreter {
                     // Hash/Array/object: `$h` is a Scalar whatever it
                     // holds, and `$p = 5` must replace it (#11077).
                     let cell = self.capture_rw_arg_cell(caller_code, &name, inner, slot_hint);
+                    // A variable bound to a read-only cell (`my $v := s(1)` of
+                    // a parameter returned bare) is no writable container
+                    // either (#20137).
+                    if matches!(cell.view(), ValueView::ContainerRef(c) if c.is_readonly()) {
+                        let err = crate::runtime::utils::parameter_rw_not_container(
+                            &crate::runtime::types::param_display_name(pd),
+                            &self.stack[args_base + param_idx],
+                        );
+                        self.current_unit = saved_unit;
+                        self.stack.truncate(args_base);
+                        return Err(err);
+                    }
                     // The alias writes into the CALLER's container, so the
                     // caller's `of` (`my Str $t`) rides on the cell and a
                     // callee store is checked against it (#10146). Resolved
@@ -447,6 +459,13 @@ impl Interpreter {
         let saved_locals_base =
             self.locals
                 .push_frame(if params_fill_frame { 0 } else { num_locals });
+        // ADR-20111: the site's result is an argument of the enclosing call,
+        // so a parameter this body returns bare may owe its Scalar instead.
+        if self.static_call_args.owed_arg_result {
+            self.locals
+                .owed_mut()
+                .owe_result_of(Arc::as_ptr(&cf.code) as usize);
+        }
         // Isolate the caller's loop-body-local declaration scope (mirrors
         // `call_compiled_function` in vm_call_fast.rs). This fast path bypasses
         // `push_call_frame`/`run()`, so without clearing these a callee's
@@ -1366,6 +1385,7 @@ impl Interpreter {
         } else {
             Vec::new()
         };
+        let owed_returned = self.locals.owed().result_owed();
         self.locals.pop_frame(saved_locals_base);
         self.topic_state
             .loop_local_vars
@@ -1446,6 +1466,13 @@ impl Interpreter {
             });
         }
 
+        // ADR-20111: the body returned a parameter bare under an owed site;
+        // its result lands at `args_base` of the caller's operand stack, where
+        // the enclosing call pays the Scalar or binds the value. A definite
+        // return replaces the value, so it owes nothing.
+        if owed_returned && result.is_ok() && !fail_bypass && definite_value.is_none() {
+            return Ok(self.owe_call_result(explicit_return.unwrap_or(ret_val), args_base));
+        }
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {

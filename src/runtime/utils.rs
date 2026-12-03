@@ -118,11 +118,11 @@ pub(crate) fn infinite_range_to_lazy_array(value: &Value) -> Option<Value> {
 }
 
 /// [`infinite_range_to_lazy_array`] for the list-destructuring staging temp,
-/// which is the RHS list itself rather than a user `Array`: the sequence as an
-/// array-context `LazyList` the destructure pulls from.
+/// which is the RHS list itself rather than a user `Array`: the sequence as
+/// the plain `LazyList` the destructure pulls from.
 // Cost: O(1).
 pub(crate) fn infinite_range_to_staging_list(value: &Value) -> Option<Value> {
-    let ll = crate::runtime::unbounded_range::lazy_list(value)?.with_array_context();
+    let ll = crate::runtime::unbounded_range::lazy_list(value)?;
     Some(Value::lazy_list(crate::gc::Gc::new(ll)))
 }
 

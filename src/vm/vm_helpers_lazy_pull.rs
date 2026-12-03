@@ -393,6 +393,8 @@ impl Interpreter {
         // Save coroutine state before restoring outer env
         if !body_finished && run_result.is_ok() {
             let for_loop_resume = self.async_state.gather_for_loop_resume.take();
+            // A resume restores this stack, not the owed record (ADR-20111).
+            self.pay_owed_args_from(0);
             let coro_state = GatherCoroutineState {
                 ip,
                 locals: self.locals.to_vec(),

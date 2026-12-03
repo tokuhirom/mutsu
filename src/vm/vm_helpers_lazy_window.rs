@@ -61,16 +61,6 @@ impl Interpreter {
         {
             list.mark_exhausted();
         }
-        // See force_lazy_list_vm: array-context elements store Any, not Nil,
-        // and are itemized like any other element store.
-        if list.in_array_context() {
-            return match r {
-                Ok(items) => Ok(Self::itemize_lazy_array_elements(
-                    self.decay_nil_vec_elements(items),
-                )),
-                err => err,
-            };
-        }
         r
     }
 }

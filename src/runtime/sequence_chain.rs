@@ -75,7 +75,7 @@ impl Interpreter {
         if !out.is_empty() {
             parts.push(Value::array(out));
         }
-        Ok(Self::lazy_concat_pipe(parts, false))
+        Ok(Self::lazy_concat_pipe(parts))
     }
 
     /// An operand of the chain as the list of its elements: a list or a

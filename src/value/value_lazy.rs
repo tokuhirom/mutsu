@@ -47,13 +47,10 @@ impl Clone for LazyList {
                 .cat_pull
                 .as_ref()
                 .map(|c| Mutex::new(c.lock().unwrap().clone())),
-            array_context: self.array_context,
             list_context: self.list_context,
             hyper_kind: self.hyper_kind,
             hyper_config: self.hyper_config,
             cached_no_sink: self.cached_no_sink,
-            deleted_indices: Default::default(),
-            descriptor: self.descriptor.clone(),
             generator_origin: self.generator_origin.clone(),
             exhausted: std::sync::atomic::AtomicBool::new(self.is_exhausted()),
             itemized: self.itemized,
@@ -62,45 +59,6 @@ impl Clone for LazyList {
 }
 
 impl LazyList {
-    /// Record that `:delete` emptied index `i` (see `deleted_indices`).
-    // Cost: O(1) amortized.
-    pub(crate) fn mark_deleted_index(&self, i: usize) {
-        self.deleted_indices
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_or_insert_with(Default::default)
-            .insert(i);
-    }
-
-    /// Forget a deleted index again: an element store refilled it.
-    // Cost: O(1).
-    pub(crate) fn clear_deleted_index(&self, i: usize) {
-        if let Some(set) = self
-            .deleted_indices
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_mut()
-        {
-            set.remove(&i);
-        }
-    }
-
-    /// Whether `:delete` emptied index `i` and no store refilled it.
-    // Cost: O(1).
-    pub(crate) fn is_deleted_index(&self, i: usize) -> bool {
-        self.deleted_indices
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .is_some_and(|set| set.contains(&i))
-    }
-
-    /// Whether this lazy list was assigned into an `@` array (see the
-    /// `array_context` field doc on `LazyList`).
-    pub(crate) fn in_array_context(&self) -> bool {
-        self.array_context
-    }
-
     /// A copy of the reified elements `from..to` (clamped to what the cache
     /// holds). Forcing code fills the cache first and then reads only the
     /// window its caller asked for, so a consumer that walks the list one
@@ -291,7 +249,7 @@ impl LazyList {
 
     /// Whether this list is an infinite arithmetic/geometric sequence
     /// (`1..*`, `1,2,3...*`) or an infinite closure sequence (`1,1,*+*...*`).
-    /// These reify on demand via `force_lazy_list_vm_n` (`extend_sequence_cache`
+    /// These reify on demand via `force_lazy_list_vm_n` (`fill_sequence_cache`
     /// / `extend_closure_sequence`), so a method that needs the whole list must
     /// raise `X::Cannot::Lazy` rather than read the (tiny) seed cache (L2b).
     pub(crate) fn is_infinite_spec(&self) -> bool {
@@ -300,20 +258,6 @@ impl LazyList {
                 .closure_seq
                 .as_ref()
                 .is_some_and(|state| state.lock().unwrap().endpoint.is_none())
-    }
-
-    /// Whether this list provably never ends, so every non-negative index
-    /// exists without generating it: an infinite arithmetic/geometric
-    /// sequence spec, or a bounded cache standing for an endless repetition
-    /// (`LHS xx *`, recorded as an `Inf` element count). A closure sequence is
-    /// not one of them -- its generator may `last` at any element.
-    // Cost: O(1).
-    pub(crate) fn never_ends(&self) -> bool {
-        self.sequence_spec.is_some()
-            || self.elems_count.as_ref().is_some_and(|c| {
-                let f = c.to_f64();
-                f.is_infinite() && f.is_sign_positive()
-            })
     }
 
     /// The Seq a stream pipe ([`LazyList::new_stream_pipe`]) hands through,
@@ -467,9 +411,8 @@ impl LazyList {
     ///
     /// `closure_seq` is safe to preserve here: `LazyList` lives behind a shared
     /// `Gc`, so ordinary Value clones share the reifier and its generated
-    /// cache. Array assignment's `with_array_context` clone snapshots that
-    /// shared state only when constructing a distinct Array container; later
-    /// element writes remain isolated by the existing restore-lazy-array path.
+    /// cache. An Array assigned the list keeps it as its lazy tail; element
+    /// writes land in the Array's own `ArrayData`, never in the list.
     pub(crate) fn preserve_lazy_on_array_assign(&self) -> bool {
         self.is_lazy_marked()
             || self.sequence_spec.is_some()
@@ -571,31 +514,6 @@ impl LazyList {
         );
     }
 
-    /// Return a clone of this list tagged as living in `@` array context.
-    pub(crate) fn with_array_context(&self) -> Self {
-        let mut cloned = self.clone();
-        cloned.array_context = true;
-        cloned
-    }
-
-    /// [`Self::with_array_context`], carrying the container descriptor of the
-    /// `@` array it is placed in (its `is default(...)` value and element type).
-    // Cost: O(1) plus the clone `with_array_context` makes.
-    pub(crate) fn with_array_descriptor(
-        &self,
-        default: Option<Value>,
-        value_type: Option<String>,
-    ) -> Self {
-        let mut cloned = self.with_array_context();
-        if default.is_some() || value_type.is_some() {
-            cloned.descriptor = Some(std::sync::Arc::new(crate::value::LazyArrayDescriptor {
-                default,
-                value_type,
-            }));
-        }
-        cloned
-    }
-
     /// Whether this lazy list was coerced via `.List` (so `.WHAT` is `List`,
     /// not the default `Seq`). Mutually exclusive with array context in practice.
     pub(crate) fn in_list_context(&self) -> bool {
@@ -642,7 +560,6 @@ impl LazyList {
     pub(crate) fn with_seq_context(&self) -> Self {
         let mut cloned = self.clone();
         cloned.list_context = false;
-        cloned.array_context = false;
         cloned.itemized = false;
         cloned
     }

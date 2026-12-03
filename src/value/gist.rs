@@ -468,9 +468,8 @@ fn gist_value_node(value: &Value) -> String {
             crate::value::lazy_list_placeholder("gist", false)
         }
         ValueView::LazyList(ll) if ll.is_genuinely_lazy() => {
-            // A genuinely-lazy list renders raku's placeholder without forcing:
-            // `[...]` held in `@` array context, `(...)` for a bare Seq.
-            crate::value::lazy_list_placeholder("gist", ll.in_array_context())
+            // A genuinely-lazy list renders raku's placeholder without forcing.
+            crate::value::lazy_list_placeholder("gist", false)
         }
         // A finite lazy list whose cache is filled (a pulled `gather`) is a Seq:
         // it renders as one, parenthesised, as an element of an outer list too
@@ -488,12 +487,7 @@ fn gist_value_node(value: &Value) -> String {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let items = cache.as_deref().unwrap_or_default();
-            let (open, close) = if ll.in_array_context() {
-                ("[", "]")
-            } else {
-                ("(", ")")
-            };
-            format!("{open}{}{close}", gist_elements(items.iter(), " "))
+            format!("({})", gist_elements(items.iter(), " "))
         }
         // Reached for a non-lazy Array only through `gist_into`.
         ValueView::Array(..) => {
