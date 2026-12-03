@@ -719,7 +719,10 @@ impl Compiler {
                 && let Some(cell) = self
                     .return_rw_container_name(arg)
                     // The topic's container, too (#19997).
-                    .or_else(|| (Self::scalar_container_alias_name(arg) == Some("_")).then(|| "_".to_string()))
+                    .or_else(|| {
+                        (Self::scalar_container_alias_name(arg) == Some("_"))
+                            .then(|| "_".to_string())
+                    })
             {
                 self.emit_wrap_var_ref(&cell);
                 self.code.emit(OpCode::CaptureVarCell);
