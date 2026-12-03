@@ -242,9 +242,14 @@ impl super::Compiler {
         &mut self,
         topic_slot: Option<u32>,
         topic_readonly: bool,
+        value_topic: bool,
     ) -> TopicSlotScope {
         let saved = self.local_map.get("_").copied();
         let saved_readonly = self.readonly_topic_slot;
+        let saved_env = std::mem::replace(
+            &mut self.readonly_env_topic,
+            topic_slot.is_none() && value_topic,
+        );
         match topic_slot {
             Some(slot) => {
                 self.local_map.insert("_".to_string(), slot);
@@ -262,18 +267,19 @@ impl super::Compiler {
                 if !hides {
                     // Nothing to hide: leave `local_map` as the body's own
                     // declarations make it (a `-> $_ is copy` keeps its slot).
-                    return TopicSlotScope(None, saved_readonly);
+                    return TopicSlotScope(None, saved_readonly, saved_env);
                 }
                 self.local_map.remove("_");
             }
         }
-        TopicSlotScope(Some(saved), saved_readonly)
+        TopicSlotScope(Some(saved), saved_readonly, saved_env)
     }
 
     /// Undo [`Self::enter_topic_slot_scope`].
     // Cost: O(1).
     pub(super) fn leave_topic_slot_scope(&mut self, scope: TopicSlotScope) {
         self.readonly_topic_slot = scope.1;
+        self.readonly_env_topic = scope.2;
         match scope.0 {
             None => {}
             Some(Some(slot)) => {
@@ -296,8 +302,8 @@ impl super::Compiler {
 
 /// The `$_` mapping an enclosing scope had, restored on leaving a body
 /// (`None` when entering the body changed nothing), and the enclosing
-/// [`Compiler::readonly_topic_slot`](super::Compiler).
-pub(super) struct TopicSlotScope(Option<Option<u32>>, Option<u32>);
+/// `Compiler::readonly_topic_slot` and `Compiler::readonly_env_topic`.
+pub(super) struct TopicSlotScope(Option<Option<u32>>, Option<u32>, bool);
 
 #[cfg(test)]
 mod tests {
