@@ -27,6 +27,11 @@ impl Interpreter {
         let wanted = pulled.saturating_add(missing);
         let fresh = self.lazy_source_window(&list, pulled, wanted)?;
         let exhausted = pulled + fresh.len() < wanted;
+        // A generator that answers a Failure throws it when the array reaches
+        // that element, as rakudo's sequence does (#19344).
+        for value in &fresh {
+            Self::throw_if_failure(value)?;
+        }
         let fresh = self.array_store_elements(fresh);
         Self::append_from_lazy_tail(array, pulled, fresh, exhausted);
         Ok(())
@@ -45,6 +50,11 @@ impl Interpreter {
         };
         let all = self.force_lazy_list_vm(&list)?;
         let fresh = all.get(pulled..).map(<[Value]>::to_vec).unwrap_or_default();
+        // A generator that answers a Failure throws it when the array reaches
+        // that element, as rakudo's sequence does (#19344).
+        for value in &fresh {
+            Self::throw_if_failure(value)?;
+        }
         let fresh = self.array_store_elements(fresh);
         Self::append_from_lazy_tail(array, pulled, fresh, true);
         Ok(())
@@ -144,7 +154,15 @@ impl Interpreter {
             let Some(tail) = data.lazy_tail.as_deref_mut() else {
                 return;
             };
-            if tail.done || tail.pulled != pulled {
+            // `fresh` holds the source's elements `pulled..pulled + len`. A
+            // generator that reads its own array (`my @h = 0, {@h[$++] + 1}
+            // ... *`) reifies it again while running, so the tail may have
+            // advanced past `pulled` already: only the rest is new.
+            if tail.done || tail.pulled < pulled {
+                return;
+            }
+            let skip = tail.pulled - pulled;
+            if skip > fresh.len() {
                 return;
             }
             tail.pulled = pulled + fresh.len();
@@ -153,7 +171,7 @@ impl Interpreter {
                 tail.done = true;
                 tail.source = Value::NIL;
             }
-            data.extend(fresh);
+            data.extend(fresh.into_iter().skip(skip));
         });
     }
 }
