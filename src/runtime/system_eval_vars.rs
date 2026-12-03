@@ -130,4 +130,60 @@ impl Interpreter {
         attrs.insert("message".to_string(), Value::str(message));
         RuntimeError::typed("X::Undeclared", attrs)
     }
+
+    /// An undeclared variable the EVAL'd `source` uses is a compile error at
+    /// the variable (#20012): its `X::Undeclared` gets the `line` and the
+    /// excerpt around `<HERE>` (`pre`/`post`) of the name's first use, and is
+    /// marked compile-time, so `builtin_eval` names the unit and `.gist` is
+    /// the `===SORRY!===` report. Any other error is returned as it is.
+    // Cost: O(s), s = length of `source`.
+    pub(crate) fn place_undeclared_variable(
+        mut err: RuntimeError,
+        source: Option<&str>,
+    ) -> RuntimeError {
+        let Some(source) = source else {
+            return err;
+        };
+        let Some(ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        }) = err.exception.as_deref().map(Value::view)
+        else {
+            return err;
+        };
+        if class_name.as_str() != "X::Undeclared" || attributes.contains_key("pre") {
+            return err;
+        }
+        let Some(symbol) = attributes.as_map().get("symbol").map(Value::to_string_value) else {
+            return err;
+        };
+        let Some(at) = first_use(source, &symbol) else {
+            return err;
+        };
+        let line = 1 + source[..at].matches('\n').count();
+        let pos = source[..at].chars().count();
+        let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
+        attributes.store_through_container("line", Value::int(line as i64));
+        attributes.store_through_container("pos", Value::int(pos as i64));
+        attributes.store_through_container("pre", Value::str(pre));
+        attributes.store_through_container("post", Value::str(post));
+        attributes.store_through_container("is-compile-time", Value::TRUE);
+        err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+        err.set_line(Some(line));
+        err.set_parse_pos(pos);
+        err
+    }
+}
+
+/// The byte offset of the first use of the variable `symbol` (`$nope`) in
+/// `source`: an occurrence not continued by a name character.
+// Cost: O(s), s = length of `source`.
+fn first_use(source: &str, symbol: &str) -> Option<usize> {
+    source.match_indices(symbol).map(|(at, _)| at).find(|&at| {
+        !source[at + symbol.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'')
+    })
 }

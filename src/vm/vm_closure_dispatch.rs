@@ -274,7 +274,18 @@ impl Interpreter {
         // A closure created on another execution context resolves its names
         // through that context's routine tables (#18135).
         let saved_routines = self.enter_closure_routine_context(&data.routine_ctx);
+        // A block called with an argument binds that argument as its own
+        // `$_`: the caller's topic source (a `given $x` or `grep` loop running
+        // the call) is not the container this `$_` names. Left visible, the
+        // callee's `nqp::push($buf, $_)` captured the caller's loop element
+        // and rebound its own `$_` to it (#20044). A block called without one
+        // keeps the outer topic, and its source with it.
+        let saved_topic_source =
+            (!cc.is_routine && !args.is_empty()).then(|| self.topic_state.topic_source_var.take());
         let result = self.call_compiled_closure_in_unit(data, cc, args, topic, compiled_fns);
+        if let Some(saved) = saved_topic_source {
+            self.topic_state.topic_source_var = saved;
+        }
         if let Some(saved) = saved_routines {
             self.leave_closure_routine_context(saved);
         }
