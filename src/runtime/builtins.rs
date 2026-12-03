@@ -33,6 +33,28 @@ const CORE_CODE_REF_FUNCTION_NAMES: &[&str] = &[
     "rindex",
     "indices",
     "split",
+    // rakudo's setting routines mutsu answers as builtins but had no `&name`
+    // for (#20079): `CORE::` lists each, and `&bag` / `.map(&gist)` take it.
+    "bag",
+    "mix",
+    "set",
+    "pair",
+    "hash",
+    "item",
+    "list",
+    "slip",
+    "kv",
+    "gist",
+    "zip",
+    "cross",
+    "chrs",
+    "expmod",
+    "log10",
+    "log2",
+    "lsb",
+    "msb",
+    "await",
+    "srand",
 ];
 
 

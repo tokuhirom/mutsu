@@ -28,16 +28,8 @@ impl Interpreter {
     // resolution each.
     fn core_stash_symbols(&self) -> ValueMap {
         let mut symbols = ValueMap::default();
-        let mut seen = std::collections::HashSet::new();
-        let names = crate::builtin_functions::BUILTIN_FUNCTION_NAMES
-            .iter()
-            .chain(Self::core_code_ref_function_names().iter())
-            .copied();
-        for name in names {
-            // Internal helpers carry a `__` prefix.
-            if name.is_empty() || !seen.insert(name) || name.starts_with("__") {
-                continue;
-            }
+        // One list for `CORE::`, `SETTING::` and the suggestion walk (#20079).
+        for &name in crate::runtime::setting_routine_names::core_routine_names() {
             // A name the program (or an import) also declares must still be the
             // CORE routine here, never the user's (`CORE::<&not>` under a
             // `sub not`); only those pay for a captured-env Sub.
@@ -66,7 +58,7 @@ impl Interpreter {
         // same lazy `CORE::name` lookup `CORE::.<&not>` uses.
         if matches!(package_name.as_str(), "CORE" | "SETTING") {
             let mut symbols: ValueMap = ValueMap::default();
-            for name in crate::builtin_functions::BUILTIN_FUNCTION_NAMES {
+            for name in crate::runtime::setting_routine_names::core_routine_names() {
                 if self.user_declares_routine(name) {
                     continue;
                 }

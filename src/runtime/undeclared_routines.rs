@@ -78,6 +78,19 @@ fn known_without_an_interpreter(
     known_from_the_unit_alone(name, declared, mode) || imported_here(name, if_imports)
 }
 
+/// Whether `name` is a routine mutsu provides from its core: the names the
+/// undeclared-routine check knows without a declaration, the experimental
+/// `pack`/`unpack` included. Shared with the suggestion walk
+/// (`setting_routine_names`), so the two agree on what the setting holds.
+// Cost: O(e + c), e = the EVAL routine list, c = the special call names.
+pub(crate) fn is_core_routine_name(name: &str) -> bool {
+    Interpreter::is_builtin_function(name)
+        || Interpreter::is_mop_macro_function(name)
+        || Interpreter::is_core_code_ref_function(name)
+        || super::system_eval_names::EVAL_KNOWN_ROUTINE_NAMES.contains(&name)
+        || COMPILER_SPECIAL_CALL_NAMES.contains(&name)
+}
+
 /// The part of [`known_without_an_interpreter`] that depends on the unit's
 /// AST alone, so it can be recorded with the unit (ADR-12026 §2.1).
 fn known_from_the_unit_alone(name: &str, declared: &HashSet<String>, mode: ScanMode) -> bool {
