@@ -1,6 +1,8 @@
-//! `IterationBuffer.push` / `.unshift` bind their arguments raw (#17658).
+//! `IterationBuffer.push` / `.unshift` bind their arguments raw (#17658), and
+//! so does `.BIND-POS` its value (#20018).
 //!
-//! Rakudo declares them `push(IterationBuffer:D: Mu \value)`: the buffer stores
+//! Rakudo declares them `push(IterationBuffer:D: Mu \value)` and
+//! `BIND-POS(IterationBuffer:D: int $pos, Mu \value)`: the buffer stores
 //! the argument itself, so `$ib.push($x); $x = 6` shows through the buffer, as
 //! it does for `nqp::push` (#17957). A built-in method row receives values, not
 //! the caller's containers, so before a `push`/`unshift` call site dispatches on
@@ -13,10 +15,11 @@ use super::*;
 
 impl Interpreter {
     /// Box the arguments of the method call at `code.ops[ip]` into their
-    /// caller variables' shared cells when it is `push`/`unshift` on an
+    /// caller variables' shared cells when it is `push`/`unshift` (every
+    /// argument) or `BIND-POS` (the value, not the position) on an
     /// `IterationBuffer`. Stack: `[.., receiver, args...]`; the receiver and
     /// the arguments stay where they are, only argument values are replaced.
-    // Cost: O(1) unless the call is `push`/`unshift` with argument sources on
+    // Cost: O(1) unless the call is `push`/`unshift`/`BIND-POS` with argument sources on
     // a buffer; then O(a * l), a = arguments, l = frame locals (the by-name
     // slot fallback of `capture_rw_arg_cell`).
     pub(super) fn bind_iteration_buffer_args_raw(&mut self, code: &CompiledCode, ip: usize) {
@@ -37,9 +40,12 @@ impl Interpreter {
             } => (*name_idx, *arity as usize, *sources),
             _ => return,
         };
-        if !matches!(Self::const_str(code, name_idx), "push" | "unshift") {
-            return;
-        }
+        // The first argument bound raw: a `BIND-POS` position is a value.
+        let first_raw = match Self::const_str(code, name_idx) {
+            "push" | "unshift" => 0,
+            "BIND-POS" => 1,
+            _ => return,
+        };
         let len = self.stack.len();
         if arity == 0 || len <= arity {
             return;
@@ -55,6 +61,7 @@ impl Interpreter {
             .iter()
             .take(arity)
             .enumerate()
+            .skip(first_raw)
             .filter_map(|(i, entry)| {
                 let (name, slot) = Self::decode_arg_source_entry(entry)?;
                 Some((i, name, slot))
