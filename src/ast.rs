@@ -3368,6 +3368,16 @@ pub(crate) enum Stmt {
         #[serde(default)]
         spans: Option<Box<parsed::TypeDeclSpans>>,
     },
+    /// A unit-level `BEGIN` of a `Str.AST` unit that already ran when the
+    /// parser reached it (ADR-18342 D1, D3), with the values it left in the
+    /// unit's top-level variables (by the compiler's name). The RakuAST view
+    /// shows `begin`; lowering the tree writes `left` into those variables
+    /// instead of running the phaser a second time.
+    BeginRan {
+        begin: Box<Stmt>,
+        #[serde(skip)]
+        left: Vec<(String, crate::value::Value)>,
+    },
     Phaser {
         kind: PhaserKind,
         body: Vec<Stmt>,
@@ -3574,6 +3584,34 @@ impl Default for SrcSpan {
 }
 
 impl Stmt {
+    /// What a `BEGIN` that ran at parse time leaves in the unit's place
+    /// (ADR-17558 §7.17): a `BEGIN` writing the values it left in the unit's
+    /// variables, which the prologue runs at this position; an empty block
+    /// when it left none.
+    // Cost: O(l), l = the values left.
+    pub(crate) fn begin_replay(left: &[(String, crate::value::Value)]) -> Stmt {
+        if left.is_empty() {
+            return Stmt::Block(Vec::new());
+        }
+        Stmt::Phaser {
+            spans: None,
+            kind: PhaserKind::Begin,
+            body: left
+                .iter()
+                .map(|(name, value)| Stmt::Assign {
+                    name: name.clone(),
+                    expr: Expr::Literal(value.clone()),
+                    op: AssignOp::Assign,
+                    target_is_sigilless: false,
+                })
+                .collect(),
+            condition: None,
+            end_index: None,
+            bare: false,
+            scope: 0,
+        }
+    }
+
     /// The written-traits record that opens a routine's body
     /// (`ast::routine_trait`): compiler-inert.
     pub(crate) fn is_routine_traits(&self) -> bool {

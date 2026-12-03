@@ -549,6 +549,7 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
         return Ok((rest, Stmt::Expr(Expr::Literal(v))));
     }
     // A unit-level `BEGIN` may run now, as on rakudo (ADR-17558 slice 5).
+    let mut ran_left = None;
     if kind == PhaserKind::Begin {
         match super::begin_at_parse::run_unit_begin(&body, bare) {
             super::begin_at_parse::UnitBegin::Ran(replay) if replay.is_empty() => {
@@ -568,6 +569,8 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
                 };
                 return block_phaser_modifier(rest, bare, replay);
             }
+            // A `Str.AST` unit keeps it, marked as run (ADR-18342 D3).
+            super::begin_at_parse::UnitBegin::RanKept(left) => ran_left = Some(left),
             super::begin_at_parse::UnitBegin::Failed(message) => {
                 return Err(PError::fatal_at(message, input));
             }
@@ -601,6 +604,13 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
         end_index,
         bare,
         scope: 0,
+    };
+    let phaser = match ran_left {
+        Some(left) => Stmt::BeginRan {
+            begin: Box::new(phaser),
+            left,
+        },
+        None => phaser,
     };
     block_phaser_modifier(rest, bare, phaser)
 }

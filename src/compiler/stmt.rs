@@ -4335,6 +4335,11 @@ impl Compiler {
             // (`helpers_block_inline.rs`, `expand_loop_phasers`) before ever
             // reaching this match, so they are not covered by this guard —
             // left as a known gap for a follow-up.
+            // A `Str.AST` unit's `BEGIN` that already ran (ADR-18342 D3):
+            // only what it left is written, where the prologue writes it.
+            Stmt::BeginRan { left, .. } => {
+                self.compile_stmt(&Stmt::begin_replay(left));
+            }
             Stmt::Phaser { body, .. } if self.emit_block_placeholder_die(body) => {}
             // --- Phaser (BEGIN/CHECK/INIT) ---
             // These are extracted before compilation by extract_check_init_phasers()

@@ -415,6 +415,22 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
         // call around the block (an `ApplyPostfix` operand), and mutsu also
         // keeps a source-text `condition` for their exception message, so they
         // stay the boundary.
+        // A `Str.AST` unit's `BEGIN` that ran at parse time (ADR-18342 D3):
+        // the phaser as written, marked with what it left.
+        Stmt::BeginRan { begin, left } => {
+            let Some(mut statement) = view_stmt_node(names, begin)? else {
+                return Ok(None);
+            };
+            if let Some(field) = statement.fields.iter_mut().find(|f| f.name == Some("expression"))
+                && let RakuAstFieldValue::Node(held) = &mut field.value
+                && let ValueView::RakuAst(phaser) = held.view()
+            {
+                let mut phaser = RakuAstNode::clone(phaser);
+                origin::mark_begin_ran(&mut phaser, left);
+                *held = Value::rakuast(Box::new(phaser));
+            }
+            Ok(Some(statement))
+        }
         Stmt::Phaser {
             spans,
             kind,
