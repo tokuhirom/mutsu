@@ -1,5 +1,4 @@
 use super::*;
-use crate::meta_ns::MetaNs;
 use crate::value::ValueView;
 
 impl Interpreter {
