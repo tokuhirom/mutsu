@@ -30,10 +30,10 @@ impl Interpreter {
                 Self::value_to_list(inner)
             }
             // Under the node's stripe, as in `utils::value_to_list` (ADR-0068 §20).
-            ValueView::Array(items, ..) => {
+            ValueView::Array(items, kind) => {
                 let _read =
                     crate::value::container_lock::ContainerStructGuard::acquire_for(None, val);
-                items.items_with_default().into_owned()
+                items.items_with_default(kind).into_owned()
             }
             ValueView::Seq(items) => items.to_vec(),
             ValueView::LazyList(ll) => ll.cache.lock().unwrap().clone().unwrap_or_default(),

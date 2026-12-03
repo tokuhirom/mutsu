@@ -54,7 +54,7 @@ pub(crate) fn value_to_list(val: &Value) -> Vec<Value> {
             {
                 return leaves;
             }
-            items.items_with_default().into_owned()
+            items.items_with_default(kind).into_owned()
         }
         ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
             items.to_vec()

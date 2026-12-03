@@ -249,16 +249,16 @@ pub(crate) fn push_elem(op: &str, target: &Value, val: Value) -> Result<Value, R
     Ok(val)
 }
 
-/// `nqp::setelems` on a list's element storage `items` (`target` is the list
-/// value that owns it): resize to `n`, the growth slots following the list's
+/// `nqp::setelems` on a list's element storage `items`: resize to `n`, the growth slots following the list's
 /// own element type (#9235). An `nqp::list_i`/`_n`/`_s` grows with its native
 /// zero, a native `array[T]` with 0 (CBOR::Simple presizes `array[num32].new`
-/// this way), an `IterationBuffer` with a null object (`Mu`), and an object
-/// `nqp::list` with null. ParaSeq's `nqp::setelems($output, 0)` empties an
+/// this way), and an object list (an `IterationBuffer`, an `nqp::list`, an
+/// Array's or a List's storage) with nulls: holes holding the `Mu` marker.
+/// ParaSeq's `nqp::setelems($output, 0)` empties an
 /// `IterationBuffer` this way. The one implementation of the op for a list;
 /// the general op and the `IterationBuffer` lane both call it.
 // Cost: O(|n - e|) amortized, e = the current element count.
-pub(crate) fn setelems_items(target: &Value, items: &crate::value::GcRef<'_, ArrayData>, n: usize) {
+pub(crate) fn setelems_items(items: &crate::value::GcRef<'_, ArrayData>, n: usize) {
     let typed = typed_list_fill(items.nqp_elem);
     let native = items.has_native_backing()
         || items
@@ -272,13 +272,10 @@ pub(crate) fn setelems_items(target: &Value, items: &crate::value::GcRef<'_, Arr
     match typed {
         Some(fill) => data.items_mut().resize(n, fill),
         None if native => data.items_mut().resize(n, Value::int(0)),
-        None if target.is_iteration_buffer_view() => {
-            // A grown `IterationBuffer` slot is a null object: a hole
-            // holding the `Mu` marker, which `nqp::atpos` answers as null
-            // and a `List` view iterates as `Mu` (#17662).
-            data.grow_with_holes(n, Value::package(crate::symbol::wk::mu()));
-        }
-        None => data.items_mut().resize(n, Value::NIL),
+        // A grown object slot is a null: a hole holding the `Mu` marker,
+        // which `nqp::atpos` answers as null, a `List` view iterates as `Mu`
+        // (#17662) and an `Array` reads as its default (#20085).
+        None => data.grow_with_holes(n, Value::package(crate::symbol::wk::mu())),
     }
 }
 

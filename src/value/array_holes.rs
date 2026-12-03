@@ -78,29 +78,83 @@ impl ArrayData {
         }
     }
 
-    /// The live elements as an iteration or a whole-array view reads them: a
-    /// hole -- a `:delete`d slot or a gap an out-of-range store grew -- reads
-    /// as the container's `is default(...)` value, exactly as `@a[$i]` does
-    /// (`resolve_array_entry` in the VM's element read).
+    /// What a hole of an `Array` reads as when its slot holds no value of
+    /// its own: the `is default(...)` value, else the element type object
+    /// (`Any` for an untyped array). Rakudo's `Array` reads an nqp null in
+    /// its storage this way (`nqp::ifnull(..., $!descriptor.default)`).
+    // Cost: O(1), plus O(n) to intern the element type's name, n = its length.
+    pub(crate) fn array_hole_value(&self) -> Value {
+        if let Some(d) = self.stored_default() {
+            return d.clone();
+        }
+        match self.value_type.as_deref() {
+            Some(t) => Value::package(crate::symbol::Symbol::intern(t)),
+            None => Value::package(crate::symbol::wk::any()),
+        }
+    }
+
+    /// What slot `i`, holding `v`, of a `kind` container reads as when it is
+    /// an nqp null (a hole holding the `Mu` marker an `nqp::setelems` /
+    /// `bindpos` past the end grows) of a real `Array`: the array's hole value
+    /// ([`Self::array_hole_value`], #20085). `None` for any other slot, which
+    /// reads as itself. A `List` keeps the `Mu` its iteration yields.
+    // Cost: O(1) expected (one `initialized` probe).
+    pub(crate) fn array_null_read(
+        &self,
+        kind: super::ArrayKind,
+        i: usize,
+        v: &Value,
+    ) -> Option<Value> {
+        let crate::value::ValueView::Package(name) = v.view() else {
+            return None;
+        };
+        (kind.is_real_array() && name == crate::sym!("Mu") && self.hole_at(i))
+            .then(|| self.array_hole_value())
+    }
+
+    /// The live elements as an iteration or a whole-array view of a `kind`
+    /// container reads them: a hole -- a `:delete`d slot or a gap an
+    /// out-of-range store grew -- reads as the container's `is default(...)`
+    /// value, exactly as `@a[$i]` does (`resolve_array_entry` in the VM's
+    /// element read).
     ///
     /// A hole made by `:delete` or by an out-of-range store already holds the
     /// default ([`Self::gap_fill`], #10360), so this only still substitutes
-    /// for a hole some other writer left holding the type-object marker. A
-    /// `Nil`/absent default, or an array without such a hole, borrows the
-    /// elements untouched.
-    // Cost: O(1) for an array with no `is default` value or no `initialized`
-    // set (borrowed); O(e), e = elements, to look for holes (and to copy when
-    // there are any).
-    pub fn items_with_default(&self) -> std::borrow::Cow<'_, [Value]> {
+    /// for a hole some other writer left holding a type-object marker. The
+    /// null slots an `nqp::setelems` / `nqp::bindpos` past the end grows hold
+    /// the `Mu` marker: an `Array` reads them as its hole value
+    /// ([`Self::array_hole_value`], #20085), a `List` as `Mu`, as on rakudo.
+    // Cost: O(1) for an array without an `initialized` set (borrowed); O(e),
+    // e = elements, to look for holes (and to copy when there are any).
+    pub fn items_with_default(&self, kind: super::ArrayKind) -> std::borrow::Cow<'_, [Value]> {
         let items = self.items();
-        let Some(default) = self.default.as_deref().filter(|d| !d.is_nil()) else {
-            return std::borrow::Cow::Borrowed(items);
-        };
         // A bulk-constructed array (`initialized == None`) has no gaps.
-        if self.initialized.is_none()
-            || !items.iter().enumerate().any(|(i, v)| {
-                matches!(v.view(), crate::value::ValueView::Package(_)) && self.hole_at(i)
+        if self.initialized.is_none() {
+            return std::borrow::Cow::Borrowed(items);
+        }
+        let default = self.stored_default();
+        let array = kind.is_real_array();
+        // The value hole `i` reads as, when it is not the slot itself.
+        let substitute = |i: usize, v: &Value| -> Option<Value> {
+            let crate::value::ValueView::Package(name) = v.view() else {
+                return None;
+            };
+            if default.is_none() && !(array && name == crate::sym!("Mu")) {
+                return None;
+            }
+            if !self.hole_at(i) {
+                return None;
+            }
+            Some(if array {
+                self.array_hole_value()
+            } else {
+                default.cloned().unwrap_or_else(|| v.clone())
             })
+        };
+        if !items
+            .iter()
+            .enumerate()
+            .any(|(i, v)| substitute(i, v).is_some())
         {
             return std::borrow::Cow::Borrowed(items);
         }
@@ -108,13 +162,7 @@ impl ArrayData {
             items
                 .iter()
                 .enumerate()
-                .map(|(i, v)| {
-                    if self.hole_at(i) {
-                        default.clone()
-                    } else {
-                        v.clone()
-                    }
-                })
+                .map(|(i, v)| substitute(i, v).unwrap_or_else(|| v.clone()))
                 .collect(),
         )
     }
@@ -125,11 +173,14 @@ impl ArrayData {
     /// and the target holds a real container for every one of them, so none
     /// is a hole any more. The source's `is default` is not the target's: it
     /// is dropped here, and a target with its own default sets it again.
+    ///
+    /// `kind` is the source's: an `Array` source yields its nqp-grown nulls as
+    /// its hole value, a `List` as `Mu` ([`Self::items_with_default`]).
     // Cost: O(1) for an array without tracked holes; O(e), e = elements,
     // otherwise.
-    pub(crate) fn settle_for_list_assignment(&mut self) {
+    pub(crate) fn settle_for_list_assignment(&mut self, kind: super::ArrayKind) {
         if self.initialized.is_some() {
-            let resolved = self.items_with_default().into_owned();
+            let resolved = self.items_with_default(kind).into_owned();
             *self.items_mut() = resolved;
             self.initialized = None;
         }

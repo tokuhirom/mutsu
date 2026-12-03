@@ -584,8 +584,8 @@ pub(crate) fn join(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
 /// the slot holds. `None` for a receiver with no reified items.
 // Cost: O(1) when the receiver has no default; O(e) otherwise, e = elements.
 pub(crate) fn join_source_items(target: &Value) -> Option<std::borrow::Cow<'_, [Value]>> {
-    if let ValueView::Array(data, _) = target.view()
-        && let std::borrow::Cow::Owned(resolved) = data.items_with_default()
+    if let ValueView::Array(data, kind) = target.view()
+        && let std::borrow::Cow::Owned(resolved) = data.items_with_default(kind)
     {
         return Some(std::borrow::Cow::Owned(resolved));
     }

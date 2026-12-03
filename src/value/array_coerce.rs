@@ -128,6 +128,15 @@ fn coerce_to_array_inner(value: Value) -> Value {
                 // The unreified tail comes along (ADR-19760).
                 copy.lazy_tail = items.lazy_tail.clone();
                 crate::gc::Gc::new(copy)
+            } else if kind.is_immutable_list() && items.initialized.is_some() {
+                // A `List`'s null slots (an `nqp::setelems` / `bindpos` past
+                // the end of its buffer) iterate as `Mu`, and the Array the
+                // list is assigned to stores those values: they are elements
+                // there, not holes it would read as its own default (#20085).
+                let mut copy: crate::value::ArrayData =
+                    items.items_with_default(kind).iter().cloned().collect();
+                copy.lazy_tail = items.lazy_tail.clone();
+                crate::gc::Gc::new(copy)
             } else {
                 items.clone()
             };

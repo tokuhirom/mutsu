@@ -201,10 +201,26 @@ impl MapGrepItems {
         }
     }
 
-    /// The source element at `index` as it is now, `None` past the end.
+    /// The source element at `index` as it is now, `None` past the end. A
+    /// live Array's nqp null reads as its default, as its iterator yields it
+    /// (#20085).
     // Cost: O(1).
     pub(crate) fn get(&self, index: usize) -> Option<Value> {
-        self.with_items(|items| items.get(index).cloned())
+        match self {
+            MapGrepItems::Live(array) => match array.view() {
+                crate::value::ValueView::Array(items, kind) => {
+                    let _guard = live_read_guard(array);
+                    let slot = items.get(index)?;
+                    Some(
+                        items
+                            .array_null_read(kind, index, slot)
+                            .unwrap_or_else(|| slot.clone()),
+                    )
+                }
+                _ => None,
+            },
+            _ => self.with_items(|items| items.get(index).cloned()),
+        }
     }
 
     /// A copy of the source elements `start..end` (clamped to the length).
@@ -219,13 +235,21 @@ impl MapGrepItems {
                     .unwrap_or_default()
             }
             MapGrepItems::Live(array) => match array.view() {
-                crate::value::ValueView::Array(items, _) => {
+                crate::value::ValueView::Array(items, kind) => {
                     let _guard = live_read_guard(array);
                     let end = end.min(items.len());
-                    items
-                        .get(start..end)
-                        .map(<[Value]>::to_vec)
-                        .unwrap_or_default()
+                    let Some(slots) = items.get(start..end) else {
+                        return Vec::new();
+                    };
+                    slots
+                        .iter()
+                        .enumerate()
+                        .map(|(i, slot)| {
+                            items
+                                .array_null_read(kind, start + i, slot)
+                                .unwrap_or_else(|| slot.clone())
+                        })
+                        .collect()
                 }
                 _ => Vec::new(),
             },

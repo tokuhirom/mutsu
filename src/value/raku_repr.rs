@@ -828,7 +828,7 @@ fn raku_value_node_into(v: &Value, out: &mut String) {
     let start = out.len();
     // A hole renders as the container's `is default(...)` value, not the
     // `Any` marker the slot holds (`items_with_default`).
-    raku_value_array_into(&items.items_with_default(), kind, v, out);
+    raku_value_array_into(&items.items_with_default(kind), kind, v, out);
     let had_cycle = ARRAY_CYCLE_FOUND.with(|f| f.get());
     SEEN_PTRS.with(|seen| {
         seen.borrow_mut().pop(ptr);
