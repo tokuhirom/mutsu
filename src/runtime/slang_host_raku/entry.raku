@@ -105,6 +105,24 @@ sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$blo
     # `FOREIGN-LANG` grammar), then re-runs that action against its real packages,
     # and binds the lexicals the action declared from what that run imported.
     if $m.ast.defined && $rule.split(':')[0] eq any(<package-declarator package_declarator>) {
+        # Hosted in process, the action already bound into the unit's own
+        # packages (ADR-19903, ADR-19959): the lexicals it declared are the
+        # values it imported, as rakudo binds them at parse time, the last
+        # import of a name winning (`:force`); nothing is replayed.
+        if $in-process {
+            my sub literal($value) {
+                RakuAST::Term::Declaration.new(RakuAST::Declaration::ResolvedConstant.new(:compile-time-value($value)))
+            }
+            my %last = $*R.imports.map({ .key => .value });
+            my @lexicals = $*R.imports.map(*.key).unique.map: -> $name {
+                RakuAST::Statement::Expression.new(expression => RakuAST::VarDeclaration::Term.new(
+                    name => RakuAST::Name.from-identifier($name),
+                    initializer => RakuAST::Initializer::Bind.new(literal(%last{$name}))))
+            };
+            # The declaration node itself has nothing left to do at run time:
+            # the action bound the package already.
+            return ($m.to, @lexicals ?? RakuAST::StatementList.new(|@lexicals) !! $m.ast);
+        }
         my @events = __mutsu_slang_action_events();
         if @events.elems {
             my sub literal($value) {

@@ -35,7 +35,6 @@ const CORE_CODE_REF_FUNCTION_NAMES: &[&str] = &[
     "split",
 ];
 
-pub(crate) use crate::builtin_functions::BUILTIN_FUNCTION_NAMES;
 
 impl Interpreter {
     /// `sprintf`/`printf` declare their format as `Str(Cool) $format`, and a

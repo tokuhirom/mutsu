@@ -281,6 +281,15 @@ impl Interpreter {
                 self.stack.push(result?);
                 return Ok(());
             }
+            if self.stack[target_idx].is_iteration_buffer_view() {
+                let target = self.stack[target_idx].clone();
+                let args: Vec<Value> = self.stack[target_idx + 1..].to_vec();
+                if let Some(result) = self.iteration_buffer_view_method(&target, &method, &args) {
+                    self.stack.truncate(target_idx);
+                    self.stack.push(result?);
+                    return Ok(());
+                }
+            }
         }
         // Whether the receiver is `Nil`, read before the impl consumes the
         // operands (the stack is `[.., target, args...]` here, so the target is

@@ -255,6 +255,19 @@ impl Interpreter {
                 new_val.clone()
             };
             let stored = obj_attrs.set_attribute_value(key, bound);
+            // A `Parameter`'s `$!flags` word is what it binds by, and its
+            // `optional` property is the word's `SIG_ELEM_IS_OPTIONAL` bit: a
+            // trait that sets the bit through the MOP (Deps' `is injected`)
+            // makes it optional for every reader, mixed-in roles included
+            // (#20089).
+            if key == crate::sym!("flags")
+                && let ValueView::Instance { class_name, .. } = obj.view()
+                && class_name == crate::sym!("Parameter")
+                && let ValueView::Int(bits) = new_val.deref_container().view()
+            {
+                let optional = bits & crate::value::sig_elem_flags::IS_OPTIONAL != 0;
+                obj_attrs.set_attribute_value(crate::sym!("optional"), Value::truth(optional));
+            }
             // An `is repr('CStruct')` object that owns a native body keeps the
             // field in C memory too (ADR-11209).
             self.cstruct_store_through(&obj_attrs, key, new_val);

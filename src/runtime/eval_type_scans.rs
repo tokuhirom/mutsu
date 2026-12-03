@@ -426,6 +426,9 @@ pub(super) struct TypeArgs<'a> {
     pub(super) declared: &'a HashSet<String>,
     captures: Captures,
     pub(super) found: Option<String>,
+    /// The line of the statement being walked, and of the argument found.
+    line: i64,
+    pub(super) found_line: i64,
 }
 
 impl<'a> TypeArgs<'a> {
@@ -435,6 +438,8 @@ impl<'a> TypeArgs<'a> {
             declared,
             captures: Captures::default(),
             found: None,
+            line: 1,
+            found_line: 1,
         }
     }
 
@@ -445,6 +450,7 @@ impl<'a> TypeArgs<'a> {
             self.found = self
                 .interp
                 .first_undeclared_type_arg(tc, self.declared, &self.captures);
+            self.found_line = self.line;
         }
     }
 }
@@ -453,6 +459,9 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if self.found.is_some() {
             return;
+        }
+        if let Stmt::SetLine(n, _) = stmt {
+            self.line = *n;
         }
         match stmt {
             Stmt::VarDecl {

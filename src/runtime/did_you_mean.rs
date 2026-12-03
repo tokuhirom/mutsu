@@ -1,6 +1,8 @@
 use crate::value::{RuntimeError, Value, ValueMap};
 
-/// Levenshtein edit distance between two strings.
+/// Levenshtein edit distance between two strings: the oracle the bounded
+/// form is tested against.
+#[cfg(test)]
 pub(crate) fn levenshtein_distance(a: &str, b: &str) -> usize {
     let a_len = a.chars().count();
     let b_len = b.chars().count();
@@ -28,7 +30,7 @@ pub(crate) fn levenshtein_distance(a: &str, b: &str) -> usize {
     prev_row[b_len]
 }
 
-/// [`levenshtein_distance`] when the answer only matters up to `max`: the
+/// The Levenshtein edit distance when the answer only matters up to `max`: the
 /// exact distance when it is at most `max`, otherwise some value above `max`.
 /// A row's minimum never decreases down the table, so once a whole row
 /// exceeds `max` the distance does too.

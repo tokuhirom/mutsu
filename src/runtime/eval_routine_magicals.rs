@@ -42,22 +42,29 @@ impl Interpreter {
     /// `check_eval_*` passes, on the snippet's own parsed statements — the
     /// caller's runtime routine stack is irrelevant (see the module docs).
     pub(crate) fn check_eval_routine_magicals(stmts: &[Stmt]) -> Result<(), RuntimeError> {
+        // rakudo looks `&?ROUTINE` up as a routine named `ROUTINE`, and
+        // reports it as one (#20060).
         match find_routine_magical_outside_routine(stmts) {
-            Some(name) => Err(RuntimeError::undeclared_symbols(format!(
-                "Undeclared name:\n    {name} used at line 1"
-            ))),
+            Some((name, line)) => Err(Interpreter::undeclared_routine_error(
+                name.trim_start_matches('?'),
+                line,
+                Vec::new(),
+            )),
             None => Ok(()),
         }
     }
 }
 
-/// The name of the first routine-scoped magical used outside a routine, or
+/// The name and line of the first routine-scoped magical used outside a routine, or
 /// `None` when every use is properly enclosed.
 // Cost: O(n), n = size of the AST.
-pub(crate) fn find_routine_magical_outside_routine(stmts: &[Stmt]) -> Option<String> {
-    let mut scan = RoutineMagicals::default();
+pub(crate) fn find_routine_magical_outside_routine(stmts: &[Stmt]) -> Option<(String, i64)> {
+    let mut scan = RoutineMagicals {
+        line: 1,
+        ..RoutineMagicals::default()
+    };
     walk_stmts(&mut scan, stmts);
-    scan.found
+    scan.found.map(|name| (name, scan.found_line))
 }
 
 #[derive(Default)]
@@ -65,6 +72,9 @@ struct RoutineMagicals {
     /// Whether a routine lexically encloses the current node.
     in_routine: bool,
     found: Option<String>,
+    /// The line of the statement being walked, and of the use found.
+    line: i64,
+    found_line: i64,
 }
 
 impl RoutineMagicals {
@@ -79,6 +89,9 @@ impl<'ast> Visit<'ast> for RoutineMagicals {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if self.found.is_some() {
             return;
+        }
+        if let Stmt::SetLine(n, _) = stmt {
+            self.line = *n;
         }
         match stmt {
             // Routine boundaries: everything below them has an enclosing
@@ -104,6 +117,7 @@ impl<'ast> Visit<'ast> for RoutineMagicals {
             Expr::CodeVar(name) if name == "?ROUTINE" => {
                 if !self.in_routine {
                     self.found = Some(name.clone());
+                    self.found_line = self.line;
                 }
             }
             // `AnonSub` carries `is_block`, which separates a bare block `{ }`

@@ -90,10 +90,3 @@ pub(super) const COMPILER_SPECIAL_CALL_NAMES: &[&str] = &[
     "done",
     "temp",
 ];
-
-/// Phaser names, offered as suggestions for a lowercase typo (`begin` →
-/// "Did you mean 'BEGIN'?", matching rakudo).
-pub(crate) const PHASER_SUGGESTION_NAMES: &[&str] = &[
-    "BEGIN", "CHECK", "INIT", "END", "ENTER", "LEAVE", "KEEP", "UNDO", "FIRST", "NEXT", "LAST",
-    "PRE", "POST", "QUIT", "CLOSE",
-];

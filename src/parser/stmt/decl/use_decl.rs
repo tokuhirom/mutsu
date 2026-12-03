@@ -457,6 +457,15 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         site != 0 || matches!(&use_stmt, Stmt::Use { module, arg: None, .. } if module == "Test");
     if loads_for_begin && !empty_import && use_stmt_condition_free(&use_stmt) {
         super::super::simple::note_parse_time_use(&use_stmt);
+        // A top-level `use` the loader took imports now too, as rakudo
+        // imports at BEGIN time (ADR-17558 §7.19).
+        if site != 0
+            && let Err(error) = super::super::simple::import_unit_use(&use_stmt)
+        {
+            let message = error.message.to_string();
+            crate::compile_time_loader::note_failure(error);
+            return Err(PError::fatal_at(message, input));
+        }
     }
     let stmt = if let Some(proto) = inline_proto {
         crate::parser::stmt::control::parsed_block::finish_total(

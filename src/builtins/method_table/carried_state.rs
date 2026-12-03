@@ -36,6 +36,10 @@ pub(crate) fn owners_of(target: &Value) -> Option<&'static [&'static str]> {
     if target.is_lazy_match_value() {
         return None;
     }
+    // `IterationBuffer` itself is a view of a storage node (ADR-12700).
+    if target.is_iteration_buffer_view() {
+        return Some(ITERATION_BUFFER);
+    }
     let ValueView::Instance {
         class_name,
         attributes,

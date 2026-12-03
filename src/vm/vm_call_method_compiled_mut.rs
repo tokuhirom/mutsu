@@ -243,11 +243,13 @@ impl Interpreter {
             return result;
         }
         // Native Failure construction (mut path twin of the above).
+        // A class derived from `Failure` inherits this constructor unless it
+        // declares its own `new` (#20062).
         if let Some(class_name) = new_on_package
-            && crate::value::failure_class::is_failure_class(class_name)
+            && self.failure_new_applies(class_name)
         {
             self.dispatch.method_dispatch_pure = true;
-            return self.build_native_failure_value(&args);
+            return self.build_native_failure_of(class_name, &args);
         }
         // Native Seq construction (mut path twin of the above).
         if let Some(class_name) = new_on_package

@@ -59,6 +59,149 @@ impl Interpreter {
         true
     }
 
+    /// Perform the import of `use_stmt`, a top-level `use` of the program the
+    /// parse loaded, now (ADR-17558 §7.19): the statement runs as the prologue
+    /// would run it, and its module is loaded already, so running it only
+    /// imports. The prologue's run of the same `use` later finds the names in
+    /// place.
+    // Cost: the import.
+    pub(crate) fn import_parse_time_use(&mut self, use_stmt: &Stmt) -> Result<(), RuntimeError> {
+        if !crate::runtime::compile_time_begin::is_program_parse() {
+            return Ok(());
+        }
+        let suspended = crate::parser::unit_state::suspend();
+        let lowered = crate::rakuast::frontend::finish_unit(vec![use_stmt.clone()]);
+        let Ok(lowered) = lowered else {
+            return Ok(());
+        };
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered);
+        let before: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
+        let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
+        drop(suspended);
+        // What the import added is the importing unit's: record it, so module
+        // code never sees it (`hide_parse_time_imports`).
+        let added: Vec<(Symbol, Value)> = self
+            .env
+            .iter()
+            .filter(|(key, _)| !before.contains(key))
+            .map(|(key, value)| (*key, value.clone()))
+            .collect();
+        self.module.parse_time_import_overlay.extend(added);
+        result.map(|_| ())
+    }
+
+    /// Compile `stmts`, top-level statements of the program the parse runs
+    /// ahead of the unit's run, as the unit's own compile does (`run_unit`):
+    /// each top-level `use` fills the program unit's lexical import set, so
+    /// the plain routines it imports bind there, for the unit's own code,
+    /// rather than being aliased into the shared routine registry, where the
+    /// code of every module loaded or run later would find them by name
+    /// (ADR-17558 §7.19).
+    // Cost: the compilation of `stmts`.
+    pub(super) fn compile_program_fragment(
+        &self,
+        stmts: &[Stmt],
+    ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
+        let mut compiler = crate::compiler::Compiler::new();
+        compiler.set_current_package(self.current_package());
+        compiler.is_mainline = true;
+        compiler.defer_unit_lexical_use_sets(stmts, false);
+        compiler.compile(stmts)
+    }
+
+    /// Take the program's parse-time imports out of the env, for a module
+    /// that loads during the parse: module code never sees its importer's
+    /// imports (ADR-17558 §7.19). Hand the result to
+    /// [`Self::restore_parse_time_imports`].
+    // Cost: O(i), i = the entries the parse-time imports added.
+    pub(crate) fn hide_parse_time_imports(&mut self) -> Vec<(Symbol, Value)> {
+        let overlay = std::mem::take(&mut self.module.parse_time_import_overlay);
+        for (key, _) in &overlay {
+            self.env.remove_sym(*key);
+        }
+        overlay
+    }
+
+    /// Put back what [`Self::hide_parse_time_imports`] took out.
+    // Cost: O(i), i = those entries.
+    pub(crate) fn restore_parse_time_imports(&mut self, overlay: Vec<(Symbol, Value)>) {
+        for (key, value) in &overlay {
+            self.env.insert_sym(*key, value.clone());
+        }
+        self.module.parse_time_import_overlay = overlay;
+    }
+
+    /// Run `body` with the program's parse-time imports hidden: a module that
+    /// loads in it never sees its importer's imports (ADR-17558 §7.19).
+    // Cost: O(i) around `body`, i = the entries the parse-time imports added;
+    // O(1) when there are none.
+    pub(crate) fn with_parse_time_imports_hidden<T>(
+        &mut self,
+        body: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if self.module.parse_time_import_overlay.is_empty() {
+            return body(self);
+        }
+        let hidden = self.hide_parse_time_imports();
+        let result = body(self);
+        self.restore_parse_time_imports(hidden);
+        result
+    }
+
+    /// Drop the program's parse-time imports when its parse ends: the unit's
+    /// run performs each `use`'s import into its mainline scope, where module
+    /// code does not see it (ADR-17558 §7.19).
+    // Cost: O(i), i = the entries the parse-time imports added.
+    pub(crate) fn drop_parse_time_imports(&mut self) {
+        drop(self.hide_parse_time_imports());
+    }
+
+    /// Declare and compose `decl`, a package declaration of the program the
+    /// parser just closed whose body ran a declarator slang action in process
+    /// (ADR-19959 slice 2). It registers as the unit's own declaration would,
+    /// and the unit's `RegisterDecl` for it adopts the composed package
+    /// (`parse_composed_packages`). Whether it was composed.
+    // Cost: the compilation and registration of the declaration.
+    pub(crate) fn compose_parse_time_package(&mut self, decl: &Stmt, uses: &[Stmt]) -> bool {
+        if !crate::runtime::compile_time_begin::is_program_parse() {
+            return false;
+        }
+        let Stmt::ClassDecl {
+            name,
+            is_lexical: false,
+            name_expr: None,
+            ..
+        } = decl
+        else {
+            return false;
+        };
+        let suspended = crate::parser::unit_state::suspend();
+        // The unit's parse-time `use`s run first, as the prologue runs them
+        // ahead of the declaration: their modules are loaded, so running one
+        // only imports (an `EXPORTHOW` declarator's HOW, the routines the
+        // body calls).
+        let mut program: Vec<Stmt> = uses.to_vec();
+        program.push(decl.clone());
+        let lowered = crate::rakuast::frontend::finish_unit(program);
+        let Ok(lowered) = lowered else {
+            return false;
+        };
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered);
+        let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
+        drop(suspended);
+        if result.is_err() {
+            return false;
+        }
+        // The name `RegisterDecl` registers it under: bare in `GLOBAL`.
+        let fq = if self.current_package_is_global_name() {
+            *name
+        } else {
+            Symbol::intern(self.current_package_qualified(name.resolve()))
+        };
+        self.dispatch.parse_composed_packages.insert(fq);
+        true
+    }
+
     /// The routine `&name` resolves to at this point of the program's parse:
     /// one the unit installed at parse time, or one an earlier parse-time
     /// `use` imported.

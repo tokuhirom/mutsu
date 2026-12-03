@@ -1611,6 +1611,20 @@ impl Interpreter {
                     self.set_pending_call_arg_sources(Some(rw_sources));
                 }
             }
+            // A candidate whose match runs a predicate joined the frame
+            // unmatched: match it now, against the arguments it is called
+            // with, and defer past it when it does not bind (#20076).
+            if self.deferral_match_runs_predicate(&method_def)
+                && !self.deferred_method_candidate_binds(
+                    &receiver_class,
+                    &method_def,
+                    &call_args,
+                    &invocant,
+                )?
+            {
+                self.set_pending_call_arg_sources(None);
+                return self.dispatch_next_candidate(func_name, None, tail_call);
+            }
             // The first method candidate runs as compiled bytecode (VM slots), so
             // its exit flush reads its rw-param slot. Capture its frame code now to
             // write the chain's final value into that slot after the redispatch.
@@ -1866,6 +1880,14 @@ impl Interpreter {
                 // its own to offer.
                 let empty_fns = crate::opcode::CompiledFns::default();
                 let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
+                // The match above just ran this candidate's `where` clauses and
+                // subset predicates against `call_args`: the bind trusts that
+                // verdict, as a resolved winner's does, so a `where` runs once
+                // per deferral, as in rakudo (#20064).
+                self.pending_skip_constraint_recheck = next_def
+                    .param_defs
+                    .iter()
+                    .any(|pd| self.param_runs_constraint_predicate(pd));
                 self.call_compiled_function_named(
                     &cf,
                     call_args.clone(),

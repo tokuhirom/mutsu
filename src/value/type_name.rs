@@ -24,6 +24,11 @@ pub(crate) fn value_type_name(value: &Value) -> &'static str {
     if value.as_bool().is_some() {
         return "Bool";
     }
+    // An `IterationBuffer` is a view of a list's storage node (ADR-12700),
+    // never the `List` its `ValueView` decodes as.
+    if value.is_iteration_buffer_view() {
+        return "IterationBuffer";
+    }
     match value.view() {
         // A `VarRef` is a transient binder wrapper, not a type: report the type
         // of the variable's value.

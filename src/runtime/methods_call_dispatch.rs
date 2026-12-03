@@ -121,6 +121,11 @@ impl Interpreter {
         // drops, so only the dispatch work itself can still be holding one
         // (`crate::profile::region`).
         let _region = crate::profile::enter(crate::profile::Region::MethodDispatch);
+        // An `IterationBuffer` (a storage view, ADR-12700) answers its own
+        // rows, not the `List` its storage decodes as.
+        if let Some(result) = self.iteration_buffer_view_method(&target, method, &args) {
+            return result;
+        }
         // A `create_type` type object with an installed method cache answers
         // from it (`Metamodel::Primitives.install_method_cache`).
         if let Some(cached) = self.custom_type_cached_method(&target, method) {

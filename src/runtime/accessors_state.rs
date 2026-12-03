@@ -1655,10 +1655,13 @@ impl Interpreter {
             let owner = *owner;
             // Reuse only the resolved winner's successful applicability test;
             // every other multi candidate still needs its own signature match.
+            // A candidate whose match runs a `where`/subset predicate is
+            // matched only when the chain reaches it (#20076).
             if !def.is_multi
                 || matched_winner.is_some_and(|(matched_owner, fp)| {
                     owner == matched_owner && self.method_def_fingerprint(def) == fp
                 })
+                || self.deferral_match_runs_predicate(def)
                 || self.method_args_match_for_invocant(
                     receiver_class,
                     def,

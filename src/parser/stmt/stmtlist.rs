@@ -600,8 +600,21 @@ fn stmt_list_inner(
         let line_valid = crate::parser::primary::is_within_original_source(r);
         let input_before_stmt = r;
         let attempt = trace::begin(r, line, allow_mainline_capture && stmts.is_empty());
+        let declarator_actions_before = crate::compile_time_loader::declarator_actions();
         match statement(r) {
             Ok((r, stmt)) => {
+                // A package whose body ran a declarator slang action in
+                // process composes now, as rakudo composes it when its body
+                // closes (ADR-19959 slice 2).
+                if matches!(stmt, Stmt::ClassDecl { .. })
+                    && crate::compile_time_loader::declarator_actions() != declarator_actions_before
+                    && super::simple::statement_package().is_none()
+                {
+                    crate::compile_time_loader::compose_package(
+                        &stmt,
+                        &super::simple::unit_parse_time_uses(),
+                    );
+                }
                 let consumed_raw = source_tail(input_before_stmt, r).map_or("", |t| t.before());
                 let consumed = consumed_raw.trim_end();
                 // In Raku, after a statement-ending block (e.g. `sub f { 3 }`),

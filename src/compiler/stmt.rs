@@ -3597,6 +3597,15 @@ impl Compiler {
                                 None => self.compile_expr(topic),
                             }
                         }
+                        // A method call topic (`given $obj.attr`) asks an `is rw`
+                        // accessor for the attribute's container, so the topic
+                        // aliases it rw, as in rakudo (#20067). Any other method,
+                        // and a read-only accessor, ignores the marker and answers
+                        // the value.
+                        Expr::MethodCall { args, .. } if args.is_empty() => {
+                            self.compile_expr(topic);
+                            self.mark_trailing_method_call_as_accessor_ref();
+                        }
                         _ => self.compile_expr(topic),
                     }
                     // `given my $x = EXPR` (a scalar declaration used as the topic)

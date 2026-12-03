@@ -384,6 +384,12 @@ fn gist_into(value: &Value, out: &mut String) {
         out.push_str(&rendered);
         return;
     }
+    // An `IterationBuffer`'s gist is its `.raku` (rakudo renders the
+    // elements with `.raku` in both, ADR-12700).
+    if value.is_iteration_buffer_view() {
+        out.push_str(&crate::value::raku_repr::raku_value(value));
+        return;
+    }
     match value.view() {
         ValueView::Array(d, crate::value::ArrayKind::Lazy) if !d.lazy_tail_done() => {
             out.push_str(&gist_value_node(value))

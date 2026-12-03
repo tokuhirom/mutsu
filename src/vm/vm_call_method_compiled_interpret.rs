@@ -237,11 +237,13 @@ impl Interpreter {
         // from the registry), no FS / process / user code. Built via the single
         // `build_native_failure_value` impl the interpreter's
         // `dispatch_new_and_constructors` arm also delegates to.
+        // A class derived from `Failure` inherits this constructor unless it
+        // declares its own `new` (#20062).
         if let Some(class_name) = new_on_package
-            && crate::value::failure_class::is_failure_class(class_name)
+            && self.failure_new_applies(class_name)
         {
             self.dispatch.method_dispatch_pure = true;
-            return self.build_native_failure_value(&args);
+            return self.build_native_failure_of(class_name, &args);
         }
         // Native Seq construction: `Seq.new($iterator?)` — registers the
         // iterator into the VM-owned predictive/deferred carrier tables (no
