@@ -1312,15 +1312,18 @@ impl Interpreter {
             let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
             // A `return` ends the submethod, as it does when the role is
             // composed into a class; it is not an error of the composition.
+            // One an outer `CATCH` raised at the throw site inside the body
+            // (ADR-19969) returns from that handler's routine instead, and
+            // passes on (#20090).
             if let Err(e) = self.run_compiled_block_raw(cc, fns_ref)
-                && !e.is_return()
+                && !Self::ends_role_submethod(&e)
             {
                 self.end_scoped_fixtures(fixtures_mark);
                 self.restore_env_self(saved_self);
                 return Err(e);
             }
         } else if let Err(e) = self.eval_block_value(&def.body)
-            && !e.is_return()
+            && !Self::ends_role_submethod(&e)
         {
             self.end_scoped_fixtures(fixtures_mark);
             self.restore_env_self(saved_self);
@@ -1366,5 +1369,16 @@ fn attr_env_key(sigil: char, attr_name: &str) -> String {
         format!("!{attr_name}")
     } else {
         format!("{sigil}!{attr_name}")
+    }
+}
+
+impl Interpreter {
+    /// Whether `err` is the role submethod's own `return`, which ends the
+    /// submethod: not a `return` an outer `CATCH` raised while handling an
+    /// exception thrown inside it, which belongs to that handler's routine
+    /// (`RuntimeError::is_outer_catch_return`).
+    // Cost: O(1).
+    fn ends_role_submethod(err: &RuntimeError) -> bool {
+        err.is_return() && !err.is_outer_catch_return()
     }
 }
