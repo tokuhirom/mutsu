@@ -2189,10 +2189,20 @@ impl Interpreter {
                         // a pipe over one) is `.is-lazy` False and
                         // materializes eagerly.
                         if list.preserve_lazy_on_array_assign() {
-                            // Already the array's flagged list (`our @A = ...`
-                            // flagged it before duplicating, #17035): keep the
-                            // same list so every store of it shares one cache.
-                            self.lazy_array_value_shared(&raw_popped, &list, name)
+                            if list.in_array_context()
+                                || Self::is_destructure_staging_temp(name)
+                            {
+                                // Already the array's flagged list (`our @A = ...`
+                                // flagged it before duplicating, #17035): keep the
+                                // same list so every store of it shares one cache.
+                                // The destructuring staging temp is the RHS list
+                                // itself.
+                                self.lazy_array_value_shared(&raw_popped, &list, name)
+                            } else {
+                                // The array itself, its elements still to come
+                                // from the list (ADR-19760).
+                                Self::lazy_tailed_array(raw_popped.clone())
+                            }
                         } else {
                             let forced = self.force_lazy_list_vm(&list)?;
                             Value::real_array(self.decay_nil_vec_elements(forced))
