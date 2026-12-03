@@ -703,9 +703,9 @@ pub(crate) fn parse_slang_shim_production<'a>(
                 crate::ast::parsed::BlockParams::None,
             )
             .and_then(|(rest, block)| {
-                crate::parser::stmt::control::finish(
-                    crate::ast::parsed::ParsedStmt::BareBlock(block),
-                )
+                crate::parser::stmt::control::finish(crate::ast::parsed::ParsedStmt::BareBlock(
+                    block,
+                ))
                 .map(|stmt| (rest, stmt))
                 .map_err(PError::from_typed)
             }),
