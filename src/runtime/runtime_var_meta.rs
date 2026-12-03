@@ -396,13 +396,8 @@ impl Interpreter {
                 return;
             }
             self.env.remove_sym(Self::type_meta_key_for_sym(name_sym));
-            // Only a `%` name ever has a hash-key entry; for any other the
-            // removal is a guaranteed miss that still walks the scoped env
-            // chain to decide on a tombstone (#20135).
-            if Self::may_carry_hash_key_meta(name) {
-                self.env
-                    .remove_sym(Self::hash_key_meta_key_for_sym(name_sym));
-            }
+            self.env
+                .remove_sym(Self::hash_key_meta_key_for_sym(name_sym));
         }
     }
 
