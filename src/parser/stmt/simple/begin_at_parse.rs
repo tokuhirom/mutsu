@@ -302,3 +302,9 @@ pub(in crate::parser) fn restore_parse_time_uses(
     UNIT_VARS.with(|saved| *saved.borrow_mut() = vars);
     UNIT_SUB_NAMES.with(|saved| *saved.borrow_mut() = sub_names);
 }
+
+/// The unit's parse-time `use` statements so far ([`UNIT_PARSE_TIME_USES`]).
+// Cost: O(u), u = those statements.
+pub(in crate::parser) fn unit_parse_time_uses() -> Vec<Stmt> {
+    UNIT_PARSE_TIME_USES.with(|uses| uses.borrow().clone())
+}

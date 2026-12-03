@@ -59,6 +59,55 @@ impl Interpreter {
         true
     }
 
+    /// Declare and compose `decl`, a package declaration of the program the
+    /// parser just closed whose body ran a declarator slang action in process
+    /// (ADR-19959 slice 2). It registers as the unit's own declaration would,
+    /// and the unit's `RegisterDecl` for it adopts the composed package
+    /// (`parse_composed_packages`). Whether it was composed.
+    // Cost: the compilation and registration of the declaration.
+    pub(crate) fn compose_parse_time_package(&mut self, decl: &Stmt, uses: &[Stmt]) -> bool {
+        if !crate::runtime::compile_time_begin::is_program_parse() {
+            return false;
+        }
+        let Stmt::ClassDecl {
+            name,
+            is_lexical: false,
+            name_expr: None,
+            ..
+        } = decl
+        else {
+            return false;
+        };
+        let suspended = crate::parser::unit_state::suspend();
+        // The unit's parse-time `use`s run first, as the prologue runs them
+        // ahead of the declaration: their modules are loaded, so running one
+        // only imports (an `EXPORTHOW` declarator's HOW, the routines the
+        // body calls).
+        let mut program: Vec<Stmt> = uses.to_vec();
+        program.push(decl.clone());
+        let lowered = crate::rakuast::frontend::finish_unit(program);
+        let Ok(lowered) = lowered else {
+            return false;
+        };
+        let mut compiler = crate::compiler::Compiler::new();
+        compiler.set_current_package(self.current_package());
+        compiler.is_mainline = true;
+        let (code, compiled_fns) = compiler.compile(&lowered);
+        let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
+        drop(suspended);
+        if result.is_err() {
+            return false;
+        }
+        // The name `RegisterDecl` registers it under: bare in `GLOBAL`.
+        let fq = if self.current_package_is_global_name() {
+            *name
+        } else {
+            Symbol::intern(self.current_package_qualified(name.resolve()))
+        };
+        self.dispatch.parse_composed_packages.insert(fq);
+        true
+    }
+
     /// The routine `&name` resolves to at this point of the program's parse:
     /// one the unit installed at parse time, or one an earlier parse-time
     /// `use` imported.

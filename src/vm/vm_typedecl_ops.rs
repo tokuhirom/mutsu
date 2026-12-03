@@ -277,6 +277,17 @@ impl Interpreter {
                     .to_string()
             };
             let qualified_sym = Symbol::intern(&qualified_name);
+            // A package the program's parse composed when it closed it
+            // (ADR-19959 slice 2) is that package: the unit declares it no
+            // second time (its hoisted registration and the one in place).
+            if !*is_lexical
+                && !self.dispatch.parse_composed_packages.is_empty()
+                && self.dispatch.parse_composed_packages.contains(&qualified_sym)
+                && self.has_class(&qualified_name)
+            {
+                self.types.last_registered_class_key = Some(qualified_name);
+                return Ok(());
+            }
             let resolved_is_qualified = crate::qualified::is_qualified(resolved_sym);
             // `unit class Foo::Bar; class Foo::Bar { }`: the written name
             // already denotes a class, and the nested one takes it over.

@@ -188,6 +188,16 @@ pub(crate) trait CompileTimeLoader {
     /// runs. Whether it was installed.
     fn install_sub(&mut self, decl: &crate::ast::Stmt) -> bool;
 
+    /// Declare and compose `decl`, a package declaration the parser just
+    /// closed whose body ran a declarator slang action in process, now, as
+    /// rakudo composes a package when its body closes (ADR-19959 slice 2):
+    /// the action's effects and the package's `compose` then interleave as on
+    /// rakudo. The unit adopts the composed package when it runs. Whether it
+    /// was composed.
+    /// `uses` are the unit's parse-time `use` statements before it, which
+    /// the declaration may need (an `EXPORTHOW` declarator's HOW).
+    fn compose_package(&mut self, decl: &crate::ast::Stmt, uses: &[crate::ast::Stmt]) -> bool;
+
     /// The routine `&name` resolves to at this point of the parse: one the
     /// unit installed at parse time or one an earlier parse-time `use`
     /// imported (ADR-19959 slice 1).
@@ -295,6 +305,32 @@ pub(crate) fn run_begin(begin: &crate::ast::Stmt, unit: &UnitAtParse<'_>) -> Beg
 // Cost: O(1) when there is no loader; the analysis and the install otherwise.
 pub(crate) fn install_sub(decl: &crate::ast::Stmt) -> bool {
     with_loader(|loader| loader.install_sub(decl)).unwrap_or(false)
+}
+
+/// Ask this thread's current loader to compose a package declaration the
+/// parser just closed (see [`CompileTimeLoader::compose_package`]).
+// Cost: O(1) when there is no loader; the package's registration otherwise.
+pub(crate) fn compose_package(decl: &crate::ast::Stmt, uses: &[crate::ast::Stmt]) -> bool {
+    with_loader(|loader| loader.compose_package(decl, uses)).unwrap_or(false)
+}
+
+thread_local! {
+    /// How many declarator slang actions an in-process host has run on this
+    /// thread (ADR-19959 slice 2): a package whose body ran one composes when
+    /// the parser closes it.
+    static DECLARATOR_ACTIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Note that an in-process slang host ran a declarator production's action.
+// Cost: O(1).
+pub(crate) fn note_declarator_action() {
+    DECLARATOR_ACTIONS.with(|count| count.set(count.get() + 1));
+}
+
+/// How many declarator actions in-process hosts have run so far on this thread.
+// Cost: O(1).
+pub(crate) fn declarator_actions() -> u64 {
+    DECLARATOR_ACTIONS.with(std::cell::Cell::get)
 }
 
 /// The routine `&name` resolves to at this point of the parse (see

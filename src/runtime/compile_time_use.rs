@@ -248,6 +248,11 @@ impl CompileTimeLoader for Interpreter {
         self.install_parse_time_sub(decl)
     }
 
+    // Cost: the package's registration.
+    fn compose_package(&mut self, decl: &Stmt, uses: &[Stmt]) -> bool {
+        self.compose_parse_time_package(decl, uses)
+    }
+
     // Cost: O(1).
     fn parse_time_routine(&mut self, name: &str) -> Option<Value> {
         self.parse_time_routine_value(name)

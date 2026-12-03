@@ -80,7 +80,7 @@ impl Interpreter {
         // TODO: declare and compose a package when the parser closes its body
         // (ADR-19959); then declarator slangs are hosted here, their
         // meta-objects minted at parse time (ADR-19903), and the replays go.
-        if hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
+        if std::env::var_os("MUTSU_TMP_DECL_IN_PROCESS").is_none() && hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
             return Ok(());
         }
 
