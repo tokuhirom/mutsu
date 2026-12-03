@@ -1,7 +1,7 @@
 # ADR-19760: An `Array` carries its unreified lazy tail; `@a = <lazy>` stores into the same `ArrayData`
 
-- **Status**: Accepted (2026-12-03, the maintainer approved PR #19984); §6 amendment Proposed
-  (2026-12-03)
+- **Status**: Accepted (2026-12-03, the maintainer approved PR #19984); §6 amendment Accepted
+  (2026-12-03, the maintainer chose Option C on PR #20132)
 - **Issue**: [#19760](https://github.com/tokuhirom/mutsu/issues/19760)
 - **Related**: [ADR-0034](0034-seq-reification-is-in-place-and-distinct-from-consumption.md),
   [ADR-0119](0119-seq-sources-pulled-a-prefix-at-a-time.md),
@@ -144,7 +144,7 @@ Each stage is a green PR.
   `ArrayData`. Rejected for now. D2's explicit VM-layer primitive keeps that re-entry visible at
   each call site.
 
-## 6. Amendment (Proposed, 2026-12-03): how a lazy-tailed `Array` is read, before S3
+## 6. Amendment (Accepted, 2026-12-03): how a lazy-tailed `Array` is read, before S3
 
 ### 6.1 Where S2 left things
 
