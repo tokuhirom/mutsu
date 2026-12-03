@@ -142,6 +142,24 @@ impl Interpreter {
         ))
     }
 
+    /// Whether the routine whose `code` is running was called from a site
+    /// that reads its result only for its value
+    /// ([`crate::runtime::RoutineFrame::value_only_result`]): its frame is the
+    /// innermost one not an inlined block, and it runs this very code. A
+    /// block or a closure has frames (and code) of its own, so it never
+    /// matches its enclosing routine's mark (#20099).
+    // Cost: O(b), b = inlined-block frames above the routine's own (usually 0).
+    pub(super) fn routine_result_value_only(&self, code: &CompiledCode) -> bool {
+        let code_ptr = code as *const CompiledCode as usize;
+        for frame in self.routine_stack().iter().rev() {
+            if frame.is_inlined_block {
+                continue;
+            }
+            return frame.value_only_result && frame.code == code_ptr;
+        }
+        false
+    }
+
     /// Seat a containerless value in the binding's own immutable home when
     /// doing so preserves its iteration and itemization semantics.
     // Cost: O(1).

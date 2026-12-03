@@ -865,12 +865,19 @@ impl Compiler {
             }
             let native_unsigned = self.native_int_binary_mode(left, right, &opcode);
             self.compile_expr(left);
+            let left_call = self.last_call_func_ip();
             // `but`/`does` with a role initializer (`X but R(v)`, `99 does
             // R(v)`); the `does`+variable path above does the same.
             if matches!(op, TokenKind::Ident(name) if name == "but" || name == "does") {
                 self.compile_mixin_rhs(right);
             } else {
                 self.compile_expr(right);
+            }
+            let right_call = self.last_call_func_ip();
+            if Self::reads_operand_values_only(&opcode) && native_unsigned.is_none() {
+                for ip in [left_call, right_call].into_iter().flatten() {
+                    self.mark_call_result_value_only(ip);
+                }
             }
             // For `!=` between native int typed variables, emit a native-aware
             // opcode that replicates Rakudo's MoarVM behaviour: cross-signed

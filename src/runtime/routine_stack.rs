@@ -407,6 +407,7 @@ mod tests {
             fixtures: 0,
             unit_scoped: false,
             fixtures_floor: 0,
+            value_only_result: false,
         }
     }
 
