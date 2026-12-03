@@ -114,6 +114,11 @@ impl Interpreter {
         }
         slot.bail_streak.store(0, Relaxed);
         self.stack.truncate(base);
+        // A parameter returned bare is its read-only Scalar (ADR-19288
+        // amendment A2), as `OpCode::ReadonlyParamCell` makes it.
+        if ctx.ret_param != 0 {
+            return Some(Self::readonly_param_cell(Value::int(r)));
+        }
         Some(Value::int(r))
     }
 
@@ -201,6 +206,7 @@ pub(super) fn fresh_kernel_ctx() -> super::vm_kernel_compile::KernelCtx {
         depth: 0,
         poll: super::vm_kernel_compile::POLL_EVERY,
         depth_limit,
+        ret_param: 0,
     }
 }
 

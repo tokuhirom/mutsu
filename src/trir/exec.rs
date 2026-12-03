@@ -287,6 +287,13 @@ impl Interpreter {
                     let v = f(self.ipop());
                     self.trir.os.push(Value::num(v));
                 }
+                // Cost: O(1).
+                TrOp::ReadonlyParamCell => {
+                    let v = self.opop();
+                    self.trir
+                        .os
+                        .push(crate::runtime::Interpreter::readonly_param_cell(v));
+                }
                 TrOp::WrapI { bits, signed } => {
                     let v = self.ipop();
                     self.trir

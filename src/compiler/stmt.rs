@@ -3456,6 +3456,14 @@ impl Compiler {
                 ) {
                     self.code.emit(OpCode::NormalizeReturnSlip);
                 }
+                // `return $k` of a plain parameter hands out the parameter's
+                // read-only Scalar, as the bare tail does (#17094).
+                if let Expr::Var(name) = expr
+                    && self.return_is_routine()
+                    && self.readonly_return_params.contains(name.as_str())
+                {
+                    self.code.emit(OpCode::ReadonlyParamCell);
+                }
                 if self.return_is_routine() {
                     self.code.emit(OpCode::Return);
                 } else {
@@ -3684,7 +3692,7 @@ impl Compiler {
                     // `given @a` / `given 42` / `given expr()` are read-only (Raku
                     // errors on `$_ = ...`).
                     topic_readonly = !is_copy_topic
-                        && !matches!(topic, Expr::Var(_))
+                        && !matches!(topic, Expr::Var(name) if !self.with_value_temps.contains(name))
                         && topic_decl_scalar.is_none()
                         && !(scalar_assignment_topic && tagged_source);
                 }

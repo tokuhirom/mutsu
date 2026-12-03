@@ -1150,6 +1150,7 @@ mod helpers_method_body;
 mod literal_index_assign;
 mod method_body_captures;
 mod pending_dynamics;
+pub(crate) mod readonly_return_params;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
@@ -1477,6 +1478,11 @@ pub(crate) struct Compiler {
     /// direct read boxes (`SmartMatchLhs::Var::boxed_native`). A parameter of
     /// the same name removes the entry.
     boxed_native_scalars: HashSet<String>,
+    /// The `with` temps (`__with_tmp_N`) whose condition is a value
+    /// expression, not a location: a literal, an operator, a routine or method
+    /// call. The `given` over such a temp binds a read-only topic (#20087);
+    /// an `is rw` call still hands back its container, which the op aliases.
+    with_value_temps: HashSet<String>,
     /// How the atomic routine being compiled was spelled at its call site, and
     /// whether it is an integer-only `nqp::` op. Set around the lowering of the
     /// call by `with_atomic_spelling`; read by `atomic_target.rs`.
@@ -1821,6 +1827,11 @@ pub(crate) struct Compiler {
     /// The plain (non-`rw`/`raw`/`copy`) scalar parameters of a Block body:
     /// a bare tail naming one reads its value (see [`Self::rw_tail_block`]).
     block_value_params: std::collections::HashSet<String>,
+    /// The routine's or block's parameters whose bare read as the return
+    /// value (the tail, or `return $k`) is a fresh read-only `Scalar`
+    /// (`OpCode::ReadonlyParamCell`, #17094; see the
+    /// `readonly_return_params` module).
+    readonly_return_params: std::collections::HashSet<String>,
     /// ADR-0059 Slice 2, extended to conditionals (#9060): set while compiling
     /// the value-position branches of an `if`/`elsif`/`else` that IS the tail
     /// of an `is rw` routine body. The taken branch's own tail expression is
@@ -2371,6 +2382,7 @@ impl Compiler {
             type_shells_after: 0,
             local_types: HashMap::new(),
             boxed_native_scalars: HashSet::new(),
+            with_value_temps: HashSet::new(),
             atomic_spelling: None,
             provably_bare_receiver_vars: HashSet::new(),
             native_rw_params: HashSet::new(),
@@ -2432,6 +2444,7 @@ impl Compiler {
             tail_raw_receiver: false,
             sigilless_bind_verdicts: 0,
             block_value_params: std::collections::HashSet::new(),
+            readonly_return_params: std::collections::HashSet::new(),
             rw_tail_branch: false,
             pending_rw_arg_list_callee: None,
             bind_target_direct: false,

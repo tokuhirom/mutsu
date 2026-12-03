@@ -137,6 +137,10 @@ pub(crate) enum TrOp {
     BoxI,
     /// Pop the num bank, push it boxed as a `Num`.
     BoxN,
+    /// Pop a boxed value, push a fresh read-only `Scalar` around it: a plain
+    /// parameter returned as the routine's value (#17094), the
+    /// `OpCode::ReadonlyParamCell` of the bytecode path.
+    ReadonlyParamCell,
     /// Pop a boxed value, push its integer. Errors if it is not one — the
     /// checked boundary op of ADR-0110 §3.2.
     UnboxI,

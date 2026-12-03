@@ -570,7 +570,7 @@ impl Interpreter {
                 }
                 let backing = crate::runtime::nqp_backing::nqp_backing_array(&target);
                 if let Some(ValueView::Array(items, _)) = backing.as_ref().map(Value::view) {
-                    crate::runtime::nqp_backing::setelems_items(&target, &items, n);
+                    crate::runtime::nqp_backing::setelems_items(&items, n);
                     return Some(Ok(target.clone()));
                 }
                 Ok(target)

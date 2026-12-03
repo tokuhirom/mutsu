@@ -1523,6 +1523,15 @@ impl Interpreter {
         return_smiley: Option<crate::opcode::TypeSmiley>,
         check_val: &Value,
     ) -> Result<(), RuntimeError> {
+        // A returned container (a parameter's read-only Scalar, #17094) is
+        // checked by the value it holds.
+        let held;
+        let check_val = if check_val.is_container_ref() {
+            held = check_val.deref_container();
+            &held
+        } else {
+            check_val
+        };
         let passed = match return_fast_type {
             // `--> Bool:D`: the smiley first, then the base by tag. A
             // shape the smiley check cannot classify takes the general

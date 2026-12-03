@@ -32,6 +32,10 @@ pub(crate) struct TrirCompiler<'a> {
     n_native: u16,
     n_obj: u16,
     params: Vec<TrParam>,
+    /// The parameters whose bare read as the routine's value is a fresh
+    /// read-only `Scalar` (#17094): the bytecode compiler's set, from the
+    /// same `readonly_return_param_names`.
+    readonly_return: HashSet<String>,
     /// Boxed slots this body assigns to after their declaration.
     obj_written: Vec<bool>,
     /// Boxed slots whose declaration is native `str`, rather than untyped.
@@ -181,6 +185,9 @@ impl<'a> TrirCompiler<'a> {
             n_native: 0,
             n_obj: 0,
             params: Vec::new(),
+            readonly_return: crate::compiler::readonly_return_params::readonly_return_param_names(
+                params, param_defs, body,
+            ),
             obj_written: Vec::new(),
             native_str_slots: HashSet::new(),
             calls: Vec::new(),
@@ -316,7 +323,8 @@ impl<'a> TrirCompiler<'a> {
                 }
                 Stmt::Expr(e) => {
                     if !sink_all && Some(i) == final_idx {
-                        last = Some(self.compile_expr_tail(e)?);
+                        let kind = self.compile_expr_tail(e)?;
+                        last = Some(self.wrap_readonly_return(e, kind)?);
                     } else {
                         self.compile_expr_sink(e)?;
                     }

@@ -1241,9 +1241,9 @@ impl Value {
         );
         let mut detached = self.detach_shared_container();
         if shared {
-            detached.with_array_mut(|items, _| {
+            detached.with_array_mut(|items, kind| {
                 if items.initialized.is_some() || items.default.is_some() {
-                    Gc::make_mut(items).settle_for_list_assignment();
+                    Gc::make_mut(items).settle_for_list_assignment(*kind);
                 }
             });
         }
@@ -1265,7 +1265,7 @@ impl Value {
             if *kind != ArrayKind::Shaped
                 && (items.initialized.is_some() || items.default.is_some())
             {
-                Gc::make_mut(items).settle_for_list_assignment();
+                Gc::make_mut(items).settle_for_list_assignment(*kind);
             }
         });
         detached

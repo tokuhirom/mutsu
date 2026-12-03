@@ -177,7 +177,7 @@ impl Interpreter {
                         // not the `Package("Any")` marker the slot holds -- the
                         // marker is also what routed this array here in the
                         // first place (`collection_contains_instance`).
-                        let inner = gist_capped(interp, items.items_with_default().iter(), sep);
+                        let inner = gist_capped(interp, items.items_with_default(kind).iter(), sep);
                         match kind {
                             ArrayKind::List | ArrayKind::ItemList => format!("({inner})"),
                             _ => format!("[{inner}]"),

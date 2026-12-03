@@ -139,6 +139,9 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::MakeAnonSubParams(..)
             | OpCode::MakeGather(..)
             | OpCode::NormalizeReturnSlip
+            // A plain parameter returned as the routine's value (#17094): a
+            // pure stack op whose arm only advances `ip` by one.
+            | OpCode::ReadonlyParamCell
             // Calls through a code variable (re-entrant, like CallMethod)
             | OpCode::CallOnCodeVar { .. }
             // An `nqp::` value op. Re-entrant like a call (an op can reach an
