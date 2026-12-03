@@ -3435,6 +3435,14 @@ impl Compiler {
                 ) {
                     self.code.emit(OpCode::NormalizeReturnSlip);
                 }
+                // `return $k` of a plain parameter hands out the parameter's
+                // read-only Scalar, as the bare tail does (#17094).
+                if let Expr::Var(name) = expr
+                    && self.return_is_routine()
+                    && self.readonly_return_params.contains(name.as_str())
+                {
+                    self.code.emit(OpCode::ReadonlyParamCell);
+                }
                 if self.return_is_routine() {
                     self.code.emit(OpCode::Return);
                 } else {

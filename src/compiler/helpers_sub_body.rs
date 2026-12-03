@@ -308,6 +308,12 @@ impl Compiler {
         // ADR-0059 Slice 2: the bare tail of an `is rw`/`is raw` routine is
         // compiled as the container it denotes (see `rw_tail`).
         sub_compiler.rw_tail = is_rw || is_raw;
+        if !(is_rw || is_raw) {
+            sub_compiler.readonly_return_params =
+                super::readonly_return_params::readonly_return_param_names(
+                    params, param_defs, body,
+                );
+        }
         // A method body carries the synthetic `?CLASS` parameter injected by the
         // MethodDecl lowering. Methods always provide an implicit `*%_` / `*@_`
         // slurpy, so `%_` / `@_` are valid lexicals anywhere in the body.
@@ -986,12 +992,12 @@ impl Compiler {
     }
 
     pub(super) fn compile_routine_tail_expr(&mut self, expr: &Expr) {
-        if self.rw_tail_block
-            && let Expr::Var(name) = expr
-            && self.block_value_params.contains(name.as_str())
+        if let Expr::Var(name) = expr
+            && self.readonly_return_params.contains(name.as_str())
         {
-            // A plain parameter is read-only: the block hands out a per-call
-            // read-only Scalar around its value, as rakudo does (#17134).
+            // A plain parameter is read-only: the routine or block hands out
+            // a per-call read-only Scalar around its value, as rakudo does
+            // (#17134, #17094).
             self.with_stmt_root(|c| c.compile_expr(expr));
             self.code.emit(OpCode::ReadonlyParamCell);
         } else if self.rw_tail && self.rw_tail_shape_is_container(expr) {
@@ -1514,6 +1520,10 @@ impl Compiler {
         sub_compiler.rw_tail_block = rw_tail_block;
         if rw_tail_block {
             sub_compiler.block_value_params = block_value_param_names(params, param_defs);
+            sub_compiler.readonly_return_params =
+                super::readonly_return_params::readonly_return_param_names(
+                    params, param_defs, body,
+                );
         }
         sub_compiler.promoted_expr_decl_names = promoted_decls.iter().cloned().collect();
         sub_compiler.decl_initializer_aggregates = self.decl_initializer_aggregates.clone();
