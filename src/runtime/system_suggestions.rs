@@ -30,6 +30,9 @@ fn core_scope_names() -> &'static [String] {
         let routines = crate::builtin_functions::BUILTIN_FUNCTION_NAMES
             .iter()
             .chain(Interpreter::core_code_ref_function_names().iter())
+            // rakudo's setting routines mutsu provides under another table
+            // (`&bag`, `&VAR`, `&callsame`, ..., #20079).
+            .chain(crate::runtime::setting_routine_names::provided_setting_routines().iter())
             .filter(|name| !name.is_empty() && !name.starts_with("__"))
             .map(|name| format!("&{name}"));
         let types = ["Mu", "Any"]

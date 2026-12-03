@@ -7,6 +7,7 @@ pub(crate) mod core_infix_names;
 pub(crate) mod deprecation;
 pub(crate) mod did_you_mean;
 pub(crate) mod rakudo_suggest;
+pub(crate) mod setting_routine_names;
 mod dispatch;
 pub(crate) use dispatch::{MethodResolved, Resolved};
 mod class_scoped_accessor;
