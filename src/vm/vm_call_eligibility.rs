@@ -408,6 +408,10 @@ impl Interpreter {
                 // parameter, where no native shape check ever applies;
                 // decline for a native one rather than trust a shape this
                 // call site cannot re-verify.
+                // A read-only cell (a routine's plain parameter returned bare,
+                // #17094) is no writable alias: the general binder refuses it
+                // (#20137).
+                ValueView::ContainerRef(cell) if cell.is_readonly() => false,
                 ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } => {
                     native_kind.is_none()
                 }
