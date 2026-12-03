@@ -6,7 +6,7 @@ use Test;
 # (a variable, an element, an `is rw` routine or accessor) still aliases rw.
 # Expectations are rakudo 2026.11's.
 
-plan 12;
+plan 14;
 
 sub f { 3 }
 class C { has $.a = 1; has $.b is rw = 1 }
@@ -56,4 +56,13 @@ with f() { is $_ + 1, 4, 'a read-only topic still reads' }
     my $r;
     with 3 { $r = .VAR.^name }
     is $r, 'Int', 'a literal is read-only as before';
+}
+{
+    # `//`, `||`, `&&` and `?? !!` hand back the operand they chose, container
+    # and all, so their topic is not read-only (zef's
+    # `with $!ver // $!version { ... $_ = ... }`).
+    my $a = 1;
+    lives-ok { with $a // 2 { $_ = 5 } }, 'a // over a variable is not read-only';
+    throws-like { with 1 // 2 { $_ = 5 } }, Exception, message => /'immutable value'/,
+        '... over two values it is';
 }

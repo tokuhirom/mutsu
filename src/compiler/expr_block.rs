@@ -6,23 +6,49 @@ impl Compiler {
     /// location: anything but a variable, an element, a declaration or an
     /// assignment. Its topic is read-only, as rakudo binds the value (#20087).
     /// A call may still return a container (`is rw`), which the `Given` op
-    /// aliases at run time.
-    // Cost: O(d), d = the depth of the condition's parentheses.
+    /// aliases at run time. A short-circuit operator (`//`, `||`, `&&`, `^^`,
+    /// `and`, `or`, `?? !!`) returns the operand it chose, container and all,
+    /// so it is a value only when every operand is one (zef's
+    /// `with $!ver // $!version { ... $_ = ... }`).
+    // Cost: O(n), n = nodes of the condition's operator spine.
     fn with_condition_is_value(expr: &Expr) -> bool {
         let mut expr = expr;
         while let Expr::Grouped(inner) = expr {
             expr = inner;
         }
-        !matches!(
-            expr,
-            Expr::Var(_)
-                | Expr::ArrayVar(_)
-                | Expr::HashVar(_)
-                | Expr::Index { .. }
-                | Expr::DoStmt(_)
-                | Expr::AssignExpr { .. }
-                | Expr::CompoundAssign { .. }
-        )
+        match expr {
+            Expr::Binary {
+                left, op, right, ..
+            } if matches!(
+                op,
+                TokenKind::SlashSlash
+                    | TokenKind::OrOr
+                    | TokenKind::AndAnd
+                    | TokenKind::XorXor
+                    | TokenKind::OrWord
+                    | TokenKind::AndWord
+            ) =>
+            {
+                Self::with_condition_is_value(left) && Self::with_condition_is_value(right)
+            }
+            Expr::Ternary {
+                then_expr,
+                else_expr,
+                ..
+            } => {
+                Self::with_condition_is_value(then_expr) && Self::with_condition_is_value(else_expr)
+            }
+            _ => !matches!(
+                expr,
+                Expr::Var(_)
+                    | Expr::ArrayVar(_)
+                    | Expr::HashVar(_)
+                    | Expr::Index { .. }
+                    | Expr::DoStmt(_)
+                    | Expr::AssignExpr { .. }
+                    | Expr::CompoundAssign { .. }
+            ),
+        }
     }
 
     /// Whether an expression-position scalar declaration (`(my int $j =
