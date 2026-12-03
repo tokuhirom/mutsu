@@ -547,6 +547,12 @@ impl Interpreter {
             },
             _ => args.to_vec(),
         };
+        // An `Array` with a lazy tail is a column of its elements: its lazy
+        // view, not its reified prefix alone (ADR-19760, #20142).
+        let columns: Vec<Value> = columns
+            .into_iter()
+            .map(|c| Self::lazy_array_view(&c.deref_container()).unwrap_or(c))
+            .collect();
         if !columns.iter().any(crate::vm::is_unbounded_operand) {
             return Ok(None);
         }

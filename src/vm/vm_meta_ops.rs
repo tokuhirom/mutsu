@@ -58,6 +58,10 @@ impl Interpreter {
         let (left, right) = if matches!(meta, MetaKind::Zip | MetaKind::Cross) {
             let left = crate::value::container_read::read_operand(left);
             let right = crate::value::container_read::read_operand(right);
+            // An `Array` with a lazy tail is zipped/crossed by its elements:
+            // its lazy view, not its reified prefix alone (ADR-19760, #20142).
+            let left = Self::lazy_array_view(&left).unwrap_or(left);
+            let right = Self::lazy_array_view(&right).unwrap_or(right);
             let left = self.iterated_operand(left, true, false)?;
             (left, self.iterated_operand(right, true, false)?)
         } else {

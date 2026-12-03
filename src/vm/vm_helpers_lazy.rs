@@ -1873,13 +1873,29 @@ impl Interpreter {
         self.force_lazy_list_vm_window(list, 0, needed)
     }
 
+    /// Elements a single integer index `i` needs: `i + 1`, or none for a
+    /// negative index, which the subscript refuses ("Index out of range")
+    /// without reading any element.
+    // Cost: O(1).
+    fn index_leaf_needed(i: i64) -> usize {
+        usize::try_from(i).map_or(0, |i| i.saturating_add(1))
+    }
+
     /// Number of leading elements a list-shaped subscript needs: largest
     /// non-negative index + 1, looking through nested lists and finite
     /// integer ranges. `None` when any leaf has no known finite bound.
     // Cost: O(n), n = total leaves of the (nested) index list.
     pub(super) fn index_list_needed(index: &Value) -> Option<usize> {
         match index.view() {
-            ValueView::Int(i) if i >= 0 => Some((i as usize).saturating_add(1)),
+            ValueView::Int(i) => Some(Self::index_leaf_needed(i)),
+            // A positional subscript truncates a numeric index toward zero
+            // (`@a[1.5]` is `@a[1]`), so a Rat/FatRat/Num has the bound of its
+            // integer part. Treating it as unbounded would force an infinite
+            // lazy array whole (Math::Sequences' A002083 reads
+            // `@A002083[($n - 1) / 2 - 1]` inside its own generator, #20142).
+            ValueView::Rat(n, d) if d != 0 => n.checked_div(d).map(Self::index_leaf_needed),
+            ValueView::FatRat(n, d) if d != 0 => n.checked_div(d).map(Self::index_leaf_needed),
+            ValueView::Num(f) if f.is_finite() => Some(Self::index_leaf_needed(f.trunc() as i64)),
             ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),
             ValueView::RangeExcl(_, end) if end > 0 => Some(end as usize),
             _ => {
