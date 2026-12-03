@@ -82,9 +82,13 @@ impl Interpreter {
         // The closure itself, or the one `item(...)` wraps: one level, not
         // a walk of the tree.
         fn body_of(expr: &mut Expr) -> Option<&mut Vec<Stmt>> {
-            let closure = match expr {
-                Expr::Call { args, .. } if args.len() == 1 => &mut args[0],
-                other => other,
+            let closure = if matches!(expr, Expr::Call { args, .. } if args.len() == 1) {
+                let Expr::Call { args, .. } = expr else {
+                    return None;
+                };
+                &mut args[0]
+            } else {
+                expr
             };
             match closure {
                 Expr::AnonSub { body, .. }
