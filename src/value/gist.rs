@@ -333,7 +333,7 @@ fn gist_array_into(
     out.push_str(open);
     // A hole gists as the container's `is default(...)` value, not the `Any`
     // marker the slot holds (`items_with_default`).
-    gist_elements_into(items.items_with_default().iter(), sep, out);
+    gist_elements_into(items.items_with_default(kind).iter(), sep, out);
     out.push_str(close);
     if SEEN_PTRS.with(|seen| pop_ptr(seen, ptr)) {
         out.insert_str(start, &format!("(\\{}_{} = ", cycle_name, ptr));

@@ -152,7 +152,7 @@ impl Interpreter {
                     return false;
                 };
                 if with_buffer_items(&buffer, |items| {
-                    crate::runtime::nqp_backing::setelems_items(&buffer, items, n.max(0) as usize)
+                    crate::runtime::nqp_backing::setelems_items(items, n.max(0) as usize)
                 })
                 .is_none()
                 {

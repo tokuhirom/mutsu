@@ -39,16 +39,20 @@ impl ForItemIter<'_> {
             ForItemIter::Pulled { .. } => None,
             ForItemIter::Owned(items) => items.next(),
             ForItemIter::Live { array, next } => {
-                let (items, _) = array.as_array()?;
+                let (items, kind) = array.as_array()?;
                 // A live source can be restructured by another thread between
                 // two steps (ADR-0068): read each item under the node's stripe,
-                // released before the body runs.
+                // released before the body runs. An Array's nqp null reads as
+                // its default (#20085).
                 let item = {
                     let _structure =
                         crate::value::container_lock::ContainerStructGuard::acquire_for(
                             None, array,
                         );
-                    items.get(*next)?.clone()
+                    let slot = items.get(*next)?;
+                    items
+                        .array_null_read(kind, *next, slot)
+                        .unwrap_or_else(|| slot.clone())
                 };
                 if item.is_iteration_end() {
                     return None;

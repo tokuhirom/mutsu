@@ -85,11 +85,11 @@ impl Interpreter {
             && let Some(info) = self.container_type_metadata(target)
             && info.value_type != "Any"
             && info.value_type != "Mu"
-            && let ValueView::Array(items, _) = target.view()
+            && let ValueView::Array(items, kind) = target.view()
         {
             // A hole renders as the container's `is default(...)` value, not
             // the element type object the slot holds (`items_with_default`).
-            let items = items.items_with_default().into_owned();
+            let items = items.items_with_default(kind).into_owned();
             let inner = items
                 .iter()
                 .map(|item| self.raku_element_repr(item))
