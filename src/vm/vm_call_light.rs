@@ -841,7 +841,8 @@ impl Interpreter {
             return Err(err);
         }
         // Whether the site reads the result only for its value, kept for
-        // this call's routine frame (#20099).
+        // this call's routine frame (#20099). Read before the binding below,
+        // which may run code (a `where` clause) that must not see it.
         let value_only_result = self.static_call_args.value_only_result;
         // The binding is done: the call site's `static_arg_types` must not
         // reach a call the body makes through a route that publishes none.
@@ -1529,13 +1530,10 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // A returned container (a parameter's read-only Scalar, #17094) is
         // checked by the value it holds.
-        let held;
-        let check_val = if check_val.is_container_ref() {
-            held = check_val.deref_container();
-            &held
-        } else {
-            check_val
-        };
+        if check_val.is_container_ref() {
+            let held = check_val.deref_container();
+            return self.light_check_return_type(rt, return_fast_type, return_smiley, &held);
+        }
         let passed = match return_fast_type {
             // `--> Bool:D`: the smiley first, then the base by tag. A
             // shape the smiley check cannot classify takes the general
