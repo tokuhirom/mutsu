@@ -888,11 +888,16 @@ impl Interpreter {
             self.lexicals
                 .nested_capture_owners
                 .push(Symbol::intern(base_role_name));
-            let r = if is_use_decl {
-                self.run_role_deferred_use_stmt(run_one)
-            } else {
-                run_one(self)
-            };
+            // The composition turns what escapes the role body into
+            // X::Role::Instantiation: no `CATCH` outside runs for the raw
+            // exception at its throw site (ADR-19969).
+            let r = self.with_catch_marker(|this| {
+                if is_use_decl {
+                    this.run_role_deferred_use_stmt(run_one)
+                } else {
+                    run_one(this)
+                }
+            });
             self.lexicals.nested_capture_owners.pop();
             if is_type_decl
                 || is_regex_decl

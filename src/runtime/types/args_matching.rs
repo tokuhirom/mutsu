@@ -180,7 +180,7 @@ impl Interpreter {
         // only once the winner is known (`dispatch_candidates`), or never (a
         // `nextsame` probe): no `CATCH` outside may run for that exception at
         // its throw site (ADR-19969).
-        // TODO: rakudo evaluates a candidate's `where` once per dispatch;
+        // TODO(#20035): rakudo evaluates a candidate's `where` once per dispatch;
         // mutsu's probes evaluate it again, which this marker only hides from
         // an outer `CATCH`.
         self.with_catch_marker(|this| {
