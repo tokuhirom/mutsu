@@ -85,6 +85,30 @@ impl Interpreter {
         Some(boxed)
     }
 
+    /// Record `cell`, a BEGIN-time capture of the unit-mainline scalar `name`
+    /// made before its declaration ran, as the container that declaration
+    /// adopts (ADR-19885): the declaration's reset and store then go through
+    /// it, as they do for a hoisted sub's seeded cell.
+    // Cost: O(p), p = pending hoist cells.
+    pub(super) fn note_begin_time_cell(&mut self, cell: &Value, name: &str) {
+        let ValueView::ContainerRef(cell) = cell.view() else {
+            return;
+        };
+        if self
+            .lexicals
+            .hoist_pending_cells
+            .iter()
+            .any(|p| Gc::ptr_eq(&p.cell, &cell))
+        {
+            return;
+        }
+        self.lexicals.hoist_pending_cells.push(HoistPendingCell {
+            cell: (*cell).clone(),
+            unit_key: String::new(),
+            name: name.to_string(),
+        });
+    }
+
     /// The pending hoist cell `slot` already holds, if any: a second hoisted
     /// sub reading the same not-yet-declared variable must share the first
     /// one's cell, or the first is left holding a cell no declaration adopts.

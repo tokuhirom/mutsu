@@ -105,7 +105,26 @@ impl Compiler {
             site_id,
         });
         self.compile_block_inline(body);
+        self.emit_begin_tail_container(body);
         self.code.patch_body_end(idx);
+    }
+
+    /// A unit-mainline `BEGIN` whose value is one of the mainline's scalars
+    /// hands out that scalar's container, as rakudo's static lexpad does: the
+    /// capture boxes the slot into a shared cell, which the scalar's
+    /// declaration then adopts when the mainline runs (ADR-19885).
+    // Cost: O(1).
+    pub(super) fn emit_begin_tail_container(&mut self, body: &[Stmt]) {
+        if !self.is_mainline {
+            return;
+        }
+        if let Some(Stmt::Expr(Expr::Var(name))) = body.last()
+            && Self::is_plain_lexical_name(name)
+            && self.local_map.contains_key(name.as_str())
+        {
+            self.emit_wrap_var_ref(name);
+            self.code.emit(OpCode::CaptureVarCell);
+        }
     }
 
     /// Whether a bare block must run as a real phaser block scope

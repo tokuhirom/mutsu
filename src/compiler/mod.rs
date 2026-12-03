@@ -5502,6 +5502,7 @@ impl Compiler {
         let _session = compile_session::enter();
         // An `EVAL`'d unit's own `use v6.x` is in force only from here on.
         self.code.caller_topic_dynamic = Self::caller_topic_dynamic_now();
+        self.code.unit_mainline = self.is_mainline;
         // Subroutines are hoisted and compiled before the mainline executes
         // its declarations. Seed constant type aliases from the source AST so
         // native local storage decisions do not depend on runtime declaration
