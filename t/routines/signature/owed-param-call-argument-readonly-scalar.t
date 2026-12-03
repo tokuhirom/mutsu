@@ -5,7 +5,7 @@ use Test;
 # Scalar; the enclosing call pays the Scalar unless its parameter binds the
 # value (#20099). Every observable answer is rakudo's; checked against it.
 
-plan 18;
+plan 24;
 
 sub tak($x, $y, $z) {
     if $y < $x { return tak(tak($x - 1, $y, $z), tak($y - 1, $z, $x), tak($z - 1, $x, $y)) }
@@ -53,3 +53,14 @@ sub pn(*%h) { %h.keys.sort.join(',') ~ '|' }
 is pn(|pp((c => 3))), 'c|', 'a slipped Pair result is a named argument';
 sub pos(*@a) { @a.map(*.^name).join(',') }
 is pos(pp((d => 4)), pp(5)), 'Pair,Int', 'a Pair result stays positional';
+
+# `return f(...)` hands on what `f` returned, the parameter's Scalar included.
+sub fw($a) { return s($a) }
+is r(fw(1)), 'Scalar', 'a forwarded result keeps the Scalar for a raw parameter';
+is fw(3).VAR.^name, 'Scalar', 'a forwarded result is the Scalar at a plain call';
+is fw(4) + 1, 5, 'a forwarded result read as a value';
+sub fw2($a) { return fw($a) }
+is r(fw2(5)), 'Scalar', 'forwarded through two returns';
+throws-like { ro(fw2(7)) }, X::AdHoc, 'a forwarded argument stays read-only';
+sub fw3($a) { if $a { return s($a) }; 0 }
+is r(fw3(8)), 'Scalar', 'a forwarded result from a nested block';

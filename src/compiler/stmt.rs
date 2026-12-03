@@ -3465,6 +3465,13 @@ impl Compiler {
                     self.emit_readonly_param_cell();
                 }
                 if self.return_is_routine() {
+                    // ADR-20111: `return f(...)` forwards what `f` owes; the
+                    // Return settles it (`Interpreter::settle_owed_return`).
+                    if matches!(expr, Expr::Call { .. })
+                        && let Some(ip) = self.last_call_func_ip()
+                    {
+                        self.mark_owed_return_site(ip);
+                    }
                     self.code.emit(OpCode::Return);
                 } else {
                     self.code.emit(OpCode::ReturnFromNonRoutine(

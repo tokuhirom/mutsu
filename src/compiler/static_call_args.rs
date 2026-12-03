@@ -188,6 +188,18 @@ impl super::Compiler {
 }
 
 impl super::Compiler {
+    /// Mark the `CallFunc` at `ip`, whose result a `Return` hands on, as an
+    /// owed-result site (ADR-20111).
+    // Cost: O(1).
+    pub(super) fn mark_owed_return_site(&mut self, ip: usize) {
+        if let crate::opcode::OpCode::CallFunc {
+            static_arg_types, ..
+        } = &mut self.code.ops[ip]
+        {
+            *static_arg_types = static_arg_types.with_owed_arg_result();
+        }
+    }
+
     /// ADR-20111: mark the `CallFunc` just emitted, with `arity` stack
     /// arguments, as the consumer of the call results among its positional
     /// arguments (`call_result_args`, each its position and the op index of

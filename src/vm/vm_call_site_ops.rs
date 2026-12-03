@@ -523,7 +523,7 @@ impl Interpreter {
     /// pushed its result, so execution continues at the next opcode; otherwise
     /// the return signal (or the rebound call's error) is returned.
     pub(super) fn exec_return_site(&mut self, code: &CompiledCode) -> Result<(), RuntimeError> {
-        let val = self.stack.pop().unwrap_or(Value::NIL);
+        let val = self.pop_return_value(code);
         // Check if &return has been lexically rebound; if so, call the rebound
         // function instead of performing a built-in return. Pre-interned
         // (`wk::rebound_return`) and gated on the process-global latch

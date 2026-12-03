@@ -119,4 +119,40 @@ impl Interpreter {
     ) -> bool {
         false
     }
+
+    /// Pop the value a `Return` hands out. ADR-20111: `return f(...)` of a
+    /// call that returned a parameter bare still owes that parameter's
+    /// Scalar, which [`Self::settle_owed_return`] settles.
+    // Cost: O(1), plus `settle_owed_return` for an owed value.
+    #[inline]
+    pub(super) fn pop_return_value(&mut self, code: &CompiledCode) -> Value {
+        let owed = self
+            .stack
+            .len()
+            .checked_sub(1)
+            .is_some_and(|top| self.locals.owed_mut().take(top));
+        let val = self.stack.pop().unwrap_or(Value::NIL);
+        if owed {
+            self.settle_owed_return(code, val)
+        } else {
+            val
+        }
+    }
+
+    /// ADR-20111: the routine returns `val`, a callee's result that still owes
+    /// the callee parameter's read-only Scalar. It is the routine's result as
+    /// [`Self::exec_readonly_param_cell_at`] would hand out its own parameter:
+    /// bare to a value-only caller, still owed to an owed-argument site (the
+    /// light call completion records it), and paid to any other caller.
+    // Cost: O(f), as `routine_result_value_only`.
+    fn settle_owed_return(&mut self, code: &CompiledCode, val: Value) -> Value {
+        if self.routine_result_value_only(code) {
+            val
+        } else if self.locals.owed().site_code == code as *const CompiledCode as usize {
+            self.locals.owed_mut().returned = true;
+            val
+        } else {
+            Self::readonly_param_cell(val)
+        }
+    }
 }
