@@ -748,6 +748,24 @@ impl Interpreter {
                     return Ok(());
                 }
                 self.record_foreign_dynamic_write(code, code.const_sym(*name_idx));
+                // `$_ = (1, 2)`: a topic that holds a Scalar is assigned as one,
+                // so the list is itemized there (`$_.raku` is `$(1, 2)`). A
+                // topic aliasing a whole container (`given @a`) is left to the
+                // write-back, as `itemize_scalar_assign_result` leaves it
+                // (#20034).
+                if name_str == "_"
+                    && !is_bind_ctx
+                    && !is_rebind
+                    && !was_scalar_bind
+                    && !was_param_raw_bind
+                    && !raw_mode
+                    && self
+                        .get_env_with_main_alias("_")
+                        .is_none_or(|current| Self::topic_holds_scalar(&current))
+                    && let Some(top) = self.stack.pop()
+                {
+                    self.stack.push(Self::itemize_scalar_store_value(top));
+                }
                 // An `EVAL`'s store into a caller's `my &h` outlives the EVAL.
                 if name_str.starts_with('&') {
                     crate::runtime::registration_sub::note_eval_outer_amp_write(name_str);
