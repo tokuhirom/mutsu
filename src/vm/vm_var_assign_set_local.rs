@@ -2189,13 +2189,8 @@ impl Interpreter {
                         // a pipe over one) is `.is-lazy` False and
                         // materializes eagerly.
                         if list.preserve_lazy_on_array_assign() {
-                            // Only a source that never ends moves into the
-                            // array for now: a finite lazy source's array turns
-                            // eager once exhausted, which the tail does not
-                            // model yet (ADR-19760 S2b).
                             if list.in_array_context()
                                 || Self::is_destructure_staging_temp(name)
-                                || !list.is_lazy_infinite()
                             {
                                 // Already the array's flagged list (`our @A = ...`
                                 // flagged it before duplicating, #17035): keep the
