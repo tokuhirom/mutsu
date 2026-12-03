@@ -10,7 +10,7 @@ use Test;
 use ComposeCollectSlang;
 use ComposeCollectHOW;
 
-plan 4;
+plan 6;
 
 collector First {
     collected alpha { 'a' }
@@ -29,6 +29,17 @@ collector Third {
     collected delta { 'd' }
 }
 
+# An exported package composes when its body closes too.
+collector Fourth is export {
+    collected epsilon { 'e' }
+}
+
+collector Fifth {
+    collected zeta { 'z' }
+}
+
 is First.HOW.collected.join(','), 'alpha', 'the first package collects its own routine';
 is Third.HOW.collected.join(','), 'delta', 'a later package collects only its own';
 is Third.delta, 'd', 'and the routine is installed';
+is Fourth.HOW.collected.join(','), 'epsilon', 'an exported package collects its own routine';
+is Fifth.HOW.collected.join(','), 'zeta', 'and the package after it its own';

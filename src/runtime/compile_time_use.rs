@@ -321,9 +321,24 @@ impl Interpreter {
         &mut self,
         parse: impl FnOnce() -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
-        crate::runtime::compile_time_begin::with_parse_kind(false, || {
-            self.parse_unit_with_loader(parse)
-        })
+        crate::runtime::compile_time_begin::with_parse_kind(
+            crate::runtime::compile_time_begin::ParseKind::Other,
+            || self.parse_unit_with_loader(parse),
+        )
+    }
+
+    /// [`Interpreter::parse_with_loader`] for a module's own compile, whose
+    /// packages compose when the parser closes them if a declarator slang
+    /// action ran in their body (ADR-19959 slice 4).
+    // Cost: O(1) besides `parse`.
+    pub(crate) fn parse_module_with_loader<T>(
+        &mut self,
+        parse: impl FnOnce() -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        crate::runtime::compile_time_begin::with_parse_kind(
+            crate::runtime::compile_time_begin::ParseKind::Module,
+            || self.parse_unit_with_loader(parse),
+        )
     }
 
     /// [`Interpreter::parse_with_loader`] for a `Str.AST` unit, whose
@@ -346,9 +361,10 @@ impl Interpreter {
         &mut self,
         parse: impl FnOnce() -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
-        let result = crate::runtime::compile_time_begin::with_parse_kind(true, || {
-            self.parse_unit_with_loader(parse)
-        });
+        let result = crate::runtime::compile_time_begin::with_parse_kind(
+            crate::runtime::compile_time_begin::ParseKind::Program,
+            || self.parse_unit_with_loader(parse),
+        );
         // The run imports each `use` into the mainline scope itself.
         self.drop_parse_time_imports();
         result

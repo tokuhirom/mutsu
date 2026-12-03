@@ -288,3 +288,20 @@ and that cost falls only on scopes that hold a parse-time minted object.
 - **Built-in operator protos.** A `use` whose module exports a `proto` of a built-in operator keeps
   its run-time import: the registry path of a parse-time import loses the proto's shadowing of the
   core operator (#20131).
+
+### 7.6 Implementation note (2026-12-03): a module's own compile (slice 4)
+
+- **Trigger.** A module's compile parses with its own parse kind (`ParseKind::Module`,
+  `parse_module_with_loader`). A package of it whose body ran a declarator action composes when the
+  parser closes it, as the program's does, and a module's declarator slang is hosted in process.
+  Only an `EVAL`'s keeps the activation interpreter's host.
+- **Package.** The compose registers the declaration under the parser's statement package, so a
+  `unit module M;` declares `M::Name`. What the compose's `use`s import lands in the shared env,
+  which the module's load hands to the module's own scope with the rest of its parse's loads.
+- **Header.** A package with a header (`is export`, `:ver<..>`) is the declaration inside the
+  header wrapper (`package_header::declaration`); the header's statements run with the unit. This
+  also fixes the program's parse, where an exported package did not compose.
+- **Precompilation (§2.6).** A module whose parse ran a declarator action or composed a package
+  caches neither its AST nor its bytecode (`compile_time_loader::with_parse_effects`): a cache hit
+  would skip the action, and the composed type object is live. The count is per parse, so a module
+  that only loads such a module stays cacheable.
