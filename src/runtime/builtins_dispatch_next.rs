@@ -1880,6 +1880,14 @@ impl Interpreter {
                 // its own to offer.
                 let empty_fns = crate::opcode::CompiledFns::default();
                 let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
+                // The match above just ran this candidate's `where` clauses and
+                // subset predicates against `call_args`: the bind trusts that
+                // verdict, as a resolved winner's does, so a `where` runs once
+                // per deferral, as in rakudo (#20064).
+                self.pending_skip_constraint_recheck = next_def
+                    .param_defs
+                    .iter()
+                    .any(|pd| self.param_runs_constraint_predicate(pd));
                 self.call_compiled_function_named(
                     &cf,
                     call_args.clone(),
