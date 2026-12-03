@@ -92,7 +92,7 @@ pub(in crate::parser) fn take_pending_params_for_scope() -> BeginScopeVars {
 }
 
 /// Collects the variables a statement declares into its own scope: a
-/// `VarDecl`, and those of a destructuring declaration's `SyntheticBlock`.
+/// `VarDecl`, and those of a destructuring declaration's scopeless wrapper.
 /// The bodies of other statements (`if`, `for`, a block) and expressions (a
 /// closure in an initializer) have scopes of their own and are not entered.
 struct Declared<'a>(&'a mut Vec<(String, bool)>);
@@ -105,8 +105,11 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
                 self.0.retain(|(known, _)| known != name);
                 self.0.push((name.clone(), plain));
             }
-            Stmt::SyntheticBlock(_) => crate::ast_visit::walk_stmt(self, stmt),
-            _ => {}
+            _ => {
+                for inner in stmt.scopeless_body().unwrap_or_default() {
+                    self.visit_stmt(inner);
+                }
+            }
         }
     }
 

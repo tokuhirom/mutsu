@@ -3588,6 +3588,16 @@ impl Default for SrcSpan {
 }
 
 impl Stmt {
+    /// The statements of a scopeless wrapper the parser builds (the lowering
+    /// of `my ($a, $b) = ...`, say), which belong to the enclosing scope.
+    // Cost: O(1).
+    pub(crate) fn scopeless_body(&self) -> Option<&[Stmt]> {
+        match self {
+            Stmt::SyntheticBlock(body) => Some(body),
+            _ => None,
+        }
+    }
+
     /// What `begin`, a `BEGIN` phaser that ran at parse time leaving `left`,
     /// stands for in the unit (ADR-18342 D3, D5). A bare `BEGIN my $x = EXPR`
     /// declares `$x` in the unit: it becomes that declaration with the value
