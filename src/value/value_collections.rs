@@ -413,3 +413,26 @@ impl<'a> IntoIterator for &'a ArrayData {
         self.items[self.head..].iter()
     }
 }
+
+impl Value {
+    /// A fresh `Array` whose elements all still come from the lazy `source`
+    /// (ADR-19760 D3): no reified prefix, and the tail at the source's start.
+    /// Its kind is `ArrayKind::Lazy`, which has no dispatch shape, so every
+    /// lane that answers a plain `Array` without the lazy step declines it.
+    // Cost: O(1).
+    pub(crate) fn lazy_tailed_array(source: Value) -> Value {
+        let mut data = ArrayData::new(Vec::new());
+        data.lazy_tail = Some(Box::new(LazyTail {
+            source,
+            pulled: 0,
+            done: false,
+        }));
+        Value::array_with_kind(crate::gc::Gc::new(data), ArrayKind::Lazy)
+    }
+
+    /// [`Self::lazy_tailed_array`] over the lazy list `list`.
+    // Cost: O(1).
+    pub(crate) fn lazy_tailed_array_of(list: crate::value::LazyList) -> Value {
+        Self::lazy_tailed_array(Value::lazy_list(crate::gc::Gc::new(list)))
+    }
+}

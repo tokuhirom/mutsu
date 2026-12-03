@@ -254,9 +254,11 @@ impl Interpreter {
                 // `cmp` don't mis-read the seed cache (roast S03-operators/cmp.t
                 // "lazy array comparisons").
                 ValueView::LazyList(ll) if is_real_array && n == 1 && ll.is_lazy_infinite() => {
-                    self.stack.push(Value::lazy_list(crate::gc::Gc::new(
-                        ll.with_array_context(),
-                    )));
+                    // An Array whose lazy tail is the list (ADR-19760).
+                    self.stack
+                        .push(Value::lazy_tailed_array_of(crate::value::LazyList::clone(
+                            &ll,
+                        )));
                     return Ok(());
                 }
                 // In bracket-array literals (`[...]`), a single element is in
