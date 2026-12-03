@@ -182,6 +182,7 @@ impl ArrayData {
             bound_slice: false,
             row_view: false,
             reified: ReifiedKind::IterationBuffer,
+            bare_slots: std::sync::atomic::AtomicBool::new(false),
             snapshot_version: std::sync::OnceLock::new(),
             lazy_tail: None,
         }
@@ -364,6 +365,10 @@ impl Clone for ArrayData {
             // A clone is the same kind of storage (`nqp::clone` of an
             // `IterationBuffer` is an `IterationBuffer`, ADR-12700 §6).
             reified: self.reified,
+            // ... holding the same kind of elements.
+            bare_slots: std::sync::atomic::AtomicBool::new(
+                self.bare_slots.load(std::sync::atomic::Ordering::Relaxed),
+            ),
             // A clone is a new node: no snapshot was taken of it yet.
             snapshot_version: std::sync::OnceLock::new(),
             // The copy reifies from the same source on its own count; the

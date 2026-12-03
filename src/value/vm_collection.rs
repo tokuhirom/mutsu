@@ -68,7 +68,18 @@ impl Value {
             {
                 Some(Value::vm_array_from_gc((*data).clone()))
             }
-            ValueView::Array(data, _) => Some(Value::iteration_buffer_view((*data).clone())),
+            ValueView::Array(data, kind) => {
+                // A List's elements are its values, with no Scalar around each
+                // (#20121); an Array's are Scalars.
+                // (A storage view itself reads as List-kind: it records nothing.)
+                if matches!(kind, ArrayKind::List | ArrayKind::ItemList)
+                    && !self.is_iteration_buffer_view()
+                {
+                    data.bare_slots
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                Some(Value::iteration_buffer_view((*data).clone()))
+            }
             ValueView::Hash(data) => Some(Value::vm_hash_from_gc((*data).clone())),
             _ => None,
         }
