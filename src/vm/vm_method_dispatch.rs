@@ -1347,8 +1347,8 @@ impl Interpreter {
     ) {
         // Interned once per def, not per call (#10961).
         let name_syms = method_def.param_def_name_syms();
-        let kinds = method_def.param_readonly_kinds();
-        for ((pd, &sym), &kind) in method_def.param_defs.iter().zip(name_syms).zip(kinds) {
+        let binds = method_def.param_binds();
+        for ((pd, &sym), &bind) in method_def.param_defs.iter().zip(name_syms).zip(binds) {
             if pd.name.is_empty()
                 || pd.is_type_only()
                 || pd.is_parens()
@@ -1377,6 +1377,7 @@ impl Interpreter {
                 }
                 continue;
             }
+            let kind = Self::readonly_kind_for_bind(self.resolve_param_bind(bind, pd));
             if self.readonly_kind_sym(sym) == Some(kind) {
                 continue; // already read-only this way (e.g. caller-owned same name)
             }
@@ -1926,7 +1927,7 @@ impl Interpreter {
                     param_values.push((
                         binding_name,
                         binding_sym,
-                        Self::itemize_fast_method_arg(Some(pd), val),
+                        self.itemize_fast_method_arg(Some(pd), val),
                     ));
                     arg_idx += 1;
                     continue;
@@ -2011,7 +2012,7 @@ impl Interpreter {
                         param_values.push((
                             binding_name,
                             binding_sym,
-                            Self::itemize_fast_method_arg(pd, val),
+                            self.itemize_fast_method_arg(pd, val),
                         ));
                         arg_idx += 1;
                         continue;
@@ -2056,7 +2057,7 @@ impl Interpreter {
                 param_values.push((
                     binding_name,
                     binding_sym,
-                    Self::itemize_fast_method_arg(pd, val),
+                    self.itemize_fast_method_arg(pd, val),
                 ));
                 arg_idx += 1;
             } else if let Some(pd) = pd.filter(|pd| pd.default.is_some())
@@ -2076,7 +2077,7 @@ impl Interpreter {
                 param_values.push((
                     binding_name,
                     binding_sym,
-                    Self::itemize_fast_method_arg(Some(pd), val),
+                    self.itemize_fast_method_arg(Some(pd), val),
                 ));
             } else if let Some(pd) =
                 pd.filter(|pd| pd.default.is_some() && method_def.default_prologue(idx))

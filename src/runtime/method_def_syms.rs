@@ -21,8 +21,8 @@ pub(crate) struct MethodDefSyms {
     params: OnceLock<Box<[Symbol]>>,
     param_storage: OnceLock<Box<[String]>>,
     param_def_names: OnceLock<Box<[Symbol]>>,
-    /// Memo of [`super::MethodDef::param_readonly_kinds`].
-    param_readonly_kinds: OnceLock<Box<[crate::ast::ReadonlyKind]>>,
+    /// Memo of [`super::MethodDef::param_binds`].
+    param_binds: OnceLock<Box<[crate::vm::ScalarParamBind]>>,
     source_file: OnceLock<Option<Symbol>>,
     named_fast: OnceLock<Box<[Option<NamedFast>]>>,
     /// Each parameter's attribute base name, interned, for an attributive
@@ -119,19 +119,16 @@ impl super::MethodDef {
         })
     }
 
-    /// The readonly kind each of `param_defs` is marked with when it is not
-    /// writable, from its bind mode (`Interpreter::readonly_kind_for_bind`).
+    /// The bind mode of each of `param_defs`
+    /// (`Interpreter::scalar_param_bind`); a user nominal type stays
+    /// unresolved, for the binder to resolve against the registry.
     // Cost: O(1) after the first call; O(p) once, p = number of parameters.
     #[inline]
-    pub(crate) fn param_readonly_kinds(&self) -> &[crate::ast::ReadonlyKind] {
-        self.syms.param_readonly_kinds.get_or_init(|| {
+    pub(crate) fn param_binds(&self) -> &[crate::vm::ScalarParamBind] {
+        self.syms.param_binds.get_or_init(|| {
             self.param_defs
                 .iter()
-                .map(|pd| {
-                    crate::runtime::Interpreter::readonly_kind_for_bind(
-                        crate::runtime::Interpreter::scalar_param_bind(pd),
-                    )
-                })
+                .map(crate::runtime::Interpreter::scalar_param_bind)
                 .collect()
         })
     }
