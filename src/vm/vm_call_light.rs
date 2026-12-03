@@ -356,7 +356,12 @@ impl Interpreter {
                     self.stack[args_base + param_idx].view()
                 {
                     let name = name.resolve();
-                    if self.name_is_readonly_binding(&name) {
+                    // A variable bound to a read-only cell (`my $v := s(1)`
+                    // of a parameter returned bare) is no writable container
+                    // either (#20137).
+                    if self.name_is_readonly_binding(&name)
+                        || matches!(value.view(), ValueView::ContainerRef(cell) if cell.is_readonly())
+                    {
                         let err = crate::runtime::utils::parameter_rw_not_container(
                             &crate::runtime::types::param_display_name(pd),
                             &self.stack[args_base + param_idx],
