@@ -130,7 +130,7 @@ impl Interpreter {
     /// rakudo binds an `Iterable` argument of a `$` parameter inside that
     /// Scalar, so `sub f($l) { $l }; for f((1, 2)) { }` iterates once.
     // Cost: O(1).
-    pub(super) fn readonly_param_cell(value: Value) -> Value {
+    pub(crate) fn readonly_param_cell(value: Value) -> Value {
         if value.is_container_ref() {
             return value;
         }

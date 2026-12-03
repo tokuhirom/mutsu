@@ -1520,6 +1520,10 @@ impl Compiler {
         sub_compiler.rw_tail_block = rw_tail_block;
         if rw_tail_block {
             sub_compiler.block_value_params = block_value_param_names(params, param_defs);
+        }
+        // A block's, or a non-`rw` method's or anonymous routine's, plain
+        // parameter returned bare is its read-only Scalar (#17094).
+        if rw_tail_block || (is_routine && !rw_tail) {
             sub_compiler.readonly_return_params =
                 super::readonly_return_params::readonly_return_param_names(
                     params, param_defs, body,

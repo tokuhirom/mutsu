@@ -318,6 +318,7 @@ impl TrirCompiler<'_> {
             | TrOp::WrapI { .. }
             | TrOp::BoxI
             | TrOp::BoxN
+            | TrOp::ReadonlyParamCell
             | TrOp::UnboxI
             | TrOp::PopObj
             | TrOp::PopI

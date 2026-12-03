@@ -88,7 +88,12 @@ pub(crate) fn readonly_return_param_names(
     // A parameter with no `ParamDef` (a placeholder / simple pointy
     // parameter) is untyped and has no traits.
     for p in params {
-        if !param_defs.iter().any(|pd| &pd.name == p) && !p.starts_with(['@', '%', '&', '?']) {
+        // A method's synthetic `self` / `__ANON_STATE#` entries are not
+        // parameters a body reads as `$name`.
+        if !param_defs.iter().any(|pd| &pd.name == p)
+            && !p.starts_with(['@', '%', '&', '?', '_'])
+            && p != "self"
+        {
             names.insert(p.trim_start_matches('$').to_string());
         }
     }
