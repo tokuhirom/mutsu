@@ -356,6 +356,7 @@ impl Interpreter {
                     // other borrow into the node live across it.
                     let data = unsafe { crate::value::gc_contents_mut(&items) };
                     *data.items_mut() = Vec::new();
+                    data.reified = crate::value::ReifiedKind::IterationBuffer;
                     attributes.insert(iteration_buffer_items_key(), container.clone());
                     return true;
                 }
@@ -367,6 +368,11 @@ impl Interpreter {
                 // other borrow into the node live across it.
                 let data = unsafe { crate::value::gc_contents_mut(&items) };
                 *data.items_mut() = elems;
+                // The node is now the storage that was bound: it reads as that
+                // storage's type, whatever wraps it (ADR-12700 §3.2).
+                if let Some(kind) = Self::bound_storage_reified_kind(storage) {
+                    data.reified = kind;
+                }
                 repoint_backing_array(storage, container);
                 true
             }

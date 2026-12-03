@@ -100,6 +100,10 @@ impl Interpreter {
         // the literal becomes a lazy concatenation instead of a List holding
         // them as items.
         let mut lazy_slots: Vec<usize> = Vec::new();
+        // A comma list that splices no Slip keeps a raw `VMArray` as its
+        // storage, as Rakudo's `infix:<,>` does; one that flattens a Slip in
+        // reifies through an `IterationBuffer` (ADR-12700 §3.2).
+        let mut spliced_slip = false;
         for val in raw {
             // A `WrapVarRef`-tagged scalar variable element of a List (`($a, $b)`):
             // store the variable's shared `ContainerRef` cell so the List aliases
@@ -117,6 +121,7 @@ impl Interpreter {
             } = val.view()
             {
                 if let ValueView::Slip(items) = inner.view() {
+                    spliced_slip = true;
                     Self::extend_with_slip_items(&mut elems, &mut lazy_slots, &items);
                     continue;
                 }
@@ -155,6 +160,7 @@ impl Interpreter {
             if let ValueView::ContainerRef(_) = val.view() {
                 let inner = val.deref_container();
                 if let ValueView::Slip(items) = inner.view() {
+                    spliced_slip = true;
                     Self::extend_with_slip_items(&mut elems, &mut lazy_slots, &items);
                     continue;
                 }
@@ -191,7 +197,8 @@ impl Interpreter {
             };
             match val.view() {
                 ValueView::Slip(items) => {
-                    Self::extend_with_slip_items(&mut elems, &mut lazy_slots, &items)
+                    spliced_slip = true;
+                    Self::extend_with_slip_items(&mut elems, &mut lazy_slots, &items);
                 }
                 ValueView::Array(_, kind) if kind.is_itemized() => elems.push(val),
                 // Scalar-wrapped values (.item / $()) are never flattened.
@@ -289,8 +296,10 @@ impl Interpreter {
         }
         let result = if is_real_array {
             Value::real_array(elems)
-        } else {
+        } else if spliced_slip {
             Value::array(elems)
+        } else {
+            Value::comma_list(elems)
         };
         // ADR-0049: decay a stored `Nil` element to the array's own default.
         // A no-op for the `List` (non-real) branch above, since
