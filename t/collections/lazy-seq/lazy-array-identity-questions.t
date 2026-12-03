@@ -1,6 +1,6 @@
 use Test;
 
-plan 17;
+plan 21;
 
 # An `Array` with a lazy tail reads its elements through a plain lazy view,
 # and answers questions about itself -- its type, rendering, descriptor, the
@@ -20,6 +20,10 @@ is @a.sum.exception.message, 'Cannot .sum a lazy list onto a Array',
 is @a.pick.exception.message, 'Cannot .pick from a lazy list onto a Array',
     'a refused .pick names Array';
 is @a.item.^name, 'Array', '.item keeps the array';
+ok @a.isa(Array), '.isa(Array) of a lazy array';
+nok @a.isa(Seq), '... and not .isa(Seq)';
+ok @a.does(Positional), '.does(Positional)';
+ok @a.can('push'), '.can(push)';
 
 my Int @t is default(7) = lazy 1, 2;
 is @t.default, 7, '.default of a typed lazy array';
