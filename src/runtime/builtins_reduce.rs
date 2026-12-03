@@ -549,9 +549,19 @@ impl Interpreter {
         };
         // An `Array` with a lazy tail is a column of its elements: its lazy
         // view, not its reified prefix alone (ADR-19760, #20142).
+        let mut tailed = Vec::new();
         let columns: Vec<Value> = columns
             .into_iter()
-            .map(|c| Self::lazy_array_view(&c.deref_container()).unwrap_or(c))
+            .map(|c| {
+                let array = c.deref_container();
+                match Self::lazy_array_view(&array) {
+                    Some(view) => {
+                        tailed.push(array);
+                        view
+                    }
+                    None => c,
+                }
+            })
             .collect();
         if !columns.iter().any(crate::vm::is_unbounded_operand) {
             return Ok(None);
@@ -560,6 +570,7 @@ impl Interpreter {
             return Ok(Some(pipe));
         }
         let rows = self.zip_rows_bounded(&columns)?;
+        self.reify_zipped_tailed_arrays(&tailed, rows.len())?;
         Ok(Some(Value::seq(
             rows.into_iter().map(Value::array).collect(),
         )))

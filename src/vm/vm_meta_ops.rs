@@ -55,13 +55,22 @@ impl Interpreter {
         // `(gather { loop { ... } }) Z (1..3)` stays lazy.
         // A shared Array/Hash operand is walked as a snapshot: the operator
         // runs user code per pair (ADR-0068 §20).
+        // The lazy-tailed Arrays a `Z` reads through their views (#20152).
+        let mut tailed: Vec<Value> = Vec::new();
         let (left, right) = if matches!(meta, MetaKind::Zip | MetaKind::Cross) {
             let left = crate::value::container_read::read_operand(left);
             let right = crate::value::container_read::read_operand(right);
             // An `Array` with a lazy tail is zipped/crossed by its elements:
             // its lazy view, not its reified prefix alone (ADR-19760, #20142).
-            let left = Self::lazy_array_view(&left).unwrap_or(left);
-            let right = Self::lazy_array_view(&right).unwrap_or(right);
+            let mut view_of = |operand: Value| match Self::lazy_array_view(&operand) {
+                Some(view) => {
+                    tailed.push(operand);
+                    view
+                }
+                None => operand,
+            };
+            let left = view_of(left);
+            let right = view_of(right);
             let left = self.iterated_operand(left, true, false)?;
             (left, self.iterated_operand(right, true, false)?)
         } else {
@@ -159,6 +168,7 @@ impl Interpreter {
                     Some(pipe) => pipe,
                     None => {
                         let rows = self.zip_rows_bounded(&columns)?;
+                        self.reify_zipped_tailed_arrays(&tailed, rows.len())?;
                         let [left, _] = columns;
                         let mut results = Vec::with_capacity(rows.len());
                         if op.is_empty() || op == "," {
@@ -230,6 +240,26 @@ impl Interpreter {
             }
         };
         self.stack.push(result);
+        Ok(())
+    }
+
+    /// A finite `Z` (one bounded by a finite column) read `rows` elements of
+    /// each lazy-tailed Array column through its view. Rakudo pulls them from
+    /// the Array's own iterator, which reifies them in place, and an Array
+    /// whose every element was read turns eager (`my @a = lazy 1, 2;
+    /// my @z = @a Z 3, 4, 5; @a.is-lazy` is False; with `lazy 1, 2, 3` it
+    /// stays True). So each array reifies through `rows`, plus the one more
+    /// element that tells whether its source ended there (#20152).
+    // Cost: O(1) per array whose first `rows + 1` elements the view already
+    // pulled into the source's cache; otherwise one more element produced.
+    pub(crate) fn reify_zipped_tailed_arrays(
+        &mut self,
+        tailed: &[Value],
+        rows: usize,
+    ) -> Result<(), RuntimeError> {
+        for array in tailed {
+            self.reify_array_to(array, rows.saturating_add(1))?;
+        }
         Ok(())
     }
 
