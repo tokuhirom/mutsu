@@ -412,7 +412,12 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     // including an unsupported grammar-rule override — fails the parse
     // loudly; continuing in the wrong grammar would be silently wrong.
     match super::super::simple::maybe_activate_slang_use(&module, arg.as_ref(), import_tags) {
-        Err(msg) => return Err(PError::fatal(msg)),
+        Err(msg) => {
+            // A `$*CU` re-parse that reached a slang `use` the unit's own
+            // parse has not reached yet builds the unit up to this statement.
+            crate::slang_replay::cut_before(input);
+            return Err(PError::fatal(msg));
+        }
         Ok(names) => {
             for name in names {
                 if !imports.contains(&name) {
