@@ -1002,7 +1002,7 @@ impl Interpreter {
         let name_sym = Symbol::intern(name);
         let name_is_qualified = crate::qualified::is_qualified(name_sym);
         if !self.is_require_loaded_type_name(name)
-            && ((name_is_qualified && crate::runtime::utils::is_known_compound_type(name))
+            && ((name_is_qualified && crate::known_compound_types::is_known_compound_type(name))
                 || self.has_class(name)
                 || self.is_role(name)
                 || (self.registry().enum_types.contains_key(name)

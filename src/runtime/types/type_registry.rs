@@ -1588,7 +1588,7 @@ impl Interpreter {
         // DependencySpecification` and `Distribution::Resource` as
         // "Invalid typename" even though the identical signature on a sub
         // or class method resolves them fine (#9835).
-        if crate::runtime::utils::is_known_compound_type(base) {
+        if crate::known_compound_types::is_known_compound_type(base) {
             return true;
         }
         // Check user-defined classes
