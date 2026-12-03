@@ -261,20 +261,13 @@ pub(in crate::parser) fn activate_slang_module(
         crate::slang_replay::record_activation(module, use_args.as_deref(), &activation, loaded);
         activation
     } else {
-        let activation = crate::runtime::slang_activation::run_slang_activation(
-            module.to_string(),
-            parser_lib_paths(),
-            use_args.clone(),
-            import_tags,
-        )
-        .map_err(|e| format!("slang activation for '{module}' failed: {e}"))?;
-        crate::slang_replay::record_activation(
-            module,
-            use_args.as_deref(),
-            &activation,
-            Vec::new(),
-        );
-        activation
+        // The interpreter compiling the unit did not load the module at this
+        // `use` (ADR-17558 §7.20 retired the separate activation
+        // interpreter that stood in for it).
+        return Err(format!(
+            "slang activation for '{module}' failed: its `use` does not load at parse time \
+             (a `:from` or a non-literal argument the compile cannot evaluate)"
+        ));
     };
     // The language from here on includes this slang (`$?LANG`, `slang_lang`);
     // the activation ends with the enclosing block like its hooks do.
