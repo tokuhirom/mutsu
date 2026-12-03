@@ -89,9 +89,21 @@ impl Interpreter {
         };
         let imported = |name: &str| uses.iter().any(|u| imports_name(u, name));
         let unit_var = |name: &str| unit.vars.iter().any(|(var, _)| var == name);
+        // A `Str.AST` unit's outer scope is the scope that called `.AST`
+        // (ADR-18342 D2): its routines and variables, by name in the env the
+        // call runs in. The program's unit has none.
+        let ast_unit = is_ast_unit_parse();
+        let caller = |name: &str| {
+            ast_unit
+                && (self.env.get(name).is_some()
+                    || self.caller_local_slot(name).is_some()
+                    || self.env.get(&format!("&{name}")).is_some()
+                    || self.has_function(name))
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
             unit_var: &unit_var,
+            caller: &caller,
         };
         // The lowering and the run are not part of the unit's parse: a parse
         // they trigger (the lowering itself, a regex compiled at run time)
@@ -115,6 +127,7 @@ impl Interpreter {
         };
         if closed.core.iter().any(|name| crate::parser::unit_provides_name(name))
             || closed.imported.iter().any(|name| crate::parser::unit_declares_name(name))
+            || closed.caller.iter().any(|name| crate::parser::unit_declares_name(name))
         {
             return BeginOutcome::NotTaken;
         }
@@ -162,11 +175,37 @@ impl Interpreter {
         // A `Str.AST` unit's parse runs inside the caller's frame, which this
         // run must leave as it was: a nested run (ADR-18342 D1). The program's
         // parse has no frame yet.
+        // A variable of the frame that called `Str.AST` that lives only in
+        // that frame's slot is published by name for the run, which reads
+        // and writes it there, and its value goes back into the slot after.
+        // The slot is the variable: an env entry of the same name may be stale.
+        let published: Vec<(String, usize, bool)> = closed
+            .caller
+            .iter()
+            .filter_map(|name| {
+                let slot = self.caller_local_slot(name)?;
+                Some((name.clone(), slot, self.env.get(name.as_str()).is_some()))
+            })
+            .collect();
+        for (name, slot, _) in &published {
+            let value = self.locals[*slot].clone();
+            self.env.insert(name.clone(), value);
+        }
         let result = if is_ast_unit_parse() {
             self.run_nested(&code, &compiled_fns)
         } else {
             self.run_top(&code, &compiled_fns)
         };
+        for (name, slot, had_env) in published {
+            let value = if had_env {
+                self.env.get(name.as_str()).cloned()
+            } else {
+                self.env.remove(&name)
+            };
+            if let Some(value) = value {
+                self.locals[slot] = value;
+            }
+        }
         let mut left = Vec::with_capacity(saved.len());
         for (name, previous) in saved {
             let value = match previous {
@@ -188,6 +227,13 @@ impl Interpreter {
             Ok(_) => BeginOutcome::Ran(left),
             Err(err) => BeginOutcome::Failed(err),
         }
+    }
+
+    /// The slot of the variable `name` (the compiler's name) in the frame that
+    /// is running, which called `Str.AST` (ADR-18342 D2).
+    // Cost: O(l), l = the frame's locals.
+    fn caller_local_slot(&self, name: &str) -> Option<usize> {
+        self.running_code()?.locals.iter().rposition(|local| local == name)
     }
 
     /// The value a plain `my` variable named `name` (the compiler's name:

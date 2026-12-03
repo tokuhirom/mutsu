@@ -610,6 +610,40 @@ use OptTrait; say 1; sub f(Int $x) is noop { }; f("a")
   [#20089](https://github.com/tokuhirom/mutsu/issues/20089)
   (`src/runtime/static_refute_check/conditional.rs`).
 
+### C16. A `Str.AST` `BEGIN` sees the calling scope's lexicals with their values
+
+`Str.AST` compiles its string as a compunit whose outer scope is the scope that
+called it, and runs the string's `BEGIN`s while it does (ADR-18342). On rakudo
+a caller lexical that the caller's own code reads is visible to such a `BEGIN`;
+one the optimizer lowered away reads as a `Rakudo::Internals::LoweredAwayLexical`
+type object. A mainline `my` variable is usually lowered away, even when the
+mainline reads it. mutsu does not lower lexicals away: the `BEGIN` sees the
+variable with its value and can assign to it.
+
+```raku
+my $x = 5; say $x;
+Q[BEGIN note "x=$x"].AST;
+Q[BEGIN $x = 9].AST; say $x;
+```
+
+- raku (rakudo 2026.11, MoarVM): `5`, then a warning "Use of uninitialized
+  value of type Rakudo::Internals::LoweredAwayLexical in string context",
+  then `X::Comp::BeginTime` ("assign requires a concrete object (got a
+  Rakudo::Internals::LoweredAwayLexical type object instead)").
+- mutsu: `5`, `x=5`, `9`.
+
+A `my` declared in a block around the call (`{ my $z = 3; Q[BEGIN note $z].AST }`)
+is "not declared" on rakudo and `3` on mutsu, for the same reason.
+
+- Reason: which lexicals the optimizer lowers away is a rakudo optimizer
+  detail. Neither roast nor raku-doc specifies it, and the language says the
+  outer scope is visible.
+- Decision: maintainer, 2026-12-03, ADR-18342 open question 2 ("no
+  LoweredAwayLexical copy"), accepted with the ADR.
+- Refs: [ADR-18342](adr/18342-str-ast-runs-its-begin-time-code.md) D2,
+  [#18342](https://github.com/tokuhirom/mutsu/issues/18342)
+  (`src/runtime/compile_time_begin.rs`, `begin_prologue/nested/closed.rs`).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

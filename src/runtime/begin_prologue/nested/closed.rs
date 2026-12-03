@@ -49,6 +49,10 @@ pub(crate) struct ClosedBegin {
     /// The unit's top-level variables it reads or writes (`unit_var` answered
     /// for them), by the compiler's name (`x`, `@a`).
     pub(crate) unit_vars: Vec<String>,
+    /// The routines, terms and variables it reaches in the scope that called
+    /// `Str.AST` (`caller` answered for them; ADR-18342 D2). The unit must
+    /// declare none of them ahead of the `BEGIN`, which would shadow them.
+    pub(crate) caller: Vec<String>,
 }
 
 /// What the unit provides that a parse-time `BEGIN` may still reach.
@@ -59,6 +63,11 @@ pub(crate) struct UnitReach<'a> {
     /// Whether this is a plain `my` variable of the unit's top level declared
     /// ahead of the `BEGIN`.
     pub(crate) unit_var: &'a dyn Fn(&str) -> bool,
+    /// Whether the scope the unit is compiled in provides this routine
+    /// (`&name`), term or variable (the compiler's name): the scope that
+    /// called `Str.AST`, which is the unit's outer scope (ADR-18342 D2).
+    /// Nothing for the program's own unit, which has no outer scope.
+    pub(crate) caller: &'a dyn Fn(&str) -> bool,
 }
 
 /// The names `body`, the body of a unit-level statement-form `BEGIN`, uses,
@@ -89,6 +98,12 @@ pub(crate) fn begin_body_core_names(
     }
     let mut names = Vec::new();
     let mut imported_names: Vec<String> = Vec::new();
+    let mut caller_names: Vec<String> = Vec::new();
+    let mut note_caller = |name: String| {
+        if !caller_names.contains(&name) {
+            caller_names.push(name);
+        }
+    };
     for (name, kind) in &mentions.names {
         let core = match kind {
             NameKind::SubDecl | NameKind::Decl | NameKind::Attribute => false,
@@ -109,6 +124,11 @@ pub(crate) fn begin_body_core_names(
                 }
                 continue;
             }
+            // A routine or term of the scope that called `Str.AST`.
+            if matches!(kind, NameKind::Term | NameKind::Type) && (reach.caller)(name) {
+                note_caller(name.clone());
+                continue;
+            }
             return None;
         }
         names.push(name.clone());
@@ -127,6 +147,9 @@ pub(crate) fn begin_body_core_names(
             Some(key) if !COMPILE_TIME_DYNAMICS.contains(&key.as_str()) => {}
             Some(_) => return None,
             None if (reach.unit_var)(free.as_str()) => unit_vars.push(free.resolve()),
+            // A variable of the scope that called `Str.AST`: the run reads
+            // and writes it there, by name.
+            None if (reach.caller)(free.as_str()) => note_caller(free.resolve()),
             None => return None,
         }
     }
@@ -146,6 +169,8 @@ pub(crate) fn begin_body_core_names(
             if !imported_names.contains(&name) {
                 imported_names.push(name);
             }
+        } else if (reach.caller)(callee.as_str()) {
+            note_caller(callee.resolve());
         } else {
             return None;
         }
@@ -154,6 +179,7 @@ pub(crate) fn begin_body_core_names(
         core: names,
         imported: imported_names,
         unit_vars,
+        caller: caller_names,
     })
 }
 
