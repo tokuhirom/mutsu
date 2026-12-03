@@ -81,6 +81,7 @@ impl Encode for CompiledCode {
             writes_topic,
             declared_in_routine,
             outer_is_unit,
+            unit_mainline,
             declared_in_block,
             unit_hidden_lexicals,
             reads_args_array,
@@ -271,6 +272,7 @@ impl Encode for CompiledCode {
         writes_topic.encode(encoder)?;
         declared_in_routine.encode(encoder)?;
         outer_is_unit.encode(encoder)?;
+        unit_mainline.encode(encoder)?;
         declared_in_block.encode(encoder)?;
         unit_hidden_lexicals.is_some().encode(encoder)?;
         if let Some(hidden) = unit_hidden_lexicals {
@@ -436,6 +438,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             writes_topic: Decode::decode(decoder)?,
             declared_in_routine: Decode::decode(decoder)?,
             outer_is_unit: Decode::decode(decoder)?,
+            unit_mainline: Decode::decode(decoder)?,
             declared_in_block: Decode::decode(decoder)?,
             unit_hidden_lexicals: if bool::decode(decoder)? {
                 Some(std::sync::Arc::new(decode_set(decoder)?))

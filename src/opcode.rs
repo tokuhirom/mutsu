@@ -7643,6 +7643,11 @@ pub(crate) struct CompiledCode {
     /// of lexicals skip the caller frames (ADR-12529 phase 3,
     /// `env::static_link`). Set by the sub-body compile.
     pub(crate) outer_is_unit: bool,
+    /// The compilation unit's own mainline (the program's, an `EVAL`'d unit's
+    /// or a module's): a BEGIN-time capture of one of its scalars is a cell
+    /// the scalar's declaration adopts when the mainline runs (ADR-19885).
+    /// Set by `Compiler::compile` for an `is_mainline` compile.
+    pub(crate) unit_mainline: bool,
     /// A named routine declared inside a mainline block (a bare block, a loop
     /// body, a closure body): its names resolve through that block's
     /// activation, not only the program scope, so a value call must keep the
@@ -9208,6 +9213,7 @@ impl CompiledCode {
             writes_topic: false,
             declared_in_routine: false,
             outer_is_unit: false,
+            unit_mainline: false,
             declared_in_block: false,
             unit_hidden_lexicals: None,
             reads_args_array: false,

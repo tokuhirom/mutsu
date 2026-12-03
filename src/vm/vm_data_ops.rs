@@ -666,7 +666,11 @@ impl Interpreter {
                         | ValueView::Instance { .. }
                 ));
         let is_type_object = matches!(self.locals[idx].view(), ValueView::Package(_));
-        if is_reference || (is_type_object && !box_type_objects) {
+        // At BEGIN time a unit-mainline scalar has not been initialized yet,
+        // so it still holds its type object; its container is boxed all the
+        // same, for the declaration to adopt (ADR-19885).
+        let begin_capture = code.unit_mainline && self.in_begin_time();
+        if is_reference || (is_type_object && !box_type_objects && !begin_capture) {
             return (self.locals[idx].clone(), true);
         }
         let cell = self.locals[idx].clone().into_container_ref();
@@ -683,6 +687,14 @@ impl Interpreter {
         // directly here.
         let sym = code.locals_sym.get(idx).copied();
         self.set_env_with_main_alias_sym(name, sym, cell.clone());
+        // A BEGIN-time capture of a unit-mainline scalar is the container its
+        // declaration fills when the mainline runs (ADR-19885).
+        // Only a scalar still in its static state (its declaration has not run)
+        // waits for a declaration; a BEGIN's own loop variable already holds
+        // its value and keeps its per-iteration container.
+        if begin_capture && is_type_object {
+            self.note_begin_time_cell(&cell, name);
+        }
         (cell, true)
     }
 

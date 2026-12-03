@@ -154,12 +154,23 @@ impl Walker<'_> {
                 custom_traits,
                 constant,
                 where_constraint,
+                bind,
+                marks,
                 ..
             } => {
                 if constant.is_some() && !self.in_package() {
                     self.lift_constant_initializer(expr);
                 } else {
+                    let was_var = matches!(expr, Expr::Var(_));
                     self.visit_expr_mut(expr);
+                    // A lifted `my $r := BEGIN { $x }` now names `$x`'s
+                    // container: the declaration binds it (ADR-19885).
+                    if !was_var
+                        && matches!(expr, Expr::Var(_))
+                        && *bind == Some(crate::ast::bind_decl::BindKind::Scalar)
+                    {
+                        marks.bound = true;
+                    }
                 }
                 for e in custom_traits.iter_mut().filter_map(|(_, a)| a.as_mut()) {
                     self.visit_expr_mut(e);
@@ -347,8 +358,17 @@ impl Walker<'_> {
                 body,
             } => {
                 let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
+                // A BEGIN whose value is a unit-level scalar is that scalar's
+                // container: the unit's static lexpad entry, which the
+                // declaration fills at run time. The site reads the scalar
+                // itself; the lifted body still runs for its effects
+                // (ADR-19885).
+                let container = self.begin_container_tail(body);
                 if self.lift(body, Some(&slot), &PhaserKind::Begin) {
-                    *expr = slot_read(slot);
+                    *expr = match container {
+                        Some(var) => Expr::Var(var),
+                        None => slot_read(slot),
+                    };
                 }
             }
             Expr::PhaserExpr {
