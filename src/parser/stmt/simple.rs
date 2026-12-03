@@ -181,7 +181,7 @@ pub(in crate::parser) use user_ops::{
     match_user_declared_postcircumfix_op, match_user_declared_postfix_op,
     match_user_declared_prefix_op, match_user_declared_term_symbol,
     register_user_callable_term_symbol, register_user_sigiled_value_term,
-    register_user_term_symbol,
+    register_user_term_symbol, scope_own_routine_names,
 };
 pub(crate) use user_ops::{is_statement_prefix_word, is_user_declared_value_term};
 

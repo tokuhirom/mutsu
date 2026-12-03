@@ -33,6 +33,15 @@ struct InlineHook {
     /// The unit's parser state, suspended while the hook's own code runs
     /// (`None` while a back-call has it in place).
     unit_parse: Option<crate::parser::unit_state::SuspendedUnit>,
+    /// The env of the unit at the production's position, when the hook
+    /// started: code the hook's action compiles from the unit's code runs
+    /// against it, not the action's own env (ADR-19959 §7.2).
+    unit_env: crate::env::Env,
+    /// The package the unit's parse was in when the hook started.
+    unit_package: Symbol,
+    /// The compilation unit being parsed: code the action compiles from the
+    /// unit's code belongs to it, for the operators and imports in scope.
+    unit: Symbol,
 }
 
 thread_local! {
@@ -67,6 +76,9 @@ impl Interpreter {
             hooks.borrow_mut().push(InlineHook {
                 back_call,
                 unit_parse: Some(unit_parse),
+                unit_env: self.env.clone(),
+                unit_package: self.current_package_sym(),
+                unit: self.current_unit,
             })
         });
         let answer = self.hook_answer(request, false);
@@ -74,6 +86,37 @@ impl Interpreter {
         let hook = INLINE_HOOKS.with(|hooks| hooks.borrow_mut().pop());
         drop(hook);
         answer
+    }
+
+    /// Run `body`, which builds a code object from the unit's code for a slang
+    /// action (a `RakuAST` node's `.meta-object`), as code of the unit at the
+    /// production's position (ADR-19959 §7.2): with the env the unit had when
+    /// the innermost in-process hook started, so it sees the unit's
+    /// parse-time imports (ADR-17558 §7.19) rather than the module the action
+    /// is code of. Outside an in-process hook of the program's parse, `body`
+    /// runs as it is.
+    // Cost: O(1) beyond `body`.
+    pub(crate) fn at_parse_position<T>(&mut self, body: impl FnOnce(&mut Self) -> T) -> T {
+        let unit = INLINE_HOOKS.with(|hooks| {
+            hooks
+                .borrow()
+                .last()
+                .map(|h| (h.unit_env.clone(), h.unit_package, h.unit))
+        });
+        let Some((unit_env, unit_package, unit)) =
+            unit.filter(|_| crate::runtime::compile_time_begin::is_program_parse())
+        else {
+            return body(self);
+        };
+        let action_env = std::mem::replace(&mut self.env, unit_env);
+        let action_package = self.current_package_sym();
+        self.set_current_package_sym(unit_package);
+        let action_unit = std::mem::replace(&mut self.current_unit, unit);
+        let result = body(self);
+        self.current_unit = action_unit;
+        self.set_current_package_sym(action_package);
+        self.env = action_env;
+        result
     }
 
     /// Answer a back-call of the innermost in-process hook: parse the core

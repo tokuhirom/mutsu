@@ -477,6 +477,18 @@ pub(super) fn sub_value(
 pub(super) fn parameter_meta_object(
     interp: &mut Interpreter,
     target: &Value,
+    args: &[Value],
+    named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    // A slang action's `.meta-object` at parse time builds code of the unit
+    // at the production's position (ADR-19959 §7.2).
+    interp.at_parse_position(|interp| meta_object_of(interp, target, args, named))
+}
+
+// Cost: as `parameter_meta_object`.
+fn meta_object_of(
+    interp: &mut Interpreter,
+    target: &Value,
     _args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {

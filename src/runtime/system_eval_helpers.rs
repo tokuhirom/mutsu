@@ -148,6 +148,30 @@ impl Interpreter {
         for name in self.module.imported_operator_names.iter() {
             seen.insert(name.clone());
         }
+        // And those the program's parse-time `use`s bound in their import
+        // sets, for code a slang action compiles during the parse
+        // (ADR-19959 §7.2). Module loads hide the sets, so module code never
+        // parses with its importer's operators.
+        if !self.module.parse_time_import_sets.is_empty() {
+            let imports = self.module.lexical_imports.read();
+            for id in &self.module.parse_time_import_sets {
+                let Some(set) = imports.sets.get(id) else {
+                    continue;
+                };
+                for (name, _) in set.iter() {
+                    let name = name.resolve();
+                    let bare = name.strip_prefix('&').unwrap_or(&name);
+                    if bare.starts_with("circumfix:")
+                        || bare.starts_with("postcircumfix:")
+                        || bare.starts_with("infix:")
+                        || bare.starts_with("prefix:")
+                        || bare.starts_with("postfix:")
+                    {
+                        seen.insert(bare.to_string());
+                    }
+                }
+            }
+        }
         let mut names: Vec<String> = seen.into_iter().collect();
         names.sort();
         names

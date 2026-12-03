@@ -978,6 +978,17 @@ impl Interpreter {
     /// that records no `EVAL` site keeps every open set.
     // Cost: O(s + e), s = open import scopes' sets, e = the code's EVAL site chains.
     pub(crate) fn eval_lexical_import_chain(&self) -> Vec<Symbol> {
+        // A tree compiled while the program parses (the block a slang
+        // action's `.meta-object` builds, an `EVAL` of an attached node) is
+        // code of the unit at the parse's position: it resolves names against
+        // the sets the unit's parse-time `use`s filled so far, and nothing a
+        // module imported (ADR-19959 §7.2).
+        if !self.module.parse_time_import_sets.is_empty()
+            && crate::unit_source_file::tree_eval_active()
+            && crate::runtime::compile_time_begin::is_program_parse()
+        {
+            return self.module.parse_time_import_sets.iter().rev().copied().collect();
+        }
         if self.running_module_mainline() {
             return self.module_mainline_import_chain();
         }
