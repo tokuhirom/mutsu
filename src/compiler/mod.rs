@@ -1084,6 +1084,7 @@ mod fatalize;
 mod lazy_named_arg;
 mod method_named_args;
 mod mu_bind_decl;
+mod outer_frame_vars;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
 mod atomic_elem_forms;
@@ -2168,6 +2169,9 @@ pub(crate) struct Compiler {
     /// Line of the `Stmt::SetLine` marker last seen (the line attached to the ops
     /// emitted since; also the definition line of a block/sub compiled here).
     last_source_line: Option<i64>,
+    /// The start offset of the statement the last `SetLine` marked, which
+    /// names a declaration for `outer_frame_vars` (ADR-19959 §7.2).
+    last_stmt_from: Option<u32>,
     /// How many `BEGIN <expr>` sites with the same (package, line, body) identity
     /// this compilation has already emitted. Disambiguates two textually
     /// identical BEGINs on one line so they keep separate memo cells; see
@@ -2496,6 +2500,7 @@ impl Compiler {
             prebound_placeholder_params: std::collections::HashSet::new(),
             with_element_source_capture: None,
             last_source_line: None,
+            last_stmt_from: None,
             begin_site_seq: std::collections::HashMap::new(),
             augment_site_seq: std::collections::HashMap::new(),
             current_distribution: None,

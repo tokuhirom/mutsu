@@ -344,6 +344,7 @@ impl Interpreter {
             | OpCode::CheckPhaserStart { .. }
             | OpCode::ClearPackageStub { .. }
             | OpCode::CoverageHit(..)
+            | OpCode::PublishOuterVar { .. }
             | OpCode::DeclareRequireStub { .. }
             | OpCode::FlipFlopExpr { .. }
             | OpCode::HyperFuncOp { .. }

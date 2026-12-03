@@ -30,6 +30,7 @@ mod io_stmts;
 mod l10n;
 mod lib_paths;
 mod module_exports;
+mod outer_vars;
 mod pragma_preseed;
 mod prologue_effects;
 mod registry;
@@ -45,6 +46,8 @@ pub(in crate::parser) use begin_at_parse::{
     note_unit_sub, restore_parse_time_uses, restore_unit_effects_seen, take_parse_time_uses,
     take_unit_effects_seen, unit_parse_time_uses,
 };
+pub(in crate::parser) use outer_vars::note_scope_var_decl;
+pub(crate) use outer_vars::visible_scope_vars;
 
 // `pub` re-exports.
 pub use lib_paths::{
@@ -195,6 +198,9 @@ enum TermBinding {
 #[derive(Clone, Default)]
 pub(in crate::parser) struct LexicalScope {
     user_subs: HashSet<String>,
+    /// The statement-level variable declarations of this scope, by sigiled
+    /// name, with the start offset of the statement (`outer_vars`).
+    declared_vars: HashMap<String, u32>,
     /// The slang hooks as they were before a `use` in this scope activated a
     /// slang: the activation ends with the scope, so leaving it restores them.
     slang_hooks_before_use: Option<slang_hooks::SlangHooks>,

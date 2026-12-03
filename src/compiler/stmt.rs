@@ -971,6 +971,9 @@ impl Compiler {
             self.note_fatalize_exempt_condition(stmt);
         }
         self.compile_stmt_body(stmt);
+        if let Stmt::VarDecl { name, .. } = stmt {
+            self.publish_requested_outer_var(name);
+        }
         self.fatalize_exempt.truncate(exempt_mark);
     }
 
@@ -5607,11 +5610,12 @@ impl Compiler {
                 }
             }
             Stmt::TempMethodAssign { .. } => self.compile_temp_method_assign(stmt),
-            Stmt::SetLine(line, _) => {
+            Stmt::SetLine(line, span) => {
                 // No instruction: the line is static data. Attach it to every op
                 // emitted for the statements that follow (`CompiledCode::op_lines`),
                 // and let the VM read it back from `ip` where a line is observable.
                 self.last_source_line = Some(*line);
+                self.last_stmt_from = (*span != crate::ast::SrcSpan::NONE).then_some(span.from);
                 self.code.set_emit_line(*line);
                 // `MVM_COVERAGE_LOG`: one hit record per statement line, only in
                 // a process that asked for the log.

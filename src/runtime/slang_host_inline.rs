@@ -37,6 +37,10 @@ struct InlineHook {
     /// started: code its action compiles from the unit's code belongs to that
     /// unit (ADR-19959 §7.2).
     unit_file: Option<Symbol>,
+    /// The variables the enclosing scopes of the production declare, by
+    /// sigiled name, with their declaring statement's start offset
+    /// (`parser::visible_scope_vars`).
+    outer_vars: std::collections::HashMap<String, u32>,
 }
 
 thread_local! {
@@ -66,12 +70,15 @@ impl Interpreter {
         // is still live, and `in_process_back_call` dereferences it only while
         // the entry is on the stack.
         let back_call: *mut BackCall<'static> = unsafe { std::mem::transmute(back_call) };
+        // Read from the unit's parser state before it is suspended.
+        let outer_vars = crate::parser::visible_scope_vars();
         let unit_parse = crate::parser::unit_state::suspend();
         INLINE_HOOKS.with(|hooks| {
             hooks.borrow_mut().push(InlineHook {
                 back_call,
                 unit_parse: Some(unit_parse),
                 unit_file: self.current_source_file_sym(),
+                outer_vars,
             })
         });
         let answer = self.hook_answer(request, false);
@@ -98,6 +105,22 @@ impl Interpreter {
         };
         let _unit = crate::unit_source_file::ReplayUnitGuard::enter(unit_file);
         body(self)
+    }
+
+    /// The declaration of `name` the innermost in-process hook's production
+    /// stands in the scope of: the unit's source file and the declaring
+    /// statement's start offset (ADR-19959 §7.2). `None` outside a hook of
+    /// the program's parse, or when no enclosing scope declares `name`.
+    // Cost: O(n) expected, n = length of `name`.
+    pub(crate) fn parse_position_outer_var(name: &str) -> Option<(Symbol, u32)> {
+        if !crate::runtime::compile_time_begin::is_program_parse() {
+            return None;
+        }
+        INLINE_HOOKS.with(|hooks| {
+            let hooks = hooks.borrow();
+            let hook = hooks.last()?;
+            Some((hook.unit_file?, *hook.outer_vars.get(name)?))
+        })
     }
 
     /// Answer a back-call of the innermost in-process hook: parse the core

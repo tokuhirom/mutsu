@@ -685,10 +685,9 @@ fn stmt_list_inner(
                 trace::apply_pragma(&stmt);
                 open_terminator = !consumed.ends_with(';');
                 if emit_setline && line_valid {
-                    stmts.push(Stmt::SetLine(
-                        line,
-                        crate::parser::primary::statement_span(input_before_stmt, r),
-                    ));
+                    let span = crate::parser::primary::statement_span(input_before_stmt, r);
+                    super::simple::note_scope_var_decl(&stmt, span.from);
+                    stmts.push(Stmt::SetLine(line, span));
                 }
                 if !super::simple::in_nested_scope() {
                     super::simple::note_unit_prologue_effects_of(&stmt);

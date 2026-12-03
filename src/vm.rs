@@ -452,6 +452,7 @@ pub(crate) mod vm_map_kernel;
 mod vm_map_rw_lane;
 mod vm_native_seq;
 mod vm_optional_miss;
+mod vm_outer_frame_vars;
 mod vm_pair_accessor_lane;
 mod vm_positional_subclass_producers;
 mod vm_topic_read_gate;

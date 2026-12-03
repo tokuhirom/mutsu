@@ -5117,6 +5117,13 @@ pub(crate) enum OpCode {
     /// ([`crate::coverage_log`]), so an ordinary compile has none.
     CoverageHit(u32),
 
+    /// ADR-19959 §7.2: publish the container of local `slot`, a variable code
+    /// a slang action compiled at parse time names, as the latest one of the
+    /// declaration `(constants[file_idx], from)` (`crate::outer_frame_vars`).
+    /// Emitted after that declaration only; the slot is promoted to a shared
+    /// cell first, so the minted code and this frame share the variable.
+    PublishOuterVar { slot: u32, file_idx: u32, from: u32 },
+
     /// State variable initialization.
     /// slot = local slot index, key = the interned unique state key (a
     /// `Symbol`, so precompiled code maps it through its symbol table).

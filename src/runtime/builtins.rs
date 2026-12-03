@@ -1004,6 +1004,8 @@ impl Interpreter {
             "__mutsu_native_lexref_fetch" | "__mutsu_native_lexref_store" => self
                 .try_native_lex_ref_routine(name, &args)
                 .unwrap_or_else(|| Err(RuntimeError::new(format!("Unknown function: {name}")))),
+            // Cost: O(n) expected, n = length of the file name (interned).
+            "__mutsu_outer_var" => Ok(Self::builtin_outer_var(&args)),
             "__mutsu_slang_shim" => self.builtin_slang_shim(&args),
             "__mutsu_slang_class_log" => self.builtin_slang_class_log(&args),
             "__mutsu_slang_replay_class" => self.builtin_slang_replay_class(&args),
