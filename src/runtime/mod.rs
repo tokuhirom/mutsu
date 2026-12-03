@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 mod attr_per_owner;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
+pub(crate) mod cmp_candidate_tie;
 mod complex_real;
 mod module_check_restart;
 #[cfg(test)]
