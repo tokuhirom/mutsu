@@ -2985,9 +2985,13 @@ impl Interpreter {
                                 // As in the positional arm: the parameter is
                                 // the caller's container (#11196).
                                 crate::value::name_container_cell(&bound_value, &descriptor);
-                            } else if matches!(bound_value.view(), ValueView::ContainerRef(_)) {
+                            } else if matches!(
+                                bound_value.view(),
+                                ValueView::ContainerRef(cell) if !(named_is_rw && cell.is_readonly())
+                            ) {
                                 // A bare cell IS a writable lvalue (mirrors the
-                                // positional arm's deepmap/hyper case).
+                                // positional arm's deepmap/hyper case), unless
+                                // it is read-only (#20137).
                             } else if named_is_rw {
                                 // The nominal type is checked before the
                                 // container requirement (`Str:D $k is rw` given
@@ -3423,10 +3427,15 @@ impl Interpreter {
                         // match (PDF::COS::Coercer's `$obj is rw` candidates).
                         // So is a sigilless term bound to a plain value (`my
                         // \h = $map<a>`), marked readonly by its bind (#17677).
+                        // So is a variable bound to a read-only cell (`my $v :=
+                        // s(1)` of a parameter returned bare, #20137).
                         if is_rw
-                            && arg_source_name
-                                .as_deref()
-                                .is_some_and(|name| self.name_is_readonly_binding(name))
+                            && arg_source_name.as_deref().is_some_and(|name| {
+                                self.name_is_readonly_binding(name)
+                                    || self.env.get(name).is_some_and(|v| {
+                                        matches!(v.view(), ValueView::ContainerRef(c) if c.is_readonly())
+                                    })
+                            })
                             && !arg_is_container_ref
                         {
                             return Err(crate::runtime::utils::parameter_rw_not_container(
@@ -3650,12 +3659,14 @@ impl Interpreter {
                                     .insert_sym_noting(alias_key, Value::str(source_name));
                                 self.lexicals.sigilless_alias_seen = true;
                             }
-                        } else if matches!(
-                            args[positional_idx].unwrap_varref().view(),
-                            ValueView::ContainerRef(_)
-                                | ValueView::HashEntryRef { .. }
-                                | ValueView::Proxy { .. }
-                        ) {
+                        } else if match args[positional_idx].unwrap_varref().view() {
+                            // A read-only cell (a routine's plain parameter
+                            // returned bare, #17094) is no lvalue for `is rw`
+                            // (#20137); `is raw` binds it as it is.
+                            ValueView::ContainerRef(cell) => !(is_rw && cell.is_readonly()),
+                            ValueView::HashEntryRef { .. } | ValueView::Proxy { .. } => true,
+                            _ => false,
+                        } {
                             // A `Proxy` (an `is rw` method's result) is likewise a
                             // writable lvalue: FETCH/STORE are the container.
                             // A bare `ContainerRef` cell (e.g. the leaf container

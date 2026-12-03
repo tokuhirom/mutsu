@@ -385,6 +385,18 @@ impl Interpreter {
                     // Hash/Array/object: `$h` is a Scalar whatever it
                     // holds, and `$p = 5` must replace it (#11077).
                     let cell = self.capture_rw_arg_cell(caller_code, &name, inner, slot_hint);
+                    // A variable bound to a read-only cell (`my $v := s(1)` of
+                    // a parameter returned bare) is no writable container
+                    // either (#20137).
+                    if matches!(cell.view(), ValueView::ContainerRef(c) if c.is_readonly()) {
+                        let err = crate::runtime::utils::parameter_rw_not_container(
+                            &crate::runtime::types::param_display_name(pd),
+                            &self.stack[args_base + param_idx],
+                        );
+                        self.current_unit = saved_unit;
+                        self.stack.truncate(args_base);
+                        return Err(err);
+                    }
                     // The alias writes into the CALLER's container, so the
                     // caller's `of` (`my Str $t`) rides on the cell and a
                     // callee store is checked against it (#10146). Resolved
