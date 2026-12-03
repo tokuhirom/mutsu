@@ -129,9 +129,9 @@ impl<'ast> Visit<'ast> for DeclaredScalars<'_> {
 }
 
 impl super::Compiler {
-    /// Emit [`OpCode::ReadonlyParamCell`] after the parameter read just
+    /// Emit [`crate::opcode::OpCode::ReadonlyParamCell`] after the parameter read just
     /// compiled, fusing a plain `GetLocal(slot)` into
-    /// [`OpCode::ReadonlyParamLocal`].
+    /// [`crate::opcode::OpCode::ReadonlyParamLocal`].
     // Cost: O(1).
     pub(super) fn emit_readonly_param_cell(&mut self) {
         use crate::opcode::OpCode;
