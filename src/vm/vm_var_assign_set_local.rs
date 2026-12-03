@@ -2179,12 +2179,9 @@ impl Interpreter {
                 match raw_popped.view() {
                     ValueView::LazyList(list) => {
                         // An unreifiable lazy list (infinite spec / infinite
-                        // pipe / `lazy`-marked) survives `@`-assign as a
-                        // reify-on-demand LazyList tagged with array context
-                        // so gist/`.WHAT` render `[...]`/`Array` (L2b step 6 —
-                        // docs/lazy-arrays.md; mutations reify a prefix via
-                        // `reify_lazy_array_slot`). A plain finite gather (or
-                        // a pipe over one) is `.is-lazy` False and
+                        // pipe / `lazy`-marked) survives `@`-assign as the
+                        // lazy tail of the Array (ADR-19760). A plain finite
+                        // gather (or a pipe over one) is `.is-lazy` False and
                         // materializes eagerly.
                         if list.preserve_lazy_on_array_assign() {
                             if Self::is_destructure_staging_temp(name) {

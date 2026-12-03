@@ -468,14 +468,9 @@ impl Interpreter {
 
     /// The `LazyList` twin of [`Self::try_seq_element_cell_assign`]: a
     /// positional element store into a BARE `LazyList` (a `gather`, lazy
-    /// pipe, sequence, ... held by a `$`/list-context variable, not an
-    /// `@`-array-context one) is decided per ELEMENT, the same as a `Seq`.
-    ///
-    /// `reify_lazy_array_slot` already handles the array-context case by
-    /// materializing the touched prefix into a real `Array` before this op
-    /// runs at all (`ll.in_array_context()` gates it); this covers the
-    /// complementary case that reaches this function still holding the
-    /// `LazyList` itself. Without it, the generic named-element-assign tail
+    /// pipe, sequence, ... held by a `$`/list-context variable; an `@` array
+    /// is an `Array` with a lazy tail, ADR-19760) is decided per ELEMENT, the
+    /// same as a `Seq`. Without it, the generic named-element-assign tail
     /// (`exec_index_assign_expr_named_op_inner`) has no arm for
     /// `ValueView::LazyList` at all, and its final autovivify fallback
     /// silently REPLACES the whole `LazyList` with a fresh one-element Array
@@ -484,8 +479,7 @@ impl Interpreter {
     /// touched element ("Cannot modify an immutable Int (1)").
     ///
     /// A bare `LazyList`'s elements are plain values by construction — the
-    /// non-array-context force path never itemizes them (see
-    /// `itemize_lazy_array_elements`'s `array_context` gate) — so ordinarily
+    /// force path never itemizes them — so ordinarily
     /// every element is refused. The `ContainerRef` check below is what lets
     /// a `take-rw`-produced element (which can stash a real cell) write
     /// through instead, mirroring the Seq producer-cell rule exactly.
@@ -515,14 +509,11 @@ impl Interpreter {
         let ValueView::LazyList(ll) = list.view() else {
             return Ok(None);
         };
-        if ll.in_array_context() {
-            return Ok(None);
-        }
         let Some(index) = Self::index_to_usize(idx) else {
             return Ok(None);
         };
         // Bounded to the touched index, matching raku (and mirroring
-        // `reify_lazy_array_slot`): reifies only as far as this element, so
+        // `reify_array_for_index`): reifies only as far as this element, so
         // an infinite source stays live rather than hanging or being forced
         // in full.
         let items = self.force_lazy_list_vm_n(&ll, index + 1)?;
@@ -917,7 +908,7 @@ impl Interpreter {
             }
             saved
         });
-        let result = self.exec_index_assign_expr_named_op_seeded(
+        let result = self.exec_index_assign_expr_named_op_seeded_inner(
             code,
             name_idx,
             is_positional,
@@ -1014,71 +1005,6 @@ impl Interpreter {
             }
         }
         Some(cell)
-    }
-
-    /// Thin wrapper around [`Self::exec_index_assign_expr_named_op_seeded_inner`]:
-    /// a lazy `@`-array must reify a prefix before an element assignment
-    /// (`@a[i] = v`) — the assign machinery below needs a materialized
-    /// backing Array to write into. Peeking the (not-yet-popped) index off
-    /// the stack lets the reify bound itself to exactly the touched element
-    /// for the common simple-Int-subscript shape, instead of an unconditional
-    /// capped prefix; `restore_lazy_array_slot` afterwards rebuilds a
-    /// still-lazy value around the mutated prefix and the SAME live source,
-    /// so the array does not lose its infinite tail (L2, bounded reify
-    /// follow-up — see docs/lazy-arrays.md).
-    fn exec_index_assign_expr_named_op_seeded(
-        &mut self,
-        code: &CompiledCode,
-        name_idx: u32,
-        is_positional: bool,
-        target_slot: Option<u32>,
-        element_share: bool,
-    ) -> Result<(), RuntimeError> {
-        let var_name = Self::const_str(code, name_idx);
-        let touched_index = self.stack.last().and_then(|idx| match idx.view() {
-            ValueView::Int(n) if n >= 0 => Some(n),
-            _ => None,
-        });
-        let lazy_source =
-            self.reify_lazy_array_slot(var_name, code.const_sym(name_idx), touched_index)?;
-        // The store's own slot held the same lazy list: it takes the reified
-        // prefix too, since a store into a declared local mutates the slot
-        // (ADR-14632), and the restore below rebuilds the list in both.
-        let lazy_slot = lazy_source.as_ref().and_then(|ll| {
-            let slot = target_slot? as usize;
-            let holds_it = matches!(
-                self.locals.get(slot).map(Value::view),
-                Some(ValueView::LazyList(held)) if crate::gc::Gc::ptr_eq(&held, ll)
-            );
-            holds_it.then_some(slot)
-        });
-        if let Some(slot) = lazy_slot
-            && let Some(reified) = self.env().get(var_name).cloned()
-        {
-            self.locals[slot] = reified;
-        }
-        let result = self.exec_index_assign_expr_named_op_seeded_inner(
-            code,
-            name_idx,
-            is_positional,
-            target_slot,
-            element_share,
-        );
-        if let Some(ll) = lazy_source {
-            if let Some(slot) = lazy_slot
-                && matches!(self.locals[slot].view(), ValueView::Array(..))
-            {
-                let mutated = self.locals[slot].clone();
-                self.env_mut().insert(var_name.to_string(), mutated);
-            }
-            self.restore_lazy_array_slot(code, var_name, ll);
-            if let Some(slot) = lazy_slot
-                && let Some(restored) = self.env().get(var_name).cloned()
-            {
-                self.locals[slot] = restored;
-            }
-        }
-        result
     }
 
     /// The container currently mediating `target`'s element at `index`, for the
@@ -1247,12 +1173,12 @@ impl Interpreter {
                 self.stack.push(idx);
             }
             // The `LazyList` twin of the `Seq` check just above: a bare
-            // (non-`@`-array-context) `LazyList` -- `my $s = gather {...}` --
-            // is decided per element the same way. See
+            // `LazyList` -- `my $s = gather {...}` -- is decided per element
+            // the same way. See
             // `try_lazylist_element_cell_assign` for why nothing below this
             // point knows how to store into one without silently replacing
             // it.
-            if matches!(target.view(), ValueView::LazyList(ll) if !ll.in_array_context())
+            if matches!(target.view(), ValueView::LazyList(_))
                 || matches!(target.view(), ValueView::Seq(body) if body.is_gather_source())
             {
                 let idx = self.stack.pop().unwrap_or(Value::NIL);

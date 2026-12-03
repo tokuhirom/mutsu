@@ -845,52 +845,6 @@ impl Interpreter {
             (target, idxs)
         };
 
-        // A lazy `@`-array answers `:exists` the way Rakudo's `EXISTS-POS`
-        // does: reify through the index, then ask whether the slot is there.
-        // A source that can never end (an infinite arithmetic/geometric
-        // sequence, `xx *`) has every non-negative index, so it answers
-        // without generating anything; any other lazy source (a closure
-        // sequence, whose generator may `last`, a gather, a map/grep pipe, a
-        // `lazy`-marked finite list) is pulled up to the largest index asked
-        // for, and an index past its end does not exist (#11098). Only the
-        // plain `:exists` form (no :kv/:p adverbs) is special-cased here. (L2)
-        // A prior `@a[i]:delete` on this same array (L2c, bounded reify) keeps
-        // the array lazy afterward instead of collapsing it to a plain Array,
-        // so an index the general (non-lazy) path below would have marked
-        // deleted must still report `False` here.
-        if let ValueView::LazyList(ll) = target.view()
-            && ll.in_array_context()
-            && ll.is_genuinely_lazy()
-            && matches!(adverb_bits, 0 | 5)
-            && !is_zen
-        {
-            let reified_len = if ll.never_ends() {
-                usize::MAX
-            } else {
-                let needed = indices
-                    .iter()
-                    .filter(|&&i| i >= 0)
-                    .map(|&i| (i as usize).saturating_add(1))
-                    .max()
-                    .unwrap_or(0);
-                self.force_lazy_list_vm_n(&ll, needed)?.len()
-            };
-            let vals: Vec<Value> = indices
-                .iter()
-                .map(|&i| {
-                    let deleted = i >= 0 && ll.is_deleted_index(i as usize);
-                    let present = i >= 0 && (i as usize) < reified_len;
-                    Value::truth((present && !deleted) ^ effective_negated)
-                })
-                .collect();
-            self.stack.push(if vals.len() == 1 {
-                vals.into_iter().next().unwrap()
-            } else {
-                Value::array(vals)
-            });
-            return Ok(());
-        }
-
         // Uni: check exists based on codepoint count
         if let ValueView::Uni(u) = target.view() {
             let len = u.text().chars().count() as i64;

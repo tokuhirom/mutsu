@@ -119,16 +119,13 @@ impl Interpreter {
             let val = self.fetch_proxy_for_store(val)?;
             self.stack.push(val);
         }
-        // A lazy `@`-array (infinite source) cannot be pushed to: there is no
-        // end to append after. raku throws `X::Cannot::Lazy`
-        // ("Cannot push to a lazy list onto a Array"). (L2)
-        // The same for an `Array` with a lazy tail (ADR-19760).
+        // An `Array` with a lazy tail (ADR-19760) cannot be pushed to: there
+        // is no end to append after. raku throws `X::Cannot::Lazy` ("Cannot
+        // push to a lazy list onto a Array").
         if let Some(target) = self.push_target(decl, target_sym)
-            && (matches!(target.view(), ValueView::LazyList(ll)
-                if ll.in_array_context() && ll.is_genuinely_lazy())
-                || target
-                    .with_array_inplace(|data, _| data.is_lazy())
-                    .unwrap_or(false))
+            && target
+                .with_array_inplace(|data, _| data.is_lazy())
+                .unwrap_or(false)
         {
             let _ = self.stack.pop();
             return Err(RuntimeError::cannot_lazy_with_action("push to", "Array"));

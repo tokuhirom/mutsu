@@ -479,15 +479,9 @@ impl Interpreter {
             // completion instead of re-running the whole body from scratch or
             // returning the partial cache as if it were complete (#8512).
             let items = self.force_lazy_list_vm(&list)?;
-            // A lazy list that was assigned into an `@` variable IS that
-            // array's element store, so forcing it yields an Array
-            // (`my @a = lazy {...}; say @a.eager` is `[0 1 4]` in raku, not the
-            // List gist `(0 1 4)`). A bare lazy Seq stays a List.
-            return Ok(if list.in_array_context() {
-                Value::real_array(items)
-            } else {
-                Value::array(items)
-            });
+            // A bare lazy Seq forces to a List. (An `@` array with a lazy tail
+            // answers `.eager` as the Array it is: `lazy_tail_mut_receiver`.)
+            return Ok(Value::array(items));
         }
         if matches!(target.view(), ValueView::Array(..)) {
             let (items, kind) = target.into_array().unwrap();
