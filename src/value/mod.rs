@@ -820,6 +820,7 @@ pub(crate) use type_decl_site::TypeDeclSiteCaches;
 /// NaN-box word releases its payload). Nil owns no payload, so a static is
 /// free.
 pub(crate) static NIL_VALUE: Value = Value(NanBox::NIL);
+pub(crate) use routine_cell::peel_mixins;
 pub(crate) use slip_items::{SlipItems, SlipNode};
 pub(crate) use types::{
     constraint_without_named_args, parametric_role_display_name, parametric_role_name,
@@ -2857,6 +2858,23 @@ pub struct ArrayData {
     /// bumps it (`Trace::note_mutable_access`). A copy of the node is a new
     /// container and starts unset.
     pub(crate) snapshot_version: std::sync::OnceLock<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    /// The lazy source the elements after `items` still come from, rakudo's
+    /// `$!todo` (ADR-19760). `None` for a fully reified array. `items` is the
+    /// reified prefix; only the VM layer pulls more (`Interpreter::reify_array_to`),
+    /// because pulling runs user code. A value-layer reader that needs the
+    /// whole array treats a tail as rakudo treats a lazy array.
+    pub(crate) lazy_tail: Option<Box<LazyTail>>,
+}
+
+/// See [`ArrayData::lazy_tail`].
+#[derive(Debug, Clone)]
+pub(crate) struct LazyTail {
+    /// The source, a `Value::LazyList`: its own cache and generation state
+    /// stay with it, so a sequence still extends from its true history after
+    /// an element of the reified prefix was overwritten.
+    pub(crate) source: Value,
+    /// How many of the source's elements the array has taken into `items`.
+    pub(crate) pulled: usize,
 }
 
 /// See [`ArrayData::nqp_elem`]. MoarVM keeps the same distinction as the

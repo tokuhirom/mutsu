@@ -258,6 +258,21 @@ impl Interpreter {
                 {
                     *head = self.dispatch_what(&args[0], Vec::new())?;
                 }
+                // A role mixed in again is a layer of its own (#20004): each
+                // inner layer is an MRO level of its own between the head and
+                // the base type (`Int+{R}+{R}`, `Int+{R}`, `Int`, ...).
+                if matches!(args[0].view(), ValueView::Mixin(..)) {
+                    let (core, layers) = crate::value::peel_mixins(&args[0]);
+                    let mut inner_levels = Vec::new();
+                    let mut level = (*core).clone();
+                    for layer in &layers[..layers.len().saturating_sub(1)] {
+                        level = Value::mixin_parts(std::sync::Arc::new(level), layer.clone());
+                        inner_levels.push(self.dispatch_what(&level, Vec::new())?);
+                    }
+                    for (offset, what) in inner_levels.into_iter().rev().enumerate() {
+                        values.insert((1 + offset).min(values.len()), what);
+                    }
+                }
                 Ok(Value::array(values))
             }
     }

@@ -268,9 +268,17 @@ impl Interpreter {
         // `.^name`, `.does` and `~~` all read them. raku does NOT dedupe
         // (`(C.new but A).^roles` where `class C does A` is `(A, A)`), so
         // neither does this.
-        if let ValueView::Mixin(_, mixins) = args[0].view() {
-            let mut mixed =
-                crate::value::types::mixin_roles_applied_last_first(mixins, &class_name);
+        // A role mixed in again is a layer of its own (#20004): the outer
+        // layer's roles come first.
+        if let ValueView::Mixin(..) = args[0].view() {
+            let (_, layers) = crate::value::peel_mixins(&args[0]);
+            let mut mixed: Vec<String> = layers
+                .iter()
+                .rev()
+                .flat_map(|mixins| {
+                    crate::value::types::mixin_roles_applied_last_first(mixins, &class_name)
+                })
+                .collect();
             mixed.append(&mut roles);
             roles = mixed;
         }

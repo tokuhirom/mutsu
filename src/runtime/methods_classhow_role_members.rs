@@ -143,10 +143,17 @@ impl Interpreter {
     /// anonymous class sits ahead of the base type). Empty for a non-mixin.
     // Cost: O(r * a), r = mixed-in roles, a = attributes per role.
     pub(super) fn mixin_role_attribute_objects(&self, receiver: &Value, base: &str) -> Vec<Value> {
-        let ValueView::Mixin(_, mixins) = receiver.view() else {
+        if !matches!(receiver.view(), ValueView::Mixin(..)) {
             return Vec::new();
-        };
-        crate::value::types::mixin_role_keys_applied_last_first(mixins, base)
+        }
+        // A role mixed in again is a layer of its own (#20004), outermost
+        // first.
+        let (_, layers) = crate::value::peel_mixins(receiver);
+        layers
+            .iter()
+            .rev()
+            .flat_map(|mixins| crate::value::types::mixin_role_keys_applied_last_first(mixins, base))
+            .collect::<Vec<_>>()
             .iter()
             .flat_map(|role| {
                 let registry = self.registry();

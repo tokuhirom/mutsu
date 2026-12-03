@@ -343,7 +343,7 @@ fn gist_real_array_item_into(v: &Value, out: &mut String) {
     }
     match v.view() {
         ValueView::Nil => out.push_str("(Any)"),
-        ValueView::Array(inner, kind) if kind.is_real_array() => {
+        ValueView::Array(inner, kind) if kind.is_real_array() && !kind.is_lazy() => {
             let (open, close) = super::gist_array_brackets(kind);
             gist_items_into(inner.iter(), open, close, gist_real_array_item_into, out);
         }
