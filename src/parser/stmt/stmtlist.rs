@@ -605,8 +605,9 @@ fn stmt_list_inner(
                 // A package whose body ran a declarator slang action in
                 // process composes now, as rakudo composes it when its body
                 // closes (ADR-19959 slice 2).
+                // A package nested in another one's body composes with it.
                 if let Stmt::ClassDecl { name, .. } = &stmt
-                    && super::simple::statement_package().is_none()
+                    && !super::simple::in_package_body()
                     && crate::compile_time_loader::take_declarator_action(&name.resolve())
                 {
                     crate::compile_time_loader::compose_package(

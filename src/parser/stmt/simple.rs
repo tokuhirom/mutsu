@@ -131,6 +131,9 @@ pub(in crate::parser) use pragma_preseed::{
     set_eval_operator_assoc_preseed, set_eval_operator_preseed, set_eval_user_sub_preseed,
     set_eval_user_type_preseed, set_eval_user_value_term_preseed,
 };
+pub(in crate::parser) use pragma_preseed::{
+    in_package_body, note_package_declared, note_unit_package, package_declared, statement_package,
+};
 /// Crate-wide (not just `pub(in crate::parser)` like its siblings above): the
 /// compiler's `is_definite_return_spec` twin needs this parse-time enum-value
 /// registry too (#8022), and has no interpreter to consult instead. Same for
@@ -140,9 +143,6 @@ pub(in crate::parser) use pragma_preseed::{
 /// sub-hoisting order (#8657).
 pub(crate) use pragma_preseed::{is_user_declared_enum_value, is_user_declared_type};
 pub(crate) use pragma_preseed::{is_user_declared_sub, term_keywords_shadowable};
-pub(in crate::parser) use pragma_preseed::{
-    note_package_declared, note_unit_package, package_declared, statement_package,
-};
 pub(crate) use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
     declare_keywords_snapshot, declared_loop_label_value, is_declared_loop_label, lookup_op_prec,

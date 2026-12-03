@@ -69,6 +69,28 @@ impl Interpreter {
         if !crate::runtime::compile_time_begin::is_program_parse() {
             return Ok(());
         }
+        // A module's `proto` of a built-in operator replaces the operator for
+        // its importer. The registry path a parse-time import takes for a
+        // family (`families_on_registry`) loses that, and the run-time import
+        // then finds the family in place: such a `use` keeps its run-time
+        // import.
+        // TODO: import it at parse time too, once a family the parse-time
+        // import puts on the registry shadows the built-in as the importer's
+        // lexical binding does.
+        if let Stmt::Use {
+            module, imports, ..
+        } = use_stmt
+            && let Some(families) = self
+                .module
+                .module_own_families
+                .get(Self::split_dist_selectors(module).0)
+            && imports.iter().any(|name| {
+                crate::runtime::lexical_imports::extends_builtin_operator(name)
+                    && families.declares_proto(name)
+            })
+        {
+            return Ok(());
+        }
         let suspended = crate::parser::unit_state::suspend();
         let lowered = crate::rakuast::frontend::finish_unit(vec![use_stmt.clone()]);
         let Ok(lowered) = lowered else {
