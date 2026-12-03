@@ -7,8 +7,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.7%** (1340/1344) |
-| file parity | 99.9% (5195/5199) |
+| **dist parity** (published headline) | **99.9%** (1342/1344) |
+| file parity | 100.0% (5191/5193) |
 | assertion parity | 100.0% |
 | accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 15 |
@@ -17,9 +17,9 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 1 |
-| `green` | 1340 |
+| `green` | 1342 |
 | `no_baseline` | 330 |
-| `partial` | 4 |
+| `partial` | 2 |
 | out of scope (`exclude.txt`, any status) | 15 |
 
 ## Regressed since the previous ledger
@@ -28,7 +28,7 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-- `EEL` 0.3: green → partial (1 file lost parity: `t/28-index-runtime.t`)
+_None._
 
 ## Distributions
 
@@ -1001,7 +1001,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Math::Regressionizer` | 0.0.4 | green | 1/1 |
 | `Math::Root` | 0.0.4 | green | 3/3 |
 | `Math::SalvoCombatModeling` | 0.0.1 | green | 1/1 |
-| `Math::Sequences` | 0.1.2 | partial | 8/9 |
+| `Math::Sequences` | 0.1.2 | green | 9/9 |
 | `Math::SparseMatrix` | 0.0.17 | green | 20/20 |
 | `Math::SparseMatrix::Native` | 0.0.10 | no_baseline | — |
 | `Math::SpecialFunctions` | 0.1.1 | green | 4/4 |
@@ -1072,7 +1072,7 @@ lost parity (a file rakudo now fails is not counted).
 | `MUGS::UI::CLI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::TUI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::WebSimple` | 0.1.4 | no_baseline | — |
-| `Mux` | 0.0.4 | green | 1/1 |
+| `Mux` | 0.0.4 | green | 2/2 |
 | `mv2d` | 0.1.333 | green | 1/1 |
 | `MVC::Keayl` | 0.9.2 | green | 37/37 |
 | `MVC::Keayl::Admin` | 0.9.1 | green | 3/3 |
@@ -1187,7 +1187,7 @@ lost parity (a file rakudo now fails is not counted).
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.5 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | green | 48/48 |
+| `ParaSeq` | 0.2.7 | green | 47/47 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1198,7 +1198,7 @@ lost parity (a file rakudo now fails is not counted).
 | `paths` | 10.3 | green | 1/1 |
 | `PatternMatching` | 0.1.2 | green | 2/2 |
 | `PB-Lottery` | 0.0.1 | green | 8/8 |
-| `PDF` | 0.6.17 | partial | 30/31 |
+| `PDF` | 0.6.17 | green | 31/31 |
 | `PDF::API6` | 0.2.12 | no_baseline | — |
 | `PDF::Class` | 0.6.0 | green | 2/2 |
 | `PDF::Combiner` | 0.0.1 | no_baseline | — |
@@ -1479,7 +1479,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Template::Mojo` | 0.2.2 | green | 5/5 |
 | `Template::Mustache` | 1.2.7 | green | 13/13 |
 | `Template::Nest::Fast` | 0.3.0 | green | 10/10 |
-| `Template::Nest::XS` | 0.1.10 | green | 8/8 |
+| `Template::Nest::XS` | 0.1.10 | no_baseline | — |
 | `Template::Protone` | 0.1.4 | green | 3/3 |
 | `Term::Choose` | 2.0.7 | green | 5/5 |
 | `Term::Choose::Util` | 1.4.8 | green | 3/3 |
@@ -1531,8 +1531,8 @@ lost parity (a file rakudo now fails is not counted).
 | `Test::Script` | 0.0.4 | green | 6/6 |
 | `Test::Script::Output` | 0.1.0 | green | 2/2 |
 | `Test::Selector` | 0.4.3 | no_baseline | — |
-| `Test::Stream` | 0.2 | green | 4/4 |
-| `Test::Time` | 0.0.2 | no_baseline | — |
+| `Test::Stream` | 0.2 | green | 5/5 |
+| `Test::Time` | 0.0.2 | green | 1/1 |
 | `Test::Util::ServerPort` | 0.0.5 | green | 2/2 |
 | `Test::When` | 2.1 | green | 2/2 |
 | `Testo` | 2.0 | green | 6/6 |

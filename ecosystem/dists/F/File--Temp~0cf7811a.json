@@ -18,7 +18,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 4,
-        "secs": 0.56,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -28,11 +28,11 @@
       "cmp": "no_baseline",
       "path": "t/02-gc.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/mDEE2I7AJM: Read-only file system",
+        "first_failure": "Failed to open file /tmp/QTfZrwp4YC: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 0.59,
+        "secs": 0.64,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -46,7 +46,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 14,
-        "secs": 0.54,
+        "secs": 0.71,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -61,7 +61,7 @@
     "date": "2026-12-03",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "596a41f8",
+    "mutsu_commit": "8085d166",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
