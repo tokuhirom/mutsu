@@ -66,11 +66,11 @@
       "cmp": "no_baseline",
       "path": "t/01-sanity.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /home/runner/.cache/mutsu-ecosystem/run/ecosweep-5kkwrf1m/sbxhome/.raph-config/Unit/Definitions/en_SI/base.yaml: No such file or directory",
+        "first_failure": "Failed to open file /home/runner/.cache/mutsu-ecosystem/run/ecosweep-8tlwinun/sbxhome/.raph-config/Unit/Definitions/en_SI/base.yaml: No such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.04,
+        "secs": 3.34,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -85,7 +85,7 @@
     "date": "2026-12-03",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "8085d166",
+    "mutsu_commit": "a8ccbeeb",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
