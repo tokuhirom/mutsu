@@ -5238,6 +5238,11 @@ impl Interpreter {
             OpCode::SupplyBodyDone => {
                 return Err(RuntimeError::supply_body_done_signal());
             }
+            // Cost: O(1) once the type's answer is memoized for the registry
+            // generation; O(d) role probes otherwise, d = subset nesting depth.
+            OpCode::ReadonlyParamCellTyped(type_idx) => {
+                self.exec_readonly_param_cell_typed_at(code, *type_idx, ip)?;
+            }
             // Cost: O(1).
             OpCode::TagContainerRef(name_idx, slot) => {
                 let name = code.const_sym(*name_idx);

@@ -1834,6 +1834,10 @@ pub(crate) struct Compiler {
     /// (`OpCode::ReadonlyParamCell`, #17094; see the
     /// `readonly_return_params` module).
     readonly_return_params: std::collections::HashSet<String>,
+    /// Of [`Self::readonly_return_params`], those whose nominal type is a user
+    /// type, with that type: their return is decided at run time
+    /// (`OpCode::ReadonlyParamCellTyped`, #20065).
+    readonly_return_param_types: std::collections::HashMap<String, String>,
     /// ADR-0059 Slice 2, extended to conditionals (#9060): set while compiling
     /// the value-position branches of an `if`/`elsif`/`else` that IS the tail
     /// of an `is rw` routine body. The taken branch's own tail expression is
@@ -2455,6 +2459,7 @@ impl Compiler {
             sigilless_bind_verdicts: 0,
             block_value_params: std::collections::HashSet::new(),
             readonly_return_params: std::collections::HashSet::new(),
+            readonly_return_param_types: std::collections::HashMap::new(),
             rw_tail_branch: false,
             pending_rw_arg_list_callee: None,
             bind_target_direct: false,

@@ -92,6 +92,12 @@ impl TrirCompiler<'_> {
         if !self.inline_stack.is_empty() || !self.readonly_return.contains(name.as_str()) {
             return Some(kind);
         }
+        if self.readonly_return_user_typed.contains(name.as_str()) {
+            // A user type's itemization is the type registry's run-time answer
+            // (`OpCode::ReadonlyParamCellTyped`); leave the body to bytecode.
+            self.note_decline(|| "a returned parameter of a user type".to_string());
+            return None;
+        }
         match kind {
             TrKind::Int => self.ops.push(TrOp::BoxI),
             TrKind::Num => self.ops.push(TrOp::BoxN),

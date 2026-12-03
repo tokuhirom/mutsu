@@ -603,7 +603,7 @@ mod vm_rw_arg_outer_cell;
 mod vm_rw_attr_container;
 mod vm_rw_param_rebind;
 mod vm_scalar_incdec;
-mod vm_scalar_param_bind;
+pub(crate) mod vm_scalar_param_bind;
 mod vm_scope_ops;
 mod vm_set_arith_ops;
 mod vm_set_ops;
