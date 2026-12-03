@@ -115,6 +115,7 @@ pub(crate) struct UnitAtParse<'a> {
 /// One routine a loaded module exports to a `use`: its name (sigil-less,
 /// `postfix:<USD>`) and, for an operator declared with `is tighter` / `is
 /// looser` / `is equiv` / `is assoc`, its `Routine.prec` record.
+#[derive(Clone)]
 pub(crate) struct LoadedExport {
     pub(crate) name: String,
     pub(crate) op_prec: Option<crate::op_prec::OpPrec>,

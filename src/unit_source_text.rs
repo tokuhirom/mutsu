@@ -52,6 +52,9 @@ pub(crate) struct Unit {
     module_file: bool,
     /// The rewritten tree the module's load restarts from (#17886).
     restart_tree: Option<Value>,
+    /// What the unit's slangs gave its parse, which the re-parse building
+    /// `$*CU` replays (`slang_replay`).
+    slang_records: Rc<crate::slang_replay::Records>,
 }
 
 thread_local! {
@@ -83,6 +86,7 @@ impl UnitSourceTextGuard {
                 check_baseline: None,
                 module_file: false,
                 restart_tree: None,
+                slang_records: Rc::default(),
             });
         });
         Self
@@ -117,6 +121,16 @@ impl Drop for UnitSourceTextGuard {
 // Cost: O(1).
 pub(crate) fn innermost_source() -> Option<Rc<str>> {
     UNITS.with(|units| units.borrow().last().map(|unit| unit.source.clone()))
+}
+
+/// The slang records of the innermost unit while it compiles from source text.
+// Cost: O(1).
+pub(crate) fn innermost_slang_records() -> Option<Rc<crate::slang_replay::Records>> {
+    UNITS.with(|units| {
+        let units = units.borrow();
+        let unit = units.last().filter(|u| !u.compiled && u.tree.is_none())?;
+        Some(unit.slang_records.clone())
+    })
 }
 
 /// The unit `$*CU` names: the innermost one not running a `sub EXPORT` of its
@@ -292,7 +306,7 @@ pub(crate) fn compile_time_cu(
 ) -> Option<Value> {
     enum Step {
         Built(Value),
-        Build(Rc<str>),
+        Build(Rc<str>, Rc<crate::slang_replay::Records>),
         BuildTree(Value),
     }
     let step = UNITS.with(|units| {
@@ -303,7 +317,7 @@ pub(crate) fn compile_time_cu(
         Some(match (&unit.cu, &unit.tree) {
             (Some(cu), _) => Step::Built(cu.clone()),
             (None, Some(tree)) => Step::BuildTree(tree.clone()),
-            (None, None) => Step::Build(unit.source.clone()),
+            (None, None) => Step::Build(unit.source.clone(), unit.slang_records.clone()),
         })
     })?;
     match step {
@@ -320,14 +334,9 @@ pub(crate) fn compile_time_cu(
             });
             Some(cu)
         }
-        Step::Build(source) => {
-            let cu = crate::rakuast::compile_time_compunit(
-                &crate::scope::NameScope::default(),
-                &source,
-                imported,
-                imported_type,
-            )
-            .ok()?;
+        Step::Build(source, records) => {
+            let cu =
+                crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)?;
             let fingerprint = tree_fingerprint(&cu);
             UNITS.with(|units| {
                 let mut units = units.borrow_mut();
@@ -362,7 +371,7 @@ pub(crate) fn refresh_cu_resolution(
     imported_type: &dyn Fn(&str) -> bool,
 ) {
     enum Source {
-        Source(Rc<str>),
+        Source(Rc<str>, Rc<crate::slang_replay::Records>),
         Tree(Value),
     }
     let source = UNITS.with(|units| {
@@ -373,7 +382,10 @@ pub(crate) fn refresh_cu_resolution(
         }
         match &unit.tree {
             Some(tree) => Some(Source::Tree(tree.clone())),
-            None => Some(Source::Source(unit.source.clone())),
+            None => Some(Source::Source(
+                unit.source.clone(),
+                unit.slang_records.clone(),
+            )),
         }
     });
     let cu = match source {
@@ -383,13 +395,9 @@ pub(crate) fn refresh_cu_resolution(
             imported,
             imported_type,
         )),
-        Some(Source::Source(source)) => crate::rakuast::compile_time_compunit(
-            &crate::scope::NameScope::default(),
-            &source,
-            imported,
-            imported_type,
-        )
-        .ok(),
+        Some(Source::Source(source, records)) => {
+            crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)
+        }
     };
     if let Some(cu) = cu {
         let fingerprint = tree_fingerprint(&cu);
