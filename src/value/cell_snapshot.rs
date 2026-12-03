@@ -191,7 +191,10 @@ impl ContainerCell {
     /// snapshot and the source node has not been written since it was taken.
     // Cost: O(1), plus `read`.
     #[inline]
-    fn with_valid_snapshot(&self, read: impl FnOnce(&SnapshotNode) -> Option<Value>) -> Option<Value> {
+    fn with_valid_snapshot(
+        &self,
+        read: impl FnOnce(&SnapshotNode) -> Option<Value>,
+    ) -> Option<Value> {
         // Unpinned pre-check: a cell with no snapshot pays one load.
         if !is_snapshot_word(self.published.load(Ordering::Relaxed)) {
             return None;
@@ -264,7 +267,11 @@ impl ContainerCell {
                             .get_or_init(|| Arc::new(AtomicU64::new(0))),
                     );
                     let seen = version.load(Ordering::Acquire);
-                    (SnapshotNode::Array(ArrayData::clone(&node), kind), version, seen)
+                    (
+                        SnapshotNode::Array(ArrayData::clone(&node), kind),
+                        version,
+                        seen,
+                    )
                 })
             }
             // An object hash's or typed-key hash's read is `.WHICH`-keyed,
