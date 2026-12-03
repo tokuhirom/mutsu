@@ -59,6 +59,30 @@ impl Interpreter {
         true
     }
 
+    /// Perform the import of `use_stmt`, a top-level `use` of the program the
+    /// parse loaded, now (ADR-17558 §7.19): the statement runs as the prologue
+    /// would run it, and its module is loaded already, so running it only
+    /// imports. The prologue's run of the same `use` later finds the names in
+    /// place.
+    // Cost: the import.
+    pub(crate) fn import_parse_time_use(&mut self, use_stmt: &Stmt) -> Result<(), RuntimeError> {
+        if !crate::runtime::compile_time_begin::is_program_parse() {
+            return Ok(());
+        }
+        let suspended = crate::parser::unit_state::suspend();
+        let lowered = crate::rakuast::frontend::finish_unit(vec![use_stmt.clone()]);
+        let Ok(lowered) = lowered else {
+            return Ok(());
+        };
+        let mut compiler = crate::compiler::Compiler::new();
+        compiler.set_current_package(self.current_package());
+        compiler.is_mainline = true;
+        let (code, compiled_fns) = compiler.compile(&lowered);
+        let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
+        drop(suspended);
+        result.map(|_| ())
+    }
+
     /// Declare and compose `decl`, a package declaration of the program the
     /// parser just closed whose body ran a declarator slang action in process
     /// (ADR-19959 slice 2). It registers as the unit's own declaration would,

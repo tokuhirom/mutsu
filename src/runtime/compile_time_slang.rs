@@ -67,22 +67,13 @@ impl Interpreter {
         });
         // A declarator production's action works on the code object or
         // package it declares (`$method.meta-object does Tallied`, EEL's
-        // `pattern`, a `FOREIGN-LANG` package), and often on state the
-        // enclosing package's `compose` reads (Qwiratry's `mold` registers into
-        // a list its `transformer` HOW collects when the package closes), or on
-        // packages the unit declares as well (Grammar::BNF's stub packages).
-        // Rakudo runs the actions and the package declarations at parse time,
-        // interleaved. mutsu declares and composes a package only when the
-        // unit runs, so an action run at parse time would run ahead of all of
-        // them (#19948). Such a slang keeps the activation interpreter's host,
-        // whose actions the unit replays (ADR-17243, ADR-17741) at the
-        // declaration's run-time position, just before its package composes.
-        // TODO: declare and compose a package when the parser closes its body
-        // (ADR-19959); then declarator slangs are hosted here, their
-        // meta-objects minted at parse time (ADR-19903), and the replays go.
-        if std::env::var_os("MUTSU_TMP_DECL_IN_PROCESS").is_none() && hosted && rules.iter().any(|rule| declares_through_host(&rule.name)) {
-            return Ok(());
-        }
+        // `pattern`, a `FOREIGN-LANG` package), whose meta-object is minted at
+        // parse time and adopted by the unit (ADR-19903). Its effects on state
+        // the enclosing package's `compose` reads interleave with that compose
+        // as on rakudo: a package whose body ran one composes when the parser
+        // closes it (ADR-19959 slice 2), and what the action compiles sees the
+        // unit's imports, which a parse-time `use` performs at parse time
+        // (ADR-17558 §7.19).
 
         let mut declarators: Vec<_> = self
             .regex_state
@@ -152,18 +143,6 @@ impl Interpreter {
             exports: Vec::new(),
         })
     }
-}
-
-/// Whether `rule`, a production a slang overrides, is a declarator whose action
-/// the unit replays against the object it declares (`routine-declarator`,
-/// `scope-declarator`, `package-declarator`): see `load_activating_slang`.
-// Cost: O(n), n = length of `rule`.
-fn declares_through_host(rule: &str) -> bool {
-    let category = rule.split(':').next().unwrap_or(rule);
-    matches!(
-        category,
-        "routine-declarator" | "scope-declarator" | "package-declarator" | "package_declarator"
-    )
 }
 
 /// The activation key of a `use` argument value: a literal's own, or for a

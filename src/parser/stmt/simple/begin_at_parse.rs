@@ -105,6 +105,25 @@ pub(in crate::parser) fn note_parse_time_use(use_stmt: &Stmt) {
     }
 }
 
+/// Import `use_stmt`, a `use` the loader loaded at parse time, now when it
+/// stands at the unit's top level (ADR-17558 §7.19). A `use` inside a block
+/// keeps its run-time import: its import is lexical to a scope that does not
+/// exist yet.
+// TODO: import a block-scoped `use` at parse time too, once the block's scope
+// exists while it is parsed.
+// Cost: O(1) unless it imports; the import then.
+pub(in crate::parser) fn import_unit_use(
+    use_stmt: &Stmt,
+) -> Result<(), crate::value::RuntimeError> {
+    if super::in_nested_scope()
+        || crate::parser::in_fragment_parse()
+        || super::statement_package().is_some()
+    {
+        return Ok(());
+    }
+    crate::compile_time_loader::import_use(use_stmt)
+}
+
 /// What became of a unit-level `BEGIN` the parser finished.
 pub(in crate::parser) enum UnitBegin {
     /// It ran now; the parse keeps in its place only these statements, which
