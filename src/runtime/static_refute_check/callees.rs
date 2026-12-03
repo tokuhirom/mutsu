@@ -65,17 +65,21 @@ impl<'ast> Survey<'ast> {
 const CORE_TRAITS: &[&str] = &["DEPRECATED", "test-assertion", "implementation-detail"];
 const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly"];
 
+/// A judged callee: its rules, its candidates' parameters, and for each
+/// candidate whether it has a user trait, whose refutations are conditional
+/// (ADR-18874).
+pub(super) type Callee<'ast> = (Rules, Vec<&'ast [ParamDef]>, Vec<bool>);
+
 /// The callees the pass judges, by name: an `only` sub declared once at the
 /// unit's top level, or the unit's top-level `multi` candidates (with their
 /// `proto`, if any) when the name is declared nowhere else; never a name
-/// written as `&name`. The flag says the `only` sub has a user trait, whose
-/// refutations are conditional (ADR-18874); a `multi` with one is not judged.
+/// written as `&name`.
 // Cost: O(s), s = top-level statements.
 pub(super) fn callees<'ast>(
     stmts: &'ast [Stmt],
     survey: &Survey<'_>,
-) -> HashMap<&'ast str, (Rules, Vec<&'ast [ParamDef]>, bool)> {
-    let mut found: HashMap<&str, (Rules, Vec<&[ParamDef]>, bool)> = HashMap::new();
+) -> HashMap<&'ast str, Callee<'ast>> {
+    let mut found: HashMap<&str, Callee<'_>> = HashMap::new();
     let mut protos: HashMap<&str, usize> = HashMap::new();
     let mut unjudged: HashSet<&str> = HashSet::new();
     for stmt in stmts {
@@ -85,21 +89,18 @@ pub(super) fn callees<'ast>(
                     unjudged.insert(name.as_str());
                     continue;
                 };
-                if multi && traited {
-                    unjudged.insert(name.as_str());
-                    continue;
-                }
                 let rules = if multi { Rules::Multi } else { Rules::Only };
                 let entry = found
                     .entry(name.as_str())
-                    .or_insert((rules, Vec::new(), false));
-                entry.2 |= traited;
+                    .or_insert((rules, Vec::new(), Vec::new()));
                 if entry.0 != rules {
                     entry.1.clear();
+                    entry.2.clear();
                     entry.0 = Rules::Only;
                     continue;
                 }
                 entry.1.push(params);
+                entry.2.push(traited);
             }
             Stmt::ProtoDecl { name, .. } => *protos.entry(name.as_str()).or_insert(0) += 1,
             _ => {}

@@ -9,7 +9,7 @@ use Test;
 # 2026.11's: what runs, whether the error is a compile-time one, and the
 # refutation's message.
 
-plan 6;
+plan 10;
 
 sub run-code(Str $code) {
     my $p = run $*EXECUTABLE, '-e', $code, :out, :err;
@@ -68,3 +68,21 @@ refuted $noop ~ $loose ~ 'sub f(Int $x) is noop {}; sub k(Int $x) {}; sub g(Int 
 
 runs-then-dies $loose ~ 'say 1; sub g(Int $x) is loose {}; sub k(Int $x) {}; g("c")',
     'a rewritten callee alone leaves the unit to run';
+
+refuted $noop ~ 'say 1; multi sub m(Int $x) is noop {}; multi sub m(Rat $x) {}; m("a")',
+    ('Calling m(Str) will never work with any of these multi signatures:',),
+    'a multi candidate with a no-op trait leaves the call refuted (#20040)';
+
+refuted $noop ~ 'say 1; proto sub m(|) {*}; multi sub m(Int $x) is noop {}; multi sub m(Rat $x) is noop {}; m("a")',
+    ('Calling m(Str) will never work with any of these multi signatures:',),
+    '... every candidate traited, under a proto';
+
+runs-then-dies $noop ~ $opt ~ 'say 1; multi sub m(Int $x) is noop {}; multi sub m(Rat $x) is opt {}; m()',
+    "a candidate whose trait set a parameter's flags leaves the call to the binder";
+
+{
+    my ($out, $err, $exit) = run-code($opt ~ 'my $seen; multi trait_mod:<is>(Routine $r, :$see!) { $seen = $r.signature }; '
+        ~ 'multi sub m(Int $x) is see is opt {}; multi sub m(Rat $x) {}; '
+        ~ 'print ($seen === &m.candidates[0].signature, &m.candidates[0].signature.params[0].optional).join(",")');
+    is $out, 'True,True', "a trait's candidate is the one .candidates hands out, signature and all";
+}
