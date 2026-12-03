@@ -12,6 +12,7 @@ mod module_check_restart;
 mod our_writeback_tests;
 mod package_keyed;
 mod published_outer_package;
+mod qualified_param_type;
 mod readonly_set;
 mod rw_writeback_slots;
 mod supply_derived_prewire;

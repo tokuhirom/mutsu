@@ -117,14 +117,16 @@ pub(crate) fn add_parse_sorry(exception: &Value, source: &str, at: usize) -> boo
 /// so the report renders its position itself.
 pub(crate) const PARSE_SORRY: &str = "__mutsu_parse_sorry";
 
-/// A call the unit's CHECK-time pass refuted (#18874). One whose callee has a
-/// user trait is conditional (ADR-18874): the trait ran at BEGIN time and may
-/// have rewritten the signature, so it stands only while the callee's
-/// signature is still `declared`.
+/// A call the unit's CHECK-time pass refuted (#18874). One whose callee (or
+/// one of whose `multi` candidates) has a user trait is conditional
+/// (ADR-18874): the trait ran at BEGIN time and may have rewritten the
+/// signature, so it stands only while each such routine's signature is still
+/// as written.
 pub(crate) struct Refutation {
     pub(crate) error: crate::value::RuntimeError,
-    /// The traited callee's name and its parameters as written.
-    pub(crate) callee: Option<(String, Vec<crate::ast::ParamDef>)>,
+    /// The name and the parameters as written of each traited routine the
+    /// refutation assumed; empty for an unconditional one.
+    pub(crate) conditions: Vec<(String, Vec<crate::ast::ParamDef>)>,
 }
 
 thread_local! {

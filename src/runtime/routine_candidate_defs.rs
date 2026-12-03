@@ -116,4 +116,40 @@ impl Interpreter {
             .collect();
         self.candidate_subs_from_defs(defs)
     }
+
+    /// The code object of the `multi` candidate of `name` declared with the
+    /// parameters `param_defs`, built as `.candidates` builds it, so it shares
+    /// the declaration's composition cell: a trait's `$r` and its signature
+    /// edits are the candidate's own (#20040). `None` when no candidate, or
+    /// more than one, is declared with those parameters.
+    // Cost: O(f log f + c * p), f = registered functions, c = candidates,
+    // p = the size of their parameters.
+    pub(crate) fn declared_candidate_sub(
+        &self,
+        name: &str,
+        param_defs: &[crate::ast::ParamDef],
+    ) -> Option<Value> {
+        let wanted = params_hash(param_defs);
+        let mut found: Vec<_> = self
+            .routine_candidate_defs(&self.current_package(), name)
+            .into_iter()
+            .filter(|(def, multi)| *multi && params_hash(&def.param_defs) == wanted)
+            .collect();
+        if found.len() != 1 {
+            return None;
+        }
+        self.candidate_subs_from_defs(vec![found.remove(0)])
+            .into_iter()
+            .next()
+    }
+}
+
+/// A hash of `params` as written, which tells a candidate's declaration
+/// apart from its siblings'.
+// Cost: O(p), p = the size of `params`.
+fn params_hash(params: &[crate::ast::ParamDef]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    params.hash(&mut hasher);
+    hasher.finish()
 }

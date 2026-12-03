@@ -1980,7 +1980,7 @@ impl Interpreter {
             target
         };
         // An `Array` with a lazy tail reads as its lazy view (ADR-19760).
-        let target = Self::lazy_array_receiver_view(&target, method).unwrap_or(target);
+        let target = self.lazy_tail_mut_receiver(target, method, &args)?;
         // A lazy receiver's pull answers first: the placeholders of
         // `gist`/`Str`/`raku`, `cache`, `values`, and the refusals of the
         // counting methods (the lazy step, ADR-13891).

@@ -788,7 +788,7 @@ fn raku_value_node_into(v: &Value, out: &mut String) {
         out.push_str(&raku_value_node(v));
         return;
     };
-    if kind == crate::value::ArrayKind::Lazy {
+    if kind == crate::value::ArrayKind::Lazy && !items.lazy_tail_done() {
         out.push_str("[...]");
         return;
     }
@@ -995,7 +995,9 @@ fn raku_value_node(v: &Value) -> String {
         // renders `${...}`/`$[...]` like the itemized value it reads as.
         ValueView::ContainerRef(_) => raku_value(&v.deref_container()),
         ValueView::HashEntryRef { .. } => raku_value(&v.hash_entry_read()),
-        ValueView::Array(_, crate::value::ArrayKind::Lazy) => "[...]".to_string(),
+        ValueView::Array(d, crate::value::ArrayKind::Lazy) if !d.lazy_tail_done() => {
+            "[...]".to_string()
+        }
         ValueView::Array(..) => {
             let mut out = String::new();
             raku_value_node_into(v, &mut out);

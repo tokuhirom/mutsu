@@ -97,7 +97,11 @@ impl Interpreter {
             // handler against the live `self.locals`: its bytecode addresses
             // exactly those slots. Any other frame gets an env reconstruction
             // of the installing frame (`enter_installing_frame`).
-            let same_frame = entry.installing_code == self.current_code
+            // A region a suspended run installed (ADR-19969) is never the
+            // executing frame: the nested run pushed a frame of its own.
+            let level = entry.nesting_level;
+            let same_frame = level == self.control.nested_run_frames.len()
+                && entry.installing_code == self.current_code
                 && entry.installing_base == self.locals.base();
             let token = entry.token;
             let return_target = entry.return_target;
@@ -141,6 +145,7 @@ impl Interpreter {
                 self.set_current_package_sym(installing_package);
             }
             let readonly = self.enter_handler_readonly_state(installing_readonly_journal);
+            let parked = self.enter_nesting_level(level);
             let outcome = self.run_catch_handler_inline(
                 &code,
                 (catch_begin, control_begin),
@@ -148,6 +153,9 @@ impl Interpreter {
                 &fns,
                 err,
             );
+            if let Some(parked) = parked {
+                self.leave_nesting_level(parked);
+            }
             if let Some(saved) = readonly {
                 self.restore_readonly_state(saved);
             }

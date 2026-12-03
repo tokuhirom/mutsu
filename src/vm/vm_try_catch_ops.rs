@@ -782,6 +782,7 @@ impl Interpreter {
                 installing_package: self.current_package_sym(),
                 installing_readonly_journal: self.lexicals.readonly_undo.borrow().len(),
                 handler,
+                nesting_level: self.control.nested_run_frames.len(),
             });
     }
 
