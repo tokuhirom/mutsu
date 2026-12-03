@@ -680,7 +680,7 @@ impl Interpreter {
         // A call rakudo's optimizer refutes ("Calling f(Str) will never
         // work ...") is a CHECK-time error too (#18874), judged on the
         // statements as written, whose spans index `input`.
-        let static_refuted = self.check_static_refutations(&stmts, input);
+        let static_refuted = self.static_refutations(&stmts, input);
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees
@@ -798,8 +798,8 @@ impl Interpreter {
             });
         let (begin_prologue, head_len) = match checked {
             Ok(guards) => {
-                if let Some(error) = deferred_refutation {
-                    crate::unit_diagnostics::defer_refutation(error);
+                if let Some(refutations) = deferred_refutation {
+                    crate::unit_diagnostics::defer_refutations(refutations);
                 }
                 let end = prologue_len + guards.len();
                 body_main.splice(prologue_len..prologue_len, guards);
