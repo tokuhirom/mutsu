@@ -155,4 +155,20 @@ impl Interpreter {
             Self::readonly_param_cell(val)
         }
     }
+
+    /// ADR-20111: a light call from an owed-argument site returned its
+    /// parameter `val` bare; record its result position `index` as owing the
+    /// Scalar. A Pair is paid at once: the argument compiler's
+    /// `ContainerizePair` would turn the bare Pair into a positional one that
+    /// the read-only Scalar never was. A position outside the record's
+    /// window is paid at once too.
+    // Cost: O(1).
+    #[cold]
+    pub(super) fn owe_call_result(&mut self, val: Value, index: usize) -> Value {
+        if !val.is_any_pair_value() && self.locals.owed_mut().set(index) {
+            val
+        } else {
+            Self::readonly_param_cell(val)
+        }
+    }
 }

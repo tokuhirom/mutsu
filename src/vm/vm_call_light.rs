@@ -1458,8 +1458,10 @@ impl Interpreter {
         // its result lands at `args_base` of the caller's operand stack, where
         // the enclosing call pays the Scalar or binds the value. A definite
         // return replaces the value, so it owes nothing.
-        let owed = owed_returned && result.is_ok() && !fail_bypass && definite_value.is_none();
-        let value = match result {
+        if owed_returned && result.is_ok() && !fail_bypass && definite_value.is_none() {
+            return Ok(self.owe_call_result(explicit_return.unwrap_or(ret_val), args_base));
+        }
+        match result {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {
                 if let Some(v) = definite_value {
@@ -1471,17 +1473,7 @@ impl Interpreter {
                 }
             }
             Err(e) => Err(e),
-        };
-        // A Pair result is paid at once: the argument compiler's
-        // `ContainerizePair` would turn the bare Pair into a positional one
-        // that the read-only Scalar never was.
-        if owed
-            && (value.as_ref().is_ok_and(Value::is_any_pair_value)
-                || !self.locals.owed_mut().set(args_base))
-        {
-            return value.map(Self::readonly_param_cell);
         }
-        value
     }
 
     /// What a light call does with its body's outcome before returning: a
