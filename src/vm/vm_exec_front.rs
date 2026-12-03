@@ -181,9 +181,41 @@ impl Interpreter {
             *ip = next;
             return Ok(());
         }
+        // #20170: the scalar fast path of `exec_get_local_op_inner` (#8332),
+        // asked here before entering the guard chain. Every guard ahead of it
+        // there is decided by these: the slot-frame attribute read needs an
+        // attribute key `local_read_plain` excludes, the rw-return read and
+        // the sigilless-parameter shadow are checked directly, and a slot
+        // holding a cell keeps the full path.
+        let slot = idx as usize;
+        if !self.rw_return_context
+            && code.local_read_plain(slot)
+            && crate::vm::vm_jit::local_read_unspoiled()
+            && !Self::get_local_shadowed_param(code, slot)
+            && let Some(val) = self.locals.get(slot)
+            && val.is_plain_local_read()
+        {
+            let val = val.clone();
+            self.stack.push(val);
+            *ip += 1;
+            return Ok(());
+        }
         self.exec_get_local_op(code, idx)?;
         *ip += 1;
         Ok(())
+    }
+
+    /// Whether slot `slot` of `code` is a sigilless parameter sharing its name
+    /// with a captured free variable: `exec_get_local_op_inner` reads it
+    /// through its own arm, not the fast path.
+    // Cost: O(1) when the chunk forces no free variable; O(f) otherwise, f =
+    // its forced free variables.
+    #[inline]
+    fn get_local_shadowed_param(code: &CompiledCode, slot: usize) -> bool {
+        !code.forced_free_var_syms.is_empty()
+            && code.local_sym(slot).is_some_and(|sym| {
+                code.forced_free_var_syms.contains(&sym) && code.param_locals.contains(&sym)
+            })
     }
 
     /// `LoadConst` of constant `idx`, then the step past it.
