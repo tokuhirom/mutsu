@@ -892,6 +892,10 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
     // inside a `package Foo { ... }` body would leave the rest of the body
     // composing its declarations against an empty path.
     let saved_package_path = PACKAGE_PATH.with(|p| p.borrow().clone());
+    // ... and the importer's `unit` package: the scanned module's own
+    // `unit role X;` must not become the package the importer's later
+    // statements stand in.
+    let saved_unit_package = UNIT_PACKAGE.with(|p| p.borrow().clone());
     // ... and whether the importer has declared a package yet: the scanned
     // module's own `class` must not make the importer's later `unit class`
     // too late (#18767).
@@ -1020,6 +1024,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
     PACKAGE_PATH.with(|p| {
         *p.borrow_mut() = saved_package_path;
     });
+    UNIT_PACKAGE.with(|p| *p.borrow_mut() = saved_unit_package);
     PACKAGE_DECLARED.with(|d| *d.borrow_mut() = saved_package_declared);
     set_current_language_version(&saved_language_version);
     restore_declare_keywords(saved_declare_keywords);

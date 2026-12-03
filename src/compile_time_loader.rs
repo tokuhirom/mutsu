@@ -335,22 +335,28 @@ pub(crate) fn compose_package(decl: &crate::ast::Stmt, uses: &[crate::ast::Stmt]
 }
 
 thread_local! {
-    /// How many declarator slang actions an in-process host has run on this
-    /// thread (ADR-19959 slice 2): a package whose body ran one composes when
-    /// the parser closes it.
-    static DECLARATOR_ACTIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The packages whose bodies ran a declarator slang action in an
+    /// in-process host on this thread (ADR-19959 slice 2): such a package
+    /// composes when the parser closes it.
+    static DECLARATOR_PACKAGES: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
 }
 
-/// Note that an in-process slang host ran a declarator production's action.
-// Cost: O(1).
-pub(crate) fn note_declarator_action() {
-    DECLARATOR_ACTIONS.with(|count| count.set(count.get() + 1));
+/// Note that an in-process slang host ran a declarator production's action in
+/// the body of `package` (the statement package of the production). Kept by
+/// package rather than counted per statement: the parse may run the action in
+/// an attempt it backtracks from and keep the production's result.
+// Cost: O(n) expected, n = length of `package`.
+pub(crate) fn note_declarator_action(package: &str) {
+    DECLARATOR_PACKAGES.with(|packages| {
+        packages.borrow_mut().insert(package.to_string());
+    });
 }
 
-/// How many declarator actions in-process hosts have run so far on this thread.
-// Cost: O(1).
-pub(crate) fn declarator_actions() -> u64 {
-    DECLARATOR_ACTIONS.with(std::cell::Cell::get)
+/// Whether a declarator action ran in the body of `package`, forgetting it.
+// Cost: O(n) expected, n = length of `package`.
+pub(crate) fn take_declarator_action(package: &str) -> bool {
+    DECLARATOR_PACKAGES.with(|packages| packages.borrow_mut().remove(package))
 }
 
 /// The routine `&name` resolves to at this point of the parse (see

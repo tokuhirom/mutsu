@@ -600,15 +600,14 @@ fn stmt_list_inner(
         let line_valid = crate::parser::primary::is_within_original_source(r);
         let input_before_stmt = r;
         let attempt = trace::begin(r, line, allow_mainline_capture && stmts.is_empty());
-        let declarator_actions_before = crate::compile_time_loader::declarator_actions();
         match statement(r) {
             Ok((r, stmt)) => {
                 // A package whose body ran a declarator slang action in
                 // process composes now, as rakudo composes it when its body
                 // closes (ADR-19959 slice 2).
-                if matches!(stmt, Stmt::ClassDecl { .. })
-                    && crate::compile_time_loader::declarator_actions() != declarator_actions_before
+                if let Stmt::ClassDecl { name, .. } = &stmt
                     && super::simple::statement_package().is_none()
+                    && crate::compile_time_loader::take_declarator_action(&name.resolve())
                 {
                     crate::compile_time_loader::compose_package(
                         &stmt,
