@@ -152,12 +152,32 @@ impl Interpreter {
         code: &CompiledCode,
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
-        if !self.routine_result_value_only(code) {
+        if self.routine_result_value_only(code) {
+            // The caller reads only the value (#20099).
+        } else if self.locals.owed().site_code == code as *const CompiledCode as usize {
+            // The result is an argument of the caller's enclosing call, which
+            // pays the Scalar unless it binds the value (ADR-20111).
+            self.locals.owed_mut().returned = true;
+        } else {
             let val = self.stack.pop().unwrap_or(Value::NIL);
             self.stack.push(Self::readonly_param_cell(val));
         }
         *ip += 1;
         Ok(())
+    }
+
+    /// ADR-20111: pay the read-only Scalar of every owed argument at or above
+    /// operand-stack position `from` in place, before the operand stack is
+    /// saved for a resume that will not restore the owed record (a parked
+    /// `await`, a suspended `gather`).
+    // Cost: O(s), s = stack positions from `from`.
+    pub(crate) fn pay_owed_args_from(&mut self, from: usize) {
+        for index in from..self.stack.len() {
+            if self.locals.owed_mut().take(index) {
+                let val = std::mem::replace(&mut self.stack[index], Value::NIL);
+                self.stack[index] = Self::readonly_param_cell(val);
+            }
+        }
     }
 
     /// `OpCode::ReadonlyParamLocal(slot)` at `ip`: the parameter in local

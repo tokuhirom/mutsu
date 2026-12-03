@@ -171,3 +171,42 @@ impl super::Compiler {
         }
     }
 }
+
+impl super::Compiler {
+    /// ADR-20111: mark the `CallFunc` just emitted, with `arity` stack
+    /// arguments, as the consumer of the call results among its positional
+    /// arguments (`call_result_args`, each its position and the op index of
+    /// the call producing it), and mark each producing call as an
+    /// owed-argument site. A position past 31 is left unmarked: its producer
+    /// then always makes the Scalar itself.
+    // Cost: O(a), a = call-result arguments.
+    pub(super) fn mark_owed_arg_sites(&mut self, call_result_args: &[(usize, usize)], arity: u32) {
+        use crate::opcode::OpCode;
+        let Some(consumer) = self.last_call_func_ip() else {
+            return;
+        };
+        let mut mask = 0u32;
+        for &(pos, ip) in call_result_args {
+            if pos >= 32 || pos >= arity as usize {
+                continue;
+            }
+            if let OpCode::CallFunc {
+                static_arg_types, ..
+            } = &mut self.code.ops[ip]
+            {
+                *static_arg_types = static_arg_types.with_owed_arg_result();
+                mask |= 1 << pos;
+            }
+        }
+        if mask == 0 {
+            return;
+        }
+        if let OpCode::CallFunc {
+            static_arg_types, ..
+        } = &mut self.code.ops[consumer]
+        {
+            *static_arg_types = static_arg_types.with_owed_arg_consumer();
+        }
+        self.code.note_owed_arg_consumer(consumer, mask);
+    }
+}

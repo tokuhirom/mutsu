@@ -1,0 +1,45 @@
+use Test;
+
+# ADR-20111 Option S: a call whose result is directly an argument of the
+# enclosing call may return a plain parameter bare, owing its read-only
+# Scalar; the enclosing call pays the Scalar unless its parameter binds the
+# value (#20099). Every observable answer is rakudo's; checked against it.
+
+plan 14;
+
+sub tak($x, $y, $z) {
+    if $y < $x { return tak(tak($x - 1, $y, $z), tak($y - 1, $z, $x), tak($z - 1, $x, $y)) }
+    return $z;
+}
+is tak(12, 8, 4), 5, 'a recursive call over owed arguments';
+is tak(1, 2, 3).VAR.^name, 'Scalar', 'a call outside an argument keeps its Scalar';
+
+sub s($k) { $k }
+sub r(\x) { x.VAR.^name }
+is r(s(1)), 'Scalar', 'a sigilless parameter sees the Scalar';
+sub rr($a is raw) { $a.VAR.^name }
+is rr(s(2)), 'Scalar', 'an `is raw` parameter sees the Scalar';
+sub t2(\a, $b) { a.VAR.^name ~ '/' ~ $b }
+is t2(s(5), s(6)), 'Scalar/6', 'a raw position next to a value position';
+sub p($a) { $a.VAR.^name }
+is p(s(3)), 'Scalar', 'a plain parameter is still a read-only Scalar';
+sub q($a, $b) { $a + $b }
+is q(s(1), s(2)), 3, 'a plain parameter binds the value';
+
+sub w($a) { $a.VAR.^name }
+&w.wrap(-> \x { callsame() ~ '+' ~ x.VAR.^name });
+is w(s(8)), 'Scalar+Scalar', 'a wrapper with a raw parameter sees the Scalar';
+
+my @g = gather { take s(9); take r(s(10)) };
+is-deeply @g, [9, 'Scalar'], 'inside a gather';
+
+sub ro($a) { $a = 5 }
+throws-like { ro(s(1)) }, X::AdHoc, 'the parameter is read-only';
+
+multi mm(\x) { x.VAR.^name }
+is mm(s(4)), 'Scalar', 'a multi candidate with a raw parameter sees the Scalar';
+is say(s(11)).WHAT.^name, 'Bool', 'a builtin takes the argument';
+is (s(3), s(4)).map({ .VAR.^name }).join(','), 'Scalar,Scalar', 'list elements keep their Scalars';
+
+sub deep($n) { $n < 1 ?? 0 !! deep(s($n) - 1) }
+is deep(50), 0, 'an owed argument inside an operator operand';
