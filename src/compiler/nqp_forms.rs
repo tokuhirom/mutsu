@@ -716,7 +716,10 @@ impl Compiler {
             if (matches!(op, "bindpos" | "bindkey") && i == 2
                 || matches!(op, "push" | "unshift") && i == 1
                 || matches!(op, "isconcrete_nd" | "clone_nd") && i == 0)
-                && let Some(cell) = self.return_rw_container_name(arg)
+                && let Some(cell) = self
+                    .return_rw_container_name(arg)
+                    // The topic's container, too (#19997).
+                    .or_else(|| (Self::scalar_container_alias_name(arg) == Some("_")).then(|| "_".to_string()))
             {
                 self.emit_wrap_var_ref(&cell);
                 self.code.emit(OpCode::CaptureVarCell);
