@@ -1102,6 +1102,7 @@ impl Interpreter {
         // reaching here through another route answers the strict force's
         // `X::Cannot::Lazy`. (L2)
         // An `Array` with a lazy tail (ADR-19760): see `lazy_tail_mut_receiver`.
+        let receiver = target.clone();
         let target = self.lazy_tail_mut_receiver(target, method, &args)?;
         if let ValueView::LazyList(ll) = target.view()
             && ll.in_array_context()
@@ -1252,8 +1253,15 @@ impl Interpreter {
         // A lazy receiver's pull answers first, as in the `CallMethod` lane
         // (the lazy step, ADR-13891). It runs before the gather-coroutine
         // force below, which would hang on an infinite list.
+        // A tailed Array read through its view answers identity questions
+        // itself (ADR-19760 §6).
         if let ValueView::LazyList(ll) = target.view()
-            && let Some(answer) = self.lazy_receiver_pull(&target, &ll, method, &args)
+            && let Some(answer) = self.lazy_receiver_pull(
+                Self::lazy_step_receiver(&receiver, &target),
+                &ll,
+                method,
+                &args,
+            )
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "lazy-pull");
             self.stack.push(answer?);
