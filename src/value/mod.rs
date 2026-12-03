@@ -2853,6 +2853,10 @@ pub struct ArrayData {
     /// what `.WHAT` and `.^name` report. Reads and writes go through the
     /// shared row node either way. A copy is a new array, never a view.
     pub row_view: bool,
+    /// The type a `$!reified` read of this node answers (ADR-12700 §3.2).
+    /// It is a property of the storage, not of the wrapper: an `Array` bound
+    /// with an `nqp::list` reads raw.
+    pub reified: ReifiedKind,
     /// The mutation version a published lock-free snapshot of this node is
     /// validated against (ADR-18637 S1). Unset until a cell first publishes
     /// a snapshot of this node; from then on every mutable access to the node
@@ -2865,6 +2869,23 @@ pub struct ArrayData {
     /// because pulling runs user code. A value-layer reader that needs the
     /// whole array treats a tail as rakudo treats a lazy array.
     pub(crate) lazy_tail: Option<Box<LazyTail>>,
+}
+
+/// What a list's storage is in Rakudo (ADR-12700 §3.2), which
+/// `nqp::getattr($list, List, '$!reified')` answers.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ReifiedKind {
+    /// An `IterationBuffer`: the storage of an Array and of a List built at
+    /// run time (`List.new`, `.List`, a comma list that splices a Slip).
+    #[default]
+    IterationBuffer,
+    /// A comma list's raw `VMArray` (Rakudo's `infix:<,>`): raw while the
+    /// node is a List's storage; an Array the node ends up behind (`my @a =
+    /// 1, 2`) reifies through an `IterationBuffer`.
+    CommaList,
+    /// A raw `VMArray` whatever holds it: an `nqp::list`, or a node a raw
+    /// handle was bound into.
+    VmArray,
 }
 
 /// See [`ArrayData::lazy_tail`].

@@ -1236,6 +1236,10 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
+        if let Some(result) = self.iteration_buffer_view_method(&target, method, &args) {
+            self.stack.push(result?);
+            return Ok(());
+        }
         // A `does Sequence` class with its own `iterator`: see
         // `vm_sequence_role_delegate.rs`.
         if let Some(result) = self.try_sequence_role_delegate(&target, method_sym, &args) {

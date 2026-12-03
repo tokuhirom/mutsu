@@ -272,11 +272,7 @@ pub(crate) fn setelems_items(target: &Value, items: &crate::value::GcRef<'_, Arr
     match typed {
         Some(fill) => data.items_mut().resize(n, fill),
         None if native => data.items_mut().resize(n, Value::int(0)),
-        None if matches!(
-            target.view(),
-            ValueView::Instance { class_name, .. } if class_name == crate::sym!("IterationBuffer")
-        ) =>
-        {
+        None if target.is_iteration_buffer_view() => {
             // A grown `IterationBuffer` slot is a null object: a hole
             // holding the `Mu` marker, which `nqp::atpos` answers as null
             // and a `List` view iterates as `Mu` (#17662).

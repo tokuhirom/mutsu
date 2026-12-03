@@ -551,6 +551,15 @@ impl Value {
     pub fn array(items: Vec<Value>) -> Self {
         Value::Array(crate::gc::Gc::new(ArrayData::new(items)), ArrayKind::List)
     }
+    /// A `List` a comma list builds: its storage is a raw `VMArray`, as
+    /// Rakudo's `infix:<,>` makes it (ADR-12700 §3.2), where a `List` built
+    /// any other way ([`Self::array`]) reifies through an `IterationBuffer`.
+    // Cost: O(1) beyond moving `items`.
+    pub fn comma_list(items: Vec<Value>) -> Self {
+        let mut data = ArrayData::new(items);
+        data.reified = ReifiedKind::CommaList;
+        Value::Array(crate::gc::Gc::new(data), ArrayKind::List)
+    }
     /// Create a Capture value. Boxes the positional/named payloads (the variant
     /// stores them behind `Box` to keep `Value` small).
     pub fn capture(positional: Vec<Value>, named: ValueMap) -> Self {

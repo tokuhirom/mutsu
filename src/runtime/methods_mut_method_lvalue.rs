@@ -301,8 +301,11 @@ impl Interpreter {
             return Ok(value);
         }
         // Handle AT-POS lvalue assignment: @arr.AT-POS(idx...) = v  =>  ASSIGN-POS(idx..., v)
+        // An `IterationBuffer` (a view of a storage node, ADR-12700) is no
+        // Array: its `AT-POS` is `is raw` (below).
         if method == "AT-POS"
             && !method_args.is_empty()
+            && !target.is_iteration_buffer_view()
             && matches!(target.view(), ValueView::Array(..))
         {
             let mut assign_args = method_args.clone();
@@ -1189,11 +1192,14 @@ impl Interpreter {
         // as the read is, unless the buffer's class declares `AT-POS` itself.
         if method == "AT-POS"
             && method_args.len() == 1
-            && let ValueView::Instance { class_name, .. } = target.view()
             && crate::runtime::nqp_ops_list::is_iteration_buffer(&target)
-            && self
-                .resolve_method(&class_name.resolve(), method, &method_args, &target)?
-                .is_none()
+            && (target.is_iteration_buffer_view()
+                || match target.view() {
+                    ValueView::Instance { class_name, .. } => self
+                        .resolve_method(&class_name.resolve(), method, &method_args, &target)?
+                        .is_none(),
+                    _ => false,
+                })
             && let Some(result) = crate::builtins::method_table::invoke_owner(
                 self,
                 &["IterationBuffer"],
