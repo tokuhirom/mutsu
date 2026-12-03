@@ -2189,9 +2189,7 @@ impl Interpreter {
                         // a pipe over one) is `.is-lazy` False and
                         // materializes eagerly.
                         if list.preserve_lazy_on_array_assign() {
-                            if list.in_array_context()
-                                || Self::is_destructure_staging_temp(name)
-                            {
+                            if list.in_array_context() || Self::is_destructure_staging_temp(name) {
                                 // Already the array's flagged list (`our @A = ...`
                                 // flagged it before duplicating, #17035): keep the
                                 // same list so every store of it shares one cache.

@@ -279,8 +279,9 @@ impl Interpreter {
             return Ok(());
         }
         // An `Array` with a lazy tail iterates as its lazy view (ADR-19760).
+        let mut tailed_array = None;
         if let Some(view) = Self::lazy_array_view(&iterable) {
-            iterable = view;
+            tailed_array = Some(std::mem::replace(&mut iterable, view));
         }
         // A bare instance with its own lazy `iterator` is pulled per iteration.
         if let Some(lazy) = self.lazy_for_source_of_instance(&iterable)? {
@@ -310,6 +311,14 @@ impl Interpreter {
             let body_start = *ip + 1;
             let loop_end = spec.body_end as usize;
             self.exec_for_loop_lazy_gather(code, spec, &ll, body_start, loop_end, compiled_fns)?;
+            // A loop that read a lazy-tailed array's view to its end has
+            // reified every element, as rakudo's Array iterator does: the
+            // array takes them in and turns eager (ADR-19760).
+            if let Some(array) = tailed_array
+                && ll.is_exhausted()
+            {
+                self.reify_array_all(&array.deref_container())?;
+            }
             *ip = loop_end;
             return Ok(());
         }
