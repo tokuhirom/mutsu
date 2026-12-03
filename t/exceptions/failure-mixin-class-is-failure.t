@@ -5,7 +5,7 @@ use Test;
 # false, `with` skips it, `.defined` marks it handled, and an unhandled one
 # still throws when sunk (#20043).
 
-plan 17;
+plan 18;
 
 role R { }
 role U[\dim, \units] { method type { units } }
@@ -53,6 +53,10 @@ role U[\dim, \units] { method type { units } }
 
 throws-like { my $m = "x".Int but R; $m.sink }, X::Str::Numeric,
     'sinking an unhandled Failure mixin throws its exception';
+
+# A bare `X does R;` statement is not sunk; a parenthesized one is.
+throws-like { my $f = "x".Int; ($f does R); 'lived' }, X::Str::Numeric,
+    'a parenthesized does statement sinks the Failure';
 
 # The shape CSS::Properties relies on: a coercer that fails on a value
 # carrying a role leaves a Failure mixin, which a `with` must drop.
