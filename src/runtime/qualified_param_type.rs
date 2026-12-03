@@ -65,6 +65,9 @@ impl Interpreter {
             || declared_packages.contains(tc)
             || self.is_declared_package(tc)
             || self.is_resolvable_type(tc)
+            // A RakuAST node class (`RakuAST::Node`), answered by the measured
+            // hierarchy rather than the registry.
+            || crate::rakuast::hierarchy::entry(tc).is_some()
             || self.has_type(tc)
             || self.is_type_alias_constant(tc)
             || self.term_value(tc).is_some()
