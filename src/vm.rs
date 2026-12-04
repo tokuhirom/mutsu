@@ -461,6 +461,7 @@ mod vm_var_incdec_lean;
 pub(crate) use vm_map_grep_pull::callback_positionals;
 pub(crate) mod vm_begin_replay;
 mod vm_borrowed_call;
+mod vm_closed_shape_sort;
 pub(crate) mod vm_indirect_symbol_bind;
 mod vm_lazy_pipe_stage;
 mod vm_map_grep_pure;

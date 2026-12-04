@@ -561,20 +561,6 @@ impl Interpreter {
                 Ok(Value::NIL)
             }
             "require" => self.builtin_require(&args),
-            "BEGIN" => {
-                let Some(first) = args.first().cloned() else {
-                    return Ok(Value::NIL);
-                };
-                let is_callable = matches!(
-                    first.view(),
-                    ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-                );
-                if is_callable {
-                    self.call_sub_value(first, Vec::new())
-                } else {
-                    Ok(first)
-                }
-            }
             // Array operations
             "shift" => self.builtin_shift(&args),
             "pop" => self.builtin_pop(&args),

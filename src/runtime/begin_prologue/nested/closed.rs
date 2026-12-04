@@ -35,7 +35,9 @@
 use super::mentions::Mentions;
 use super::scan::{Scan, is_core_routine};
 use crate::ast::{Expr, Stmt};
-use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
+use crate::ast_visit::{
+    NameKind, Visit, VisitMut, walk_expr, walk_expr_mut, walk_stmt, walk_stmt_mut,
+};
 
 /// What a closed `BEGIN` body uses (see [`begin_body_core_names`]).
 pub(crate) struct ClosedBegin {
@@ -72,6 +74,10 @@ pub(crate) struct UnitReach<'a> {
     /// compiler's name), which the unit itself does not declare: `caller`'s
     /// variables (ADR-18342 D2).
     pub(crate) caller_var: &'a dyn Fn(&str) -> bool,
+    /// Whether `$*REPO` reads the same at this `BEGIN` as in the unit's
+    /// prologue: the program's parse, before any `use lib` of its own, whose
+    /// prologue registers it in `$*REPO` (ADR-20166 slice 1).
+    pub(crate) repo_unchanged: bool,
 }
 
 /// The names `body`, the body of a unit-level statement-form `BEGIN`, uses,
@@ -142,12 +148,26 @@ pub(crate) fn begin_body_core_names(
         return None;
     }
     let mut unit_vars = Vec::new();
+    // A closure's own topic falls back to the outer `$_` (a block called
+    // with no argument), so compiled on its own the body lists `$_` as free
+    // when only a closure reads it. That reach is the unit's `$_` in its
+    // static state, the same at parse time as in the prologue; a read or
+    // write of `$_` by the body itself still refuses (ADR-20166 slice 2).
+    let topic_in_closures_only = scan.free().iter().any(|free| free.as_str() == "_")
+        && !Scan::of(&without_closures(body))
+            .free()
+            .iter()
+            .any(|free| free.as_str() == "_");
     for free in scan.free() {
+        if topic_in_closures_only && free.as_str() == "_" {
+            continue;
+        }
         // A dynamic variable is looked up at run time, along the callers and
         // then in PROCESS, which are the same at parse time as in the
         // prologue, unless the unit declares it (a prologue effect, which
         // keeps this `BEGIN` in the prologue) or the compiler binds it.
         match crate::parser::dynamic_var_key(free.as_str()) {
+            Some(key) if key == "$*REPO" && reach.repo_unchanged => {}
             Some(key) if !COMPILE_TIME_DYNAMICS.contains(&key.as_str()) => {}
             Some(_) => return None,
             None if (reach.unit_var)(free.as_str()) => unit_vars.push(free.resolve()),
@@ -158,8 +178,9 @@ pub(crate) fn begin_body_core_names(
         }
     }
     // A closure made over a parse-time copy would keep the copy, not the
-    // unit's variable.
-    if !unit_vars.is_empty() && makes_closure(body) {
+    // unit's variable. One that captures none of them (`{ .Str }`, `*.Str`)
+    // keeps nothing of the unit (ADR-20166 slice 2).
+    if !unit_vars.is_empty() && closure_captures_any(body, &unit_vars) {
         return None;
     }
     for callee in &scan.callees {
@@ -189,10 +210,11 @@ pub(crate) fn begin_body_core_names(
 
 /// The dynamic variables the compile of the unit binds for its BEGIN-time
 /// code (the resolver, the compunit, the grammar): a `BEGIN` that reads one
-/// needs the compile it belongs to. `$*REPO` is the unit's module search
-/// chain, which its `use lib`s extend at their prologue positions.
-/// `$*PACKAGE` is the package being compiled, which the compile binds while
-/// it runs the `BEGIN`s of a package body.
+/// needs the compile it belongs to. `$*PACKAGE` is the package being
+/// compiled, which the compile binds while it runs the `BEGIN`s of a package
+/// body. `$*REPO` is the unit's module search chain, which its `use lib`s
+/// extend at their prologue positions: until the parse meets one, it reads
+/// the same at parse time ([`UnitReach::repo_unchanged`]).
 const COMPILE_TIME_DYNAMICS: &[&str] = &[
     "$*R", "$*CU", "$*W", "$*LANG", "%*LANG", "$*REPO", "$*PACKAGE",
 ];
@@ -229,38 +251,84 @@ impl<'ast> Visit<'ast> for Escapes {
 }
 
 /// Whether `body` makes a closure (a block, a pointy block, an anonymous
-/// routine, a WhateverCode) anywhere.
-// Cost: O(n), n = size of `body`.
-fn makes_closure(body: &[Stmt]) -> bool {
-    let mut finder = ClosureFinder { found: false };
+/// routine, a WhateverCode, a `sub`) that captures one of `unit_vars`: compiled
+/// on its own, the closure has it among its free variables.
+// Cost: O(n), n = size of `body`, plus a compile of each closure found.
+fn closure_captures_any(body: &[Stmt], unit_vars: &[String]) -> bool {
+    let mut finder = ClosureFinder::default();
     for stmt in body {
         finder.visit_stmt(stmt);
     }
-    finder.found
+    finder.closures.into_iter().any(|closure| {
+        Scan::of(std::slice::from_ref(&closure))
+            .free()
+            .iter()
+            .any(|free| unit_vars.iter().any(|var| free.as_str() == var))
+    })
 }
 
+/// `body` with each of its outermost closures replaced by `Nil`: what the body
+/// itself reads, apart from what its closures do.
+// Cost: O(n), n = size of `body`.
+fn without_closures(body: &[Stmt]) -> Vec<Stmt> {
+    struct Strip;
+    impl VisitMut for Strip {
+        fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+            if matches!(stmt, Stmt::SubDecl { .. }) {
+                *stmt = Stmt::Expr(Expr::Literal(crate::value::Value::NIL));
+            } else {
+                walk_stmt_mut(self, stmt);
+            }
+        }
+
+        fn visit_expr_mut(&mut self, expr: &mut Expr) {
+            if is_closure(expr) {
+                *expr = Expr::Literal(crate::value::Value::NIL);
+            } else {
+                walk_expr_mut(self, expr);
+            }
+        }
+    }
+    let mut stripped = body.to_vec();
+    for stmt in &mut stripped {
+        Strip.visit_stmt_mut(stmt);
+    }
+    stripped
+}
+
+/// Whether `expr` makes a closure: a block, a pointy block, an anonymous
+/// routine, a WhateverCode.
+// Cost: O(1).
+fn is_closure(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Block(_)
+            | Expr::AnonSub { .. }
+            | Expr::AnonSubParams { .. }
+            | Expr::Lambda { .. }
+            | Expr::WhateverCurry(..)
+    )
+}
+
+/// The outermost closures of a body, each as a statement to compile alone.
+#[derive(Default)]
 struct ClosureFinder {
-    found: bool,
+    closures: Vec<Stmt>,
 }
 
 impl<'ast> Visit<'ast> for ClosureFinder {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        self.found |= matches!(stmt, Stmt::SubDecl { .. });
-        if !self.found {
+        if matches!(stmt, Stmt::SubDecl { .. }) {
+            self.closures.push(stmt.clone());
+        } else {
             walk_stmt(self, stmt);
         }
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        self.found |= matches!(
-            expr,
-            Expr::Block(_)
-                | Expr::AnonSub { .. }
-                | Expr::AnonSubParams { .. }
-                | Expr::Lambda { .. }
-                | Expr::WhateverCurry(..)
-        );
-        if !self.found {
+        if is_closure(expr) {
+            self.closures.push(Stmt::Expr(expr.clone()));
+        } else {
             walk_expr(self, expr);
         }
     }

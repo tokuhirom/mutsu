@@ -2973,13 +2973,13 @@ pub(crate) enum OpCode {
     /// ignored, as the generic op ignores it; a bareword class operand is not
     /// on the stack at all but resolved by the site, which remembers it. Otherwise the same work as
     /// [`OpCode::NqpOp`], which is what every other attribute-op site keeps.
-    NqpAttrC(Box<crate::runtime::nqp_attr::NqpAttrCSite>),
+    NqpAttrC(Box<crate::opcode_sites::NqpAttrCSite>),
     /// `nqp::create(Bareword)` (ADR-0121 D3): the class operand compiled to a
     /// lone `GetBareWord` and is resolved by the site, which remembers a type
     /// object named by the bareword's own spelling for one registry write
     /// generation. Nothing is on the stack. Otherwise the same work as
     /// [`OpCode::NqpOp`], which every other `create` site keeps.
-    NqpCreateC(Box<crate::trir::class_operand::ClassOperandSite>),
+    NqpCreateC(Box<crate::opcode_sites::ClassOperandSite>),
     /// `nqp::istype(EXPR, Type)` whose type operand compiled to a lone
     /// `LoadConst` of a type object: the tested value is on the stack, the
     /// type is the site's, and the site keeps a copy of the type-check memo's
@@ -7356,7 +7356,7 @@ pub(crate) struct CompiledCode {
     pub(crate) const_index: rustc_hash::FxHashMap<ConstKey, u32>,
     /// The shared copy an inline CATCH/CONTROL handler entry runs from; see
     /// [`CompiledCode::shared_snapshot`]. Empty until a region needs it.
-    pub(crate) handler_snapshot: crate::vm::vm_handler_snapshot::CodeSnapshot,
+    pub(crate) handler_snapshot: crate::opcode_sites::CodeSnapshot,
     pub(crate) stmt_pool: Vec<Stmt>,
     /// Typed declaration plans consumed through `RegisterDecl`. Unlike `stmt_pool`, every entry is
     /// known to be a sub declaration, so the VM does not inspect or execute a source statement.

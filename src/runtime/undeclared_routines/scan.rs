@@ -242,7 +242,11 @@ impl Scan {
         // type coercions (a different error class with many more legitimate
         // sources), qualified/adverbed names carry `:`/`::`, and `__`-names
         // are compiler-synthesized.
-        if !(first.is_ascii_lowercase() || self.eval && first.is_ascii_uppercase())
+        // A phaser's name in call form (`BEGIN(1)`, `INIT(2)`) is a call of a
+        // routine of that name, which the program has to declare (#20213).
+        if !(first.is_ascii_lowercase()
+            || self.eval && first.is_ascii_uppercase()
+            || crate::ast::PhaserKind::is_phaser_keyword(name))
             || name.contains(':')
             || name.starts_with("__")
         {

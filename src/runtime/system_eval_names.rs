@@ -14,7 +14,6 @@
 /// suppresses false positives; a genuinely undeclared user routine is still
 /// flagged.
 pub(crate) const EVAL_KNOWN_ROUTINE_NAMES: &[&str] = &[
-    "BEGIN",
     "Bag",
     "BagHash",
     "Bool",

@@ -1080,6 +1080,7 @@ mod adverb_interp;
 mod amp_scope;
 mod attr_aggregate_slot;
 mod deferred_slip;
+mod expr_incdec_method;
 mod fatalize;
 mod lazy_named_arg;
 mod method_named_args;

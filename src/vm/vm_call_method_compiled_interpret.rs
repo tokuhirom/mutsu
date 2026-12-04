@@ -840,6 +840,9 @@ impl Interpreter {
         {
             return result;
         }
+        if let Some(result) = self.try_closed_shape_sort(&target, method, &args, lever_a_blocked) {
+            return result;
+        }
         if let Some(result) = self.try_lazy_pipe_stage(&target, method, &args, lever_a_blocked) {
             return result;
         }

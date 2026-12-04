@@ -180,7 +180,10 @@ impl VisitMut for Lifter<'_> {
         {
             let (kind, body) = (kind.clone(), std::mem::take(body));
             let temp_name = next_temp_name();
-            *expr = Expr::Var(temp_name.clone());
+            // The phaser's value is what its body produced, not the temp's
+            // Scalar: read decontainerized, so `my @a = CHECK (1,2,3)` flattens
+            // the list into the array as rakudo does (#20216).
+            *expr = Expr::ZenSlice(Box::new(Expr::Var(temp_name.clone())));
             self.push_lifted(temp_name, kind, body);
             return;
         }

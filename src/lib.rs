@@ -56,6 +56,7 @@ mod op_scan_routine_state;
 mod opcode;
 mod opcode_native_int_step;
 mod opcode_param_fills;
+pub(crate) mod opcode_sites;
 mod outer_frame_vars;
 pub(crate) mod packed_strs;
 pub(crate) mod param_bind_shape;
