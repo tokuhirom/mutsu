@@ -184,7 +184,11 @@ pub(super) unsafe extern "C" fn kernel_str_append_short(
         unsafe {
             let bytes = held.buf.as_mut_vec();
             let end = bytes.len();
-            bytes.as_mut_ptr().add(end).cast::<[u8; 8]>().write_unaligned(word);
+            bytes
+                .as_mut_ptr()
+                .add(end)
+                .cast::<[u8; 8]>()
+                .write_unaligned(word);
             bytes.set_len(end + n);
         }
         return KERNEL_ELEM_OK;
