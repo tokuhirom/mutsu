@@ -75,7 +75,6 @@ pub(crate) fn when_stmt(input: &str) -> PResult<'_, Stmt> {
 /// and so cannot be a routine call that gobbled the block.
 fn bareword_names_known_term(name: &str) -> bool {
     use crate::parser::stmt::simple;
-    use crate::runtime::utils;
     // `self` is the current method invocant, and `X` is the CORE exception
     // package. Both are complete terms, never routine calls that gobble a block.
     if name == "self" || name == "X" {
@@ -100,10 +99,10 @@ fn bareword_names_known_term(name: &str) -> bool {
     if name.ends_with(":D") || name.ends_with(":U") || name.ends_with(":_") {
         return true;
     }
-    if utils::is_known_type_constraint(name)
-        || utils::is_known_compound_type(name)
-        || utils::is_builtin_enum_value(name)
-        || utils::is_builtin_constant_term(name)
+    if crate::known_types::is_known_type_constraint(name)
+        || crate::known_compound_types::is_known_compound_type(name)
+        || crate::builtin_enum_consts::is_variant(name)
+        || crate::known_types::is_builtin_constant_term(name)
         || simple::is_user_declared_type(name)
         || simple::is_user_declared_value_term(name)
         || simple::is_user_declared_enum_value(name)
@@ -139,10 +138,10 @@ fn bareword_names_known_term(name: &str) -> bool {
             || head
                 .rsplit_once("::")
                 .is_some_and(|(_, short)| simple::is_user_declared_type(short))
-            || utils::is_known_type_constraint(head)
-            || utils::is_known_compound_type(head);
+            || crate::known_types::is_known_type_constraint(head)
+            || crate::known_compound_types::is_known_compound_type(head);
         let last_is_value = simple::is_user_declared_enum_value(last)
-            || utils::is_builtin_enum_value(last)
+            || crate::builtin_enum_consts::is_variant(last)
             || simple::is_imported_value_term(last);
         if (head_is_enum_type && !last.is_empty())
             || (head_is_type && (last_is_value || last.contains('-')))

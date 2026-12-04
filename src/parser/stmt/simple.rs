@@ -238,7 +238,7 @@ pub(in crate::parser) struct LexicalScope {
     /// including those of an enum a `use`d module exports. An enum value is by
     /// construction a complete nullary term, never the head of a listop call,
     /// which is what the `?? then !!` guard needs to know — the user-declared
-    /// twin of `is_builtin_enum_value`.
+    /// twin of `builtin_enum_consts::is_variant`.
     user_enum_values: HashSet<String>,
     /// The subset of `user_enum_values` a `use` brought in (see
     /// `module_exports/enum_values.rs`).

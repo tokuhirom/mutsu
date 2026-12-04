@@ -150,7 +150,7 @@ impl Interpreter {
         // twin check in `Compiler::is_definite_return_spec`, which consults
         // the parser's enum-value registry instead (no interpreter access
         // there); this checks the actual runtime enum-key namespace.
-        if crate::runtime::utils::is_builtin_enum_value(s)
+        if crate::builtin_enum_consts::is_variant(s)
             || crate::runtime::utils::is_qualified_builtin_enum_value(s)
             || self.enum_bare_value(s).is_some()
         {
