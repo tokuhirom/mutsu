@@ -5901,7 +5901,7 @@ pub(crate) struct CompiledRoutineMetadata {
     /// Whether the declared `--> spec` names a definite return *value*
     /// (`--> Nil`, `--> 42`, `--> some-lowercase-term`) rather than a return
     /// *type* constraint, decided once here at plan lowering from
-    /// [`crate::compiler::Compiler::is_definite_return_spec`] (parser-registry
+    /// `Compiler::definite_return_value` (parser-registry
     /// based, so it already sees every `subset`/`class`/`role`/`grammar`/
     /// `enum` declared anywhere in the file). Registration must consult this
     /// instead of re-deriving the same classification against the
@@ -5942,7 +5942,7 @@ pub(crate) fn compiled_routine_metadata(
     params: &[String],
     param_defs: &[ParamDef],
     body: &[Stmt],
-    return_type: Option<&String>,
+    is_definite_return_value: Option<bool>,
     is_rw: bool,
     is_raw: bool,
 ) -> CompiledRoutineMetadata {
@@ -5978,10 +5978,7 @@ pub(crate) fn compiled_routine_metadata(
                     .as_ref()
                     .is_some_and(|(_, ret)| ret.is_some())
         }),
-        is_definite_return_value: match return_type {
-            Some(s) => crate::compiler::Compiler::is_definite_return_spec(s),
-            None => Some(false),
-        },
+        is_definite_return_value,
         body_facts: crate::ast::RoutineBodyFacts {
             needs_interpreter: crate::routine_scans::declares_type_at_top(body),
             declares_state: crate::routine_scans::declares_state(body),
@@ -14348,6 +14345,7 @@ impl CompiledCode {
         name_chunk: Option<CompiledDeclExpr>,
         trait_args: Vec<Option<DeclTraitArg>>,
         pass: crate::ast::DeclPass,
+        is_definite_return_value: Option<bool>,
     ) -> u32 {
         let Stmt::SubDecl {
             name,
@@ -14377,7 +14375,7 @@ impl CompiledCode {
             params,
             param_defs,
             body,
-            return_type.as_ref(),
+            is_definite_return_value,
             *is_rw,
             *is_raw,
         );
@@ -14406,7 +14404,7 @@ impl CompiledCode {
                     alt_params,
                     alt_param_defs,
                     body,
-                    return_type.as_ref(),
+                    is_definite_return_value,
                     *is_rw,
                     *is_raw,
                 )

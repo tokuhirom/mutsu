@@ -253,13 +253,17 @@ impl Compiler {
                 }
             }
         }
+        let definite = match stmt {
+            Stmt::SubDecl { return_type, .. } => Self::definite_return_value(return_type.as_ref()),
+            _ => Some(false),
+        };
         let idx = match self.with_param_type_aliases_resolved(stmt) {
             Some(resolved) => self
                 .code
-                .add_sub_decl_plan(&resolved, name_chunk, trait_args, pass),
+                .add_sub_decl_plan(&resolved, name_chunk, trait_args, pass, definite),
             None => self
                 .code
-                .add_sub_decl_plan(stmt, name_chunk, trait_args, pass),
+                .add_sub_decl_plan(stmt, name_chunk, trait_args, pass, definite),
         };
         // A block's own built-in operator routine or multi candidate binds in
         // the block's operator set (#17771, #18617).

@@ -594,7 +594,7 @@ impl Interpreter {
                     params,
                     param_defs,
                     body,
-                    return_type.as_ref(),
+                    crate::compiler::Compiler::definite_return_value(return_type.as_ref()),
                     *is_rw,
                     *is_raw,
                 );
