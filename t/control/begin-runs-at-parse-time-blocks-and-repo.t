@@ -69,12 +69,12 @@ sub run-code(Str $code) {
     is %r<exitcode>, 0, '... and the program succeeds';
 }
 
-# Still in the prologue (ADR-20166 slices 3 and 4): a closure capturing a unit
-# variable, and a write to the unit's `$_`. They run, only not ahead of a
-# later syntax error.
+# A closure over a unit variable runs at parse time since slice 3
+# (t/control/begin-runs-at-parse-time-unit-pad.t); a write to the unit's `$_`
+# still keeps the BEGIN in the prologue. Both run, as on rakudo.
 {
     my %r = run-code 'my $s = 0; BEGIN { $s = 1; say (1,2).map({ $_ + $s }) }; say "run";';
-    is %r<out>, "(2 3)\nrun\n", 'a closure over a unit variable still runs, in the prologue';
+    is %r<out>, "(2 3)\nrun\n", 'a closure over a unit variable runs';
 }
 
 {

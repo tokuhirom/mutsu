@@ -78,6 +78,10 @@ pub(crate) struct UnitReach<'a> {
     /// prologue: the program's parse, before any `use lib` of its own, whose
     /// prologue registers it in `$*REPO` (ADR-20166 slice 1).
     pub(crate) repo_unchanged: bool,
+    /// Whether the unit variables the body reaches are the program's unit
+    /// pad containers, which the unit adopts (ADR-20166 §2.1), rather than
+    /// parse-time copies.
+    pub(crate) unit_pad: bool,
 }
 
 /// The names `body`, the body of a unit-level statement-form `BEGIN`, uses,
@@ -179,8 +183,13 @@ pub(crate) fn begin_body_core_names(
     }
     // A closure made over a parse-time copy would keep the copy, not the
     // unit's variable. One that captures none of them (`{ .Str }`, `*.Str`)
-    // keeps nothing of the unit (ADR-20166 slice 2).
-    if !unit_vars.is_empty() && closure_captures_any(body, &unit_vars) {
+    // keeps nothing of the unit (ADR-20166 slice 2), and one over the
+    // program's own top-level variables captures their unit-pad containers,
+    // which the unit adopts (slice 3).
+    if !unit_vars.is_empty()
+        && !reach.unit_pad
+        && closure_captures_any(body, &unit_vars)
+    {
         return None;
     }
     for callee in &scan.callees {
