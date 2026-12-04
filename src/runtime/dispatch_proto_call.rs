@@ -448,6 +448,12 @@ impl Interpreter {
     /// `name` is the routine as the call named it (`"infix:<cross>"`) and is
     /// what the candidate lines are collected under.
     pub(crate) fn multi_no_match_error(&self, name: &str, args: &[Value]) -> RuntimeError {
+        // Rakudo binds the call against the family's proto before any
+        // candidate: arguments its arity refuses die with that binding error
+        // (#20269).
+        if let Some(refusal) = self.named_proto_arity_refusal(name, args) {
+            return refusal;
+        }
         let call_profile = Self::multi_call_profile(name, args);
         let sig_lines = self.collect_multi_candidate_signatures(name, args.len());
         let sig_list = if sig_lines.is_empty() {
