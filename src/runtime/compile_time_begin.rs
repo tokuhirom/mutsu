@@ -164,6 +164,9 @@ impl Interpreter {
             unit_var: &unit_var,
             caller: &caller,
             caller_var: &caller_var,
+            repo_unchanged: !nested
+                && crate::runtime::compile_time_begin::is_program_parse()
+                && crate::parser::parser_lib_paths_unchanged(),
         };
         // The lowering and the run are not part of the unit's parse: a parse
         // they trigger (the lowering itself, a regex compiled at run time)
