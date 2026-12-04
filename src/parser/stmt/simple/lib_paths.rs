@@ -59,6 +59,13 @@ pub fn set_parser_lib_paths_with_bundle(paths: Vec<String>) {
     });
 }
 
+/// Whether the parse has added no `use lib` path of its own: the module search
+/// chain is still the one the unit's parse started with (ADR-20166 slice 1).
+// Cost: O(1).
+pub(crate) fn parser_lib_paths_unchanged() -> bool {
+    LIB_PATHS.with(|p| p.borrow().added.is_empty())
+}
+
 /// The parser's current module search paths (runtime lib paths + bundled
 /// batteries, plus any parse-time `use lib` additions).
 pub(in crate::parser) fn parser_lib_paths() -> Vec<String> {
