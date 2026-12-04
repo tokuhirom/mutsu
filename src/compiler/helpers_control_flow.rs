@@ -62,6 +62,17 @@ impl Compiler {
         self.emit_rebind_args();
     }
 
+    /// What a routine declared with `return_type` records as its
+    /// `CompiledRoutineMetadata::is_definite_return_value`: no `--> spec` is
+    /// no definite return, and a spec is classified by
+    /// [`Self::is_definite_return_spec`]. The compiler (and the runtime's
+    /// forward-declared subs) hand the answer to
+    /// `opcode::compiled_routine_metadata`, which sits below the compiler.
+    // Cost: O(n), n = the spec's length.
+    pub(crate) fn definite_return_value(return_type: Option<&String>) -> Option<bool> {
+        return_type.map_or(Some(false), |spec| Self::is_definite_return_spec(spec))
+    }
+
     /// Whether `--> spec` names a **definite return value** (a literal or a
     /// lowercase term the sub returns regardless of its body, as in Rakudo's own
     /// `sub refresh($obj --> 1)`) rather than a return *type*. A definite return
