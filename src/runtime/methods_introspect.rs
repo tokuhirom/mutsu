@@ -72,6 +72,13 @@ impl Interpreter {
                 return Ok(Value::package(Symbol::intern(&name)));
             }
         }
+        // A return type reblesses a `Sub` into `Sub+{Callable[T]}` (#20251).
+        if matches!(target.view(), ValueView::Sub(_))
+            && value_type_name(target) == "Sub"
+            && let Some(what) = self.sub_return_type_what(target, args.clone())
+        {
+            return what;
+        }
         let type_name: &str = match target.view() {
             ValueView::VarRef { .. } => unreachable!("unwrapped above"),
             // `Buf`/`Blob` element storage never surfaces as a Raku-level value:
@@ -1293,7 +1300,13 @@ impl Interpreter {
                 // (measured). Wrapping those too was invisible until a
                 // method-typed closure value with a recorded return type
                 // existed -- the `WHEREFORE` of a `Pod::Block::Declarator`.
+                // The name is the composition's own (#20251), so a constant
+                // return (`--> 42`) names its value's type, `Callable[Int]`.
                 if base == "Sub"
+                    && let Some(Ok(what)) = self.sub_return_type_what(target, Vec::new())
+                {
+                    return self.dispatch_caret_name(&what);
+                } else if base == "Sub"
                     && let Some(ValueView::Str(ret)) =
                         data.env.get("__mutsu_return_type").map(Value::view)
                 {

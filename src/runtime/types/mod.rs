@@ -28,6 +28,7 @@ mod param_exprs;
 mod readonly_capture;
 mod role_candidate;
 mod mixin_type_object_class;
+mod callable_mixin_match;
 mod minted_type_publication;
 mod mixin_compose_lock;
 mod role_mixin_class;
