@@ -154,6 +154,14 @@ impl Interpreter {
                 | ValueView::Set(..)
                 | ValueView::Bag(..)
                 | ValueView::Mix(..)
+                // A mixin's `.WHAT` is its composition-keyed type object
+                // (ADR-0060), an allomorph's its allomorph type; a code
+                // object's its routine type, return-type mixin included.
+                // `dispatch_what` builds each from the value alone, and the
+                // generic path reaches it with nothing in front (#15829).
+                | ValueView::Mixin(..)
+                | ValueView::Sub(_)
+                | ValueView::Routine { .. }
         )
     }
 }

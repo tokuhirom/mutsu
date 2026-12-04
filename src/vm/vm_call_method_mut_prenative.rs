@@ -346,6 +346,16 @@ impl Interpreter {
             ValueView::Package(name) => name,
             _ => return None,
         };
+        // A built-in type object (`Int.^name`, `my \t := Str; t.^name`)
+        // names its type, which only `.^set_name` renames, as a built-in
+        // value's does (#15829). A `BOOT*` one is asked first, in
+        // `take_caret_name`.
+        if matches!(target.view(), ValueView::Package(_))
+            && !self.registry().classes.contains_key(class.as_str())
+            && crate::builtin_types::catalog::builtin_type_info(class.as_str()).is_some()
+        {
+            return Some(self.take_caret_name(&target));
+        }
         {
             let registry = self.registry();
             if !registry.classes.contains_key(class.as_str())
@@ -378,8 +388,8 @@ impl Interpreter {
         self.dispatch_caret_name(target)
     }
 
-    /// Whether `target` is a built-in value whose `.^name` nothing but its
-    /// type decides.
+    /// Whether `target` is a built-in value (or a mixin over one) whose
+    /// `.^name` nothing but its type decides.
     // Cost: O(1), one tag decode.
     fn caret_name_is_plain_value(target: &Value) -> bool {
         matches!(
@@ -408,6 +418,14 @@ impl Interpreter {
                 | ValueView::Seq(..)
                 | ValueView::Slip(..)
                 | ValueView::Version { .. }
+                // A mixin's or an allomorph's name is its composition-keyed
+                // type object's (ADR-0060), which `dispatch_caret_name`
+                // resolves itself (#15829).
+                | ValueView::Mixin(..)
+                // A code object's name is its routine type, a return type's
+                // `Callable[T]` mixin included (`dispatch_caret_name`).
+                | ValueView::Sub(_)
+                | ValueView::Routine { .. }
         )
     }
 
