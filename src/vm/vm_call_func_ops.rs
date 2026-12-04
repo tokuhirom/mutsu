@@ -2139,6 +2139,17 @@ impl Interpreter {
             }
             other => other,
         };
+        // `&cas(...)`, `&atomic-fetch(...)`: a setting routine's compiled `Sub`
+        // (ADR-20164), unless the program declares the name itself.
+        let binding = match binding {
+            CodeVarBinding::ByName => {
+                match self.setting_sub_code_var(Self::const_str(code, name_idx))? {
+                    Some(sub) => CodeVarBinding::Bound(sub),
+                    None => CodeVarBinding::ByName,
+                }
+            }
+            other => other,
+        };
         // An imported routine a trait composed a CALL-ME role into is called
         // through that role, as its code object is (ADR-11827).
         let binding = match binding {
