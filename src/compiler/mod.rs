@@ -1083,6 +1083,7 @@ mod deferred_slip;
 mod fatalize;
 mod lazy_named_arg;
 mod method_named_args;
+mod mop_macro_call;
 mod mu_bind_decl;
 mod outer_frame_vars;
 mod parse_time_begin_value;
