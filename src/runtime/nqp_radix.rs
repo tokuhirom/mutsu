@@ -171,10 +171,10 @@ mod tests {
     /// used to assert (#20231).
     #[test]
     fn scan_cost_does_not_grow_with_the_string() {
-        for unit in ["12 ", "日本語 12 "] {
-            let first_digit = unit.chars().position(|c| c.is_ascii_digit()).unwrap();
-            let per_unit = unit.chars().count();
+        // `(unit, its first digit's grapheme offset, its length in graphemes)`.
+        for (unit, first_digit, per_unit) in [("12 ", 0, 3), ("日本語 12 ", 4, 7)] {
             for n in [10usize, 1_000, 20_000] {
+                // str-prim: allow -- building a test fixture, not a Str operation.
                 let text = Value::str(unit.repeat(n));
                 for k in [0, n / 2, n - 1] {
                     // Two digits and the space that stops the scan.
@@ -192,8 +192,9 @@ mod tests {
         use crate::builtins::grapheme_index::BUILDS;
         let unit = "日本語 12 ";
         let n = 2_000;
+        // str-prim: allow -- building a test fixture, not a Str operation.
         let text = Value::str(unit.repeat(n));
-        let per_unit = unit.chars().count();
+        let per_unit = 7;
         let before = BUILDS.with(std::cell::Cell::get);
         for k in 0..n {
             examined(&text, k * per_unit + 4);
