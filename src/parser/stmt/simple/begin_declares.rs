@@ -9,7 +9,11 @@ use crate::ast::Stmt;
 /// declared in the unit, holding what `EXPR` gave (ADR-18342 D5), so later
 /// BEGIN-time code reads it. Whether it was one.
 // Cost: O(l), l = the values left.
-pub(super) fn note_declared_var(body: &[Stmt], bare: bool, left: &[(String, crate::value::Value)]) -> bool {
+pub(super) fn note_declared_var(
+    body: &[Stmt],
+    bare: bool,
+    left: &[(String, crate::value::Value)],
+) -> bool {
     if !bare {
         return false;
     }
