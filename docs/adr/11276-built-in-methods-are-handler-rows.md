@@ -5982,3 +5982,30 @@ The row is now its only caller, and a `.subst` call takes the same path
 whether or not the VM reached the table first.
 `t/regex/subst/subst-one-caller-shapes.t` pins the fast path's forms and `$/`
 policy beside the forms it declines.
+
+### 9.207 Slice 5: the coercion interceptors (`Set`…`MixHash`, `Map`, `Hash`, `IO`) (2026-12-04)
+
+`refactor/11276-coercion-interceptors` removes three more `method ==` checks
+that the compiled-call and mut-tail paths ran before the method table:
+`try_native_quanthash_coerce` (`Set`/`SetHash`/`Bag`/`BagHash`/`Mix`/`MixHash`),
+`try_native_map_hash_coerce` (`Map`/`Hash`) and `try_native_io_coercion` (`IO`),
+with `coerce_receiver_native_eligible`, which only they read. The `Any` late
+rows (`any_coerce_late.rs`) and the `Cool`/`Str` `IO` row
+(`dispatch_io_coerce`) already answer every shape they took, through the same
+`builtins::quanthash_coerce` / `map_hash_coerce` folds and the same
+`make_io_path_instance`.
+
+Two gaps in the rows were found and closed:
+
+- **`IO::Path::Unix.IO` found no row.** The per-OS `IO::Path` subclasses had no
+  catalog row, so their MRO was `(Unix) (Any) (Mu)`, `IO::Path::Unix ~~
+  IO::Path` was `False`, and the `Cool.IO` row's type-object arm was never
+  reached. They now have rakudo's MRO (`IO::Path::Unix, IO::Path, Cool, Any,
+  Mu`).
+- **`Date.IO` on the type object** answered `X::Multi::NoMatch`, because the
+  `Date`/`DateTime` `IO` rows refused a type object. They now admit one
+  (`TYPE_OBJECT_OK`) and raise rakudo's `X::Parameter::InvalidConcreteness`,
+  as the interceptor did.
+
+`t/types/coercion/coercion-one-caller-shapes.t` and
+`t/io/io-path-subclass-mro.t` pin the shapes.

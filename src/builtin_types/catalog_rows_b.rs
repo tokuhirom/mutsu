@@ -194,6 +194,15 @@ static CATALOG_B: &[BuiltinTypeInfo] = &[
     // itself correct `.^mro`; `IO::Path`'s bootstrap `ClassDef` in
     // `runtime_init.rs` is fixed alongside this row.
     row!("IO::Path", mro: ["IO::Path", "Cool", "Any", "Mu"], roles: ["IO"], owner: ""),
+    // The per-OS `IO::Path` subclasses inherit `IO::Path` (rakudo:
+    // `IO::Path::Unix.^mro` is `IO::Path::Unix, IO::Path, Cool, Any, Mu`), so
+    // `IO::Path::Unix ~~ IO::Path` and the `IO::Path`/`Cool` rows reach them.
+    // Rakudo's `.^roles` also lists `IO::Path::Spec[IO::Spec::Unix]`, a role
+    // mutsu does not model.
+    row!("IO::Path::Unix", mro: ["IO::Path::Unix", "IO::Path", "Cool", "Any", "Mu"], roles: ["IO"], owner: ""),
+    row!("IO::Path::Win32", mro: ["IO::Path::Win32", "IO::Path", "Cool", "Any", "Mu"], roles: ["IO"], owner: ""),
+    row!("IO::Path::Cygwin", mro: ["IO::Path::Cygwin", "IO::Path", "Cool", "Any", "Mu"], roles: ["IO"], owner: ""),
+    row!("IO::Path::QNX", mro: ["IO::Path::QNX", "IO::Path", "Cool", "Any", "Mu"], roles: ["IO"], owner: ""),
     row!("IO::Handle", mro: ["IO::Handle", "Any", "Mu"], roles: [], owner: ""),
     // `IO::Path::Parts` (ADR-11276 §9.114): a plain `Value::make_instance`
     // type whose rows (`AT-POS`, `AT-KEY`, `flat`) the method table resolves
