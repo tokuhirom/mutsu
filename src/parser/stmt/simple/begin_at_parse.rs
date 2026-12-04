@@ -167,9 +167,9 @@ fn note_unit_var(stmt: &Stmt) {
     // The same, lowered.
     if let Stmt::SyntheticBlock(inner) = stmt
         && !inner.is_empty()
-        && inner.iter().all(|decl| {
-            matches!(decl, Stmt::VarDecl { marks, .. } if marks.signature_element)
-        })
+        && inner
+            .iter()
+            .all(|decl| matches!(decl, Stmt::VarDecl { marks, .. } if marks.signature_element))
     {
         for decl in inner {
             let mut element = decl.clone();
@@ -224,13 +224,15 @@ fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::value::Valu
         && !ty.contains(":D")
         && !ty.contains(":U")
         && !ty.ends_with(':');
-    if name.starts_with(['@', '%']) || !simple_type || !crate::known_types::is_known_type_constraint(ty)
+    if name.starts_with(['@', '%'])
+        || !simple_type
+        || !crate::known_types::is_known_type_constraint(ty)
     {
         return None;
     }
-    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(crate::value::Value::package(
-        crate::symbol::Symbol::intern(ty),
-    )));
+    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
+        crate::value::Value::package(crate::symbol::Symbol::intern(ty)),
+    ));
     crate::value::register_container_constraint_named(&cell, ty, &format!("${name}"));
     Some((name, crate::value::Value::container_ref(cell)))
 }
