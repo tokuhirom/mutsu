@@ -1976,6 +1976,15 @@ pub(crate) struct Compiler {
     /// as a value, as a readonly parameter is, so an `is rw` parameter refuses
     /// it (#20135).
     readonly_topic_slot: Option<u32>,
+    /// The env-held `given`/`with` topic `$_` names is a literal value
+    /// (`given 42`, `with 5`): a bare `$_` argument is passed as a value, so
+    /// an `is rw` parameter refuses it (#20155). Closures see it through
+    /// [`Self::enclosing_readonly_scalar_params`].
+    readonly_env_topic: bool,
+    /// The sigilless source (`\obj`'s term key) a `with` temp was initialized
+    /// from (`with obj { ... }`): the topicalizing `given` tags that source,
+    /// so the topic aliases its container when it is bound to one (#20155).
+    with_tmp_sources: std::collections::HashMap<String, String>,
     /// The scalar names the compilation unit rebinds with `:=` anywhere
     /// ([`rebound_scalars::rebound_scalars`], scanned once per unit and shared
     /// by its nested compilers). A `my $x := <value>` declaration is readonly
@@ -2485,6 +2494,8 @@ impl Compiler {
             decont_scalar_params: std::collections::HashSet::new(),
             readonly_scalar_params: std::collections::HashSet::new(),
             readonly_topic_slot: None,
+            readonly_env_topic: false,
+            with_tmp_sources: std::collections::HashMap::new(),
             rebound_scalars: Default::default(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
@@ -3420,6 +3431,9 @@ impl Compiler {
             .extend(self.noncontainer_bound_vars.iter().cloned());
         // A name this scope rebinds is writable there, so only the ones it
         // does not declare itself carry over (conservative: unsure = writable).
+        if self.readonly_env_topic && !self.local_map.contains_key("_") {
+            sub.enclosing_readonly_scalar_params.insert("_".to_string());
+        }
         sub.enclosing_readonly_scalar_params.extend(
             self.readonly_scalar_params
                 .iter()
@@ -4503,9 +4517,10 @@ impl Compiler {
     pub(super) fn is_readonly_scalar_param(&self, name: &str) -> bool {
         self.readonly_scalar_params.contains(name)
             || (name == "_"
-                && self
+                && (self
                     .readonly_topic_slot
-                    .is_some_and(|slot| self.local_map.get("_") == Some(&slot)))
+                    .is_some_and(|slot| self.local_map.get("_") == Some(&slot))
+                    || (self.readonly_env_topic && !self.local_map.contains_key("_"))))
             || (self.enclosing_readonly_scalar_params.contains(name)
                 && !self.local_map.contains_key(name))
             || self.scope_readonly_scalar(name)
