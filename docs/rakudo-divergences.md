@@ -9,7 +9,8 @@ doing so. A divergence here is a decision, not a gap:
 - **Add a new deliberate divergence to this page in the PR that makes it.**
   Write a minimal repro with both outputs, the reason, and links to the issue,
   ADR or PR that records the decision. Remove an entry once mutsu changes to match
-  rakudo.
+  rakudo. Entry numbers are not reused, so a link to a removed entry (C17, C19)
+  never lands on a different one.
 - An ecosystem test file that fails only because of one of these is graded
   `accepted` through `ecosystem/accepted-divergences.toml`
   ([ADR-0130](adr/0130-ecosystem-accepted-divergences.md)). Section E lists those
