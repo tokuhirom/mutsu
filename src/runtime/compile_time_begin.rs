@@ -173,6 +173,9 @@ impl Interpreter {
             caller_var: &caller_var,
             unit_pad: !nested && is_program_parse(),
             unit_sub: &unit_sub,
+            dynamic_reach_ok: !nested
+                && is_program_parse()
+                && crate::parser::unit_declares_nothing(),
             repo_unchanged: !nested
                 && crate::runtime::compile_time_begin::is_program_parse()
                 && crate::parser::parser_lib_paths_unchanged(),
@@ -323,11 +326,27 @@ impl Interpreter {
             let value = self.locals[*slot].clone();
             self.env.insert(name.clone(), value);
         }
+        // A `BEGIN` block has its own `$!` and `$/`: what a `try` or a match
+        // in it sets does not reach the unit's.
+        let saved_specials: Vec<(&str, Option<Value>)> = ["!", "/"]
+            .into_iter()
+            .map(|name| (name, self.env.get(name).cloned()))
+            .collect();
         let result = if is_ast_unit_parse() {
             self.run_nested(&code, &compiled_fns)
         } else {
             self.run_top(&code, &compiled_fns)
         };
+        for (name, previous) in saved_specials {
+            match previous {
+                Some(previous) => {
+                    self.env.insert(name.to_string(), previous);
+                }
+                None => {
+                    self.env.remove(name);
+                }
+            }
+        }
         for (name, slot, had_env) in published {
             let value = if had_env {
                 self.env.get(name.as_str()).cloned()

@@ -39,6 +39,13 @@ thread_local! {
     /// only ever keeps a `BEGIN` in the tree.
     pub(super) static UNIT_DECLARED_VARS: std::cell::RefCell<UnitDeclaredVars> =
         std::cell::RefCell::new(UnitDeclaredVars::default());
+    /// Whether the unit's finished top-level statements declare a routine, a
+    /// type, a token or any other named symbol (its variables are in
+    /// [`UNIT_DECLARED_VARS`]). While it declares nothing, code a parse-time
+    /// `BEGIN` reaches by name at run time (an `EVAL`) finds only imports and
+    /// core names, as it would in the prologue (ADR-20166).
+    pub(super) static UNIT_DECLARED_SYMBOLS: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -70,6 +77,14 @@ fn note_unit_declared_vars(stmt: &Stmt) {
         let mut vars = vars.borrow_mut();
         crate::ast_visit::Visit::visit_stmt(&mut DeclaredVars(&mut vars), stmt);
     });
+}
+
+/// Whether the unit's top-level statements finished so far declare nothing:
+/// no variable at any depth, no routine, type or other named symbol.
+// Cost: O(1).
+pub(in crate::parser) fn unit_declares_nothing() -> bool {
+    !UNIT_DECLARED_SYMBOLS.with(std::cell::Cell::get)
+        && UNIT_DECLARED_VARS.with(|vars| vars.borrow().is_empty())
 }
 
 /// Whether the unit's top-level statements finished so far declare the
@@ -521,6 +536,20 @@ fn note_left_values(left: &[(String, crate::value::Value)]) {
 pub(in crate::parser) fn note_unit_prologue_effects_of(stmt: &Stmt) {
     note_unit_var(stmt);
     note_unit_declared_vars(stmt);
+    if matches!(
+        stmt,
+        Stmt::SubDecl { .. }
+            | Stmt::ProtoDecl { .. }
+            | Stmt::TokenDecl { .. }
+            | Stmt::RuleDecl { .. }
+            | Stmt::Package { .. }
+            | Stmt::EnumDecl { .. }
+            | Stmt::ClassDecl { .. }
+            | Stmt::RoleDecl { .. }
+            | Stmt::SubsetDecl { .. }
+    ) {
+        UNIT_DECLARED_SYMBOLS.with(|declared| declared.set(true));
+    }
     // The replay of a parse-time `BEGIN` (a `BEGIN` of plain assignments)
     // is not one.
     if REPLAY_RETURNED.with(|flag| flag.replace(false))
@@ -569,17 +598,20 @@ pub(in crate::parser) fn take_parse_time_uses() -> ParseTimeUnitState {
         UNIT_VARS.with(|vars| std::mem::take(&mut *vars.borrow_mut())),
         UNIT_SUB_NAMES.with(|names| std::mem::take(&mut *names.borrow_mut())),
         UNIT_DECLARED_VARS.with(|vars| std::mem::take(&mut *vars.borrow_mut())),
+        UNIT_DECLARED_SYMBOLS.with(|declared| declared.replace(false)),
     )
 }
 
 /// What [`take_parse_time_uses`] saves.
-pub(in crate::parser) type ParseTimeUnitState = (Vec<Stmt>, UnitVars, UnitSubs, UnitDeclaredVars);
+pub(in crate::parser) type ParseTimeUnitState =
+    (Vec<Stmt>, UnitVars, UnitSubs, UnitDeclaredVars, bool);
 
 /// Put back what [`take_parse_time_uses`] returned.
 // Cost: O(1).
 pub(in crate::parser) fn restore_parse_time_uses(
-    (uses, vars, sub_names, declared): ParseTimeUnitState,
+    (uses, vars, sub_names, declared, declared_symbols): ParseTimeUnitState,
 ) {
+    UNIT_DECLARED_SYMBOLS.with(|saved| saved.set(declared_symbols));
     UNIT_PARSE_TIME_USES.with(|saved| *saved.borrow_mut() = uses);
     UNIT_VARS.with(|saved| *saved.borrow_mut() = vars);
     UNIT_SUB_NAMES.with(|saved| *saved.borrow_mut() = sub_names);
