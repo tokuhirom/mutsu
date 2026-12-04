@@ -197,11 +197,11 @@ pub(crate) fn is_prefix_pseudo_op(name: &str) -> bool {
 /// (`say`, `ord`, `elems`, `floor`, `map`, `set`, `bag`, `sleep-until`, ...)
 /// are deliberately absent and keep falling through to the bareword path.
 ///
-/// Two names Rakudo accepts are still excluded because mutsu has no zero-arg
-/// routine behind them — compiling them to a call would trade a wrong value for
-/// a worse error: `take-rw` (only reachable with an argument, so a zero-arg call
-/// is an "Undeclared routine" *parse* error) and `parse-names` (implemented only
-/// as a method bypass, so a zero-arg call is "Unknown function").
+/// One name Rakudo accepts is still excluded because mutsu has no zero-arg
+/// routine behind it — compiling it to a call would trade a wrong value for a
+/// worse error: `parse-names` (implemented only as a method bypass, so a
+/// zero-arg call is "Unknown function"). `take` and `take-rw` die at run time
+/// as rakudo's do (#20279).
 ///
 /// `callframe`/`caller`/`return`/`return-rw` also take no arguments but are
 /// handled by their own *ungated* arm at the call site, because they must
@@ -240,6 +240,7 @@ pub(crate) fn is_zero_arg_callable_builtin(name: &str) -> bool {
             | "succeed"
             | "sum"
             | "take"
+            | "take-rw"
             | "undefine"
             | "unique"
             | "val"

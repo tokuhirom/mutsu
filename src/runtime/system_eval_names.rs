@@ -248,6 +248,7 @@ pub(crate) const EVAL_KNOWN_ROUTINE_NAMES: &[&str] = &[
     "syscall",
     "tail",
     "take",
+    "take-rw",
     "tan",
     "tanh",
     "tau",

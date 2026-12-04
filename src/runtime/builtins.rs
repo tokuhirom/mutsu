@@ -654,7 +654,14 @@ impl Interpreter {
             "deepmap" => self.builtin_deepmap(&args),
             "nodemap" => self.builtin_nodemap(&args),
             "slip" | "Slip" => self.builtin_slip(&args),
-            "take" => {
+            // Cost: O(a), a = arguments (a multi-argument take builds a List).
+            "take" | "take-rw" => {
+                // rakudo's `multi sub take()` / `take-rw()` candidate (#20279).
+                if args.is_empty() {
+                    return Err(RuntimeError::new(format!(
+                        "{name} without parameters doesn't make sense"
+                    )));
+                }
                 let value = if args.len() <= 1 {
                     args.first().cloned().unwrap_or(Value::NIL)
                 } else {
