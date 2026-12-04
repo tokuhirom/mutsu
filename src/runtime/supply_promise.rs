@@ -283,9 +283,27 @@ impl Interpreter {
         // same reason). Left registered, a `CATCH` around `.Promise` ran inline
         // at the `die` and again when the failed promise was awaited (#16054).
         let saved_catch_handlers = std::mem::take(&mut self.control.catch_handlers);
-        let mut result = self.run_guarded_against_panic(|me| me.call_sub_value(on_demand_cb, vec![emitter]));
+        // A bare `done` in a sub the body calls is not the body's own
+        // `SupplyBodyDone`: it raises the react-level signal, which completes
+        // the innermost supply, this one, as rakudo's `done` does (#20277).
+        // The guard tells the `ReactDone` opcode that a consumer is active.
+        let react_done_handler =
+            crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
+        let mut result =
+            self.run_guarded_against_panic(|me| me.call_sub_value(on_demand_cb, vec![emitter.clone()]));
+        drop(react_done_handler);
         self.control.catch_handlers = saved_catch_handlers;
         self.async_state.active_supply_emitters.pop();
+        if let Err(ref e) = result
+            && e.is_react_done()
+            && e.exception.is_none()
+        {
+            // TODO: compile to bytecode -- the same by-name `done` call the
+            // stamped `whenever` callback path makes on its emitter.
+            result = self
+                .call_method_with_values(emitter, "done", vec![])
+                .map(|_| Value::NIL);
+        }
         // The body's own bare `done` (`ast::Stmt::SupplyBodyDone`) always ends
         // just this synchronous call — absorb it here rather than relying on
         // callers to special-case it (they already treat a stray
