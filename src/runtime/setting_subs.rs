@@ -47,11 +47,10 @@ impl Interpreter {
         if let Some(sub) = self.caches.setting_subs.get(name) {
             return Some(Ok(sub.clone()));
         }
-        Some(self.eval_code_string(source).map(|sub| {
+        Some(self.eval_code_string(source).inspect(|sub| {
             self.caches
                 .setting_subs
                 .insert(name.to_string(), sub.clone());
-            sub
         }))
     }
 
