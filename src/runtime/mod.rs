@@ -8,6 +8,7 @@ pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
 mod complex_real;
 mod module_check_restart;
+mod mop_macro_refute;
 #[cfg(test)]
 #[path = "our_writeback_tests.rs"]
 mod our_writeback_tests;

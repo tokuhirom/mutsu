@@ -468,22 +468,17 @@ impl Interpreter {
             }
             "local" => Ok(Value::NIL),
             "VAR" => Ok(args.first().cloned().unwrap_or(Value::NIL)),
-            "WHAT" => {
-                if args.len() != 1 {
-                    return Err(RuntimeError::new(
-                        "X::Syntax::Argument::MOPMacro: WHAT expects exactly one argument",
-                    ));
-                }
-                self.call_method_with_values(args[0].clone(), "WHAT", vec![])
+            // A one-argument call compiles to the method call
+            // (`compiler/mop_macro_call.rs`); any other reaches here.
+            "WHAT" | "HOW" | "WHO" | "WHICH" | "WHERE" | "DEFINITE" | "REPR"
+                if args.len() != 1 =>
+            {
+                Err(Self::mop_macro_call_refuted(name, &args))
             }
-            "HOW" => {
-                if args.len() != 1 {
-                    return Err(RuntimeError::new(
-                        "X::Syntax::Argument::MOPMacro: HOW expects exactly one argument",
-                    ));
-                }
-                self.call_method_with_values(args[0].clone(), "HOW", vec![])
-            }
+            // `&WHAT(x)` / `&HOW(x)`: a code reference has no compiled body
+            // yet. ADR-20164 replaces this arm with a compiled `Sub` whose body
+            // is the method call.
+            "WHAT" | "HOW" => self.call_method_with_values(args[0].clone(), name, vec![]),
             "__MUTSU_SET_META__" => {
                 if args.len() < 3 {
                     return Ok(Value::NIL);
