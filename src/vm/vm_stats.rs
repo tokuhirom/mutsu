@@ -1020,12 +1020,6 @@ pub(crate) fn record_method_fallback(name: &str) {
     }
 }
 
-pub(crate) fn record_cmwv_site(loc: &std::panic::Location<'_>, target: &crate::value::Value, name: &str) {
-    if enabled() && std::env::var_os("MUTSU_CMWV_SITES").is_some() {
-        let _ = target; eprintln!("[cmwv] {}:{} {}", loc.file(), loc.line(), name);
-    }
-}
-
 /// Record that an explicit function-call opcode (`foo(...)`) was executed.
 #[inline]
 pub(crate) fn record_function_dispatch() {
@@ -1250,6 +1244,7 @@ pub(crate) fn dump() {
         "[mutsu vm-stats] regex-prefilter: applied={prefilter_applied} (literal_prefix={prefilter_prefix} inner_literal={prefilter_inner} first_char_set={prefilter_first_char}) declined={prefilter_declined} positions_offered={prefilter_positions_offered} position_hits={prefilter_position_hits} subrule_derivations=(resolved={prefilter_subrule_resolved} declined={prefilter_subrule_declined}) chain=(engaged={prefilter_chain_engaged} rejections={prefilter_chain_rejections})"
     );
     super::vm_stats_regex_vm::dump();
+    super::vm_stats_slow_path_sites::dump();
     super::vm_stats_method_lanes::dump();
     let regex_parse_cache_hits = REGEX_PARSE_CACHE_HITS.load(Ordering::Relaxed);
     let regex_parse_cache_misses = REGEX_PARSE_CACHE_MISSES.load(Ordering::Relaxed);
