@@ -27,7 +27,8 @@
 //!   it calls none by a qualified name;
 //! - it cannot reach a name dynamically (`EVAL`, `::($name)`, `CALLER::`);
 //! - every type or bare term it names is a core one the unit has not
-//!   redeclared or imported;
+//!   redeclared or imported, or a package of the program its parse composed
+//!   ahead of the `BEGIN`, which it may also change through its metaobject;
 //! - it declares nothing the unit could see: no routine, package, type, `our`
 //!   variable, no `use`, `need`, `import` or `require`, and no `BEGIN` of its
 //!   own.
@@ -96,6 +97,9 @@ pub(crate) struct UnitReach<'a> {
     /// in the prologue: the program's unit has declared nothing yet, so such
     /// a name can only be an import or a core one (ADR-20166).
     pub(crate) dynamic_reach_ok: bool,
+    /// Whether this is a package of the program that its parse composed
+    /// ahead of the `BEGIN` (ADR-19959 §2.1, #20243), which the unit adopts.
+    pub(crate) unit_type: &'a dyn Fn(&str) -> bool,
 }
 
 /// The names `body`, the body of a unit-level statement-form `BEGIN`, uses,
@@ -121,8 +125,13 @@ pub(crate) fn begin_body_core_names(
         return None;
     }
     let mentions = Mentions::of(body);
-    if (mentions.symbolic && !reach.dynamic_reach_ok) || mentions.has_begin || mentions.changes_type
-    {
+    // A metamethod may change a package the program's parse composed
+    // (`K.^add_method(...)`): the unit adopts that package (ADR-19959 §2.2),
+    // so the change is the one the prologue would have made (#20243).
+    let changes_other_type = mentions.changes_type
+        && (mentions.changes_unnamed_type
+            || !mentions.changed_types.iter().all(|ty| (reach.unit_type)(ty)));
+    if (mentions.symbolic && !reach.dynamic_reach_ok) || mentions.has_begin || changes_other_type {
         return None;
     }
     let mut names = Vec::new();
@@ -172,6 +181,10 @@ pub(crate) fn begin_body_core_names(
                 if !unit_subs.contains(name) {
                     unit_subs.push(name.clone());
                 }
+                continue;
+            }
+            // A package the program's parse composed ahead of it (#20243).
+            if matches!(kind, NameKind::Type | NameKind::Term) && (reach.unit_type)(name) {
                 continue;
             }
             // A routine or term of the scope that called `Str.AST`.

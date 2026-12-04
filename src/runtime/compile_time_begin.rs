@@ -174,8 +174,19 @@ impl Interpreter {
                 && is_program_parse()
                 && unit.subs.iter().any(|(known, _)| known.resolve() == name)
         };
+        // A package the program's parse composed ahead of it, which the unit
+        // adopts (ADR-19959 §2.1, #20243).
+        let unit_type = |name: &str| {
+            !nested
+                && is_program_parse()
+                && self
+                    .dispatch
+                    .parse_composed_packages
+                    .contains(&crate::symbol::Symbol::intern(name))
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
+            unit_type: &unit_type,
             unit_var: &unit_var,
             caller: &caller,
             caller_var: &caller_var,

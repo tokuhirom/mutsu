@@ -609,15 +609,23 @@ fn stmt_list_inner(
                 // A package with a header (`is export`, `:ver<..>`) is the
                 // declaration inside it; the header's statements run with the
                 // unit.
+                // So does a purely declarative package of the program's top
+                // level (ADR-19959 §2.1, #20243).
                 if let Some(decl @ Stmt::ClassDecl { name, .. }) =
                     crate::ast::package_header::declaration(&stmt)
                     && !super::simple::in_package_body()
-                    && crate::compile_time_loader::take_declarator_action(&name.resolve())
                 {
-                    crate::compile_time_loader::compose_package(
-                        decl,
-                        &super::simple::unit_parse_time_uses(),
-                    );
+                    let action = crate::compile_time_loader::take_declarator_action(&name.resolve());
+                    let declarative = !action
+                        && !super::simple::in_nested_scope()
+                        && super::simple::composes_at_parse(decl);
+                    if action || declarative {
+                        crate::compile_time_loader::compose_package(
+                            decl,
+                            &super::simple::unit_parse_time_uses(),
+                            declarative,
+                        );
+                    }
                 }
                 let consumed_raw = source_tail(input_before_stmt, r).map_or("", |t| t.before());
                 let consumed = consumed_raw.trim_end();
