@@ -184,7 +184,7 @@ impl Interpreter {
                 class_name,
                 attributes,
                 id,
-            } if target.instance_is_exception_by_name() && !backtrace.is_nil() => {
+            } if !backtrace.is_nil() && self.value_is_exception_instance(target) => {
                 let mut attrs = attributes.as_map().clone();
                 attrs.insert("backtrace".to_string(), backtrace.clone());
                 Value::write_back_sharing(&attributes, class_name, attrs, id)
@@ -321,7 +321,10 @@ impl Interpreter {
     /// rethrow) keeps it.
     // Cost: O(s), s = routine-stack depth, when a backtrace is built.
     fn with_throw_site_backtrace(&mut self, target: &Value, method: &str) -> Value {
-        if !target.instance_is_exception_by_name() {
+        // By the MRO, not the spelling: a user `class E is Exception`, or an
+        // `X::...` class declared inside a package (`Mod::X::Denied`), is an
+        // exception too (#19244, Rakuish's `X::Rakuish::*`).
+        if !self.value_is_exception_instance(target) {
             return target.clone();
         }
         let ValueView::Instance {
