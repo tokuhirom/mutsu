@@ -8,8 +8,8 @@
 //! reads it. So a `die` inside a `try` that never asks for `.backtrace` no
 //! longer pays for the whole stack (#9172); Rakudo's backtraces are lazy too.
 
-use crate::runtime::eval_frames::{EvalFrame, EvalFrames};
 use crate::runtime::routine_stack::FrameNode;
+use crate::runtime::side_frames::{SideFrame, SideFrames};
 use crate::runtime::{Interpreter, RoutineFrame};
 use crate::value::{Value, ValueView};
 use std::sync::Arc;
@@ -28,8 +28,9 @@ pub(crate) struct BacktraceCapture {
     thread_origin: Option<(String, u32)>,
     /// See `Interpreter::stack_bottom_is_mainline_unit`.
     bottom_is_mainline: bool,
-    /// The `EVAL`s running at the throw, spliced into the frames (#19242).
-    evals: Vec<EvalFrame>,
+    /// The `EVAL`s and `do` blocks running at the throw, spliced into the
+    /// frames (#19242, #19244).
+    side: Vec<SideFrame>,
 }
 
 fn is_anonymous_block(frame: &RoutineFrame) -> bool {
@@ -81,15 +82,16 @@ impl Interpreter {
     // (`executing_source_file`).
     pub(crate) fn capture_backtrace(&self) -> Arc<BacktraceCapture> {
         let stack = self.routine_stack();
-        let evals = self.running_eval_frames();
+        let side = self.running_side_frames();
         Arc::new(BacktraceCapture {
             top: self.routine_stack_snapshot(),
             current_line: self.current_source_line(),
             current_file: self.current_source_file(),
-            executing_file: self.executing_file_within_eval(stack, evals.last()),
+            executing_file: self
+                .executing_file_within_eval(stack, side.iter().rev().find(|f| f.is_eval)),
             thread_origin: self.thread_origin_frame(stack),
             bottom_is_mainline: self.stack_bottom_is_mainline_unit(stack),
-            evals,
+            side,
         })
     }
 
@@ -101,7 +103,7 @@ impl Interpreter {
     fn executing_file_within_eval(
         &self,
         stack: &[RoutineFrame],
-        innermost: Option<&EvalFrame>,
+        innermost: Option<&SideFrame>,
     ) -> Option<String> {
         let Some(eval) = innermost else {
             return self.executing_source_file();
@@ -217,7 +219,7 @@ impl BacktraceCapture {
     ///   - `<unit>` (outermost): use the outermost routine frame's stored
     ///     call-site (where `<unit>` called the first function)
     pub(crate) fn render_text(&self) -> String {
-        let stack_frames = EvalFrames::splice(FrameNode::frames(self.top.as_ref()), &self.evals);
+        let stack_frames = SideFrames::splice(FrameNode::frames(self.top.as_ref()), &self.side);
         let stack: &[RoutineFrame] = &stack_frames;
         let current_line = self.current_line;
         let current_file = self.current_file.clone();
@@ -326,7 +328,7 @@ impl BacktraceCapture {
         use crate::symbol::Symbol;
         use std::collections::HashMap;
 
-        let stack_frames = EvalFrames::splice(FrameNode::frames(self.top.as_ref()), &self.evals);
+        let stack_frames = SideFrames::splice(FrameNode::frames(self.top.as_ref()), &self.side);
         let stack: &[RoutineFrame] = &stack_frames;
         let current_line = self.current_line;
         let current_file = self.current_file.clone();
@@ -365,7 +367,7 @@ impl BacktraceCapture {
                     "file".to_string(),
                     current_file
                         .clone()
-                        .map(Value::str)
+                        .map(|f| Value::str(crate::module_display_files::display_owned(f)))
                         .unwrap_or(Value::str(String::new())),
                 );
                 frame_attrs.insert(
@@ -440,7 +442,8 @@ impl BacktraceCapture {
             );
             frame_attrs.insert(
                 "file".to_string(),
-                file.map(Value::str).unwrap_or(Value::str(String::new())),
+                file.map(|f| Value::str(crate::module_display_files::display_owned(f)))
+                    .unwrap_or(Value::str(String::new())),
             );
             frame_attrs.insert(
                 "line".to_string(),
@@ -479,7 +482,7 @@ impl BacktraceCapture {
             frame_attrs.insert(
                 "file".to_string(),
                 current_file
-                    .map(Value::str)
+                    .map(|f| Value::str(crate::module_display_files::display_owned(f)))
                     .unwrap_or(Value::str(String::new())),
             );
             frame_attrs.insert(
@@ -498,7 +501,10 @@ impl BacktraceCapture {
 
             let mut frame_attrs = HashMap::new();
             frame_attrs.insert("subname".to_string(), Value::str("<unit>".to_string()));
-            frame_attrs.insert("file".to_string(), Value::str(file));
+            frame_attrs.insert(
+                "file".to_string(),
+                Value::str(crate::module_display_files::display_owned(file)),
+            );
             frame_attrs.insert("line".to_string(), Value::int(line as i64));
             frames.push(Value::make_instance(
                 Symbol::intern("Backtrace::Frame"),
@@ -523,7 +529,7 @@ impl BacktraceCapture {
                 "file".to_string(),
                 outermost
                     .file
-                    .map(|s| Value::str(s.resolve()))
+                    .map(|s| Value::str(crate::module_display_files::display_owned(s.resolve())))
                     .unwrap_or(Value::str(String::new())),
             );
             frame_attrs.insert(
@@ -554,8 +560,10 @@ impl BacktraceCapture {
     /// Format a `" at <file> line <N>"` suffix for backtrace entries.
     fn format_location(file: Option<&str>, line: Option<u32>) -> String {
         match (file, line) {
-            (Some(f), Some(l)) => format!(" at {} line {}", f, l),
-            (Some(f), None) => format!(" at {}", f),
+            (Some(f), Some(l)) => {
+                format!(" at {} line {}", crate::module_display_files::display(f), l)
+            }
+            (Some(f), None) => format!(" at {}", crate::module_display_files::display(f)),
             (None, Some(l)) => format!(" at line {}", l),
             (None, None) => String::new(),
         }

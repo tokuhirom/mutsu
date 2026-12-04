@@ -89,8 +89,9 @@ pub(crate) struct RoutineStack {
     /// The language revisions a frame's entry replaced, innermost last, as
     /// (frame index, revision to restore) -- see [`Self::enter_revision`].
     revision_saves: Vec<(usize, crate::symbol::Symbol)>,
-    /// The `EVAL`s running on this stack, for backtraces (#19242).
-    pub(crate) evals: super::eval_frames::EvalFrames,
+    /// The `EVAL`s and `do` blocks running on this stack, for backtraces
+    /// (#19242, #19244).
+    pub(crate) side: super::side_frames::SideFrames,
 }
 
 impl RoutineStack {

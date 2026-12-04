@@ -506,7 +506,10 @@ pub(crate) fn scalar_var(input: &str) -> PResult<'_, Expr> {
     {
         return Ok((
             rest,
-            compiler_var(Expr::Literal(Value::str(file)), "$?FILE"),
+            compiler_var(
+                Expr::Literal(Value::str(crate::module_display_files::display_owned(file))),
+                "$?FILE",
+            ),
         ));
     }
     // Normalize positional capture variables: $00 → $0, $01 → $1, etc.

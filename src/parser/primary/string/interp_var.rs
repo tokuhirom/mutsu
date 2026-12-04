@@ -301,7 +301,9 @@ pub(crate) fn try_interpolate_var<'a>(
                 && let Some(file) = crate::parser::stmt::simple::parser_source_file()
             {
                 parts.push(crate::parser::primary::var::compiler_var(
-                    Expr::Literal(literal_str(file)),
+                    Expr::Literal(literal_str(crate::module_display_files::display_owned(
+                        file,
+                    ))),
                     "$?FILE",
                 ));
                 return Some(var_rest);

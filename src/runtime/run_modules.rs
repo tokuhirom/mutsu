@@ -489,6 +489,8 @@ impl Interpreter {
         unit: Option<&super::module_bytecode::ModuleUnit>,
     ) -> Result<(Vec<crate::ast::Stmt>, bool, crate::precomp::ParseEffects, bool), RuntimeError>
     {
+        // Raku code sees this file as `"path (Module)"` (#19244).
+        crate::module_display_files::note(&source_path.to_string_lossy(), module);
         // Read source first so we can honor precompilation directives before cache lookup.
         let code = fs::read_to_string(source_path).map_err(|err| {
             RuntimeError::new(format!("Failed to read module {}: {}", module, err))
@@ -931,6 +933,9 @@ impl Interpreter {
                 crate::symbol::Symbol::intern(&source_path.to_string_lossy()),
                 crate::symbol::Symbol::intern(module),
             );
+        // Raku code sees this file as `"path (Module)"` (#19244); a load from
+        // the bytecode cache never reaches `parse_module_source_in`.
+        crate::module_display_files::note(&source_path.to_string_lossy(), module);
         // Detect distribution context for $?DISTRIBUTION.
         // For installed modules (inst# paths), use the dist JSON directly.
         // Otherwise fall back to META6.json detection.

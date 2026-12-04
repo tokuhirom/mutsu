@@ -44,6 +44,7 @@ mod light_closure_shape;
 pub(crate) mod lvalue_call;
 pub(crate) mod meta_ns;
 pub(crate) mod method_signature_shared;
+pub(crate) mod module_display_files;
 pub mod native_exit_gate;
 pub(crate) mod native_stack;
 pub(crate) mod native_types;
