@@ -86,7 +86,10 @@ pub(crate) enum BeginOutcome {
     /// position (ADR-17558 §7.17).
     /// For a nested `BEGIN` of the program, also the value it gave, which a
     /// `BEGIN` ending its block is the value of (ADR-20166).
-    Ran(Vec<(String, crate::value::Value)>, Option<crate::value::Value>),
+    Ran(
+        Vec<(String, crate::value::Value)>,
+        Option<crate::value::Value>,
+    ),
     /// The phaser of a `Str.AST` unit ran now (ADR-18342 D1). The tree keeps
     /// it, marked as run with what it left (D3): its DEPARSE shows the
     /// phaser, and lowering the tree writes the values instead of running it

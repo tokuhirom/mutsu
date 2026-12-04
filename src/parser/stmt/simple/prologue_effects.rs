@@ -48,8 +48,7 @@ impl<'ast> Visit<'ast> for Finder {
                 kind: PhaserKind::Begin,
                 ..
             } => !self.skip_begins,
-            Stmt::Need { .. }
-            | Stmt::Import { .. } => true,
+            Stmt::Need { .. } | Stmt::Import { .. } => true,
             // `will begin` (the parser keeps the phasers beside the declaration).
             Stmt::Ast(node) => matches!(
                 node.as_ref(),
