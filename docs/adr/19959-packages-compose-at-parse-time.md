@@ -285,9 +285,12 @@ and that cost falls only on scopes that hold a parse-time minted object.
   body. A per-statement action count missed an action the parse ran in an attempt it backtracked
   from. It tests package-block nesting only (`in_package_body`), not the unit package, which a cold
   export scan can leak into the importer (#20130).
-- **Built-in operator protos.** A `use` whose module exports a `proto` of a built-in operator keeps
-  its run-time import: the registry path of a parse-time import loses the proto's shadowing of the
-  core operator (#20131).
+- **Built-in operator protos.** A `use` whose module exports a `proto` of a built-in operator kept
+  its run-time import: the registry path of a parse-time import lost the proto's shadowing of the
+  core operator (#20131). Resolved 2026-12-04: such a `use` imports at parse time like any other.
+  The registry path now recognizes a bare file's own `proto` (registered under `GLOBAL::name`), and
+  it reads the protos it installs before it shadows the target family, whose `GLOBAL::name` key
+  that proto shares.
 
 ### 7.6 Implementation note (2026-12-03): a module's own compile (slice 4)
 

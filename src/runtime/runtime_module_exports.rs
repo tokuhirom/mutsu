@@ -1183,11 +1183,20 @@ impl Interpreter {
                     .is_empty();
             let global_single = format!("GLOBAL::{name}");
             // Whether the source declared a real `proto` (as opposed to a bare
-            // file whose `is export` multis merely form a family).
-            let imported_real_proto = self
-                .routines()
-                .proto_functions
-                .contains_key(&source_single_sym)
+            // file whose `is export` multis merely form a family). A bare
+            // file's own `proto` is registered under `GLOBAL::name`, and its
+            // load recorded it among the module's own families.
+            let bare_file_proto = bare_file_multi
+                && self
+                    .module
+                    .module_own_families
+                    .get(module)
+                    .is_some_and(|own| own.declares_proto(&name));
+            let imported_real_proto = bare_file_proto
+                || self
+                    .routines()
+                    .proto_functions
+                    .contains_key(&source_single_sym)
                 || (unit_global_subs.contains_key(&name)
                     && self
                         .routines()
@@ -1432,6 +1441,25 @@ impl Interpreter {
                 && function_entries
                     .iter()
                     .all(|(key, _)| !key.as_str().contains('/'));
+            // The protos this import installs, read before the shadowing below:
+            // a bare-file module's own proto lives under the very
+            // `GLOBAL::name` key it shadows (the importer's when the import
+            // runs at parse time, ADR-17558 §7.19), and read after it the
+            // import lost the proto, so the family stopped shadowing a
+            // built-in operator (#20131).
+            // Interned once, not per `proto_functions` entry: that table grows
+            // as this loop imports each export (in hash order), so a per-entry
+            // intern also made the import's cost vary from run to run.
+            let global_proto_key = (unit_global_subs.contains_key(&name) || bare_file_module)
+                .then(|| Symbol::intern(&format!("GLOBAL::{name}")));
+            let proto_entries: Vec<(Symbol, Arc<FunctionDef>)> =
+                [Some(source_single_sym), global_proto_key]
+                    .into_iter()
+                    .flatten()
+                    .filter(|_| !family_bound_lexically)
+                    .filter_map(|k| self.routines().proto_functions.get(&k).cloned())
+                    .map(|v| (Symbol::intern(&target_single), v))
+                    .collect();
             if !family_bound_lexically
                 && (((imported_proto || imports_only_sub)
                     && !self.module.import_scope_stack.is_empty())
@@ -1478,19 +1506,6 @@ impl Interpreter {
             // names from `fn_keys_by_base` (#9170).
             self.invalidate_fn_resolution_changing_keys(installed_keys);
 
-            // Interned once, not per `proto_functions` entry: that table grows
-            // as this loop imports each export (in hash order), so a per-entry
-            // intern also made the import's cost vary from run to run.
-            let global_proto_key = (unit_global_subs.contains_key(&name) || bare_file_module)
-                .then(|| Symbol::intern(&format!("GLOBAL::{name}")));
-            let proto_entries: Vec<(Symbol, Arc<FunctionDef>)> =
-                [Some(source_single_sym), global_proto_key]
-                    .into_iter()
-                    .flatten()
-                    .filter(|_| !family_bound_lexically)
-                    .filter_map(|k| self.routines().proto_functions.get(&k).cloned())
-                    .map(|v| (Symbol::intern(&target_single), v))
-                    .collect();
             for (k, v) in proto_entries {
                 let prior = self.routines().proto_functions.get(&k).cloned();
                 self.log_import_write(crate::runtime::ImportWrite::Proto(k, prior));
