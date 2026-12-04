@@ -650,9 +650,16 @@ impl Interpreter {
             .as_ref()
             .map(|ctx| self.eval_context_flushed(ctx))
             .unwrap_or_default();
-        let env_before_context = (!context_flushed.is_empty()).then(|| {
+        // A `CALLER::` context resolves names in the calling frame's env, so a
+        // name it declares wins over a same-named one where EVAL was called
+        // from (#20268).
+        let context_env = context_arg
+            .as_ref()
+            .and_then(|ctx| self.eval_context_env(ctx));
+        let env_before_context = (context_env.is_some() || !context_flushed.is_empty()).then(|| {
             let saved = self.env.clone();
-            let mut env = crate::env::Env::scoped_child(saved.clone());
+            let mut env =
+                crate::env::Env::scoped_child(context_env.clone().unwrap_or_else(|| saved.clone()));
             for (sym, value) in &context_flushed {
                 env.insert_sym(*sym, value.clone());
             }
