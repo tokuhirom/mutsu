@@ -129,15 +129,110 @@ pub(super) fn plain_var_decl_name(stmt: &Stmt) -> Option<&String> {
 /// ([`plain_var_decl_name`]).
 // Cost: O(1).
 fn note_unit_var(stmt: &Stmt) {
-    let Some(name) = plain_var_decl_name(stmt) else {
+    // A grouped declaration (`my ($a, @b)`) declares each of its elements;
+    // the parser keeps it as a signature declaration.
+    if let Stmt::Ast(node) = stmt
+        && let crate::ast::parsed::ParsedStmt::SignatureDecl(decl) = node.as_ref()
+    {
+        let plain_group = !decl.is_state
+            && !decl.is_our
+            && decl.type_constraint.is_none()
+            && decl.group_default.is_none()
+            && !decl.has_nested_group
+            && decl.init.is_none()
+            && decl.vars.iter().all(|var| {
+                !var.is_slurpy
+                    && !var.is_optional
+                    && !var.is_named
+                    && var.default.is_none()
+                    && var.per_var_type_constraint.is_none()
+                    && var.where_constraint.is_none()
+                    && !var.sigilless
+                    && var.literal_value.is_none()
+                    && var.param_trait.is_none()
+                    && matches!(var.name.as_bytes(), [b'@' | b'%', c, ..] | [c, ..]
+                        if c.is_ascii_alphabetic() || *c == b'_')
+            });
+        if plain_group {
+            UNIT_VARS.with(|vars| {
+                let mut vars = vars.borrow_mut();
+                for var in &decl.vars {
+                    vars.retain(|(known, _)| *known != var.name);
+                    vars.push((var.name.clone(), None));
+                }
+            });
+        }
+        return;
+    }
+    // The same, lowered.
+    if let Stmt::SyntheticBlock(inner) = stmt
+        && !inner.is_empty()
+        && inner.iter().all(|decl| {
+            matches!(decl, Stmt::VarDecl { marks, .. } if marks.signature_element)
+        })
+    {
+        for decl in inner {
+            let mut element = decl.clone();
+            if let Stmt::VarDecl { marks, .. } = &mut element {
+                marks.signature_element = false;
+            }
+            note_unit_var(&element);
+        }
+        return;
+    }
+    let (name, start) = if let Some(name) = plain_var_decl_name(stmt) {
+        (name.clone(), None)
+    } else if let Some((name, start)) = typed_scalar_pad_container(stmt) {
+        (name, Some(start))
+    } else {
         return;
     };
     UNIT_VARS.with(|vars| {
         let mut vars = vars.borrow_mut();
         // A redeclaration is a new variable.
-        vars.retain(|(var, _)| var != name);
-        vars.push((name.clone(), None));
+        vars.retain(|(var, _)| *var != name);
+        vars.push((name, start));
     });
+}
+
+/// The unit-pad container of `stmt`, a `my` scalar with a core type and
+/// nothing else (`my Channel $c`), in its static state: a Scalar cell holding
+/// the type object and constrained to the type, as rakudo's `BEGIN` sees it
+/// (ADR-20166 §2.1). `None` for any other declaration.
+// Cost: O(1).
+fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::value::Value)> {
+    let Stmt::VarDecl {
+        type_constraint: Some(ty),
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    // The declaration is plain but for its type: check it as an untyped one.
+    let mut untyped = stmt.clone();
+    if let Stmt::VarDecl {
+        type_constraint, ..
+    } = &mut untyped
+    {
+        *type_constraint = None;
+    }
+    let name = plain_var_decl_name(&untyped)?.clone();
+    let simple_type = !ty.is_empty()
+        && ty
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
+        && !ty.contains(":D")
+        && !ty.contains(":U")
+        && !ty.ends_with(':');
+    if name.starts_with(['@', '%']) || !simple_type || !crate::known_types::is_known_type_constraint(ty)
+    {
+        return None;
+    }
+    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(crate::value::Value::package(
+        crate::symbol::Symbol::intern(ty),
+    )));
+    crate::value::register_container_constraint_named(&cell, ty, &format!("${name}"));
+    Some((name, crate::value::Value::container_ref(cell)))
 }
 
 /// Note `use_stmt`, a `use` the loader loaded at parse time and that imports
