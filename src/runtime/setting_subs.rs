@@ -211,7 +211,7 @@ const SETTING_SUBS: &[(&str, &str)] = &[
         r#"{
             my proto sub EVALFILE($, *%) {*}
             my multi sub EVALFILE($filename, :$lang = "Raku", :$check) {
-                EVAL $filename.IO.slurp, :$lang, :$check, :context(CALLER::CALLER::)
+                EVAL $filename.IO.slurp, :$lang, :$check, :context(CALLER::)
             }
             &EVALFILE
         }()"#,
@@ -258,7 +258,14 @@ impl Interpreter {
         if let Some(sub) = self.caches.setting_subs.get(name) {
             return Some(Ok(sub.clone()));
         }
-        Some(self.eval_code_string(source).inspect(|sub| {
+        // The row's own `&NAME` names its lexical proto: while the row
+        // compiles, `NAME` is no setting routine.
+        if !self.caches.setting_subs_compiling.insert(name.to_string()) {
+            return None;
+        }
+        let compiled = self.eval_code_string(source);
+        self.caches.setting_subs_compiling.remove(name);
+        Some(compiled.inspect(|sub| {
             self.caches
                 .setting_subs
                 .insert(name.to_string(), sub.clone());

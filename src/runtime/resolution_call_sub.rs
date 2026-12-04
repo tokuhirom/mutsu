@@ -534,6 +534,9 @@ impl Interpreter {
         // a family too: binding it directly would skip the dispatch-only
         // checks (an `atomicint $t is rw` candidate refuses a plain `Int`
         // variable, #20221).
+        if let Some(refusal) = self.proto_arity_refusal(func, &call_args) {
+            return Err(refusal);
+        }
         if !candidates.is_empty()
             && let Some(family) = family_name
         {
