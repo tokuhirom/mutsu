@@ -165,6 +165,8 @@ mod hash_colonpair_origins;
 mod hash_literal;
 mod hash_pair_origins;
 pub(crate) mod hierarchy;
+mod pending_cu;
+pub(crate) use pending_cu::{is_model_class, pending_compunit};
 mod hyper_prefix;
 mod hyper_subscript;
 mod immediate_call;

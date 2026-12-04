@@ -620,6 +620,7 @@ pub(crate) mod mixin_identity;
 pub(crate) mod snapshot_version;
 pub(crate) use dispatch_shape::iterator_kind::native_iterator_is_lazy;
 mod pair_value_swap;
+mod rakuast_fill;
 pub(crate) mod render_guard;
 pub(crate) mod seq_gen;
 mod varref_declared;

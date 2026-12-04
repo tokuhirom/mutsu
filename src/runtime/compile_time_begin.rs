@@ -187,6 +187,7 @@ impl Interpreter {
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
             unit_type: &unit_type,
+            compile_dynamics: is_program_parse(),
             unit_var: &unit_var,
             caller: &caller,
             caller_var: &caller_var,
