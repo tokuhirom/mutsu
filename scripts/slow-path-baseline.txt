@@ -3,8 +3,8 @@
 # fall needs no edit here. Re-cut with scripts/check-slow-path.py --update.
 
 todo src/compiler/expr_ops.rs                      1
-todo src/rakuast/supply_lower.rs            1
 todo src/parser/stmt/assign/assign_stmt.rs         1
+todo src/rakuast/supply_lower.rs                   1
 todo src/runtime/builtins_lvalue.rs                1
 todo src/runtime/class_methods_loader.rs           1
 todo src/runtime/methods_classhow_arms_1.rs        1
@@ -30,17 +30,16 @@ todo src/vm/vm_infix_fallback.rs                   1
 todo src/vm/vm_react_callback.rs                   1
 todo src/vm/vm_var_assign_index_named.rs           1
 todo src/vm/vm_whatever_code_call.rs               1
-vm   src/vm/vm_call_method_compiled_interpret.rs   6
+vm   src/vm/vm_call_method_compiled_interpret.rs   5
 vm   src/vm/vm_call_method_compiled_io.rs          5
-vm   src/vm/vm_call_method_compiled_mut.rs         3
+vm   src/vm/vm_call_method_compiled_mut.rs         2
 vm   src/vm/vm_call_method_mut_ops.rs              1
 vm   src/vm/vm_coerce_concat_ops.rs                1
 vm   src/vm/vm_comparison_ops.rs                   2
 vm   src/vm/vm_comparison_order_ops.rs             4
-vm   src/vm/vm_core_helpers.rs                     1
 vm   src/vm/vm_data_push_ops.rs                    4
 vm   src/vm/vm_dispatch_helpers.rs                 1
-vm   src/vm/vm_eqv_instances.rs                    2
+vm   src/vm/vm_eqv_instances.rs                    1
 vm   src/vm/vm_exec_dispatch.rs                    1
 vm   src/vm/vm_hash_key_user_str.rs                1
 vm   src/vm/vm_helpers_lazy.rs                     1
@@ -57,4 +56,4 @@ vm   src/vm/vm_typedecl_ops.rs                     1
 vm   src/vm/vm_var_assign_index_named.rs           7
 vm   src/vm/vm_var_assign_ops.rs                   1
 vm   src/vm/vm_var_delete_ops.rs                   3
-vm   src/vm/vm_var_index_ops.rs                    2
+vm   src/vm/vm_var_index_ops.rs                    1
