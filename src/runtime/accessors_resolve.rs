@@ -932,7 +932,14 @@ impl Interpreter {
         // so that it can be rebound (proxied return pattern).
         // `take` is the same kind of keyword-with-a-callable-form: `&take`,
         // `@a».&take` and `.map(&take)` apply the `call_function` "take" arm.
-        if bare_name == "return" || bare_name == "take" {
+        // A routine the program declares under that name (`my proto sub
+        // take(|) {*}` and its candidates) wins over the keyword's form, as
+        // any declaration shadows a builtin (#20278).
+        if (bare_name == "return" || bare_name == "take")
+            && !self.has_proto(lookup_name)
+            && self.resolve_function(lookup_name).is_none()
+            && self.resolve_all_multi_candidates(lookup_name).is_empty()
+        {
             return Value::routine_parts(
                 Symbol::intern("GLOBAL"),
                 Symbol::intern(bare_name),
