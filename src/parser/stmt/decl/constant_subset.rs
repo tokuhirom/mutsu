@@ -211,7 +211,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         // lowercase alias (for example `constant time = int64`) is treated as
         // a return type by the compiler's definite-return check below.
         if let Expr::BareWord(target) = &expr
-            && (crate::runtime::utils::is_known_type_constraint(target)
+            && (crate::known_types::is_known_type_constraint(target)
                 || crate::runtime::nativecall::CType::from_type_name(target).is_some()
                 || super::super::simple::is_user_declared_type(target))
         {

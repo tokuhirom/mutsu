@@ -226,6 +226,7 @@ impl Interpreter {
             "copy" => self.builtin_copy(args),
             "rename" | "move" => self.builtin_rename(name, args),
             "chmod" => self.builtin_chmod(args),
+            "chown" => self.builtin_chown(args),
             "mkdir" => self.builtin_mkdir(args),
             "rmdir" => self.builtin_rmdir(args),
             "link" => self.builtin_link(args),

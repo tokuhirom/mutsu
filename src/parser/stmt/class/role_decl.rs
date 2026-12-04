@@ -28,7 +28,7 @@ pub(crate) fn role_type_param_constraint_is_known(type_name: &str) -> bool {
         .split_once('(')
         .map(|(head, _)| head)
         .unwrap_or(stripped);
-    crate::runtime::utils::is_known_type_constraint(base)
+    crate::known_types::is_known_type_constraint(base)
         || super::super::simple::is_user_declared_type(base)
 }
 

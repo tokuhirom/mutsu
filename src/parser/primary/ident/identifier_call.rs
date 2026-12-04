@@ -1919,7 +1919,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             name.as_str(),
             "sub" | "if" | "elsif" | "while" | "until" | "for"
         )
-        && !crate::runtime::utils::is_known_type_constraint(&name)
+        && !crate::known_types::is_known_type_constraint(&name)
         && !crate::parser::stmt::simple::is_user_declared_type(&name)
     {
         let trimmed = rest_unspaced.trim_start();
@@ -2523,7 +2523,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             (head_is_enum_type || head_is_type) && member.contains('-')
         });
         let name_is_enum_value = crate::parser::stmt::simple::is_user_declared_enum_value(&name)
-            || crate::runtime::utils::is_builtin_enum_value(&name)
+            || crate::builtin_enum_consts::is_variant(&name)
             || qualified_enum_member;
         let hyphen_forward_call = !is_user_sub
             && !name_is_declared_type

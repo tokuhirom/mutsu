@@ -439,7 +439,7 @@ pub(crate) fn is_imported_value_term(name: &str) -> bool {
 }
 
 /// Whether `name` is a value of a user-declared enum — the user-declared twin of
-/// [`is_builtin_enum_value`](crate::runtime::utils::is_builtin_enum_value).
+/// [`builtin_enum_consts::is_variant`](crate::builtin_enum_consts::is_variant).
 ///
 /// An enum value takes no arguments, so a bare occurrence of it is a *complete*
 /// term. That is what lets it stand unparenthesized in a ternary's then-branch

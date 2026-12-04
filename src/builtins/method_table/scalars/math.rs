@@ -419,7 +419,7 @@ fn polar(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 
 /// `$magnitude.unpolar($angle)`: `$magnitude * cis($angle)`.
 // Cost: O(1) (O(n) for a Str receiver or argument, n = chars of the parse).
-fn unpolar(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(crate) fn unpolar(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let mag = match real_of(target) {
         Ok(mag) => mag,
         Err(Some(failure)) => return Some(Ok(failure)),

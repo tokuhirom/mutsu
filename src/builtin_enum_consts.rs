@@ -242,7 +242,10 @@ pub(crate) fn is_name(name: &str) -> bool {
 }
 
 /// Whether `name` is a variant of a core enum (`Same`, `Kept`,
-/// `LittleEndian`, `SIGINT`), which every scope reads as a bare term.
+/// `LittleEndian`, `SIGINT`), which every scope reads as a bare term: a
+/// complete nullary expression, never the head of a listop call (the
+/// then-branch of `1 ?? More !! Less`, the matcher of `when
+/// SeekFromBeginning { ... }`, #7954).
 // Cost: as `variant_named`.
 pub(crate) fn is_variant(name: &str) -> bool {
     variant_named(name).is_some()
