@@ -378,6 +378,13 @@ pub(crate) fn native_function_2arg(
         // implementation.
         // Cost: O(1) (O(n) for a Str argument, n = chars of the parse).
         "unpolar" => {
+            // A user `Real` takes the builtin through its `.Bridge`, which the
+            // caller's coercion supplies.
+            if matches!(arg1.view(), ValueView::Instance { .. })
+                || matches!(arg2.view(), ValueView::Instance { .. })
+            {
+                return None;
+            }
             crate::builtins::method_table::scalars::math::unpolar(arg1, std::slice::from_ref(arg2))
         }
         // `unimatch($x, $value)` is `$x.unimatch($value)` -- one implementation.
