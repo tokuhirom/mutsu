@@ -14,13 +14,13 @@
 /// suppresses false positives; a genuinely undeclared user routine is still
 /// flagged.
 pub(crate) const EVAL_KNOWN_ROUTINE_NAMES: &[&str] = &[
-    "BEGIN",
     "Bag",
     "BagHash",
     "Bool",
     "CREATE",
     "Complex",
     "Cool",
+    "DEFINITE",
     "EVAL",
     "EVALFILE",
     "False",
@@ -36,6 +36,7 @@ pub(crate) const EVAL_KNOWN_ROUTINE_NAMES: &[&str] = &[
     "Numeric",
     "QX",
     "RADIX_LIST",
+    "REPR",
     "Rat",
     "Real",
     "Set",
@@ -48,6 +49,9 @@ pub(crate) const EVAL_KNOWN_ROUTINE_NAMES: &[&str] = &[
     "Uni",
     "VAR",
     "WHAT",
+    "WHERE",
+    "WHICH",
+    "WHO",
     "abs",
     "acos",
     "acosec",

@@ -2134,7 +2134,10 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         if name == "BEGIN" {
             return Ok((
                 r2,
-                make_call_expr(name, input, vec![make_anon_sub(block_body)]),
+                Expr::PhaserExpr {
+                    kind: crate::ast::PhaserKind::Begin,
+                    body: block_body,
+                },
             ));
         }
         let (r3, _) = ws(r2)?;
@@ -2203,9 +2206,26 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
 
     // BEGIN/CHECK/INIT as statement prefix without braces in expression context:
     // e.g., `my $x = BEGIN uc 'moin'` should parse as `my $x = BEGIN(uc('moin'))`
-    if matches!(name.as_str(), "BEGIN" | "CHECK" | "INIT") && !r.starts_with('{') {
+    let prefix_phaser = match name.as_str() {
+        "BEGIN" => Some(crate::ast::PhaserKind::Begin),
+        "CHECK" => Some(crate::ast::PhaserKind::Check),
+        "INIT" => Some(crate::ast::PhaserKind::Init),
+        _ => None,
+    };
+    if let Some(kind) = prefix_phaser
+        && !r.starts_with('{')
+    {
         let (r2, expr) = expression(r)?;
-        return Ok((r2, make_listop_expr(name, input, vec![expr])));
+        return Ok((
+            r2,
+            Expr::spelled(
+                Expr::PhaserExpr {
+                    kind,
+                    body: vec![Stmt::Expr(expr)],
+                },
+                || Spelling::BareStatement,
+            ),
+        ));
     }
 
     // `supply whenever EXPR { ... }` shorthand for `supply { whenever EXPR { ... } }`

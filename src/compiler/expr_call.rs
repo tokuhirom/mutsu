@@ -461,6 +461,10 @@ impl Compiler {
         {
             return;
         }
+        // `WHAT(x)`, `DEFINITE(x)`, ...: the method call (mop_macro_call.rs).
+        if self.try_compile_mop_macro_call(name, args) {
+            return;
+        }
         // An atomic routine on an array/hash element (#11812): see
         // atomic_elem_forms.rs.
         if self.try_compile_atomic_elem_call(name, args) {

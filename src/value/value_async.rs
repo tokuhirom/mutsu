@@ -297,7 +297,7 @@ impl SharedChannel {
     pub(crate) fn receive_result(&self) -> Result<Value, Value> {
         // GC safepoint (§9.2a `await`): the blocking-receive entry, before the
         // channel lock is taken — see `SharedPromise::wait`.
-        crate::vm::vm_poll::poll(crate::gc::SafepointKind::Await, 0);
+        crate::scheduler_host::poll_await();
         let (lock, cvar) = &*self.inner;
         loop {
             // STW-aware: block (quiescent) until there is something to take or

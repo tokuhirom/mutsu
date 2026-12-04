@@ -107,6 +107,9 @@ impl Interpreter {
         // A routine receiver answers with the roles composed into the routine
         // so far, whichever alias of it this is (ADR-11827).
         let target = Self::routine_current_view(&target).unwrap_or(target);
+        // A by-name handle of a setting routine (`CORE::<&DEFINITE>`) answers
+        // as its compiled `Sub` (ADR-20164).
+        let target = self.setting_sub_of_handle(target)?;
         // A lazy-tail Slip answers as the lazy list it reifies from (#13117).
         let target = Self::lazy_slip_receiver(target, method);
         let target = Self::shaped_iteration_receiver(target, method);

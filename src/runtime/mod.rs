@@ -8,6 +8,7 @@ pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
 mod complex_real;
 mod module_check_restart;
+mod mop_macro_refute;
 #[cfg(test)]
 #[path = "our_writeback_tests.rs"]
 mod our_writeback_tests;
@@ -16,6 +17,7 @@ mod published_outer_package;
 mod qualified_param_type;
 mod readonly_set;
 mod rw_writeback_slots;
+pub(crate) mod setting_subs;
 mod supply_derived_prewire;
 mod supply_interval;
 mod synth_closure;

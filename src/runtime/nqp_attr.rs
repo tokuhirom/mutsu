@@ -12,30 +12,10 @@
 //! cannot disagree.
 
 use super::*;
+pub(crate) use crate::opcode_sites::{
+    NqpAttrCSite, NqpAttrConv, NqpAttrName, NqpAttrSite, NqpAttrSiteKind,
+};
 
-/// An `nqp::getattr`/`bindattr` attribute-name operand, resolved once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
-#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
-pub(crate) struct NqpAttrName {
-    /// The operand as written (`'$!storage'`).
-    pub(crate) name: Symbol,
-    /// The key a read probes first: the name without its twigil, the key
-    /// mutsu's instance maps store it under (see `nqp_attr_bare`).
-    pub(crate) read_key: Symbol,
-    /// The key a bind writes: every leading sigil and twigil stripped (see
-    /// `nqp_bindattr_value`). `None` for a name that strips to nothing, which
-    /// the bind reports as an error.
-    pub(crate) write_key: Option<Symbol>,
-    /// The name is `$!storage` / `$!reified` (any sigil): a container's
-    /// element store, which a Map/List subclass instance keeps outside its
-    /// attribute store, so only the generic body answers it.
-    pub(crate) container_storage: bool,
-    /// The name is `$!do` or `$!signature`: on a code object it is the
-    /// routine's body or bound signature (`runtime::code_do_attr`); or it is
-    /// `@!BUILDPLAN` / `@!BUILDALLPLAN`, a class HOW's construction plan
-    /// (`runtime::buildplan_attr`). Only the interpreter can answer either.
-    pub(crate) code_do: bool,
-}
 
 impl NqpAttrName {
     // Cost: O(n), n = chars of the name; paid once per compiled site.
@@ -56,16 +36,6 @@ impl NqpAttrName {
     }
 }
 
-/// Which of an attribute op's four forms a site is: the plain op, or its
-/// `_i` / `_n` / `_s` native variant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
-#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
-pub(crate) enum NqpAttrConv {
-    Obj,
-    Int,
-    Num,
-    Str,
-}
 
 impl NqpAttrConv {
     /// The form of op `op` (`getattr_i`, `bindattr`, ...).
@@ -122,29 +92,7 @@ impl NqpAttrConv {
     }
 }
 
-/// What an untyped `OpCode::NqpAttrC` site does with its resolved name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
-#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
-pub(crate) enum NqpAttrSiteKind {
-    /// `getattr` / `getattr_{i,n,s}`: push the attribute.
-    Get,
-    /// `bindattr` / `bindattr_{i,n,s}`: push the stored value.
-    Bind,
-    /// `p6bindattrinvres`: push the invocant.
-    BindInvres,
-}
 
-/// An untyped-VM attribute-op site whose name operand is a string literal
-/// (ADR-0121 D3): everything the generic op re-derives from its operands on
-/// each call, settled when the site is compiled. The TRIR twin is
-/// `TrOp::GetAttrC` / `TrOp::BindAttrC`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
-#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
-pub(crate) struct NqpAttrSite {
-    pub(crate) name: NqpAttrName,
-    pub(crate) conv: NqpAttrConv,
-    pub(crate) kind: NqpAttrSiteKind,
-}
 
 impl NqpAttrSite {
     /// The site for op `op` called with `argc` operands whose third is the
@@ -226,16 +174,6 @@ impl NqpAttrSite {
     }
 }
 
-/// The payload of `OpCode::NqpAttrC`: the resolved site, and its class
-/// operand when that was a plain bareword (folded off the stack and
-/// remembered per registry write generation, see
-/// [`ClassOperandSite`](crate::trir::class_operand::ClassOperandSite)).
-#[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
-#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
-pub(crate) struct NqpAttrCSite {
-    pub(crate) site: NqpAttrSite,
-    pub(crate) class: Option<crate::trir::class_operand::ClassOperandSite>,
-}
 
 impl NqpAttrCSite {
     /// Operands on the stack when the op runs.

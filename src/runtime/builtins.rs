@@ -468,21 +468,20 @@ impl Interpreter {
             }
             "local" => Ok(Value::NIL),
             "VAR" => Ok(args.first().cloned().unwrap_or(Value::NIL)),
-            "WHAT" => {
-                if args.len() != 1 {
-                    return Err(RuntimeError::new(
-                        "X::Syntax::Argument::MOPMacro: WHAT expects exactly one argument",
-                    ));
-                }
-                self.call_method_with_values(args[0].clone(), "WHAT", vec![])
+            // A one-argument call compiles to the method call
+            // (`compiler/mop_macro_call.rs`); any other reaches here.
+            "WHAT" | "HOW" | "WHO" | "WHICH" | "WHERE" | "DEFINITE" | "REPR"
+                if args.len() != 1 =>
+            {
+                Err(Self::mop_macro_call_refuted(name, &args))
             }
-            "HOW" => {
-                if args.len() != 1 {
-                    return Err(RuntimeError::new(
-                        "X::Syntax::Argument::MOPMacro: HOW expects exactly one argument",
-                    ));
-                }
-                self.call_method_with_values(args[0].clone(), "HOW", vec![])
+            // A by-name handle of one (`CORE::<&WHAT>`, `::('&DEFINITE')`)
+            // runs the routine's compiled `Sub` (ADR-20164).
+            "WHAT" | "HOW" | "WHO" | "WHICH" | "WHERE" | "DEFINITE" | "REPR" => {
+                let sub = self
+                    .setting_sub(name)
+                    .expect("a MOP macro is a setting sub")?;
+                self.call_sub_value(sub, args)
             }
             "__MUTSU_SET_META__" => {
                 if args.len() < 3 {
@@ -562,20 +561,6 @@ impl Interpreter {
                 Ok(Value::NIL)
             }
             "require" => self.builtin_require(&args),
-            "BEGIN" => {
-                let Some(first) = args.first().cloned() else {
-                    return Ok(Value::NIL);
-                };
-                let is_callable = matches!(
-                    first.view(),
-                    ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-                );
-                if is_callable {
-                    self.call_sub_value(first, Vec::new())
-                } else {
-                    Ok(first)
-                }
-            }
             // Array operations
             "shift" => self.builtin_shift(&args),
             "pop" => self.builtin_pop(&args),

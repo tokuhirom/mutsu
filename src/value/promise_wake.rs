@@ -321,7 +321,7 @@ impl SharedPromise {
     ) -> Result<Option<UserDispatch>, String> {
         // Taken before the state lock: it locks the worker's deferred list,
         // which a late `await` locks without holding this one.
-        let keeper = crate::runtime::worker_pool::keeper_mark();
+        let keeper = crate::scheduler_host::keeper_mark();
         let (lock, _) = &*self.inner;
         let mut state = lock.lock().unwrap();
         if only_planned && state.status != "Planned" {
@@ -383,7 +383,7 @@ impl SharedPromise {
         if has_wake {
             let promise = promise.clone();
             let grant: Box<dyn FnOnce() + Send> = Box::new(move || promise.grant_all());
-            if let Err(grant) = crate::runtime::worker_pool::defer_until_yield(grant) {
+            if let Err(grant) = crate::scheduler_host::defer_until_yield(grant) {
                 grant();
             }
         }
@@ -394,7 +394,7 @@ impl SharedPromise {
         // promise's callbacks run in registration order inside the single
         // pooled task, and supply-block reactions took their place in the
         // block's queue on the resolving thread (#7811).
-        crate::runtime::worker_pool::submit(move || {
+        crate::scheduler_host::submit(move || {
             for (waiter, ticket) in callbacks {
                 // Held across the callback; the `emit` inside it re-enters the
                 // same group on this thread, which the lock allows.
@@ -525,7 +525,7 @@ impl SharedPromise {
                 return true;
             };
             let ticket = crate::runtime::native_methods::reserve_supply_serialize(group);
-            crate::runtime::worker_pool::submit(move || {
+            crate::scheduler_host::submit(move || {
                 // Held across the callback, exactly as in `dispatch_builtin`.
                 let _serialize_guard = ticket.redeem();
                 waiter(status, result, output, stderr);

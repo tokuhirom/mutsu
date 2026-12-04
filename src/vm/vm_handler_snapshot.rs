@@ -9,51 +9,10 @@
 //! copy is instead taken once per code object / function-table version and
 //! shared by every later entry.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
-use crate::opcode::{CompiledCode, CompiledFns};
+use crate::opcode::CompiledFns;
 use crate::runtime::Interpreter;
-
-/// The lazily-taken shared copy of the [`CompiledCode`] that holds this cell.
-///
-/// Cloning a `CompiledCode` yields an EMPTY cell: the clone is a separate
-/// value that may be mutated before it runs, so it must not inherit a copy of
-/// the original.
-#[derive(Default)]
-pub(crate) struct CodeSnapshot(OnceLock<Arc<CompiledCode>>);
-
-impl Clone for CodeSnapshot {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
-}
-
-impl std::fmt::Debug for CodeSnapshot {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("CodeSnapshot")
-    }
-}
-
-impl CompiledCode {
-    /// An owned copy of this code for an inline handler entry.
-    // Cost: O(1) once taken; the first call per code object is O(c),
-    // c = ops + constants.
-    pub(crate) fn shared_snapshot(&self) -> Arc<CompiledCode> {
-        if let Some(snapshot) = self.handler_snapshot.0.get() {
-            // A chunk that grew after the copy was taken (it only ever grows)
-            // is not served the stale copy; it pays a fresh clone instead.
-            if snapshot.ops.len() == self.ops.len()
-                && snapshot.constants.len() == self.constants.len()
-            {
-                return snapshot.clone();
-            }
-            return Arc::new(self.clone());
-        }
-        let fresh = Arc::new(self.clone());
-        let _ = self.handler_snapshot.0.set(fresh.clone());
-        fresh
-    }
-}
 
 impl Interpreter {
     /// An owned copy of `fns` for an inline handler entry, shared between

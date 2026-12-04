@@ -35,6 +35,7 @@ pub(crate) fn core_routine_names() -> &'static [&'static str] {
             .iter()
             .copied()
             .chain(crate::runtime::Interpreter::core_code_ref_function_names().iter().copied())
+            .chain(crate::runtime::setting_subs::setting_sub_names())
             .chain(provided_setting_routines())
             .filter(|name| !name.is_empty() && !name.starts_with("__"))
             .filter(|name| seen.insert(*name))

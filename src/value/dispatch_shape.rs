@@ -633,6 +633,12 @@ impl DispatchShape {
                     || const_str_eq(method, "tree")
             }
             _ if const_str_eq(method, "sort") => false,
+            // `map`/`grep` reach the list-like closed shapes alone: their
+            // handler reads a `Range`'s or a `Seq`'s elements, and the other
+            // closed shapes keep the interpreter's receiver normalization.
+            _ if const_str_eq(method, "map") || const_str_eq(method, "grep") => {
+                matches!(self, DispatchShape::Range | DispatchShape::Seq)
+            }
             // `min`/`max` read a `Pair` as its one element; the other closed
             // shapes take the interpreter's extremum walk.
             _ if const_str_eq(method, "min") || const_str_eq(method, "max") => {
@@ -939,7 +945,7 @@ const COOL_COERCE_FOR_MATCH: [&str; 6] =
 /// through `value_to_list_for_receiver` (§9.100). `join` (`self.list.join`) reads a `Pair` as its
 /// `.Str`, a `Capture` as its positionals and a quant hash as its pairs
 /// (`method_table::collections::join`). `serial` is the receiver itself.
-pub(crate) const ANY_LIST_FOR_CLOSED_SHAPES: [&str; 42] = [
+pub(crate) const ANY_LIST_FOR_CLOSED_SHAPES: [&str; 44] = [
     // `Any`'s list coercions (`method_table::any_coerce`, §9.110).
     "List",
     "list",
@@ -995,6 +1001,10 @@ pub(crate) const ANY_LIST_FOR_CLOSED_SHAPES: [&str; 42] = [
     "chrs",
     // `Any.lazy-if` ignores its flag: the receiver itself.
     "lazy-if",
+    // `Any.map`/`Any.grep` (`self.list.map`): a `Range` or `Seq` maps its
+    // elements (#20195).
+    "map",
+    "grep",
 ];
 
 /// The `Capture` rows a `Match` reaches ([`DispatchShape::reaches_audited`];

@@ -4636,7 +4636,7 @@ struct PromiseState {
     /// The pool worker that resolved this promise and its yield epoch at the
     /// time; an `await` arriving before that worker yields again waits for
     /// the yield (ADR-0105 D2, #10016). `None` for a resolution off the pool.
-    keeper: Option<crate::runtime::worker_pool::KeeperMark>,
+    keeper: Option<crate::scheduler_host::KeeperMark>,
     /// Set when the resolving worker yielded after a late `await` deferred
     /// onto it: the condition such an awaiter parks on.
     keeper_yielded: bool,
