@@ -42,7 +42,8 @@ is $cls.WHY.Str, 'class documentation', 'class .WHY round-trips';
 
 # --- the method ------------------------------------------------------------
 my $meth = @decl[1].WHEREFORE;
-is $meth.^name, 'Method', 'method declarator points at a Method, not a placeholder';
+# Its `--> Bool` composes `Callable[Bool]`, as rakudo does (#20260).
+is $meth.^name, 'Method+{Callable[Bool]}', 'method declarator points at a Method, not a placeholder';
 is $meth.WHY.^name, 'Pod::Block::Declarator', 'method .WHY is the declarator block';
 is $meth.WHY.Str, 'method documentation', 'method .WHY round-trips';
 is $meth.returns.^name, 'Bool', 'the method declarant keeps its return type';
