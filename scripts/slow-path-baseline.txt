@@ -25,7 +25,6 @@ todo src/vm/vm_call_method_compiled_mut_tail.rs    1
 todo src/vm/vm_call_method_mut_ops.rs              1
 todo src/vm/vm_coerce_concat_ops.rs                1
 todo src/vm/vm_data_push_ops.rs                    2
-todo src/vm/vm_helpers_lazy_seq_is_lazy.rs         1
 todo src/vm/vm_infix_fallback.rs                   1
 todo src/vm/vm_react_callback.rs                   1
 todo src/vm/vm_var_assign_index_named.rs           1
@@ -42,14 +41,10 @@ vm   src/vm/vm_dispatch_helpers.rs                 1
 vm   src/vm/vm_eqv_instances.rs                    1
 vm   src/vm/vm_exec_dispatch.rs                    1
 vm   src/vm/vm_hash_key_user_str.rs                1
-vm   src/vm/vm_helpers_lazy.rs                     1
-vm   src/vm/vm_helpers_lazy_pull.rs                3
-vm   src/vm/vm_helpers_lazy_seq_is_lazy.rs         1
 vm   src/vm/vm_hyper_method_ops.rs                 1
 vm   src/vm/vm_lvalue_object_subscript.rs          1
 vm   src/vm/vm_misc_coerce.rs                      2
 vm   src/vm/vm_native_json.rs                      1
-vm   src/vm/vm_run_loop.rs                         1
 vm   src/vm/vm_smart_match.rs                      1
 vm   src/vm/vm_subscript_protocol.rs               1
 vm   src/vm/vm_typedecl_ops.rs                     1

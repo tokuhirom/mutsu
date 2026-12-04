@@ -171,7 +171,8 @@ impl Interpreter {
         }
         let mut pulled = 0usize;
         while pulled < limit {
-            let val = self.call_method_with_values(iterator.clone(), "pull-one", vec![])?;
+            let val =
+                self.try_compiled_method_or_interpret(iterator.clone(), "pull-one", vec![])?;
             if val.is_iteration_end() {
                 break;
             }
