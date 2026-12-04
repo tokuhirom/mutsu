@@ -44,6 +44,7 @@ mod lex_scope;
 mod lexical_builtin_op;
 mod light_closure_shape;
 pub(crate) mod lvalue_call;
+pub(crate) mod map_grep_plan_data;
 pub(crate) mod meta_ns;
 pub(crate) mod method_signature_shared;
 pub(crate) mod module_display_files;
