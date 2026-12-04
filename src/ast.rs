@@ -1302,6 +1302,32 @@ pub(crate) enum PhaserKind {
     Close,
 }
 
+impl PhaserKind {
+    /// Whether `name` is a phaser's keyword (`BEGIN`, `INIT`, `CLOSE`, ...):
+    /// in call form (`BEGIN(1)`) it is a routine call, not the phaser.
+    // Cost: O(1).
+    pub(crate) fn is_phaser_keyword(name: &str) -> bool {
+        matches!(
+            name,
+            "BEGIN"
+                | "CHECK"
+                | "INIT"
+                | "END"
+                | "ENTER"
+                | "LEAVE"
+                | "KEEP"
+                | "UNDO"
+                | "FIRST"
+                | "NEXT"
+                | "LAST"
+                | "PRE"
+                | "POST"
+                | "QUIT"
+                | "CLOSE"
+        )
+    }
+}
+
 /// Which routine declarator a multi-parameter closure literal was written
 /// with, as recorded by the parser on [`Expr::AnonSubParams`].
 ///
