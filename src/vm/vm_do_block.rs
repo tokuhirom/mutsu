@@ -100,14 +100,18 @@ impl Interpreter {
         // A `do { ... }` written in the source is a Raku block, and so a
         // callframe: a backtrace taken inside it shows an anonymous block
         // frame above the enclosing routine's, as rakudo's does (#19244). A
-        // desugar's node is no block. The depth is recorded so the exit drops
-        // this frame and any a throw left behind.
-        let routine_base = self.routine_stack_len();
-        if lexical {
-            let call_line = self.current_source_line();
-            let call_file = self.executing_source_file_sym();
-            self.push_inlined_block_frame(self.current_package_sym(), call_line, call_file);
-        }
+        // desugar's node is no block. The frame is only a side record that a
+        // backtrace splices in (`runtime::side_frames`): a `RoutineFrame`
+        // pushed per execution cost a hot `do` loop ~7%, and rakudo pays
+        // nothing for the block until a backtrace is taken.
+        let side_base = lexical.then(|| {
+            let depth = self.routine_stack_len();
+            let line = self.current_source_line();
+            let file = self.executing_source_file_sym();
+            let package = self.current_package_sym();
+            self.routine_stack_side_mut()
+                .enter_block(depth, package, line, file)
+        });
         let mut suspended = false;
         let result =
             match body_start.and_then(|start| self.run_range(code, start, end, compiled_fns)) {
@@ -145,8 +149,8 @@ impl Interpreter {
                 }
                 Err(e) => Err(e),
             };
-        if lexical {
-            self.truncate_routine_stack(routine_base);
+        if let Some(saved) = side_base {
+            self.routine_stack_side_mut().leave(saved);
         }
         self.pop_enum_scope();
         self.pop_once_scope();

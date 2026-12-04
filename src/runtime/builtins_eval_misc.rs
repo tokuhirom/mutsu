@@ -610,14 +610,14 @@ impl Interpreter {
         // The snippet's mainline is a `<unit>` frame of its own in a
         // backtrace, called from here (#19242). Taken before `?FILE` moves on
         // to the unit, so the call site is the caller's file.
-        let eval_frames_saved = {
+        let side_frames_saved = {
             let depth = self.routine_stack.len();
             let line = self.current_source_line();
             let file = self.executing_source_file_sym();
             let package = self.current_package_sym();
             self.routine_stack
-                .evals
-                .enter(depth, unit_sym, package, line, file)
+                .side
+                .enter_eval(depth, unit_sym, package, line, file)
         };
         let saved_unit = std::mem::replace(&mut self.current_unit, unit_sym);
         self.env
@@ -675,7 +675,7 @@ impl Interpreter {
         }
         // Left before the compile-failure handling below: a snippet that
         // never compiled has no running frame of its own.
-        self.routine_stack.evals.leave(eval_frames_saved);
+        self.routine_stack.side.leave(side_frames_saved);
         // A compile-time diagnosis (`X::Comp`/`X::Syntax::*`) raised while
         // parsing the EVAL'd string reports `.filename` matching the EVAL
         // pseudo-file (rakudo: `/EVAL/`), just like `.line` reports the line

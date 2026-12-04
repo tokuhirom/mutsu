@@ -5,15 +5,17 @@ Rakuish's REPL replays an error's backtrace and counts its lines, so its
 differences remained (#19244). All three are fixed, and the file passes all
 88 tests (it was 87/88, an accepted divergence that is now removed).
 
-- **A `do { ... }` block is a callframe.** A `do` written in the source now
-  pushes an anonymous block frame while it runs, as a statement bare block
-  already did. A backtrace taken inside it shows the block at the throw's
-  line, above the routine's frame at the line the block started on. A
-  desugared `Expr::DoBlock`, such as a parenthesised statement group, pushes
-  none. The frame is dropped however the block is left: `return`, `last`, or
-  a throw. Measured on a debug build, a loop of 300 000 bare `do { $_ + 1 }`
-  runs about 28% slower (1.42 s → 1.85 s). A `do` that does any work hides
-  most of that.
+- **A `do { ... }` block is a callframe.** A backtrace taken inside a `do`
+  written in the source shows an anonymous block frame at the throw's line,
+  above the routine's frame at the line the block started on. A desugared
+  `Expr::DoBlock`, such as a parenthesised statement group, adds none.
+  Rakudo pays nothing for such a block until a backtrace is taken. mutsu
+  first pushed a full routine frame per execution, which cost a release
+  build ~7% on a hot `do` loop. So the block only records its start line
+  and file beside the stack instead (`runtime::side_frames`, the record an
+  `EVAL`'s `<unit>` frame already used), and a backtrace splices it in when
+  it is rendered. Nothing else sees a frame. The record is dropped however
+  the block is left: `return`, `last`, or a throw.
 - **A module's file is spelled with its name.** By the maintainer's decision,
   mutsu follows rakudo here. Wherever Raku code sees a module's file, it reads
   `"/abs/lib/Foo/Bar.rakumod (Foo::Bar)"`: in `$?FILE`, in a frame's `.file`,

@@ -176,10 +176,18 @@ impl Interpreter {
         &self.routine_stack
     }
 
-    /// The `EVAL`s running on the routine stack, outermost first (#19242).
-    // Cost: O(e), e = running EVALs.
-    pub(crate) fn running_eval_frames(&self) -> Vec<super::eval_frames::EvalFrame> {
-        self.routine_stack.evals.within(self.routine_stack.len())
+    /// The side-frame records of the routine stack (see
+    /// [`super::side_frames`]).
+    // Cost: O(1).
+    pub(crate) fn routine_stack_side_mut(&mut self) -> &mut super::side_frames::SideFrames {
+        &mut self.routine_stack.side
+    }
+
+    /// The `EVAL`s and `do` blocks running on the routine stack, outermost
+    /// first (#19242, #19244).
+    // Cost: O(f), f = running EVALs and `do` blocks.
+    pub(crate) fn running_side_frames(&self) -> Vec<super::side_frames::SideFrame> {
+        self.routine_stack.side.within(self.routine_stack.len())
     }
 
     /// An immutable snapshot of the routine stack (see
@@ -1090,7 +1098,7 @@ impl Interpreter {
         // frames below its entry depth are its caller's, whose file it is not
         // (#19244 -- a `do { }` block frame inside an `EVAL` that a module
         // routine ran was stamped with the module's file).
-        let eval = self.routine_stack.evals.innermost();
+        let eval = self.routine_stack.side.innermost_eval();
         let floor = eval.map_or(0, |e| e.depth);
         for frame in self.routine_stack.iter().skip(floor).rev() {
             match frame.def_file {
