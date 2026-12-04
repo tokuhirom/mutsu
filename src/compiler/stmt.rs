@@ -4155,11 +4155,12 @@ impl Compiler {
                     // cell; `bind_terminal` marks the leaf so a scalar element is
                     // boxed. A leading `// next` guard preserves the cell because
                     // `//` returns its (peeked) left operand unchanged when defined.
-                    if let Expr::Var(name) = expr {
-                        // A variable has no terminal Index at which the bind
-                        // flags above could promote it.  Ask the VM to retain
-                        // (or install) its scalar cell instead of compiling a
-                        // normal, decontainerizing variable read.
+                    // A variable or sigilless `\v` binding has no Index to promote:
+                    // the VM retains (or installs) its scalar cell instead.
+                    if let Some(ref name) = match expr {
+                        Expr::Var(name) => Some(name.to_string()),
+                        _ => self.sigilless_local_container_name(expr),
+                    } {
                         let local_idx = self.local_map.get(name).copied();
                         let resolved_name = if local_idx.is_some() {
                             name.to_string()

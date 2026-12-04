@@ -234,6 +234,69 @@ const SETTING_SUBS: &[(&str, &str)] = &[
     ("callwith", "anon sub callwith(|c) { callwith(|c) }"),
     ("nextcallee", "anon sub nextcallee() { nextcallee }"),
     ("lastcall", "anon sub lastcall(--> Bool::True) { lastcall }"),
+    // `take`, `take-rw`, `succeed` and `done` are rakudo's protos
+    // (`core.c/control.rakumod`). Their candidates reach the builtin through
+    // closures made in an outer block, where the name is not yet the lexical
+    // proto declared in the inner one; `nqp::p6argvmarray` reads a `|`
+    // candidate's positionals (#20164).
+    (
+        "take",
+        r#"{
+            my &take-it = anon sub (\value) { take value };
+            {
+                my proto sub take(|) {*}
+                my multi sub take() { die "take without parameters doesn't make sense" }
+                my multi sub take(\value) { take-it(value) }
+                my multi sub take(|) {
+                    my \args = nqp::p6argvmarray();
+                    take-it(args.elems == 1 ?? args[0] !! args.List)
+                }
+                &take
+            }()
+        }()"#,
+    ),
+    (
+        "take-rw",
+        r#"{
+            my &take-it = anon sub (\value) { take-rw value };
+            {
+                my proto sub take-rw(|) {*}
+                my multi sub take-rw() { die "take-rw without parameters doesn't make sense" }
+                my multi sub take-rw(\value) { take-it(value) }
+                my multi sub take-rw(|) {
+                    my \args = nqp::p6argvmarray();
+                    take-it(args.elems == 1 ?? args[0] !! args.List)
+                }
+                &take-rw
+            }()
+        }()"#,
+    ),
+    (
+        "succeed",
+        r#"{
+            my &succeed-it = anon sub (\value) { succeed value };
+            {
+                my proto sub succeed(|) {*}
+                my multi sub succeed(--> Nil) { succeed-it(Nil) }
+                my multi sub succeed(\x --> Nil) { succeed-it(x) }
+                my multi sub succeed(| --> Nil) { succeed-it(nqp::p6argvmarray().List) }
+                &succeed
+            }()
+        }()"#,
+    ),
+    (
+        "done",
+        r#"{
+            my &done-it = anon sub () { done };
+            my &emit-it = anon sub (\value) { emit value };
+            {
+                my proto sub done(|) {*}
+                my multi sub done(--> Nil) { done-it() }
+                my multi sub done(Mu \value --> Nil) { emit-it(value); done-it() }
+                &done
+            }()
+        }()"#,
+    ),
     // `EVAL` evaluates in its CALLER's lexical scope unless given a
     // `:context`, as rakudo's does, so `my &e = &EVAL; e('$x')` sees the
     // calling frame's `$x`. The signature is rakudo's.
@@ -306,7 +369,7 @@ impl Interpreter {
     // short scan) or one already compiled; else as [`Self::setting_sub`].
     pub(crate) fn warm_setting_sub(&mut self, name: &str) -> Result<(), RuntimeError> {
         if !name.starts_with([
-            'W', 'H', 'D', 'R', 'E', 'a', 'c', 'e', 'f', 'l', 'm', 'n', 's',
+            'W', 'H', 'D', 'R', 'E', 'a', 'c', 'd', 'e', 'f', 'l', 'm', 'n', 's', 't',
         ]) || self.caches.setting_subs.contains_key(name)
         {
             return Ok(());
