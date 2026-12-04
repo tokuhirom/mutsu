@@ -15635,10 +15635,10 @@ pub(crate) struct CompiledFunction {
     /// both cases fall back to the by-name `fast_type_check`.
     pub(crate) param_fast_types: Vec<FastParamCheck>,
     /// What binding each parameter does to the incoming value's itemization,
-    /// parallel to `param_defs` (see `Interpreter::scalar_param_bind`). Empty
+    /// parallel to `param_defs` (see `param_bind_shape::scalar_param_bind`). Empty
     /// when the precompute has not run (a hand-built chunk), which falls back to
     /// re-deriving it from the `ParamDef`.
-    pub(crate) param_itemize_on_bind: Vec<crate::vm::ScalarParamBind>,
+    pub(crate) param_itemize_on_bind: Vec<crate::param_bind_shape::ScalarParamBind>,
     /// The value each *omitted* trailing positional parameter binds, parallel to
     /// `param_defs`. `Some(v)` when the parameter is optional AND its bound-when-
     /// omitted value is a compile-time constant — a literal default (`''`, `1`,
@@ -16223,7 +16223,7 @@ impl CompiledFunction {
         self.param_itemize_on_bind = self
             .param_defs
             .iter()
-            .map(crate::runtime::Interpreter::scalar_param_bind)
+            .map(crate::param_bind_shape::scalar_param_bind)
             .collect();
         self.param_const_fills = self
             .param_defs
