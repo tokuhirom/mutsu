@@ -67,6 +67,12 @@ impl EvalFrames {
         saved
     }
 
+    /// The innermost running `EVAL`, if any.
+    // Cost: O(1).
+    pub(crate) fn innermost(&self) -> Option<&EvalFrame> {
+        self.0.last()
+    }
+
     /// Leave every `EVAL` entered after [`Self::enter`] returned `saved`.
     // Cost: O(1).
     pub(crate) fn leave(&mut self, saved: usize) {

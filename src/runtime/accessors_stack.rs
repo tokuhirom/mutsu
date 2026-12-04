@@ -478,7 +478,7 @@ impl Interpreter {
         line: Option<u32>,
         file: Option<Symbol>,
     ) {
-        self.push_block_frame(package, Symbol::intern(""), line, file, None, true);
+        self.push_block_frame(package, crate::sym!(""), line, file, None, true);
     }
 
     /// Push the frame a `gather` body runs under when it is pulled: a block
@@ -488,7 +488,7 @@ impl Interpreter {
     // Cost: O(1) amortized.
     pub(crate) fn push_gather_body_frame(&mut self, def_file: Symbol) {
         let package = self.current_package_sym();
-        self.push_block_frame(package, Symbol::intern(""), None, None, Some(def_file), false);
+        self.push_block_frame(package, crate::sym!(""), None, None, Some(def_file), false);
     }
 
     // Cost: O(1) amortized.
@@ -1055,17 +1055,7 @@ impl Interpreter {
     /// carry one and is answered directly, which is what keeps a block written
     /// in the caller's file attributed there even while a module invokes it.
     pub(crate) fn executing_source_file(&self) -> Option<String> {
-        if let Some(file) = self.unframed_callback_file() {
-            return Some(file.resolve());
-        }
-        for frame in self.routine_stack.iter().rev() {
-            match frame.def_file {
-                Some(file) => return Some(file.resolve()),
-                None if frame.is_block => continue,
-                None => break,
-            }
-        }
-        self.current_source_file()
+        self.executing_source_file_sym().map(|file| file.resolve())
     }
 
     /// The module file of code running with no frame of its own over the
@@ -1096,14 +1086,23 @@ impl Interpreter {
         if let Some(file) = self.unframed_callback_file() {
             return Some(file);
         }
-        for frame in self.routine_stack.iter().rev() {
+        // The code of a running `EVAL` is its own compunit (`EVAL_<n>`): the
+        // frames below its entry depth are its caller's, whose file it is not
+        // (#19244 -- a `do { }` block frame inside an `EVAL` that a module
+        // routine ran was stamped with the module's file).
+        let eval = self.routine_stack.evals.innermost();
+        let floor = eval.map_or(0, |e| e.depth);
+        for frame in self.routine_stack.iter().skip(floor).rev() {
             match frame.def_file {
                 Some(file) => return Some(file),
                 None if frame.is_block => continue,
-                None => break,
+                None => return self.current_source_file_sym(),
             }
         }
-        self.current_source_file_sym()
+        match eval {
+            Some(e) => e.frame.def_file,
+            None => self.current_source_file_sym(),
+        }
     }
 
     /// [`Self::executing_source_file`], corrected for code running directly in

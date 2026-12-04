@@ -97,6 +97,17 @@ impl Interpreter {
         // (`todo/tickets/labelled-bare-block-is-not-a-loop-construct.md`).
         // Only `leave` (a block-exit statement, not a loop-control one) is
         // caught by an enclosing block regardless of label.
+        // A `do { ... }` written in the source is a Raku block, and so a
+        // callframe: a backtrace taken inside it shows an anonymous block
+        // frame above the enclosing routine's, as rakudo's does (#19244). A
+        // desugar's node is no block. The depth is recorded so the exit drops
+        // this frame and any a throw left behind.
+        let routine_base = self.routine_stack_len();
+        if lexical {
+            let call_line = self.current_source_line();
+            let call_file = self.executing_source_file_sym();
+            self.push_inlined_block_frame(self.current_package_sym(), call_line, call_file);
+        }
         let mut suspended = false;
         let result =
             match body_start.and_then(|start| self.run_range(code, start, end, compiled_fns)) {
@@ -134,6 +145,9 @@ impl Interpreter {
                 }
                 Err(e) => Err(e),
             };
+        if lexical {
+            self.truncate_routine_stack(routine_base);
+        }
         self.pop_enum_scope();
         self.pop_once_scope();
         if scope_routines {

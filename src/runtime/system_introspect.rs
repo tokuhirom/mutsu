@@ -42,7 +42,7 @@ impl Interpreter {
             let my_hash = self.build_lexical_hash(&self.env, None, self.current_package_sym());
             let mut attrs = ValueMap::default();
             attrs.insert("line".to_string(), Value::int(line));
-            attrs.insert("file".to_string(), Value::str(file));
+            attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(file)));
             Self::insert_callframe_code_attrs(&mut attrs, &code);
             attrs.insert("code".to_string(), code);
             attrs.insert("my".to_string(), my_hash);
@@ -84,7 +84,7 @@ impl Interpreter {
         let my_hash = self.build_lexical_hash(&entry.env, Some(depth), entry.package);
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(entry.line));
-        attrs.insert("file".to_string(), Value::str(entry.file.resolve()));
+        attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(entry.file.resolve())));
         Self::insert_callframe_code_attrs(&mut attrs, &code);
         attrs.insert("code".to_string(), code);
         attrs.insert("my".to_string(), my_hash);
@@ -187,7 +187,7 @@ impl Interpreter {
         let my_hash = self.build_lexical_hash(&self.env, None, self.current_package_sym());
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(callsite_line.unwrap_or(0)));
-        attrs.insert("file".to_string(), Value::str(file.to_string()));
+        attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(file.to_string())));
         // A block frame is not a routine: no name/package/subtype/sub.
         attrs.insert("subname".to_string(), Value::str(String::new()));
         attrs.insert("package".to_string(), Value::str(String::new()));
@@ -255,7 +255,7 @@ impl Interpreter {
         let code = Value::package(Symbol::intern("Mu"));
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(1));
-        attrs.insert("file".to_string(), Value::str(file.to_string()));
+        attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(file.to_string())));
         Self::insert_callframe_code_attrs(&mut attrs, &code);
         attrs.insert("code".to_string(), code);
         attrs.insert("my".to_string(), Value::hash(ValueMap::default()));
