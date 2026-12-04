@@ -2716,7 +2716,9 @@ impl Interpreter {
                         .flatten()
                     {
                         Some(read) => read,
-                        None => self.try_compiled_method_or_interpret(target.clone(), "AT-POS", vec![i]),
+                        None => {
+                            self.try_compiled_method_or_interpret(target.clone(), "AT-POS", vec![i])
+                        }
                     };
                     results.push(read.unwrap_or(Value::NIL));
                 }
