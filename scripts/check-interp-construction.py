@@ -11,13 +11,11 @@ the wrong runtime: not the caller's env, registry, pragmas, or IO handles.
 
 Legitimate construction sites are few:
 
-  * process entry points (`main.rs`, `lib.rs`, the REPL, `--doc`);
+  * process entry points, through the one entry builder
+    (`src/runtime/entry_builder.rs`: `main.rs`, `lib.rs`, the REPL, `--doc`);
   * forking the interpreter for work another thread runs (`spawn_clone`),
     since each thread owns its interpreter: only `runtime/worker_cue.rs`
-    forks, for a `$*SCHEDULER` pool worker or a callback (#20184);
-  * the parse-time slang activation probe (`slang_activation.rs`), until
-    ADR-17558 §7.20 retires it;
-  * a `thread_local!` built once per thread (`regex_parse.rs`).
+    forks, for a `$*SCHEDULER` pool worker or a callback (#20184).
 
 All of them are listed with their per-file counts in
 scripts/interp-construction-allowlist.txt. A new site anywhere else, or a

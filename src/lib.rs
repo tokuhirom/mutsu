@@ -110,7 +110,7 @@ pub(crate) mod whatever_curry;
 pub(crate) mod with_desugar;
 pub(crate) mod word_wrap;
 
-pub use interpreter::Interpreter;
+pub use interpreter::{Entry, Interpreter};
 pub use value::{HashKey, RuntimeError, RuntimeErrorCode, Value};
 
 /// Arm the deep-recursion guard (ADR-0100) for the calling thread, which must
@@ -323,7 +323,7 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub fn evaluate(code: &str) -> String {
     console_error_panic_hook::set_once();
-    let mut interpreter = Interpreter::new();
+    let mut interpreter = Interpreter::for_entry(Entry::Library);
     match interpreter.run(code) {
         Ok(output) => output,
         Err(err) => format!("Error: {}", err.message),
@@ -353,8 +353,7 @@ impl Repl {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Repl {
         console_error_panic_hook::set_once();
-        let mut interpreter = Interpreter::new();
-        interpreter.set_program_path("<repl>");
+        let interpreter = Interpreter::for_entry(Entry::ReplSession);
         Repl {
             interpreter,
             accumulated: String::new(),

@@ -22,9 +22,7 @@ pub fn run_repl() {
         let _ = rl.load_history(path);
     }
 
-    let mut interpreter = Interpreter::new();
-    interpreter.set_program_path("<repl>");
-    interpreter.set_immediate_stdout(true);
+    let mut interpreter = Interpreter::for_entry(crate::Entry::Repl);
     let mut accumulated = String::new();
 
     loop {
