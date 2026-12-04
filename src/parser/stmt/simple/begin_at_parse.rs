@@ -374,7 +374,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             note_left_values(&left);
             // `BEGIN my $x = EXPR` declares `$x` in the unit: the prologue
             // declares it with the value `EXPR` gave (ADR-18342 D5).
-            if note_declared_var(body, bare, &left) {
+            if super::begin_declares::note_declared_var(body, bare, &left) {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
                 return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left, None)));
             }
@@ -417,7 +417,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             } else {
                 note_left_values(&left);
             }
-            note_declared_var(body, bare, &left);
+            super::begin_declares::note_declared_var(body, bare, &left);
             UnitBegin::RanKept(left, value)
         }
         crate::compile_time_loader::BeginOutcome::Failed(error) => {
@@ -503,21 +503,6 @@ pub(in crate::parser) fn install_unit_sub_for(name: &str) -> bool {
             .and_then(|(_, decl)| decl.take())
     });
     decl.is_some_and(|decl| crate::compile_time_loader::install_sub(&decl))
-}
-
-/// Note the variable a bare `BEGIN my $x = EXPR` that ran at parse time
-/// declared in the unit, holding what `EXPR` gave (ADR-18342 D5), so later
-/// BEGIN-time code reads it. Whether it was one.
-// Cost: O(l), l = the values left.
-fn note_declared_var(body: &[Stmt], bare: bool, left: &[(String, crate::value::Value)]) -> bool {
-    if bare
-        && let [Stmt::VarDecl { name, .. }] = body
-        && let Some((_, value)) = left.iter().find(|(var, _)| var == name)
-    {
-        UNIT_VARS.with(|vars| vars.borrow_mut().push((name.clone(), Some(value.clone()))));
-        return true;
-    }
-    false
 }
 
 /// The value a parse-time `BEGIN` left in the unit's top-level variable

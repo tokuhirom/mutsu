@@ -128,3 +128,106 @@ impl Interpreter {
         bare.chars().next().is_some_and(char::is_alphabetic)
     }
 }
+
+impl Interpreter {
+    /// The variables `begin` declares when it is a bare `BEGIN my $x = EXPR`
+    /// or `BEGIN my ($a, @b) = EXPR` of plain variables (ADR-18342 D5), by
+    /// the compiler's names; none otherwise.
+    // Cost: O(v), v = the variables of the declaration.
+    pub(super) fn begin_declared_vars(begin: &Stmt) -> Vec<String> {
+        let Stmt::Phaser { bare: true, body, .. } = begin else {
+            return Vec::new();
+        };
+        match body.as_slice() {
+            [Stmt::VarDecl {
+                name,
+                type_constraint: None,
+                is_state: false,
+                is_our: false,
+                is_dynamic: false,
+                has_initializer: true,
+                bind: None,
+                constant: None,
+                ..
+            }] if !name.starts_with('&') => vec![name.clone()],
+            [Stmt::Ast(node)] => match node.as_ref() {
+                crate::ast::parsed::ParsedStmt::SignatureDecl(decl)
+                    if Self::plain_assigned_group(decl) =>
+                {
+                    decl.vars.iter().map(|var| var.name.clone()).collect()
+                }
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether `decl` is `my ($a, @b) = EXPR`: plain variables, no type,
+    /// trait, default or nested group, assigned rather than bound.
+    // TODO: a hash element needs the hash's pairs in its replay, and a code
+    // element (`&b`) a compile of the body that knows `&b` as a variable: the
+    // fragment compiles a store to an undeclared `&b` as read-only.
+    // Cost: O(v), v = the variables of the declaration.
+    fn plain_assigned_group(decl: &crate::ast::SignatureDecl) -> bool {
+        !decl.is_state
+            && !decl.is_our
+            && decl.type_constraint.is_none()
+            && decl.group_default.is_none()
+            && !decl.has_nested_group
+            && decl.init.as_ref().is_some_and(|init| !init.is_binding)
+            && decl.vars.iter().all(|var| {
+                !var.is_slurpy
+                    && !var.is_optional
+                    && !var.is_named
+                    && !var.sigilless
+                    && var.default.is_none()
+                    && var.per_var_type_constraint.is_none()
+                    && var.where_constraint.is_none()
+                    && var.literal_value.is_none()
+                    && var.param_trait.is_none()
+                    && !var.name.starts_with(['*', '%', '&'])
+            })
+    }
+
+    /// `lowered`, the lowered bare `BEGIN` that declares `declares`, as a
+    /// `BEGIN` block that assigns them instead (see
+    /// [`Self::begin_declared_vars`]): its declarations of them become
+    /// assignments, or go when they only declare. (A group's element is
+    /// declared with its value as the expression, `has_initializer` unset.)
+    // Cost: O(s), s = the statements of the lowered body.
+    pub(super) fn begin_declaration_as_assignment(
+        mut lowered: Vec<Stmt>,
+        declares: &[String],
+    ) -> Vec<Stmt> {
+        if declares.is_empty() {
+            return lowered;
+        }
+        if let [Stmt::Phaser { bare, body, .. }] = lowered.as_mut_slice() {
+            let statements = match body.as_mut_slice() {
+                [Stmt::SyntheticBlock(parts)] => std::mem::take(parts),
+                _ => std::mem::take(body),
+            };
+            *body = statements
+                .into_iter()
+                .filter_map(|stmt| match stmt {
+                    Stmt::VarDecl {
+                        name,
+                        expr,
+                        has_initializer,
+                        ..
+                    } if declares.contains(&name) => (has_initializer
+                        || !matches!(&expr, crate::ast::Expr::Literal(v) if v.is_nil()))
+                    .then(|| Stmt::Assign {
+                        name,
+                        expr,
+                        op: crate::ast::AssignOp::Assign,
+                        target_is_sigilless: false,
+                    }),
+                    other => Some(other),
+                })
+                .collect();
+            *bare = false;
+        }
+        lowered
+    }
+}

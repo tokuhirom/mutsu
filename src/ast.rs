@@ -3651,6 +3651,43 @@ impl Stmt {
             }
             return phaser;
         }
+        // `BEGIN my ($a, @b) = EXPR`: the declaration, assigned the values
+        // its variables were left with, in their order.
+        if let Stmt::Phaser {
+            bare: true, body, ..
+        } = begin
+            && let [Stmt::Ast(node)] = body.as_slice()
+            && let parsed::ParsedStmt::SignatureDecl(decl) = node.as_ref()
+            && let Some(values) = decl
+                .vars
+                .iter()
+                .map(|var| {
+                    left.iter()
+                        .find(|(name, _)| *name == var.name)
+                        .map(|(_, value)| {
+                            // An array element takes the elements it was left
+                            // with, not the array as one item.
+                            let value = match value.as_list_items() {
+                                Some(items) if var.name.starts_with('@') => {
+                                    crate::value::Value::slip(items.to_vec())
+                                }
+                                _ => value.clone(),
+                            };
+                            Expr::Literal(value)
+                        })
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            let mut decl = decl.clone();
+            if let Some(init) = &mut decl.init {
+                init.rhs = Expr::ArrayLiteral(values);
+            }
+            let mut phaser = begin.clone();
+            if let Stmt::Phaser { body, .. } = &mut phaser {
+                *body = vec![Stmt::Ast(Box::new(parsed::ParsedStmt::SignatureDecl(decl)))];
+            }
+            return phaser;
+        }
         Stmt::begin_replay(left, value)
     }
 
