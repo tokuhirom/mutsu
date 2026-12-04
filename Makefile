@@ -131,12 +131,10 @@ check-frame-fixtures:
 	python3 scripts/check-frame-fixtures.py --self-test
 	python3 scripts/check-frame-fixtures.py
 
-# Ratchet on constructing an `Interpreter` (#10118, #10151): only process entry
-# points, thread spawns, the parse-time module probes and a thread_local may
-# build one; everything else runs code on the caller's interpreter. Per-file
-# counts live in scripts/interp-construction-allowlist.txt and may go down,
-# never up. Re-cut after removing a site:
-#   scripts/check-interp-construction.py --update
+# Ban on constructing an `Interpreter` (#10118, #10151, #20184): only the entry
+# builder (src/runtime/entry_builder.rs) and the thread fork
+# (src/runtime/worker_cue.rs) may build one; everything else runs code on the
+# caller's interpreter.
 check-interp-construction:
 	python3 scripts/check-interp-construction.py --self-test
 	python3 scripts/check-interp-construction.py
