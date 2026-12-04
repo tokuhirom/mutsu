@@ -3,20 +3,11 @@ use crate::meta_ns::MetaNs;
 use crate::runtime::shared_store::atomic_lane_str_key;
 
 impl Interpreter {
-    /// [`Self::clone_for_thread`] for a spawn that runs a known block or
-    /// callback (`start { ... }`, `Promise.start`, `Thread.start`, a `tap` or
-    /// scheduler callback). The block reaches its lexicals through its own
-    /// captures (ADR-16595), so the clone is the plain one; the block names
-    /// the spawn's work at the call site.
-    pub(crate) fn clone_for_thread_for_block(&mut self, _block: &Value) -> Self {
-        self.spawn_clone()
-    }
-
-    /// Create a lightweight clone of this interpreter for use in a spawned thread.
-    /// Shares function/class/role/enum definitions but starts with fresh output and test state.
-    /// The child reaches the parent's lexicals through the cells and objects its
-    /// env clone carries (ADR-16595); the spawn publishes no lexical into
-    /// `shared_vars`.
+    /// A fork of this interpreter for a spawned thread: shares the function,
+    /// class, role and enum definitions, and starts with fresh output and
+    /// test state. The fork reaches the parent's lexicals through the cells
+    /// and objects its env clone carries (ADR-16595); the spawn publishes no
+    /// lexical into `shared_vars`. Only `worker_cue.rs` forks (#20184).
     ///
     /// Most of what this builds is cheap, and deliberately so: the program-global
     /// symbol tables it carries over are `Arc<...>` copy-on-write shares (see the
@@ -26,12 +17,9 @@ impl Interpreter {
     /// Cro's stack loaded, the identical `Promise(supply { whenever ... })` that
     /// `Cro::MessageWithBody.body-blob` builds cost 5x what it costs in a bare
     /// program, purely because there were more modules to copy tables for.
-    pub(crate) fn clone_for_thread(&mut self) -> Self {
-        self.spawn_clone()
-    }
-
-    /// The workhorse behind every thread clone.
-    fn spawn_clone(&mut self) -> Self {
+    // Cost: O(e), e = the env entries the fork copies; the shared tables are
+    // refcount bumps.
+    pub(super) fn spawn_clone(&mut self) -> Self {
         // A worker has no mainline callframe of its own. Preserve the spawning
         // source location separately so an anonymous callback can still expose
         // a useful bottom backtrace frame without duplicating a located entry
@@ -44,14 +32,14 @@ impl Interpreter {
         // thread (e.g. supply-tap check closures in Cro's HTTP/2 serializer
         // tests, where every assertion of the first `test()` call fires inside
         // the tap). Without a pre-created `TestState`,
-        // `TapState::clone_for_thread` has nothing to share; the child then
+        // `TapState::spawn_clone` has nothing to share; the child then
         // lazily creates a private state whose increments never reach the
         // parent, and the parent restarts numbering at 1 — "Tests out of
         // sequence" under prove. Gate on the Test module being loaded: an
         // empty `TestState` flips `test_mode_active`, which would otherwise
         // change bare-word resolution for non-Test programs that spawn threads.
         if self.test_module_loaded() && !self.io.tap.active() {
-            // `clone_for_thread` below shares the counter of an EXISTING state.
+            // `spawn_clone` below shares the counter of an EXISTING state.
             self.io.tap.ensure_state();
         }
         // Collapse a scoped (multi-tier overlay) env to a flat one first: the

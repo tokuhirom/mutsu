@@ -685,7 +685,7 @@ impl Interpreter {
             // The cross-thread shared store is keyed by BARE NAME and (within a
             // spawn lineage, ADR-0010) chains to ancestors, so its `depends`
             // entry may belong to an ancestor scope's lexical that some earlier
-            // `start`/Proc::Async spawn migrated in (`clone_for_thread` seeds
+            // `start`/Proc::Async spawn migrated in (`spawn_clone` seeds
             // every env var it can see). A
             // name this frame re-declared is a fresh binding that shadows it, and
             // its Nil is a real Nil — not a stale snapshot to refresh from the

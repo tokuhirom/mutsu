@@ -472,11 +472,9 @@ impl StartTask {
         // block the promise thread.
         if let Some(handler) = crate::runtime::native_methods::state_scheduler::get_uncaught_handler()
         {
-            let handler_interp = thread_interp.clone_for_thread();
             let ex_val = error_val;
             // Pooled (ADR-0020 slice 3): short one-shot callback.
-            crate::runtime::worker_pool::submit(move || {
-                let mut handler_interp = handler_interp;
+            thread_interp.cue_on_worker(move |mut handler_interp| {
                 let _ = handler_interp.call_value(handler, vec![ex_val]);
             });
         }

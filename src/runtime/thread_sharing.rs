@@ -45,7 +45,7 @@ pub(crate) struct ThreadSharing {
     /// map allowed.
     pub(crate) shared_vars: Arc<crate::runtime::shared_store::SharedStore>,
     /// True when this interpreter participates in cross-thread variable sharing.
-    /// Set by `clone_for_thread` on both parent and child.
+    /// Set by `spawn_clone` on both parent and child.
     pub(crate) shared_vars_active: bool,
     /// True once any sigilless attribute alias (`has $x`) has been materialized.
     /// Sigilless attributes are read/written through a bare `Var("x")` that is
@@ -56,7 +56,7 @@ pub(crate) struct ThreadSharing {
     /// true on first use, never reset (Phase 3 Stage 2c (ii)).
     pub(crate) sigilless_attrs_active: bool,
     /// Keys in shared_vars that were explicitly updated (not just initialized by
-    /// `clone_for_thread`). `sync_shared_vars_to_env` only syncs these keys so
+    /// `spawn_clone`). `sync_shared_vars_to_env` only syncs these keys so
     /// that function parameters aren't overwritten with stale values.
     pub(crate) shared_vars_dirty: Arc<RwLock<HashSet<String>>>,
     /// Keys in shared_vars that were written by some thread *while it held a

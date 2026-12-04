@@ -1971,7 +1971,7 @@ impl StaticCallSite {
 /// write goes through `std::sync::Arc::make_mut`, which clones the map only
 /// when someone else still holds it.
 ///
-/// The someone else is `clone_for_thread_excluding`. Every thread clone -- a
+/// The someone else is `spawn_clone`. Every thread clone -- a
 /// `start` block, a `.then`, a `Promise` chained onto a supply, and above all a
 /// `whenever` registration -- used to deep-copy each of those tables, so the cost
 /// of spawning grew with the size of the *program* rather than the work. Sharing
@@ -2042,7 +2042,7 @@ pub struct Interpreter {
     /// declaration, held as its interned `Symbol` id. A relaxed atomic (not a
     /// `Cell`) so the `&self` regex matcher can switch it
     /// (`set_current_package_shared_sym`); snapshot-copied per thread (see
-    /// `clone_for_thread`). It used to be an `Arc<RwLock<String>>` with this
+    /// `spawn_clone`). It used to be an `Arc<RwLock<String>>` with this
     /// atomic as a mirror, which made every package switch and read allocate.
     current_package_sym: Arc<AtomicU32>,
     routine_stack: routine_stack::RoutineStack,

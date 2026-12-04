@@ -230,7 +230,7 @@ impl Interpreter {
     ///
     /// The gate is the one `set_shared_var_sym` and the blanket reconcile
     /// already use to decide whether the store speaks for a name: **dirty** —
-    /// `clone_for_thread`'s spawn-time seeding deliberately does *not* mark a
+    /// `spawn_clone`'s spawn-time seeding deliberately does *not* mark a
     /// key dirty, so an entry that is merely seeded carries no more
     /// information than the thread's own `env` and must not displace it. Only
     /// an explicit `set_shared_var` write marks the name dirty, and that is
