@@ -6043,6 +6043,7 @@ impl Interpreter {
                 } else {
                     val
                 };
+                self.forget_earlier_throw_site(&val);
                 let mut err = self.runtime_error_from_exception_value(val, "Died", false);
                 self.attach_lazy_backtrace_to_error(&mut err, &["throw", "die"]);
                 // ADR-0072: a resume-capable CATCH several frames up handles this

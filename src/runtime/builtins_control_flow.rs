@@ -166,6 +166,7 @@ impl Interpreter {
             None => false,
         };
         let err = if has_real_args {
+            self.forget_earlier_throw_site(&args[0]);
             self.runtime_error_from_die_value(args.first().unwrap(), "Died", false)
         } else if let Some(current) = self.env.get("!").map(Value::deref_container).filter(|c| !c.is_nil()) {
             self.runtime_error_from_die_value(&current, "Died", false)
