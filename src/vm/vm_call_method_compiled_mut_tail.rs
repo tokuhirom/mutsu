@@ -184,12 +184,6 @@ impl Interpreter {
         // fallback at the end keeps the live receiver: it may write back.
         let snapshot = crate::value::container_read::snapshot_read_receiver(method, &target);
         let native_target = snapshot.as_ref().unwrap_or(&target);
-        // Native `.subst` over a Str with a simple pattern/replacement (lever A).
-        if !lever_a_blocked
-            && let Some(result) = self.try_native_subst(native_target, method, &args)
-        {
-            return result;
-        }
         // Native QuantHash coercion `.Set`/`.Bag`/`.Mix`/`.SetHash`/`.BagHash`/
         // `.MixHash` over a list-like aggregate or plain Cool scalar. Variable
         // receivers (`@a.Set`, `$s.Bag`) compile to CallMethodMut and so land on this

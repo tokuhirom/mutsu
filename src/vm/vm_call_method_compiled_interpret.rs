@@ -759,10 +759,6 @@ impl Interpreter {
         // check of its own, so an augmented native class must be checked here
         // once (see `native_lever_a_user_override`'s doc comment).
         let lever_a_blocked = self.native_lever_a_user_override_sym(&target, method_sym);
-        // Native `.subst` over a Str with a simple pattern/replacement (lever A).
-        if !lever_a_blocked && let Some(result) = self.try_native_subst(&target, method, &args) {
-            return result;
-        }
         // Native QuantHash coercion `.Set`/`.Bag`/`.Mix`/`.SetHash`/`.BagHash`/
         // `.MixHash` over a list-like aggregate or a plain Cool scalar (ledger §D:
         // native receiver dispatch -> Interpreter-native). Pure element-folding

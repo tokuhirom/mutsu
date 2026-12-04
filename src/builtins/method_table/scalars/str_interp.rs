@@ -158,9 +158,8 @@ fn match_(
     Some(interp.dispatch_match_row(target.clone(), joined(args, named)))
 }
 
-/// `.subst`: the VM's native substitution for a plain pattern and a literal
-/// replacement first (the same fast path a call that misses the table takes),
-/// then the interpreter's.
+/// `.subst`: the native substitution for a plain pattern and a literal
+/// replacement first, then the interpreter's.
 // Cost: O(n) in the haystack for a plain pattern, plus one replacement call per
 // match for a closure replacement.
 fn subst(
@@ -170,7 +169,7 @@ fn subst(
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let args = joined(args, named);
-    if let Some(answer) = interp.try_native_subst(target, "subst", &args) {
+    if let Some(answer) = interp.subst_row_fast_path(target, &args) {
         return Some(answer);
     }
     Some(interp.dispatch_subst_row(target.clone(), args))
