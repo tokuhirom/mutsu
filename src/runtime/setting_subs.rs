@@ -226,7 +226,10 @@ const SETTING_SUBS: &[(&str, &str)] = &[
         "callframe",
         "anon sub callframe(Int:D $level = 0) { callframe($level + 1) }",
     ),
-    ("make", "anon sub make(Mu \\made) { CALLER::<$/>.make(made) }"),
+    (
+        "make",
+        "anon sub make(Mu \\made) { CALLER::<$/>.make(made) }",
+    ),
     ("callsame", "anon sub callsame() { callsame }"),
     ("callwith", "anon sub callwith(|c) { callwith(|c) }"),
     ("nextcallee", "anon sub nextcallee() { nextcallee }"),
@@ -302,8 +305,9 @@ impl Interpreter {
     // Cost: O(1) for a name that is no setting routine (first byte and a
     // short scan) or one already compiled; else as [`Self::setting_sub`].
     pub(crate) fn warm_setting_sub(&mut self, name: &str) -> Result<(), RuntimeError> {
-        if !name.starts_with(['W', 'H', 'D', 'R', 'E', 'a', 'c', 'e', 'f', 'l', 'm', 'n', 's'])
-            || self.caches.setting_subs.contains_key(name)
+        if !name.starts_with([
+            'W', 'H', 'D', 'R', 'E', 'a', 'c', 'e', 'f', 'l', 'm', 'n', 's',
+        ]) || self.caches.setting_subs.contains_key(name)
         {
             return Ok(());
         }
