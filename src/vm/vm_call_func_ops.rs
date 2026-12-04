@@ -3831,7 +3831,7 @@ impl Interpreter {
     ///     compiled path — pinned by t/start-multi-candidate-compiled.t.
     // Cost: O(n), n = size of the body's expression statements.
     pub(crate) fn function_body_needs_interpreter(body: &[crate::ast::Stmt]) -> bool {
-        crate::compiler::routine_scans::declares_type_at_top(body)
+        crate::routine_scans::declares_type_at_top(body)
     }
 
     /// Whether a *non-builtin* single module/dynamic sub (reached via the
@@ -4044,6 +4044,6 @@ impl Interpreter {
     /// their `state`).
     // Cost: O(n), n = size of `body` outside nested closures and routines.
     pub(crate) fn function_body_declares_state(body: &[crate::ast::Stmt]) -> bool {
-        crate::compiler::routine_scans::declares_state(body)
+        crate::routine_scans::declares_state(body)
     }
 }
