@@ -19,12 +19,13 @@
 //! Text that looks a name up *indirectly* (`EVAL`, `::($n)`, `MY::`) is no
 //! different from the same lookup written outside a regex: the chunk holding
 //! it is marked reflective when it is finalized
-//! ([`regex_source_has_indirect_lookup`], read by
+//! ([`crate::regex_source_scan::regex_source_has_indirect_lookup`], read by
 //! `CompiledCode::scan_reflective_name_access`), which keeps every store
 //! mirroring into `env` -- the mechanism a plain `EVAL '$x'` already relies
 //! on. So no match publishes the whole frame any more.
 
 use super::*;
+use crate::regex_source_scan::{pattern_has_code, scan_source_names};
 
 /// How deep [`Interpreter::smartmatch_value_sync`] follows nested containers
 /// before it starts remembering the mutable ones it has visited, so a
@@ -323,16 +324,6 @@ impl Interpreter {
     }
 }
 
-/// Whether a regex pattern embeds code (`{ }`, `<{ }>`, `<?{ }>`, `:my`),
-/// which the scan then reads as code.
-fn pattern_has_code(pattern: &str) -> bool {
-    pattern.contains('{')
-        || pattern.contains(":my")
-        || pattern.contains(":our")
-        || pattern.contains(":let")
-        || pattern.contains(":temp")
-}
-
 /// Every local a regex pattern can name, as env keys (see
 /// [`scan_source_names`]). A pattern embedding code is scanned as code: every
 /// bare identifier in it is a candidate too.
@@ -370,169 +361,10 @@ pub(super) fn subst_replacement_var_names(replacement: &str) -> Vec<String> {
     scan_source_names(replacement, replacement.contains('{')).0
 }
 
-/// Whether a regex pattern (`replacement` false) or a substitution's
-/// replacement (`replacement` true) embeds code that looks a name up
-/// *indirectly* -- an [`INDIRECT_LOOKUP_NAMES`] word, `::(...)` or `::<...>`.
-/// No scan of the text can bound what such code reads, so the chunk holding
-/// it is treated like one that calls `EVAL` directly (see
-/// `CompiledCode::scan_reflective_name_access`).
-// Cost: O(p), p = source length; O(1)-ish for text that embeds no code.
-pub(crate) fn regex_source_has_indirect_lookup(src: &str, replacement: bool) -> bool {
-    let code = if replacement {
-        src.contains('{')
-    } else {
-        pattern_has_code(src)
-    };
-    code && scan_source_names(src, true).1
-}
-
-/// Names that make embedded code look another name up *indirectly*, which no
-/// scan of the source text can bound: string evaluation, the call-frame
-/// introspection API, and the pseudo-packages that expose a whole lexical
-/// scope (`MY::<$x>`, `OUTER::`, `CALLER::`, ...).
-const INDIRECT_LOOKUP_NAMES: &[&str] = &[
-    "EVAL",
-    "EVALFILE",
-    "callframe",
-    "MY",
-    "OUR",
-    "OUTER",
-    "OUTERS",
-    "CALLER",
-    "CALLERS",
-    "DYNAMIC",
-    "LEXICAL",
-    "UNIT",
-    "SETTING",
-    "CORE",
-    "CLIENT",
-];
-
-/// Every env key the source text `src` (a regex pattern, or a `qq`
-/// replacement) can read by name.
-///
-/// Deliberately a **superset**: an identifier after a sigil (`$`, `@`, `%`,
-/// `&`, with an optional twigil) contributes every prefix that ends at a `-` /
-/// `'` / `::` boundary as well as its full spelling (the evaluator decides
-/// where `$a-b` ends, not this scan), and an `<ident` / `<.ident` / `<&ident`
-/// subrule contributes `&ident` (a look-around's `before`/`after` keyword is
-/// not a subrule). With `code` set (the text embeds code) every
-/// bare identifier contributes both its plain spelling (a sigilless variable,
-/// `self`) and `&ident` (a lexical routine), and the second result reports an
-/// indirect lookup -- an [`INDIRECT_LOOKUP_NAMES`] word, `::(...)` or
-/// `::<...>` -- whose target no scan can know. Publishing a name nobody
-/// reads is harmless; missing one would let a by-name reader see a stale env
-/// value.
-// Cost: O(p), p = source length.
-fn scan_source_names(src: &str, code: bool) -> (Vec<String>, bool) {
-    let mut indirect = code && (src.contains("::(") || src.contains("::<"));
-    let chars: Vec<(usize, char)> = src.char_indices().collect();
-    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
-    let is_ident_start = |c: char| c.is_alphabetic() || c == '_';
-    let at = |k: usize| chars.get(k).map(|&(_, c)| c);
-    let byte_at = |k: usize| chars.get(k).map_or(src.len(), |&(b, _)| b);
-    let mut names: Vec<String> = Vec::new();
-    let mut push = |name: String| {
-        if !names.contains(&name) {
-            names.push(name);
-        }
-    };
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i].1;
-        let (sigil, start) = match c {
-            '$' | '@' | '%' | '&' => (Some(c), i + 1),
-            // A look-around (`<?before …>`, `<!after …>`, `<before …>`) is
-            // parsed into a look-around atom whatever is in scope, so its
-            // keyword names no routine: skip it and scan the body. Not in
-            // code, where `<before` may be a `<` before a call.
-            '<' if !code
-                && let Some(head) = crate::runtime::regex_parse_core::lookaround_keyword(
-                    &src[byte_at(i + 1)..],
-                )
-                .map(|(_, _, head)| head) =>
-            {
-                let body = byte_at(i + 1) + head;
-                while byte_at(i) < body {
-                    i += 1;
-                }
-                continue;
-            }
-            '<' => (None, i + 1),
-            // A bare identifier, in code: a word start not glued onto an
-            // identifier to its left.
-            _ if code && is_ident_start(c) && !(i > 0 && is_ident(chars[i - 1].1)) => (None, i),
-            _ => {
-                i += 1;
-                continue;
-            }
-        };
-        // An optional twigil (`$*x`, `$!x`, `$.x`, `$?x`, `$^x`, `$:x`) or,
-        // after `<`, a subrule prefix (`<.x>`, `<&x>`, `<?x>`, `<!x>`).
-        let mut name_start = start;
-        let mut twigil = String::new();
-        if name_start != i
-            && let Some(t) = at(name_start)
-            && matches!(t, '*' | '!' | '.' | '?' | '^' | ':' | '&')
-            && at(name_start + 1).is_some_and(is_ident_start)
-        {
-            twigil.push(t);
-            name_start += 1;
-        }
-        if !at(name_start).is_some_and(is_ident_start) {
-            i += 1;
-            continue;
-        }
-        let mut j = name_start;
-        let mut ends: Vec<usize> = Vec::new();
-        while let Some(ch) = at(j) {
-            if is_ident(ch) {
-                j += 1;
-                continue;
-            }
-            // `-`/`'` continue an identifier only when a letter follows.
-            if matches!(ch, '-' | '\'') && at(j + 1).is_some_and(char::is_alphabetic) {
-                ends.push(j);
-                j += 1;
-                continue;
-            }
-            // `A::B`: a package-qualified name.
-            if ch == ':' && at(j + 1) == Some(':') && at(j + 2).is_some_and(is_ident_start) {
-                ends.push(j);
-                j += 2;
-                continue;
-            }
-            break;
-        }
-        ends.push(j);
-        for end in ends {
-            let ident = &src[byte_at(name_start)..byte_at(end)];
-            if code && sigil.is_none() && INDIRECT_LOOKUP_NAMES.contains(&ident) {
-                indirect = true;
-            }
-            match sigil {
-                // A scalar's env key carries no sigil; a twigil stays.
-                Some('$') => push(format!("{twigil}{ident}")),
-                Some(s) => push(format!("{s}{twigil}{ident}")),
-                // A word in code: a sigilless variable or a routine.
-                None if code => {
-                    push(ident.to_string());
-                    push(format!("&{ident}"));
-                }
-                // A subrule (`<ident>`) may be a lexical regex/routine.
-                None => push(format!("&{ident}")),
-            }
-        }
-        i = j;
-    }
-    (names, indirect)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        regex_pattern_var_names, regex_source_has_indirect_lookup, subst_replacement_var_names,
-    };
+    use super::{regex_pattern_var_names, subst_replacement_var_names};
+    use crate::regex_source_scan::regex_source_has_indirect_lookup;
 
     fn names(p: &str) -> Vec<String> {
         regex_pattern_var_names(p).to_vec()

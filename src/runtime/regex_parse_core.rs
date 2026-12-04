@@ -236,36 +236,7 @@ pub(crate) fn declared_regex_var_names(pattern: &str) -> std::collections::HashS
     names
 }
 
-/// Recognise the lookaround assertions — `<before …>`, `<?before …>`,
-/// `<!after …>`, `<.before …>` — from the text that follows the opening `<`.
-/// Returns `(negated, is_behind, head_len)`, where `head_len` spans the optional
-/// `?`/`!`/`.` prefix, the keyword and the whitespace separating it from the
-/// body. That separator may be a newline, not just a space: YAMLish's
-/// `block-string` writes its lookahead across several source lines.
-pub(crate) fn lookaround_keyword(inner: &str) -> Option<(bool, bool, usize)> {
-    // `<?!before …>` is the negative form spelled with both prefixes.
-    let (negated, prefix_len) = match inner.as_bytes() {
-        [b'?', b'!', ..] => (true, 2),
-        [b'?' | b'.', ..] => (false, 1),
-        [b'!', ..] => (true, 1),
-        _ => (false, 0),
-    };
-    let rest = &inner[prefix_len..];
-    for (keyword, is_behind) in [("before", false), ("after", true)] {
-        let Some(after) = rest.strip_prefix(keyword) else {
-            continue;
-        };
-        let ws: usize = after
-            .chars()
-            .take_while(|c| c.is_whitespace())
-            .map(char::len_utf8)
-            .sum();
-        if ws > 0 {
-            return Some((negated, is_behind, prefix_len + keyword.len() + ws));
-        }
-    }
-    None
-}
+pub(crate) use crate::regex_source_scan::lookaround_keyword;
 
 /// [`lookaround_keyword`]'s head length alone, for callers that only need to
 /// split the keyword off the body.

@@ -7493,8 +7493,8 @@ pub(crate) struct CompiledCode {
     /// op's `scopes_idx`). `$::($name)::x` can only be recognised as an `OUTER::`
     /// lookup once the name string exists, by which time the compile-time scope
     /// shape it must be answered against is gone — so the emit point bakes it here.
-    /// See [`crate::compiler::lex_scope::LexScopeChain`].
-    pub(crate) lex_scopes: Vec<Arc<crate::compiler::lex_scope::LexScopeChain>>,
+    /// See [`crate::lex_scope::LexScopeChain`].
+    pub(crate) lex_scopes: Vec<Arc<crate::lex_scope::LexScopeChain>>,
     /// Pre-compiled closure bodies embedded in this code chunk.
     pub(crate) closure_compiled_codes: Vec<Arc<CompiledCode>>,
     /// Compiled functions this closure/block body directly declares as nested
@@ -11507,7 +11507,7 @@ impl CompiledCode {
     /// `regex_pattern_is_static` test of the match cache).
     // Cost: O(p), p = length of the pattern.
     fn regex_source_interpolates(pattern: &str) -> bool {
-        !crate::runtime::regex_parse::regex_pattern_is_static(pattern)
+        !crate::regex_source_scan::regex_pattern_is_static(pattern)
     }
 
     /// A frame that runs a substitution with a DYNAMIC replacement
@@ -11568,7 +11568,7 @@ impl CompiledCode {
     // Cost: O(c + p), c = constants and ops of this chunk, p = total source
     // length of its code-bearing regexes and replacements.
     pub(crate) fn holds_indirect_regex_lookup(&self) -> bool {
-        use crate::vm::vm_smartmatch_sync::regex_source_has_indirect_lookup as indirect;
+        use crate::regex_source_scan::regex_source_has_indirect_lookup as indirect;
         let in_constants = self.constants.iter().any(|c| match c.view() {
             ValueView::Regex(p) => indirect(p.as_str(), false),
             ValueView::RegexWithAdverbs(a) => indirect(a.pattern.as_str(), false),
@@ -13610,10 +13610,7 @@ impl CompiledCode {
     /// Bake one emit point's lexical scope chain, returning the index a
     /// `SymbolicDeref` carries. Not deduped: symbolic deref is rare, and two
     /// sites almost never share a chain anyway.
-    pub(crate) fn add_lex_scope_chain(
-        &mut self,
-        chain: crate::compiler::lex_scope::LexScopeChain,
-    ) -> u32 {
+    pub(crate) fn add_lex_scope_chain(&mut self, chain: crate::lex_scope::LexScopeChain) -> u32 {
         let idx = self.lex_scopes.len() as u32;
         self.lex_scopes.push(Arc::new(chain));
         idx
@@ -14789,7 +14786,7 @@ impl CompiledCode {
             body_plan,
             deferred_body_ops,
             body_bind_source_slots,
-            role_id: crate::runtime::next_role_id(),
+            role_id: crate::compile_session::next_role_id(),
             decl_id: *decl_id,
         });
         let idx = self.decl_plans.len() as u32;

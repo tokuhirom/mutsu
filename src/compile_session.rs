@@ -196,6 +196,24 @@ pub(crate) fn mint() -> u64 {
     })
 }
 
+/// A role's `role_id` is drawn from the SAME process-global counter as the
+/// parse-time declaration-site ids (`crate::ast::next_global_decl_id`). Both
+/// end up after a `\u{0}` in a type name -- `R\u{0}<role_id>` is one parametric
+/// candidate of group `R`, `R\u{0}<decl_id>` a `my role R`'s storage name
+/// (ADR-0047 P1) -- so they must never coincide, or a lexical role's storage
+/// name would read as a candidate of an unrelated package-scoped `R`.
+// Cost: O(1).
+pub(crate) fn next_role_id() -> u64 {
+    // Minted at compile time into a role's declaration plan. Inside a cacheable
+    // module compile it comes from the compile's content-addressed session, so
+    // a cached plan's id cannot collide with one minted in the loading process
+    // (ADR-11756 §2.3); its high bit keeps it above every counter value.
+    if in_content_session() {
+        return mint();
+    }
+    crate::ast::next_global_decl_id()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
