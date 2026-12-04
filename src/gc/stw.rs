@@ -283,12 +283,15 @@ pub(crate) fn block_quiescent<R>(f: impl FnOnce() -> R) -> R {
     // A pooled worker about to block frees its slot: the pool may start
     // another worker for queued tasks (ADR-0123). Before anything else, while
     // this thread is still an ordinary running mutator.
-    let _blocking = crate::runtime::worker_pool::enter_blocking();
     // `block_quiescent` wraps exactly the blocking native calls a profile must
     // not attribute to Raku code -- a `sleep`, a join, an OS read -- so it is
     // also the profiler's "this was not Raku time" boundary. Its own region:
     // that time is not the collector's (#15577).
-    crate::profile::exclude_non_raku(crate::profile::Region::Blocked, || block_quiescent_inner(f))
+    crate::scheduler_host::while_blocking(|| {
+        crate::profile::exclude_non_raku(crate::profile::Region::Blocked, || {
+            block_quiescent_inner(f)
+        })
+    })
 }
 
 fn block_quiescent_inner<R>(f: impl FnOnce() -> R) -> R {
@@ -419,18 +422,19 @@ pub(crate) fn wait_until<'a, T>(
         // this worker as one that can run a task the OS refused a thread for
         // (ADR-0123 §7).
         let helper = super::stw_help::Helper::register();
-        let _blocking = crate::runtime::worker_pool::enter_blocking();
-        let Some(hooks) = helper.hooks() else {
-            let guard = mutex.lock().unwrap();
-            return Some(stw_aware_wait(cvar, guard, &mut ready));
-        };
-        loop {
-            let guard = mutex.lock().unwrap();
-            if let Some(guard) = super::stw_help::wait_or_help(cvar, guard, &mut ready, hooks) {
-                return Some(guard);
+        crate::scheduler_host::while_blocking(|| {
+            let Some(hooks) = helper.hooks() else {
+                let guard = mutex.lock().unwrap();
+                return Some(stw_aware_wait(cvar, guard, &mut ready));
+            };
+            loop {
+                let guard = mutex.lock().unwrap();
+                if let Some(guard) = super::stw_help::wait_or_help(cvar, guard, &mut ready, hooks) {
+                    return Some(guard);
+                }
+                (hooks.help)();
             }
-            (hooks.help)();
-        }
+        })
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -584,6 +588,9 @@ mod tests {
     // count / stop flag must not interleave. cargo runs #[test]s in one
     // process; serialize them.
     fn serial() -> std::sync::MutexGuard<'static, ()> {
+        // `block_quiescent` marks its blocking point through the scheduler
+        // host, which `Interpreter::new` registers; these tests build none.
+        crate::runtime::worker_pool::host::install();
         crate::gc::test_support::serial_lock()
     }
 

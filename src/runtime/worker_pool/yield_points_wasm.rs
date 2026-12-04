@@ -7,6 +7,19 @@
 pub(crate) struct KeeperMark;
 
 impl KeeperMark {
+    /// The host's spelling of a mark (never taken here).
+    // Cost: O(1).
+    pub(crate) fn into_host(self) -> crate::scheduler_host::KeeperMark {
+        crate::scheduler_host::KeeperMark::new(std::sync::Arc::new(()), 0)
+    }
+
+    /// A host mark as this pool's own; every mark is the same here.
+    // Cost: O(1).
+    pub(crate) fn from_host(mark: &crate::scheduler_host::KeeperMark) -> Option<Self> {
+        let _ = (mark.list(), mark.epoch());
+        Some(KeeperMark)
+    }
+
     pub(crate) fn defer(
         &self,
         f: Box<dyn FnOnce() + Send + 'static>,

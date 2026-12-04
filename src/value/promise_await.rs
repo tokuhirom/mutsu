@@ -26,7 +26,7 @@ impl SharedPromise {
         // GC safepoint (§9.2a `await`): the await entry boundary, before the
         // state lock is taken (a collect here can run finalizers that touch
         // other promises/channels, so it must not hold this mutex).
-        crate::vm::vm_poll::poll(crate::gc::SafepointKind::Await, 0);
+        crate::scheduler_host::poll_await();
         let (lock, cvar) = &*self.inner;
         let ticket = {
             let mut state = lock.lock().unwrap();
@@ -95,7 +95,7 @@ impl SharedPromise {
     // Cost: O(1) plus the wait.
     fn wait_for_keeper(
         &self,
-        keeper: crate::runtime::worker_pool::KeeperMark,
+        keeper: crate::scheduler_host::KeeperMark,
     ) -> (Value, String, String) {
         let promise = self.clone();
         let release: Box<dyn FnOnce() + Send> = Box::new(move || promise.release_late_awaiters());

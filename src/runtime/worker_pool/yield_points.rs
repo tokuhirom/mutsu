@@ -73,6 +73,25 @@ pub(crate) fn keeper_mark() -> Option<KeeperMark> {
 }
 
 impl KeeperMark {
+    /// This mark as the scheduler host hands it to the value layer: the same
+    /// list, type-erased (no copy).
+    // Cost: O(1).
+    pub(crate) fn into_host(self) -> crate::scheduler_host::KeeperMark {
+        crate::scheduler_host::KeeperMark::new(self.list, self.epoch)
+    }
+
+    /// The mark the host handed out, back as this worker pool's own. `None`
+    /// for a mark that is not this pool's (never the case: the pool is the
+    /// only host).
+    // Cost: O(1).
+    pub(crate) fn from_host(mark: &crate::scheduler_host::KeeperMark) -> Option<Self> {
+        let list = mark.list().clone().downcast::<Mutex<DeferredState>>().ok()?;
+        Some(KeeperMark {
+            list,
+            epoch: mark.epoch(),
+        })
+    }
+
     /// Run `f` at the marked worker's next yield. Hands `f` back when that
     /// worker has yielded since the mark (the caller runs it now), when the
     /// caller *is* the marked worker (its own code is already ordered after
