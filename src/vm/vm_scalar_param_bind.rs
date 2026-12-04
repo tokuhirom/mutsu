@@ -345,6 +345,15 @@ pub(crate) fn nominal_base(tc: &str) -> &str {
 // Cost: O(len(tc)) plus O(m) for a catalog type, m = its MRO length.
 pub(crate) fn nominal_type_skips_item_wrap(tc: &str) -> Option<bool> {
     let base = nominal_base(tc);
+    // A sized buffer alias (`buf8`, `blob16`, ...) names its parameterized
+    // type (`Buf[uint8]`), which is the catalog's key (#20199).
+    let canonical;
+    let base = if crate::builtin_types::catalog::builtin_type_info(base).is_none() {
+        canonical = crate::runtime::utils::normalize_buf_type_name(base);
+        canonical.as_str()
+    } else {
+        base
+    };
     match base {
         "Mu" | "Any" | "Cool" | "Iterable" => Some(false),
         _ if crate::builtin_types::catalog::builtin_type_info(base).is_some() => Some(
