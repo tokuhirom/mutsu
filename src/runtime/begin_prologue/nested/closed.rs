@@ -134,6 +134,11 @@ pub(crate) fn begin_body_core_names(
             caller_names.push(name);
         }
     };
+    // What a `use` in the body imports is the body's own, as its `sub`s are.
+    let mut body_imports = BodyImports::default();
+    for stmt in body {
+        body_imports.visit_stmt(stmt);
+    }
     // A `sub` the body declares is its own lexical: its calls are the body's
     // (the loader takes it out of the registry after the run).
     let own_subs: Vec<String> = mentions
@@ -143,7 +148,7 @@ pub(crate) fn begin_body_core_names(
         .map(|(name, _)| name.clone())
         .collect();
     for (name, kind) in &mentions.names {
-        if own_subs.contains(name) {
+        if own_subs.contains(name) || body_imports.names.contains(name) {
             continue;
         }
         let core = match kind {
@@ -241,7 +246,9 @@ pub(crate) fn begin_body_core_names(
         {
             return None;
         }
-        if own_subs.iter().any(|own| own == callee.as_str()) {
+        if own_subs.iter().any(|own| own == callee.as_str())
+            || body_imports.names.iter().any(|name| name == callee.as_str())
+        {
             continue;
         }
         if is_core_routine(*callee) || crate::sym_in!(*callee, "EVAL") {
@@ -283,6 +290,21 @@ const COMPILE_TIME_DYNAMICS: &[&str] = &[
     "$*R", "$*CU", "$*W", "$*LANG", "%*LANG", "$*REPO", "$*PACKAGE",
 ];
 
+/// The routine names the `use` statements of a `BEGIN` body import.
+#[derive(Default)]
+struct BodyImports {
+    names: Vec<String>,
+}
+
+impl<'ast> Visit<'ast> for BodyImports {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::Use { imports, .. } = stmt {
+            self.names.extend(imports.iter().cloned());
+        }
+        walk_stmt(self, stmt);
+    }
+}
+
 /// Finds what a `BEGIN` body could declare into, or load for, its unit.
 struct Escapes {
     found: bool,
@@ -292,16 +314,24 @@ struct Escapes {
 
 impl<'ast> Visit<'ast> for Escapes {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        self.found |= matches!(
-            stmt,
-            Stmt::Use { .. }
+        // A `use` the parse already loaded (or `Test`, which a parse-time
+        // `BEGIN` loads on demand, ADR-17558 §7.16) only imports, into the
+        // block it stands in, which is the `BEGIN`'s own (ADR-20166); `use
+        // lib` extends the process's search path.
+        let block_import = matches!(stmt, Stmt::Use { module, site, .. }
+            if (*site != 0 && module != "lib") || module == "Test");
+        self.found |= !block_import
+            && matches!(
+                stmt,
+                Stmt::Use { .. }
                 | Stmt::No { .. }
                 | Stmt::Need { .. }
                 | Stmt::Import { .. }
                 | Stmt::Package { .. }
                 | Stmt::ClassDecl { .. }
                 | Stmt::VarDecl { is_our: true, .. }
-        ) || (self.bare && matches!(stmt, Stmt::VarDecl { .. }));
+        )
+            || (self.bare && matches!(stmt, Stmt::VarDecl { .. }));
         if !self.found {
             walk_stmt(self, stmt);
         }
