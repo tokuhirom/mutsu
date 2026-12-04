@@ -1184,23 +1184,14 @@ impl Interpreter {
             let global_single = format!("GLOBAL::{name}");
             // Whether the source declared a real `proto` (as opposed to a bare
             // file whose `is export` multis merely form a family). A bare
-            // file's own `proto` is registered under `GLOBAL::name`, in the
-            // same file as its exported candidates (only a `proto` declarator
-            // fills `proto_functions`).
+            // file's own `proto` is registered under `GLOBAL::name`, and its
+            // load recorded it among the module's own families.
             let bare_file_proto = bare_file_multi
                 && self
-                    .routines()
-                    .proto_functions
-                    .get(&Symbol::intern(&global_single))
-                    .is_some_and(|proto| {
-                        let registry = self.routines();
-                        registry
-                            .functions
-                            .family_keys(&format!("{module}::EXPORT::ALL::{name}"))
-                            .iter()
-                            .filter_map(|key| registry.functions.get(key))
-                            .any(|cand| cand.source_file == proto.source_file)
-                    });
+                    .module
+                    .module_own_families
+                    .get(module)
+                    .is_some_and(|own| own.declares_proto(&name));
             let imported_real_proto = bare_file_proto
                 || self
                     .routines()
