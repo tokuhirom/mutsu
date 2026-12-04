@@ -132,7 +132,7 @@ impl Interpreter {
 
     // Cost: the slow path for `.subst` (closure replacement, `:nth`/`:x`/`:c`/`:p`,
     // case adverbs, non-Str invocants); plain `Str.subst(Str|Regex, Str, :g?)` is
-    // handled by `try_native_subst`. See the per-pattern arms below.
+    // handled by `subst_row_fast_path`. See the per-pattern arms below.
     pub(crate) fn dispatch_subst(
         &mut self,
         target: Value,

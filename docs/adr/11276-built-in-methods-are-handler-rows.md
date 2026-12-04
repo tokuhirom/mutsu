@@ -5968,3 +5968,17 @@ the lazy map/grep pipeline's `vm_grep_item_matches`,
 `first_over_map_grep_seq` and `try_lazy_gather_first`.
 `t/collections/transform/first-one-caller-shapes.t` pins each former
 interceptor shape. `try_native_subst` remains.
+
+### 9.206 Slice 5: `.subst`'s VM interceptor (2026-12-04)
+
+`refactor/11276-subst-one-caller` removes the last of the VM-side
+name-matching interceptors named in §9.203. `try_native_subst` was a
+`method == "subst"` interceptor that the compiled-call and mut-tail paths ran
+before the method table. Its body already had a second caller: the `Str.subst`
+row ran it as its fast path before `dispatch_subst_row`. So the interceptor's
+two call sites are deleted, and the function becomes
+`subst_row_fast_path(target, args)`, with no method-name parameter or check.
+The row is now its only caller, and a `.subst` call takes the same path
+whether or not the VM reached the table first.
+`t/regex/subst/subst-one-caller-shapes.t` pins the fast path's forms and `$/`
+policy beside the forms it declines.

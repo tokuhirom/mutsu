@@ -21,18 +21,18 @@ use super::*;
 use crate::value::Value;
 
 impl Interpreter {
-    /// Try to run `target.subst(pattern, replacement, :g?)` natively. Returns
-    /// `Some(result)` when handled in the Interpreter, `None` to fall back to the
-    /// interpreter unchanged.
-    pub(crate) fn try_native_subst(
+    // Cost: O(n + r) plus per-match engine work, n = chars of the invocant,
+    // r = replacements.
+    /// The `Str.subst` row's fast path: `target.subst(pattern, replacement,
+    /// :g?)` for a plain pattern and a literal replacement. Returns `None` for
+    /// any other form, which the row answers through `dispatch_subst_row`.
+    /// (It was also a VM-side name-matching interceptor that ran before the
+    /// method table; ADR-11276 §9.206 retired that.)
+    pub(crate) fn subst_row_fast_path(
         &mut self,
         target: &Value,
-        method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if method != "subst" {
-            return None;
-        }
         // Only a plain string invocant. Other Cool types stringify in the
         // interpreter; keep the native path conservative.
         let ValueView::Str(text_arc) = target.view() else {
