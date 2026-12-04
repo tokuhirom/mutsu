@@ -135,8 +135,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
         }
         // A parameterized role type object (`R[Str, Int]`) is one type per
         // distinct argument list: its identity is the rendered `Name[Args]`,
-        // interned so the same parameterization is `===` itself and two
-        // parameterizations never share an id. (It used to fall to the
+        // interned (one id per parameterization). (It used to fall to the
         // counter fallback, so `Monad::Either`'s `.WHICH`-keyed type cache
         // could hand back the entry of another parameterization.)
         ValueView::ParametricRole {
@@ -147,13 +146,8 @@ pub(crate) fn which_of(target: &Value) -> Value {
                 .iter()
                 .map(|a| match a.view() {
                     ValueView::Package(p) => p.resolve().to_string(),
-                    // A value type is its value; anything else (a hash of
-                    // routines, an object) is the argument itself, which its
-                    // text does not tell apart from another with the same
-                    // text: `R[%(i => &a)]` and `R[%(i => &b)]` are two types
-                    // even when `&a` and `&b` share a name (#20289).
                     _ if has_value_identity(a) => a.to_string_value(),
-                    _ => which_of(a).to_string_value(),
+                    _ => which_of(a).to_string_value(), // itself, not its text (#20289)
                 })
                 .collect();
             let rendered = format!("{}[{}]", base_name.resolve(), args.join(","));

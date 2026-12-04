@@ -242,7 +242,7 @@ pub(in crate::parser) fn note_scope_left_values(left: &[(String, Value)]) -> Vec
 /// nearer scope declares no such `sub` (one of the unit's top level is
 /// [`super::install_unit_sub_for`]'s).
 // Cost: O(s), s = the `sub`s of the enclosing scopes.
-pub(in crate::parser) fn scope_sub_decl(name: &str) -> Option<Stmt> {
+fn scope_sub_decl(name: &str) -> Option<Stmt> {
     SCOPES.with(|scopes| {
         scopes.borrow().iter().skip(1).rev().find_map(|scope| {
             scope
@@ -254,4 +254,18 @@ pub(in crate::parser) fn scope_sub_decl(name: &str) -> Option<Stmt> {
                 .map(|(_, decl)| decl.clone())
         })
     })
+}
+
+/// The value of `&name` handed to a parse-time `use`: a `sub` a block
+/// declares, made on its own (#20289), or the unit's own, installed now
+/// (ADR-19959 slice 1).
+// Cost: the routine's analysis and compile.
+pub(in crate::parser) fn code_arg_value(name: &str) -> Option<Value> {
+    match scope_sub_decl(name) {
+        Some(decl) => crate::compile_time_loader::scope_sub_value(&decl),
+        None => {
+            super::install_unit_sub_for(name);
+            crate::compile_time_loader::parse_time_routine(name)
+        }
+    }
 }
