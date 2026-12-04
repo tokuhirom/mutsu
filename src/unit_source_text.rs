@@ -12,6 +12,9 @@ use crate::value::{Value, ValueView};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+mod parse_time_cu;
+pub(crate) use parse_time_cu::parse_time_cu;
+
 pub(crate) struct Unit {
     pub(crate) source: Rc<str>,
     /// The tree of a unit that is an EVAL'd RakuAST (it has no source text):
@@ -20,6 +23,9 @@ pub(crate) struct Unit {
     /// The unit's compile phase is over (its BEGIN prologue has run).
     pub(crate) compiled: bool,
     cu: Option<Value>,
+    /// `cu` is the pending CompUnit a parse-time `BEGIN` read (#20242),
+    /// which the first read after the parse fills (`parse_time_cu`).
+    cu_pending: bool,
     /// Closures `$*CU.add-check-code` queued, each with the `CompUnit` it was
     /// called on, for the unit's CHECK phase.
     check_code: Vec<(Value, Value)>,
@@ -76,6 +82,7 @@ impl UnitSourceTextGuard {
                 tree: None,
                 compiled: false,
                 cu: None,
+                cu_pending: false,
                 check_code: Vec::new(),
                 check_phasers: None,
                 sorries: Vec::new(),
@@ -309,12 +316,18 @@ pub(crate) fn compile_time_cu(
         Build(Rc<str>, Rc<crate::slang_replay::Records>),
         BuildTree(Value),
     }
+    let mut pending = None;
     let step = UNITS.with(|units| {
         let units = units.borrow();
         let unit = active_index(&units)
             .and_then(|i| units.get(i))
             .filter(|unit| !unit.compiled)?;
-        Some(match (&unit.cu, &unit.tree) {
+        if unit.cu_pending {
+            pending = unit.cu.clone();
+        }
+        // A pending `$*CU` is built like none, then filled.
+        let built = unit.cu.as_ref().filter(|_| !unit.cu_pending);
+        Some(match (built, &unit.tree) {
             (Some(cu), _) => Step::Built(cu.clone()),
             (None, Some(tree)) => Step::BuildTree(tree.clone()),
             (None, None) => Step::Build(unit.source.clone(), unit.slang_records.clone()),
@@ -323,25 +336,32 @@ pub(crate) fn compile_time_cu(
     match step {
         Step::Built(cu) => Some(cu),
         Step::BuildTree(tree) => {
-            let cu = crate::rakuast::compunit_of_tree(&tree, imported, imported_type);
+            let cu = parse_time_cu::fill(
+                pending,
+                crate::rakuast::compunit_of_tree(&tree, imported, imported_type),
+            );
             let fingerprint = tree_fingerprint(&cu);
             UNITS.with(|units| {
                 let mut units = units.borrow_mut();
                 if let Some(unit) = active_index(&units).and_then(|i| units.get_mut(i)) {
                     unit.cu = Some(cu.clone());
+                    unit.cu_pending = false;
                     unit.check_baseline = Some(fingerprint);
                 }
             });
             Some(cu)
         }
         Step::Build(source, records) => {
-            let cu =
-                crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)?;
+            let cu = parse_time_cu::fill(
+                pending,
+                crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)?,
+            );
             let fingerprint = tree_fingerprint(&cu);
             UNITS.with(|units| {
                 let mut units = units.borrow_mut();
                 if let Some(unit) = active_index(&units).and_then(|i| units.get_mut(i)) {
                     unit.cu = Some(cu.clone());
+                    unit.cu_pending = false;
                     unit.check_baseline = Some(fingerprint);
                 }
             });
@@ -374,12 +394,14 @@ pub(crate) fn refresh_cu_resolution(
         Source(Rc<str>, Rc<crate::slang_replay::Records>),
         Tree(Value),
     }
+    let mut old = None;
     let source = UNITS.with(|units| {
         let units = units.borrow();
         let unit = active_index(&units).and_then(|i| units.get(i))?;
         if unit.cu.is_none() || unit.rewritten {
             return None;
         }
+        old = unit.cu.clone();
         match &unit.tree {
             Some(tree) => Some(Source::Tree(tree.clone())),
             None => Some(Source::Source(
@@ -400,11 +422,14 @@ pub(crate) fn refresh_cu_resolution(
         }
     };
     if let Some(cu) = cu {
+        // The `$*CU` a `BEGIN` or a module kept is the one rebuilt, in place.
+        let cu = parse_time_cu::fill(old, cu);
         let fingerprint = tree_fingerprint(&cu);
         UNITS.with(|units| {
             let mut units = units.borrow_mut();
             if let Some(unit) = active_index(&units).and_then(|i| units.get_mut(i)) {
                 unit.cu = Some(cu);
+                unit.cu_pending = false;
                 unit.check_baseline = Some(fingerprint);
             }
         });

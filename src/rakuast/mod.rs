@@ -2239,6 +2239,27 @@ pub fn compunit_of_tree(
     Value::rakuast(Box::new(node))
 }
 
+/// Whether `name` is a class or role of the RakuAST model
+/// (`RakuAST::Var::Lexical`), a core type.
+// Cost: O(1) expected.
+pub(crate) fn is_model_class(name: &str) -> bool {
+    hierarchy::does(name, name).is_some()
+}
+
+/// The `RakuAST::CompUnit` of a unit whose parse has not finished: what a
+/// `BEGIN` the parse runs reads as `$*CU`. Its statement list is empty, as
+/// rakudo's is at BEGIN time; the unit fills it in place once the parse ends
+/// (`Value::rakuast_fill_compunit`, #20242).
+// Cost: O(1).
+pub fn pending_compunit(source: &str) -> Value {
+    let statements = Value::rakuast(Box::new(RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::StatementList,
+        fields: Vec::new(),
+    }));
+    wrap_compunit(statements, source)
+}
+
 /// `statement_list` wrapped in a `RakuAST::CompUnit` with rakudo's fresh
 /// 40-hex-digit name (derived from `source` and a process-wide counter).
 // Cost: O(1).

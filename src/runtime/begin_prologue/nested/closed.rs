@@ -100,6 +100,10 @@ pub(crate) struct UnitReach<'a> {
     /// Whether this is a package of the program that its parse composed
     /// ahead of the `BEGIN` (ADR-19959 §2.1, #20243), which the unit adopts.
     pub(crate) unit_type: &'a dyn Fn(&str) -> bool,
+    /// Whether `$*CU` and `$*R` read the same at this `BEGIN` as in the
+    /// prologue: the program's parse, which keeps a pending compunit as the
+    /// unit's `$*CU` (#20242).
+    pub(crate) compile_dynamics: bool,
 }
 
 /// The names `body`, the body of a unit-level statement-form `BEGIN`, uses,
@@ -162,9 +166,13 @@ pub(crate) fn begin_body_core_names(
         }
         let core = match kind {
             NameKind::SubDecl | NameKind::Decl | NameKind::Attribute => false,
-            NameKind::Type => crate::known_types::is_known_type_constraint(name),
+            NameKind::Type => {
+                crate::known_types::is_known_type_constraint(name)
+                    || crate::rakuast::is_model_class(name)
+            }
             NameKind::Term => {
                 crate::known_types::is_known_type_constraint(name)
+                    || crate::rakuast::is_model_class(name)
                     || crate::runtime::Interpreter::is_builtin_function(name)
                     || matches!(name.as_str(), "True" | "False" | "Nil" | "Empty" | "Inf" | "NaN")
                     // `EVAL` is compiled specially, not a builtin routine.
@@ -233,6 +241,9 @@ pub(crate) fn begin_body_core_names(
         // keeps this `BEGIN` in the prologue) or the compiler binds it.
         match crate::parser::dynamic_var_key(free.as_str()) {
             Some(key) if key == "$*REPO" && reach.repo_unchanged => {}
+            // The program's compunit and resolver: a parse-time `BEGIN` reads
+            // the pending compunit the parse fills (#20242).
+            Some(key) if matches!(key.as_str(), "$*CU" | "$*R") && reach.compile_dynamics => {}
             Some(key) if !COMPILE_TIME_DYNAMICS.contains(&key.as_str()) => {}
             Some(_) => return None,
             None if (reach.unit_var)(free.as_str()) => unit_vars.push(free.resolve()),
