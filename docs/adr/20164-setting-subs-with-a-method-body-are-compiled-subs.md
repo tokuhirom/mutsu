@@ -1,6 +1,6 @@
 # ADR-20164: A setting sub whose body is a method call is a compiled Sub
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision, 2026-12-04, on #20209)
 
 ## Context
 
