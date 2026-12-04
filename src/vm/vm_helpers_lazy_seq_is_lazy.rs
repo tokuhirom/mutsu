@@ -37,11 +37,10 @@ impl Interpreter {
         {
             return Ok(());
         }
-        // TODO: compile to bytecode — a user method on an arbitrary instance is
-        // invoked through the same generic method call the Seq's `pull-one`
-        // pulls go through (`pull_iterator_prefix_to_vec`).
+        // The user's `is-lazy` runs compiled, through the VM's method dispatch
+        // the Seq's `pull-one` pulls take too (`pull_iterator_prefix_into`).
         if self
-            .call_method_with_values(iterator, "is-lazy", Vec::new())?
+            .try_compiled_method_or_interpret(iterator, "is-lazy", Vec::new())?
             .truthy()
         {
             body.mark_lazy();

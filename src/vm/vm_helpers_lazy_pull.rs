@@ -808,7 +808,7 @@ impl Interpreter {
                         }
                     }
                 }
-                CatPullMode::Lines => self.call_method_with_values(cat.clone(), "get", vec![])?,
+                CatPullMode::Lines => self.try_compiled_method_or_interpret(cat.clone(), "get", vec![])?,
                 CatPullMode::Handles if !started => {
                     // First pull: the currently-active handle, opened on demand
                     // but without advancing past it.
@@ -818,7 +818,7 @@ impl Interpreter {
                     }
                     // `.path` ensures the first source is opened if nothing has
                     // been read yet, then we read the live active handle.
-                    let _ = self.call_method_with_values(cat.clone(), "path", vec![]);
+                    let _ = self.try_compiled_method_or_interpret(cat.clone(), "path", vec![]);
                     match cat.view() {
                         ValueView::Instance { attributes, .. } => attributes
                             .as_map()
@@ -829,7 +829,7 @@ impl Interpreter {
                     }
                 }
                 CatPullMode::Handles => {
-                    self.call_method_with_values(cat.clone(), "next-handle", vec![])?
+                    self.try_compiled_method_or_interpret(cat.clone(), "next-handle", vec![])?
                 }
             };
 

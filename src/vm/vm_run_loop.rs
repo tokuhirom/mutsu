@@ -1691,6 +1691,6 @@ impl Interpreter {
         if direct_aggregate {
             return Ok(deitemized);
         }
-        self.call_method_with_values(val, "list", vec![])
+        self.try_compiled_method_or_interpret(val, "list", vec![])
     }
 }
