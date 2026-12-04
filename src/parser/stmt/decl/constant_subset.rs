@@ -212,7 +212,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         // a return type by the compiler's definite-return check below.
         if let Expr::BareWord(target) = &expr
             && (crate::known_types::is_known_type_constraint(target)
-                || crate::runtime::nativecall::CType::from_type_name(target).is_some()
+                || crate::c_types::CType::from_type_name(target).is_some()
                 || super::super::simple::is_user_declared_type(target))
         {
             super::super::simple::register_user_type(&name);

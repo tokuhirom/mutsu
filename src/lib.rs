@@ -34,6 +34,8 @@ pub(crate) mod gc;
 pub(crate) mod grapheme_break;
 mod grapheme_break_data;
 mod interpreter;
+pub(crate) mod c_types;
+pub(crate) mod core_infix_names;
 pub(crate) mod known_compound_types;
 pub(crate) mod known_types;
 mod lexical_builtin_op;

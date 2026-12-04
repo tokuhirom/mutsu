@@ -26,7 +26,7 @@ use super::{ident, parse_statement_modifier};
 /// atomic update ever runs.
 ///
 /// rakudo declares the minus form under two spellings (see
-/// `runtime::core_infix_names`): ASCII HYPHEN-MINUS and U+2212 MINUS SIGN.
+/// `core_infix_names`): ASCII HYPHEN-MINUS and U+2212 MINUS SIGN.
 /// Both were already listed there as operators mutsu claims to know, while the
 /// parser only ever recognised `⚛+=` — so `$i ⚛-= 2` (Async::Workers,
 /// FFmpegProgressBar, Russian) failed to parse at all.

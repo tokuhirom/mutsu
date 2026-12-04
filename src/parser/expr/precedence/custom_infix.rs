@@ -117,7 +117,7 @@ pub(crate) fn parse_flipflop_infix(input: &str) -> Option<(String, usize)> {
 fn is_known_infix_word(name: &str) -> bool {
     crate::parser::stmt::simple::is_user_defined_infix(name)
         || crate::parser::stmt::simple::lookup_custom_infix_precedence(name).is_some()
-        || crate::runtime::core_infix_names::rakudo_declares_infix(name)
+        || crate::core_infix_names::rakudo_declares_infix(name)
 }
 
 pub(crate) fn is_reserved_infix_word(name: &str) -> bool {
