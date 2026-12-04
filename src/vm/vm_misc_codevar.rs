@@ -148,6 +148,9 @@ impl Interpreter {
         slot: Option<usize>,
     ) -> Result<(), RuntimeError> {
         let name = Self::const_str(code, name_idx);
+        // `&DEFINITE`, `&WHAT`, ...: the setting routine's compiled `Sub`, made
+        // on first use (ADR-20164).
+        self.warm_setting_sub(name)?;
         let name_is_qualified = crate::qualified::is_qualified(code.const_sym(name_idx));
         // `&!f`: the private code attribute of `self`, read from its own
         // storage slot so a same-named `$!f` cannot answer for it (#17272).

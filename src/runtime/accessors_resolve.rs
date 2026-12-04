@@ -1131,11 +1131,17 @@ impl Interpreter {
                 || Self::is_core_code_ref_function(lookup_name))
         {
             Value::routine_parts(Symbol::intern("GLOBAL"), Symbol::intern(lookup_name), false)
-        } else if Self::is_mop_macro_function(lookup_name) {
-            // The MOP pseudo-methods `WHAT`/`HOW`/`VAR` are also first-class
-            // callables in Raku — `&WHAT`, `.map(&WHAT)`, `my $f = &WHAT` — not
-            // just call-syntax macros. They dispatch through the builtin-function
-            // path (see `builtins.rs`), so expose them as Routine values here.
+        } else if core_visible && let Some(sub) = self.compiled_setting_sub(lookup_name) {
+            // A setting routine whose body is a method call (`&DEFINITE`,
+            // `&WHAT`), once compiled: its `Sub` (ADR-20164).
+            sub
+        } else if core_visible
+            && (Self::is_mop_macro_function(lookup_name)
+                || crate::runtime::setting_subs::setting_sub_source(lookup_name).is_some())
+        {
+            // `&VAR`, and a setting routine (`&WHAT`, `&DEFINITE`) not yet
+            // compiled: a by-name handle, whose call runs the compiled `Sub`
+            // (`builtins.rs`, ADR-20164).
             Value::routine_parts(Symbol::intern("GLOBAL"), Symbol::intern(lookup_name), false)
         } else if bare_name.starts_with('*') && Self::is_dynamic_core_routine(lookup_name) {
             // Core routines reachable as dynamic code vars (`&*chdir`) that

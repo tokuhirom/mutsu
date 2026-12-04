@@ -475,10 +475,14 @@ impl Interpreter {
             {
                 Err(Self::mop_macro_call_refuted(name, &args))
             }
-            // `&WHAT(x)` / `&HOW(x)`: a code reference has no compiled body
-            // yet. ADR-20164 replaces this arm with a compiled `Sub` whose body
-            // is the method call.
-            "WHAT" | "HOW" => self.call_method_with_values(args[0].clone(), name, vec![]),
+            // A by-name handle of one (`CORE::<&WHAT>`, `::('&DEFINITE')`)
+            // runs the routine's compiled `Sub` (ADR-20164).
+            "WHAT" | "HOW" | "WHO" | "WHICH" | "WHERE" | "DEFINITE" | "REPR" => {
+                let sub = self
+                    .setting_sub(name)
+                    .expect("a MOP macro is a setting sub")?;
+                self.call_sub_value(sub, args)
+            }
             "__MUTSU_SET_META__" => {
                 if args.len() < 3 {
                     return Ok(Value::NIL);

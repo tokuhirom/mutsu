@@ -17,6 +17,7 @@ mod published_outer_package;
 mod qualified_param_type;
 mod readonly_set;
 mod rw_writeback_slots;
+pub(crate) mod setting_subs;
 mod supply_derived_prewire;
 mod supply_interval;
 mod synth_closure;
