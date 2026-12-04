@@ -759,38 +759,6 @@ impl Interpreter {
         // check of its own, so an augmented native class must be checked here
         // once (see `native_lever_a_user_override`'s doc comment).
         let lever_a_blocked = self.native_lever_a_user_override_sym(&target, method_sym);
-        // A real mutable Array's `.Seq` yields its element containers, so it
-        // must reach the VM-aware producer before the pure structural coercion
-        // snapshots the elements.
-        if !lever_a_blocked
-            && args.is_empty()
-            && method == "Seq"
-            && !self.native_lever_a_user_override_sym(&target, method_sym)
-            && let Some(result) = self.try_element_container_producer(&target, method, &args)?
-        {
-            return Ok(result);
-        }
-        // Native `.Seq` coercion over the remaining structural receivers
-        // (Seq/Array/Slip/Range/bare scalar). Supply/LazyList/Instance need
-        // state and fall through to the interpreter.
-        if !lever_a_blocked
-            && args.is_empty()
-            && method == "Seq"
-            && let Some(result) = crate::builtins::seq_coerce::to_seq_structural(&target)
-        {
-            return Ok(result);
-        }
-        // Native `.iterator` construction over a plain receiver (Range/Set/Bag/
-        // Mix/List/Array/...): builds the `Iterator` instance via the single
-        // `builtins::iterator_construct` impl the interpreter also uses. `Seq`
-        // (consumed-state + `squish` env mutation) and an already-built Iterator
-        // fall through to the interpreter.
-        if !lever_a_blocked
-            && args.is_empty()
-            && let Some(result) = Self::try_native_iterator_construct(&target, method)
-        {
-            return Ok(result);
-        }
         if let Some(result) = self.try_closed_shape_sort(&target, method, &args, lever_a_blocked) {
             return result;
         }

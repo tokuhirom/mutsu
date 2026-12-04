@@ -1,38 +1,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Interpreter-native `.iterator` construction, mirroring
-    /// `Interpreter::dispatch_iterator_method`: an already-built `Iterator`
-    /// instance returns itself; a `Seq` falls through (consumed-state tracking +
-    /// `squish` env mutation are interpreter-owned); any other receiver builds an
-    /// `Iterator` instance via the single `builtins::iterator_construct` impl.
-    /// Returns `None` to fall through to the interpreter.
-    pub(crate) fn try_native_iterator_construct(target: &Value, method: &str) -> Option<Value> {
-        if method != "iterator" {
-            return None;
-        }
-        // Already an Iterator instance: identity (interpreter's early return).
-        if let ValueView::Instance { class_name, .. } = target.view()
-            && class_name == crate::sym!("Iterator")
-        {
-            return Some(target.clone());
-        }
-        // An instance of a `Seq` subclass iterates the Seq it carries, which
-        // the interpreter owns.
-        if crate::builtins::native_base::seq_payload(target).is_some() {
-            return None;
-        }
-        // Seq: consumed-state + `squish` env mutation are interpreter-owned.
-        // HyperSeq/RaceSeq: single-iterator consumed-state is interpreter-owned too.
-        if matches!(
-            target.view(),
-            ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_)
-        ) {
-            return None;
-        }
-        Some(crate::builtins::iterator_construct::build_iterator_instance(target))
-    }
-
     /// The Iterator protocol on a built-in `Iterator` instance, answered by the
     /// rows of the `Iterator` and `PredictiveIterator` roles found by their
     /// owner (ADR-11276 §9.126): the one implementation every dispatch path

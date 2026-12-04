@@ -61,6 +61,7 @@ pub(crate) use instances::objat::objat_str;
 pub(crate) use instances::rakuast_node::children as rakuast_children;
 mod io_concurrency;
 pub(crate) mod lazy_pull;
+mod lazy_pull_hyper;
 mod lazy_refusal;
 pub(crate) mod lazy_stream;
 mod mutating;
