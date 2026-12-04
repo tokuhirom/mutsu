@@ -58,6 +58,9 @@ pub(crate) struct ClosedBegin {
     /// The program's own top-level routines it calls (`unit_sub` answered for
     /// them), which the loader installs ahead of it (ADR-20166 slice 4).
     pub(crate) unit_subs: Vec<String>,
+    /// The routines the body declares itself, lexical to its block: the
+    /// loader takes what they registered out again after the run.
+    pub(crate) own_subs: Vec<String>,
 }
 
 /// What the unit provides that a parse-time `BEGIN` may still reach.
@@ -131,7 +134,18 @@ pub(crate) fn begin_body_core_names(
             caller_names.push(name);
         }
     };
+    // A `sub` the body declares is its own lexical: its calls are the body's
+    // (the loader takes it out of the registry after the run).
+    let own_subs: Vec<String> = mentions
+        .names
+        .iter()
+        .filter(|(_, kind)| matches!(kind, NameKind::SubDecl))
+        .map(|(name, _)| name.clone())
+        .collect();
     for (name, kind) in &mentions.names {
+        if own_subs.contains(name) {
+            continue;
+        }
         let core = match kind {
             NameKind::SubDecl | NameKind::Decl | NameKind::Attribute => false,
             NameKind::Type => crate::known_types::is_known_type_constraint(name),
@@ -227,6 +241,9 @@ pub(crate) fn begin_body_core_names(
         {
             return None;
         }
+        if own_subs.iter().any(|own| own == callee.as_str()) {
+            continue;
+        }
         if is_core_routine(*callee) || crate::sym_in!(*callee, "EVAL") {
             names.push(callee.resolve());
         } else if imported(callee.as_str()) {
@@ -251,6 +268,7 @@ pub(crate) fn begin_body_core_names(
         unit_vars,
         caller: caller_names,
         unit_subs,
+        own_subs,
     })
 }
 
