@@ -17,5 +17,5 @@ was an upward edge #10779 removes:
   bytecode calls it instead of the `Interpreter` wrappers. It is a pure
   `ast_visit` analysis.
 
-`opcode.rs` drops from 22 upward references to 11, and the `check-layer-deps`
-baseline by eleven more references.
+`opcode.rs` drops from 22 upward references to 11, and so does the
+`check-layer-deps` baseline, by eleven.
