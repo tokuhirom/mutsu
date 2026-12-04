@@ -121,10 +121,16 @@ fn params_resolve(params: &[ParamDef]) -> bool {
             && param.default.as_ref().is_none_or(is_constant)
             && param.where_constraint.is_none()
             && param.sub_signature.as_deref().is_none_or(params_resolve)
-            && param.outer_sub_signature.as_deref().is_none_or(params_resolve)
-            && param.code_signature.as_ref().is_none_or(|(params, returns)| {
-                params_resolve(params) && returns.as_deref().is_none_or(type_resolves)
-            })
+            && param
+                .outer_sub_signature
+                .as_deref()
+                .is_none_or(params_resolve)
+            && param
+                .code_signature
+                .as_ref()
+                .is_none_or(|(params, returns)| {
+                    params_resolve(params) && returns.as_deref().is_none_or(type_resolves)
+                })
     })
 }
 

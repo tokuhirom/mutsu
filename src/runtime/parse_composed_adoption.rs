@@ -26,7 +26,11 @@ impl Interpreter {
         method_decls: &[crate::opcode::CompiledMethodDecl],
         compiled_fns: &crate::opcode::CompiledFns,
     ) -> bool {
-        let compiled: Vec<(Symbol, bool, std::sync::Arc<crate::opcode::CompiledFunction>)> = method_decls
+        let compiled: Vec<(
+            Symbol,
+            bool,
+            std::sync::Arc<crate::opcode::CompiledFunction>,
+        )> = method_decls
             .iter()
             .filter(|decl| decl.name_expr.is_none())
             .filter_map(|decl| {

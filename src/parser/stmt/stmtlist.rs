@@ -615,7 +615,8 @@ fn stmt_list_inner(
                     crate::ast::package_header::declaration(&stmt)
                     && !super::simple::in_package_body()
                 {
-                    let action = crate::compile_time_loader::take_declarator_action(&name.resolve());
+                    let action =
+                        crate::compile_time_loader::take_declarator_action(&name.resolve());
                     let declarative = !action
                         && !super::simple::in_nested_scope()
                         && super::simple::composes_at_parse(decl);
