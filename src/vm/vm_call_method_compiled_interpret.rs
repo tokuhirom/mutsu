@@ -840,6 +840,9 @@ impl Interpreter {
         {
             return result;
         }
+        if let Some(result) = self.try_closed_shape_sort(&target, method, &args, lever_a_blocked) {
+            return result;
+        }
         // TODO: compile to bytecode — native/Buf/Failure method fork (ledger §1).
         // User-defined Instance methods now always run as bytecode (compiled at
         // registration, or on demand above via `populate_uncompiled_method`), so

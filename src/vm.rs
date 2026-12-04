@@ -504,6 +504,7 @@ mod vm_mixin_does_var;
 mod vm_module_ops;
 mod vm_multi_plan_light_call;
 mod vm_named_method_binding;
+mod vm_closed_shape_sort;
 mod vm_native_dispatch;
 mod vm_native_extrema;
 mod vm_native_first;
