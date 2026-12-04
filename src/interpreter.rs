@@ -1,1 +1,1 @@
-pub use crate::runtime::Interpreter;
+pub use crate::runtime::{Entry, Interpreter};

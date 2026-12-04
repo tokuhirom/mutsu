@@ -364,7 +364,7 @@ fn validate_pod_blocks(source: &str) -> Result<(), RuntimeError> {
 fn run_doc_init_blocks(source: &str) -> Result<(String, i64, bool), RuntimeError> {
     let (stmts, _) = parse_dispatch::parse_source(source)?;
     let docs = crate::parser::decl_doc::take_unit_docs();
-    let mut interpreter = Interpreter::new();
+    let mut interpreter = Interpreter::for_entry(crate::Entry::DocInit);
     interpreter.establish_pod_variables_from_stmts(source, &stmts, docs)?;
     for stmt in &stmts {
         if let Stmt::DocPhaser(phaser) = stmt

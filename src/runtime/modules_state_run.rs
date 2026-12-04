@@ -56,6 +56,8 @@ pub(crate) mod elem_type_memo;
 mod runtime_container;
 mod runtime_encoding;
 pub(crate) mod runtime_init;
+mod entry_builder;
+pub use entry_builder::Entry;
 pub(crate) mod runtime_init_builtin_roles;
 mod builtin_class_catalogue;
 mod builtin_class_catalogue_attr;
