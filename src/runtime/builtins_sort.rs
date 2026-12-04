@@ -87,7 +87,17 @@ impl Interpreter {
         if let Some(c) = callable {
             sort_args.push(c);
         }
-        if return_k {
+        // `sort(+values, :k)` is `values.sort(:k)`. A lone positional that is
+        // not a list (a Range, a Hash, ...) is `values` itself, whose `sort`
+        // is `Any`'s and ignores `:k` (#20219); several positionals are a List.
+        let k_applies = !single
+            || positional.first().is_some_and(|arg| {
+                matches!(
+                    arg.view(),
+                    ValueView::Array(..) | ValueView::Seq(..) | ValueView::LazyList(..)
+                )
+            });
+        if return_k && k_applies {
             sort_args.push(Value::pair("k".to_string(), Value::TRUE));
         }
 
