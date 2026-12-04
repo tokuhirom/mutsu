@@ -24,6 +24,10 @@ struct Scan {
     /// The graphemes the scan read from `$pos` on, the stop character
     /// included: what the scan costs, which must not grow with the string
     /// (#9131; pinned by the tests below, #20231).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the complexity tests below")
+    )]
     examined: usize,
 }
 
