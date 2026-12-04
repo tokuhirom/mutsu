@@ -30,26 +30,72 @@ impl Interpreter {
         else {
             return false;
         };
+        // A routine a parse-time `BEGIN` called is installed already (ADR-20166
+        // slice 4); a later `use M &name` finds it in place.
+        if let Stmt::SubDecl { name, .. } = decl
+            && self
+                .dispatch
+                .parse_installed_subs
+                .contains(&Symbol::intern(self.current_package_qualified(name.resolve())))
+        {
+            return true;
+        }
+        let no_reach = |_: &str| false;
+        let Some((lowered, closed)) = Self::analyze_parse_time_sub(decl, &no_reach, &no_reach)
+        else {
+            return false;
+        };
+        if !closed.unit_vars.is_empty() || !closed.unit_subs.is_empty() {
+            return false;
+        }
+        self.install_lowered_parse_time_sub(kind, decl, &lowered)
+    }
+
+    /// Lower `decl`, a `sub` declaration of the unit's top level, and analyse
+    /// what its body reaches (`closed_routine_names`): the unit variables
+    /// `unit_var` and the unit routines `unit_sub` answer for are allowed
+    /// (ADR-20166 slice 4). `None` for a routine a parse-time install does not
+    /// take, or one naming a core name the unit itself provides.
+    // Cost: O(n), n = size of the declaration.
+    pub(crate) fn analyze_parse_time_sub(
+        decl: &Stmt,
+        unit_var: &dyn Fn(&str) -> bool,
+        unit_sub: &dyn Fn(&str) -> bool,
+    ) -> Option<(Vec<Stmt>, crate::runtime::begin_prologue::ClosedBegin)> {
         // The lowering and the install are not part of the unit's parse: a
         // parse they trigger must not see or disturb the unit's parser state.
         let suspended = crate::parser::unit_state::suspend();
         let lowered = crate::rakuast::frontend::finish_unit(vec![decl.clone()]);
         let closed = match lowered.as_deref() {
-            Ok([sub @ Stmt::SubDecl { .. }]) => closed_core_names(sub),
+            Ok([sub @ Stmt::SubDecl { .. }]) => closed_routine_names(sub, unit_var, unit_sub),
             _ => None,
         };
         drop(suspended);
-        let (Ok(lowered), Some(core)) = (lowered, closed) else {
-            return false;
+        let (Ok(lowered), Some(closed)) = (lowered, closed) else {
+            return None;
         };
-        if core.iter().any(|name| crate::parser::unit_provides_name(name)) {
-            return false;
+        if closed.core.iter().any(|name| crate::parser::unit_provides_name(name)) {
+            return None;
         }
+        Some((lowered, closed))
+    }
+
+    /// Compile and register `lowered`, the lowering of `decl`, as the
+    /// program's mainline registers it (see the module docs). Whether it was
+    /// installed.
+    // Cost: the compilation and registration of the declaration.
+    pub(crate) fn install_lowered_parse_time_sub(
+        &mut self,
+        kind: crate::runtime::compile_time_begin::ParseKind,
+        decl: &Stmt,
+        lowered: &[Stmt],
+    ) -> bool {
+        use crate::runtime::compile_time_begin::ParseKind;
         let suspended = crate::parser::unit_state::suspend();
         let mut compiler = crate::compiler::Compiler::new();
         compiler.set_current_package(self.current_package());
         compiler.is_mainline = true;
-        let (code, compiled_fns) = compiler.compile(&lowered);
+        let (code, compiled_fns) = compiler.compile(lowered);
         // Registered as the program's mainline registers it, so it is
         // indistinguishable from the unit's own install (its clone id lives off
         // the frame env, `toplevel_callable_ids`). An `EVAL` or a `Str.AST`
@@ -288,7 +334,11 @@ impl Interpreter {
 /// parameters are its own. `None` for a routine it does not take: a `multi`,
 /// one with traits or a computed name, an operator.
 // Cost: O(n), n = size of the declaration.
-fn closed_core_names(sub: &Stmt) -> Option<Vec<String>> {
+fn closed_routine_names(
+    sub: &Stmt,
+    unit_var: &dyn Fn(&str) -> bool,
+    unit_sub: &dyn Fn(&str) -> bool,
+) -> Option<crate::runtime::begin_prologue::ClosedBegin> {
     let Stmt::SubDecl {
         name_expr: None,
         params,
@@ -327,19 +377,16 @@ fn closed_core_names(sub: &Stmt) -> Option<Vec<String>> {
         declarator: RoutineDeclarator::Sub,
     });
     let no_import = |_: &str| false;
-    let no_unit_var = |_: &str| false;
     let reach = crate::runtime::begin_prologue::UnitReach {
         imported: &no_import,
-        unit_var: &no_unit_var,
+        unit_var,
         caller: &no_import,
         caller_var: &no_import,
         repo_unchanged: false,
-        unit_pad: false,
+        // Its unit variables are the program's unit-pad containers when a
+        // parse-time `BEGIN` installs it (ADR-20166 §2.1).
+        unit_pad: true,
+        unit_sub,
     };
-    let closed = crate::runtime::begin_prologue::begin_body_core_names(
-        std::slice::from_ref(&anon),
-        false,
-        &reach,
-    )?;
-    closed.unit_vars.is_empty().then_some(closed.core)
+    crate::runtime::begin_prologue::begin_body_core_names(std::slice::from_ref(&anon), false, &reach)
 }

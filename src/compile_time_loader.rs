@@ -122,6 +122,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// reached at its position, innermost declaration first (ADR-18342
     /// amendment 1). Empty at the top level.
     pub(crate) scope_vars: &'a [(String, crate::parser::ScopeVarReach)],
+    /// The unit's top-level `sub` declarations ahead of the `BEGIN` that a
+    /// parse-time install can take, by name (ADR-20166 slice 4): a `BEGIN`
+    /// that calls one installs it first.
+    pub(crate) subs: &'a [(crate::symbol::Symbol, crate::ast::Stmt)],
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,
