@@ -147,7 +147,13 @@ pub(crate) fn which_of(target: &Value) -> Value {
                 .iter()
                 .map(|a| match a.view() {
                     ValueView::Package(p) => p.resolve().to_string(),
-                    _ => a.to_string_value(),
+                    // A value type is its value; anything else (a hash of
+                    // routines, an object) is the argument itself, which its
+                    // text does not tell apart from another with the same
+                    // text: `R[%(i => &a)]` and `R[%(i => &b)]` are two types
+                    // even when `&a` and `&b` share a name (#20289).
+                    _ if has_value_identity(a) => a.to_string_value(),
+                    _ => which_of(a).to_string_value(),
                 })
                 .collect();
             let rendered = format!("{}[{}]", base_name.resolve(), args.join(","));
