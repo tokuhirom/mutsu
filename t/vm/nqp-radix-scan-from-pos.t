@@ -32,27 +32,23 @@ is-deeply r(10, "\r\n12", 1, 0), [12, 2, 3], '\r\n is one grapheme';
 is-deeply r(10, 'x٣4', 1, 0), [34, 2, 3], 'any Unicode Nd digit counts';
 is-deeply r(36, 'Ｚｚ', 0, 0), [1295, 2, 2], 'fullwidth letters are digits';
 
-# The scan itself, timed at two sizes. The assertion is a *ratio* between two
-# runs in one process, so machine speed and CI load cancel out. Quadratic
-# would be ~16x for a 4x longer input; linear is ~4x.
-sub scan-time(int $n --> Num) {
-    my $s = '1 ' x $n;
-    my $t0 = now;
+# Tokenizing a long string number by number, as the #9131 tokenizer does.
+# The scan's cost (graphemes examined per call, and one grapheme-index build
+# per string) is pinned deterministically by the Rust tests in
+# src/runtime/nqp_radix.rs (#20231), not by timing this loop.
+{
+    my int $n = 20000;
+    my $s = '7 ' x $n;
     my int $i = -1;
-    nqp::while(nqp::islt_i(++$i, $n), nqp::radix(10, $s, nqp::mul_i(2, $i), 0));
-    (now - $t0).Num;
+    my int $sum = 0;
+    my int $last = 0;
+    nqp::while(nqp::islt_i(++$i, $n), nqp::stmts(
+        (my $r := nqp::radix(10, $s, nqp::mul_i(2, $i), 0)),
+        ($sum = $sum + nqp::atpos($r, 0)),
+        ($last = nqp::atpos($r, 2)),
+    ));
+    is-deeply [$sum, $last], [7 * $n, 2 * $n - 1], 'every number of a 20000-number string scans from its $pos';
 }
-
-scan-time(20000);   # warm up, so the first timed run pays no one-off cost
-# Best of five per size: a single sample can be inflated by an unrelated
-# process's burst (the parallel `make test` on a 4-core box), which skews the
-# ratio; the minimum is the run least disturbed by such load. The sizes keep
-# each sample in the tens of milliseconds: a millisecond-long one was at the
-# mercy of one scheduler tick (#18501, a CI ratio above 9).
-my $small = min (^5).map: { scan-time(20000) };
-my $large = min (^5).map: { scan-time(80000) };
-my $ratio = $large / ($small || 1e-9);
-ok $ratio < 9, "tokenizing 4x the text costs ~4x, not ~16x (ratio $ratio.fmt('%.2f'))";
 
 my $long = '日本語 42 ' x 100;
 is-deeply r(10, $long, 4, 0), [42, 2, 6], 'a long non-ASCII (cached-index) string scans from $pos';
