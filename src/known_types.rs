@@ -230,6 +230,17 @@ pub(crate) fn is_known_type_constraint(constraint: &str) -> bool {
             .is_some_and(|(base, _)| is_known_type_constraint(base))
 }
 
+/// Well-known nullary value terms that resolve as a bareword — e.g.
+/// `IterationEnd`, the `Mu`-typed iterator sentinel. Unlike a type object or an
+/// enum value, these are neither types nor enums, so they need a separate list.
+/// A parser that must decide whether a bareword is a *complete* nullary term or
+/// the head of a listop call (e.g. the `?? then !!` ternary guard) treats these
+/// as complete terms.
+// Cost: O(1).
+pub(crate) fn is_builtin_constant_term(name: &str) -> bool {
+    matches!(name, "IterationEnd")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,15 +272,4 @@ mod tests {
         assert!(crate::native_types::is_native_int_type("uint8"));
         assert!(!crate::native_types::is_native_int_type("Int"));
     }
-}
-
-/// Well-known nullary value terms that resolve as a bareword — e.g.
-/// `IterationEnd`, the `Mu`-typed iterator sentinel. Unlike a type object or an
-/// enum value, these are neither types nor enums, so they need a separate list.
-/// A parser that must decide whether a bareword is a *complete* nullary term or
-/// the head of a listop call (e.g. the `?? then !!` ternary guard) treats these
-/// as complete terms.
-// Cost: O(1).
-pub(crate) fn is_builtin_constant_term(name: &str) -> bool {
-    matches!(name, "IterationEnd")
 }
