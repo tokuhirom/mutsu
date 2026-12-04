@@ -100,3 +100,31 @@ impl Interpreter {
         }
     }
 }
+
+impl Interpreter {
+    /// What a parameter declared with `type_constraint` holds at BEGIN time:
+    /// its nominal type object, `Any` for an untyped one.
+    // Cost: O(len(type_constraint)).
+    pub(super) fn param_begin_time_value(type_constraint: Option<&str>) -> Value {
+        let base = type_constraint
+            .map(|tc| tc.split(['(', '[']).next().unwrap_or(tc))
+            .map(|tc| {
+                tc.strip_suffix(":D")
+                    .or_else(|| tc.strip_suffix(":U"))
+                    .or_else(|| tc.strip_suffix(":_"))
+                    .unwrap_or(tc)
+            })
+            .filter(|tc| !tc.is_empty())
+            .unwrap_or("Any");
+        Value::package(crate::symbol::Symbol::intern(base))
+    }
+
+    /// Whether `name` (the compiler's name) is an ordinary variable name: an
+    /// identifier after an optional `@`/`%`, not `_`, a placeholder or a
+    /// match/error variable, which a block always has of its own.
+    // Cost: O(1).
+    pub(super) fn ordinary_var_name(name: &str) -> bool {
+        let bare = name.strip_prefix(['@', '%']).unwrap_or(name);
+        bare.chars().next().is_some_and(char::is_alphabetic)
+    }
+}

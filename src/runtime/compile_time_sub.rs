@@ -223,13 +223,24 @@ impl Interpreter {
     /// module or an `EVAL` the parser just closed whose body ran a declarator slang action in process
     /// (ADR-19959 slice 2). It registers as the unit's own declaration would,
     /// and the unit's `RegisterDecl` for it adopts the composed package
-    /// (`parse_composed_packages`). Whether it was composed.
+    /// (`parse_composed_packages`). With `declarative`, `decl` ran no action
+    /// and is a purely declarative package of the program's top level
+    /// (#20243), which only the program's own parse composes. Whether it was
+    /// composed.
     // Cost: the compilation and registration of the declaration.
-    pub(crate) fn compose_parse_time_package(&mut self, decl: &Stmt, uses: &[Stmt]) -> bool {
+    pub(crate) fn compose_parse_time_package(
+        &mut self,
+        decl: &Stmt,
+        uses: &[Stmt],
+        declarative: bool,
+    ) -> bool {
         use crate::runtime::compile_time_begin::ParseKind;
         let Some(kind) = crate::runtime::compile_time_begin::parse_kind() else {
             return false;
         };
+        if declarative && kind != ParseKind::Program {
+            return false;
+        }
         let Stmt::ClassDecl {
             name,
             is_lexical: false,
@@ -246,7 +257,10 @@ impl Interpreter {
         // loads. An `EVAL`'s code runs in the package its caller runs in,
         // unless it declares its own (`unit module`).
         let package = match kind {
-            ParseKind::Program => None,
+            // A `unit module M;` program declares `M::Name`.
+            ParseKind::Program => {
+                crate::parser::statement_package_name().map(|p| Symbol::intern(&p))
+            }
             ParseKind::Module => Some(
                 crate::parser::statement_package_name()
                     .map_or_else(crate::symbol::wk::global_package, |p| Symbol::intern(&p)),
@@ -388,6 +402,7 @@ fn closed_routine_names(
         unit_pad: true,
         unit_sub,
         dynamic_reach_ok: false,
+        unit_type: &no_import,
     };
     crate::runtime::begin_prologue::begin_body_core_names(std::slice::from_ref(&anon), false, &reach)
 }

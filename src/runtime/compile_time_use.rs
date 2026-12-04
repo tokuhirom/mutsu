@@ -248,13 +248,20 @@ impl CompileTimeLoader for Interpreter {
     }
 
     // Cost: the package's registration.
-    fn compose_package(&mut self, decl: &Stmt, uses: &[Stmt]) -> bool {
-        self.compose_parse_time_package(decl, uses)
+    fn compose_package(&mut self, decl: &Stmt, uses: &[Stmt], declarative: bool) -> bool {
+        self.compose_parse_time_package(decl, uses, declarative)
     }
 
     // Cost: O(1).
     fn parse_time_routine(&mut self, name: &str) -> Option<Value> {
         self.parse_time_routine_value(name)
+    }
+
+    // Cost: O(1).
+    fn composed_package(&mut self, name: &str) -> bool {
+        self.dispatch
+            .parse_composed_packages
+            .contains(&crate::symbol::Symbol::intern(name))
     }
 
     // Cost: O(1).

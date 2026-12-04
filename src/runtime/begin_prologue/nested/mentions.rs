@@ -16,6 +16,13 @@ pub(super) struct Mentions {
     /// It may change a type through its metaobject (`K.^add_method(...)`,
     /// `K.HOW`, `augment`).
     pub(super) changes_type: bool,
+    /// The types it may change by a metamethod called on the type's bare
+    /// name (`K.^add_method(...)`), when `changes_type` comes only from
+    /// those (`changes_unnamed_type` is false).
+    pub(super) changed_types: Vec<String>,
+    /// It may change a type it does not name directly: `augment`, `.HOW`, a
+    /// metamethod on another expression, or an unreadable `EVAL`.
+    pub(super) changes_unnamed_type: bool,
 }
 
 /// The metamethods that only read a type. Any other may change it.
@@ -50,7 +57,10 @@ impl<'ast> Visit<'ast> for Mentions {
                 ..
             }
         );
-        self.changes_type |= matches!(stmt, Stmt::AugmentClass { .. });
+        if matches!(stmt, Stmt::AugmentClass { .. }) {
+            self.changes_type = true;
+            self.changes_unnamed_type = true;
+        }
         if let Stmt::Call { name, args, .. } = stmt {
             let source = match args.as_slice() {
                 [crate::ast::CallArg::Positional(arg)] => literal_str(arg),
@@ -78,8 +88,18 @@ impl<'ast> Visit<'ast> for Mentions {
         } = expr
         {
             let name = name.resolve();
-            self.changes_type |= name == "HOW"
-                || (*modifier == Some('^') && !READ_ONLY_METAMETHODS.contains(&name.as_str()));
+            let meta = *modifier == Some('^') && !READ_ONLY_METAMETHODS.contains(&name.as_str());
+            if name == "HOW" || meta {
+                self.changes_type = true;
+                match target.as_ref() {
+                    Expr::BareWord(ty) if meta => {
+                        if !self.changed_types.contains(ty) {
+                            self.changed_types.push(ty.clone());
+                        }
+                    }
+                    _ => self.changes_unnamed_type = true,
+                }
+            }
             if modifier.is_none() {
                 // `q[...].EVAL`
                 let source = args.is_empty().then(|| literal_str(target)).flatten();
@@ -122,10 +142,17 @@ impl Mentions {
                 self.symbolic |= inner.symbolic;
                 self.has_begin |= inner.has_begin;
                 self.changes_type |= inner.changes_type;
+                self.changes_unnamed_type |= inner.changes_unnamed_type;
+                for ty in inner.changed_types {
+                    if !self.changed_types.contains(&ty) {
+                        self.changed_types.push(ty);
+                    }
+                }
             }
             None => {
                 self.symbolic = true;
                 self.changes_type = true;
+                self.changes_unnamed_type = true;
             }
         }
     }

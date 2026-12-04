@@ -233,12 +233,24 @@ pub(crate) trait CompileTimeLoader {
     /// was composed.
     /// `uses` are the unit's parse-time `use` statements before it, which
     /// the declaration may need (an `EXPORTHOW` declarator's HOW).
-    fn compose_package(&mut self, decl: &crate::ast::Stmt, uses: &[crate::ast::Stmt]) -> bool;
+    /// `declarative`: the declaration ran no action, and composes because
+    /// it is a purely declarative package of the program's top level
+    /// (#20243); only the program's own parse takes such one.
+    fn compose_package(
+        &mut self,
+        decl: &crate::ast::Stmt,
+        uses: &[crate::ast::Stmt],
+        declarative: bool,
+    ) -> bool;
 
     /// The routine `&name` resolves to at this point of the parse: one the
     /// unit installed at parse time or one an earlier parse-time `use`
     /// imported (ADR-19959 slice 1).
     fn parse_time_routine(&mut self, name: &str) -> Option<crate::value::Value>;
+
+    /// Whether the parse composed a package of this (qualified) name, which
+    /// the unit adopts (ADR-19959 §2.1).
+    fn composed_package(&mut self, name: &str) -> bool;
 
     /// Whether a declaration the parser finishes at the top level is
     /// installed for this loader's unit at parse time, as far as the order of
@@ -355,8 +367,12 @@ pub(crate) fn import_use(use_stmt: &crate::ast::Stmt) -> Result<(), RuntimeError
 /// Ask this thread's current loader to compose a package declaration the
 /// parser just closed (see [`CompileTimeLoader::compose_package`]).
 // Cost: O(1) when there is no loader; the package's registration otherwise.
-pub(crate) fn compose_package(decl: &crate::ast::Stmt, uses: &[crate::ast::Stmt]) -> bool {
-    with_loader(|loader| loader.compose_package(decl, uses)).unwrap_or(false)
+pub(crate) fn compose_package(
+    decl: &crate::ast::Stmt,
+    uses: &[crate::ast::Stmt],
+    declarative: bool,
+) -> bool {
+    with_loader(|loader| loader.compose_package(decl, uses, declarative)).unwrap_or(false)
 }
 
 thread_local! {
@@ -410,6 +426,13 @@ pub(crate) fn with_parse_effects<T>(parse: impl FnOnce() -> T) -> (T, bool) {
 // Cost: O(n) expected, n = length of `package`.
 pub(crate) fn take_declarator_action(package: &str) -> bool {
     DECLARATOR_PACKAGES.with(|packages| packages.borrow_mut().remove(package))
+}
+
+/// Whether this thread's current loader's parse composed a package named
+/// `name` (see [`CompileTimeLoader::composed_package`]).
+// Cost: O(1).
+pub(crate) fn composed_package(name: &str) -> bool {
+    with_loader(|loader| loader.composed_package(name)).unwrap_or(false)
 }
 
 /// The routine `&name` resolves to at this point of the parse (see
