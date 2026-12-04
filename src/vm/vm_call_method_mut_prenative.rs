@@ -301,8 +301,9 @@ impl Interpreter {
         })
     }
 
-    /// `$obj.^name` / `Type.^name` (unquoted, no arguments) on an instance or
-    /// type object of an ordinary user class: the metaobject is the default
+    /// `$obj.^name` / `Type.^name` (unquoted, no arguments) on a plain
+    /// built-in value, or on an instance or type object of an ordinary user
+    /// class: the metaobject is the default
     /// `ClassHOW` (no EXPORTHOW / `new_type` metaclass in `class_how_values`)
     /// and no class on the MRO declares a `method ^name`, so the answer is
     /// `dispatch_caret_name`'s, which the general path reached only after the
@@ -333,6 +334,13 @@ impl Interpreter {
             return None;
         }
         let target = self.stack.last()?.clone();
+        // A plain built-in value names its type, which only `.^set_name` (the
+        // interpreter's type state, read by `dispatch_caret_name`) renames
+        // (#20195). An object, a mixin, a junction, a code object or a
+        // container keeps the general entry.
+        if !target.is_lazy_match_value() && Self::caret_name_is_plain_value(&target) {
+            return Some(self.take_caret_name(&target));
+        }
         let class = match target.view() {
             ValueView::Instance { class_name, .. } => class_name,
             ValueView::Package(name) => name,
@@ -352,11 +360,55 @@ impl Interpreter {
         {
             return None;
         }
+        Some(self.take_caret_name(&target))
+    }
+
+    /// Pop the receiver `try_caret_name_lane` peeked and answer its `.^name`.
+    // Cost: O(1) plus `dispatch_caret_name`'s.
+    fn take_caret_name(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         self.pending_call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         self.stack.pop();
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "caret-name");
-        Some(self.dispatch_caret_name(&target))
+        // A raw VM collection (`nqp::list_i`, an `IterationBuffer` view) names
+        // its `BOOT*` type, as the general entry asks first.
+        if let Some(answer) = Interpreter::vm_collection_method(target, "^name") {
+            return answer;
+        }
+        self.dispatch_caret_name(target)
+    }
+
+    /// Whether `target` is a built-in value whose `.^name` nothing but its
+    /// type decides.
+    // Cost: O(1), one tag decode.
+    fn caret_name_is_plain_value(target: &Value) -> bool {
+        matches!(
+            target.view(),
+            ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Str(_)
+                | ValueView::Bool(_)
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::BigRat(..)
+                | ValueView::Complex(..)
+                | ValueView::Range(..)
+                | ValueView::RangeExcl(..)
+                | ValueView::RangeExclStart(..)
+                | ValueView::RangeExclBoth(..)
+                | ValueView::GenericRange { .. }
+                | ValueView::Array(..)
+                | ValueView::Hash(..)
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+                | ValueView::Pair(..)
+                | ValueView::ValuePair(..)
+                | ValueView::Seq(..)
+                | ValueView::Slip(..)
+                | ValueView::Version { .. }
+        )
     }
 
     /// `$obj.^m` / `Type.^m` (unquoted, no arguments) on a class whose
