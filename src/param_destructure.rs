@@ -87,6 +87,42 @@ pub(crate) fn decl_stmt(name: String, expr: Expr) -> Stmt {
     }
 }
 
+/// `value` read as a list by the contextualizer (`@$value`): an Array or
+/// List is itself, and a `Seq` is re-read rather than consumed, so unpacking
+/// the same Seq twice (`for @tests -> (:@expected!)`, Red t/41) still sees
+/// its elements.
+fn list_contextualized(value: Expr) -> Expr {
+    Expr::MethodCall {
+        target: Box::new(value),
+        name: Symbol::intern("list"),
+        args: Vec::new(),
+        modifier: None,
+        quoted: false,
+        sugar: true,
+    }
+}
+
+/// The declaration of an `@` named sub-parameter (`:@x`, `:value(@v)`): it
+/// BINDS the value, as a signature parameter does (#20272). An Array or List
+/// value is bound itself, so the array aliases it (`@v.push` reaches the
+/// unpacked hash's Array) and an itemized `$(1, 2, 3)` gives its elements
+/// (#20270); a `Seq` is bound through the contextualizer; any other value
+/// fails the bind's Positional check, as rakudo's
+/// "expected Positional but got Int" does.
+fn positional_bind_stmt(name: &str, value: Expr) -> Stmt {
+    let bound = Expr::Ternary {
+        cond: Box::new(Expr::Binary {
+            left: Box::new(value.clone()),
+            op: crate::token_kind::TokenKind::SmartMatch,
+            right: Box::new(Expr::BareWord("Seq".to_string())),
+            form: Default::default(),
+        }),
+        then_expr: Box::new(list_contextualized(value.clone())),
+        else_expr: Box::new(value),
+    };
+    crate::ast::var_marks::with_bound_mark(decl_stmt(name.to_string(), bound))
+}
+
 /// Apply a sub-parameter's COERCION type to the value extracted for it.
 ///
 /// A coercion constraint is recorded by the parameter parser as `Target()` or
@@ -231,21 +267,9 @@ pub(crate) fn destructure_binds(
                         bind_stmts.push(decl_stmt(temp.clone(), method_result.clone()));
                         destructure_binds(&temp, nested, bind_stmts);
                     } else if inner.name.starts_with('@') {
-                        // `:value(@v)` flattens a Positional value into the
-                        // array as a plain `:@value` does (`.list` below): a
-                        // hash element's itemized `$(1, 2, 3)` gives three
-                        // elements, not one (#20270).
-                        bind_stmts.push(decl_stmt(
-                            inner.name.clone(),
-                            Expr::MethodCall {
-                                target: Box::new(method_result.clone()),
-                                name: Symbol::intern("list"),
-                                args: Vec::new(),
-                                modifier: None,
-                                quoted: false,
-                                sugar: true,
-                            },
-                        ));
+                        // `:value(@v)` binds like a plain `:@value` does
+                        // (`positional_bind_stmt`, #20270, #20272).
+                        bind_stmts.push(positional_bind_stmt(&inner.name, method_result.clone()));
                     } else {
                         bind_stmts.push(decl_stmt(inner.name.clone(), method_result.clone()));
                     }
@@ -258,33 +282,24 @@ pub(crate) fn destructure_binds(
                 // e.g. zef's `-> % [:@dists]` over `dists => $repo.installed`
                 // (a 1-element List) must yield `@dists[0]` = the dist, not
                 // a List wrapping it. `.list` gives the shallow flatten.
-                let target_expr = if sub.name.starts_with('@') {
-                    Expr::MethodCall {
-                        target: Box::new(method_result),
-                        name: Symbol::intern("list"),
-                        args: Vec::new(),
-                        modifier: None,
-                        quoted: false,
-                        // The contextualizer form (`@$v`) re-reads a `Seq`
-                        // instead of consuming it, so unpacking the same hash
-                        // twice (`for @tests -> (:@expected!)`, Red t/41) still
-                        // sees the elements.
-                        sugar: true,
-                    }
-                } else {
-                    method_result
-                };
                 // `:$count! is rw` aliases the element, so a write through it
                 // reaches the unpacked Hash (rakudo binds the container).
                 if sub.traits.iter().any(|t| t == "rw" || t == "raw") {
+                    let target_expr = if sub.name.starts_with('@') {
+                        list_contextualized(method_result)
+                    } else {
+                        method_result
+                    };
                     bind_stmts.push(Stmt::SyntheticBlock(vec![
                         crate::ast::var_marks::with_bound_mark(decl_stmt(
                             sub.name.clone(),
                             target_expr,
                         )),
                     ]));
+                } else if sub.name.starts_with('@') {
+                    bind_stmts.push(positional_bind_stmt(&sub.name, method_result));
                 } else {
-                    bind_stmts.push(decl_stmt(sub.name.clone(), target_expr));
+                    bind_stmts.push(decl_stmt(sub.name.clone(), method_result));
                 }
             }
         } else if sub.slurpy && sub.sigilless {
