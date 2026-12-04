@@ -159,12 +159,20 @@ impl Interpreter {
             (!nested || (scope_var(name).is_none() && Self::ordinary_var_name(name)))
                 && (self.env.get(name).is_some() || self.caller_local_slot(name).is_some())
         };
+        // A routine the program's top level declared ahead of the `BEGIN`,
+        // which the loader installs before running it (ADR-20166 slice 4).
+        let unit_sub = |name: &str| {
+            !nested
+                && is_program_parse()
+                && unit.subs.iter().any(|(known, _)| known.resolve() == name)
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
             unit_var: &unit_var,
             caller: &caller,
             caller_var: &caller_var,
             unit_pad: !nested && is_program_parse(),
+            unit_sub: &unit_sub,
             repo_unchanged: !nested
                 && crate::runtime::compile_time_begin::is_program_parse()
                 && crate::parser::parser_lib_paths_unchanged(),
@@ -199,6 +207,37 @@ impl Interpreter {
         {
             return BeginOutcome::NotTaken;
         }
+        // The program's own routines it calls, and the ones those call, are
+        // installed first, as rakudo has installed each by the time its parser
+        // goes on (ADR-20166 slice 4); the unit adopts them
+        // (`parse_installed_subs`). Their unit variables are pad containers
+        // too. One the install does not take keeps the `BEGIN` in the
+        // prologue.
+        let mut pad_vars: Vec<String> = closed.unit_vars.clone();
+        let mut routines: Vec<(Stmt, Vec<Stmt>)> = Vec::new();
+        let mut pending: Vec<String> = closed.unit_subs.clone();
+        let mut seen: Vec<String> = Vec::new();
+        while let Some(name) = pending.pop() {
+            if seen.contains(&name) {
+                continue;
+            }
+            seen.push(name.clone());
+            let Some((_, decl)) = unit.subs.iter().find(|(known, _)| known.resolve() == name)
+            else {
+                return BeginOutcome::NotTaken;
+            };
+            let Some((lowered, reached)) = Self::analyze_parse_time_sub(decl, &unit_var, &unit_sub)
+            else {
+                return BeginOutcome::NotTaken;
+            };
+            for var in reached.unit_vars {
+                if !pad_vars.contains(&var) {
+                    pad_vars.push(var);
+                }
+            }
+            pending.extend(reached.unit_subs);
+            routines.push((decl.clone(), lowered));
+        }
         // The imports the body needs, in source order, ahead of it: the `use`
         // statements themselves, whose module is loaded, so running one only
         // imports (a hook module's map is the one its parse-time load
@@ -224,11 +263,18 @@ impl Interpreter {
         // The imports it runs ahead of it bind for the program unit only, as
         // its own parse-time imports do (ADR-17558 §7.19).
         let (code, compiled_fns) = self.compile_program_fragment(&program, is_ast_unit_parse());
+        // Installed in dependency order is not needed: a routine finds another
+        // by name when it is called, and all of them are installed by then.
+        for (decl, lowered) in &routines {
+            if !self.install_lowered_parse_time_sub(ParseKind::Program, decl, lowered) {
+                drop(suspended);
+                return BeginOutcome::NotTaken;
+            }
+        }
         // The unit's variables it reaches are its free variables, which the
         // run resolves by name: bind each to its parse-time copy, starting
         // from what an earlier parse-time `BEGIN` left in it.
-        let saved: Vec<(String, Option<Value>)> = closed
-            .unit_vars
+        let saved: Vec<(String, Option<Value>)> = pad_vars
             .iter()
             .map(|name| {
                 let left = if nested {

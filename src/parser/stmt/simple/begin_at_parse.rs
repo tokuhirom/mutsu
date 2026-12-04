@@ -244,11 +244,24 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     } else {
         Vec::new()
     };
+    // The unit's top-level routines a parse-time install can take: one the
+    // `BEGIN` calls is installed ahead of it (ADR-20166 slice 4).
+    let subs: Vec<(crate::symbol::Symbol, Stmt)> = if nested {
+        Vec::new()
+    } else {
+        UNIT_SUB_NAMES.with(|subs| {
+            subs.borrow()
+                .iter()
+                .filter_map(|(name, decl)| decl.as_ref().map(|decl| (*name, (**decl).clone())))
+                .collect()
+        })
+    };
     let unit = crate::compile_time_loader::UnitAtParse {
         uses: &uses,
         vars: &vars,
         nested,
         scope_vars: &scope_vars,
+        subs: &subs,
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
         crate::compile_time_loader::BeginOutcome::Ran(left) => {

@@ -55,6 +55,9 @@ pub(crate) struct ClosedBegin {
     /// `Str.AST` (`caller` answered for them; ADR-18342 D2). The unit must
     /// declare none of them ahead of the `BEGIN`, which would shadow them.
     pub(crate) caller: Vec<String>,
+    /// The program's own top-level routines it calls (`unit_sub` answered for
+    /// them), which the loader installs ahead of it (ADR-20166 slice 4).
+    pub(crate) unit_subs: Vec<String>,
 }
 
 /// What the unit provides that a parse-time `BEGIN` may still reach.
@@ -82,6 +85,9 @@ pub(crate) struct UnitReach<'a> {
     /// pad containers, which the unit adopts (ADR-20166 §2.1), rather than
     /// parse-time copies.
     pub(crate) unit_pad: bool,
+    /// Whether this is a top-level `sub` of the program declared ahead of the
+    /// `BEGIN`, which a parse-time install can take (ADR-20166 slice 4).
+    pub(crate) unit_sub: &'a dyn Fn(&str) -> bool,
 }
 
 /// The names `body`, the body of a unit-level statement-form `BEGIN`, uses,
@@ -113,6 +119,7 @@ pub(crate) fn begin_body_core_names(
     let mut names = Vec::new();
     let mut imported_names: Vec<String> = Vec::new();
     let mut caller_names: Vec<String> = Vec::new();
+    let mut unit_subs: Vec<String> = Vec::new();
     let mut note_caller = |name: String| {
         if !caller_names.contains(&name) {
             caller_names.push(name);
@@ -135,6 +142,13 @@ pub(crate) fn begin_body_core_names(
             if matches!(kind, NameKind::Term) && imported(name) {
                 if !imported_names.contains(name) {
                     imported_names.push(name.clone());
+                }
+                continue;
+            }
+            // A routine the program's top level declared ahead of it.
+            if matches!(kind, NameKind::Term) && (reach.unit_sub)(name) {
+                if !unit_subs.contains(name) {
+                    unit_subs.push(name.clone());
                 }
                 continue;
             }
@@ -203,6 +217,11 @@ pub(crate) fn begin_body_core_names(
             if !imported_names.contains(&name) {
                 imported_names.push(name);
             }
+        } else if (reach.unit_sub)(callee.as_str()) {
+            let name = callee.resolve();
+            if !unit_subs.contains(&name) {
+                unit_subs.push(name);
+            }
         } else if (reach.caller)(callee.as_str()) {
             note_caller(callee.resolve());
         } else {
@@ -214,6 +233,7 @@ pub(crate) fn begin_body_core_names(
         imported: imported_names,
         unit_vars,
         caller: caller_names,
+        unit_subs,
     })
 }
 
