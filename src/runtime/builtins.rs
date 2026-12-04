@@ -475,9 +475,9 @@ impl Interpreter {
             {
                 Err(Self::mop_macro_call_refuted(name, &args))
             }
-            // `&WHAT(x)` / `&HOW(x)`: a code reference has no compiled body yet.
-            // TODO: compile to bytecode -- `&NAME` should be a real `Sub` whose
-            // body is the method call (the Proposed ADR for #20164).
+            // `&WHAT(x)` / `&HOW(x)`: a code reference has no compiled body
+            // yet. ADR-20164 replaces this arm with a compiled `Sub` whose body
+            // is the method call.
             "WHAT" | "HOW" => self.call_method_with_values(args[0].clone(), name, vec![]),
             "__MUTSU_SET_META__" => {
                 if args.len() < 3 {
