@@ -14,16 +14,23 @@ use crate::ast_visit::{Visit, walk_expr, walk_stmt};
 /// variable declaration, a `use`
 /// the parse did not load (`use lib` included) other than an inert pragma, a
 /// `need` or an `import`.
+///
+/// With `skip_begins`, statement-form `BEGIN`s do not count: a statement whose
+/// nested `BEGIN` ran at parse time holds its replay there, and one that did
+/// not set the unit's flag itself when the parser kept it (ADR-20166).
 // Cost: O(n), n = size of `stmt`.
-pub(super) fn has_prologue_effect(stmt: &Stmt) -> bool {
-    let mut finder = Finder::default();
+pub(super) fn has_prologue_effect(stmt: &Stmt, skip_begins: bool) -> bool {
+    let mut finder = Finder {
+        found: false,
+        skip_begins,
+    };
     finder.visit_stmt(stmt);
     finder.found
 }
 
-#[derive(Default)]
 struct Finder {
     found: bool,
+    skip_begins: bool,
 }
 
 impl<'ast> Visit<'ast> for Finder {
@@ -40,9 +47,8 @@ impl<'ast> Visit<'ast> for Finder {
             Stmt::Phaser {
                 kind: PhaserKind::Begin,
                 ..
-            }
-            | Stmt::Need { .. }
-            | Stmt::Import { .. } => true,
+            } => !self.skip_begins,
+            Stmt::Need { .. } | Stmt::Import { .. } => true,
             // `will begin` (the parser keeps the phasers beside the declaration).
             Stmt::Ast(node) => matches!(
                 node.as_ref(),
