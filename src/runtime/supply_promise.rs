@@ -298,8 +298,8 @@ impl Interpreter {
             && e.is_react_done()
             && e.exception.is_none()
         {
-            // TODO: compile to bytecode -- the same by-name `done` call the
-            // stamped `whenever` callback path makes on its emitter.
+            // The emitter's native Supplier `done`, as the stamped `whenever`
+            // callback path above completes its emitter.
             result = self
                 .call_method_with_values(emitter, "done", vec![])
                 .map(|_| Value::NIL);
