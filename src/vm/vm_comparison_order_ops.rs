@@ -21,8 +21,20 @@ impl Interpreter {
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
         let caller_code = self.current_code;
-        let left = self.coerce_stringy_operand(left)?;
-        let right = self.coerce_stringy_operand(right)?;
+        // `eq` and its siblings compare the operands' Str values. A lazy
+        // Seq's Str is `...` even when its elements are finite; converting it
+        // before the shared binary/junction evaluator keeps that evaluator
+        // from pulling the sequence merely to compare two strings.
+        let left = if Self::lazy_compare_placeholder(&left) {
+            Value::str_from("...")
+        } else {
+            self.coerce_stringy_operand(left)?
+        };
+        let right = if Self::lazy_compare_placeholder(&right) {
+            Value::str_from("...")
+        } else {
+            self.coerce_stringy_operand(right)?
+        };
         // The utf8 decode is a property of the PAIR, not of either operand on
         // its own. Rakudo's comparators have a `(Blob:D, Blob:D)` candidate that
         // compares BYTES whatever the two Blob types are -- measured:
@@ -50,6 +62,15 @@ impl Interpreter {
             return Err(Self::buf_as_str_error(&right, "Stringy"));
         }
         Ok((left, right))
+    }
+
+    // Cost: O(1), one laziness flag read for a Seq or lazy list.
+    fn lazy_compare_placeholder(value: &Value) -> bool {
+        match value.view() {
+            ValueView::LazyList(list) => list.is_genuinely_lazy(),
+            ValueView::Seq(body) => body.is_lazy(),
+            _ => false,
+        }
     }
 
     /// `utf8` is the one Blob type with a working `.Str` (it decodes), so a
