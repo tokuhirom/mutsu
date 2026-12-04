@@ -389,8 +389,6 @@ impl Interpreter {
         // `.keep`/`.break`/`.vow` on it is X::Promise::Vowed.
         promise.mark_vowed();
         let ret = Value::promise(promise.clone());
-        let thread_interp = self.clone_for_thread_for_block(&block);
-
         let block = Self::strip_start_block_topics(block);
 
         // Pooled (ADR-0020 slice 1): `start` is the hottest spawner, and its
@@ -398,9 +396,10 @@ impl Interpreter {
         // grows instead of deadlocking. If no thread can be had for it at all
         // (ADR-0123), the promise breaks with a catchable X::AdHoc.
         let reject_promise = promise.clone();
-        let task = super::start_task::StartTask::new(thread_interp, block, promise);
-        crate::runtime::worker_pool::submit_or_reject(
-            move || task.run(),
+        self.cue_on_worker_or_reject(
+            move |thread_interp| {
+                super::start_task::StartTask::new(thread_interp, block, promise).run()
+            },
             move |err| {
                 let error_val = err
                     .to_runtime_error()

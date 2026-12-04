@@ -6,7 +6,7 @@
 //! `.id` call these ops on it. mutsu's `Thread` is native and is its own
 //! handle, so each op is the matching `Thread` operation on that one object —
 //! the same id allocation, the same spawn path (`spawn_thread_body`, with its
-//! `clone_for_thread`), the same join. There is no second way to start a thread.
+//! `spawn_clone`), the same join. There is no second way to start a thread.
 //!
 //! The one visible difference: Rakudo's handle is a `BOOTThread`, while mutsu
 //! hands back the `Thread` itself.

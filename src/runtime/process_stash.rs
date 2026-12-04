@@ -9,7 +9,7 @@
 //! never reached a thread that already existed.
 //!
 //! [`ProcessStash`] is that one store. Every interpreter of a lineage shares it
-//! (`clone_for_thread` hands the child an `Arc` clone), a process-level write
+//! (`spawn_clone` hands the child an `Arc` clone), a process-level write
 //! is published to it (and still mirrored into the writer's env, which the
 //! many native readers of `$*SPEC`/`$*CWD`/... consult directly), and a read
 //! that resolves to the process binding is redirected to it. "Resolves to the

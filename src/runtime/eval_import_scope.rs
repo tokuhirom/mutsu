@@ -77,7 +77,7 @@ impl Interpreter {
             Err(replaced) => {
                 // The env was replaced while the region ran. Spawning a thread
                 // (`start`, `Thread.start`) flattens a scoped env
-                // ([`Interpreter::clone_for_thread`]), which folds the import
+                // ([`Interpreter::spawn_clone`]), which folds the import
                 // layer into the one flat tier: the region is gone, its imports
                 // are plain by-name writes now, and the unit's own bookkeeping
                 // (`unit_env_imports`, the alias removal of

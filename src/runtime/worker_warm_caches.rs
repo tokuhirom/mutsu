@@ -2,7 +2,7 @@
 //! (ADR-17337).
 //!
 //! Every task a worker runs gets an interpreter forked from its spawner
-//! (`clone_for_thread`, ADR-0020's per-task contract), and that fork starts
+//! (`spawn_clone`, ADR-0020's per-task contract), and that fork starts
 //! with empty resolution caches. A task that runs the same code as the task
 //! before it then re-derives every answer the previous one already had --
 //! method resolution, constructor plans, MROs, multi candidates, compiled

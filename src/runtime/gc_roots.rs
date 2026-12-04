@@ -328,7 +328,7 @@ impl Interpreter {
             visitor.visit_value(&consumer.consumer_cb);
         }
         // `shared_vars` is genuinely live-shared across threads (not a
-        // per-thread snapshot — see `clone_for_thread`), so a `Promise`/
+        // per-thread snapshot — see `spawn_clone`), so a `Promise`/
         // `Channel`/container stored under a shared key is reachable from
         // every interpreter whose lineage reaches it. Walk the WHOLE chain
         // (ADR-0010): an ancestor lineage's entries are just as reachable from

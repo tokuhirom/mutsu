@@ -14,7 +14,7 @@
 //! ④/⑤), the registry collapses to a plain VM-owned field.
 //!
 //! Threading: registries are snapshot-cloned per thread (deep clone into a fresh
-//! `Arc`), matching the pre-existing `clone_for_thread` semantics — a `start {}`
+//! `Arc`), matching the pre-existing `spawn_clone` semantics — a `start {}`
 //! block sees the parent's declarations but its own new declarations do not leak
 //! back. `Value` is `Send + Sync` (all-`Arc` internals), so `Registry` is too.
 //!

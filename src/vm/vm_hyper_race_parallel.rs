@@ -2,10 +2,11 @@ use super::vm_control_ops::ForLoopSpec;
 use super::*;
 use crate::opcode::{CompiledCode, CompiledFns};
 
-/// What one hyper/race worker batch hands back: its interpreter, the batch
-/// result, and the stdout / stderr it produced.
+/// What one hyper/race worker batch hands back: its interpreter (none for a
+/// batch whose worker panicked), the batch result, and the stdout / stderr it
+/// produced.
 type HyperBatchOut = (
-    crate::runtime::Interpreter,
+    Option<crate::runtime::Interpreter>,
     Result<Vec<Value>, RuntimeError>,
     String,
     String,
@@ -136,19 +137,20 @@ impl Interpreter {
         let collect = spec.collect;
         let mut handles = Vec::with_capacity(batches.len());
         for batch in batches {
-            let mut vm = self.clone_for_thread();
             let task_code = code.clone();
             let task_spec = spec.clone();
             let task_fns = compiled_fns.clone();
             // The for-loop body is the enclosing frame's bytecode, so
-            // GetLocal slots must exist. `clone_for_thread` starts a
-            // fresh frame for `start {}` / Promise workers; copy the
-            // current locals (and upvalues) so the body can run here.
-            vm.locals.install_root_frame(&locals_snapshot);
-            vm.upvalues.clone_from(&self.upvalues);
+            // GetLocal slots must exist. A fork starts a fresh frame for
+            // `start {}` / Promise workers; copy the current locals (and
+            // upvalues) so the body can run there.
+            let task_locals = locals_snapshot.clone();
+            let task_upvalues = self.upvalues.clone();
             // Joined hyper/race fan-out belongs on the elastic worker pool
             // (ADR-0020 §3.6), not on one fresh OS thread per batch.
-            handles.push(crate::runtime::worker_pool::submit_joinable(move || {
+            handles.push(self.cue_on_worker_joinable(move |mut vm| {
+                vm.locals.install_root_frame(&task_locals);
+                vm.upvalues = task_upvalues;
                 let run = crate::vm::guard_worker_panic(|| {
                     vm.exec_for_loop_body(
                         &task_code, &task_spec, &batch, None, body_start, loop_end, &task_fns, 0,
@@ -274,16 +276,10 @@ impl Interpreter {
             .map(|chunk| chunk.to_vec())
             .collect();
         let num_batches = batches.len();
-        type ThreadResult = (
-            crate::runtime::Interpreter,
-            Result<Vec<Value>, RuntimeError>,
-            String,
-            String,
-        );
         let mut handles: std::collections::VecDeque<
-            crate::runtime::worker_pool::TaskHandle<ThreadResult>,
+            crate::runtime::worker_pool::TaskHandle<HyperBatchOut>,
         > = std::collections::VecDeque::with_capacity(num_batches);
-        let mut joined: Vec<ThreadResult> = Vec::with_capacity(num_batches);
+        let mut joined: Vec<HyperBatchOut> = Vec::with_capacity(num_batches);
         for batch in batches {
             // `:degree` bounds the batches in flight: join the oldest first.
             if let Some(limit) = in_flight {
@@ -292,16 +288,13 @@ impl Interpreter {
                     joined.push(self.join_hyper_batch(handle));
                 }
             }
-            let thread_interp = self.clone_for_thread();
             let block_clone = block.clone();
             let is_map_flag = is_map;
             // Pooled (ADR-0020 slice 3). Inter-batch synchronization (e.g.
             // Promises between items) still works: the submit-side starvation
             // check gives every batch its own worker, same concurrency as
             // thread-per-batch. Workers keep the large user-code stack.
-            handles.push_back(crate::runtime::worker_pool::submit_joinable(move || {
-                // CP-3 collapse: the cloned per-thread Interpreter *is* the Interpreter.
-                let mut vm = thread_interp;
+            handles.push_back(self.cue_on_worker_joinable(move |mut vm| {
                 let mut results = Vec::with_capacity(batch.len());
                 let mut error: Option<RuntimeError> = None;
                 for item in &batch {
@@ -354,7 +347,7 @@ impl Interpreter {
                     Some(e) => Err(e),
                     None => Ok(results),
                 };
-                (vm, final_result, output, stderr)
+                (Some(vm), final_result, output, stderr)
             }));
         }
         let mut all_results = Vec::with_capacity(items.len());
@@ -493,7 +486,7 @@ impl Interpreter {
     ) -> HyperBatchOut {
         crate::gc::block_quiescent(|| handle.join()).unwrap_or_else(|_| {
             (
-                self.clone_for_thread(),
+                None,
                 Err(RuntimeError::new("Thread panicked in hyper/race")),
                 String::new(),
                 String::new(),
