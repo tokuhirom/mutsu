@@ -35,16 +35,15 @@ impl Interpreter {
             || source == "_"
             || source.starts_with("__")
             || source.starts_with(['@', '%', '&', '!', '.', '*', '?', '^', '='])
-            || crate::qualified::is_qualified_str(source)
         {
             return None;
         }
-        // A read-only binding (`sub f($x) { given $x { ... } }`) keeps the
-        // value topic, whose read-only mark makes `$_ = ...` die as it should.
-        if self.name_is_readonly_binding_for(source, crate::symbol::Symbol::lookup(source)) {
-            return None;
-        }
         let Some(slot) = source_slot.filter(|s| *s != u32::MAX) else {
+            if crate::qualified::is_qualified_str(source)
+                || self.name_is_readonly_binding_for(source, crate::symbol::Symbol::lookup(source))
+            {
+                return None;
+            }
             // Not a local of this frame: an enclosing routine's lexical, seen
             // through the env. Its container is that env entry, promoted to a
             // shared cell in place (as `substr-rw` on a captured outer does).
@@ -57,6 +56,23 @@ impl Interpreter {
             return self.capture_outer_scalar_cell(source);
         };
         if code.locals.get(slot as usize).map(String::as_str) != Some(source) {
+            return None;
+        }
+        // The slot's pre-interned name is the symbol a by-text lookup of
+        // `source` would find, so the two checks below need no lookup.
+        let sym = code.locals_sym.get(slot as usize).copied();
+        if sym.map_or_else(
+            || crate::qualified::is_qualified_str(source),
+            crate::qualified::is_qualified,
+        ) {
+            return None;
+        }
+        // A read-only binding (`sub f($x) { given $x { ... } }`) keeps the
+        // value topic, whose read-only mark makes `$_ = ...` die as it should.
+        if self.name_is_readonly_binding_for(
+            source,
+            sym.or_else(|| crate::symbol::Symbol::lookup(source)),
+        ) {
             return None;
         }
         // The tag must describe this topic (see `given_source_holds`).

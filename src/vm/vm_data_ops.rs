@@ -510,7 +510,12 @@ impl Interpreter {
             .0;
         // The parameter aliases the caller's container, whose descriptor names
         // the caller's variable: `$x.VAR.name` in the callee is `$a` (#11196).
-        crate::value::name_container_cell(&cell, &self.resolve_alias_root(name));
+        // A cell named already keeps its name, so the alias-root walk (an env
+        // probe, and a chain walk for a sigilless alias) runs only for an
+        // unnamed one.
+        if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+            crate::value::name_container_cell(&cell, &self.resolve_alias_root(name));
+        }
         cell
     }
 
