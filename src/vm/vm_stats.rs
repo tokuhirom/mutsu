@@ -122,14 +122,6 @@ static PARAM_DEFAULT_CONSTS: AtomicU64 = AtomicU64::new(0);
 // instead of the general binder.
 static PARAM_DEFAULT_PROLOGUE: AtomicU64 = AtomicU64::new(0);
 
-// Constant-pool interning (ADR-0006 §2.4). `CONST_POOL_ADDS` counts every
-// `CompiledCode::add_constant` call, `CONST_POOL_DEDUP_HITS` the ones that
-// reused an existing slot instead of pushing a copy. Compile-time counters:
-// they are fully accumulated before the program runs (plus whatever EVAL and
-// runtime-compiled blocks add later).
-static CONST_POOL_ADDS: AtomicU64 = AtomicU64::new(0);
-static CONST_POOL_DEDUP_HITS: AtomicU64 = AtomicU64::new(0);
-
 // ADR-0016 P2 diagnostics: how often a stored regex capture node
 // (`Arc<RegexCaptures>`) is mutated through `Arc::make_mut` while shared
 // (strong_count > 1), which deep-clones the entire descendant subtree. The
@@ -1097,17 +1089,6 @@ pub(crate) fn record_env_flush(slots: u64) {
     }
 }
 
-#[inline]
-/// Record one `add_constant` call; `deduped` = it reused an existing pool slot.
-pub(crate) fn record_const_add(deduped: bool) {
-    if enabled() {
-        CONST_POOL_ADDS.fetch_add(1, Ordering::Relaxed);
-        if deduped {
-            CONST_POOL_DEDUP_HITS.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-}
-
 /// Print a one-line summary of Interpreter fallback statistics to stderr.
 ///
 /// No-op unless `MUTSU_VM_STATS` is set. Counts aggregate across worker threads
@@ -1178,8 +1159,7 @@ pub(crate) fn dump() {
     eprintln!(
         "[mutsu vm-stats] param-defaults: evaluated={default_evals} (eval_block_value of the default AST) constant={default_consts} (immutable literal bound directly) prologue={default_prologue} (evaluated in the method frame by the fast binder)"
     );
-    let const_adds = CONST_POOL_ADDS.load(Ordering::Relaxed);
-    let const_hits = CONST_POOL_DEDUP_HITS.load(Ordering::Relaxed);
+    let (const_adds, const_hits) = crate::const_pool_stats::snapshot();
     let const_pct = if const_adds == 0 {
         0.0
     } else {

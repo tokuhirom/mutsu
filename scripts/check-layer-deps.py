@@ -59,7 +59,7 @@ LOWER = [
     "known_compound_types.rs", "builtin_enum_consts.rs",
     "core_infix_names.rs", "c_types.rs",
     # Parameter-binding shapes the bytecode and closures carry (#10779).
-    "param_bind_shape.rs",
+    "param_bind_shape.rs", "const_pool_stats.rs", "routine_scans.rs",
     # The RakuAST frontend: the parser builds its nodes and lowers them where
     # they are built (ADR-15760), so it is a lower layer too. It sits above the
     # parser, which it may name.

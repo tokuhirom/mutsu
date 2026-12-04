@@ -5983,8 +5983,8 @@ pub(crate) fn compiled_routine_metadata(
             None => Some(false),
         },
         body_facts: crate::ast::RoutineBodyFacts {
-            needs_interpreter: crate::runtime::Interpreter::function_body_needs_interpreter(body),
-            declares_state: crate::runtime::Interpreter::function_body_declares_state(body),
+            needs_interpreter: crate::routine_scans::declares_type_at_top(body),
+            declares_state: crate::routine_scans::declares_state(body),
             uses_return_rw: body_uses_return_rw(body),
             result_is_decontainerized: crate::ast::result_decont::result_is_decontainerized(
                 &effective_param_defs,
@@ -6016,7 +6016,7 @@ pub(crate) fn compiled_routine_metadata(
 /// caller a container without the `is rw` trait (ADR-0059).
 // Cost: O(n), n = size of `stmts` outside nested code objects.
 pub(crate) fn body_uses_return_rw(stmts: &[Stmt]) -> bool {
-    crate::compiler::routine_scans::uses_return_rw(stmts)
+    crate::routine_scans::uses_return_rw(stmts)
 }
 
 fn implicit_legacy_param(name: &str) -> ParamDef {
@@ -6334,7 +6334,7 @@ fn compile_method_decls(body: &[Stmt]) -> Vec<CompiledMethodDecl> {
 /// `sub say-coloured(... --> True)` returns `True` from inside an `if`).
 // Cost: O(n), n = size of the routine's own scope (blocks are not entered).
 pub(crate) fn body_contains_non_nil_return(stmts: &[Stmt]) -> bool {
-    crate::compiler::routine_scans::has_non_nil_return(stmts)
+    crate::routine_scans::has_non_nil_return(stmts)
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -10216,7 +10216,7 @@ impl CompiledCode {
             None => self
                 .locals
                 .get(idx)
-                .map(|n| crate::runtime::sigilless_alias_key(n)),
+                .map(|n| crate::meta_ns::MetaNs::SigillessAlias.key_for_str(n)),
         }
     }
 
@@ -10228,7 +10228,7 @@ impl CompiledCode {
             None => self
                 .locals
                 .get(idx)
-                .map(|n| crate::runtime::sigilless_readonly_key(n)),
+                .map(|n| crate::meta_ns::MetaNs::SigillessReadonly.key_for_str(n)),
         }
     }
 
@@ -10540,8 +10540,8 @@ impl CompiledCode {
             }
         }
         for (desc, name) in self.binding_descs.iter_mut().zip(self.locals.iter()) {
-            desc.alias_sym = Some(crate::runtime::sigilless_alias_key(name));
-            desc.readonly_sym = Some(crate::runtime::sigilless_readonly_key(name));
+            desc.alias_sym = Some(crate::meta_ns::MetaNs::SigillessAlias.key_for_str(name));
+            desc.readonly_sym = Some(crate::meta_ns::MetaNs::SigillessReadonly.key_for_str(name));
         }
     }
 
@@ -14294,18 +14294,18 @@ impl CompiledCode {
             let idx = self.constants.len() as u32;
             self.push_const_sym(&value);
             self.constants.push(value);
-            crate::vm::vm_stats::record_const_add(false);
+            crate::const_pool_stats::record_const_add(false);
             return idx;
         };
         if let Some(&idx) = self.const_index.get(&key) {
-            crate::vm::vm_stats::record_const_add(true);
+            crate::const_pool_stats::record_const_add(true);
             return idx;
         }
         let idx = self.constants.len() as u32;
         self.push_const_sym(&value);
         self.constants.push(value);
         self.const_index.insert(key, idx);
-        crate::vm::vm_stats::record_const_add(false);
+        crate::const_pool_stats::record_const_add(false);
         idx
     }
 

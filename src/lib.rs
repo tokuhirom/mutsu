@@ -19,6 +19,7 @@ pub(crate) mod compile_time_loader;
 mod compiled_lazy;
 mod compiled_operator;
 mod compiler;
+pub(crate) mod const_pool_stats;
 pub(crate) mod core_infix_names;
 pub(crate) mod core_type_names;
 pub(crate) mod coverage_log;
@@ -75,6 +76,7 @@ pub(crate) mod regex_tree;
 #[cfg(feature = "native")]
 pub mod repl;
 pub(crate) mod repl_core;
+pub(crate) mod routine_scans;
 mod runtime;
 pub(crate) mod scan_cache;
 mod scope;

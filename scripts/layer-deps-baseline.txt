@@ -7,7 +7,7 @@
 #   scripts/check-layer-deps.py --update
 
 src/gc/stw.rs                               2
-src/opcode.rs                              22
+src/opcode.rs                              11
 src/parser/primary/container/allomorph.rs   2
 src/parser/primary/regex/adverbs.rs         1
 src/parser/stmt/class/grammar_module.rs     1
