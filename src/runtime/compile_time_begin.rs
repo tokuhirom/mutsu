@@ -12,6 +12,7 @@
 use super::*;
 use crate::compile_time_loader::BeginOutcome;
 
+
 thread_local! {
     /// The kind of the innermost parse with a loader on this thread: only the
     /// program's and a `Str.AST` unit's unit-level `BEGIN`s run at parse time
@@ -336,6 +337,10 @@ impl Interpreter {
         }
         // A `BEGIN` block has its own `$!` and `$/`: what a `try` or a match
         // in it sets does not reach the unit's.
+        // The routines the body declares itself are lexical to its block: what
+        // they register is taken out again after the run (ADR-20166).
+        let own_routines = (!closed.own_subs.is_empty())
+            .then(|| self.snapshot_routine_names(&closed.own_subs));
         let saved_specials: Vec<(&str, Option<Value>)> = ["!", "/"]
             .into_iter()
             .map(|name| (name, self.env.get(name).cloned()))
@@ -345,6 +350,9 @@ impl Interpreter {
         } else {
             self.run_top(&code, &compiled_fns)
         };
+        if let Some(snapshot) = own_routines {
+            self.restore_routine_names(&closed.own_subs, snapshot);
+        }
         for (name, previous) in saved_specials {
             match previous {
                 Some(previous) => {
@@ -483,28 +491,4 @@ impl Interpreter {
         bare.chars().next().is_some_and(char::is_alphabetic)
     }
 
-    /// The value a plain `my` variable named `name` (the compiler's name:
-    /// `x`, `@a`, `%h`) holds before anything is assigned to it.
-    // Cost: O(1).
-    /// A new unit-pad container for the unit variable `name` (ADR-20166 §2.1),
-    /// in its static state: a Scalar cell holding `Any`, an empty `Array` or
-    /// `Hash`. An array's or a hash's node is its container: every copy of
-    /// the value writes through to it (ADR-16595).
-    // Cost: O(1).
-    fn unit_pad_container(name: &str) -> Value {
-        match name.as_bytes().first() {
-            Some(b'@' | b'%') => Self::parse_time_var_start(name),
-            _ => Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
-                Self::parse_time_var_start(name),
-            ))),
-        }
-    }
-
-    fn parse_time_var_start(name: &str) -> Value {
-        match name.as_bytes().first() {
-            Some(b'@') => Value::real_array(Vec::new()),
-            Some(b'%') => Value::hash(crate::value::HashData::default()),
-            _ => Value::package(crate::symbol::Symbol::intern("Any")),
-        }
-    }
 }

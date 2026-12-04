@@ -77,6 +77,7 @@ pub(crate) mod module_merge;
 mod main_unit_routines;
 mod repl_session_scope;
 pub(crate) mod compile_time_begin;
+mod compile_time_begin_pad;
 pub(crate) mod compile_time_slang;
 mod compile_time_sub;
 pub(crate) mod compile_time_use;
