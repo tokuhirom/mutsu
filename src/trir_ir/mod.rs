@@ -174,7 +174,7 @@ pub(crate) struct TrParam {
     pub(crate) kind: TrKind,
     /// `is rw`. Only a native parameter may be `is rw` in Stage 1; the callee
     /// reads the caller's slot in, and writes it back on every exit
-    /// ([`entry`]).
+    /// ([`trir::entry`](crate::trir::entry)).
     pub(crate) is_rw: bool,
     /// The declared type's spelling, for the boundary coercion's error
     /// message. Empty when unconstrained.
