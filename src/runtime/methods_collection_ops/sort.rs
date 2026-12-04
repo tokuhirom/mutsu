@@ -838,6 +838,17 @@ pub(crate) fn sort_value_generic(
     if positionals.next().is_some() || first.is_some_and(is_non_callable_sort_arg) {
         return Err(sort_no_match(&target, args));
     }
+    // `:k` (the sorted indices) belongs to `List.sort` / `Seq.sort`. A
+    // receiver whose `sort` is `Any`'s (a Range, a Hash, a Set, a Str, ...)
+    // swallows it in that candidate's `*%_` and sorts as usual (#20219).
+    if return_indices && !sort_honours_k(&target) {
+        let args: Vec<Value> = args
+            .iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(key, _) if key == "k"))
+            .cloned()
+            .collect();
+        return sort_value_generic(caller, target, &args);
+    }
     let arity = caller.callable_arity(callable.as_ref())?;
     let callable_ref = callable.as_ref();
 
@@ -961,6 +972,16 @@ pub(crate) fn sort_value_generic(
         // above.) mutsu previously returned the scalar unchanged.
         _ => Ok(Value::seq(vec![target.clone()])),
     }
+}
+
+/// Whether `target`'s `sort` is `List.sort` / `Seq.sort`, the candidates that
+/// take `:k`: a list, an array or a sequence.
+// Cost: O(1).
+fn sort_honours_k(target: &Value) -> bool {
+    matches!(
+        target.view(),
+        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
+    )
 }
 
 /// Build a `key => weight` pair for a Set/Bag/Mix element, preserving the
