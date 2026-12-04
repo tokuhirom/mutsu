@@ -97,6 +97,7 @@ pub(crate) mod static_str;
 mod static_str_set;
 mod stats_gate;
 mod str_scan;
+pub(crate) mod supply_serialize;
 pub mod symbol;
 pub(crate) mod term_names;
 pub(crate) mod thread_compat;

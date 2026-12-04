@@ -28,7 +28,7 @@
 
 use super::*;
 use crate::gc::ErasedGc;
-use crate::runtime::native_methods::SupplyTicket;
+use crate::supply_serialize::SupplyTicket;
 use std::cell::RefCell;
 
 /// One entry of a promise's subscriber list, in registration order.
@@ -119,7 +119,7 @@ fn reserve(subscribers: Vec<Subscriber>) -> Vec<Ready> {
         .map(|s| match s {
             Subscriber::Callback(waiter, group) => Ready::Callback(
                 waiter,
-                group.map(crate::runtime::native_methods::reserve_supply_serialize),
+                group.map(crate::supply_serialize::reserve_supply_serialize),
             ),
             Subscriber::Wake(ticket) => Ready::Wake(ticket),
             Subscriber::Traced(waiter) => Ready::Callback(waiter.into_waiter(), None),
@@ -524,7 +524,7 @@ impl SharedPromise {
                 waiter(status, result, output, stderr);
                 return true;
             };
-            let ticket = crate::runtime::native_methods::reserve_supply_serialize(group);
+            let ticket = crate::supply_serialize::reserve_supply_serialize(group);
             crate::scheduler_host::submit(move || {
                 // Held across the callback, exactly as in `dispatch_builtin`.
                 let _serialize_guard = ticket.redeem();
