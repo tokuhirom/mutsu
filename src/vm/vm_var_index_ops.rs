@@ -2702,12 +2702,23 @@ impl Interpreter {
                 } else {
                     crate::runtime::utils::value_to_list(&index)
                 };
+                // A built-in positional instance (a `Blob`, a `Buf`) answers
+                // each read from its `AT-POS` row, as `$b.AT-POS($i)` does
+                // through the method op, unless user code overrides it; the
+                // compiled-method entry asks no row and fell to the by-name
+                // dispatcher once per index (#20195).
+                let at_pos = crate::sym!("AT-POS");
+                let rows_answer = !self.native_lever_a_user_override_sym(&target, at_pos);
                 let mut results = Vec::with_capacity(indices.len());
                 for i in indices {
-                    results.push(
-                        self.try_compiled_method_or_interpret(target.clone(), "AT-POS", vec![i])
-                            .unwrap_or(Value::NIL),
-                    );
+                    let read = match rows_answer
+                        .then(|| self.try_native_method(&target, at_pos, std::slice::from_ref(&i)))
+                        .flatten()
+                    {
+                        Some(read) => read,
+                        None => self.try_compiled_method_or_interpret(target.clone(), "AT-POS", vec![i]),
+                    };
+                    results.push(read.unwrap_or(Value::NIL));
                 }
                 Value::array_with_kind(
                     crate::gc::Gc::new(crate::value::ArrayData::new(results)),
