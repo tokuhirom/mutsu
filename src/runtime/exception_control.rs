@@ -191,13 +191,30 @@ impl Interpreter {
             }
             _ => target.clone(),
         };
-        self.exception_control(&target, "throw")
+        self.raise_exception(&target, "throw", false)
     }
 
+    /// `throw` / `rethrow` / `die` / `fail` / `resume` on an exception. A
+    /// plain `.throw` stamps the exception with this throw site's frames, a
+    /// re-throw included; `.rethrow` keeps the ones it has (#20191).
+    // Cost: as [`Self::raise_exception`].
     pub(crate) fn exception_control(
         &mut self,
         target: &Value,
         method: &str,
+    ) -> Result<Value, RuntimeError> {
+        self.raise_exception(target, method, method == "throw")
+    }
+
+    /// [`Self::exception_control`], with `restamp` saying whether a backtrace
+    /// the exception already carries is replaced by this throw site's.
+    // Cost: O(d + m + s), d = the class's MRO length, m = chars of the
+    // message, s = routine-stack depth when a backtrace is built.
+    fn raise_exception(
+        &mut self,
+        target: &Value,
+        method: &str,
+        restamp: bool,
     ) -> Result<Value, RuntimeError> {
         if method == "resume" {
             return Err(RuntimeError::resume_signal());
@@ -207,7 +224,7 @@ impl Interpreter {
         if method == "fail" {
             return self.builtin_fail(std::slice::from_ref(target));
         }
-        let target = self.with_throw_site_backtrace(target, method);
+        let target = self.with_throw_site_backtrace(target, method, restamp);
         let cn = match target.view() {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             _ => String::new(),
@@ -314,13 +331,31 @@ impl Interpreter {
         Some(Err(err))
     }
 
+    /// `die $exception` throws it as `.throw` does, stamping it with this
+    /// throw site's frames: forget the backtrace an earlier throw left, so the
+    /// `die` site attaches its own (#20191). A `Failure` keeps its origin.
+    // Cost: O(d), d = the class's MRO length.
+    pub(crate) fn forget_earlier_throw_site(&mut self, value: &Value) {
+        if !self.value_is_exception_instance(value) {
+            return;
+        }
+        if let ValueView::Instance { class_name, attributes, .. } = value.view()
+            && !crate::value::failure_class::is_failure_class(class_name)
+            && attributes.contains_key("backtrace")
+        {
+            attributes.with_map_mut(|map| {
+                map.remove("backtrace");
+            });
+        }
+    }
+
     /// A built-in exception raised by a method call carries the frames of the
     /// call site, written into the exception itself (Rakudo's `throw` sets
     /// the invocant's backtrace, so `$e.throw; $e === $!`), as the `die`/`fail` opcodes give theirs (so
-    /// `.backtrace.list` is not empty). One that already has a backtrace (a
-    /// rethrow) keeps it.
+    /// `.backtrace.list` is not empty). One that already has a backtrace keeps
+    /// it unless `restamp` (a plain `.throw`, which rakudo re-stamps).
     // Cost: O(s), s = routine-stack depth, when a backtrace is built.
-    fn with_throw_site_backtrace(&mut self, target: &Value, method: &str) -> Value {
+    fn with_throw_site_backtrace(&mut self, target: &Value, method: &str, restamp: bool) -> Value {
         // By the MRO, not the spelling: a user `class E is Exception`, or an
         // `X::...` class declared inside a package (`Mod::X::Denied`), is an
         // exception too (#19244, Rakuish's `X::Rakuish::*`).
@@ -335,7 +370,7 @@ impl Interpreter {
         else {
             return target.clone();
         };
-        if attributes.as_map().contains_key("backtrace") {
+        if !restamp && attributes.as_map().contains_key("backtrace") {
             return target.clone();
         }
         let mut attrs = attributes.as_map().clone();
