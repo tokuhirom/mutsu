@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ratchet on constructing an `Interpreter` outside the places that need one.
+"""Ban on constructing an `Interpreter` outside the places that need one.
 
 An `Interpreter` is a whole runtime: `Interpreter::new()` reads the process
 environment into `%*ENV`, seeds the IO handle table, and installs the builtin
@@ -9,20 +9,18 @@ the wrong runtime: not the caller's env, registry, pragmas, or IO handles.
 `builtins::methods_narg::buf::eval_whatever_code` did exactly that for every
 `$buf.subbuf(*-2)` until #10118 removed it.
 
-Legitimate construction sites are few:
+Construction is banned outside two files (#20184):
 
-  * process entry points, through the one entry builder
-    (`src/runtime/entry_builder.rs`: `main.rs`, `lib.rs`, the REPL, `--doc`);
-  * forking the interpreter for work another thread runs (`spawn_clone`),
-    since each thread owns its interpreter: only `runtime/worker_cue.rs`
-    forks, for a `$*SCHEDULER` pool worker or a callback (#20184).
+  * `src/runtime/entry_builder.rs`: the one builder of a process entry's
+    interpreter (`Interpreter::for_entry`: `main.rs`, `lib.rs`, the REPL,
+    `--doc`);
+  * `src/runtime/worker_cue.rs`: the one place that forks the interpreter
+    (`spawn_clone`) for work another thread runs, a `$*SCHEDULER` pool
+    worker's cue or a callback's fork, since each thread owns its interpreter.
 
-All of them are listed with their per-file counts in
-scripts/interp-construction-allowlist.txt. A new site anywhere else, or a
-higher count in a listed file, fails. A count that falls must be re-cut, so the list only ever shrinks:
+A construction site anywhere else fails:
 
     scripts/check-interp-construction.py              # check
-    scripts/check-interp-construction.py --update     # re-cut after removing a site
     scripts/check-interp-construction.py --self-test
 
 To call a closure from runtime code, run its compiled bytecode on the
@@ -44,7 +42,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
-ALLOWLIST = ROOT / "scripts" / "interp-construction-allowlist.txt"
+# The only files that may construct an `Interpreter` (see the module docs).
+ALLOWED_FILES = frozenset({
+    "src/runtime/entry_builder.rs",
+    "src/runtime/worker_cue.rs",
+})
 
 _spec = importlib.util.spec_from_file_location(
     "panic_surface", ROOT / "scripts" / "check-panic-surface.py"
@@ -84,41 +86,6 @@ def current_counts() -> dict[str, int]:
     return counts
 
 
-def read_allowlist() -> tuple[dict[str, int], dict[str, str]]:
-    counts: dict[str, int] = {}
-    notes: dict[str, str] = {}
-    for line in ALLOWLIST.read_text(encoding="utf-8").splitlines():
-        body = line.split("#", 1)[0].strip()
-        if not body:
-            continue
-        path, n = body.split()[:2]
-        counts[path] = int(n)
-        if "#" in line:
-            notes[path] = line.split("#", 1)[1].strip()
-    return counts, notes
-
-
-HEADER = """\
-# Allowed `Interpreter` construction sites, per file (see
-# scripts/check-interp-construction.py). Format: <path> <count>  # <why>
-# Counts may only go down. Re-cut with
-#   scripts/check-interp-construction.py --update
-# after removing a site. Adding a site or a file means editing this list by
-# hand, which a reviewer sees: say why the new site cannot run on the caller's
-# interpreter.
-"""
-
-
-def write_allowlist(counts: dict[str, int], notes: dict[str, str]) -> None:
-    width = max((len(p) for p in counts), default=0)
-    lines = [HEADER]
-    for path in sorted(counts):
-        note = notes.get(path, "")
-        row = f"{path.ljust(width)} {counts[path]:>2}"
-        lines.append(f"{row}  # {note}" if note else row)
-    ALLOWLIST.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
 def self_test() -> int:
     snippet = """
 fn a() { let i = Interpreter::new(); }
@@ -156,36 +123,17 @@ def main(argv: list[str]) -> int:
     if "--self-test" in argv:
         return self_test()
     current = current_counts()
-    allowed, notes = read_allowlist()
-    if "--update" in argv:
-        grown = {p: n for p, n in current.items() if n > allowed.get(p, 0)}
-        if grown:
-            for p, n in sorted(grown.items()):
-                print(f"check-interp-construction: {p} has {n} (allowed {allowed.get(p, 0)});"
-                      " --update only shrinks the list -- add the site by hand", file=sys.stderr)
-            return 1
-        write_allowlist(current, notes)
-        print(f"interp-construction allowlist re-cut: {sum(current.values())} sites in {len(current)} files")
-        return 0
-
-    failed = False
-    for path in sorted(set(current) | set(allowed)):
-        n, a = current.get(path, 0), allowed.get(path, 0)
-        if n > a:
-            failed = True
-            print(f"check-interp-construction: {path}: {n} Interpreter construction site(s), "
-                  f"allowed {a}", file=sys.stderr)
-        elif n < a:
-            failed = True
-            print(f"check-interp-construction: {path}: fell from {a} to {n} -- re-cut:\n"
-                  "  scripts/check-interp-construction.py --update", file=sys.stderr)
-    if failed:
+    banned = {p: n for p, n in current.items() if p not in ALLOWED_FILES}
+    if banned:
+        for path, n in sorted(banned.items()):
+            print(f"check-interp-construction: {path}: {n} Interpreter construction site(s); "
+                  "only the entry builder and worker_cue.rs may build one", file=sys.stderr)
         print(__doc__.split("\n\n", 2)[1], file=sys.stderr)
         print("\n  See scripts/check-interp-construction.py for where to call code instead.",
               file=sys.stderr)
         return 1
-    print(f"check-interp-construction: {sum(current.values())} sites in {len(current)} files "
-          "(all allowlisted)")
+    print(f"check-interp-construction: {sum(current.values())} sites, all in "
+          f"{len(current)} allowed file(s)")
     return 0
 
 
