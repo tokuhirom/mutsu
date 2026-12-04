@@ -1,6 +1,6 @@
 # ADR-13370: A class a slang production installs reaches the importing unit by replay
 
-- **Status**: Accepted (amended 2026-11-09: the replay is of the metamodel calls, not of the production, see §3a)
+- **Status**: Superseded by [ADR-17558](17558-compile-time-use-loads-in-the-program-interpreter.md) §7.20 (2026-12-03): every slang runs on the program interpreter, so nothing is replayed (was: Accepted, amended 2026-11-09)
 - **Date**: 2026-11-08
 - **Issue**: [#13370](https://github.com/tokuhirom/mutsu/issues/13370) (Qwiratry `aggsub`)
 - **Related**: ADR-15762 (slangs by execution), ADR-0026

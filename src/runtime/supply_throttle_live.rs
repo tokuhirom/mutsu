@@ -53,10 +53,9 @@ impl Interpreter {
             positionals.get(1).filter(|_| block.is_none()).map(Value::to_f64).unwrap_or(0.0).max(0.0),
         );
         let out_sid = next_supplier_id();
-        let mut thread_interp = self.clone_for_thread();
         let waker = crate::value::waker::ReactWaker::new();
         let sink_id = supplier_sink_register(source_id, 0, &waker, true);
-        crate::runtime::worker_pool::submit(move || {
+        self.cue_on_worker(move |mut thread_interp| {
             let mut queue: std::collections::VecDeque<Value> = std::collections::VecDeque::new();
             let running = Arc::new(AtomicUsize::new(0));
             let mut window_start = crate::thread_compat::Instant::now();
@@ -100,11 +99,10 @@ impl Interpreter {
                             running.fetch_add(1, Ordering::AcqRel);
                             let promise = SharedPromise::new();
                             emit_on(&mut thread_interp, out_sid, Value::promise(promise.clone()));
-                            let mut job_interp = thread_interp.clone_for_thread_for_block(block);
                             let block = block.clone();
                             let running = Arc::clone(&running);
                             let job_waker = waker.clone();
-                            crate::runtime::worker_pool::submit(move || {
+                            thread_interp.cue_on_worker(move |mut job_interp| {
                                 match job_interp.call_supply_callback(block, vec![v]) {
                                     Ok(result) => promise.keep(result, String::new(), String::new()),
                                     Err(err) => {

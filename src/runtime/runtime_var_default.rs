@@ -22,7 +22,7 @@ use crate::meta_ns::MetaNs;
 ///
 /// Process-global rather than per-interpreter for the reason
 /// `ENV_TYPE_CONSTRAINT_SEEN` is: an interpreter that adopts another one's env
-/// (nested EVAL, `clone_for_thread`) inherits its `__mutsu_var_default::*` keys
+/// (nested EVAL, `spawn_clone`) inherits its `__mutsu_var_default::*` keys
 /// but starts with fresh fields. An over-set only makes the (correct) probe run.
 static VAR_DEFAULT_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

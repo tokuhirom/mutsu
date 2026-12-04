@@ -325,6 +325,9 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
         // `uniprop($x)` is `$x.uniprop` -- one implementation.
         // Cost: O(1) (a table lookup).
         "uniprop" => crate::builtins::method_table::scalars::unicode::uniprop(arg, &[]),
+        // `uniprops($x)` is `$x.uniprops` -- one implementation.
+        // Cost: O(n), n = chars of the string (a table lookup each).
+        "uniprops" => crate::builtins::method_table::scalars::unicode::uniprops(arg, &[]),
         "is-prime" => Some(crate::builtins::methods_0arg::coercion::value_is_prime(arg)),
         // `unival($x)` / `univals($x)` are `$x.unival` / `$x.univals` -- one
         // implementation.

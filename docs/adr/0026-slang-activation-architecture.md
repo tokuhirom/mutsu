@@ -2,7 +2,9 @@
 
 - Status: Accepted, implemented (approved 2026-08-11; the full campaign —
   §2.1 → §2.2 → §2.3 → §2.4, in dependency order — landed as four PRs across
-  2026-08-11/12; see "Outcome" below)
+  2026-08-11/12; see "Outcome" below). §2.1's separate activation interpreter
+  is superseded by [ADR-17558](17558-compile-time-use-loads-in-the-program-interpreter.md)
+  §7.20 (2026-12-03): the program interpreter loads the slang at parse time
 - Date: 2026-08-11
 - Deciders: tokuhirom, Claude
 - Related: [BATTERIES.md](../../BATTERIES.md) §1 (rung 2: grow the interpreter

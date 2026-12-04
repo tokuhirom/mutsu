@@ -1,12 +1,12 @@
-//! Parse-time slang activation (ADR-0026 §2.1/§2.2, extended by ADR-0091).
+//! Parse-time slang activation (ADR-0026 §2.2, extended by ADR-0091).
 //!
 //! When the parser meets `use X` where module X activates a slang — its source
-//! either directly `use`s Slangify or calls `$*LANG.define_slang` itself — it
-//! runs X's whole load, mainline plus `sub EXPORT` (or the Slangify-generated
-//! inner `&EXPORT`), in a fresh [`Interpreter`] on a fresh thread with a
-//! compile-time `$*LANG` object bound. Slangify's inner EXPORT calls
-//! `$*LANG.define_slang('MAIN', $*LANG.slang_grammar('MAIN').^mixin($role),
-//! ...)`; `define_slang` then does two things with the roles' declared rules:
+//! either directly `use`s Slangify or calls `$*LANG.define_slang` itself — the
+//! program interpreter loads X at parse time with a compile-time `$*LANG`
+//! object bound (ADR-17558 slice 4, `compile_time_slang.rs`). Slangify's inner
+//! EXPORT calls `$*LANG.define_slang('MAIN',
+//! $*LANG.slang_grammar('MAIN').^mixin($role), ...)`; `define_slang` then does
+//! two things with the roles' declared rules:
 //!
 //! - a rule that **overrides** an existing grammar rule maps onto a parser
 //!   mode or an L10N vocabulary entry (`apply_slang_overrides`), erroring hard
@@ -14,10 +14,9 @@
 //! - a `package_declarator:sym<name>` candidate **adds** a package declarator,
 //!   read out of the candidate by [`super::slang_declarator`] (ADR-0091).
 //!
-//! Both travel back to the parser via the thread's return value
-//! ([`SlangActivation`]); the fresh thread means the in-progress outer parse's
-//! thread-local state is untouched — no save/restore of parser state is
-//! needed at all.
+//! Both reach the parser as the `use`'s recorded activation
+//! (`crate::slang_link::SlangActivation`). ADR-0026 §2.1 ran this load in a
+//! separate interpreter on its own thread; ADR-17558 §7.20 retired it.
 //!
 //! The `$*LANG` object graph is deliberately minimal (ADR-0026 §4 rejects
 //! executing the Rakudo-internal token bodies, and ADR-0091 keeps the
@@ -29,7 +28,7 @@
 use super::*;
 use crate::runtime::slang_declarator::{declarator_keyword, delegates_to_package_def};
 pub(crate) use crate::slang_link::{
-    SlangActivation, SlangDeclarator, SlangRuleOverride, SlangUseArg,
+    SlangDeclarator, SlangRuleOverride, SlangUseArg,
 };
 use crate::value::ValueView;
 
@@ -51,14 +50,6 @@ pub(crate) fn is_slang_handle_class(class_name: &str) -> bool {
     class_name == COMP_LANG_CLASS || class_name.starts_with("Mutsu::Slang::")
 }
 
-/// The thread name marks the activation sub-interpreter, so the parser hook
-/// can refuse to recurse from inside one (a slang module chain that somehow
-/// names another slang-activating module).
-pub(crate) const ACTIVATION_THREAD_NAME: &str = "mutsu-slang-activation";
-
-/// The importer the activation's `use` stands for: the unit being parsed, which
-/// has no code in the activation interpreter.
-const SLANG_IMPORTER_FILE: &str = "<slang importer>";
 
 /// Which half of a `define_slang('MAIN', $grammar, $actions)` registration a
 /// role was mixed into. The two halves spell an override differently, so the
@@ -149,141 +140,6 @@ fn lang_handle_instance(class: &str, kind: &str, activations: Option<&Value>) ->
     }
 }
 
-
-impl SlangUseArg {
-    pub(crate) fn into_value(self, interp: &mut Interpreter) -> Result<Value, String> {
-        Ok(match self {
-            SlangUseArg::Str(s) => Value::str(s),
-            SlangUseArg::Int(n) => Value::int(n),
-            SlangUseArg::Num(f) => Value::num(f),
-            SlangUseArg::Bool(b) => Value::truth(b),
-            SlangUseArg::Routine { name, source } => {
-                let program = format!("{source}\n&{name}");
-                let (stmts, _) = crate::parser::parse_program(&program)
-                    .map_err(|e| format!("use argument &{name}: {}", e.message))?;
-                interp
-                    .eval_block_value(&stmts)
-                    .map_err(|e| format!("use argument &{name}: {}", e.message))?
-            }
-        })
-    }
-}
-
-/// Run `use <module>` in a fresh interpreter on a fresh thread with `$*LANG`
-/// bound, and return the grammar-rule names its slang registration overrode.
-/// `lib_paths` is the parser's current module search path list, and `use_args`
-/// the `use` statement's literal arguments (`None` when it has none, or when
-/// one of them is not a literal).
-///
-/// Spawned via `spawn_user_thread` (not a raw `std::thread::Builder::spawn`):
-/// this closure builds an `Interpreter` and runs a module's mainline, i.e. it
-/// creates, clones, and drops `Gc` values like any other user-code thread, so
-/// it must be a REGISTERED GC mutator (see `gc::stw`'s quiescence rule and
-/// `builtins_system::spawn_user_thread`'s doc comment) and must get the same
-/// large stack every other user-code thread gets, since a slang module's
-/// grammar can recurse arbitrarily deep. The join is wrapped in
-/// `gc::block_quiescent` so this (registered) parent thread does not starve a
-/// stop-the-world requested while it waits.
-pub(crate) fn run_slang_activation(
-    module: String,
-    lib_paths: Vec<String>,
-    use_args: Option<Vec<SlangUseArg>>,
-    import_tags: Option<Vec<String>>,
-) -> Result<SlangActivation, String> {
-    let (result_tx, result_rx) = std::sync::mpsc::channel::<Result<SlangActivation, String>>();
-    // Detached: a plain activation thread ends when it has answered; a host
-    // thread lives until the parser drops its end of the channel.
-    let _thread = crate::runtime::builtins_system::try_spawn_user_thread(
-        ACTIVATION_THREAD_NAME,
-        crate::runtime::builtins_system::StackPolicy::Required,
-        move || {
-            let mut interp = Interpreter::new();
-            let outcome = (|| -> Result<SlangActivation, String> {
-                for path in lib_paths {
-                    interp.add_lib_path(path);
-                }
-                interp.env.insert("*LANG".to_string(), comp_lang_instance());
-                // The `use` below imports into the unit being parsed, whose code
-                // never runs here. Naming that importer marks what an `EXPORT`
-                // hook hands out (`'&make' => ...`, EEL) as its import alone, so
-                // the slang's own modules, which run here, keep the core routine.
-                interp.env.insert(
-                    "?FILE".to_string(),
-                    Value::str_from(SLANG_IMPORTER_FILE),
-                );
-                // The `use` statement's literal arguments reach the module's
-                // `sub EXPORT`, as they do at run time: an EXPORT that declines
-                // to slang when given one (`use L10N::BG 'no-slangification'`)
-                // must not slang the importing unit here either (#9550).
-                if let Some(args) = use_args {
-                    let values = args
-                        .into_iter()
-                        .map(|a| a.into_value(&mut interp))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    interp.module.pending_use_export_args = Some(values);
-                }
-                interp
-                    .use_module(&module)
-                    .map_err(|e| e.message.to_string())?;
-                let mut declarators =
-                    std::mem::take(&mut interp.regex_state.defined_slang_declarators);
-                // What the hook bound into `LEXICAL::<EXPORTHOW>` for the importer.
-                for keyword in interp.exporthow_stash_keywords("DECLARE") {
-                    if !declarators.iter().any(|d| d.keyword == keyword) {
-                        declarators.push(SlangDeclarator {
-                            keyword,
-                            kind: "class".to_string(),
-                            how_type: String::new(),
-                        });
-                    }
-                }
-                let (bare, _) = Interpreter::split_dist_selectors(&module);
-                let exports = interp
-                    .module_exported_routine_names(bare, import_tags.as_deref())
-                    .into_iter()
-                    .map(|name| {
-                        let op_prec = interp.declared_op_prec_of_name(&name);
-                        crate::compile_time_loader::LoadedExport { name, op_prec }
-                    })
-                    .collect();
-                Ok(SlangActivation {
-                    rules: std::mem::take(&mut interp.regex_state.defined_slang_rules),
-                    declarators,
-                    supersede_keywords: interp.exporthow_stash_keywords("SUPERSEDE"),
-                    host: None,
-                    exports,
-                })
-            })();
-            let hooks = outcome.as_ref().is_ok_and(|a| {
-                a.rules
-                    .iter()
-                    .any(|r| {
-                        crate::parser::slang_hook_rule(&r.name).is_some()
-                            || crate::parser::slang_action_rule(&r.name)
-                            || crate::parser::slang_wrapper_rule(&r.name)
-                    })
-            });
-            if !hooks {
-                let _ = result_tx.send(outcome);
-                return;
-            }
-            let (host, end) = crate::slang_link::connect();
-            super::slang_host::install_host_end(end);
-            let _ = result_tx.send(outcome.map(|mut a| {
-                a.host = Some(host);
-                a
-            }));
-            // The activation module also loads in the importing unit. Emit
-            // only the host's token/action output here, before its parser
-            // request returns, so module-load output is not duplicated.
-            interp.set_immediate_stdout(true);
-            interp.serve_slang_host();
-        },
-    )
-    .map_err(|e| e.message())?;
-    crate::gc::block_quiescent(|| result_rx.recv())
-        .map_err(|_| "slang activation thread panicked".to_string())?
-}
 
 impl Interpreter {
     /// The HOW bound under `keyword` in the `EXPORTHOW::<directive>` stash (an
@@ -593,32 +449,5 @@ impl Interpreter {
             .unwrap_or_default();
         roles.extend(extra_roles.iter().cloned());
         handle_instance(class_name, &kind, roles)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `parser::stmt::simple::slang_use::maybe_activate_slang_use` refuses to
-    /// recurse by checking `std::thread::current().name() ==
-    /// Some(ACTIVATION_THREAD_NAME)` — that recursion guard silently vanishes
-    /// if the activation thread ever stops reporting this name (e.g. a future
-    /// refactor of `spawn_user_thread` that stops passing `name` through to
-    /// `Builder::name`). Pin the name directly, on the actual spawned thread,
-    /// rather than trusting `spawn_user_thread`'s doc comment.
-    #[test]
-    fn activation_thread_reports_the_name_the_recursion_guard_checks() {
-        // The GC worker-registration counters are process-global; serialize
-        // against other tests that touch them (same convention as
-        // `gc::stw`'s own tests).
-        let _s = crate::gc::test_support::serial_lock();
-        let handle =
-            crate::runtime::builtins_system::spawn_user_thread(ACTIVATION_THREAD_NAME, || {
-                std::thread::current().name().map(str::to_string)
-            });
-        let name =
-            crate::gc::block_quiescent(|| handle.join()).expect("activation thread panicked");
-        assert_eq!(name.as_deref(), Some(ACTIVATION_THREAD_NAME));
     }
 }

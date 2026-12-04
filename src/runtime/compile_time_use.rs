@@ -21,15 +21,6 @@ impl CompileTimeLoader for Interpreter {
     // Cost: O(p) for a module already loaded or not taken, p = search path
     // entries; the module's own load otherwise.
     fn load_use(&mut self, request: &UseRequest<'_>) -> LoadOutcome {
-        // The slang activation interpreter (ADR-0026 §2.1) keeps loading at
-        // run time: which `define_slang` it hands to the importer is decided by
-        // the load order of the run-time `use`s (`slang_define_slang`). Slice 4
-        // of ADR-17558 retires that interpreter.
-        if std::thread::current().name()
-            == Some(crate::runtime::slang_activation::ACTIVATION_THREAD_NAME)
-        {
-            return LoadOutcome::NotTaken;
-        }
         // The same `use`s the prologue preloads: not a pragma, `Test`, a
         // `:from<...>` compunit, a `:if` load or one whose arguments feed a
         // `sub EXPORT`.

@@ -55,6 +55,10 @@ const CORE_CODE_REF_FUNCTION_NAMES: &[&str] = &[
     "msb",
     "await",
     "srand",
+    // Called by name through the builtin match below (#20164).
+    "getc",
+    "shell",
+    "signal",
 ];
 
 
@@ -921,6 +925,7 @@ impl Interpreter {
             "copy" => self.builtin_copy(&args),
             "rename" | "move" => self.builtin_rename(name, &args),
             "chmod" => self.builtin_chmod(&args),
+            "chown" => self.builtin_chown(&args),
             "mkdir" => self.builtin_mkdir(&args),
             "rmdir" => self.builtin_rmdir(&args),
             "chdir" => self.builtin_chdir(&args),
@@ -1004,7 +1009,7 @@ impl Interpreter {
             "syscall" => self.builtin_syscall(&args),
             "sleep" => self.builtin_sleep(&args),
             "sleep-timer" => self.builtin_sleep_timer(&args),
-            "sleep-till" | "sleep-until" => self.builtin_sleep_till(&args),
+            "sleep-until" => self.builtin_sleep_until(&args),
             // Concurrency (single-threaded simulation)
             "start" => self.builtin_start(args),
             "await" => self.builtin_await(&args),
@@ -1029,13 +1034,7 @@ impl Interpreter {
             // Cost: O(n) expected, n = length of the file name (interned).
             "__mutsu_outer_var" => Ok(Self::builtin_outer_var(&args)),
             "__mutsu_slang_shim" => self.builtin_slang_shim(&args),
-            "__mutsu_slang_class_log" => self.builtin_slang_class_log(&args),
-            "__mutsu_slang_replay_class" => self.builtin_slang_replay_class(&args),
-            "__mutsu_slang_action_events" => self.builtin_slang_action_events(),
             "__mutsu_slang_named_language" => self.builtin_slang_named_language(&args),
-            "__mutsu_slang_replay_declarator" => self.builtin_slang_replay_declarator(&args),
-            "__mutsu_slang_declared_import" => self.builtin_slang_declared_import(&args),
-            "__mutsu_slang_replay_actions" => self.builtin_slang_replay_actions(&args),
             "__mutsu_grammar_match" => self.builtin_grammar_match(&args),
             // Cost: O(log n), n = built-in operator count.
             "__mutsu_operator_properties" => Ok(crate::rakuast::operator_props::lookup(

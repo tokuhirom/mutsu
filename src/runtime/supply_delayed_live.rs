@@ -22,12 +22,11 @@ impl Interpreter {
     pub(in crate::runtime) fn delayed_live_supply(&mut self, source_id: u64, seconds: f64) -> Value {
         let delay = std::time::Duration::from_secs_f64(seconds.max(0.0));
         let out_sid = next_supplier_id();
-        let mut thread_interp = self.clone_for_thread();
         // Registers with the source before returning, so nothing the caller
         // emits right after `.delayed` is missed.
         let waker = crate::value::waker::ReactWaker::new();
         let sink_id = supplier_sink_register(source_id, 0, &waker, true);
-        crate::runtime::worker_pool::submit(move || {
+        self.cue_on_worker(move |mut thread_interp| {
             let mut pending: VecDeque<(Value, crate::thread_compat::Instant)> = VecDeque::new();
             let mut quit: Option<Value> = None;
             let mut finished = false;

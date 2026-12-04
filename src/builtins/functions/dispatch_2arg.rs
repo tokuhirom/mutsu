@@ -341,17 +341,15 @@ pub(crate) fn native_function_2arg(
                 Some(Ok(Value::num(raku_round_f64(x * factor) / factor)))
             }
         }
-        "min" => {
+        "min" | "max" => {
             if is_extrema_named_pair(arg1) || is_extrema_named_pair(arg2) {
                 return None;
             }
-            Some(minmax_two(arg1, arg2, false))
-        }
-        "max" => {
-            if is_extrema_named_pair(arg1) || is_extrema_named_pair(arg2) {
-                return None;
+            // The listop folds with `cmp`, the later value first (#20147).
+            if let Some(err) = crate::runtime::cmp_candidate_tie::cmp_candidate_tie(arg2, arg1) {
+                return Some(Err(err));
             }
-            Some(minmax_two(arg1, arg2, true))
+            Some(minmax_two(arg1, arg2, name == "max"))
         }
         // Cost: O(1), the same lazy Seq as `Str.words($limit)`.
         "words" => {
@@ -368,6 +366,25 @@ pub(crate) fn native_function_2arg(
             arg1,
             std::slice::from_ref(arg2),
         ),
+        // `uniprops($x, $prop)` is `$x.uniprops($prop)` -- one implementation.
+        // Cost: O(n), n = chars of the string, plus the property name's parse.
+        "uniprops" => crate::builtins::method_table::scalars::unicode::uniprops_of(
+            arg1,
+            std::slice::from_ref(arg2),
+        ),
+        // `unpolar($mag, $angle)` is `$mag.unpolar($angle)` -- one
+        // implementation.
+        // Cost: O(1) (O(n) for a Str argument, n = chars of the parse).
+        "unpolar" => {
+            // A user `Real` takes the builtin through its `.Bridge`, which the
+            // caller's coercion supplies.
+            if matches!(arg1.view(), ValueView::Instance { .. })
+                || matches!(arg2.view(), ValueView::Instance { .. })
+            {
+                return None;
+            }
+            crate::builtins::method_table::scalars::math::unpolar(arg1, std::slice::from_ref(arg2))
+        }
         // `unimatch($x, $value)` is `$x.unimatch($value)` -- one implementation.
         // Cost: O(1) (a table lookup) plus the value name's parse.
         "unimatch" => crate::builtins::method_table::scalars::unicode::unimatch(

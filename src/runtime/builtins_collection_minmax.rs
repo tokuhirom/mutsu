@@ -313,6 +313,12 @@ impl Interpreter {
             let mut min_value = candidates[0].clone();
             let mut max_value = candidates[0].clone();
             for value in candidates.iter().skip(1) {
+                // `minmax` compares with `cmp`, which has one candidate tie.
+                if let Some(err) =
+                    crate::runtime::cmp_candidate_tie::cmp_candidate_tie(value, &min_value)
+                {
+                    return Err(err);
+                }
                 if crate::runtime::compare_values(value, &min_value) < 0 {
                     min_value = value.clone();
                 }

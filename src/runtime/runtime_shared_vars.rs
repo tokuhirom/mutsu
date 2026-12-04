@@ -505,7 +505,7 @@ impl Interpreter {
                 // child's write to a lexical its parent shared reaches the parent.
                 self.threads.shared_vars.set(key, value);
                 // Mark this key as explicitly updated so sync_shared_vars_to_env
-                // knows to propagate it (vs keys only initialized by clone_for_thread).
+                // knows to propagate it (vs keys only initialized by spawn_clone).
                 self.mark_shared_var_dirty(key);
                 // Writes performed inside a critical section are re-read by the
                 // next holder on entry (see `enter_critical_section`).
@@ -541,7 +541,7 @@ impl Interpreter {
     /// Sync shared variables back from shared_vars into the local env.
     /// Only syncs keys that were explicitly updated via `set_shared_var`
     /// (tracked in `shared_vars_dirty`), so that function parameters
-    /// initialized by `clone_for_thread` are not overwritten with stale values.
+    /// initialized by `spawn_clone` are not overwritten with stale values.
     pub(crate) fn sync_shared_vars_to_env(&mut self) {
         // Collect dirty keys first, then drop the lock before acquiring
         // shared_vars lock.  This avoids a lock-ordering deadlock:
@@ -554,14 +554,14 @@ impl Interpreter {
                 // `self` and `?`-pseudo-lexicals are per-invocation/per-scope
                 // bindings, never shared variables — a store polluted by an
                 // older seed must not overwrite the live frame's invocant
-                // (mirrors the seeding exclusion in `clone_for_thread`).
+                // (mirrors the seeding exclusion in `spawn_clone`).
                 .filter(|k| *k != "self" && !k.starts_with('?'))
                 // Defense in depth: a SCALAR dynamic variable must never be
                 // pulled back from the store even if some stale entry exists
-                // there (mirrors the seeding exclusion in `clone_for_thread`)
+                // there (mirrors the seeding exclusion in `spawn_clone`)
                 // — dynamics are thread-local in Raku. `@`/`%` aggregate
                 // dynamics are deliberately exempt, same as in
-                // `clone_for_thread` — their cross-thread mutation visibility
+                // `spawn_clone` — their cross-thread mutation visibility
                 // depends on this store.
                 .filter(|k| {
                     !(crate::env::is_dynamic_var_name(k)

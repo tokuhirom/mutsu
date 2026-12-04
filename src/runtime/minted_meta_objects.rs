@@ -17,10 +17,7 @@
 //! on.
 //!
 //! The record is per thread: the in-process hook, the lowering and the
-//! registration of one program all run on its interpreter's thread. A stand-in
-//! minted anywhere else (the activation interpreter, which still hosts the
-//! slangs the compile-time loader does not take, ADR-17558 §7.10) is not
-//! recorded and is never adopted.
+//! registration of one program all run on its interpreter's thread.
 
 use super::*;
 use crate::rakuast::minted::{MINTED_ROUTINE_TRAIT, record, routine_cell_of};

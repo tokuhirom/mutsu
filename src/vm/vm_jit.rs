@@ -45,7 +45,7 @@ thread_local! {
     /// Panic payload parked by a shim's `panic_boundary` until the JIT entry
     /// wrapper on the same thread resumes it. Thread-local (not an
     /// `Interpreter` field) because the payload type is neither `Clone` nor
-    /// meaningful to carry across `clone_for_thread`; native calls are
+    /// meaningful to carry across `spawn_clone`; native calls are
     /// synchronous on the parking thread, and a nested JIT entry re-raises
     /// before any outer shim can park again, so one slot suffices.
     static PARKED_PANIC: std::cell::RefCell<Option<Box<dyn std::any::Any + Send>>> =

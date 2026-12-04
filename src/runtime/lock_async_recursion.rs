@@ -19,7 +19,7 @@
 //!
 //! The "caller chain" is modelled by [`ThreadSharing::lock_async_recursion`](crate::runtime::thread_sharing::ThreadSharing::lock_async_recursion), a
 //! per-interpreter stack of lock ids. A spawned thread gets a fresh (empty)
-//! one from `clone_for_thread`, which is exactly the "locked by something
+//! one from `spawn_clone`, which is exactly the "locked by something
 //! outside the caller chain" case the documentation describes.
 //!
 //! The deferred queue lives on the interpreter (not in a thread-local) so the

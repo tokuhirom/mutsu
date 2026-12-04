@@ -1,32 +1,22 @@
-//! The slang host (ADR-15762 §2.2): the interpreter that loaded a slang module
-//! stays alive for the rest of the unit's parse and runs the slang's tokens and
-//! actions when the parser reaches a hookable production.
-//!
-//! The parser thread and the host thread alternate on a strict call stack over
-//! two channels, so neither touches the other's state:
-//!
-//! ```text
-//! parser  --Hook{rule, source}------------------>  host   runs the token
-//! parser  <--BackCall{rule, pos}----------------   host   a core rule (`<block>`)
-//! parser  --BackReply(end, node)---------------->  host   needs the parser
-//! parser  <--Done(end, node)--------------------   host   token + action done
-//! ```
+//! The slang host (ADR-15762 §2.2): runs a slang's tokens and actions when the
+//! parser reaches a hookable production. The host is the program interpreter,
+//! which loaded the slang module at parse time; the parser reaches it through
+//! nested calls on the parse's own thread (`slang_host_inline.rs`, ADR-17558
+//! §2.8). The separate host thread and its channels are retired (§7.20).
 //!
 //! Positions are character offsets into `source`, the unit's text when the
 //! parser has it (the production then starts at the hook's `start`, and the
 //! cursor's `.orig` and `.from` are the unit's, as rakudo's are), else the text
-//! from the start of the production to the end of the unit. The host owns the composed grammar
-//! and actions objects; a RakuAST node crosses the boundary as the `Value` it
-//! is (both threads are registered GC mutators).
+//! from the start of the production to the end of the unit. The host owns the
+//! composed grammar and actions objects.
 //!
-//! The channel types are in [`crate::slang_link`], a leaf the parser may name.
+//! The request types are in [`crate::slang_link`], a leaf the parser may name.
 
 use super::*;
 use std::cell::RefCell;
-use crate::slang_link::{FromHost, HostAnswer, HostEnd, ToHost};
+use crate::slang_link::HostAnswer;
 
 thread_local! {
-    static HOST_LINK: RefCell<Option<HostEnd>> = const { RefCell::new(None) };
     /// The entry of the Raku side of the host, evaluated on the first hook.
     static HOST_ENTRY: RefCell<Option<Value>> = const { RefCell::new(None) };
     /// How many hooks are running inside one another (a slang production in a
@@ -52,85 +42,17 @@ const MAX_HOOK_DEPTH: u32 = 64;
 const HOST_PRELUDE: &str = include_str!("slang_host_raku/prelude.raku");
 
 /// The stubs of the resolver, compilation unit and base actions a production reads
-/// (`$*R`, `$*CU`, `attach`). The unit evaluates them too, to replay an action there
-/// (ADR-17243).
+/// (`$*R`, `$*CU`, `attach`).
 pub(super) const HOST_STUBS: &str = include_str!("slang_host_raku/stubs.raku");
 
 /// The entry of the host: runs one production and answers its node.
 const HOST_ENTRY_SOURCE: &str = include_str!("slang_host_raku/entry.raku");
 
 impl Interpreter {
-    /// Serve parser requests until the parser drops its end (the unit's parse
-    /// is over). The slang's roles were recorded by `define_slang`.
-    // Cost: the slang's own code per request.
-    pub(super) fn serve_slang_host(&mut self) {
-        loop {
-            let message = HOST_LINK.with(|l| {
-                let link = l.borrow();
-                let link = link.as_ref()?;
-                crate::gc::block_quiescent(|| link.from_parser.recv()).ok()
-            });
-            let Some(ToHost::Hook {
-                rule,
-                source,
-                start,
-                node,
-                block,
-                span,
-            }) = message
-            else {
-                return;
-            };
-            if !self.answer_hook(&rule, &source, start, node, block, span) {
-                return;
-            }
-        }
-    }
-
-    /// Run one hook and send the parser its `Done`; `false` when the parser is
-    /// gone.
-    // Cost: the token and the action.
-    fn answer_hook(
-        &mut self,
-        rule: &str,
-        source: &str,
-        start: usize,
-        node: Option<Value>,
-        block: Option<Value>,
-        span: Option<crate::slang_link::ActionSpan>,
-    ) -> bool {
-        let roles = (
-            self.regex_state.slang_grammar_roles.clone(),
-            self.regex_state.slang_action_roles.clone(),
-        );
-        let request = crate::slang_link::HookRequest {
-            rule: rule.to_string(),
-            source: source.to_string(),
-            start,
-            node,
-            block,
-            span,
-            roles,
-            package: None,
-        };
-        let answer = self.hook_answer(request, true);
-        HOST_LINK.with(|l| {
-            l.borrow()
-                .as_ref()
-                .is_some_and(|link| link.to_parser.send(FromHost::Done(answer)).is_ok())
-        })
-    }
-
     /// Run one hook: compose the slang's grammar and actions, match the
-    /// production and read its node. `replay_log` records what the production
-    /// builds for the unit to replay (ADR-13370, ADR-17243), which a host that
-    /// is the unit's own interpreter does not need.
+    /// production and read its node.
     // Cost: the token and the action.
-    pub(super) fn hook_answer(
-        &mut self,
-        request: crate::slang_link::HookRequest,
-        replay_log: bool,
-    ) -> HostAnswer {
+    pub(super) fn hook_answer(&mut self, request: crate::slang_link::HookRequest) -> HostAnswer {
         let depth = HOOK_DEPTH.with(std::cell::Cell::get);
         if depth >= MAX_HOOK_DEPTH {
             return Err(format!(
@@ -138,19 +60,9 @@ impl Interpreter {
             ));
         }
         HOOK_DEPTH.with(|d| d.set(depth + 1));
-        // Composed outside the class log: the host's own grammar and
-        // actions are not classes the production installed, so they must
-        // not be replayed into the unit (where the grammar would lack its
-        // host base's `panic`).
-        let composed = self.compose_slang_host(&request.roles);
-        if replay_log {
-            super::slang_class_replay::begin_class_log();
-        }
-        let answer =
-            composed.and_then(|()| self.run_slang_hook(request));
-        if replay_log {
-            super::slang_class_replay::end_class_log();
-        }
+        let answer = self
+            .compose_slang_host(&request.roles)
+            .and_then(|()| self.run_slang_hook(request));
         HOOK_DEPTH.with(|d| d.set(depth));
         answer
     }
@@ -226,14 +138,13 @@ impl Interpreter {
                     if let Some(block) = block {
                         args.push(Value::pair("block".to_string(), block));
                     }
-                    // An in-process host's resolver binds into the unit's
-                    // own packages (ADR-19903).
+                    // The host's resolver binds into the unit's own packages
+                    // (ADR-19903).
                     if let Some(package) = package {
                         args.push(Value::pair(
                             "package".to_string(),
                             Value::package(Symbol::intern(&package)),
                         ));
-                        args.push(Value::pair("in-process".to_string(), Value::TRUE));
                     }
                     if let Some(span) = span {
                         args.push(Value::pair(
@@ -355,47 +266,7 @@ impl Interpreter {
         pos: usize,
         dynamics: crate::slang_link::BackCallDynamics,
     ) -> Result<HostAnswer, RuntimeError> {
-        if let Some(answer) = self.in_process_back_call(rule, pos, dynamics) {
-            return Ok(answer);
-        }
-        let lost = || RuntimeError::new("the parser stopped answering the slang shim");
-        HOST_LINK.with(|l| {
-            let link = l.borrow();
-            let link = link.as_ref().ok_or_else(lost)?;
-            link.to_parser
-                .send(FromHost::BackCall {
-                    rule: rule.to_string(),
-                    pos,
-                    dynamics,
-                })
-                .map_err(|_| lost())
-        })?;
-        loop {
-            let message = HOST_LINK.with(|l| {
-                let link = l.borrow();
-                let link = link.as_ref()?;
-                crate::gc::block_quiescent(|| link.from_parser.recv()).ok()
-            });
-            match message.ok_or_else(lost)? {
-                ToHost::BackReply(answer) => return Ok(answer),
-                ToHost::Hook {
-                    rule,
-                    source,
-                    start,
-                    node,
-                    block,
-                    span,
-                } => {
-                    if !self.answer_hook(&rule, &source, start, node, block, span) {
-                        return Err(lost());
-                    }
-                }
-            }
-        }
+        self.in_process_back_call(rule, pos, dynamics)
+            .ok_or_else(|| RuntimeError::new("a slang shim ran outside a slang production"))
     }
-}
-
-/// Keep the host's end of the connection on this (the host) thread.
-pub(super) fn install_host_end(end: HostEnd) {
-    HOST_LINK.with(|l| *l.borrow_mut() = Some(end));
 }

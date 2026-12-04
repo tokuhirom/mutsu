@@ -199,9 +199,18 @@ impl EqvInstanceHook for RakudoInstanceEqv<'_> {
         // `message` an internal error stores) a thrown one has and a
         // constructed one lacks: compare what its default `.raku` renders, as
         // Rakudo does.
+        //
+        // A CStruct keeps its fields in native memory and its bookkeeping
+        // (`address`, the owned body) in hidden attributes no two objects
+        // share: compare what its default `.raku` renders, which reads the
+        // fields from C (#20185).
         if let (Some(_), ValueView::Instance { class_name: cb, .. }) = (&mode, b.view())
             && cb == class_name
-            && self.is_exception_class(class_name)
+            && (self.is_exception_class(class_name)
+                || self
+                    .interp
+                    .cstruct_class_name(class_name.as_str())
+                    .is_some())
         {
             if let Some(ra) = self.render_raku(a)
                 && let Some(rb) = self.render_raku(b)

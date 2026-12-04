@@ -551,6 +551,10 @@ impl Interpreter {
         if let (ValueView::Int(a), ValueView::Int(b)) = (left.view(), right.view()) {
             return Ok(runtime::make_order(a.cmp(&b)));
         }
+        // A `Real` against a `Code` object ties two of rakudo's candidates.
+        if let Some(err) = crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&left, &right) {
+            return Err(err);
+        }
         if let Some(ord) = Self::blob_ordering(&left, &right)? {
             return Ok(runtime::make_order(ord));
         }

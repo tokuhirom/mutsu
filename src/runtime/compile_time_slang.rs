@@ -28,9 +28,9 @@ impl Interpreter {
         args_key: Option<Option<Vec<SlangUseArg>>>,
         load: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
     ) -> Result<(), RuntimeError> {
-        // A `use` of the program's own parse, of a module's own compile or of
-        // an `EVAL`'s code, whose packages compose when the parser closes
-        // them (ADR-19959 slices 2 and 4).
+        // A `use` of the program's own parse, of a module's own compile, of
+        // an `EVAL`'s code or of a `Str.AST` unit, whose packages compose
+        // when the parser closes them (ADR-19959 slices 2 and 4).
         let composes_at_parse = match crate::runtime::compile_time_begin::parse_kind() {
             Some(crate::runtime::compile_time_begin::ParseKind::Program) => {
                 self.module.module_load_stack.is_empty()
@@ -84,12 +84,10 @@ impl Interpreter {
         // closes it (ADR-19959 slice 2), and what the action compiles sees the
         // unit's imports, which a parse-time `use` performs at parse time
         // (ADR-17558 §7.19).
-        // The program's parse, a module's compile and an `EVAL`'s parse
-        // compose such a package (`compose_parse_time_package`, ADR-19959
-        // slices 2 and 4).
-        // TODO: compose a `Str.AST` unit's packages at parse time too; until
-        // then its declarator slangs keep the activation interpreter's host,
-        // whose actions the unit replays when it runs (ADR-17243).
+        // The program's parse, a module's compile, an `EVAL`'s parse and a
+        // `Str.AST` unit's compose such a package (`compose_parse_time_package`,
+        // ADR-19959 slices 2 and 4). A parse that composes none records no
+        // activation, and the parser refuses the slang.
         if !composes_at_parse
             && hosted
             && rules.iter().any(|rule| declares_through_host(&rule.name))
@@ -121,7 +119,7 @@ impl Interpreter {
             .filter(|keyword| !supersedes_before.contains(keyword))
             .collect();
         // An argument the activation key cannot spell: the parser finds no
-        // activation and falls back to the activation interpreter, as before.
+        // activation and refuses the slang.
         let Some(args) = args_key else {
             return Ok(());
         };

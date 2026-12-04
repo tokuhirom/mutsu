@@ -58,7 +58,7 @@ impl Interpreter {
     /// Safe because the registry is already copy-on-write: every mutation goes
     /// through [`RegistryWriteGuard`], whose `deref_mut` calls `Arc::make_mut`,
     /// so the first write an interpreter performs forks it a private copy. This
-    /// is exactly the mechanism `clone_for_thread` has always used to share one
+    /// is exactly the mechanism `spawn_clone` has always used to share one
     /// registry snapshot between threads — a shared process-wide template is
     /// the same share, one level up.
     ///
