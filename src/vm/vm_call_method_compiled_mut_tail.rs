@@ -184,27 +184,6 @@ impl Interpreter {
         // fallback at the end keeps the live receiver: it may write back.
         let snapshot = crate::value::container_read::snapshot_read_receiver(method, &target);
         let native_target = snapshot.as_ref().unwrap_or(&target);
-        // Native QuantHash coercion `.Set`/`.Bag`/`.Mix`/`.SetHash`/`.BagHash`/
-        // `.MixHash` over a list-like aggregate or plain Cool scalar. Variable
-        // receivers (`@a.Set`, `$s.Bag`) compile to CallMethodMut and so land on this
-        // mut path; the
-        // coercion produces a *new* Set/Bag/Mix value and never mutates the
-        // receiver variable, so there is no writeback — identical to the non-mut
-        // path's native dispatch. Instance/Package receivers fall through.
-        if !lever_a_blocked
-            && args.is_empty()
-            && let Some(result) = self.try_native_quanthash_coerce(native_target, method)
-        {
-            return result;
-        }
-        // Native `.Map` / `.Hash` coercion for variable receivers (`%h.Map`,
-        // `@a.Hash`) — same pure value op as the non-mut path, no writeback.
-        if !lever_a_blocked
-            && args.is_empty()
-            && let Some(result) = Self::try_native_map_hash_coerce(native_target, method)
-        {
-            return result;
-        }
         // A real mutable Array's `.Seq` yields its element containers, so it
         // must reach the VM-aware producer before the pure structural coercion
         // snapshots the elements.
@@ -224,14 +203,6 @@ impl Interpreter {
             && let Some(result) = crate::builtins::seq_coerce::to_seq_structural(native_target)
         {
             return Ok(result);
-        }
-        // Native `.IO` coercion over a Cool scalar for variable receivers
-        // (`$s.IO`) — builds a *new* IO::Path and never mutates the receiver, so no
-        // writeback. Instance / non-IO Package / aggregate receivers fall through.
-        if !lever_a_blocked
-            && let Some(result) = self.try_native_io_coercion(native_target, method, &args)
-        {
-            return result;
         }
         // TODO: compile to bytecode — native/Buf/Failure method fork, mut (ledger §1).
         // User-defined methods run as bytecode (compiled at registration or on

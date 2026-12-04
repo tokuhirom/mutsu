@@ -18,7 +18,7 @@ const fn row(owner: &'static str) -> MethodRow {
         name: "IO",
         arity: 0,
         handler: Handler::Interp(io),
-        flags: RowFlags::NONE,
+        flags: RowFlags::TYPE_OBJECT_OK,
         named: NAMED,
     }
 }
@@ -33,6 +33,11 @@ fn io(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
+    // On the type object rakudo's `Dateish.IO` refuses the invocant's
+    // concreteness (`Date.IO`), as every `Dateish:D` method does.
+    if let crate::value::ValueView::Package(name) = target.view() {
+        return crate::runtime::utils::dateish_io_concreteness_error(&name.resolve()).map(Err);
+    }
     let path = target.to_string_value();
     if path.contains('\0') {
         return Some(Err(RuntimeError::new(

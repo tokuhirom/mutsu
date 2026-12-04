@@ -759,31 +759,6 @@ impl Interpreter {
         // check of its own, so an augmented native class must be checked here
         // once (see `native_lever_a_user_override`'s doc comment).
         let lever_a_blocked = self.native_lever_a_user_override_sym(&target, method_sym);
-        // Native QuantHash coercion `.Set`/`.Bag`/`.Mix`/`.SetHash`/`.BagHash`/
-        // `.MixHash` over a list-like aggregate or a plain Cool scalar (ledger §D:
-        // native receiver dispatch -> Interpreter-native). Pure element-folding
-        // shared with the interpreter via `builtins::quanthash_coerce`. `.MixHash`
-        // embeds its type metadata directly in the `Mix` value's Arc (not an
-        // interpreter-owned side table — container metadata has travelled in the
-        // value since #2952), so it is a pure value op like the others. A scalar
-        // (`42.Set`) becomes a single-element collection. Instance/Package/Junction
-        // receivers fall through.
-        if !lever_a_blocked
-            && args.is_empty()
-            && let Some(result) = self.try_native_quanthash_coerce(&target, method)
-        {
-            return result;
-        }
-        // Native `.Map` / `.Hash` coercion over a list-like aggregate or a plain
-        // Cool scalar (pure value op; the `Map` declared-type is embedded in the
-        // Hash Arc). A scalar (`42.Hash`) raises the same odd-number error as the
-        // interpreter. Instance/Package/Junction fall through.
-        if !lever_a_blocked
-            && args.is_empty()
-            && let Some(result) = Self::try_native_map_hash_coerce(&target, method)
-        {
-            return result;
-        }
         // A real mutable Array's `.Seq` yields its element containers, so it
         // must reach the VM-aware producer before the pure structural coercion
         // snapshots the elements.
@@ -815,14 +790,6 @@ impl Interpreter {
             && let Some(result) = Self::try_native_iterator_construct(&target, method)
         {
             return Ok(result);
-        }
-        // Native `.IO` coercion over a Cool scalar (`"path".IO`, `42.IO`) — builds
-        // an IO::Path via the shared `make_io_path_instance` (ledger §D). Instance /
-        // non-IO Package / aggregate receivers fall through.
-        if !lever_a_blocked
-            && let Some(result) = self.try_native_io_coercion(&target, method, &args)
-        {
-            return result;
         }
         if let Some(result) = self.try_closed_shape_sort(&target, method, &args, lever_a_blocked) {
             return result;
