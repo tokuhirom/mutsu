@@ -21,7 +21,7 @@ use crate::ast::{Expr, ParamDef, Stmt};
 pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
     // An effect the prologue runs (a `BEGIN` it kept, an `augment`) would run
     // after the compose, which rakudo runs before it.
-    if super::begin_at_parse::unit_prologue_effect_seen() {
+    if super::begin_at_parse::UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get) {
         return false;
     }
     let Stmt::ClassDecl {
