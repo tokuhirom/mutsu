@@ -985,3 +985,15 @@ method-level proto outside a package, implemented**
   `EVAL` or `BEGIN` statement, as a class body registered in place does
   (`register_class_decl`). `class C { EVAL q[has $.w] }` threw `X::Attribute::NoPackage`
   as soon as any `BEGIN` followed the class; it is swallowed again.
+- **Imported routine traits (#20097, 2026-12-04).** This resolves part of §5's open question. A
+  declaration whose routine trait comes from a module the unit loads is a BEGIN-time effect, like
+  one using the unit's own `trait_mod:<is>` (#14146). The prologue's `use` has the trait handler in
+  place, so the trait runs when the declaration is compiled, as on rakudo.
+
+  - "Comes from a module": the unit loads a module (`use`, `need`, `import`, not a positional
+    pragma), and the trait is not one mutsu handles itself (`is_core_routine_trait`: `default`,
+    `DEPRECATED`, `cached`, `implementation-detail`, `test-assertion`, `hidden-from-USAGE`).
+  - Covered: a top-level routine, and a type whose methods or routines use such a trait.
+  - Not covered: parameter and attribute traits keep the unit-only rule.
+  - The CHECK-time refutation of a call to such a routine is now judged against the
+    post-trait signature (C15).

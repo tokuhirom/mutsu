@@ -530,6 +530,10 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
 /// same way a parenthesized `is flagged(...)` one is placed (#14369).
 struct DeferredTraitParents {
     has_is_trait_mod: bool,
+    /// Whether the unit loads a module (`use`, `need`, `import`): a routine
+    /// trait no core handler takes then comes from an import, whose
+    /// `trait_mod` the prologue's `use` has in place (#20097).
+    loads_modules: bool,
     declared_types: HashSet<String>,
     /// The named parameters of the unit's own `trait_mod:<is>` routines
     /// (`:$marked!`): the trait names a declaration of this unit may use.
@@ -540,10 +544,14 @@ impl DeferredTraitParents {
     // Cost: O(n), n = top-level statements of the unit.
     fn scan(stmts: &[Stmt]) -> Self {
         let mut has_is_trait_mod = false;
+        let mut loads_modules = false;
         let mut declared_types = HashSet::new();
         let mut trait_names = HashSet::new();
         for stmt in crate::ast::scope_members(stmts) {
             match stmt {
+                Stmt::Use { .. } | Stmt::Need { .. } | Stmt::Import { .. } => {
+                    loads_modules |= !is_positional_pragma(stmt);
+                }
                 Stmt::SubDecl {
                     name, param_defs, ..
                 } => {
@@ -567,6 +575,7 @@ impl DeferredTraitParents {
         }
         Self {
             has_is_trait_mod,
+            loads_modules,
             declared_types,
             trait_names,
         }
@@ -577,12 +586,17 @@ impl DeferredTraitParents {
         match stmt {
             // A routine or variable that uses a trait the unit's own
             // `trait_mod:<is>` takes runs it when the declaration is
-            // compiled, like a type's (#14146).
+            // compiled, like a type's (#14146). So does a routine whose trait
+            // a module the unit loads exports (#20097).
             Stmt::SubDecl {
                 custom_traits,
                 param_defs,
                 ..
-            } => self.uses_unit_trait(custom_traits) || self.params_use_unit_trait(param_defs),
+            } => {
+                self.uses_unit_trait(custom_traits)
+                    || self.uses_imported_trait(custom_traits)
+                    || self.params_use_unit_trait(param_defs)
+            }
             Stmt::VarDecl { custom_traits, .. } => self.uses_unit_trait(custom_traits),
             Stmt::ClassDecl {
                 parents,
@@ -590,15 +604,17 @@ impl DeferredTraitParents {
                 body,
                 ..
             } => {
-                self.has_is_trait_mod
-                    && (parents.iter().any(|parent| {
+                (self.has_is_trait_mod
+                    && parents.iter().any(|parent| {
                         parent.starts_with(|c: char| c.is_lowercase())
                             && !self.declared_types.contains(parent)
                             && !does_parents.contains(parent)
-                    }) || self.members_use_unit_trait(body))
+                    }))
+                    || ((self.has_is_trait_mod || self.loads_modules)
+                        && self.members_use_user_trait(body))
             }
             Stmt::RoleDecl { body, .. } | Stmt::Package { body, .. } => {
-                self.has_is_trait_mod && self.members_use_unit_trait(body)
+                (self.has_is_trait_mod || self.loads_modules) && self.members_use_user_trait(body)
             }
             _ => false,
         }
@@ -609,7 +625,7 @@ impl DeferredTraitParents {
     /// trait runs when the type is composed, so the type is a BEGIN-time
     /// effect (#14146).
     // Cost: O(m), m = members of the body.
-    fn members_use_unit_trait(&self, body: &[Stmt]) -> bool {
+    fn members_use_user_trait(&self, body: &[Stmt]) -> bool {
         crate::ast::scope_members(body).any(|member| match member {
             Stmt::MethodDecl {
                 custom_traits,
@@ -620,7 +636,11 @@ impl DeferredTraitParents {
                 custom_traits,
                 param_defs,
                 ..
-            } => self.uses_unit_trait(custom_traits) || self.params_use_unit_trait(param_defs),
+            } => {
+                self.uses_unit_trait(custom_traits)
+                    || self.uses_imported_trait(custom_traits)
+                    || self.params_use_unit_trait(param_defs)
+            }
             Stmt::HasDecl { unknown_traits, .. } => unknown_traits
                 .iter()
                 .any(|(kind, name, _)| kind == "is" && self.trait_names.contains(name)),
@@ -643,6 +663,36 @@ impl DeferredTraitParents {
                 .iter()
                 .any(|(t, _)| self.trait_names.contains(t))
     }
+
+    /// Whether a routine trait comes from a module the unit loads: a trait no
+    /// core handler takes, in a unit that loads one (#20097). A name no
+    /// handler takes at all is reported unknown, which rakudo does when the
+    /// declaration is compiled too.
+    // Cost: O(t), t = traits of the declaration.
+    fn uses_imported_trait(&self, custom_traits: &[(String, Option<Expr>)]) -> bool {
+        self.loads_modules
+            && custom_traits
+                .iter()
+                .any(|(t, _)| !is_core_routine_trait(t))
+    }
+}
+
+/// A routine trait mutsu handles itself, which leaves the declaration's
+/// placement alone: the parser records these beside the user traits (the
+/// filter `register_sub_decl` applies before offering the rest to a user
+/// `trait_mod:<is>`).
+// Cost: O(1).
+fn is_core_routine_trait(name: &str) -> bool {
+    name.starts_with("__")
+        || name.starts_with("DEPRECATED")
+        || matches!(
+            name,
+            "default"
+                | "hidden-from-USAGE"
+                | "cached"
+                | "implementation-detail"
+                | "test-assertion"
+        )
 }
 
 /// A lexical pragma that mutsu applies as run-time state at the statement's
