@@ -1079,8 +1079,11 @@ impl Interpreter {
                 return self.sub_value_from_function_def((*candidates[0]).clone());
             }
             let dispatcher = self.sub_value_from_multi_candidates(lookup_name, candidates);
+            // A `{*}`-only proto is kept for introspection too, so the value
+            // answers the proto's signature after the declaring scope is gone
+            // (a `my proto` returned from a sub, #20221).
             match self.resolve_proto_function(lookup_name) {
-                Some(proto) => self.with_dispatch_proto(dispatcher, &proto),
+                Some(proto) => self.with_declared_proto(dispatcher, &proto),
                 None => dispatcher,
             }
         } else if self.has_proto(lookup_name)
