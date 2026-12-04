@@ -1020,6 +1020,12 @@ pub(crate) fn record_method_fallback(name: &str) {
     }
 }
 
+pub(crate) fn record_cmwv_site(loc: &std::panic::Location<'_>, target: &crate::value::Value, name: &str) {
+    if enabled() && std::env::var_os("MUTSU_CMWV_SITES").is_some() {
+        let _ = target; eprintln!("[cmwv] {}:{} {}", loc.file(), loc.line(), name);
+    }
+}
+
 /// Record that an explicit function-call opcode (`foo(...)`) was executed.
 #[inline]
 pub(crate) fn record_function_dispatch() {

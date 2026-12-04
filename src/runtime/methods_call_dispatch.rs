@@ -83,12 +83,14 @@ impl Interpreter {
     ///
     /// Named-ness is a call-site property (ADR-0021): only the `Pair` flavour is a
     /// named argument, so a positional `Pair` (`%h.push((a => 1))`) is untouched.
+    #[track_caller]
     pub(crate) fn call_method_with_values(
         &mut self,
         target: Value,
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        crate::vm::vm_stats::record_cmwv_site(std::panic::Location::caller(), &target, method);
         // A routine receiver answers with the roles composed into the routine
         // so far, whichever alias of it this is (ADR-11827).
         let target = Self::routine_current_view(&target).unwrap_or(target);
