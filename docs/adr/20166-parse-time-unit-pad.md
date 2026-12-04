@@ -60,8 +60,8 @@ instead of creating its own:
 - A variable's slot is bound to the pad's container. Its run-time initializer assigns into that
   same container at its source position, as ADR-0134 §2.2 has the prologue's writes do today.
 - A routine's registration adopts the parse-time routine object, so a closure a `BEGIN` made over
-  it, or a `&g` it stored, is the routine the program calls. This is the shape ADR-19959 §7.8
-  (`parse_composed_adoption`) gives a package composed at parse time.
+  it, or a `&g` it stored, is the routine the program calls. This is the shape #20183
+  (`parse_composed_adoption.rs`, ADR-19959) gives a package composed at parse time.
 
 Identity is therefore kept. A closure made at parse time over `$s` sees the program's later writes
 to `$s`, because they are one container (ADR-16595's cell rule). This retires §7.17's copy-and-replay
