@@ -164,6 +164,7 @@ impl Interpreter {
             unit_var: &unit_var,
             caller: &caller,
             caller_var: &caller_var,
+            unit_pad: !nested && is_program_parse(),
             repo_unchanged: !nested
                 && crate::runtime::compile_time_begin::is_program_parse()
                 && crate::parser::parser_lib_paths_unchanged(),
@@ -245,7 +246,15 @@ impl Interpreter {
                         .find(|(var, _)| var == name)
                         .and_then(|(_, value)| value.clone())
                 };
-                let start = left.unwrap_or_else(|| Self::parse_time_var_start(name));
+                let start = if nested || is_ast_unit_parse() {
+                    left.unwrap_or_else(|| Self::parse_time_var_start(name))
+                } else {
+                    // The program's unit pad (ADR-20166 §2.1): the variable's
+                    // own container, which the unit adopts when it runs (the
+                    // parser's replay binds it), so what a closure made here
+                    // captures is the variable the program writes.
+                    left.unwrap_or_else(|| Self::unit_pad_container(name))
+                };
                 (name.clone(), self.env.insert(name.clone(), start))
             })
             .collect();
@@ -289,7 +298,16 @@ impl Interpreter {
                 Some(previous) => self.env.insert(name.clone(), previous),
                 None => self.env.remove(&name),
             };
-            left.push((name, value.unwrap_or(Value::NIL)));
+            let value = value.unwrap_or(Value::NIL);
+            // A bare `BEGIN my $x = EXPR` declares `$x` with the value `EXPR`
+            // gave (ADR-18342 D5); every other variable keeps its pad
+            // container, which the unit binds.
+            let value = if declares.as_deref() == Some(name.as_str()) {
+                value.deref_container()
+            } else {
+                value
+            };
+            left.push((name, value));
         }
         drop(suspended);
         // An `exit` in it ends the process here, before the rest of the unit
@@ -390,6 +408,20 @@ impl Interpreter {
     /// The value a plain `my` variable named `name` (the compiler's name:
     /// `x`, `@a`, `%h`) holds before anything is assigned to it.
     // Cost: O(1).
+    /// A new unit-pad container for the unit variable `name` (ADR-20166 §2.1),
+    /// in its static state: a Scalar cell holding `Any`, an empty `Array` or
+    /// `Hash`. An array's or a hash's node is its container: every copy of
+    /// the value writes through to it (ADR-16595).
+    // Cost: O(1).
+    fn unit_pad_container(name: &str) -> Value {
+        match name.as_bytes().first() {
+            Some(b'@' | b'%') => Self::parse_time_var_start(name),
+            _ => Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+                Self::parse_time_var_start(name),
+            ))),
+        }
+    }
+
     fn parse_time_var_start(name: &str) -> Value {
         match name.as_bytes().first() {
             Some(b'@') => Value::real_array(Vec::new()),

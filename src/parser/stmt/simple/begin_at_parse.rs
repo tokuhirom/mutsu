@@ -259,12 +259,15 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
                 REPLAY_RETURNED.with(|flag| flag.set(true));
                 return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left, None)));
             }
+            // The unit adopts its pad (ADR-20166 §2.2): each variable the
+            // `BEGIN` reached is bound to the container it ran against, so
+            // a closure it made over the variable sees the program's writes.
             let replay: Vec<Stmt> = left
                 .iter()
                 .map(|(name, value)| Stmt::Assign {
                     name: name.clone(),
                     expr: crate::ast::Expr::Literal(value.clone()),
-                    op: crate::ast::AssignOp::Assign,
+                    op: crate::ast::AssignOp::Bind,
                     target_is_sigilless: false,
                 })
                 .collect();
@@ -381,7 +384,7 @@ pub(crate) fn begin_time_value(name: &str) -> Option<crate::value::Value> {
             .iter()
             .rev()
             .find(|(var, _)| var == name)
-            .and_then(|(_, value)| value.clone())
+            .and_then(|(_, value)| value.as_ref().map(crate::value::Value::deref_container))
     })
 }
 

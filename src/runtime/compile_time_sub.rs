@@ -334,6 +334,7 @@ fn closed_core_names(sub: &Stmt) -> Option<Vec<String>> {
         caller: &no_import,
         caller_var: &no_import,
         repo_unchanged: false,
+        unit_pad: false,
     };
     let closed = crate::runtime::begin_prologue::begin_body_core_names(
         std::slice::from_ref(&anon),
