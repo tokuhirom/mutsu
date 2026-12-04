@@ -58,6 +58,9 @@ pub(crate) enum MemoCheck {
 
 #[derive(Default)]
 pub(crate) struct ResolutionCaches {
+    /// The compiled `Sub` of each setting routine a program took as `&NAME`
+    /// (`setting_subs`, ADR-20164), by name.
+    pub(super) setting_subs: HashMap<String, Value>,
     /// The env-dependent half of a `protect` block's analysis, keyed by the
     /// body's compiled code and which of its locals / global names its captured
     /// env holds (two bitmasks), so a loop that builds a fresh closure per
