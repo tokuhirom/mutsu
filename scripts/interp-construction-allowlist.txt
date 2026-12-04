@@ -10,5 +10,4 @@ src/doc_mode.rs                      1  # entry point: --doc
 src/lib.rs                           2  # entry points: library run API
 src/main.rs                          1  # entry point: the mutsu binary
 src/repl.rs                          1  # entry point: REPL
-src/runtime/slang_activation.rs      1  # parse-time slang activation, fresh thread once per `use`
-src/runtime/worker_cue.rs           4  # thread forks: the only `spawn_clone` calls (a pool worker's cue, its or-reject and joinable forms, a callback's fork; #20184)
+src/runtime/worker_cue.rs            4  # thread forks: the only `spawn_clone` calls (a pool worker's cue, its or-reject and joinable forms, a callback's fork; #20184)

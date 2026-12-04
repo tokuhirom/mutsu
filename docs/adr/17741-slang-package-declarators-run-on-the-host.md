@@ -1,6 +1,6 @@
 # ADR-17741: A slang `package-declarator` production that parses its own body runs on the slang host, and its effects reach the unit by replay
 
-- **Status**: Accepted (2026-11-13, approved by the maintainer)
+- **Status**: Superseded by [ADR-17558](17558-compile-time-use-loads-in-the-program-interpreter.md) §7.20 and [ADR-19959](19959-packages-compose-at-parse-time.md) (2026-12-03): the host is the program interpreter and the declarator's effects need no replay (was: Accepted 2026-11-13)
 - **Date**: 2026-11-13
 - **Deciders**: Claude (ecosystem worker 38), for the maintainer's review
 - **Issue**: [#17741](https://github.com/tokuhirom/mutsu/issues/17741) (Grammar::BNF

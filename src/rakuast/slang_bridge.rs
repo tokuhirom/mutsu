@@ -287,9 +287,9 @@ fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, RuntimeEr
             });
         match (children.next(), children.next()) {
             (Some(only), None) => return lower_statement_in(names, only),
-            // A package declarator's replay and the lexicals it binds run in
-            // order: the lexicals read what the replay imported (ADR-17741).
-            (Some(first), Some(second)) if is_declarator_replay(first) => {
+            // Several statements (the lexicals an in-process package
+            // declarator's action declared, ADR-19903) run in order.
+            (Some(first), Some(second)) => {
                 let mut stmts = vec![
                     lower_statement_in(names, first)?,
                     lower_statement_in(names, second)?,
@@ -298,51 +298,6 @@ fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, RuntimeEr
                     stmts.push(lower_statement_in(names, rest)?);
                 }
                 return Ok(Stmt::SyntheticBlock(stmts));
-            }
-            // A production that also re-runs its actions in the unit
-            // (ADR-17243) stands for the replay call and its own node.
-            (Some(first), Some(second)) => {
-                // What the finalization unwraps is the outer `Lowered` only, so the
-                // parts are taken out of theirs; a reader of the tree sees the
-                // production's own node, not the replay call beside it.
-                fn plain(stmt: Stmt) -> (Stmt, Option<Value>) {
-                    match stmt {
-                        Stmt::Ast(parsed) => match *parsed {
-                            crate::ast::parsed::ParsedStmt::Lowered { stmt, node } => {
-                                (*stmt, Some(node))
-                            }
-                            other => (Stmt::Ast(Box::new(other)), None),
-                        },
-                        other => (other, None),
-                    }
-                }
-                let (replay, _) = plain(lower_statement_in(names, first)?);
-                let (kept, kept_node) = plain(lower_statement_in(names, second)?);
-                // rakudo runs a production's actions at compile time, after the
-                // declarations it installs and before any statement runs. So a
-                // production that declares runs first and the replay sees what
-                // it declared (EEL's `pattern` reads its method's `meta-object`).
-                // Any other production runs after the replay and stays the last
-                // statement, so its value is the statement's value (Qwiratry's
-                // `givenroot $data { ... }` as a routine's last statement).
-                let mut stmts = if is_declaration(second) {
-                    vec![kept, replay]
-                } else {
-                    vec![replay, kept]
-                };
-                for rest in children {
-                    stmts.push(plain(lower_statement_in(names, rest)?).0);
-                }
-                return Ok(Stmt::Ast(Box::new(
-                    crate::ast::parsed::ParsedStmt::Lowered {
-                        stmt: Box::new(Stmt::SyntheticBlock(stmts)),
-                        node: if declares_method(second) {
-                            replay_sequence(node, kept_node)
-                        } else {
-                            kept_node.unwrap_or_else(|| second.clone())
-                        },
-                    },
-                )));
             }
             _ => {}
         }
@@ -363,79 +318,6 @@ fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, RuntimeEr
             node: Value::rakuast(Box::new(kept)),
         },
     )))
-}
-
-/// Whether `node` is the statement that replays a package declarator in the
-/// unit (`__mutsu_slang_replay_declarator(...)`, ADR-17741 §2.4).
-// Cost: O(f), f = fields of the statement and its call.
-fn is_declarator_replay(node: &Value) -> bool {
-    let ValueView::RakuAst(n) = node.view() else {
-        return false;
-    };
-    if n.class != super::RakuAstClass::StatementExpression {
-        return false;
-    }
-    n.fields.iter().any(|f| match (&f.name, &f.value) {
-        (Some("expression"), RakuAstFieldValue::Node(call)) => {
-            matches!(call.view(), ValueView::RakuAst(c)
-                if c.class == super::RakuAstClass::CallName
-                    && super::lower::call_name_str(c).is_ok_and(|name| name == "__mutsu_slang_replay_declarator"))
-        }
-        _ => false,
-    })
-}
-
-/// Whether a production's node is a declaration (a routine, package or
-/// variable), looking through the `Statement::Expression` that wraps one.
-// Cost: O(f), f = fields of the statement node.
-fn is_declaration(node: &Value) -> bool {
-    let ValueView::RakuAst(n) = node.view() else {
-        return false;
-    };
-    if n.class.printed_name() == "RakuAST::Statement::Expression" {
-        return n.fields.iter().any(|f| {
-            f.name == Some("expression")
-                && matches!(&f.value, RakuAstFieldValue::Node(e) if is_declaration(e))
-        });
-    }
-    super::hierarchy::does(n.class.printed_name(), "RakuAST::Declaration") == Some(true)
-}
-
-/// Whether a production's node declares a method: one a class body holds, which
-/// the unit converts back from its tree (ADR-15334 Stage 2), so the replay of the
-/// production's actions must be part of the node it reads.
-// Cost: O(1).
-fn declares_method(node: &Value) -> bool {
-    matches!(node.view(), ValueView::RakuAst(n)
-        if matches!(n.class, super::RakuAstClass::Method | super::RakuAstClass::Submethod))
-}
-
-/// The node a production that declares a method and replays its actions stands
-/// for, as a reader of the tree sees it: a `StatementSequence` (no scope of its
-/// own) of the production's own node and the replay call, so a class body
-/// converted back from its tree keeps the replay (ADR-17243). Any other
-/// production is read as its own node.
-// TODO: a reader that deparses such a class body sees the sequence; carry the
-// replay beside the node instead once the tree has a place for it.
-// Cost: O(f), f = statements of the list.
-fn replay_sequence(list: &RakuAstNode, kept: Option<Value>) -> Value {
-    let mut fields: Vec<_> = list
-        .fields
-        .iter()
-        .filter(|f| !super::origin::is_origin(f))
-        .cloned()
-        .collect();
-    // The production's own node as its statement was lowered (an expression
-    // stands in its `Statement::Expression`), ahead of the replay as it runs.
-    if let (Some(kept), Some(own)) = (kept, fields.get_mut(1)) {
-        own.value = RakuAstFieldValue::Node(kept);
-    }
-    fields.swap(0, 1);
-    Value::rakuast(Box::new(RakuAstNode {
-        origin: Default::default(),
-        class: super::RakuAstClass::StatementSequence,
-        fields,
-    }))
 }
 
 /// Lower the node a slang's `statementlist` wrapper answered (ADR-16888): the

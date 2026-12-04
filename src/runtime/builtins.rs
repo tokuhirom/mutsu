@@ -1034,13 +1034,7 @@ impl Interpreter {
             // Cost: O(n) expected, n = length of the file name (interned).
             "__mutsu_outer_var" => Ok(Self::builtin_outer_var(&args)),
             "__mutsu_slang_shim" => self.builtin_slang_shim(&args),
-            "__mutsu_slang_class_log" => self.builtin_slang_class_log(&args),
-            "__mutsu_slang_replay_class" => self.builtin_slang_replay_class(&args),
-            "__mutsu_slang_action_events" => self.builtin_slang_action_events(),
             "__mutsu_slang_named_language" => self.builtin_slang_named_language(&args),
-            "__mutsu_slang_replay_declarator" => self.builtin_slang_replay_declarator(&args),
-            "__mutsu_slang_declared_import" => self.builtin_slang_declared_import(&args),
-            "__mutsu_slang_replay_actions" => self.builtin_slang_replay_actions(&args),
             "__mutsu_grammar_match" => self.builtin_grammar_match(&args),
             // Cost: O(log n), n = built-in operator count.
             "__mutsu_operator_properties" => Ok(crate::rakuast::operator_props::lookup(

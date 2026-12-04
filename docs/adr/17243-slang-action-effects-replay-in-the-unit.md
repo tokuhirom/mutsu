@@ -1,6 +1,6 @@
 # ADR-17243: A slang production's action effects outside the metamodel reach the unit by replaying the action
 
-- **Status**: Proposed (2026-11-10; slice 1 implemented)
+- **Status**: Superseded by [ADR-17558](17558-compile-time-use-loads-in-the-program-interpreter.md) §7.20 (2026-12-03): every slang runs on the program interpreter, so its actions' effects need no replay (was: Proposed, slice 1 implemented)
 - **Date**: 2026-11-10
 - **Issue**: [#17243](https://github.com/tokuhirom/mutsu/issues/17243) (Qwiratry `mold` / `wrapper`),
   sub-issue of [#13370](https://github.com/tokuhirom/mutsu/issues/13370)

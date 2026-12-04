@@ -375,7 +375,13 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     // for it; a `use` the loader does not take keeps none (`0`), so a parse
     // that loads nothing stays deterministic.
     let mut site = 0;
-    if module != "lib" && !super::super::simple::unit_compile_time_effect_seen() {
+    // A slang's `use` loads now even after such an effect: the parser needs
+    // the slang for the rest of the unit (ADR-17558 §7.20; the order
+    // difference is `docs/rakudo-divergences.md` C18).
+    let activates_slang = super::super::simple::module_activates_slang(&module);
+    if module != "lib"
+        && (!super::super::simple::unit_compile_time_effect_seen() || activates_slang)
+    {
         let candidate_site = crate::compile_time_loader::next_use_site();
         let lib_paths = super::super::simple::parser_lib_paths();
         let spec = format!("{module}{dist_selectors}");
@@ -392,7 +398,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
                 .and_then(literal_use_args),
             has_condition: condition.is_some(),
             nested: super::super::simple::in_nested_scope(),
-            activates_slang: super::super::simple::module_activates_slang(&module),
+            activates_slang,
             package: super::super::simple::statement_package(),
             site: candidate_site,
             lib_paths: &lib_paths,
