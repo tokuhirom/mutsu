@@ -18,4 +18,4 @@ was an upward edge #10779 removes:
   `ast_visit` analysis.
 
 `opcode.rs` drops from 22 upward references to 11, and the `check-layer-deps`
-baseline from 45 to 34.
+baseline by eleven more references.
