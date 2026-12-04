@@ -547,6 +547,13 @@ fn note_left_values(left: &[(String, crate::value::Value)]) {
     });
 }
 
+/// Whether a finished top-level statement of the unit left an effect to the
+/// prologue (see [`UNIT_PROLOGUE_EFFECT_SEEN`]).
+// Cost: O(1).
+pub(super) fn unit_prologue_effect_seen() -> bool {
+    UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get)
+}
+
 /// Note the prologue effects of `stmt`, a finished statement of the unit's top
 /// level (see [`UNIT_PROLOGUE_EFFECT_SEEN`]).
 // Cost: O(n), n = size of `stmt`, until the first effect; O(1) after it.

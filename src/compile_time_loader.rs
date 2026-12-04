@@ -248,6 +248,10 @@ pub(crate) trait CompileTimeLoader {
     /// imported (ADR-19959 slice 1).
     fn parse_time_routine(&mut self, name: &str) -> Option<crate::value::Value>;
 
+    /// Whether the parse composed a package of this (qualified) name, which
+    /// the unit adopts (ADR-19959 §2.1).
+    fn composed_package(&mut self, name: &str) -> bool;
+
     /// Whether a declaration the parser finishes at the top level is
     /// installed for this loader's unit at parse time, as far as the order of
     /// later `use` loads goes: the same units [`Self::reserve_decl_order`]
@@ -422,6 +426,13 @@ pub(crate) fn with_parse_effects<T>(parse: impl FnOnce() -> T) -> (T, bool) {
 // Cost: O(n) expected, n = length of `package`.
 pub(crate) fn take_declarator_action(package: &str) -> bool {
     DECLARATOR_PACKAGES.with(|packages| packages.borrow_mut().remove(package))
+}
+
+/// Whether this thread's current loader's parse composed a package named
+/// `name` (see [`CompileTimeLoader::composed_package`]).
+// Cost: O(1).
+pub(crate) fn composed_package(name: &str) -> bool {
+    with_loader(|loader| loader.composed_package(name)).unwrap_or(false)
 }
 
 /// The routine `&name` resolves to at this point of the parse (see

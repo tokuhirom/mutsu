@@ -49,6 +49,10 @@ impl<'ast> Visit<'ast> for Finder {
                 ..
             } => !self.skip_begins,
             Stmt::Need { .. } | Stmt::Import { .. } => true,
+            // An `augment` changes a package where the unit runs it; a
+            // package composed at parse time after it would miss the change
+            // (#20243), and a `BEGIN` after it would not see it.
+            Stmt::AugmentClass { .. } => true,
             // `will begin` (the parser keeps the phasers beside the declaration).
             Stmt::Ast(node) => matches!(
                 node.as_ref(),

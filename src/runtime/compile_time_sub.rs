@@ -257,7 +257,10 @@ impl Interpreter {
         // loads. An `EVAL`'s code runs in the package its caller runs in,
         // unless it declares its own (`unit module`).
         let package = match kind {
-            ParseKind::Program => None,
+            // A `unit module M;` program declares `M::Name`.
+            ParseKind::Program => {
+                crate::parser::statement_package_name().map(|p| Symbol::intern(&p))
+            }
             ParseKind::Module => Some(
                 crate::parser::statement_package_name()
                     .map_or_else(crate::symbol::wk::global_package, |p| Symbol::intern(&p)),

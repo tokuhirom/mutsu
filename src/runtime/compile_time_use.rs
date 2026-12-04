@@ -258,6 +258,13 @@ impl CompileTimeLoader for Interpreter {
     }
 
     // Cost: O(1).
+    fn composed_package(&mut self, name: &str) -> bool {
+        self.dispatch
+            .parse_composed_packages
+            .contains(&crate::symbol::Symbol::intern(name))
+    }
+
+    // Cost: O(1).
     fn reserve_decl_order(&mut self) -> Option<u64> {
         crate::runtime::compile_time_begin::is_program_parse()
             .then(crate::runtime::resolution::next_decl_order)
