@@ -8,18 +8,18 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 | metric | value |
 |---|---|
 | **dist parity** (published headline) | **99.9%** (1342/1343) |
-| file parity | 100.0% (5195/5196) |
+| file parity | 100.0% (5185/5186) |
 | assertion parity | 100.0% |
-| accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
+| accepted divergences (out of the KPI, ADR-0130) | 14 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 15 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `blocked_load` | 1 |
+| `blocked_load` | 2 |
 | `green` | 1342 |
-| `no_baseline` | 331 |
-| `partial` | 1 |
+| `no_baseline` | 330 |
+| `red` | 1 |
 | out of scope (`exclude.txt`, any status) | 15 |
 
 ## Regressed since the previous ledger
@@ -28,7 +28,8 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-_None._
+- `Test::Async` 0.1.17: green → blocked_load
+- `overload::constant` 0.0.4: green → red (1 file lost parity: `t/01-basic.rakutest`)
 
 ## Distributions
 
@@ -223,7 +224,7 @@ _None._
 | `Business::CreditCard` | 0.2 | green | 2/2 |
 | `BusyIndicator` | 0.6.2 | green | 1/1 |
 | `C::Parser` | 0.3.3 | green | 9/9 |
-| `Cache::Async` | 0.3.4 | green | 6/6 |
+| `Cache::Async` | 0.3.4 | green | 7/7 |
 | `caelum` | 0.1.1 | no_baseline | — |
 | `Calendar` | 0.0.4 | no_baseline | — |
 | `CBOR::Simple` | 0.1.4 | green | 7/7 |
@@ -271,7 +272,7 @@ _None._
 | `Compress::Zlib` | 2.0.0 | green | 4/4 |
 | `Compress::Zlib::Raw` | 2.0.0 | green | 2/2 |
 | `CompUnit::Util` | 0.7.0 | green | 8/8 |
-| `Concurrent::BoundedChannel` | 0.4.1 | no_baseline | — |
+| `Concurrent::BoundedChannel` | 0.4.1 | green | 1/1 |
 | `Concurrent::Iterator` | 1.1 | green | 3/3 |
 | `Concurrent::PChannel` | 0.0.4 | no_baseline | — |
 | `Concurrent::PriorityQueue` | 0.0.2 | green | 2/2 |
@@ -699,14 +700,14 @@ _None._
 | `HTML::Strip` | 0.1.3 | green | 1/1 |
 | `HTML::Tag` | 0.1.2 | green | 4/4 |
 | `HTML::Template` | 0.0.1 | green | 3/3 |
-| `HTTP::Core` | 0.1.0 | green | 2/2 |
+| `HTTP::Core` | 0.1.0 | green | 1/1 |
 | `HTTP::Easy` | 1.3 | green | 1/1 |
 | `HTTP::HPACK` | 1.0.3 | green | 2/2 |
 | `HTTP::RequestTarget::Raw` | 0.1.0 | green | 1/1 |
 | `HTTP::Roles` | 0.2.3 | green | 1/1 |
 | `HTTP::Server::Async` | 0.2 | green | 8/8 |
 | `HTTP::Server::Async::Plugins::Router::Simple` | 0.1.2 | green | 1/1 |
-| `HTTP::Server::Logger` | 0.1.4 | green | 1/1 |
+| `HTTP::Server::Logger` | 0.1.4 | green | 2/2 |
 | `HTTP::Server::Middleware::JSON` | 0.0.3 | green | 1/1 |
 | `HTTP::Server::Router` | 0.1.7 | no_baseline | — |
 | `HTTP::Server::Router::YAML` | 0.0.1 | no_baseline | — |
@@ -1002,7 +1003,7 @@ _None._
 | `Math::Root` | 0.0.4 | green | 3/3 |
 | `Math::SalvoCombatModeling` | 0.0.1 | green | 1/1 |
 | `Math::Sequences` | 0.1.2 | green | 9/9 |
-| `Math::SparseMatrix` | 0.0.17 | green | 20/20 |
+| `Math::SparseMatrix` | 0.0.17 | green | 19/19 |
 | `Math::SparseMatrix::Native` | 0.0.10 | no_baseline | — |
 | `Math::SpecialFunctions` | 0.1.1 | green | 4/4 |
 | `Math::Splines` | 0.0.2 | green | 4/4 |
@@ -1013,8 +1014,8 @@ _None._
 | `Math::Zeckendorf` | 0.0.5 | green | 1/1 |
 | `Mathematica::Serializer` | 0.2.1 | green | 3/3 |
 | `MCP` | 0.33.6 | green | 10/10 |
-| `MCP::Client` | 0.6.2 | green | 25/25 |
-| `MCP::Server` | 0.7.2 | green | 24/24 |
+| `MCP::Client` | 0.6.2 | green | 24/24 |
+| `MCP::Server` | 0.7.2 | green | 23/23 |
 | `MCP::Server::Tool::Ask` | 0.1.5 | green | 5/5 |
 | `MCP::Server::Tool::FileSystem` | 0.3.6 | no_baseline | — |
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
@@ -1072,14 +1073,14 @@ _None._
 | `MUGS::UI::CLI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::TUI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::WebSimple` | 0.1.4 | no_baseline | — |
-| `Mux` | 0.0.4 | green | 2/2 |
+| `Mux` | 0.0.4 | green | 1/1 |
 | `mv2d` | 0.1.333 | green | 1/1 |
 | `MVC::Keayl` | 0.9.2 | green | 37/37 |
 | `MVC::Keayl::Admin` | 0.9.1 | green | 3/3 |
 | `nano` | 0.0.3 | green | 1/1 |
 | `Native::FindVersion` | 0.0.4 | green | 6/6 |
 | `Native::Overflow` | 0.0.3 | green | 1/1 |
-| `Native::Packing` | 0.0.6 | partial | 5/6 |
+| `Native::Packing` | 0.0.6 | green | 6/6 |
 | `NativeHelpers::Array` | 0.0.6 | green | 3/3 |
 | `NativeHelpers::Blob` | 0.1.13 | green | 3/3 |
 | `NativeLibs` | 0.0.9 | green | 4/4 |
@@ -1141,7 +1142,7 @@ _None._
 | `orion` | 0.2.3 | no_baseline | — |
 | `ORM::ActiveRecord` | 0.9.4 | green | 14/14 |
 | `ORM::Factory` | 0.9.1 | green | 25/25 |
-| `overload::constant` | 0.0.4 | green | 1/1 |
+| `overload::constant` | 0.0.4 | red | 0/1 |
 | `Overwatch` | 0.1.8 | no_baseline | — |
 | `Oyatul` | 0.0.9 | green | 4/4 |
 | `P5-X` | 0.0.11 | green | 1/1 |
@@ -1206,7 +1207,7 @@ _None._
 | `PDF::Document` | 0.0.10 | no_baseline | — |
 | `PDF::Extract` | 0.0.4 | no_baseline | — |
 | `PDF::Font::Loader` | 0.8.15 | green | 4/4 |
-| `PDF::Font::Loader::CSS` | 0.0.1 | no_baseline | — |
+| `PDF::Font::Loader::CSS` | 0.0.1 | green | 1/1 |
 | `PDF::Font::Loader::HarfBuzz` | 0.0.2 | no_baseline | — |
 | `PDF::Grammar` | 0.3.6 | green | 10/10 |
 | `PDF::ISO_32000` | 0.0.13 | green | 2/2 |
@@ -1308,7 +1309,7 @@ _None._
 | `RakudoContainerfileBuilder` | 1.0.0 | no_baseline | — |
 | `RakudoPrereq` | 1.001005 | green | 2/2 |
 | `Rakuest` | 0.8.2 | green | 5/5 |
-| `Rakuish` | 1.5.1 | green | 45/45 |
+| `Rakuish` | 1.6.0 | green | 46/46 |
 | `RakuPM` | 1.1.6 | green | 27/27 |
 | `RakuPMVerifyTmp` | 0.1.1 | green | 1/1 |
 | `RakupodObject` | 0.0.7 | no_baseline | — |
@@ -1433,7 +1434,7 @@ _None._
 | `static` | 0.0.1 | green | 14/14 |
 | `Staticish` | 0.0.9 | green | 4/4 |
 | `Statistics` | 0.0.6 | no_baseline | — |
-| `Statistics::Distributions` | 0.1.8 | green | 4/4 |
+| `Statistics::Distributions` | 0.1.8 | green | 3/3 |
 | `Statistics::LinearRegression` | 1.1.2 | green | 1/1 |
 | `Stomp` | 0.1.0 | green | 4/4 |
 | `Storable::Lite` | 0.0.2 | green | 2/2 |
@@ -1479,7 +1480,7 @@ _None._
 | `Template::Mojo` | 0.2.2 | green | 5/5 |
 | `Template::Mustache` | 1.2.7 | green | 13/13 |
 | `Template::Nest::Fast` | 0.3.0 | green | 10/10 |
-| `Template::Nest::XS` | 0.1.10 | green | 8/8 |
+| `Template::Nest::XS` | 0.1.10 | no_baseline | — |
 | `Template::Protone` | 0.1.4 | green | 3/3 |
 | `Term::Choose` | 2.0.7 | green | 5/5 |
 | `Term::Choose::Util` | 1.4.8 | green | 3/3 |
@@ -1510,7 +1511,7 @@ _None._
 | `Terminal::Widgets` | 0.3.2 | green | 1/1 |
 | `Terminal::Width` | 1.001002 | green | 1/1 |
 | `Test::Assertion` | 0.0.6 | green | 1/1 |
-| `Test::Async` | 0.1.17 | green | 1/1 |
+| `Test::Async` | 0.1.17 | blocked_load | — |
 | `Test::Builder` | 0.0.4 | green | 2/2 |
 | `Test::Class` | 1.0 | green | 1/1 |
 | `Test::ContainerizedService` | 0.2 | green | 2/2 |
