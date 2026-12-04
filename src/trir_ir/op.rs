@@ -318,24 +318,24 @@ pub(crate) enum TrOp {
     /// evaluated for its effects and ignored, as the generic op ignores it.
     GetAttrC(
         Box<(
-            crate::runtime::nqp_attr::NqpAttrName,
-            crate::runtime::nqp_attr::NqpAttrConv,
+            crate::opcode_sites::NqpAttrName,
+            crate::opcode_sites::NqpAttrConv,
         )>,
     ),
     /// Push the value a BAREWORD names — a type object (`Map`, `IB`), a
     /// constant, a package — resolved by name through the ordinary term
     /// resolution, with a type-object answer remembered per registry write
     /// generation (see
-    /// [`ClassOperandSite`](super::class_operand::ClassOperandSite)). These
+    /// [`ClassOperandSite`](crate::opcode_sites::ClassOperandSite)). These
     /// appear as operands of `nqp::getattr`/`istype`/`create`.
-    ClassOperand(Box<super::class_operand::ClassOperandSite>),
+    ClassOperand(Box<crate::opcode_sites::ClassOperandSite>),
     /// `nqp::bindattr` / `bindattr_{i,n,s}` whose name operand is a literal:
     /// pop the value, the class operand and the object, bind, and push the
     /// stored value.
     BindAttrC(
         Box<(
-            crate::runtime::nqp_attr::NqpAttrName,
-            crate::runtime::nqp_attr::NqpAttrConv,
+            crate::opcode_sites::NqpAttrName,
+            crate::opcode_sites::NqpAttrConv,
         )>,
     ),
     /// `nqp::elems` of a boxed operand, answered on the native bank. A list,

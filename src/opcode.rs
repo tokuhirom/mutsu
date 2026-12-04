@@ -7374,7 +7374,7 @@ pub(crate) struct CompiledCode {
     pub(crate) decl_plans: Vec<CompiledDeclPlanRef>,
     /// ADR-0110 §3.3: the compile-time-resolved TRIR call sites this chunk
     /// contains, indexed by [`OpCode::CallTrir`]'s operand.
-    pub(crate) trir_call_sites: Vec<crate::trir::TrCallSite>,
+    pub(crate) trir_call_sites: Vec<crate::trir_ir::TrCallSite>,
     /// The typed reduction operators this chunk contains, indexed by
     /// [`OpCode::Reduction`]'s operand. A reduction's operator shape is fixed
     /// by the source text, so it is decoded once here instead of being
@@ -15611,7 +15611,7 @@ pub(crate) struct CompiledFunction {
     /// the overwhelming majority today — means the routine takes the untyped
     /// path unchanged, which is correct; TRIR never has to prove a negative
     /// about the rest of the program to decline (ADR-0110 §4).
-    pub(crate) trir: Option<std::sync::Arc<crate::trir::TrChunk>>,
+    pub(crate) trir: Option<std::sync::Arc<crate::trir_ir::TrChunk>>,
     /// Set of variable names declared locally in this function (via `my`).
     /// Used by the positional light call path to distinguish function-local vars
     /// (which should be restored after recursive calls) from captured outer vars
