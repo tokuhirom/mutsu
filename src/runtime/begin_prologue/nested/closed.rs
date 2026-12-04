@@ -264,7 +264,14 @@ pub(crate) fn begin_body_core_names(
         {
             continue;
         }
-        if is_core_routine(*callee) || crate::sym_in!(*callee, "EVAL") {
+        // A core operator taken as a value (`&[==]`, `&infix:<cmp>`) is the
+        // same routine at parse time as in the prologue, unless the unit
+        // declares or imports one of that name, which the caller refuses
+        // like any core name the unit provides.
+        if is_core_routine(*callee)
+            || is_operator_name(callee.as_str())
+            || crate::sym_in!(*callee, "EVAL")
+        {
             names.push(callee.resolve());
         } else if imported(callee.as_str()) {
             let name = callee.resolve();
@@ -290,6 +297,20 @@ pub(crate) fn begin_body_core_names(
         unit_subs,
         own_subs,
     })
+}
+
+/// Whether `name` is an operator's categorical name (`infix:<==>`,
+/// `prefix:«-»`).
+// Cost: O(1).
+fn is_operator_name(name: &str) -> bool {
+    ["infix:", "prefix:", "postfix:", "circumfix:", "postcircumfix:"]
+        .iter()
+        .any(|category| {
+            name.strip_prefix(category).is_some_and(|op| {
+                (op.starts_with('<') && op.ends_with('>'))
+                    || (op.starts_with('«') && op.ends_with('»'))
+            })
+        })
 }
 
 /// The dynamic variables the compile of the unit binds for its BEGIN-time
