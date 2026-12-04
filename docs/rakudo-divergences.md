@@ -9,7 +9,8 @@ doing so. A divergence here is a decision, not a gap:
 - **Add a new deliberate divergence to this page in the PR that makes it.**
   Write a minimal repro with both outputs, the reason, and links to the issue,
   ADR or PR that records the decision. Remove an entry once mutsu changes to match
-  rakudo.
+  rakudo. Entry numbers are not reused, so a link to a removed entry (C17, C19)
+  never lands on a different one.
 - An ecosystem test file that fails only because of one of these is graded
   `accepted` through `ecosystem/accepted-divergences.toml`
   ([ADR-0130](adr/0130-ecosystem-accepted-divergences.md)). Section E lists those
@@ -663,32 +664,6 @@ use EnvSlang;
   §7.20, option B (maintainer decision of 2026-12-03, on
   [#20167](https://github.com/tokuhirom/mutsu/pull/20167)). Remove this entry
   when [#20166](https://github.com/tokuhirom/mutsu/issues/20166) lands.
-
-### C19. Temporary: the atomics and `cas` are single subs, not protos with candidates
-
-`&atomic-fetch`, `&atomic-assign`, the `&atomic-*-inc` / `-dec` / `-add` / `-sub`
-routines, `&cas` and `&full-barrier` are code objects in mutsu: each is one
-compiled `Sub` with an `is rw` target, whose call is the builtin of the same name
-(ADR-20164). rakudo declares each as a `proto` with several candidates (an
-`atomicint` one, a `Mu $target is rw` one, ...). Calls, the container write-back
-and `cas`'s two forms agree; the routine's `.signature` and `.candidates` do not.
-
-```raku
-say &atomic-fetch-inc.signature;
-say &atomic-fetch-inc.candidates.elems;
-say &cas.signature;
-```
-
-- raku (rakudo 2026.11, MoarVM): `($, *%)`, `1`, `(Mu $, Mu $, Mu $?, *%)`.
-- mutsu: `($target is rw)`, `1`, `($target is rw, |rest)`.
-
-- Reason: a setting row cannot yet declare rakudo's `proto` + `multi` shape, because a
-  candidate's body that calls the builtin of the same name resolves to its own
-  `proto` instead ([#20221](https://github.com/tokuhirom/mutsu/issues/20221)).
-- Decision: option A, maintainer decision of 2026-12-04 on
-  [#20164](https://github.com/tokuhirom/mutsu/issues/20164#issuecomment-7402218224).
-  Remove this entry when [#20221](https://github.com/tokuhirom/mutsu/issues/20221)
-  lands and the rows take rakudo's shape.
 
 ## D. Implementation identity
 

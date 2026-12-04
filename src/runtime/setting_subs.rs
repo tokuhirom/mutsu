@@ -20,64 +20,205 @@ const SETTING_SUBS: &[(&str, &str)] = &[
     ("WHERE", "anon sub WHERE(Mu \\x) { x.WHERE }"),
     ("DEFINITE", "anon sub DEFINITE(Mu \\x) { x.DEFINITE }"),
     ("REPR", "anon sub REPR(Mu \\x) { x.REPR }"),
-    // The atomics and `cas` (maintainer decision on #20164): one sub each,
-    // whose `is rw` target binds the caller's container and whose body is the
-    // builtin call of the same name (an anonymous sub does not bind its own
-    // name, so the call is the builtin). rakudo declares each as a proto with
-    // candidates; that shape follows #20221 (docs/rakudo-divergences.md).
+    // The atomics, `cas` and `full-barrier` are rakudo's protos with their
+    // candidates (`core.c/atomicops.rakumod`), whose bodies are the `nqp::`
+    // atomic ops (#20221). The block declares the family lexically and
+    // answers its dispatcher.
     (
         "atomic-fetch",
-        "anon sub atomic-fetch($source is rw) { atomic-fetch($source) }",
+        r#"{
+            my proto sub atomic-fetch($, *%) {*}
+            my multi sub atomic-fetch($source is rw) { nqp::atomicload($source) }
+            my multi sub atomic-fetch(atomicint $source is rw) {
+                nqp::atomicload_i($source)
+            }
+            &atomic-fetch
+        }()"#,
     ),
     (
         "atomic-assign",
-        "anon sub atomic-assign($target is rw, \\value) { atomic-assign($target, value) }",
+        r#"{
+            my proto sub atomic-assign($, $, *%) {*}
+            my multi sub atomic-assign($target is rw, \value) {
+                nqp::atomicstore($target, value)
+            }
+            my multi sub atomic-assign(atomicint $target is rw, int $value) {
+                nqp::atomicstore_i($target, $value)
+            }
+            my multi sub atomic-assign(atomicint $target is rw, Int:D $value) {
+                nqp::atomicstore_i($target, $value)
+            }
+            my multi sub atomic-assign(atomicint $target is rw, $value) {
+                nqp::atomicstore_i($target, $value.Int)
+            }
+            &atomic-assign
+        }()"#,
     ),
     (
         "atomic-fetch-inc",
-        "anon sub atomic-fetch-inc($target is rw) { atomic-fetch-inc($target) }",
+        r#"{
+            my proto sub atomic-fetch-inc($, *%) {*}
+            my multi sub atomic-fetch-inc(atomicint $target is rw --> atomicint) {
+                nqp::atomicinc_i($target)
+            }
+            &atomic-fetch-inc
+        }()"#,
     ),
     (
         "atomic-fetch-dec",
-        "anon sub atomic-fetch-dec($target is rw) { atomic-fetch-dec($target) }",
+        r#"{
+            my proto sub atomic-fetch-dec($, *%) {*}
+            my multi sub atomic-fetch-dec(atomicint $target is rw --> atomicint) {
+                nqp::atomicdec_i($target)
+            }
+            &atomic-fetch-dec
+        }()"#,
     ),
     (
         "atomic-inc-fetch",
-        "anon sub atomic-inc-fetch($target is rw) { atomic-inc-fetch($target) }",
+        r#"{
+            my proto sub atomic-inc-fetch($, *%) {*}
+            my multi sub atomic-inc-fetch(atomicint $target is rw --> atomicint) {
+                nqp::add_i(nqp::atomicinc_i($target), 1)
+            }
+            &atomic-inc-fetch
+        }()"#,
     ),
     (
         "atomic-dec-fetch",
-        "anon sub atomic-dec-fetch($target is rw) { atomic-dec-fetch($target) }",
+        r#"{
+            my proto sub atomic-dec-fetch($, *%) {*}
+            my multi sub atomic-dec-fetch(atomicint $target is rw --> atomicint) {
+                nqp::sub_i(nqp::atomicdec_i($target), 1)
+            }
+            &atomic-dec-fetch
+        }()"#,
     ),
     (
         "atomic-fetch-add",
-        "anon sub atomic-fetch-add($target is rw, $add) { atomic-fetch-add($target, $add) }",
+        r#"{
+            my proto sub atomic-fetch-add($, $, *%) {*}
+            my multi sub atomic-fetch-add(atomicint $target is rw, int $add --> atomicint) {
+                nqp::atomicadd_i($target, $add)
+            }
+            my multi sub atomic-fetch-add(atomicint $target is rw, Int:D $add --> atomicint) {
+                nqp::atomicadd_i($target, $add)
+            }
+            my multi sub atomic-fetch-add(atomicint $target is rw, $add --> atomicint) {
+                nqp::atomicadd_i($target, $add.Int)
+            }
+            &atomic-fetch-add
+        }()"#,
     ),
     (
         "atomic-fetch-sub",
-        "anon sub atomic-fetch-sub($target is rw, $add) { atomic-fetch-sub($target, $add) }",
+        r#"{
+            my proto sub atomic-fetch-sub($, $, *%) {*}
+            my multi sub atomic-fetch-sub(atomicint $target is rw, int $add --> atomicint) {
+                nqp::atomicadd_i($target, nqp::neg_i($add))
+            }
+            my multi sub atomic-fetch-sub(atomicint $target is rw, Int:D $add --> atomicint) {
+                nqp::atomicadd_i($target, nqp::neg_i($add))
+            }
+            my multi sub atomic-fetch-sub(atomicint $target is rw, $add --> atomicint) {
+                nqp::atomicadd_i($target, nqp::neg_i($add.Int))
+            }
+            &atomic-fetch-sub
+        }()"#,
     ),
     (
         "atomic-add-fetch",
-        "anon sub atomic-add-fetch($target is rw, $add) { atomic-add-fetch($target, $add) }",
+        r#"{
+            my proto sub atomic-add-fetch($, $, *%) {*}
+            my multi sub atomic-add-fetch(atomicint $target is rw, int $add --> atomicint) {
+                nqp::add_i(nqp::atomicadd_i($target, $add), $add)
+            }
+            my multi sub atomic-add-fetch(atomicint $target is rw, Int:D $add --> atomicint) {
+                nqp::add_i(nqp::atomicadd_i($target, $add), $add)
+            }
+            my multi sub atomic-add-fetch(atomicint $target is rw, $add --> atomicint) {
+                my int $add-int = $add.Int;
+                nqp::add_i(nqp::atomicadd_i($target, $add-int), $add-int)
+            }
+            &atomic-add-fetch
+        }()"#,
     ),
     (
         "atomic-sub-fetch",
-        "anon sub atomic-sub-fetch($target is rw, $add) { atomic-sub-fetch($target, $add) }",
+        r#"{
+            my proto sub atomic-sub-fetch($, $, *%) {*}
+            my multi sub atomic-sub-fetch(atomicint $target is rw, int $add --> atomicint) {
+                nqp::sub_i(nqp::atomicadd_i($target, nqp::neg_i($add)), $add)
+            }
+            my multi sub atomic-sub-fetch(atomicint $target is rw, Int:D $add --> atomicint) {
+                nqp::sub_i(nqp::atomicadd_i($target, nqp::neg_i($add)), $add)
+            }
+            my multi sub atomic-sub-fetch(atomicint $target is rw, $add --> atomicint) {
+                my int $add-int = $add.Int;
+                nqp::sub_i(nqp::atomicadd_i($target, nqp::neg_i($add-int)), $add-int)
+            }
+            &atomic-sub-fetch
+        }()"#,
     ),
     (
         "cas",
-        "anon sub cas($target is rw, |rest) { \
-         rest.elems == 1 ?? cas($target, rest[0]) \
-         !! rest.elems == 2 ?? cas($target, rest[0], rest[1]) \
-         !! die \"Too {rest.elems ?? 'many' !! 'few'} positionals passed; \
-         expected 2 or 3 arguments but got {rest.elems + 1}\" }",
+        r#"{
+            my proto sub cas(Mu $, Mu $, Mu $?, *%) {*}
+            my multi sub cas(Mu $target is rw, Mu \expected, Mu \value) {
+                nqp::cas($target, expected, value)
+            }
+            my multi sub cas(Mu $target is rw, &code) {
+                my $current := nqp::atomicload($target);
+                loop {
+                    my $updated := code($current);
+                    my $seen := nqp::cas($target, $current, $updated);
+                    return $updated if nqp::eqaddr($seen, $current);
+                    $current := $seen;
+                }
+            }
+            my multi sub cas(atomicint $target is rw, int $expected, int $value) {
+                nqp::cas_i($target, $expected, $value)
+            }
+            my multi sub cas(atomicint $target is rw, Int:D $expected, Int:D $value) {
+                nqp::cas_i($target, $expected, $value)
+            }
+            my multi sub cas(atomicint $target is rw, $expected, $value) {
+                nqp::cas_i($target, $expected.Int, $value.Int)
+            }
+            my multi sub cas(atomicint $target is rw, &code) {
+                my int $current = nqp::atomicload_i($target);
+                loop {
+                    my int $updated = code($current);
+                    my int $seen = nqp::cas_i($target, $current, $updated);
+                    return $updated if $seen == $current;
+                    $current = $seen;
+                }
+            }
+            &cas
+        }()"#,
     ),
-    ("full-barrier", "anon sub full-barrier() { full-barrier() }"),
+    (
+        "full-barrier",
+        r#"{
+            my proto sub full-barrier(*%) {*}
+            my multi sub full-barrier(--> Nil) { nqp::barrierfull() }
+            &full-barrier
+        }()"#,
+    ),
+    // `EVALFILE` reads the file and evaluates it in its CALLER's scope.
+    (
+        "EVALFILE",
+        r#"{
+            my proto sub EVALFILE($, *%) {*}
+            my multi sub EVALFILE($filename, :$lang = "Raku", :$check) {
+                EVAL $filename.IO.slurp, :$lang, :$check, :context(CALLER::)
+            }
+            &EVALFILE
+        }()"#,
+    ),
     // `EVAL` evaluates in its CALLER's lexical scope unless given a
     // `:context`, as rakudo's does, so `my &e = &EVAL; e('$x')` sees the
-    // calling frame's `$x`. The signature is rakudo's. `EVALFILE` waits for
-    // #20221: rakudo's is a proto (`($, *%)`), which a row cannot declare yet.
+    // calling frame's `$x`. The signature is rakudo's.
     (
         "EVAL",
         r#"anon sub EVAL($code is copy where Blob|Cool|Callable,
@@ -117,7 +258,14 @@ impl Interpreter {
         if let Some(sub) = self.caches.setting_subs.get(name) {
             return Some(Ok(sub.clone()));
         }
-        Some(self.eval_code_string(source).inspect(|sub| {
+        // The row's own `&NAME` names its lexical proto: while the row
+        // compiles, `NAME` is no setting routine.
+        if !self.caches.setting_subs_compiling.insert(name.to_string()) {
+            return None;
+        }
+        let compiled = self.eval_code_string(source);
+        self.caches.setting_subs_compiling.remove(name);
+        Some(compiled.inspect(|sub| {
             self.caches
                 .setting_subs
                 .insert(name.to_string(), sub.clone());

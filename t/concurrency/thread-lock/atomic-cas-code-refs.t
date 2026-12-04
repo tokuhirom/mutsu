@@ -1,9 +1,9 @@
 use Test;
 
-# `&atomic-*`, `&cas` and `&full-barrier` are compiled setting subs with an
-# `is rw` target (ADR-20164, option A on #20164): calling one writes back to
-# the caller's container as the direct call does. Results checked against
-# rakudo 2026.11; their `.signature` differs from rakudo's proto (divergence C19).
+# `&atomic-*`, `&cas` and `&full-barrier` are rakudo's protos with their
+# candidates (ADR-20164, #20221): calling one writes back to the caller's
+# container as the direct call does. Results checked against rakudo 2026.11;
+# t/concurrency/thread-lock/atomic-cas-proto-candidates.t pins their shape.
 
 plan 14;
 

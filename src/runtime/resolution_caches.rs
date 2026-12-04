@@ -61,6 +61,10 @@ pub(crate) struct ResolutionCaches {
     /// The compiled `Sub` of each setting routine a program took as `&NAME`
     /// (`setting_subs`, ADR-20164), by name.
     pub(super) setting_subs: HashMap<String, Value>,
+    /// The setting routines whose row is being compiled right now. A row's
+    /// own `&NAME` (a lexical proto's dispatcher) must resolve lexically, not
+    /// compile the row again (#20221).
+    pub(super) setting_subs_compiling: std::collections::HashSet<String>,
     /// The env-dependent half of a `protect` block's analysis, keyed by the
     /// body's compiled code and which of its locals / global names its captured
     /// env holds (two bitmasks), so a loop that builds a fresh closure per

@@ -530,8 +530,14 @@ impl Interpreter {
         // that is X::Multi::NoMatch, not the first candidate's own
         // binding error: a caller that treats "no candidate" as "try
         // something else" (a trait application through an imported
-        // `&trait_mod:<is>`) tells the two apart by it.
-        if candidates.len() > 1
+        // `&trait_mod:<is>`) tells the two apart by it. A lone candidate is
+        // a family too: binding it directly would skip the dispatch-only
+        // checks (an `atomicint $t is rw` candidate refuses a plain `Int`
+        // variable, #20221).
+        if let Some(refusal) = self.proto_arity_refusal(func, &call_args) {
+            return Err(refusal);
+        }
+        if !candidates.is_empty()
             && let Some(family) = family_name
         {
             return Err(self.multi_no_match_error(family, &call_args));

@@ -57,6 +57,7 @@ pub(crate) mod resolution;
 pub(crate) mod resolution_caches;
 mod resolution_call_by_name;
 mod resolution_call_sub;
+mod proto_arity_refusal;
 mod resolution_deferral;
 mod resolution_eval;
 pub(crate) mod resolution_grep_loop;
