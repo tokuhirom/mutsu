@@ -235,6 +235,7 @@ impl Interpreter {
     /// Whether a code *value*'s own signature binds its `positional`-th
     /// positional parameter to the caller's container. Reads `SubData`'s
     /// `param_defs` directly, so this is exact and needs no registry lookup.
+    // Cost: O(c * p), c = captured multi candidates (1 for a plain code value), p = parameters.
     fn code_value_binds_container_at(callee: &Value, positional: usize) -> bool {
         let callee = callee.deref_container();
         if let ValueView::Routine { package, name, .. } = callee.view()
@@ -268,6 +269,19 @@ impl Interpreter {
         let ValueView::Sub(data) = callee.view() else {
             return false;
         };
+        // A captured multi dispatcher (`my &h = &q`, a lexical proto returned
+        // from a block) binds a container when any candidate it can pick does:
+        // its arguments are still being evaluated, so the candidate set is
+        // asked, as `method_binds_container_at` asks the MRO's.
+        if let Some(ValueView::Array(candidates, _)) = data
+            .env
+            .get_sym(crate::symbol::wk::multi_dispatch_candidates())
+            .map(Value::view)
+        {
+            return candidates
+                .iter()
+                .any(|c| Self::code_value_binds_container_at(c, positional));
+        }
         crate::runtime::rw_arg_container::positional_binds_container_at(
             data.param_defs
                 .iter()

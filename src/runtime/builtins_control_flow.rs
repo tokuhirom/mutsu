@@ -241,11 +241,16 @@ impl Interpreter {
         }
     }
 
+    // Cost: O(n), n = number of arguments (copied into the payload List).
     pub(super) fn builtin_succeed(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+        // `succeed(5, 6)` leaves the whole argument List, as rakudo's
+        // `succeed(| --> Nil)` candidate does; one argument is passed as is.
         let mut sig = RuntimeError::succeed_signal();
-        if let Some(v) = args.first() {
-            sig.return_value = Some(v.clone());
-        }
+        sig.return_value = match args {
+            [] => None,
+            [single] => Some(single.clone()),
+            multiple => Some(Value::array(multiple.to_vec())),
+        };
         Err(sig)
     }
 
