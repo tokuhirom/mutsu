@@ -16,4 +16,4 @@ the by-name dispatcher, through the one shared tail.
 A `[+] Seq.new($iterator)` over 5,000 values, run 20 times, went from 0.39 s to
 0.17 s in a release build. The `vm_helpers_lazy.rs` site, reached 27,904 times
 by 69 files in the first survey, is no longer reached by them. The ratchet's
-count falls from 88 to 82.
+count falls from 88 to 81.

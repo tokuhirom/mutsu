@@ -808,7 +808,9 @@ impl Interpreter {
                         }
                     }
                 }
-                CatPullMode::Lines => self.try_compiled_method_or_interpret(cat.clone(), "get", vec![])?,
+                CatPullMode::Lines => {
+                    self.try_compiled_method_or_interpret(cat.clone(), "get", vec![])?
+                }
                 CatPullMode::Handles if !started => {
                     // First pull: the currently-active handle, opened on demand
                     // but without advancing past it.
