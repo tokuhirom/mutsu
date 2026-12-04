@@ -26,8 +26,8 @@
 //! that leave the loop (an escape) come back to `h` and run the fused op
 //! again.
 
+use super::TrCmp;
 use super::TrOp;
-use super::op::TrCmp;
 use crate::runtime::Interpreter;
 use crate::value::RuntimeError;
 
