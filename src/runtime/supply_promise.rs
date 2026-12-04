@@ -887,31 +887,20 @@ impl Interpreter {
         // value. Seed that value from anything emitted synchronously before the
         // subscriptions.
         //
-        // This drive runs on a background thread, not the calling thread: the
-        // caller must get back a Planned promise immediately (raku semantics —
-        // `Promise(supply {...})` never blocks), and the calling thread is
-        // sometimes the very thread whose completion the supply is waiting on
-        // (e.g. a Cro response body's `Promise(supply { whenever
-        // self.body-byte-stream {...} })` resolved from inside `.body-text`,
-        // which the producer thread blocks on before it can send `done` —
-        // driving inline here deadlocks that cycle). Everything above this
-        // point (running the body to collect subscriptions, the synchronous
-        // resolution branches) stays on the calling thread; only the
-        // long-lived poll moves off it.
-        //
-        // `fork_for_callback()` (not a bare
-        // `spawn_clone`) keeps the callback's own captured scalars off
-        // the cross-thread bare-name lane the same way `start {}` does (see
-        // ADR-0023 if any captured name is also an active for-loop parameter
-        // at the coercion site). The helper thread is GC-registered
-        // (`spawn_user_thread`) per the Gc-thread registration rule — never a
-        // raw `std::thread::spawn`. This must be `spawn_user_thread`, not
-        // `try_spawn_gc_helper_thread`: `drive_react_subscriptions` below runs the
-        // whenever body as real VM bytecode (method dispatch, grammar/regex
-        // recursion, ...), i.e. genuine user code, not GC-helper plumbing —
-        // `try_spawn_gc_helper_thread`'s default ~2 MiB stack overflows on deep
-        // recursion there (observed as a SIGSEGV inside grammar-driven regex
-        // matching, e.g. `Cro::HTTP::Cookie.from-set-cookie`).
+        // This drive runs on a `$*SCHEDULER` pool worker, not the calling
+        // thread, as rakudo taps the supply there: the caller must get back a
+        // Planned promise immediately (`Promise(supply {...})` never blocks),
+        // and the calling thread is sometimes the very thread whose
+        // completion the supply is waiting on (e.g. a Cro response body's
+        // `Promise(supply { whenever self.body-byte-stream {...} })` resolved
+        // from inside `.body-text`, which the producer thread blocks on before
+        // it can send `done` -- driving inline here deadlocks that cycle).
+        // Everything above this point (running the body to collect
+        // subscriptions, the synchronous resolution branches) stays on the
+        // calling thread; only the long-lived poll moves off it. The worker
+        // runs the whenever bodies as real VM bytecode, on the pool's large
+        // user-code stack, and the drive's blocking wait lets the pool grow
+        // (ADR-0123).
         let seed = static_last_value
             .or_else(|| plain_values.last().cloned())
             .unwrap_or(Value::NIL);
@@ -942,42 +931,37 @@ impl Interpreter {
                 .collect();
             crate::runtime::native_methods::supplier_sinks_register_batch(&regs, &waker)
         };
-        let mut thread_interp = self.fork_for_callback();
-        // Nested `whenever`s the static replay registered belong to the drive
-        // loop, which adopts them on its first round.
-        thread_interp.async_state.pending_react_subscriptions.extend(
-            self.async_state
-                .pending_react_subscriptions
-                .split_off(nested_subs_base),
-        );
-        // Hand any stream consumer(s) `register_nested_on_demand_source`
-        // registered above (on `self`, the calling thread) over to the
-        // interpreter that will actually observe the async events —
-        // `fork_for_callback` starts `thread_interp` with an empty
-        // `supply_stream_consumers`, so a nested stage's live-forwarding
-        // wiring would otherwise vanish and its `emit`s would never reach
-        // the consuming `whenever`'s callback.
-        thread_interp.async_state.supply_stream_consumers.extend(
-            self.async_state
-                .supply_stream_consumers
-                .split_off(stream_consumers_base),
-        );
-        // The drive loop arms them right after registering its sinks; left
-        // on `self`, a nested `whenever $promise` never fired, and the
-        // promise waited out the drive's deadline (#12789).
-        thread_interp
+        // What the body registered on `self`, the calling thread, belongs to
+        // the drive loop's interpreter, which observes the async events:
+        // - the nested `whenever`s the static replay registered, which it
+        //   adopts on its first round;
+        // - the stream consumers `register_nested_on_demand_source` registered,
+        //   whose live forwarding would otherwise vanish (the fork starts with
+        //   none, and a nested stage's `emit`s would never reach the consuming
+        //   `whenever`'s callback);
+        // - the pending `whenever $promise` arms, which it arms right after
+        //   registering its sinks; left on `self`, such a `whenever` never
+        //   fired and the promise waited out the drive's deadline (#12789).
+        let nested_subs = self
+            .async_state
+            .pending_react_subscriptions
+            .split_off(nested_subs_base);
+        let stream_consumers = self
+            .async_state
+            .supply_stream_consumers
+            .split_off(stream_consumers_base);
+        let promise_arms = self
             .async_state
             .pending_promise_whenever_arms
-            .extend(
-                self.async_state
-                    .pending_promise_whenever_arms
-                    .split_off(promise_arms_base),
-            );
-        // A refused thread (ADR-0123) is a catchable X::AdHoc, not a panic.
-        crate::runtime::builtins_system::try_spawn_user_thread(
-            "react",
-            crate::runtime::builtins_system::StackPolicy::Required,
-            move || {
+            .split_off(promise_arms_base);
+        // A refused thread (ADR-0123) breaks the promise with a catchable
+        // X::AdHoc, not a panic.
+        let reject_promise = promise.clone();
+        self.cue_on_worker_or_reject(
+            move |mut thread_interp| {
+                thread_interp.async_state.pending_react_subscriptions.extend(nested_subs);
+                thread_interp.async_state.supply_stream_consumers.extend(stream_consumers);
+                thread_interp.async_state.pending_promise_whenever_arms.extend(promise_arms);
                 // The drive loop keeps/breaks `promise` directly as it runs (see
                 // `drive_react_subscriptions_inner`'s `SupplyDrivePolicy::Promise`
                 // handling); its `Result` here only carries Rust-level plumbing
@@ -986,8 +970,15 @@ impl Interpreter {
                 let _ = thread_interp
                     .drive_react_subscriptions_prewired(react_subs, policy, waker, sink_regs);
             },
-        )
-        .map_err(|e| e.to_runtime_error())?;
+            move |err| {
+                let error_val = err
+                    .to_runtime_error()
+                    .exception
+                    .map(|ex| *ex)
+                    .unwrap_or_else(|| Value::str(err.message()));
+                reject_promise.break_with(error_val, String::new(), String::new());
+            },
+        );
         Ok(())
     }
 
