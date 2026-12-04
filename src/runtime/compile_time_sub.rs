@@ -16,14 +16,20 @@ use crate::ast::{Expr, RoutineDeclarator, Stmt};
 
 impl Interpreter {
     /// Install `decl`, a `sub` declaration of the unit's top level the parser
-    /// just finished, when the parse is the program's and its body is closed
-    /// (see the module docs). Whether it was installed.
+    /// just finished, when its body is closed (see the module docs). Whether
+    /// it was installed.
     // Cost: O(n) for the analysis, n = size of the declaration; its
     // compilation and registration otherwise.
     pub(crate) fn install_parse_time_sub(&mut self, decl: &Stmt) -> bool {
-        if !crate::runtime::compile_time_begin::is_program_parse() {
+        use crate::runtime::compile_time_begin::ParseKind;
+        // The program's parse, and the parse of an `EVAL`'s code or a
+        // `Str.AST` unit, whose `use M &name` hands the routine to the slang
+        // `M` activates at parse time (ADR-17558 §7.20).
+        let Some(kind @ (ParseKind::Program | ParseKind::Eval | ParseKind::AstUnit)) =
+            crate::runtime::compile_time_begin::parse_kind()
+        else {
             return false;
-        }
+        };
         // The lowering and the install are not part of the unit's parse: a
         // parse they trigger must not see or disturb the unit's parser state.
         let suspended = crate::parser::unit_state::suspend();
@@ -46,8 +52,14 @@ impl Interpreter {
         let (code, compiled_fns) = compiler.compile(&lowered);
         // Registered as the program's mainline registers it, so it is
         // indistinguishable from the unit's own install (its clone id lives off
-        // the frame env, `toplevel_callable_ids`).
-        let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
+        // the frame env, `toplevel_callable_ids`). An `EVAL` or a `Str.AST`
+        // unit parses inside a running frame, which the install leaves as it
+        // was.
+        let result = if kind == ParseKind::Program {
+            self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns))
+        } else {
+            self.run_nested(&code, &compiled_fns)
+        };
         drop(suspended);
         if result.is_err() {
             return false;
@@ -280,7 +292,11 @@ impl Interpreter {
     /// `use` imported.
     // Cost: O(1) besides `resolve_code_var`'s scope walk.
     pub(crate) fn parse_time_routine_value(&mut self, name: &str) -> Option<Value> {
-        if !crate::runtime::compile_time_begin::is_program_parse() {
+        use crate::runtime::compile_time_begin::ParseKind;
+        if !matches!(
+            crate::runtime::compile_time_begin::parse_kind(),
+            Some(ParseKind::Program | ParseKind::Eval | ParseKind::AstUnit)
+        ) {
             return None;
         }
         Some(self.resolve_code_var(name)).filter(|value| matches!(value.view(), ValueView::Sub(_)))

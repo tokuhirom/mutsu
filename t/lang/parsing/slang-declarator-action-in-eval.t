@@ -6,7 +6,7 @@ use Test;
 # body closes, as the program's and a module's do (ADR-19959). Checked against
 # rakudo (RakuAST frontend).
 
-plan 7;
+plan 8;
 
 my $collected = EVAL q[
     use ComposeCollectSlang;
@@ -52,3 +52,9 @@ collector AstFirst { collected eta { 'e' } }
 collector AstSecond { collected theta { 't' } }
 (AstFirst.HOW.collected.join(','), AstSecond.HOW.collected.join(','), AstSecond.theta).join('|')].AST;
 is $ast.EVAL, 'eta|theta|t', 'a Str.AST unit composes its packages and its EVAL adopts them';
+
+# A slang `use` inside an `EVAL` that hands the slang a routine of the
+# `EVAL`'s code (`use M &name`) gets the routine, installed while the code
+# parses.
+is EVAL(q[sub integer { "i$^a" }; { use NumishHandlerSlang &integer; 5 }]), 'i5',
+    'an EVAL hands its own routine to the slang it uses';
