@@ -248,6 +248,11 @@ pub(crate) trait CompileTimeLoader {
     /// imported (ADR-19959 slice 1).
     fn parse_time_routine(&mut self, name: &str) -> Option<crate::value::Value>;
 
+    /// The routine value of `decl`, a `sub` a block of the unit declares,
+    /// for a `use M &name` (#20289); `None` when its body reaches more than
+    /// a parse-time install takes.
+    fn scope_sub_value(&mut self, decl: &crate::ast::Stmt) -> Option<crate::value::Value>;
+
     /// Whether the parse composed a package of this (qualified) name, which
     /// the unit adopts (ADR-19959 §2.1).
     fn composed_package(&mut self, name: &str) -> bool;
@@ -426,6 +431,12 @@ pub(crate) fn with_parse_effects<T>(parse: impl FnOnce() -> T) -> (T, bool) {
 // Cost: O(n) expected, n = length of `package`.
 pub(crate) fn take_declarator_action(package: &str) -> bool {
     DECLARATOR_PACKAGES.with(|packages| packages.borrow_mut().remove(package))
+}
+
+/// See [`CompileTimeLoader::scope_sub_value`].
+// Cost: O(1) when there is no loader; the routine's analysis and compile.
+pub(crate) fn scope_sub_value(decl: &crate::ast::Stmt) -> Option<crate::value::Value> {
+    with_loader(|loader| loader.scope_sub_value(decl)).flatten()
 }
 
 /// Whether this thread's current loader's parse composed a package named

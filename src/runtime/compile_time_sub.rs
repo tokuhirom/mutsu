@@ -51,6 +51,47 @@ impl Interpreter {
         self.install_lowered_parse_time_sub(kind, decl, &lowered)
     }
 
+    /// The routine value of `decl`, a `sub` a block of the unit declares,
+    /// when its body is closed, for a `use M &name` that hands it to the
+    /// module (#20289). It is made on its own, as an `EVAL` of the
+    /// declaration would make it, and registers nothing: the block's own
+    /// declaration installs the `sub` where the unit runs it.
+    // Cost: O(n) for the analysis, n = size of the declaration; its compile
+    // and run otherwise.
+    pub(crate) fn parse_time_scope_sub_value(&mut self, decl: &Stmt) -> Option<Value> {
+        use crate::runtime::compile_time_begin::ParseKind;
+        let Some(kind @ (ParseKind::Program | ParseKind::Eval | ParseKind::AstUnit)) =
+            crate::runtime::compile_time_begin::parse_kind()
+        else {
+            return None;
+        };
+        let Stmt::SubDecl { name, .. } = decl else {
+            return None;
+        };
+        let no_reach = |_: &str| false;
+        let (mut lowered, closed) = Self::analyze_parse_time_sub(decl, &no_reach, &no_reach)?;
+        if !closed.unit_vars.is_empty() || !closed.unit_subs.is_empty() {
+            return None;
+        }
+        let name = name.resolve().to_string();
+        lowered.push(Stmt::Expr(Expr::CodeVar(name.clone())));
+        let names = [name];
+        let registered = self.snapshot_routine_names(&names);
+        let suspended = crate::parser::unit_state::suspend();
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true);
+        let result = if kind == ParseKind::Program {
+            self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns))
+        } else {
+            self.run_nested(&code, &compiled_fns)
+        };
+        drop(suspended);
+        self.restore_routine_names(&names, registered);
+        result
+            .ok()
+            .flatten()
+            .filter(|value| matches!(value.view(), ValueView::Sub(_)))
+    }
+
     /// Lower `decl`, a `sub` declaration of the unit's top level, and analyse
     /// what its body reaches (`closed_routine_names`): the unit variables
     /// `unit_var` and the unit routines `unit_sub` answer for are allowed

@@ -525,10 +525,14 @@ fn literal_use_args(arg: &Expr) -> Option<Vec<crate::value::Value>> {
     // (`use M &handler`, ADR-19959 slice 1).
     let value_of = |item: &Expr| match item.peel_parens() {
         Expr::Literal(value) => Some(value.clone()),
-        Expr::CodeVar(name) => {
-            super::super::simple::install_unit_sub_for(name);
-            crate::compile_time_loader::parse_time_routine(name)
-        }
+        // One a block declares is made for the `use` on its own (#20289).
+        Expr::CodeVar(name) => match super::super::simple::begin_scope_vars::scope_sub_decl(name) {
+            Some(decl) => crate::compile_time_loader::scope_sub_value(&decl),
+            None => {
+                super::super::simple::install_unit_sub_for(name);
+                crate::compile_time_loader::parse_time_routine(name)
+            }
+        },
         _ => None,
     };
     match arg.peel_parens() {

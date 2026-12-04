@@ -257,6 +257,11 @@ impl CompileTimeLoader for Interpreter {
         self.parse_time_routine_value(name)
     }
 
+    // Cost: the routine's analysis and compile.
+    fn scope_sub_value(&mut self, decl: &Stmt) -> Option<Value> {
+        self.parse_time_scope_sub_value(decl)
+    }
+
     // Cost: O(1).
     fn composed_package(&mut self, name: &str) -> bool {
         self.dispatch

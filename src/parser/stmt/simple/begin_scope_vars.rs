@@ -37,6 +37,9 @@ pub(in crate::parser) struct BeginScopeVars {
     params: Vec<(String, Option<String>)>,
     /// What a parse-time `BEGIN` left in a declared variable of this scope.
     values: Vec<(String, Value)>,
+    /// The `sub`s the scope's finished statements declare (not `multi`), by
+    /// name, for a `use M &name` that hands one to the module (#20289).
+    subs: Vec<(String, Stmt)>,
 }
 
 /// How a parse-time `BEGIN` may reach a variable name (see
@@ -124,6 +127,9 @@ pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
         if let Some(scope) = scopes.last_mut() {
             let declared = &mut scope.begin_scope_vars.declared;
             crate::ast_visit::Visit::visit_stmt(&mut Declared(declared), stmt);
+            if inner && let Stmt::SubDecl { name, multi: false, .. } = stmt {
+                scope.begin_scope_vars.subs.push((name.resolve().to_string(), stmt.clone()));
+            }
         }
         inner
     });
@@ -229,4 +235,23 @@ pub(in crate::parser) fn note_scope_left_values(left: &[(String, Value)]) -> Vec
         }
     });
     top_level
+}
+
+/// The declaration of `name`, a `sub` a scope inside the unit's top level
+/// declared before the parse position, the innermost one; `None` when a
+/// nearer scope declares no such `sub` (one of the unit's top level is
+/// [`super::install_unit_sub_for`]'s).
+// Cost: O(s), s = the `sub`s of the enclosing scopes.
+pub(in crate::parser) fn scope_sub_decl(name: &str) -> Option<Stmt> {
+    SCOPES.with(|scopes| {
+        scopes.borrow().iter().skip(1).rev().find_map(|scope| {
+            scope
+                .begin_scope_vars
+                .subs
+                .iter()
+                .rev()
+                .find(|(known, _)| known == name)
+                .map(|(_, decl)| decl.clone())
+        })
+    })
 }
