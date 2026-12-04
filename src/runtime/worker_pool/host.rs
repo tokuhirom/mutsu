@@ -14,23 +14,14 @@ impl SchedulerHost for PoolScheduler {
 
     // Cost: O(1).
     fn keeper_mark(&self) -> Option<KeeperMark> {
-        #[cfg(not(target_arch = "wasm32"))]
-        return super::keeper_mark().map(super::KeeperMark::into_host);
-        #[cfg(target_arch = "wasm32")]
-        return None;
+        super::keeper_mark().map(super::KeeperMark::into_host)
     }
 
     // Cost: O(1).
     fn defer_to_keeper(&self, mark: &KeeperMark, f: Task) -> Result<(), Task> {
-        #[cfg(not(target_arch = "wasm32"))]
-        return match super::KeeperMark::from_host(mark) {
+        match super::KeeperMark::from_host(mark) {
             Some(own) => own.defer(f),
             None => Err(f),
-        };
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = mark;
-            Err(f)
         }
     }
 
