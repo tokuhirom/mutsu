@@ -38,8 +38,9 @@ pub(crate) fn defer_past_check_phase(
             // A conditional refutation is judged by the signature the traits
             // left, so its callee's traits must have run before the report:
             // its declaration is in the BEGIN prologue. A routine whose trait
-            // is imported (Deps' `is injected`) is declared after it, and its
-            // call is left to the run-time binder (#20089).
+            // runs at BEGIN time is, whether the unit declares the trait or
+            // imports it (#20097); one declared after the prologue's last
+            // effect is left to the run-time binder (#20089).
             let prologue = &stmts[..prologue_len.min(stmts.len())];
             let refutations: Vec<_> = refutations
                 .into_iter()

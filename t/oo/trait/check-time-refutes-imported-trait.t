@@ -37,11 +37,11 @@ sub run-code(Str $code) {
 }
 
 {
-    # A no-op imported trait leaves the signature as written. The call fails
-    # at run time either way; mutsu cannot run the trait before CHECK, so it
-    # leaves the call to the binder instead of refuting it.
+    # A no-op imported trait leaves the signature as written. It runs at
+    # BEGIN time like the unit's own (#20097), so the call is refuted before
+    # anything runs.
     my ($out, $err, $exit) = run-code 'use OptTrait; say 1; sub f(Int $x) is noop { }; f("a")';
-    isnt $exit, 0, 'an imported no-op trait: the call still fails';
+    isnt $exit, 0, 'an imported no-op trait: the call fails';
 }
 
 # The unit's own trait still runs before CHECK, so the refutation is judged.
