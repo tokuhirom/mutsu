@@ -150,7 +150,7 @@ pub(crate) struct AsyncState {
 
 impl AsyncState {
     /// A spawned thread starts with no gather, lazy pull, supply or react in
-    /// progress (as `clone_for_thread` did field by field).
+    /// progress (as `spawn_clone` did field by field).
     // Cost: O(1).
     pub(crate) fn fork_for_thread(&self) -> Self {
         Self::default()

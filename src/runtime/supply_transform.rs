@@ -55,13 +55,12 @@ impl Interpreter {
                 let status_sid = status_supplier_id;
                 let vals = source_values;
                 let blk = block;
-                let mut thread_interp = self.clone_for_thread_for_block(&blk);
                 let control = ControlLimitSink::register(ctrl_id);
                 // Runs a full interpreter (VM safepoints park it during
                 // execution): registered GC mutator; the control wait and the
                 // worker joins are quiescent safe regions. Pooled (ADR-0020
                 // slice 3): one-shot coordinator, may block — the pool grows.
-                crate::runtime::worker_pool::submit(move || {
+                self.cue_on_worker(move |mut thread_interp| {
                     let current_limit = control.wait_limit();
                     let effective_limit = if current_limit > 0 {
                         current_limit
@@ -81,13 +80,12 @@ impl Interpreter {
                     let vals = Arc::new(vals);
                     let mut handles = Vec::with_capacity(n_workers);
                     for _ in 0..n_workers {
-                        let mut winterp = thread_interp.clone_for_thread();
                         let vals = Arc::clone(&vals);
                         let blk = blk.clone();
                         let next_idx = Arc::clone(&next_idx);
                         let emit_lock = Arc::clone(&emit_lock);
                         let emitted_count = Arc::clone(&emitted_count);
-                        handles.push(crate::runtime::worker_pool::submit_joinable(move || {
+                        handles.push(thread_interp.cue_on_worker_joinable(move |mut winterp| {
                             loop {
                                 let idx =
                                     next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -175,11 +173,10 @@ impl Interpreter {
                         Arc::new(std::sync::Mutex::new((0..vals.len()).map(|_| None).collect()));
                     let mut handles = Vec::with_capacity(n_workers);
                     for _ in 0..n_workers {
-                        let mut winterp = self.clone_for_thread_for_block(&block);
                         let (vals, gate, slots) =
                             (Arc::clone(&vals), Arc::clone(&gate), Arc::clone(&slots));
                         let blk = block.clone();
-                        handles.push(crate::runtime::worker_pool::submit_joinable(move || {
+                        handles.push(self.cue_on_worker_joinable(move |mut winterp| {
                             loop {
                                 let idx = {
                                     let Some(mut g) = crate::gc::wait_until(&gate.0, &gate.1, |g| {
@@ -246,11 +243,10 @@ impl Interpreter {
             let out_supplier_id = next_supplier_id();
             let vals = source_values;
             let secs = seconds;
-            let mut thread_interp = self.clone_for_thread();
             let control = ControlLimitSink::register(ctrl_id);
             // Registered GC mutator (runs a full interpreter); the control
             // wait is a quiescent safe region. Pooled (ADR-0020 slice 3).
-            crate::runtime::worker_pool::submit(move || {
+            self.cue_on_worker(move |mut thread_interp| {
                 let current_limit = control.wait_limit();
                 let effective_limit = if current_limit > 0 {
                     current_limit as usize
@@ -306,12 +302,11 @@ impl Interpreter {
         use crate::value::waker::SinkEvent;
         let out_supplier_id = next_supplier_id();
         let window = std::time::Duration::from_secs_f64(seconds);
-        let mut thread_interp = self.clone_for_thread();
         // Registers with the source before returning, so nothing the caller
         // emits right after `.stable` is missed.
         let waker = crate::value::waker::ReactWaker::new();
         let sink_id = supplier_sink_register(source_id, 0, &waker, true);
-        crate::runtime::worker_pool::submit(move || {
+        self.cue_on_worker(move |mut thread_interp| {
             let mut pending: Option<(Value, crate::thread_compat::Instant)> = None;
             let mut quit: Option<Value> = None;
             let mut finished = false;
@@ -490,8 +485,7 @@ impl Interpreter {
 
         // Run the block asynchronously. Pooled (ADR-0020 slice 3): fires per
         // emitted value — the hottest supply spawner, warm reuse pays here.
-        let mut thread_interp = self.clone_for_thread_for_block(&callable);
-        crate::runtime::worker_pool::submit(move || {
+        self.cue_on_worker(move |mut thread_interp| {
             let result_val = thread_interp
                 .call_supply_callback(callable, vec![value])
                 .unwrap_or(Value::NIL);

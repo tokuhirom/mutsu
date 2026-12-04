@@ -46,7 +46,7 @@ impl Interpreter {
     ///    `<unit>` frame, or an empty-named non-block frame. (A genuine
     ///    bare-block callframe is empty-named but `is_block`, and the
     ///    mainline `<unit>` really does sit below it.)
-    /// 2. This interpreter is a **thread clone**. `clone_for_thread` starts
+    /// 2. This interpreter is a **thread clone**. `spawn_clone` starts
     ///    the worker with an empty `routine_stack`, so the bottom frame is
     ///    the thread's entry block and there is no mainline `<unit>` under
     ///    it at all. Appending one there duplicated the entry block's own

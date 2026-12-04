@@ -173,7 +173,7 @@ pub(crate) struct TypeState {
     /// behind `Arc<RwLock>` so the VM and Interpreter can reach it as peers and
     /// CP-3 can fold it by handle transfer rather than ownership reasoning. It
     /// is a *per-thread snapshot*, not live-shared (ADR-17216 §6 leaves open
-    /// whether it is world state): `clone_for_thread` shares the inner `Arc` (O(1); see the
+    /// whether it is world state): `spawn_clone` shares the inner `Arc` (O(1); see the
     /// `registry` field's copy-on-write doc, docs/per-task-clone-slimming.md
     /// slice 4) into a fresh outer `Arc<RwLock<...>>`, so the lock never
     /// contends across threads and the first write on either side after a

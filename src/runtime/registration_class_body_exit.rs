@@ -522,7 +522,7 @@ fn is_match_state_name(name: &str) -> bool {
 /// The value a class or role body's static `bare` is stored under in
 /// `package_lexicals`: a scalar is boxed in a `ContainerRef` cell (#12825).
 ///
-/// `package_lexicals` is one of the program tables `clone_for_thread` copies,
+/// `package_lexicals` is one of the program tables `spawn_clone` copies,
 /// so a plain value there is per-thread: a method run on a worker incremented
 /// its own copy of a body's `my $n`, and the parent never saw it (Rakudo shares
 /// the one container). A cell is shared by every copy of the table, and the

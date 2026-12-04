@@ -56,7 +56,7 @@ fn base_tier_dynamic_syms() -> &'static [Symbol] {
 
 impl Interpreter {
     /// Rebuild the per-interpreter IO/dynamic-var environment. Called from
-    /// `Interpreter::new()`; every `clone_for_thread` spawn uses the
+    /// `Interpreter::new()`; every `spawn_clone` spawn uses the
     /// [`Self::init_io_environment_for_thread_clone`] variant, which inherits
     /// already-present dynamic IO handle vars instead of clobbering them.
     ///
@@ -146,7 +146,7 @@ impl Interpreter {
         self.env.set_dyn_base(base);
     }
 
-    /// [`Self::init_io_environment`] for a `clone_for_thread` spawn
+    /// [`Self::init_io_environment`] for a `spawn_clone` spawn
     /// (docs/per-task-clone-slimming.md slice 6): dynamic IO handle vars
     /// (`$*OUT`/`$*ERR`/`$*IN`/`$*ARGFILES`) the cloned env already carries are
     /// INHERITED instead of clobbered with fresh default handles — in Raku a
