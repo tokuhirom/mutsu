@@ -27,9 +27,7 @@
 
 use super::*;
 use crate::runtime::slang_declarator::{declarator_keyword, delegates_to_package_def};
-pub(crate) use crate::slang_link::{
-    SlangDeclarator, SlangRuleOverride, SlangUseArg,
-};
+pub(crate) use crate::slang_link::{SlangDeclarator, SlangRuleOverride};
 use crate::value::ValueView;
 
 

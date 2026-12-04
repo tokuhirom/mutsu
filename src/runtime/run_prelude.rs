@@ -358,21 +358,6 @@ impl Interpreter {
         *stmts = combined;
     }
 
-    // Cost: O(n), n = bytes of `code`; one substring search when the
-    // directive is absent (the common case), a line scan only when present.
-    pub(crate) fn source_has_no_precompilation(code: &str) -> bool {
-        if !code.contains("no precompilation") {
-            return false;
-        }
-        code.lines().any(|line| {
-            let trimmed = line.trim();
-            trimmed == "no precompilation;"
-                || trimmed == "no precompilation"
-                || trimmed.starts_with("no precompilation;")
-                || trimmed.starts_with("no precompilation ")
-        })
-    }
-
     fn direct_need_dependencies(source: &str) -> Vec<String> {
         let mut out = Vec::new();
         if !source.contains("need ") {
@@ -405,7 +390,7 @@ impl Interpreter {
             let Ok(dep_code) = std::fs::read_to_string(dep_path) else {
                 continue;
             };
-            if Self::source_has_no_precompilation(&dep_code) {
+            if crate::parser::source_has_no_precompilation(&dep_code) {
                 return true;
             }
         }

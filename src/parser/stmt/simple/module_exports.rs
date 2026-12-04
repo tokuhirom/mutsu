@@ -805,7 +805,7 @@ fn save_scan_to_disk(path: &str, source: &str, result: &ModuleScanResult) {
     // `no precompilation;` opts a module out of the run-time AST cache; honour
     // it for the parse-time scan too, rather than leaving half of the caching
     // on for a module that asked for none.
-    if crate::runtime::Interpreter::source_has_no_precompilation(source) {
+    if super::source_has_no_precompilation(source) {
         return;
     }
     let Some(stamp) = result.stamp.as_ref() else {
