@@ -1,19 +1,14 @@
-//! Native `.first` in the Interpreter (no-adverb forms).
+//! The VM's lazy `.first` and its matcher.
 //!
-//! `@a.first`, `@a.first({ .foo })`, `@a.first(* > 3)`, `@a.first(/rx/)`,
-//! `%h.first({ .value > 1 })` run entirely in the Interpreter. The `Sub` matcher block
-//! (the genuine Category-B fork) is invoked through `vm_call_on_value`; non-block
-//! patterns use the interpreter's single shared `smart_match`. The scan itself
-//! (iteration, `pair_as_positional`) is the shared
-//! [`crate::runtime::resolution_map_grep::find_first_match_generic`] — the same one the
-//! interpreter's `find_first_match_over_items` uses.
-//!
-//! Anything with an adverb (`:k`/`:kv`/`:p`/`:v`/`:end`), a `Bool` matcher (which
-//! must raise `X::Match::Bool`), or a non-list target (`Supply`/`Instance`/…)
-//! falls back to the interpreter's `builtin_first` / method dispatch unchanged.
+//! The eager `.first` is the `Any.first` row's alone (`dispatch_first`; the
+//! VM's name-matching `try_native_first` is gone, ADR-11276 §9.205). What
+//! stays here is the matcher the lazy map/grep pipeline uses
+//! (`vm_grep_item_matches`) and the lazy forms that pull one element at a
+//! time: a not-yet-run `.map`/`.grep` Seq (`first_over_map_grep_seq`) and a
+//! lazy gather (`try_lazy_gather_first`).
 
 use super::*;
-use crate::runtime::resolution_map_grep::{FirstMatcher, find_first_match_generic};
+use crate::runtime::resolution_map_grep::FirstMatcher;
 use crate::runtime::utils::pair_as_positional;
 use crate::value::Value;
 
@@ -93,118 +88,6 @@ impl Interpreter {
         item: &Value,
     ) -> Result<bool, RuntimeError> {
         VmFirstMatcher(self).item_matches(pattern, item)
-    }
-
-    /// Try to run `target.first(...)` natively. Returns `Some(result)` when
-    /// handled in the Interpreter, `None` to fall back unchanged.
-    // Cost: O(i), i = index of the first match, on an Array/List/Seq or an
-    // unbounded Range (scanned in doubling chunks); O(e + i), e = elements, on
-    // any other receiver.
-    pub(super) fn try_native_first(
-        &mut self,
-        target: &Value,
-        method: &str,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        if method != "first" {
-            return None;
-        }
-
-        // Plain list-like targets plus `Hash` (`.first` iterates its pairs);
-        // `Supply`/`Instance`/… keep their own semantics -> fall back.
-        if !Self::is_plain_eager_list(target) && !matches!(target.view(), ValueView::Hash(_)) {
-            return None;
-        }
-
-        // At most one positional matcher and no adverbs. Any `Pair` arg is an
-        // adverb (`:k`/`:v`/`:end`/…) handled only by the interpreter.
-        let mut func: Option<Value> = None;
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(..) => return None,
-                // `Bool` matcher must raise X::Match::Bool -> let the interpreter
-                // produce the typed exception.
-                ValueView::Bool(_) => return None,
-                _ if func.is_none() => func = Some(arg.clone()),
-                _ => return None,
-            }
-        }
-        // Look through a role-mixed callable (`&foo but R1`) so both legs
-        // below (the batched Sub fast path and `VmFirstMatcher`'s own Sub
-        // check) see a bare Sub, instead of falling through to smartmatch
-        // (which never truthily matches a Mixin, silently returning Nil) --
-        // see `todo/tickets/map-rejects-role-mixed-sub-as-callable.md`.
-        let func = func.map(Self::unwrap_callable_mixin);
-
-        // `.first` answers the element's VALUE; a container above is the
-        // matcher's binding, not the result.
-        let answer = |found: Result<Option<(usize, Value)>, RuntimeError>| match found {
-            Ok(Some((_, value))) => Some(Ok(value.deref_container())),
-            Ok(None) => Some(Ok(Value::NIL)),
-            Err(e) => Some(Err(e)),
-        };
-        // Setup-once batched scan for a plain `Sub` matcher (one compile +
-        // env setup, bare `run_reuse` per element, early exit) — ~25x cheaper
-        // per element than the per-element closure call below. Falls through
-        // for matchers it cannot handle (sub-signature, composed, .assuming).
-        // A `Map`'s values are not containers (#19839).
-        let values_source = matches!(target.view(), ValueView::Seq(body) if body.has_bare_values());
-        let scan = |interp: &mut Self, items: &[Value], from_end: bool| {
-            if let Some(func_ref) = func.as_ref()
-                && let Some(res) =
-                    interp.try_first_match_batched_in(func_ref, items, from_end, values_source)
-            {
-                return res;
-            }
-            let mut matcher = VmFirstMatcher(interp);
-            find_first_match_generic(&mut matcher, func.as_ref(), items, from_end)
-        };
-        // An Array/List/Seq is scanned in doubling chunks, so a hit at index i
-        // decomposes O(i) elements, not the whole receiver. A mutable array is
-        // scanned through its element CONTAINERS, so the matcher's topic
-        // aliases the element rather than a copy of its value: `@a.first({ $_
-        // = 5 })` writes `@a`, as `.grep`/`.map` and `@a.values.first(...)`
-        // already do. A `Hash` is decomposed whole into its pairs.
-        if Self::promotable_array_len(target).is_some() || Self::first_borrows(target) {
-            let found = self.find_first_match_chunked_with(target, false, scan);
-            // A mutable `Array` answers the element's own container (rakudo:
-            // `@a.first(*>1).VAR` is a `Scalar`; `my $x := @a.first(...)` binds
-            // into `@a`), as `.head` does.
-            if let Ok(Some((idx, _))) = &found
-                && let ValueView::Array(_, kind) = target.view()
-                && !kind.is_immutable_list()
-                && let Some(cell) = target.array_slot_ref(*idx, true)
-            {
-                return Some(Ok(cell));
-            }
-            // A `.map`/`.grep` Seq holds the cells its callback returned
-            // (`.map({ %h<a> })`); `.first` hands out that cell (#17094).
-            if let Ok(Some((_, cell))) = &found
-                && matches!(target.view(), ValueView::Seq(_))
-                && cell.is_container_ref()
-            {
-                return Some(Ok(cell.clone()));
-            }
-            return answer(found);
-        }
-        // An unbounded range of any element type is stepped by `.succ` in
-        // doubling chunks: O(i) time, nothing reified past the match.
-        if let Some(mut steps) = crate::runtime::unbounded_range::Steps::new(target) {
-            let mut chunk_len = 64usize;
-            loop {
-                let chunk = steps.take(chunk_len);
-                if chunk.is_empty() {
-                    return Some(Ok(Value::NIL));
-                }
-                match scan(self, &chunk, false) {
-                    Ok(None) => {}
-                    found => return answer(found),
-                }
-                chunk_len = (chunk_len * 2).min(1 << 16);
-            }
-        }
-        let items = crate::runtime::utils::value_to_list_for_receiver(target);
-        answer(scan(self, &items, false))
     }
 
     /// `.first(matcher)` (with `:k`/`:kv`/`:p` too) on a Seq nobody has read whose source is a not-yet-run

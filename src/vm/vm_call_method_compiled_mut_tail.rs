@@ -190,12 +190,6 @@ impl Interpreter {
         {
             return result;
         }
-        // Native `.first` over a plain list (no-adverb forms), including blocks.
-        if !lever_a_blocked
-            && let Some(result) = self.try_native_first(native_target, method, &args)
-        {
-            return result;
-        }
         // Native QuantHash coercion `.Set`/`.Bag`/`.Mix`/`.SetHash`/`.BagHash`/
         // `.MixHash` over a list-like aggregate or plain Cool scalar. Variable
         // receivers (`@a.Set`, `$s.Bag`) compile to CallMethodMut and so land on this

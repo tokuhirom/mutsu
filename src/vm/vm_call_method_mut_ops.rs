@@ -2054,14 +2054,6 @@ impl Interpreter {
                         // write-back the interpreter owns. (`.map` used to be
                         // in this list; it is deferred now, and its rw loop
                         // runs from the Seq's pull — ADR-0058 §9.4.)
-                        if let Some(r) = self.try_native_first(&storage, method, &args) {
-                            crate::vm::vm_stats::record_dispatch_entry_outcome(
-                                "callmethodmut",
-                                "native",
-                            );
-                            self.stack.push(r?);
-                            return Ok(());
-                        }
                         // Other non-mutating, non-rw-view list methods
                         // (`.sort`/`.reverse`/`.unique`/`.elems`/…) go through the
                         // umbrella native dispatch on the backing storage. Gated to

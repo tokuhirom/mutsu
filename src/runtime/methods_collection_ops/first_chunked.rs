@@ -30,13 +30,16 @@ impl Interpreter {
         func: Option<Value>,
         from_end: bool,
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
+        // A `Map`'s `.values` Seq holds the values, not containers, so a
+        // matcher that assigns its topic dies as on an immutable List (#19839).
+        let values_source = matches!(target.view(), ValueView::Seq(body) if body.has_bare_values());
         self.find_first_match_chunked_with(target, from_end, |interp, items, from_end| {
-            interp.find_first_match_over_items(func.clone(), items, from_end)
+            interp.find_first_match_over_items_in(func.clone(), items, from_end, values_source)
         })
     }
 
     /// [`Interpreter::find_first_match_chunked`] with the per-chunk scan
-    /// supplied by the caller (the VM's native `.first` uses its own matcher).
+    /// supplied by the caller.
     /// `scan` answers the index of the hit within the chunk it is handed.
     // Cost: O(i + log i) plus the scans, i = elements scanned before the hit.
     pub(crate) fn find_first_match_chunked_with(

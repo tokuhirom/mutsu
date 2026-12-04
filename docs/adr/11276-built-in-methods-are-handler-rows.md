@@ -5945,3 +5945,26 @@ keeps them. Three VM name-matching branches and their module are deleted.
 shape.
 
 `try_native_first` and `try_native_subst` remain in the same call paths.
+
+### 9.205 Slice 5: `.first`'s VM interceptor (2026-12-04)
+
+`refactor/11276-first-one-caller` removes `try_native_first`, a
+`method == "first"` interceptor that the compiled-call path, the mut-tail path
+and the `is Array` storage path ran before the method table, for the matcher
+forms with no adverb. The `Any.first` row (`dispatch_first`) already answers
+every shape it took. That covers a plain eager `Array`/`List`/`Seq`/`Slip`, a
+`Hash`, an `is Array` instance's storage and the `Range` family, bounded or
+unbounded. Both paths ran the same scans (`find_first_match_chunked_with`,
+`unbounded_range::Steps`, `try_first_match_batched_in`,
+`find_first_match_generic`), and both answered an `Array` element's container.
+They differed only in the matcher. The VM's `VmFirstMatcher` called a block
+through `vm_call_on_value`. The row's `InterpFirstMatcher` calls it through
+`call_sub_value`, and it also publishes a `Match` result as `$/`, so the row
+was already the more complete of the two.
+
+The interceptor and the now-unused `is_plain_eager_list` are deleted.
+`VmFirstMatcher` stays for the lazy forms, which have no row of their own:
+the lazy map/grep pipeline's `vm_grep_item_matches`,
+`first_over_map_grep_seq` and `try_lazy_gather_first`.
+`t/collections/transform/first-one-caller-shapes.t` pins each former
+interceptor shape. `try_native_subst` remains.

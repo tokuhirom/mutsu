@@ -763,10 +763,6 @@ impl Interpreter {
         if !lever_a_blocked && let Some(result) = self.try_native_subst(&target, method, &args) {
             return result;
         }
-        // Native `.first` over a plain list (no-adverb forms), including blocks.
-        if !lever_a_blocked && let Some(result) = self.try_native_first(&target, method, &args) {
-            return result;
-        }
         // Native QuantHash coercion `.Set`/`.Bag`/`.Mix`/`.SetHash`/`.BagHash`/
         // `.MixHash` over a list-like aggregate or a plain Cool scalar (ledger §D:
         // native receiver dispatch -> Interpreter-native). Pure element-folding
