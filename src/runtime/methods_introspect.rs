@@ -72,11 +72,16 @@ impl Interpreter {
                 return Ok(Value::package(Symbol::intern(&name)));
             }
         }
-        // A return type reblesses a `Sub` into `Sub+{Callable[T]}` (#20251).
+        // A return type reblesses a code object into `Base+{Callable[T]}`
+        // (#20251, #20260).
         if matches!(target.view(), ValueView::Sub(_))
-            && value_type_name(target) == "Sub"
-            && let Some(what) = self.sub_return_type_what(target, args.clone())
+            && let base = value_type_name(target)
+            && Self::return_type_composes_callable(base)
+            && let Some(what) = self.code_return_type_what(target, base, args.clone())
         {
+            return what;
+        }
+        if let Some(what) = self.method_object_return_type_what(target, args.clone()) {
             return what;
         }
         let type_name: &str = match target.view() {
@@ -1192,6 +1197,11 @@ impl Interpreter {
 
     /// Dispatch .^name method
     pub(crate) fn dispatch_caret_name(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+        // A method object declared `--> T` is named by its composition
+        // (`Method+{Callable[T]}`, #20260).
+        if let Some(Ok(what)) = self.method_object_return_type_what(target, Vec::new()) {
+            return self.dispatch_caret_name(&what);
+        }
         Ok(Value::str(match target.view() {
             ValueView::Package(name) => {
                 let resolved = name.resolve();
@@ -1294,19 +1304,17 @@ impl Interpreter {
             } => crate::value::parametric_role_display_name(&base_name.resolve(), type_args),
             ValueView::Sub(data) => {
                 let base = value_type_name(target);
-                // A return type reblesses a `Sub` into `Sub+{Callable[Type]}`,
-                // and ONLY a `Sub`: rakudo reports a plain `Method`,
-                // `Submethod` or `Block` for one declared with `--> T`
-                // (measured). Wrapping those too was invisible until a
-                // method-typed closure value with a recorded return type
-                // existed -- the `WHEREFORE` of a `Pod::Block::Declarator`.
-                // The name is the composition's own (#20251), so a constant
-                // return (`--> 42`) names its value's type, `Callable[Int]`.
-                if base == "Sub"
-                    && let Some(Ok(what)) = self.sub_return_type_what(target, Vec::new())
+                // A return type reblesses a `Sub`, `Method`, `Submethod` or
+                // `Block` into `Base+{Callable[T]}`, as rakudo does (#20260; a
+                // declarator's `WHEREFORE` included). The name is the
+                // composition's own (#20251), so a constant return (`--> 42`)
+                // names its value's type, `Callable[Int]`.
+                let composes = Self::return_type_composes_callable(base);
+                if composes
+                    && let Some(Ok(what)) = self.code_return_type_what(target, base, Vec::new())
                 {
                     return self.dispatch_caret_name(&what);
-                } else if base == "Sub"
+                } else if composes
                     && let Some(ValueView::Str(ret)) =
                         data.env.get("__mutsu_return_type").map(Value::view)
                 {
