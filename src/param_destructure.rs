@@ -230,6 +230,22 @@ pub(crate) fn destructure_binds(
                         let temp = nested_temp_name(target_name, &lookup_name, positional_index);
                         bind_stmts.push(decl_stmt(temp.clone(), method_result.clone()));
                         destructure_binds(&temp, nested, bind_stmts);
+                    } else if inner.name.starts_with('@') {
+                        // `:value(@v)` flattens a Positional value into the
+                        // array as a plain `:@value` does (`.list` below): a
+                        // hash element's itemized `$(1, 2, 3)` gives three
+                        // elements, not one (#20270).
+                        bind_stmts.push(decl_stmt(
+                            inner.name.clone(),
+                            Expr::MethodCall {
+                                target: Box::new(method_result.clone()),
+                                name: Symbol::intern("list"),
+                                args: Vec::new(),
+                                modifier: None,
+                                quoted: false,
+                                sugar: true,
+                            },
+                        ));
                     } else {
                         bind_stmts.push(decl_stmt(inner.name.clone(), method_result.clone()));
                     }
