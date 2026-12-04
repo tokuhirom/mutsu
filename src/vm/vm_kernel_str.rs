@@ -172,7 +172,7 @@ pub(super) unsafe extern "C" fn kernel_str_append_short(
     // saving and no `memcpy` is called on this path.
     if held.slot == slot
         && held.buf.len() as i64 == len
-        && held.buf.capacity() - held.buf.len() >= SHORT_LIT_MAX + 1
+        && held.buf.capacity() - held.buf.len() >= std::mem::size_of::<i64>()
     {
         let word = packed.to_le_bytes();
         let n = (word[7] as usize).min(SHORT_LIT_MAX);
