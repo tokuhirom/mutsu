@@ -51,7 +51,7 @@ pub(crate) fn next_class_decl_id() -> u64 {
 /// Draw from the process-global declaration-site counter directly, bypassing
 /// the analysis-only unit-local mode. For ids minted at compile or run time
 /// that share a namespace with `decl_id` (a role's `role_id`, see
-/// `crate::runtime::next_role_id`).
+/// `crate::compile_session::next_role_id`).
 pub(crate) fn next_global_decl_id() -> u64 {
     CLASS_DECL_ID_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
