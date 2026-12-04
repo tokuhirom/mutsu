@@ -127,8 +127,15 @@ pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
         if let Some(scope) = scopes.last_mut() {
             let declared = &mut scope.begin_scope_vars.declared;
             crate::ast_visit::Visit::visit_stmt(&mut Declared(declared), stmt);
-            if inner && let Stmt::SubDecl { name, multi: false, .. } = stmt {
-                scope.begin_scope_vars.subs.push((name.resolve().to_string(), stmt.clone()));
+            if inner
+                && let Stmt::SubDecl {
+                    name, multi: false, ..
+                } = stmt
+            {
+                scope
+                    .begin_scope_vars
+                    .subs
+                    .push((name.resolve().to_string(), stmt.clone()));
             }
         }
         inner
