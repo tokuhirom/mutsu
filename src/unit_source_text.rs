@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 mod parse_time_cu;
-pub(crate) use parse_time_cu::{parse_time_cu, refresh_cu_resolution};
+pub(crate) use parse_time_cu::{UnitParseGuard, parse_time_cu, refresh_cu_resolution};
 
 pub(crate) struct Unit {
     pub(crate) source: Rc<str>,
@@ -26,6 +26,8 @@ pub(crate) struct Unit {
     /// `cu` is the pending CompUnit a parse-time `BEGIN` read (#20242),
     /// which the first read after the parse fills (`parse_time_cu`).
     cu_pending: bool,
+    /// The unit's own parse is running (`UnitParseGuard`).
+    parsing: bool,
     /// Closures `$*CU.add-check-code` queued, each with the `CompUnit` it was
     /// called on, for the unit's CHECK phase.
     check_code: Vec<(Value, Value)>,
@@ -83,6 +85,7 @@ impl UnitSourceTextGuard {
                 compiled: false,
                 cu: None,
                 cu_pending: false,
+                parsing: false,
                 check_code: Vec::new(),
                 check_phasers: None,
                 sorries: Vec::new(),

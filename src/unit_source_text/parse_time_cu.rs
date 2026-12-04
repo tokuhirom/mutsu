@@ -12,14 +12,44 @@
 use super::{UNITS, Unit, Value, active_index, tree_fingerprint};
 use std::rc::Rc;
 
-/// The `$*CU` of the unit being parsed: the one it already has, or a new
-/// pending one (see the module docs). `None` outside a unit.
+/// Marks the innermost unit as being parsed while it lives: code that runs
+/// meanwhile reads the unit's pending `$*CU` (see the module docs).
+pub(crate) struct UnitParseGuard(Option<usize>);
+
+impl UnitParseGuard {
+    // Cost: O(1).
+    pub(crate) fn enter() -> Self {
+        Self(UNITS.with(|units| {
+            let mut units = units.borrow_mut();
+            let index = units.len().checked_sub(1)?;
+            units[index].parsing = true;
+            Some(index)
+        }))
+    }
+}
+
+impl Drop for UnitParseGuard {
+    fn drop(&mut self) {
+        let Some(index) = self.0 else { return };
+        UNITS.with(|units| {
+            if let Some(unit) = units.borrow_mut().get_mut(index) {
+                unit.parsing = false;
+            }
+        });
+    }
+}
+
+/// The `$*CU` of the active unit while its own parse runs: the one it
+/// already has, or a new pending one (see the module docs). `None` when no
+/// unit is active or its parse is over.
 // Cost: O(1).
 pub(crate) fn parse_time_cu() -> Option<Value> {
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
         let index = active_index(&units)?;
-        let unit: &mut Unit = units.get_mut(index).filter(|unit| !unit.compiled)?;
+        let unit: &mut Unit = units
+            .get_mut(index)
+            .filter(|unit| unit.parsing && !unit.compiled)?;
         if let Some(cu) = &unit.cu {
             return Some(cu.clone());
         }
@@ -61,7 +91,11 @@ pub(crate) fn refresh_cu_resolution(
         if unit.cu.is_none() || unit.rewritten {
             return None;
         }
-        old = unit.cu.clone();
+        // Only a pending `$*CU` is refilled in place; a built one is
+        // replaced, as the CHECK rewrite detection expects.
+        if unit.cu_pending {
+            old = unit.cu.clone();
+        }
         match &unit.tree {
             Some(tree) => Some(Source::Tree(tree.clone())),
             None => Some(Source::Source(
@@ -82,7 +116,7 @@ pub(crate) fn refresh_cu_resolution(
         }
     };
     if let Some(cu) = cu {
-        // The `$*CU` a `BEGIN` or a module kept is the one rebuilt, in place.
+        // The pending `$*CU` a parse-time `BEGIN` kept is the one rebuilt.
         let cu = fill(old, cu);
         let fingerprint = tree_fingerprint(&cu);
         UNITS.with(|units| {

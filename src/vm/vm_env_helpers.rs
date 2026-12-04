@@ -9,10 +9,13 @@ impl Interpreter {
     // Cost: O(n), n = the unit's source text (parsed per call); O(1) while
     // the program's parse runs.
     pub(crate) fn compile_time_cu_value(&self) -> Option<Value> {
-        // A `BEGIN` the program's parse runs: the unit's tree does not exist
-        // yet, and its `$*CU` is the pending compunit the parse fills (#20242).
-        if crate::runtime::compile_time_begin::is_program_parse() {
-            return crate::unit_source_text::parse_time_cu();
+        // A `BEGIN` the program's parse runs, in the program's unit (not a
+        // module the parse loads): the unit's tree does not exist yet, and its
+        // `$*CU` is the pending compunit the parse fills (#20242).
+        if crate::runtime::compile_time_begin::is_program_parse()
+            && let Some(cu) = crate::unit_source_text::parse_time_cu()
+        {
+            return Some(cu);
         }
         crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
         // A type the unit imported resolves as an import, as at the end of
