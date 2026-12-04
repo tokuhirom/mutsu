@@ -164,22 +164,6 @@ fn note_unit_var(stmt: &Stmt) {
         }
         return;
     }
-    // The same, lowered.
-    if let Stmt::SyntheticBlock(inner) = stmt
-        && !inner.is_empty()
-        && inner
-            .iter()
-            .all(|decl| matches!(decl, Stmt::VarDecl { marks, .. } if marks.signature_element))
-    {
-        for decl in inner {
-            let mut element = decl.clone();
-            if let Stmt::VarDecl { marks, .. } = &mut element {
-                marks.signature_element = false;
-            }
-            note_unit_var(&element);
-        }
-        return;
-    }
     let (name, start) = if let Some(name) = plain_var_decl_name(stmt) {
         (name.clone(), None)
     } else if let Some((name, start)) = typed_scalar_pad_container(stmt) {
