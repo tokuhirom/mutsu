@@ -391,8 +391,8 @@ impl Interpreter {
         }
     }
 
-    /// The scalar `begin` declares when it is a bare `BEGIN my $x = EXPR`: a
-    /// plain `my` with an initializer and nothing else.
+    /// The variable `begin` declares when it is a bare `BEGIN my $x = EXPR`
+    /// (or `@x`, `%x`): a plain `my` with an initializer and nothing else.
     // Cost: O(1).
     fn begin_declared_scalar(begin: &Stmt) -> Option<String> {
         let Stmt::Phaser { bare: true, body, .. } = begin else {
@@ -409,7 +409,7 @@ impl Interpreter {
                 bind: None,
                 constant: None,
                 ..
-            }] if !name.starts_with(['@', '%', '&']) => Some(name.clone()),
+            }] if !name.starts_with('&') => Some(name.clone()),
             _ => None,
         }
     }
