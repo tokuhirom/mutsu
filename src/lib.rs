@@ -57,6 +57,7 @@ mod opcode_native_int_step;
 mod opcode_param_fills;
 mod outer_frame_vars;
 pub(crate) mod packed_strs;
+pub(crate) mod param_bind_shape;
 mod param_destructure;
 mod parse_dispatch;
 mod parser;

@@ -5,8 +5,8 @@
 //! half is `vm::vm_closure_entry_bind`.
 
 use crate::ast::{ParamDef, ReadonlyKind};
-use crate::light_closure_shape::is_plain_scalar_param_name;
 use crate::meta_ns::MetaNs;
+use crate::param_bind_shape::is_plain_scalar_param_name;
 use crate::symbol::Symbol;
 
 /// What binding one parameter does, settled from its `ParamDef`.

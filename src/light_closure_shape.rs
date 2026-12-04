@@ -2,7 +2,6 @@
 //! `vm/vm_closure_light_call.rs`), settled once per code object from its
 //! bytecode alone.
 
-use crate::ast::ParamDef;
 use crate::opcode::{CompiledCode, FrameLexicalRef, OpCode, RwArgCallee};
 
 /// A closure body the light call can run, and what the call must supply.
@@ -225,108 +224,4 @@ impl LightClosureShape {
 fn call_args_unsourced(cc: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
     !crate::runtime::Interpreter::arg_sources_name_any(cc, arg_sources_idx)
         && !crate::runtime::Interpreter::stack_arg_kinds(cc, arg_sources_idx).named
-}
-
-/// Whether every `ParamDef` is a `$^name` placeholder with nothing else on it
-/// (`{ $^a + $^b }`), a signature the light closure *call* binds as the
-/// general binder does: each argument itemized, in order (#13286). The light
-/// closure bind does not serve it: the binder also publishes the twigil-less
-/// alias and the call marks both names readonly, which only a body that
-/// reaches names can observe.
-// Cost: O(p + t), p = parameter count, t = the parameters' total trait count.
-pub(crate) fn placeholder_defs_are_plain(param_defs: &[ParamDef]) -> bool {
-    !param_defs.is_empty()
-        && param_defs.iter().all(|pd| {
-            def_is_plain_positional(pd)
-                && pd.no_traits()
-                && pd
-                    .name
-                    .strip_prefix('^')
-                    .is_some_and(|bare| is_plain_scalar_param_name(bare) && !bare.starts_with('_'))
-        })
-}
-
-/// Whether `pd`, whatever its name, is a positional parameter with no
-/// default, type, type capture, literal, `where`, sub-signature, code
-/// signature or shape, and with no trait but `is raw`.
-// Cost: O(t), t = the parameter's trait count.
-pub(crate) fn def_is_plain_positional(pd: &ParamDef) -> bool {
-    let ParamDef {
-        trait_meta: _,
-        name: _,
-        target: _,
-        default,
-        multi_invocant: _,
-        required: _,
-        named,
-        named_alias,
-        slurpy,
-        double_slurpy,
-        onearg,
-        sigilless,
-        type_constraint,
-        type_capture,
-        type_capture_smiley: _,
-        literal_value,
-        sub_signature,
-        where_constraint,
-        traits,
-        trait_args,
-        optional_marker,
-        outer_sub_signature,
-        code_signature,
-        is_invocant,
-        // A `does` target is written back through its argument's container.
-        does_target,
-        implicit_invocant: _,
-        shape_constraints,
-        // Only the implicit nominal type of an *unpassed* optional depends on
-        // it, and an optional parameter is refused below.
-        block_param: _,
-        // The compiled `where` / default / shape chunks; their source
-        // expressions are refused below.
-        code: _,
-        spans: _,
-    } = pd;
-    !named
-        && !named_alias
-        && !slurpy
-        && !double_slurpy
-        && !onearg
-        && !sigilless
-        && !optional_marker
-        && !is_invocant
-        && !does_target
-        && default.is_none()
-        && type_constraint.is_none()
-        && type_capture.is_none()
-        && literal_value.is_none()
-        && sub_signature.is_none()
-        && where_constraint.is_none()
-        && outer_sub_signature.is_none()
-        && code_signature.is_none()
-        && shape_constraints.is_none()
-        && trait_args.is_empty()
-        && traits.iter().all(|t| t == "raw")
-}
-
-/// Whether a `ParamDef::name` is a plain `$` scalar's sigil-less name.
-///
-/// That rejects every sigil (`@x`, `%x`, `&x`) and twigil (`!x`, `.x`, `^x`,
-/// `:x`), the topic `_`, `self` (which the binder mirrors onto the reserved
-/// lexical key) and the parser's synthetic `__type_only__` / `__subsig__` /
-/// `__type_capture__…` names. A WhateverCode's `__wc_N` and other
-/// `_`-prefixed identifiers are accepted: their itemization (or exemption from
-/// it) is `Interpreter::scalar_param_bind`'s to decide.
-// Cost: O(n), n = the name's length.
-pub(crate) fn is_plain_scalar_param_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(c) if c.is_alphabetic() || c == '_' => {}
-        _ => return false,
-    }
-    chars.all(|c| c.is_alphanumeric() || c == '_')
-        && name != "_"
-        && name != "self"
-        && !crate::ast::is_param_placeholder_name(name)
 }

@@ -19,27 +19,9 @@
 //! re-itemize a Keep/Decont parameter by its `$` sigil alone.
 
 use super::*;
-
-/// What binding a parameter does to the incoming value's itemization.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, bincode::Encode, bincode::Decode)]
-#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
-pub(crate) enum ScalarParamBind {
-    /// A plain `$` parameter: the value is put in a (read-only) Scalar, so an
-    /// Array/List/Hash argument is ONE item in list context.
-    Itemize,
-    /// Bound as passed: `@`/`%`/`&`, sigilless, `is raw` / `is rw`, invocants.
-    Keep,
-    /// A `$` parameter whose nominal type cannot be Iterable-related
-    /// (`Positional $x`): the argument is decontainerized, so even an
-    /// itemized `$[1, 2]` flattens.
-    Decont,
-    /// A `$` parameter whose nominal type is a user class, role or subset:
-    /// whether it relates to `Iterable` is the type registry's answer, so
-    /// the binder resolves it to [`Self::Itemize`] or [`Self::Decont`]
-    /// ([`Interpreter::resolve_param_bind`], #20151). Where nothing resolves
-    /// it (the compiler's `@a = $x`), it is `Itemize`.
-    Nominal,
-}
+pub(crate) use crate::param_bind_shape::{
+    ScalarParamBind, nominal_base, nominal_type_skips_item_wrap,
+};
 
 /// The value a read-only `Alias` binding cell holds (a parameter returned
 /// bare, `OpCode::ReadonlyParamCell`), or `None` for any other value. Such a
@@ -206,30 +188,7 @@ impl Interpreter {
     // Cost: O(t + len(tc)), t = the parameter's trait count, tc = its type
     // constraint's spelling.
     pub(crate) fn scalar_param_bind(pd: &crate::ast::ParamDef) -> ScalarParamBind {
-        let has_trait = |name: &str| pd.traits.iter().any(|t| t == name);
-        if pd.sigilless
-            || pd.is_invocant
-            || pd.name.starts_with(['@', '%', '&'])
-            || has_trait("raw")
-            || has_trait("rw")
-            // The name half of `itemize_scalar_store`'s own guard, folded in so
-            // the precomputed mode answers the whole question.
-            || Self::name_is_itemize_exempt(&pd.name)
-        {
-            return ScalarParamBind::Keep;
-        }
-        if has_trait("copy") {
-            return ScalarParamBind::Itemize;
-        }
-        match pd
-            .type_constraint
-            .as_deref()
-            .map(nominal_type_skips_item_wrap)
-        {
-            Some(Some(true)) => ScalarParamBind::Decont,
-            Some(None) => ScalarParamBind::Nominal,
-            Some(Some(false)) | None => ScalarParamBind::Itemize,
-        }
+        crate::param_bind_shape::scalar_param_bind(pd)
     }
 
     /// `mode`, the bind mode of parameter `pd`, with a user nominal type
@@ -309,48 +268,5 @@ impl Interpreter {
             }
         }
         false
-    }
-}
-
-/// The nominal type a constraint names: `Positional:D`, `Positional[Int]` and
-/// `Positional(Any)` (a coercion whose nominal target is `Positional`) all
-/// reduce to `Positional`; a qualified `Foo::Bar` stays whole.
-// Cost: O(len(tc)).
-pub(crate) fn nominal_base(tc: &str) -> &str {
-    let base = tc.split(['(', '[']).next().unwrap_or(tc);
-    base.strip_suffix(":D")
-        .or_else(|| base.strip_suffix(":U"))
-        .or_else(|| base.strip_suffix(":_"))
-        .unwrap_or(base)
-}
-
-/// Does a `$` parameter whose nominal type is `tc` bind WITHOUT the read-only
-/// Scalar wrapper? `None` for a type only the registry can answer for.
-///
-/// Rakudo's binder wraps a plain `$` parameter only when its nominal type
-/// relates to `Iterable` either way (`nqp::istype($nomtype, Iterable) ||
-/// nqp::istype(Iterable, $nomtype)`). Otherwise the value "can't flatten" and
-/// is bound as itself, so `.VAR` of an `Int $a` is the `Int` (#20128):
-///
-/// - `Mu`, `Any` and `Cool` (which `Iterable` is) and `Iterable` itself wrap;
-/// - a builtin type wraps exactly when it composes `Iterable` (`List`, `Hash`,
-///   `Seq`, `Range`, ...), per the raku-adjudicated type catalog;
-/// - any other builtin type (`Int`, `Str`, `Pair`, `Set`, `Junction`, ...)
-///   and a builtin role (`Numeric`, `Callable`, `Positional`, ...) does not.
-///
-/// A name the catalog does not know -- a user class or role, a subset --
-/// is `None`: whether it composes `Iterable` is in the type registry, which
-/// this declaration-only predicate (precomputed per routine) does not have.
-/// The binder resolves it ([`Interpreter::resolve_param_bind`], #20151).
-// Cost: O(len(tc)) plus O(m) for a catalog type, m = its MRO length.
-pub(crate) fn nominal_type_skips_item_wrap(tc: &str) -> Option<bool> {
-    let base = nominal_base(tc);
-    match base {
-        "Mu" | "Any" | "Cool" | "Iterable" => Some(false),
-        _ if crate::builtin_types::catalog::builtin_type_info(base).is_some() => Some(
-            !crate::builtin_types::catalog::builtin_type_has_role(base, "Iterable"),
-        ),
-        _ if crate::builtin_types::catalog::is_catalog_role(base) => Some(true),
-        _ => None,
     }
 }

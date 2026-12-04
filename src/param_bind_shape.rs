@@ -1,0 +1,291 @@
+//! The shape of a parameter's binding, decided from its declaration alone:
+//! how a `$` parameter holds the value bound to it ([`ScalarParamBind`]) and
+//! which closure signatures the light bind may serve ([`light_def_params`]).
+//! Both are settled once per routine, when its code is built, so they live
+//! below `Value` and the bytecode, which carry the answers (#10779). The
+//! binding itself is the VM's (`vm_scalar_param_bind`,
+//! `vm_closure_light_def_bind`).
+
+use crate::ast::{ParamDef, ReadonlyKind};
+use crate::symbol::Symbol;
+
+/// What binding a parameter does to the incoming value's itemization.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub(crate) enum ScalarParamBind {
+    /// A plain `$` parameter: the value is put in a (read-only) Scalar, so an
+    /// Array/List/Hash argument is ONE item in list context.
+    Itemize,
+    /// Bound as passed: `@`/`%`/`&`, sigilless, `is raw` / `is rw`, invocants.
+    Keep,
+    /// A `$` parameter whose nominal type cannot be Iterable-related
+    /// (`Positional $x`): the argument is decontainerized, so even an
+    /// itemized `$[1, 2]` flattens.
+    Decont,
+    /// A `$` parameter whose nominal type is a user class, role or subset:
+    /// whether it relates to `Iterable` is the type registry's answer, so
+    /// the binder resolves it to [`Self::Itemize`] or [`Self::Decont`]
+    /// (`Interpreter::resolve_param_bind`, #20151). Where nothing resolves
+    /// it (the compiler's `@a = $x`), it is `Itemize`.
+    Nominal,
+}
+
+/// The [`ScalarParamBind`] of a parameter declaration.
+///
+/// Depends only on the declaration -- its sigil, traits, name and nominal
+/// type -- never on the argument.
+// Cost: O(t + len(tc)), t = the parameter's trait count, tc = its type
+// constraint's spelling.
+pub(crate) fn scalar_param_bind(pd: &ParamDef) -> ScalarParamBind {
+    let has_trait = |name: &str| pd.traits.iter().any(|t| t == name);
+    if pd.sigilless
+        || pd.is_invocant
+        || pd.name.starts_with(['@', '%', '&'])
+        || has_trait("raw")
+        || has_trait("rw")
+        // The name half of `itemize_scalar_store`'s own guard, folded in so
+        // the precomputed mode answers the whole question.
+        || name_is_itemize_exempt(&pd.name)
+    {
+        return ScalarParamBind::Keep;
+    }
+    if has_trait("copy") {
+        return ScalarParamBind::Itemize;
+    }
+    match pd
+        .type_constraint
+        .as_deref()
+        .map(nominal_type_skips_item_wrap)
+    {
+        Some(Some(true)) => ScalarParamBind::Decont,
+        Some(None) => ScalarParamBind::Nominal,
+        Some(Some(false)) | None => ScalarParamBind::Itemize,
+    }
+}
+
+/// True when a name is exempt from scalar-store itemization: the topic, a
+/// `&`-sigiled Callable binding, and the internal `__mutsu*` keys. Purely a
+/// property of the name, so a caller binding the same name repeatedly (a
+/// routine parameter, on every call) can settle it once.
+// Cost: O(1).
+#[inline]
+pub(crate) fn name_is_itemize_exempt(name: &str) -> bool {
+    name == "_" || name.starts_with('&') || name.starts_with("__mutsu")
+}
+
+/// The nominal type a constraint names: `Positional:D`, `Positional[Int]` and
+/// `Positional(Any)` (a coercion whose nominal target is `Positional`) all
+/// reduce to `Positional`; a qualified `Foo::Bar` stays whole.
+// Cost: O(len(tc)).
+pub(crate) fn nominal_base(tc: &str) -> &str {
+    let base = tc.split(['(', '[']).next().unwrap_or(tc);
+    base.strip_suffix(":D")
+        .or_else(|| base.strip_suffix(":U"))
+        .or_else(|| base.strip_suffix(":_"))
+        .unwrap_or(base)
+}
+
+/// Does a `$` parameter whose nominal type is `tc` bind WITHOUT the read-only
+/// Scalar wrapper? `None` for a type only the registry can answer for.
+///
+/// Rakudo's binder wraps a plain `$` parameter only when its nominal type
+/// relates to `Iterable` either way (`nqp::istype($nomtype, Iterable) ||
+/// nqp::istype(Iterable, $nomtype)`). Otherwise the value "can't flatten" and
+/// is bound as itself, so `.VAR` of an `Int $a` is the `Int` (#20128):
+///
+/// - `Mu`, `Any` and `Cool` (which `Iterable` is) and `Iterable` itself wrap;
+/// - a builtin type wraps exactly when it composes `Iterable` (`List`, `Hash`,
+///   `Seq`, `Range`, ...), per the raku-adjudicated type catalog;
+/// - any other builtin type (`Int`, `Str`, `Pair`, `Set`, `Junction`, ...)
+///   and a builtin role (`Numeric`, `Callable`, `Positional`, ...) does not.
+///
+/// A name the catalog does not know -- a user class or role, a subset --
+/// is `None`: whether it composes `Iterable` is in the type registry, which
+/// this declaration-only predicate (precomputed per routine) does not have.
+/// The binder resolves it (`Interpreter::resolve_param_bind`, #20151).
+// Cost: O(len(tc)) plus O(m) for a catalog type, m = its MRO length.
+pub(crate) fn nominal_type_skips_item_wrap(tc: &str) -> Option<bool> {
+    let base = nominal_base(tc);
+    match base {
+        "Mu" | "Any" | "Cool" | "Iterable" => Some(false),
+        _ if crate::builtin_types::catalog::builtin_type_info(base).is_some() => Some(
+            !crate::builtin_types::catalog::builtin_type_has_role(base, "Iterable"),
+        ),
+        _ if crate::builtin_types::catalog::is_catalog_role(base) => Some(true),
+        _ => None,
+    }
+}
+
+/// One parameter of a signature [`light_def_params`] accepted, with the
+/// answers the general binder derives from its `ParamDef` on every call.
+#[derive(Debug)]
+pub(crate) struct LightDefParam {
+    /// `ParamDef::name`, interned.
+    sym: Symbol,
+    /// What binding does to the value's itemization: `Itemize` for a plain
+    /// `$x`, `Keep` for `$x is raw` (and an itemization-exempt name).
+    bind: ScalarParamBind,
+    /// The mark the general binder's readonly pass leaves on the parameter.
+    /// A plain `$x` is a readonly alias; an `is raw` one bound to a value with
+    /// no caller container behind it (the only kind
+    /// `Interpreter::closure_light_def_bind` accepts) is an immutable value.
+    readonly: ReadonlyKind,
+}
+
+/// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
+/// not serve this signature.
+///
+/// Every parameter must be a plain positional `$` parameter with no default,
+/// type, type capture, literal, `where`, sub-signature, code signature or
+/// shape, and with no trait but `is raw`. Each of those has general-binder
+/// behaviour this path does not reproduce: a type check or coercion, a
+/// default to evaluate, `is rw`/`is copy` container handling, a sigilless or
+/// `@`/`%`/`&` binding, named-argument matching, slurping. The struct is
+/// destructured exhaustively so a new `ParamDef` field has to be classified
+/// here before this compiles.
+// Cost: O(p + t), p = parameter count, t = the parameters' total trait count.
+impl LightDefParam {
+    pub(crate) fn sym(&self) -> Symbol {
+        self.sym
+    }
+
+    pub(crate) fn bind(&self) -> ScalarParamBind {
+        self.bind
+    }
+
+    pub(crate) fn readonly(&self) -> ReadonlyKind {
+        self.readonly
+    }
+}
+
+pub(crate) fn light_def_params(param_defs: &[ParamDef]) -> Option<Box<[LightDefParam]>> {
+    if param_defs.is_empty() {
+        return None;
+    }
+    param_defs.iter().map(light_def_param).collect()
+}
+
+// Cost: O(t + n), t = the parameter's trait count, n = its name length.
+fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
+    // A `$self` parameter binds the reserved lexical, not its own name.
+    if !def_is_plain_positional(pd)
+        || !is_plain_scalar_param_name(&pd.name)
+        || pd.declares_self_lexical()
+    {
+        return None;
+    }
+    let is_raw = pd.has_traits();
+    Some(LightDefParam {
+        sym: Symbol::intern(&pd.name),
+        bind: scalar_param_bind(pd),
+        readonly: if is_raw {
+            ReadonlyKind::Immutable
+        } else {
+            ReadonlyKind::Alias
+        },
+    })
+}
+
+/// Whether every `ParamDef` is a `$^name` placeholder with nothing else on it
+/// (`{ $^a + $^b }`), a signature the light closure *call* binds as the
+/// general binder does: each argument itemized, in order (#13286). The light
+/// closure bind does not serve it: the binder also publishes the twigil-less
+/// alias and the call marks both names readonly, which only a body that
+/// reaches names can observe.
+// Cost: O(p + t), p = parameter count, t = the parameters' total trait count.
+pub(crate) fn placeholder_defs_are_plain(param_defs: &[ParamDef]) -> bool {
+    !param_defs.is_empty()
+        && param_defs.iter().all(|pd| {
+            def_is_plain_positional(pd)
+                && pd.no_traits()
+                && pd
+                    .name
+                    .strip_prefix('^')
+                    .is_some_and(|bare| is_plain_scalar_param_name(bare) && !bare.starts_with('_'))
+        })
+}
+
+/// Whether `pd`, whatever its name, is a positional parameter with no
+/// default, type, type capture, literal, `where`, sub-signature, code
+/// signature or shape, and with no trait but `is raw`.
+// Cost: O(t), t = the parameter's trait count.
+pub(crate) fn def_is_plain_positional(pd: &ParamDef) -> bool {
+    let ParamDef {
+        trait_meta: _,
+        name: _,
+        target: _,
+        default,
+        multi_invocant: _,
+        required: _,
+        named,
+        named_alias,
+        slurpy,
+        double_slurpy,
+        onearg,
+        sigilless,
+        type_constraint,
+        type_capture,
+        type_capture_smiley: _,
+        literal_value,
+        sub_signature,
+        where_constraint,
+        traits,
+        trait_args,
+        optional_marker,
+        outer_sub_signature,
+        code_signature,
+        is_invocant,
+        // A `does` target is written back through its argument's container.
+        does_target,
+        implicit_invocant: _,
+        shape_constraints,
+        // Only the implicit nominal type of an *unpassed* optional depends on
+        // it, and an optional parameter is refused below.
+        block_param: _,
+        // The compiled `where` / default / shape chunks; their source
+        // expressions are refused below.
+        code: _,
+        spans: _,
+    } = pd;
+    !named
+        && !named_alias
+        && !slurpy
+        && !double_slurpy
+        && !onearg
+        && !sigilless
+        && !optional_marker
+        && !is_invocant
+        && !does_target
+        && default.is_none()
+        && type_constraint.is_none()
+        && type_capture.is_none()
+        && literal_value.is_none()
+        && sub_signature.is_none()
+        && where_constraint.is_none()
+        && outer_sub_signature.is_none()
+        && code_signature.is_none()
+        && shape_constraints.is_none()
+        && trait_args.is_empty()
+        && traits.iter().all(|t| t == "raw")
+}
+
+/// Whether a `ParamDef::name` is a plain `$` scalar's sigil-less name.
+///
+/// That rejects every sigil (`@x`, `%x`, `&x`) and twigil (`!x`, `.x`, `^x`,
+/// `:x`), the topic `_`, `self` (which the binder mirrors onto the reserved
+/// lexical key) and the parser's synthetic `__type_only__` / `__subsig__` /
+/// `__type_capture__…` names. A WhateverCode's `__wc_N` and other
+/// `_`-prefixed identifiers are accepted: their itemization (or exemption from
+/// it) is [`scalar_param_bind`]'s to decide.
+// Cost: O(n), n = the name's length.
+pub(crate) fn is_plain_scalar_param_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_alphanumeric() || c == '_')
+        && name != "_"
+        && name != "self"
+        && !crate::ast::is_param_placeholder_name(name)
+}

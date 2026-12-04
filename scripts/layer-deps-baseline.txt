@@ -7,13 +7,13 @@
 #   scripts/check-layer-deps.py --update
 
 src/gc/stw.rs                               2
-src/opcode.rs                              24
+src/opcode.rs                              22
 src/parser/primary/container/allomorph.rs   2
 src/parser/primary/regex/adverbs.rs         1
 src/parser/stmt/class/grammar_module.rs     1
 src/parser/stmt/simple/module_exports.rs    1
 src/parser/stmt/simple/slang_use.rs         4
-src/value/mod.rs                            3
+src/value/mod.rs                            1
 src/value/promise_await.rs                  2
 src/value/promise_wake.rs                   7
 src/value/seq_body.rs                       1

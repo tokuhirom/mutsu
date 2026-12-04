@@ -13,7 +13,7 @@
 //! passes. Measured on #10702's sequence-generator benchmark that was ~8k of
 //! the ~19.4k instructions a `* + *` call cost.
 //!
-//! Like its sibling this is *not* a second binder. [`light_def_params`]
+//! Like its sibling this is *not* a second binder. [`crate::param_bind_shape::light_def_params`]
 //! accepts a signature only when the general binder's per-parameter answers
 //! depend on the declaration alone, and settles them once per code object;
 //! [`Interpreter::closure_light_def_bind`] declines (so the general binder runs
@@ -21,77 +21,11 @@
 //! depend on more than that.
 
 use super::*;
-use crate::ast::{ParamDef, ReadonlyKind};
-use crate::light_closure_shape::{def_is_plain_positional, is_plain_scalar_param_name};
 
-/// One parameter of a signature [`light_def_params`] accepted, with the
-/// answers the general binder derives from its `ParamDef` on every call.
-#[derive(Debug)]
-pub(crate) struct LightDefParam {
-    /// `ParamDef::name`, interned.
-    sym: Symbol,
-    /// What binding does to the value's itemization: `Itemize` for a plain
-    /// `$x`, `Keep` for `$x is raw` (and an itemization-exempt name).
-    bind: ScalarParamBind,
-    /// The mark the general binder's readonly pass leaves on the parameter.
-    /// A plain `$x` is a readonly alias; an `is raw` one bound to a value with
-    /// no caller container behind it (the only kind
-    /// [`Interpreter::closure_light_def_bind`] accepts) is an immutable value.
-    readonly: ReadonlyKind,
-}
-
-/// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
-/// not serve this signature.
-///
-/// Every parameter must be a plain positional `$` parameter with no default,
-/// type, type capture, literal, `where`, sub-signature, code signature or
-/// shape, and with no trait but `is raw`. Each of those has general-binder
-/// behaviour this path does not reproduce: a type check or coercion, a
-/// default to evaluate, `is rw`/`is copy` container handling, a sigilless or
-/// `@`/`%`/`&` binding, named-argument matching, slurping. The struct is
-/// destructured exhaustively so a new `ParamDef` field has to be classified
-/// here before this compiles.
-// Cost: O(p + t), p = parameter count, t = the parameters' total trait count.
-impl LightDefParam {
-    pub(super) fn sym(&self) -> Symbol {
-        self.sym
-    }
-
-    pub(super) fn bind(&self) -> ScalarParamBind {
-        self.bind
-    }
-}
-
-pub(crate) fn light_def_params(param_defs: &[ParamDef]) -> Option<Box<[LightDefParam]>> {
-    if param_defs.is_empty() {
-        return None;
-    }
-    param_defs.iter().map(light_def_param).collect()
-}
-
-// Cost: O(t + n), t = the parameter's trait count, n = its name length.
-fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
-    // A `$self` parameter binds the reserved lexical, not its own name.
-    if !def_is_plain_positional(pd)
-        || !is_plain_scalar_param_name(&pd.name)
-        || pd.declares_self_lexical()
-    {
-        return None;
-    }
-    let is_raw = pd.has_traits();
-    Some(LightDefParam {
-        sym: Symbol::intern(&pd.name),
-        bind: Interpreter::scalar_param_bind(pd),
-        readonly: if is_raw {
-            ReadonlyKind::Immutable
-        } else {
-            ReadonlyKind::Alias
-        },
-    })
-}
+pub(crate) use crate::param_bind_shape::LightDefParam;
 
 impl Interpreter {
-    /// Bind `args` to a signature [`light_def_params`] accepted, without the
+    /// Bind `args` to a signature [`crate::param_bind_shape::light_def_params`] accepted, without the
     /// general signature binder, when the arguments make that faithful.
     ///
     /// Returns `true` when the parameters are bound, `false` when nothing was
@@ -145,7 +79,7 @@ impl Interpreter {
         }
 
         for ((param, arg), pd) in params.iter().zip(args).zip(data.param_defs.iter()) {
-            let val = Self::apply_scalar_param_bind(param.bind, arg.clone());
+            let val = Self::apply_scalar_param_bind(param.bind(), arg.clone());
             // `bind_param_value_sym`'s only branch a plain `$` name can reach
             // besides the store itself.
             if matches!(
@@ -154,16 +88,16 @@ impl Interpreter {
             ) {
                 self.env_mut().insert(format!("&{}", pd.name), val.clone());
             }
-            self.env_mut().insert_sym_noting(param.sym, val);
+            self.env_mut().insert_sym_noting(param.sym(), val);
             // `bind_param_type_constraint_sym(.., None)`: an untyped parameter
             // shadows a same-named typed lexical, so its inherited constraint
             // entry is dropped. When no constraint was ever registered under
             // this name there is no entry to drop.
-            if Self::env_type_constraint_seen_for(param.sym) {
+            if Self::env_type_constraint_seen_for(param.sym()) {
                 self.env_mut()
-                    .remove_sym(Self::type_meta_key_for_sym(param.sym));
+                    .remove_sym(Self::type_meta_key_for_sym(param.sym()));
             }
-            self.mark_readonly_sym_with(param.sym, param.readonly);
+            self.mark_readonly_sym_with(param.sym(), param.readonly());
         }
         true
     }

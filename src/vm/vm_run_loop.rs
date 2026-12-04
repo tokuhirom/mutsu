@@ -1459,7 +1459,7 @@ impl Interpreter {
     /// `CompiledFunction::param_itemize_on_bind`.
     #[inline]
     pub(crate) fn name_is_itemize_exempt(name: &str) -> bool {
-        name == "_" || name.starts_with('&') || name.starts_with("__mutsu")
+        crate::param_bind_shape::name_is_itemize_exempt(name)
     }
 
     /// The value half of [`Self::itemize_scalar_store`], for a caller that has

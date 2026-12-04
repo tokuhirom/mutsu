@@ -2149,8 +2149,8 @@ pub(crate) struct ParamNameSyms {
     /// `is raw`, no default, `where`, coercion, sub-signature or other trait —
     /// the shape a WhateverCode (`* + *`) and a multi-parameter pointy block
     /// (`-> $a, $b { … }`) have. Classified by
-    /// [`crate::vm::light_def_params`]; see there for what is refused.
-    pub(crate) light_def_params: Option<Box<[crate::vm::LightDefParam]>>,
+    /// [`crate::param_bind_shape::light_def_params`]; see there for what is refused.
+    pub(crate) light_def_params: Option<Box<[crate::param_bind_shape::LightDefParam]>>,
     /// The signature as the full closure entry's bind sees it
     /// ([`crate::closure_entry_params::entry_params`]), or `None` when that bind may not serve
     /// it; tried when the light binds decline.
@@ -2309,7 +2309,7 @@ impl SubData {
             let light_def_params = if self.params.is_empty() && self.param_defs.is_empty() {
                 Some(Vec::new().into_boxed_slice())
             } else {
-                crate::vm::light_def_params(&self.param_defs)
+                crate::param_bind_shape::light_def_params(&self.param_defs)
             };
             let entry_params = crate::closure_entry_params::entry_params(&self.param_defs);
             let light_call_legacy = if light_bindable {
@@ -2324,7 +2324,7 @@ impl SubData {
                     .iter()
                     .zip(self.params.iter())
                     .all(|(pd, p)| pd.name == *p)
-                && crate::light_closure_shape::placeholder_defs_are_plain(&self.param_defs)
+                && crate::param_bind_shape::placeholder_defs_are_plain(&self.param_defs)
             {
                 Some(LightCallLegacy::Placeholders)
             } else {
