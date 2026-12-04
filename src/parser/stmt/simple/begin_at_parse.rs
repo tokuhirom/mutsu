@@ -221,6 +221,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     let candidate = !UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get)
         && !crate::parser::in_fragment_parse();
     if !candidate {
+        trace_kept(body, nested, "a prologue effect precedes it");
         super::note_unit_compile_time_effect();
         return UnitBegin::Kept;
     }
@@ -312,10 +313,29 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             UnitBegin::Failed(message)
         }
         crate::compile_time_loader::BeginOutcome::NotTaken => {
+            trace_kept(body, nested, "the loader did not take it");
             super::note_unit_compile_time_effect();
             UnitBegin::Kept
         }
     }
+}
+
+/// Report, under `MUTSU_TRACE=begin`, a unit-level `BEGIN` the parse leaves in
+/// the BEGIN-time prologue, and why: the measurement ADR-20166 §2.4's close
+/// condition reads.
+// Cost: O(1) unless tracing; O(n) then, n = size of `body`.
+fn trace_kept(body: &[Stmt], nested: bool, why: &str) {
+    if !crate::trace::is_enabled("begin") {
+        return;
+    }
+    let mut shown = format!("{body:?}");
+    shown.truncate(shown.floor_char_boundary(160));
+    crate::trace::trace_log!(
+        "begin",
+        "kept in the prologue ({why}{}): {} {shown}",
+        if nested { ", nested" } else { "" },
+        super::parser_source_file().unwrap_or_default()
+    );
 }
 
 /// The unit's top-level `sub` declarations, by name (see [`UNIT_SUB_NAMES`]).
