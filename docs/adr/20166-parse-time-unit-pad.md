@@ -1,6 +1,6 @@
 # ADR-20166: A parse-time unit pad: the program's top-level lexicals and routines exist while it parses
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision, 2026-12-04, on #20227)
 - **Issue**: [#20166](https://github.com/tokuhirom/mutsu/issues/20166)
 - **Relates to**: ADR-17558 (§7.1, §7.12, §7.15 to §7.17, §7.20), ADR-0134 (§2.2, §2.4),
   ADR-16595 (captured cells), ADR-12529 (frames and the static link)
