@@ -23,71 +23,7 @@
 //!   binding (a sigilless `\T` bound to `Int`, an imported routine, a nested
 //!   class's qualified name) is re-resolved on every execution, as before.
 
-use crate::symbol::Symbol;
-
-/// One class-operand site: the name, and the type object it last resolved to
-/// with the registry write generation it was resolved under.
-#[derive(Debug)]
-pub(crate) struct ClassOperandSite {
-    pub(crate) name: Symbol,
-    /// Only the operand's effect is owed (an attribute op's class operand),
-    /// so any type object it resolved to may be remembered.
-    pub(crate) effect_only: bool,
-    cache: std::sync::Mutex<Option<(u64, Symbol)>>,
-}
-
-impl ClassOperandSite {
-    /// The class operand of an attribute op, whose value is ignored.
-    pub(crate) fn new(name: Symbol) -> Self {
-        Self::with(name, true)
-    }
-
-    /// A bareword term whose value is used.
-    pub(crate) fn term(name: Symbol) -> Self {
-        Self::with(name, false)
-    }
-
-    fn with(name: Symbol, effect_only: bool) -> Self {
-        Self {
-            name,
-            effect_only,
-            cache: std::sync::Mutex::new(None),
-        }
-    }
-
-    /// Whether a resolution that answered type object `sym` may be
-    /// remembered.
-    // Cost: O(1).
-    fn rememberable(&self, sym: Symbol) -> bool {
-        self.effect_only || sym == self.name
-    }
-
-    /// The type object this site resolved to under generation `generation`.
-    // Cost: O(1).
-    pub(crate) fn cached(&self, generation: u64) -> Option<Symbol> {
-        match *self.cache.lock().ok()? {
-            Some((g, sym)) if g == generation => Some(sym),
-            _ => None,
-        }
-    }
-
-    /// Remember that the name resolved to type object `sym` under
-    /// `generation` (read before the resolution ran, so a resolution that
-    /// itself declared something is not remembered past it).
-    // Cost: O(1).
-    pub(crate) fn remember(&self, generation: u64, sym: Symbol) {
-        if let Ok(mut c) = self.cache.lock() {
-            *c = Some((generation, sym));
-        }
-    }
-}
-
-impl Clone for ClassOperandSite {
-    /// A copied site starts cold.
-    fn clone(&self) -> Self {
-        Self::with(self.name, self.effect_only)
-    }
-}
+pub(crate) use crate::opcode_sites::ClassOperandSite;
 
 impl crate::runtime::Interpreter {
     /// Execute a [`ClassOperandSite`]: the bareword's value, from the site's
