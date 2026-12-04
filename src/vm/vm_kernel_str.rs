@@ -162,6 +162,57 @@ pub(super) unsafe extern "C" fn kernel_str_append_short(
     packed: i64,
     len: i64,
 ) -> u32 {
+    // SAFETY: see the function's safety contract; only the loop context is
+    // borrowed here, the interpreter not at all.
+    let held = unsafe { &mut (*ctx).str_held };
+    // The steady state: the run holds this slot's buffer, and it has room
+    // for the whole word. The word is stored as it is, the text in its low
+    // `n` bytes, and the length grows by `n` only; the rest of the word lands
+    // in spare capacity, which is not part of the string. No register needs
+    // saving and no `memcpy` is called on this path.
+    if held.slot == slot
+        && held.buf.len() as i64 == len
+        && held.buf.capacity() - held.buf.len() >= std::mem::size_of::<i64>()
+    {
+        let word = packed.to_le_bytes();
+        let n = (word[7] as usize).min(SHORT_LIT_MAX);
+        // SAFETY: the buffer has at least 8 bytes of spare capacity, so the
+        // unaligned 8-byte store stays inside its allocation; `pack_short_lit`
+        // copied a whole `&str` of `n` bytes into `word[..n]`, so the `n`
+        // bytes the new length takes in are valid UTF-8 and the `String`
+        // stays valid.
+        unsafe {
+            let bytes = held.buf.as_mut_vec();
+            let end = bytes.len();
+            bytes
+                .as_mut_ptr()
+                .add(end)
+                .cast::<[u8; 8]>()
+                .write_unaligned(word);
+            bytes.set_len(end + n);
+        }
+        return KERNEL_ELEM_OK;
+    }
+    // SAFETY: the caller's contract, passed on unchanged.
+    unsafe { kernel_str_append_short_slow(interp, ctx, slot, packed, len) }
+}
+
+/// [`kernel_str_append_short`] when its fast path does not apply: the run
+/// does not hold this slot's buffer, or the buffer must grow.
+///
+/// # Safety
+/// As [`kernel_str_append_short`].
+// Cost: amortized O(m), m = the literal's bytes (at most 7); O(n) once when
+// the slot's buffer is shared or a strand list, n = bytes already held.
+#[cold]
+#[inline(never)]
+unsafe extern "C" fn kernel_str_append_short_slow(
+    interp: *mut Interpreter,
+    ctx: *mut LoopCtx,
+    slot: u32,
+    packed: i64,
+    len: i64,
+) -> u32 {
     // SAFETY: see the function's safety contract.
     let (vm, ctx) = unsafe { (&mut *interp, &mut *ctx) };
     let word = packed.to_le_bytes();
