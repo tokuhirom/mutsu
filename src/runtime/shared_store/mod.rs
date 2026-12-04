@@ -1,6 +1,6 @@
 //! The cross-thread lexical store, scoped to a spawn lineage (ADR-0010).
 //!
-//! `clone_for_thread` gives each spawned thread a store that **chains to its
+//! `spawn_clone` gives each spawned thread a store that **chains to its
 //! parent's** instead of `Arc::clone`-ing one process-wide map. Sibling
 //! lineages therefore have no path to each other: two hyper workers that each
 //! declare `my $uri` hold two different entries and cannot clobber one another,
@@ -29,7 +29,7 @@ use rustc_hash::FxHashMap as HashMap;
 /// Runtime-internal keys are not lexicals: the atomic element stores, the
 /// `state`-variable cells, and the dirty markers are all **explicitly
 /// process-wide** shared state whose whole purpose is that every thread sees one
-/// of them. `clone_for_thread` never migrates them from the env either. They are
+/// of them. `spawn_clone` never migrates them from the env either. They are
 /// therefore resolved at the root lineage, not scoped like a `my` variable —
 /// lineage-scoping them would give each sibling thread its own `atomicint`
 /// counter or its own `state` cell and silently lose updates.
@@ -337,7 +337,7 @@ impl SharedStore {
     }
 
     /// Seed a name only if neither this lineage nor an ancestor already has it.
-    /// `clone_for_thread` migrates the parent env this way: an entry an earlier
+    /// `spawn_clone` migrates the parent env this way: an entry an earlier
     /// thread already updated must not be reset to the spawning env's copy.
     /// Returns whether an entry was actually inserted (the per-spawn seeding
     /// counters distinguish walked-and-skipped from walked-and-inserted).
@@ -359,7 +359,7 @@ impl SharedStore {
     /// lineage and return that. Atomic against a concurrent initialiser in the
     /// *same* lineage (double-checked under `own`'s write lock). A racing
     /// initialiser in an ancestor is not a concern in practice: `state` cells are
-    /// seeded into the spawning lineage by `clone_for_thread` *before* the child
+    /// seeded into the spawning lineage by `spawn_clone` *before* the child
     /// starts, so children resolve them through the chain and never re-init.
     pub(crate) fn get_or_init_cell(&self, key: &str, make: impl FnOnce() -> Value) -> Value {
         debug_assert_not_lexical(key);

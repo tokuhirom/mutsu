@@ -13,9 +13,9 @@ use super::*;
 use crate::compile_time_loader::BeginOutcome;
 
 thread_local! {
-    /// The kind of the innermost parse with a loader on this thread, `None`
-    /// for a `Str.AST` unit's: only the program's unit-level `BEGIN`s run at
-    /// parse time for now.
+    /// The kind of the innermost parse with a loader on this thread: only the
+    /// program's and a `Str.AST` unit's unit-level `BEGIN`s run at parse time
+    /// for now.
     static PARSE_KIND: std::cell::Cell<Option<ParseKind>> = const { std::cell::Cell::new(None) };
     /// Whether the innermost parse with a loader on this thread is a
     /// `Str.AST` unit's (ADR-18342 D1): its unit-level `BEGIN`s run at parse
@@ -32,6 +32,8 @@ pub(crate) enum ParseKind {
     Module,
     /// An `EVAL`'s code.
     Eval,
+    /// A `Str.AST` unit (ADR-18342).
+    AstUnit,
 }
 
 /// Run `parse` with [`PARSE_KIND`] set to `kind`, restoring it after. It is
@@ -50,7 +52,7 @@ pub(crate) fn with_parse_kind<T>(kind: ParseKind, parse: impl FnOnce() -> T) -> 
 /// Run `parse`, a `Str.AST` unit's parse, with [`AST_UNIT_PARSE`] set.
 // Cost: O(1) besides `parse`.
 pub(crate) fn with_ast_unit_parse<T>(parse: impl FnOnce() -> T) -> T {
-    let saved = PARSE_KIND.with(|cell| cell.replace(None));
+    let saved = PARSE_KIND.with(|cell| cell.replace(Some(ParseKind::AstUnit)));
     let saved_ast = AST_UNIT_PARSE.with(|flag| flag.replace(true));
     let result = parse();
     AST_UNIT_PARSE.with(|flag| flag.set(saved_ast));
@@ -65,14 +67,10 @@ pub(crate) fn is_ast_unit_parse() -> bool {
     AST_UNIT_PARSE.with(std::cell::Cell::get)
 }
 
-/// The kind of the parse in progress, on the program interpreter's thread
-/// (not the slang activation interpreter's).
+/// The kind of the parse in progress.
 // Cost: O(1).
 pub(crate) fn parse_kind() -> Option<ParseKind> {
-    PARSE_KIND.with(std::cell::Cell::get).filter(|_| {
-        std::thread::current().name()
-            != Some(crate::runtime::slang_activation::ACTIVATION_THREAD_NAME)
-    })
+    PARSE_KIND.with(std::cell::Cell::get)
 }
 
 /// Whether the parse in progress is the program's own unit (see

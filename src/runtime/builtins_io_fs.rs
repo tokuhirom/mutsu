@@ -1,4 +1,4 @@
-//! Filesystem builtins: `dir`, `copy`, `rename`, `chmod`, `mkdir`, `rmdir`.
+//! Filesystem builtins: `dir`, `copy`, `rename`, `chmod`, `chown`, `mkdir`, `rmdir`.
 use super::builtins_io::{check_null_in_path, io_exception_error};
 use super::*;
 use crate::value::ValueView;
@@ -252,6 +252,27 @@ impl Interpreter {
             // `[...]`, not `(...)`.
             Ok(Value::real_array(changed))
         }
+    }
+
+    /// `sub chown(*@filenames, :uid, :gid)`: change the owner of each file;
+    /// the result is the files whose owner changed, as rakudo's
+    /// `@filenames.grep(*.IO.chown(...))`.
+    // Cost: O(f * p) plus one chown(2) per file, f = files, p = path length.
+    pub(super) fn builtin_chown(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let (named, positional): (Vec<Value>, Vec<Value>) = args
+            .iter()
+            .cloned()
+            .partition(|arg| matches!(arg.view(), ValueView::Pair(..)));
+        let ids = self.chown_ids(&named)?;
+        let mut changed = Vec::new();
+        for file in positional.iter().flat_map(crate::runtime::utils::value_to_list) {
+            let shown = file.to_string_value();
+            let path_buf = self.resolve_path(&shown);
+            if Self::chown_path(&shown, &path_buf, ids)?.truthy() {
+                changed.push(file);
+            }
+        }
+        Ok(Value::seq(changed))
     }
 
     pub(super) fn builtin_mkdir(&self, args: &[Value]) -> Result<Value, RuntimeError> {

@@ -17,7 +17,7 @@ static ATOMIC_VAR_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// Process-global rather than per-interpreter for the same reason
 /// [`Interpreter::atomic_var_seen_anywhere`] is: an interpreter that *adopts*
 /// another one's env (the `throws-like` nested EVAL, the regex-scratch
-/// interpreters, `clone_for_thread`) inherits its `__mutsu_type::*` keys but is
+/// interpreters, `spawn_clone`) inherits its `__mutsu_type::*` keys but is
 /// constructed fresh, so a per-interpreter flag starts `false` and silently
 /// disables enforcement for constraints that are demonstrably right there in
 /// the env it was handed (`roast/S02-types/type.t` 5-11). Enumerating every
@@ -70,7 +70,7 @@ impl Interpreter {
     /// env this is the O(1) `Arc::clone`; for a *scoped* env (a converted call
     /// frame's transient overlay-over-parent) it flattens parent+overlay into a
     /// flat env so the captured copy exposes the full lexical view to consumers
-    /// that iterate it overlay-only (nested call merges, `clone_for_thread`). See
+    /// that iterate it overlay-only (nested call merges, `spawn_clone`). See
     /// docs/vm-dual-store.md (Slice 6).
     pub(crate) fn clone_env(&self) -> Env {
         self.env.flattened()

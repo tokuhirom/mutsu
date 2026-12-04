@@ -79,7 +79,7 @@ pub(crate) struct RoutineTables {
         Option<(std::sync::Arc<std::collections::HashSet<Symbol>>, u64)>,
     /// `our`-scoped subs that persist across block boundaries. Held behind `Arc`
     /// (like `functions`) so block-scope restore and whole-registry clones
-    /// (`clone_for_thread`, EVAL copy) share the def rather than deep-cloning it;
+    /// (`spawn_clone`, EVAL copy) share the def rather than deep-cloning it;
     /// the same `Arc` is also what gets re-inserted into `functions`.
     pub(crate) our_scoped_functions: std::sync::Arc<HashMap<Symbol, std::sync::Arc<FunctionDef>>>,
     /// `proto sub` markers (multi proto stubs): name -> proto `FunctionDef`.

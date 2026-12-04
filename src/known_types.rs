@@ -241,6 +241,24 @@ pub(crate) fn is_builtin_constant_term(name: &str) -> bool {
     matches!(name, "IterationEnd")
 }
 
+/// Normalize Buf/Blob type aliases to canonical form.
+// Cost: O(n), n = the name's length (the copy).
+pub(crate) fn normalize_buf_type_name(name: &str) -> String {
+    match name {
+        "blob8" => "Blob[uint8]".to_string(),
+        "blob16" => "Blob[uint16]".to_string(),
+        "blob32" => "Blob[uint32]".to_string(),
+        "blob64" => "Blob[uint64]".to_string(),
+        "buf8" => "Buf[uint8]".to_string(),
+        "buf16" => "Buf[uint16]".to_string(),
+        "buf32" => "Buf[uint32]".to_string(),
+        "buf64" => "Buf[uint64]".to_string(),
+        "utf8" => "Blob[uint8]".to_string(),
+        "utf16" => "Blob[uint16]".to_string(),
+        _ => name.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

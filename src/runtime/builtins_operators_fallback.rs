@@ -520,11 +520,6 @@ impl Interpreter {
             }
             return self.call_method_with_values(buf, "subbuf-rw", rest.to_vec());
         }
-        if name == "unpolar"
-            && let Some((target, rest)) = args.split_first()
-        {
-            return self.call_method_with_values(target.clone(), "unpolar", rest.to_vec());
-        }
         // Coerce user-defined types for builtin functions via .Numeric/.Bridge
         if Self::is_builtin_function(name)
             && args

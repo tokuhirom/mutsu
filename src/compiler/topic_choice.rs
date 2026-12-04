@@ -34,6 +34,15 @@ enum Choice<'a> {
     },
 }
 
+/// `expr` without its grouping parentheses.
+// Cost: O(d), d = the grouping depth.
+pub(super) fn peel_grouped(mut expr: &Expr) -> &Expr {
+    while let Expr::Grouped(inner) = expr {
+        expr = inner;
+    }
+    expr
+}
+
 impl Compiler {
     /// The plain scalar variable a choice operand leaves, which the topic may
     /// alias: a `$x` lexical (not an attribute, a dynamic, a compile-time or a

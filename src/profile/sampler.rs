@@ -7,7 +7,7 @@
 //! poll — which is every opcode dispatch, plus the JIT's native line hooks —
 //! compares that epoch against a thread-local `last_seen` and takes a sample
 //! when the two differ. There is deliberately **no registry of mutator
-//! threads** to keep in step with `clone_for_thread` or the worker pool: the
+//! threads** to keep in step with `spawn_clone` or the worker pool: the
 //! epoch reaches every thread that polls, which is exactly the set of threads
 //! running Raku code.
 //!

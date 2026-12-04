@@ -12,11 +12,11 @@ the wrong runtime: not the caller's env, registry, pragmas, or IO handles.
 Legitimate construction sites are few:
 
   * process entry points (`main.rs`, `lib.rs`, the REPL, `--doc`);
-  * spawning a thread (`clone_for_thread`), since each thread owns its
-    interpreter;
-  * the parse-time slang activation probe (`slang_activation.rs`), which
-    runs a module on a fresh thread once per `use` (ADR-17558 slice 4 retires
-    it);
+  * forking the interpreter for work another thread runs (`spawn_clone`),
+    since each thread owns its interpreter: only `runtime/worker_cue.rs`
+    forks, for a `$*SCHEDULER` pool worker or a callback (#20184);
+  * the parse-time slang activation probe (`slang_activation.rs`), until
+    ADR-17558 §7.20 retires it;
   * a `thread_local!` built once per thread (`regex_parse.rs`).
 
 All of them are listed with their per-file counts in
@@ -66,7 +66,7 @@ _ps.CFG_TEST_ATTR_RE = re.compile(r"#\[cfg\((?:test|all\(test\b[^\]]*\))\)\]")
 CONSTRUCT_RE = re.compile(
     r"\bInterpreter::(?:new|default)\s*\("
     r"|\bInterpreter\s*\{[^{}]*\.\.\s*Default::default\s*\("
-    r"|(?<!\.tap)\.clone_for_thread\s*\("
+    r"|\.spawn_clone\s*\("
 )
 
 
@@ -132,11 +132,11 @@ fn d(&self) { let s = Interpreter {
     ..Default::default()
 }; }
 fn d2() { let o = Other { ..Default::default() }; }
-fn e(&mut self) { let t = self.clone_for_thread(); }
+fn e(&mut self) { let t = self.spawn_clone(); }
 // Interpreter::new() in a comment does not count
 fn f() { let s = "Interpreter::new()"; }
 fn g(&mut self) { let t = self.tap.clone_for_thread(); }
-pub(crate) fn clone_for_thread(&mut self) -> Self { todo!() }
+pub(crate) fn spawn_clone(&mut self) -> Self { todo!() }
 #[cfg(test)]
 mod tests {
     fn h() { let i = Interpreter::new(); }

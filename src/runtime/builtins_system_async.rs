@@ -117,7 +117,7 @@ impl Interpreter {
         Ok(crate::builtins::arith::make_duration_value(remaining))
     }
 
-    pub(super) fn builtin_sleep_till(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(super) fn builtin_sleep_until(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         let arg = args.first().cloned();
         // Extract the target POSIX timestamp, handling Instant (TAI) values
         let target_posix = match &arg {

@@ -144,9 +144,55 @@ impl Interpreter {
         attributes: &AttrMap,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        let ids = self.chown_ids(args)?;
+        let (p, path_buf) = self.io_path_resolved(attributes);
+        Self::chown_path(&p, &path_buf, ids)
+    }
+
+    /// The `:uid` / `:gid` of a `chown` call, `args` its named arguments; an
+    /// id not given is left unchanged.
+    // Cost: O(a), a = arguments.
+    pub(crate) fn chown_ids(&self, args: &[Value]) -> Result<ChownIds, RuntimeError> {
+        let mut ids = ChownIds {
+            uid: None,
+            gid: None,
+        };
+        for arg in args {
+            let ValueView::Pair(name, value) = arg.view() else {
+                return Err(RuntimeError::new("chown accepts only named uid and gid"));
+            };
+            if let Some(err) = self.failure_to_runtime_error_if_unhandled(value) {
+                return Err(err);
+            }
+            let ValueView::Int(number) = value.view() else {
+                return Err(RuntimeError::new(format!("chown {} must be an Int", name)));
+            };
+            match name.as_str() {
+                "uid" => ids.uid = Some(number),
+                "gid" => ids.gid = Some(number),
+                _ => {
+                    return Err(RuntimeError::new(format!(
+                        "Unknown chown argument: {}",
+                        name
+                    )));
+                }
+            }
+        }
+        Ok(ids)
+    }
+
+    /// Change the owner of `path_buf` (shown as `shown` in a failure) to
+    /// `ids`: `True`, or an `X::IO::Chown` failure. The one chown of both
+    /// `IO::Path.chown` and `sub chown`.
+    // Cost: O(p) plus one chown(2), p = path length.
+    pub(crate) fn chown_path(
+        shown: &str,
+        path_buf: &std::path::Path,
+        ids: ChownIds,
+    ) -> Result<Value, RuntimeError> {
         #[cfg(not(unix))]
         {
-            let _ = (attributes, args);
+            let _ = (shown, path_buf, ids);
             Err(RuntimeError::new("chown not supported on this platform"))
         }
         #[cfg(unix)]
@@ -154,33 +200,8 @@ impl Interpreter {
             use std::ffi::CString;
             use std::os::unix::ffi::OsStrExt;
 
-            let (p, path_buf) = self.io_path_resolved(attributes);
-            let mut uid = !0 as libc::uid_t;
-            let mut gid = !0 as libc::gid_t;
-            for arg in args {
-                let ValueView::Pair(name, value) = arg.view() else {
-                    return Err(RuntimeError::new("chown accepts only named uid and gid"));
-                };
-                if let Some(err) = self.failure_to_runtime_error_if_unhandled(value) {
-                    return Err(err);
-                }
-                let ValueView::Int(number) = value.view() else {
-                    return Err(RuntimeError::new(format!(
-                        "chown {} must be an Int",
-                        name
-                    )));
-                };
-                match name.as_str() {
-                    "uid" => uid = number as libc::uid_t,
-                    "gid" => gid = number as libc::gid_t,
-                    _ => {
-                        return Err(RuntimeError::new(format!(
-                            "Unknown chown argument: {}",
-                            name
-                        )));
-                    }
-                }
-            }
+            let uid = ids.uid.map_or(!0 as libc::uid_t, |id| id as libc::uid_t);
+            let gid = ids.gid.map_or(!0 as libc::gid_t, |id| id as libc::gid_t);
             let cpath = CString::new(path_buf.as_os_str().as_bytes())
                 .map_err(|_| RuntimeError::new("chown path contains a NUL byte"))?;
             // SAFETY: `cpath` is a NUL-terminated C string that outlives the call.
@@ -191,7 +212,7 @@ impl Interpreter {
                     "X::IO::Chown",
                     format!(
                         "Failed to change owner of '{}': {}",
-                        p,
+                        shown,
                         std::io::Error::last_os_error()
                     ),
                 ))
@@ -313,4 +334,11 @@ impl Interpreter {
         })?;
         Ok(self.hard_link_op(&path_buf, &link_name))
     }
+}
+
+/// The owner a `chown` sets: each id `None` stays as it is.
+#[derive(Clone, Copy)]
+pub(crate) struct ChownIds {
+    uid: Option<i64>,
+    gid: Option<i64>,
 }

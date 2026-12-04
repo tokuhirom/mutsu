@@ -168,6 +168,12 @@ impl Interpreter {
                     Self::order_to_int(&result)
                 }
             } else {
+                // `min`/`max` compare with `cmp`, which has one candidate tie.
+                if let Some(err) =
+                    crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&value, &best)
+                {
+                    return Err(err);
+                }
                 crate::runtime::compare_values(&value, &best)
             };
             if (want_max && cmp > 0) || (!want_max && cmp < 0) {

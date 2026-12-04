@@ -328,6 +328,11 @@ impl Interpreter {
         if is_failure(&right) {
             return Ok(right);
         }
+        // `infix:<min>`/`<max>` compare with `cmp`, which has one candidate
+        // tie: a Real against a Code object (#20147).
+        if let Some(err) = crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&left, &right) {
+            return Err(err);
+        }
         // An object with its own `Str`/`Stringy` orders by that string, as the
         // `cmp` operator does (#15940); `cmp_values` is the structural order
         // and knows nothing of user methods.

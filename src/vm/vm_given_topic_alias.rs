@@ -63,6 +63,17 @@ impl Interpreter {
         if !Self::given_source_holds(&self.locals[slot as usize], topic) {
             return None;
         }
+        // A sigilless binding (`\o`) is a container exactly when its slot
+        // already holds the caller's shared cell (the raw-parameter bind boxes
+        // it there). A slot holding a plain value was bound to a value, so the
+        // topic is that value: boxing would resolve `\o`'s alias root, which
+        // names the CALLER's variable (`$_` of a `map` block), in this frame
+        // and capture an unrelated `$_`.
+        if crate::runtime::term_names::term_spelling(source).is_some()
+            && !self.locals[slot as usize].is_container_ref()
+        {
+            return None;
+        }
         let cell = self.capture_rw_arg_cell(code, source, topic.clone(), Some(slot));
         cell.is_container_ref().then_some(cell)
     }

@@ -98,7 +98,7 @@ pub(crate) struct RegexGrammarState {
 
 impl RegexGrammarState {
     /// A spawned thread starts with no match or grammar parse in progress and
-    /// no slang declarations (as `clone_for_thread` did field by field).
+    /// no slang declarations (as `spawn_clone` did field by field).
     // Cost: O(1).
     pub(crate) fn fork_for_thread(&self) -> Self {
         Self::default()
