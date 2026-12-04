@@ -65,6 +65,8 @@ LOWER = [
     "compile_session.rs", "lex_scope.rs", "regex_source_scan.rs", "trir_ir",
     # The supply serialize-group lock the promise wake path takes (#10779).
     "supply_serialize.rs",
+    # The plan slot a deferred map/grep Seq carries (#10779).
+    "map_grep_plan_data.rs",
     # The RakuAST frontend: the parser builds its nodes and lowers them where
     # they are built (ADR-15760), so it is a lower layer too. It sits above the
     # parser, which it may name.

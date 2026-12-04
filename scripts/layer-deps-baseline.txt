@@ -11,4 +11,3 @@ src/parser/primary/regex/adverbs.rs         1
 src/parser/stmt/class/grammar_module.rs     1
 src/parser/stmt/simple/module_exports.rs    1
 src/parser/stmt/simple/slang_use.rs         2
-src/value/seq_body.rs                       1

@@ -132,7 +132,7 @@ pub(crate) enum SeqSource {
         /// later pull: the inline loop's compiled body and capture
         /// classification (`runtime/map_grep_plan.rs`, #10187). Empty until
         /// the first pull. Holds no `Value`s, so it has nothing to trace.
-        plan: crate::runtime::map_grep_plan::MapGrepPlanSlot,
+        plan: crate::map_grep_plan_data::MapGrepPlanSlot,
     },
     /// `Str.comb` / `.lines` / `.words` (`crate::value::StrIterSpec`), and an
     /// Array's `.keys` / `.values` / `.kv` / `.pairs` / `.antipairs` or a
