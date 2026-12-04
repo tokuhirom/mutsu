@@ -387,6 +387,7 @@ fn closed_routine_names(
         // parse-time `BEGIN` installs it (ADR-20166 §2.1).
         unit_pad: true,
         unit_sub,
+        dynamic_reach_ok: false,
     };
     crate::runtime::begin_prologue::begin_body_core_names(std::slice::from_ref(&anon), false, &reach)
 }

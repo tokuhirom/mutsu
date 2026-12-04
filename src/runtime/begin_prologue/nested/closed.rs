@@ -88,6 +88,11 @@ pub(crate) struct UnitReach<'a> {
     /// Whether this is a top-level `sub` of the program declared ahead of the
     /// `BEGIN`, which a parse-time install can take (ADR-20166 slice 4).
     pub(crate) unit_sub: &'a dyn Fn(&str) -> bool,
+    /// Whether a name the body reaches only at run time (an `EVAL`, a
+    /// symbolic or `CALLER::` lookup) finds the same thing at parse time as
+    /// in the prologue: the program's unit has declared nothing yet, so such
+    /// a name can only be an import or a core one (ADR-20166).
+    pub(crate) dynamic_reach_ok: bool,
 }
 
 /// The names `body`, the body of a unit-level statement-form `BEGIN`, uses,
@@ -113,7 +118,8 @@ pub(crate) fn begin_body_core_names(
         return None;
     }
     let mentions = Mentions::of(body);
-    if mentions.symbolic || mentions.has_begin || mentions.changes_type {
+    if (mentions.symbolic && !reach.dynamic_reach_ok) || mentions.has_begin || mentions.changes_type
+    {
         return None;
     }
     let mut names = Vec::new();
@@ -133,6 +139,8 @@ pub(crate) fn begin_body_core_names(
                 crate::known_types::is_known_type_constraint(name)
                     || crate::runtime::Interpreter::is_builtin_function(name)
                     || matches!(name.as_str(), "True" | "False" | "Nil" | "Empty" | "Inf" | "NaN")
+                    // `EVAL` is compiled specially, not a builtin routine.
+                    || (name == "EVAL" && reach.dynamic_reach_ok)
             }
             _ => continue,
         };
@@ -162,7 +170,7 @@ pub(crate) fn begin_body_core_names(
         names.push(name.clone());
     }
     let scan = Scan::of(body);
-    if scan.reflective {
+    if scan.reflective && !reach.dynamic_reach_ok {
         return None;
     }
     let mut unit_vars = Vec::new();
@@ -178,6 +186,13 @@ pub(crate) fn begin_body_core_names(
             .any(|free| free.as_str() == "_");
     for free in scan.free() {
         if topic_in_closures_only && free.as_str() == "_" {
+            continue;
+        }
+        // The unit's `$!` and `$/`, which a `try` or a match in the body
+        // sets: while the unit has declared nothing, nothing of it has run
+        // that could have set them, the same at parse time as in the
+        // prologue.
+        if reach.dynamic_reach_ok && matches!(free.as_str(), "!" | "/") {
             continue;
         }
         // A dynamic variable is looked up at run time, along the callers and
@@ -207,10 +222,12 @@ pub(crate) fn begin_body_core_names(
         return None;
     }
     for callee in &scan.callees {
-        if crate::sym_in!(*callee, "require" | "EVAL" | "EVALFILE") {
+        if crate::sym_in!(*callee, "require" | "EVALFILE")
+            || (crate::sym_in!(*callee, "EVAL") && !reach.dynamic_reach_ok)
+        {
             return None;
         }
-        if is_core_routine(*callee) {
+        if is_core_routine(*callee) || crate::sym_in!(*callee, "EVAL") {
             names.push(callee.resolve());
         } else if imported(callee.as_str()) {
             let name = callee.resolve();
