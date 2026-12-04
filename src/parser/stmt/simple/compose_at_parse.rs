@@ -11,6 +11,8 @@
 //! cannot resolve at parse time (an unknown parent or role), and such a
 //! declaration keeps the unit's run-time registration.
 
+use crate::ast::parsed::ParsedStmt;
+use crate::ast::routine_trait::{ParentKind, RoutineTrait};
 use crate::ast::{Expr, Stmt};
 
 /// Whether `decl`, a top-level package declaration of the program the parser
@@ -31,7 +33,7 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
     else {
         return false;
     };
-    custom_traits.is_empty() && !body.is_empty() && body.iter().all(is_declarative)
+    custom_traits.is_empty() && body.iter().all(is_declarative)
 }
 
 /// Whether `stmt`, a statement of a package body, only declares: the unit's
@@ -40,6 +42,21 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
 fn is_declarative(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::SetLine(..) => true,
+        // The header's `is Parent` / `does Role` as written, which the
+        // lowering folds into the declaration.
+        Stmt::Ast(node) => match node.as_ref() {
+            ParsedStmt::RoutineTraits(traits) => traits.iter().all(|t| {
+                matches!(
+                    t,
+                    RoutineTrait::Parent {
+                        kind: ParentKind::Is | ParentKind::Does,
+                        args: None,
+                        ..
+                    }
+                )
+            }),
+            _ => false,
+        },
         Stmt::DoesDecl { args: None, .. } => true,
         Stmt::MethodDecl {
             name_expr: None,
