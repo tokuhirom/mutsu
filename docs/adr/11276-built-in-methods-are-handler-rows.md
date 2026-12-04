@@ -5922,3 +5922,26 @@ away, and one slow-path call (`call_method_with_values`) leaves the sort
 orchestration. `t/collections/transform/sort-one-caller-shapes.t` pins each
 former interceptor shape with a block, a WhateverCode, a routine and a
 user key method.
+
+### 9.204 Slice 5: `.min`/`.max`/`.minmax`'s VM interceptors (2026-12-04)
+
+`refactor/11276-extrema-one-caller` removes `try_native_extrema` and
+`try_native_minmax` (`src/vm/vm_native_extrema.rs`). They were `method ==
+"min" | "max"` and `method == "minmax"` interceptors that the compiled-call
+path, the mut-tail path and the `is Array` storage path ran before the method
+table. Every shape they accepted (a plain eager `Array`/`List`/`Seq`, an
+`is Array` instance's storage, with or without a `:by` block and the
+`:k`/`:v`/`:kv`/`:p` adverbs) already has a row (`Any`'s `min`/`max`/`minmax`
+twins, reaching `dispatch_min_max_method` and `dispatch_minmax_method`). Both
+paths ran the same folds, `extrema_from_values_generic` and
+`minmax_from_values_generic`.
+
+The rows differed in one place. A `:by` callable passed positionally
+(`@a.min(*.abs, :k)`) became the `:by` pair, and the adverbs after it were
+dropped, so the row answered the bare value where the interceptor and Rakudo
+answer `(3)`. The argument split is now one helper (`extrema_by_args`) that
+keeps them. Three VM name-matching branches and their module are deleted.
+`t/collections/transform/min-max-by-adverbs.t` pins each former interceptor
+shape.
+
+`try_native_first` and `try_native_subst` remain in the same call paths.

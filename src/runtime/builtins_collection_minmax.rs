@@ -235,9 +235,10 @@ impl Interpreter {
 
     /// Engine-agnostic `minmax` over a list: collect candidates, fold the min and
     /// the max (using the `:by` block — the genuine Category-B fork — through
-    /// `call`), and build the inclusive `min..max` range. Shared by the
-    /// interpreter (`builtin_minmax`) and the VM (`try_native_minmax`) so the
-    /// candidate / fold / range-build logic exists once. `by_arity` is the
+    /// `call`), and build the inclusive `min..max` range. The `minmax` row
+    /// and routine reach it through `builtin_minmax` (the VM's `try_native_minmax`
+    /// is gone, ADR-11276 §9.204), so the candidate / fold / range-build logic
+    /// exists once. `by_arity` is the
     /// resolved arity of `by` (1 = sort-key mapper, otherwise a comparator).
     pub(crate) fn minmax_from_values_generic<F>(
         positional: &[Value],
