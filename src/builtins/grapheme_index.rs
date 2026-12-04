@@ -122,8 +122,17 @@ pub(crate) fn is_flat_ascii(s: &str) -> bool {
 /// the vectorized `is_ascii` and `memchr` win.
 const FLAT_ASCII_WORD_SCAN_MAX: usize = 64;
 
+#[cfg(test)]
+thread_local! {
+    /// Indexes built on this thread, for tests that pin how often a caller
+    /// rebuilds one (#20231).
+    pub(crate) static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl GraphemeIndex {
     pub(crate) fn build(s: &str) -> Self {
+        #[cfg(test)]
+        BUILDS.with(|builds| builds.set(builds.get() + 1));
         if is_flat_ascii(s) {
             return GraphemeIndex {
                 flat: true,
