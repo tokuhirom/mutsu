@@ -24,6 +24,7 @@ use super::{
 // and shared types, declares the submodules, and re-exports each moved function
 // at its original visibility so external callers (`simple::<name>`) are unchanged.
 pub(in crate::parser) mod begin_at_parse;
+mod begin_declares;
 pub(in crate::parser) mod begin_scope_vars;
 mod compile_consts;
 mod compose_at_parse;
