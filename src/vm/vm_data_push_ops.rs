@@ -244,7 +244,10 @@ impl Interpreter {
                 self.stack.push(result);
                 return Ok(());
             }
-            let result = loan_env!(self, call_method_with_values(target, "push", vec![val]))?;
+            let result = match self.push_by_value_row(&target, &val) {
+                Some(result) => result?,
+                None => loan_env!(self, call_method_with_values(target, "push", vec![val]))?,
+            };
             self.stack.push(result);
             return Ok(());
         }
