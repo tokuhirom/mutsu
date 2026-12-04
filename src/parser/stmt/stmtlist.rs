@@ -621,11 +621,15 @@ fn stmt_list_inner(
                         && !super::simple::in_nested_scope()
                         && super::simple::composes_at_parse(decl);
                     if action || declarative {
-                        crate::compile_time_loader::compose_package(
-                            decl,
-                            &super::simple::unit_parse_time_uses(),
-                            declarative,
-                        );
+                        // A declarative package needs none of the unit's
+                        // `use`s run again ahead of it: it names only core
+                        // types and packages composed already.
+                        let uses = if declarative {
+                            Vec::new()
+                        } else {
+                            super::simple::unit_parse_time_uses()
+                        };
+                        crate::compile_time_loader::compose_package(decl, &uses, declarative);
                     }
                 }
                 let consumed_raw = source_tail(input_before_stmt, r).map_or("", |t| t.before());
