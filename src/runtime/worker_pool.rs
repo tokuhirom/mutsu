@@ -46,6 +46,7 @@ mod yield_points;
 mod yield_points;
 pub(crate) use yield_points::{KeeperMark, keeper_mark};
 
+pub(crate) mod host;
 mod park_observer;
 pub(crate) use park_observer::run_with_park_observer;
 

@@ -79,6 +79,7 @@ pub(crate) mod repl_core;
 pub(crate) mod routine_scans;
 mod runtime;
 pub(crate) mod scan_cache;
+pub(crate) mod scheduler_host;
 mod scope;
 pub(crate) mod sigilless_alias_index;
 pub(crate) mod signal_table;
