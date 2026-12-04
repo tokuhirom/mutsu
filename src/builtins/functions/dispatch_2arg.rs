@@ -341,17 +341,15 @@ pub(crate) fn native_function_2arg(
                 Some(Ok(Value::num(raku_round_f64(x * factor) / factor)))
             }
         }
-        "min" => {
+        "min" | "max" => {
             if is_extrema_named_pair(arg1) || is_extrema_named_pair(arg2) {
                 return None;
             }
-            Some(minmax_two(arg1, arg2, false))
-        }
-        "max" => {
-            if is_extrema_named_pair(arg1) || is_extrema_named_pair(arg2) {
-                return None;
+            // The listop folds with `cmp`, the later value first (#20147).
+            if let Some(err) = crate::runtime::cmp_candidate_tie::cmp_candidate_tie(arg2, arg1) {
+                return Some(Err(err));
             }
-            Some(minmax_two(arg1, arg2, true))
+            Some(minmax_two(arg1, arg2, name == "max"))
         }
         // Cost: O(1), the same lazy Seq as `Str.words($limit)`.
         "words" => {

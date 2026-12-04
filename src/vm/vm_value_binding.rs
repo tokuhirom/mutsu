@@ -172,6 +172,32 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `OpCode::ReadonlyParamCellTyped`: `OpCode::ReadonlyParamCell` when the
+    /// parameter's user type itemizes, else nothing (the value stays bare).
+    // Cost: O(1) once memoized, as `user_param_type_itemizes`.
+    pub(super) fn exec_readonly_param_cell_typed_at(
+        &mut self,
+        code: &CompiledCode,
+        type_idx: u32,
+        ip: &mut usize,
+    ) -> Result<(), RuntimeError> {
+        if self.user_param_type_itemizes(Self::const_str(code, type_idx)) {
+            self.exec_readonly_param_cell_at(code, ip)
+        } else {
+            *ip += 1;
+            Ok(())
+        }
+    }
+
+    /// Whether a parameter of the user type `ty` is bound inside a read-only
+    /// `Scalar`: the binder's own answer for a `ScalarParamBind::Nominal`
+    /// parameter (`user_type_skips_item_wrap`, #20151), so the bind and the
+    /// bare return never disagree.
+    // Cost: O(1) once memoized for the current registry generation.
+    fn user_param_type_itemizes(&self, ty: &str) -> bool {
+        !self.user_type_skips_item_wrap(super::vm_scalar_param_bind::nominal_base(ty))
+    }
+
     /// ADR-20111: pay the read-only Scalar of every owed argument at or above
     /// operand-stack position `from` in place, before the operand stack is
     /// saved for a resume that will not restore the owed record (a parked

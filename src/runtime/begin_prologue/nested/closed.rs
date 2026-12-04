@@ -191,7 +191,11 @@ pub(crate) fn begin_body_core_names(
 /// code (the resolver, the compunit, the grammar): a `BEGIN` that reads one
 /// needs the compile it belongs to. `$*REPO` is the unit's module search
 /// chain, which its `use lib`s extend at their prologue positions.
-const COMPILE_TIME_DYNAMICS: &[&str] = &["$*R", "$*CU", "$*W", "$*LANG", "%*LANG", "$*REPO"];
+/// `$*PACKAGE` is the package being compiled, which the compile binds while
+/// it runs the `BEGIN`s of a package body.
+const COMPILE_TIME_DYNAMICS: &[&str] = &[
+    "$*R", "$*CU", "$*W", "$*LANG", "%*LANG", "$*REPO", "$*PACKAGE",
+];
 
 /// Finds what a `BEGIN` body could declare into, or load for, its unit.
 struct Escapes {

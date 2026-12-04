@@ -3465,7 +3465,7 @@ impl Compiler {
                     && self.return_is_routine()
                     && self.readonly_return_params.contains(name.as_str())
                 {
-                    self.emit_readonly_param_cell();
+                    self.emit_readonly_param_cell_for(name);
                 }
                 if self.return_is_routine() {
                     // ADR-20111: `return f(...)` forwards what `f` owes; the
@@ -3656,8 +3656,14 @@ impl Compiler {
                     };
                     // `is copy` makes a detached copy, so suppress the
                     // source-writeback tag even for a bare-variable topic.
+                    let with_tmp_source = match topic {
+                        Expr::Var(name) => self.with_tmp_sources.get(name).cloned(),
+                        _ => None,
+                    };
                     let source_name = if is_copy_topic || alias_unobservable || choice_topic {
                         None
+                    } else if with_tmp_source.is_some() {
+                        with_tmp_source
                     } else {
                         topic
                             .container_var_key()
@@ -3804,7 +3810,11 @@ impl Compiler {
                     tagged_source,
                     topic_slot,
                 });
-                let topic_scope = self.enter_topic_slot_scope(topic_slot, topic_readonly);
+                let topic_scope = self.enter_topic_slot_scope(
+                    topic_slot,
+                    topic_readonly,
+                    matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
+                );
                 let block_local_idx = (!*is_statement_modifier
                     && Self::branch_declares_block_local(body))
                 .then(|| {
@@ -4400,8 +4410,8 @@ impl Compiler {
             // left as a known gap for a follow-up.
             // A `Str.AST` unit's `BEGIN` that already ran (ADR-18342 D3):
             // only what it left is written, where the prologue writes it.
-            Stmt::BeginRan { begin, left } => {
-                self.compile_stmt(&Stmt::ran_begin_replay(begin, left));
+            Stmt::BeginRan { begin, left, value } => {
+                self.compile_stmt(&Stmt::ran_begin_replay(begin, left, value.as_ref()));
             }
             Stmt::Phaser { body, .. } if self.emit_block_placeholder_die(body) => {}
             // --- Phaser (BEGIN/CHECK/INIT) ---

@@ -1496,7 +1496,10 @@ fn lower_phaser(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
         scope: 0,
     };
     Ok(match ran {
-        Some(left) => Stmt::ran_begin_replay(&phaser, &left),
+        Some(left) => {
+            let value = super::origin::begin_ran_value(node);
+            Stmt::ran_begin_replay(&phaser, &left, value.as_ref())
+        }
         None => phaser,
     })
 }

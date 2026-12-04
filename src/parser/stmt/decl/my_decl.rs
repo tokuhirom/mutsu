@@ -79,6 +79,15 @@ pub(in crate::parser::stmt) fn my_decl_expr(input: &str) -> PResult<'_, Stmt> {
 }
 
 pub(super) fn my_decl_inner(input: &str, apply_modifier: bool) -> PResult<'_, Stmt> {
+    let (rest, stmt) = my_decl_unnoted(input, apply_modifier)?;
+    // The declaration is in the current scope from here on, at any depth of
+    // the statement (`if my $x = ...`), for a parse-time `BEGIN` after it
+    // (ADR-18342 amendment 1).
+    crate::parser::stmt::simple::begin_scope_vars::note_declaration(&stmt);
+    Ok((rest, stmt))
+}
+
+fn my_decl_unnoted(input: &str, apply_modifier: bool) -> PResult<'_, Stmt> {
     let is_state = keyword("state", input).is_some();
     let is_our = keyword("our", input).is_some();
     let rest = keyword("my", input)

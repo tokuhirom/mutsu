@@ -241,7 +241,11 @@ impl Compiler {
                     restore_outer_topic,
                     topic_slot,
                 });
-                let topic_scope = self.enter_topic_slot_scope(topic_slot, topic_readonly);
+                let topic_scope = self.enter_topic_slot_scope(
+                    topic_slot,
+                    topic_readonly,
+                    matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
+                );
                 let is_statement_modifier = *is_statement_modifier;
                 self.compile_if_value_branch(body, |c| {
                     if is_statement_modifier {
@@ -298,6 +302,15 @@ impl Compiler {
                 let slot = self.declare_local(name);
                 if Self::with_condition_is_value(expr) {
                     self.with_value_temps.insert(name.clone());
+                }
+                // `with obj { ... }` over a sigilless binding: the topicalizing
+                // `given` reads this temp but tags `obj` as its source, so the
+                // topic aliases `obj`'s container when it is bound to one
+                // (#20155).
+                if let Some(source) =
+                    self.sigilless_local_container_name(super::topic_choice::peel_grouped(expr))
+                {
+                    self.with_tmp_sources.insert(name.clone(), source);
                 }
                 self.compile_expr(expr);
                 // A method call condition (`with $obj.attr`) asks an `is rw`

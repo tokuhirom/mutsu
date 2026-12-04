@@ -574,7 +574,9 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
                 return block_phaser_modifier(rest, bare, *decl);
             }
             // A `Str.AST` unit keeps it, marked as run (ADR-18342 D3).
-            super::begin_at_parse::UnitBegin::RanKept(left) => ran_left = Some(left),
+            super::begin_at_parse::UnitBegin::RanKept(left, value) => {
+                ran_left = Some((left, value))
+            }
             super::begin_at_parse::UnitBegin::Failed(message) => {
                 return Err(PError::fatal_at(message, input));
             }
@@ -610,9 +612,10 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
         scope: 0,
     };
     let phaser = match ran_left {
-        Some(left) => Stmt::BeginRan {
+        Some((left, value)) => Stmt::BeginRan {
             begin: Box::new(phaser),
             left,
+            value,
         },
         None => phaser,
     };

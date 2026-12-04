@@ -89,7 +89,10 @@ pub(crate) enum BeginOutcome {
     /// it, marked as run with what it left (D3): its DEPARSE shows the
     /// phaser, and lowering the tree writes the values instead of running it
     /// again.
-    RanKept(Vec<(String, crate::value::Value)>),
+    RanKept(
+        Vec<(String, crate::value::Value)>,
+        Option<crate::value::Value>,
+    ),
     /// The loader did not take it (no loader, a parse that is not the
     /// program's, a body that reads or names something of the unit); it runs
     /// in the unit's BEGIN prologue as before.
@@ -115,6 +118,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// at parse time (ADR-18342 slice 4), and it reaches none of the unit's
     /// variables and none of the caller's.
     pub(crate) nested: bool,
+    /// For a nested `BEGIN`: how each variable of the enclosing scopes is
+    /// reached at its position, innermost declaration first (ADR-18342
+    /// amendment 1). Empty at the top level.
+    pub(crate) scope_vars: &'a [(String, crate::parser::ScopeVarReach)],
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,

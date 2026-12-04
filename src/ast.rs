@@ -3377,6 +3377,10 @@ pub(crate) enum Stmt {
         begin: Box<Stmt>,
         #[serde(skip)]
         left: Vec<(String, crate::value::Value)>,
+        /// The value it gave, which a `BEGIN` used as a value (`{ BEGIN 42 }`)
+        /// still gives where it stood (ADR-0134).
+        #[serde(skip)]
+        value: Option<crate::value::Value>,
     },
     Phaser {
         kind: PhaserKind,
@@ -3584,18 +3588,27 @@ impl Default for SrcSpan {
 }
 
 impl Stmt {
-    /// What a `BEGIN` that ran at parse time leaves in the unit's place
-    /// (ADR-17558 §7.17): a `BEGIN` writing the values it left in the unit's
-    /// variables, which the prologue runs at this position; an empty block
-    /// when it left none.
-    // Cost: O(l), l = the values left.
+    /// The statements of a scopeless wrapper the parser builds (the lowering
+    /// of `my ($a, $b) = ...`, say), which belong to the enclosing scope.
+    // Cost: O(1).
+    pub(crate) fn scopeless_body(&self) -> Option<&[Stmt]> {
+        match self {
+            Stmt::SyntheticBlock(body) => Some(body),
+            _ => None,
+        }
+    }
+
     /// What `begin`, a `BEGIN` phaser that ran at parse time leaving `left`,
     /// stands for in the unit (ADR-18342 D3, D5). A bare `BEGIN my $x = EXPR`
     /// declares `$x` in the unit: it becomes that declaration with the value
     /// `EXPR` gave, so the expression does not run again. Any other `BEGIN`
     /// becomes [`Stmt::begin_replay`].
     // Cost: O(l), l = the values left.
-    pub(crate) fn ran_begin_replay(begin: &Stmt, left: &[(String, crate::value::Value)]) -> Stmt {
+    pub(crate) fn ran_begin_replay(
+        begin: &Stmt,
+        left: &[(String, crate::value::Value)],
+        value: Option<&crate::value::Value>,
+    ) -> Stmt {
         if let Stmt::Phaser {
             bare: true, body, ..
         } = begin
@@ -3612,25 +3625,33 @@ impl Stmt {
             }
             return phaser;
         }
-        Stmt::begin_replay(left)
+        Stmt::begin_replay(left, value)
     }
 
-    pub(crate) fn begin_replay(left: &[(String, crate::value::Value)]) -> Stmt {
-        if left.is_empty() {
+    /// A `BEGIN` that writes `left` into its variables and then gives
+    /// `value`: what a `BEGIN` that already ran leaves at run time (ADR-17558
+    /// §7.17), an empty block when it leaves nothing. ADR-0134's
+    /// lifting makes the writes the variables' static values and `value` the
+    /// constant of its site.
+    // Cost: O(l), l = the values left.
+    pub(crate) fn begin_replay(
+        left: &[(String, crate::value::Value)],
+        value: Option<&crate::value::Value>,
+    ) -> Stmt {
+        if left.is_empty() && value.is_none() {
             return Stmt::Block(Vec::new());
         }
+        let writes = left.iter().map(|(name, value)| Stmt::Assign {
+            name: name.clone(),
+            expr: Expr::Literal(value.clone()),
+            op: AssignOp::Assign,
+            target_is_sigilless: false,
+        });
+        let given = value.map(|value| Stmt::Expr(Expr::Literal(value.clone())));
         Stmt::Phaser {
             spans: None,
             kind: PhaserKind::Begin,
-            body: left
-                .iter()
-                .map(|(name, value)| Stmt::Assign {
-                    name: name.clone(),
-                    expr: Expr::Literal(value.clone()),
-                    op: AssignOp::Assign,
-                    target_is_sigilless: false,
-                })
-                .collect(),
+            body: writes.chain(given).collect(),
             condition: None,
             end_index: None,
             bare: false,

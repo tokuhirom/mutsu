@@ -65,6 +65,10 @@ impl Interpreter {
             }
             None => Value::make_instance(class_name, attrs),
         };
+        // The REPR allocates before BUILD/TWEAK run, as rakudo's `CREATE`
+        // does: an `is repr('CStruct')` `self` there already has its native
+        // body, so a native call can take it (#20178).
+        self.install_cstruct_storage(&inv);
         if has_build {
             // Pass the original constructor args so `submethod BUILD(:$x)` binds
             // them. A `fail` inside BUILD yields a `Failure` instance to return.

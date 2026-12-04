@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 mod attr_per_owner;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
+pub(crate) mod cmp_candidate_tie;
 mod complex_real;
 mod module_check_restart;
 #[cfg(test)]
@@ -25,6 +26,7 @@ mod import_type_aliases;
 mod lexical_package_keys;
 mod loaded_export_terms;
 pub(crate) mod minted_meta_objects;
+mod parse_composed_adoption;
 mod tolerance;
 mod unmerged_package_vars;
 /// A per-package table of per-name entries: `package -> name -> V`, carrying

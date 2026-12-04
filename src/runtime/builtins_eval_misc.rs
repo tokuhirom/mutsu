@@ -413,7 +413,10 @@ impl Interpreter {
             let _tree_eval = crate::unit_source_file::TreeEvalGuard::enter();
             // The tree calls the operators its calling scope declares, as an
             // EVAL string does.
-            let operators = self.collect_operator_sub_names();
+            let mut operators = self.collect_operator_sub_names();
+            // At parse time, also those the unit's code around a slang
+            // production declares, which the interpreter has not run yet.
+            operators.extend(Self::parse_position_operators());
             let names = crate::rakuast::frontend::lower_scope(&operators);
             // Lowering reads the unit's `use v6.x` into the current revision;
             // the calling unit's is put back afterwards.
@@ -482,7 +485,10 @@ impl Interpreter {
             let _tree_eval = crate::unit_source_file::TreeEvalGuard::enter();
             // The tree calls the operators its calling scope declares, as an
             // EVAL string does.
-            let operators = self.collect_operator_sub_names();
+            let mut operators = self.collect_operator_sub_names();
+            // At parse time, also those the unit's code around a slang
+            // production declares, which the interpreter has not run yet.
+            operators.extend(Self::parse_position_operators());
             let names = crate::rakuast::frontend::lower_scope(&operators);
             let stmts = crate::rakuast::lower(&names, node)?;
             return self.eval_lowered_unit(stmts);

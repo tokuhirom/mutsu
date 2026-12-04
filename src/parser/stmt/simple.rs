@@ -24,6 +24,7 @@ use super::{
 // and shared types, declares the submodules, and re-exports each moved function
 // at its original visibility so external callers (`simple::<name>`) are unchanged.
 pub(in crate::parser) mod begin_at_parse;
+pub(in crate::parser) mod begin_scope_vars;
 mod compile_consts;
 mod control_stmts;
 mod io_stmts;
@@ -142,7 +143,9 @@ pub(in crate::parser) use pragma_preseed::{
 /// constraint rather than a definite return value, independent of runtime
 /// sub-hoisting order (#8657).
 pub(crate) use pragma_preseed::{is_user_declared_enum_value, is_user_declared_type};
-pub(crate) use pragma_preseed::{is_user_declared_sub, term_keywords_shadowable};
+pub(crate) use pragma_preseed::{
+    is_user_declared_sub, term_keywords_shadowable, visible_user_infix_subs,
+};
 pub(crate) use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
     declare_keywords_snapshot, declared_loop_label_value, is_declared_loop_label, lookup_op_prec,
@@ -201,6 +204,9 @@ pub(in crate::parser) struct LexicalScope {
     /// The statement-level variable declarations of this scope, by sigiled
     /// name, with the start offset of the statement (`outer_vars`).
     declared_vars: HashMap<String, u32>,
+    /// The variables and parameters a parse-time `BEGIN` may reach here
+    /// (ADR-18342 amendment 1, `begin_scope_vars`).
+    begin_scope_vars: begin_scope_vars::BeginScopeVars,
     /// The slang hooks as they were before a `use` in this scope activated a
     /// slang: the activation ends with the scope, so leaving it restores them.
     slang_hooks_before_use: Option<slang_hooks::SlangHooks>,

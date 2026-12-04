@@ -693,6 +693,7 @@ fn stmt_list_inner(
                     super::simple::note_scope_var_decl(&stmt, span.from);
                     stmts.push(Stmt::SetLine(line, span));
                 }
+                super::simple::begin_scope_vars::note_scope_statement(&stmt);
                 if !super::simple::in_nested_scope() {
                     super::simple::note_unit_prologue_effects_of(&stmt);
                     super::simple::note_unit_sub(&stmt);

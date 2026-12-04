@@ -260,7 +260,7 @@ impl Interpreter {
     /// user type is a supertype of `Iterable`).
     // Cost: O(1) once memoized for the current registry generation;
     // otherwise O(d) role probes, d = subset nesting depth.
-    fn user_type_skips_item_wrap(&self, name: &str) -> bool {
+    pub(crate) fn user_type_skips_item_wrap(&self, name: &str) -> bool {
         let sym = crate::symbol::Symbol::lookup(name)
             .unwrap_or_else(|| crate::symbol::Symbol::intern(name));
         let generation = self.registry_write_generation();
@@ -316,7 +316,7 @@ impl Interpreter {
 /// `Positional(Any)` (a coercion whose nominal target is `Positional`) all
 /// reduce to `Positional`; a qualified `Foo::Bar` stays whole.
 // Cost: O(len(tc)).
-fn nominal_base(tc: &str) -> &str {
+pub(crate) fn nominal_base(tc: &str) -> &str {
     let base = tc.split(['(', '[']).next().unwrap_or(tc);
     base.strip_suffix(":D")
         .or_else(|| base.strip_suffix(":U"))
@@ -343,7 +343,7 @@ fn nominal_base(tc: &str) -> &str {
 /// this declaration-only predicate (precomputed per routine) does not have.
 /// The binder resolves it ([`Interpreter::resolve_param_bind`], #20151).
 // Cost: O(len(tc)) plus O(m) for a catalog type, m = its MRO length.
-fn nominal_type_skips_item_wrap(tc: &str) -> Option<bool> {
+pub(crate) fn nominal_type_skips_item_wrap(tc: &str) -> Option<bool> {
     let base = nominal_base(tc);
     match base {
         "Mu" | "Any" | "Cool" | "Iterable" => Some(false),

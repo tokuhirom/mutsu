@@ -37,6 +37,17 @@ pub(crate) fn finish_unit(stmts: Vec<Stmt>) -> Result<Vec<Stmt>, RuntimeError> {
     finish_unit_in(&NameScope::default(), stmts).map_err(refusal)
 }
 
+/// [`finish_unit`] for a declaration composed at parse time out of the unit
+/// it stands in (`Interpreter::compose_parse_time_package`): the operator
+/// routines the scopes around it declare are visible to its code (#20165).
+// Cost: O(n + k), n = size of the declaration, k = operator routines.
+pub(crate) fn finish_composed_unit(
+    stmts: Vec<Stmt>,
+    operators: &[String],
+) -> Result<Vec<Stmt>, RuntimeError> {
+    finish_unit_in(&lower_scope(operators), stmts).map_err(refusal)
+}
+
 /// A refusal of the finalization as the frontend reports it. An error that
 /// already carries an exception is the unit's own compile-time failure (a
 /// deferred `X::Obsolete`, which rakudo throws while compiling), not a gap in

@@ -1085,6 +1085,7 @@ mod lazy_named_arg;
 mod method_named_args;
 mod mu_bind_decl;
 mod outer_frame_vars;
+mod parse_time_begin_value;
 mod topic_choice;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
@@ -1679,6 +1680,10 @@ pub(crate) struct Compiler {
     /// `$_` clobbered the caller's topic (`EVAL '$_ = "b"'` was undone by
     /// the tail `SetTopic`, and `EVAL '1 + 2'` replaced `$_` with `3`).
     pub(crate) unit_tail_on_stack: bool,
+    /// Whether the unit is the fragment that runs a parse-time `BEGIN`
+    /// (`Interpreter::run_parse_time_begin`): its tail `BEGIN` statement's
+    /// value stays on the stack (with [`Self::unit_tail_on_stack`]).
+    pub(crate) parse_time_begin_unit: bool,
     /// Whether a compilation unit's final expression or call statement is in
     /// sink context, like every other statement (#9766). Set for a program's
     /// mainline: Raku sinks its last statement, so an unhandled `Failure`
@@ -1834,6 +1839,10 @@ pub(crate) struct Compiler {
     /// (`OpCode::ReadonlyParamCell`, #17094; see the
     /// `readonly_return_params` module).
     readonly_return_params: std::collections::HashSet<String>,
+    /// Of [`Self::readonly_return_params`], those whose nominal type is a user
+    /// type, with that type: their return is decided at run time
+    /// (`OpCode::ReadonlyParamCellTyped`, #20065).
+    readonly_return_param_types: std::collections::HashMap<String, String>,
     /// ADR-0059 Slice 2, extended to conditionals (#9060): set while compiling
     /// the value-position branches of an `if`/`elsif`/`else` that IS the tail
     /// of an `is rw` routine body. The taken branch's own tail expression is
@@ -1967,6 +1976,15 @@ pub(crate) struct Compiler {
     /// as a value, as a readonly parameter is, so an `is rw` parameter refuses
     /// it (#20135).
     readonly_topic_slot: Option<u32>,
+    /// The env-held `given`/`with` topic `$_` names is a literal value
+    /// (`given 42`, `with 5`): a bare `$_` argument is passed as a value, so
+    /// an `is rw` parameter refuses it (#20155). Closures see it through
+    /// [`Self::enclosing_readonly_scalar_params`].
+    readonly_env_topic: bool,
+    /// The sigilless source (`\obj`'s term key) a `with` temp was initialized
+    /// from (`with obj { ... }`): the topicalizing `given` tags that source,
+    /// so the topic aliases its container when it is bound to one (#20155).
+    with_tmp_sources: std::collections::HashMap<String, String>,
     /// The scalar names the compilation unit rebinds with `:=` anywhere
     /// ([`rebound_scalars::rebound_scalars`], scanned once per unit and shared
     /// by its nested compilers). A `my $x := <value>` declaration is readonly
@@ -2432,6 +2450,7 @@ impl Compiler {
             is_routine: false,
             unit_tail_discards: false,
             unit_tail_on_stack: false,
+            parse_time_begin_unit: false,
             unit_tail_sinks: false,
             in_closure_body: false,
             lexically_in_routine: false,
@@ -2455,6 +2474,7 @@ impl Compiler {
             sigilless_bind_verdicts: 0,
             block_value_params: std::collections::HashSet::new(),
             readonly_return_params: std::collections::HashSet::new(),
+            readonly_return_param_types: std::collections::HashMap::new(),
             rw_tail_branch: false,
             pending_rw_arg_list_callee: None,
             bind_target_direct: false,
@@ -2474,6 +2494,8 @@ impl Compiler {
             decont_scalar_params: std::collections::HashSet::new(),
             readonly_scalar_params: std::collections::HashSet::new(),
             readonly_topic_slot: None,
+            readonly_env_topic: false,
+            with_tmp_sources: std::collections::HashMap::new(),
             rebound_scalars: Default::default(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
@@ -3409,6 +3431,9 @@ impl Compiler {
             .extend(self.noncontainer_bound_vars.iter().cloned());
         // A name this scope rebinds is writable there, so only the ones it
         // does not declare itself carry over (conservative: unsure = writable).
+        if self.readonly_env_topic && !self.local_map.contains_key("_") {
+            sub.enclosing_readonly_scalar_params.insert("_".to_string());
+        }
         sub.enclosing_readonly_scalar_params.extend(
             self.readonly_scalar_params
                 .iter()
@@ -4492,9 +4517,10 @@ impl Compiler {
     pub(super) fn is_readonly_scalar_param(&self, name: &str) -> bool {
         self.readonly_scalar_params.contains(name)
             || (name == "_"
-                && self
+                && (self
                     .readonly_topic_slot
-                    .is_some_and(|slot| self.local_map.get("_") == Some(&slot)))
+                    .is_some_and(|slot| self.local_map.get("_") == Some(&slot))
+                    || (self.readonly_env_topic && !self.local_map.contains_key("_"))))
             || (self.enclosing_readonly_scalar_params.contains(name)
                 && !self.local_map.contains_key(name))
             || self.scope_readonly_scalar(name)
@@ -5855,6 +5881,20 @@ impl Compiler {
                                 // check.
                                 self.compile_synthetic_block_inline(body);
                             }
+                            self.emit_unit_tail_result();
+                            continue;
+                        }
+                        // The fragment that runs a parse-time `BEGIN` hands
+                        // back its value (`Interpreter::run_parse_time_begin`).
+                        Stmt::Phaser {
+                            kind: PhaserKind::Begin,
+                            body,
+                            scope,
+                            ..
+                        } if self.parse_time_begin_unit
+                            && !Self::is_var_trait_application(body) =>
+                        {
+                            self.compile_parse_time_begin_value(body, *scope);
                             self.emit_unit_tail_result();
                             continue;
                         }
