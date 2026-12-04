@@ -46,6 +46,14 @@ impl Interpreter {
                 }
                 let l_resolved = l_name.resolve();
                 let r_resolved = r_name.resolve();
+                // A definiteness smiley narrows its type: `R[Int:D]` and
+                // `R[Int:U]` are both `R[Int]`, but `R[Int]` is not `R[Int:D]`.
+                if let (l_base, Some(_)) = crate::runtime::types::strip_type_smiley(&l_resolved)
+                    && crate::runtime::types::strip_type_smiley(&r_resolved).1.is_none()
+                {
+                    return self
+                        .parametric_arg_subtypes(&Value::package(Symbol::intern(l_base)), rhs);
+                }
                 // Built-in type hierarchy relationships (e.g. Int <: Cool <: Any)
                 if Self::type_matches(&r_resolved, &l_resolved) {
                     return true;

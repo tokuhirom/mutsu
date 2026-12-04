@@ -1918,6 +1918,11 @@ impl Interpreter {
                     }
                 }
                 "Callable" | "Code" | "Sub" | "Routine" | "Block" | "Method" => {
+                    if base == "Callable"
+                        && let Some(matches) = self.callable_mixin_matches(value, inner)
+                    {
+                        return matches;
+                    }
                     // Callable[ReturnType] — check if value is callable and has a matching return type
                     if value.as_sub().is_some()
                         || matches!(
