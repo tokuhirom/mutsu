@@ -268,8 +268,11 @@ pub(crate) fn begin_body_core_names(
         // same routine at parse time as in the prologue, unless the unit
         // declares or imports one of that name, which the caller refuses
         // like any core name the unit provides.
+        // So is a helper the compiler's lowering calls (`__mutsu_list_assign_rhs`
+        // of a list assignment).
         if is_core_routine(*callee)
             || is_operator_name(callee.as_str())
+            || callee.as_str().starts_with("__mutsu_")
             || crate::sym_in!(*callee, "EVAL")
         {
             names.push(callee.resolve());

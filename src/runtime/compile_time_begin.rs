@@ -116,9 +116,10 @@ impl Interpreter {
         let imported = |name: &str| uses.iter().any(|u| imports_name(u, name));
         // `BEGIN my $x = EXPR` declares `$x` in the unit (ADR-18342 D5): it
         // runs as `BEGIN { $x = EXPR }` over a unit variable `$x`, and what it
-        // leaves is that variable's value.
+        // leaves is that variable's value. So does `BEGIN my ($a, @b) = EXPR`
+        // for each of its variables.
         // (A nested one would declare into its own scope, not the unit's.)
-        let declares = Self::begin_declared_scalar(begin).filter(|_| !nested);
+        let declares = if nested { Vec::new() } else { Self::begin_declared_vars(begin) };
         // A nested one reaches the plain `my` variables of the scopes around
         // it, by the parser's table (ADR-18342 amendment 1): a parse-time
         // copy, whose value its ran mark replays as a `BEGIN` where it stood,
@@ -145,7 +146,7 @@ impl Interpreter {
                     )
                 );
             }
-            unit.vars.iter().any(|(var, _)| var == name) || declares.as_deref() == Some(name)
+            unit.vars.iter().any(|(var, _)| var == name) || declares.iter().any(|var| var == name)
         };
         // A `Str.AST` unit's outer scope is the scope that called `.AST`
         // (ADR-18342 D2): its routines and variables, by name in the env the
@@ -209,7 +210,7 @@ impl Interpreter {
         // is (`parse_compilation_unit_of`); the phaser alone needs nothing of
         // the rest of the unit to lower, since a closed body names none of it.
         let lowered = crate::rakuast::frontend::finish_unit(vec![begin.clone()])
-            .map(|lowered| Self::begin_declaration_as_assignment(lowered, declares.as_deref()));
+            .map(|lowered| Self::begin_declaration_as_assignment(lowered, &declares));
         let closed = match lowered.as_deref() {
             Ok([Stmt::Phaser { body, bare, .. }]) => {
                 crate::runtime::begin_prologue::begin_body_core_names(body, *bare, &reach)
@@ -315,7 +316,12 @@ impl Interpreter {
                         .find(|(var, _)| var == name)
                         .and_then(|(_, value)| value.clone())
                 };
-                let start = if (nested && !program_nested) || is_ast_unit_parse() {
+                // A variable the `BEGIN` declares starts plain: the replay
+                // declares it with the value it is left with.
+                let start = if (nested && !program_nested)
+                    || is_ast_unit_parse()
+                    || declares.contains(name)
+                {
                     left.unwrap_or_else(|| Self::parse_time_var_start(name))
                 } else {
                     // The program's unit pad (ADR-20166 §2.1): the variable's
@@ -394,7 +400,7 @@ impl Interpreter {
             // A bare `BEGIN my $x = EXPR` declares `$x` with the value `EXPR`
             // gave (ADR-18342 D5); every other variable keeps its pad
             // container, which the unit binds.
-            let value = if declares.as_deref() == Some(name.as_str()) {
+            let value = if declares.contains(&name) {
                 value.deref_container()
             } else {
                 value
@@ -421,52 +427,6 @@ impl Interpreter {
             ),
             Err(err) => BeginOutcome::Failed(err),
         }
-    }
-
-    /// The variable `begin` declares when it is a bare `BEGIN my $x = EXPR`
-    /// (or `@x`, `%x`): a plain `my` with an initializer and nothing else.
-    // Cost: O(1).
-    fn begin_declared_scalar(begin: &Stmt) -> Option<String> {
-        let Stmt::Phaser { bare: true, body, .. } = begin else {
-            return None;
-        };
-        match body.as_slice() {
-            [Stmt::VarDecl {
-                name,
-                type_constraint: None,
-                is_state: false,
-                is_our: false,
-                is_dynamic: false,
-                has_initializer: true,
-                bind: None,
-                constant: None,
-                ..
-            }] if !name.starts_with('&') => Some(name.clone()),
-            _ => None,
-        }
-    }
-
-    /// `lowered`, the lowered `BEGIN my $x = EXPR` that declares `declares`,
-    /// as `BEGIN { $x = EXPR }` (see [`Self::begin_declared_scalar`]).
-    // Cost: O(1).
-    fn begin_declaration_as_assignment(mut lowered: Vec<Stmt>, declares: Option<&str>) -> Vec<Stmt> {
-        let Some(declares) = declares else {
-            return lowered;
-        };
-        if let [Stmt::Phaser { bare, body, .. }] = lowered.as_mut_slice()
-            && let [Stmt::VarDecl { name, expr, .. }] = body.as_slice()
-            && name == declares
-        {
-            let assign = Stmt::Assign {
-                name: name.clone(),
-                expr: expr.clone(),
-                op: crate::ast::AssignOp::Assign,
-                target_is_sigilless: false,
-            };
-            *body = vec![assign];
-            *bare = false;
-        }
-        lowered
     }
 
     /// The slot of the variable `name` (the compiler's name) in the frame that
