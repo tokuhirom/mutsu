@@ -36,7 +36,7 @@ impl Interpreter {
     }
 
     /// [`Interpreter::find_first_match_chunked`] with the per-chunk scan
-    /// supplied by the caller (the VM's native `.first` uses its own matcher).
+    /// supplied by the caller.
     /// `scan` answers the index of the hit within the chunk it is handed.
     // Cost: O(i + log i) plus the scans, i = elements scanned before the hit.
     pub(crate) fn find_first_match_chunked_with(

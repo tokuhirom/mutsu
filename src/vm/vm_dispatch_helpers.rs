@@ -2,27 +2,6 @@ use super::vm_closure_dispatch::{ClosureTopic, TopicArgSite};
 use super::*;
 
 impl Interpreter {
-    /// A plain, eager, list-like target — `Array`/`List`, `Seq`, `Slip`, or any
-    /// `Range`. These are the shapes the native `.sort` / `.min` / `.max` /
-    /// `.minmax` / `.first` paths handle without falling back to the interpreter
-    /// (`Shaped`/`Lazy`/itemized arrays, `Instance`/`Supply`, etc. do not).
-    /// `Hash` is intentionally excluded — callers that also accept it
-    /// (`.sort` / `.first`) test for it separately.
-    pub(super) fn is_plain_eager_list(target: &crate::value::Value) -> bool {
-        use crate::value::ArrayKind;
-        matches!(
-            target.view(),
-            ValueView::Array(_, ArrayKind::Array | ArrayKind::List)
-                | ValueView::Seq(_)
-                | ValueView::Slip(_)
-                | ValueView::Range(..)
-                | ValueView::RangeExcl(..)
-                | ValueView::RangeExclStart(..)
-                | ValueView::RangeExclBoth(..)
-                | ValueView::GenericRange { .. }
-        )
-    }
-
     /// Apply the LEAF of an infix operator to two values: everything below
     /// the structural meta-operator layers that
     /// [`Interpreter::eval_infix_shape`] has already peeled off.
