@@ -29,7 +29,30 @@ impl Interpreter {
         let ValueView::Sub(proto) = proto.view() else {
             return None;
         };
-        let params = &proto.param_defs;
+        Self::proto_params_arity_refusal(&proto.param_defs, args)
+    }
+
+    /// The by-name form of [`Self::proto_arity_refusal`]: the arity error the
+    /// proto declared for the family `name` gives `args`, or `None` when it
+    /// has none or accepts them (#20269).
+    // Cost: O(p + a) plus one proto lookup by name.
+    pub(super) fn named_proto_arity_refusal(&self, name: &str, args: &[Value]) -> Option<RuntimeError> {
+        let proto = self.resolve_proto_function(name)?;
+        Self::proto_params_arity_refusal(&proto.param_defs, args)
+    }
+
+    /// The "Too few/many positionals" error a proto with parameters `params`
+    /// gives `args`, or `None` when its positional arity accepts them.
+    // Cost: O(p + a), p = proto parameters, a = arguments.
+    fn proto_params_arity_refusal(
+        params: &[crate::ast::ParamDef],
+        args: &[Value],
+    ) -> Option<RuntimeError> {
+        // A proto declared without a parameter list (`proto f {*}`) has no
+        // arity of its own here.
+        if params.is_empty() {
+            return None;
+        }
         // A capture parameter (`|`) takes any arguments.
         if params.iter().any(|p| p.onearg || (p.slurpy && p.sigilless)) {
             return None;
