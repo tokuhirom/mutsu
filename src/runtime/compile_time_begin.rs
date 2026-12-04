@@ -103,9 +103,11 @@ impl Interpreter {
         // time in a `Str.AST` unit only (ADR-18342 slice 4); the program's
         // stays in the BEGIN-time prologue.
         let nested = unit.nested;
-        if nested && !is_ast_unit_parse() {
-            return BeginOutcome::NotTaken;
-        }
+        // The program's nested one (in a routine, a block, a package body)
+        // reaches only the unit's own variables that no enclosing scope
+        // shadows, through their unit-pad containers; its replay, a `BEGIN`
+        // where it stood, is lifted to the unit's prologue (ADR-20166).
+        let program_nested = nested && !is_ast_unit_parse();
         let uses = unit.uses;
         let imports_name = |use_stmt: &Stmt, name: &str| {
             matches!(use_stmt, Stmt::Use { imports, .. } if imports.iter().any(|i| i == name))
@@ -114,7 +116,8 @@ impl Interpreter {
         // `BEGIN my $x = EXPR` declares `$x` in the unit (ADR-18342 D5): it
         // runs as `BEGIN { $x = EXPR }` over a unit variable `$x`, and what it
         // leaves is that variable's value.
-        let declares = Self::begin_declared_scalar(begin);
+        // (A nested one would declare into its own scope, not the unit's.)
+        let declares = Self::begin_declared_scalar(begin).filter(|_| !nested);
         // A nested one reaches the plain `my` variables of the scopes around
         // it, by the parser's table (ADR-18342 amendment 1): a parse-time
         // copy, whose value its ran mark replays as a `BEGIN` where it stood,
@@ -128,6 +131,10 @@ impl Interpreter {
                 .map(|(_, reach)| reach)
         };
         let unit_var = |name: &str| {
+            if program_nested {
+                return !unit.inner_names.iter().any(|inner| inner == name)
+                    && unit.vars.iter().any(|(var, _)| var == name);
+            }
             if nested {
                 return matches!(
                     scope_var(name),
@@ -171,7 +178,7 @@ impl Interpreter {
             unit_var: &unit_var,
             caller: &caller,
             caller_var: &caller_var,
-            unit_pad: !nested && is_program_parse(),
+            unit_pad: is_program_parse(),
             unit_sub: &unit_sub,
             dynamic_reach_ok: !nested
                 && is_program_parse()
@@ -265,7 +272,8 @@ impl Interpreter {
         // `X::Comp::BeginTime` the prologue would raise.
         // The imports it runs ahead of it bind for the program unit only, as
         // its own parse-time imports do (ADR-17558 §7.19).
-        let (code, compiled_fns) = self.compile_program_fragment(&program, is_ast_unit_parse());
+        let (code, compiled_fns) =
+            self.compile_program_fragment(&program, is_ast_unit_parse() || program_nested);
         // Installed in dependency order is not needed: a routine finds another
         // by name when it is called, and all of them are installed by then.
         for (decl, lowered) in &routines {
@@ -280,7 +288,7 @@ impl Interpreter {
         let saved: Vec<(String, Option<Value>)> = pad_vars
             .iter()
             .map(|name| {
-                let left = if nested {
+                let left = if nested && !program_nested {
                     match scope_var(name) {
                         Some(crate::parser::ScopeVarReach::Plain(left)) => left.clone(),
                         // A parameter holds its type object at BEGIN time.
@@ -295,7 +303,7 @@ impl Interpreter {
                         .find(|(var, _)| var == name)
                         .and_then(|(_, value)| value.clone())
                 };
-                let start = if nested || is_ast_unit_parse() {
+                let start = if (nested && !program_nested) || is_ast_unit_parse() {
                     left.unwrap_or_else(|| Self::parse_time_var_start(name))
                 } else {
                     // The program's unit pad (ADR-20166 §2.1): the variable's
@@ -386,7 +394,12 @@ impl Interpreter {
             Ok(value) if is_ast_unit_parse() => {
                 BeginOutcome::RanKept(left, value.filter(|value| !value.is_nil()))
             }
-            Ok(_) => BeginOutcome::Ran(left),
+            Ok(value) => BeginOutcome::Ran(
+                left,
+                value
+                    .filter(|_| program_nested)
+                    .filter(|value| !value.is_nil()),
+            ),
             Err(err) => BeginOutcome::Failed(err),
         }
     }

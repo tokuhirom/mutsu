@@ -118,12 +118,23 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
 // Cost: O(n), n = size of `stmt` outside its expressions.
 pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
     PENDING_PARAMS.with(|pending| pending.borrow_mut().clear());
-    SCOPES.with(|scopes| {
-        if let Some(scope) = scopes.borrow_mut().last_mut() {
+    let inner = SCOPES.with(|scopes| {
+        let mut scopes = scopes.borrow_mut();
+        let inner = scopes.len() > 1;
+        if let Some(scope) = scopes.last_mut() {
             let declared = &mut scope.begin_scope_vars.declared;
             crate::ast_visit::Visit::visit_stmt(&mut Declared(declared), stmt);
         }
+        inner
     });
+    // An effect the prologue runs, in a scope inside the unit's top level,
+    // holds back a later `BEGIN` of the same top-level statement (a `will
+    // begin` ahead of a nested `BEGIN`), not only those after the statement
+    // (ADR-20166). A statement-form `BEGIN` is not counted: one that ran
+    // left its replay here, and one the parser kept noted itself.
+    if inner && super::prologue_effects::has_prologue_effect(stmt, true) {
+        super::note_unit_prologue_effect();
+    }
 }
 
 /// How each variable the enclosing scopes declare or bind is reached at the
@@ -167,6 +178,23 @@ pub(in crate::parser) fn scope_vars_snapshot(
                 };
                 out.push((name.clone(), reach));
             }
+        }
+        out
+    })
+}
+
+/// The names the scopes inside the unit's top level declare or bind (their
+/// variables and parameters): a nested `BEGIN` of the program that names one
+/// means that scope's variable, not the unit's (ADR-20166).
+// Cost: O(v), v = variables and parameters of the enclosing scopes.
+pub(in crate::parser) fn inner_scope_names() -> Vec<String> {
+    SCOPES.with(|scopes| {
+        let scopes = scopes.borrow();
+        let mut out = Vec::new();
+        for scope in scopes.iter().skip(1) {
+            let vars = &scope.begin_scope_vars;
+            out.extend(vars.params.iter().map(|(name, _)| name.clone()));
+            out.extend(vars.declared.iter().map(|(name, _)| name.clone()));
         }
         out
     })

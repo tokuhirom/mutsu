@@ -84,7 +84,9 @@ pub(crate) enum BeginOutcome {
     /// left these values in the unit's top-level variables it reached (by
     /// the compiler's name), which the prologue writes into them at its
     /// position (ADR-17558 §7.17).
-    Ran(Vec<(String, crate::value::Value)>),
+    /// For a nested `BEGIN` of the program, also the value it gave, which a
+    /// `BEGIN` ending its block is the value of (ADR-20166).
+    Ran(Vec<(String, crate::value::Value)>, Option<crate::value::Value>),
     /// The phaser of a `Str.AST` unit ran now (ADR-18342 D1). The tree keeps
     /// it, marked as run with what it left (D3): its DEPARSE shows the
     /// phaser, and lowering the tree writes the values instead of running it
@@ -126,6 +128,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// parse-time install can take, by name (ADR-20166 slice 4): a `BEGIN`
     /// that calls one installs it first.
     pub(crate) subs: &'a [(crate::symbol::Symbol, crate::ast::Stmt)],
+    /// For a nested `BEGIN`: the names the scopes inside the unit's top level
+    /// declare or bind. A program's nested `BEGIN` reaches only the unit's
+    /// variables none of them shadows (ADR-20166).
+    pub(crate) inner_names: &'a [String],
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,

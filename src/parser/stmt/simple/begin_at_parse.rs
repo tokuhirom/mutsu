@@ -49,6 +49,9 @@ thread_local! {
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A `BEGIN` nested in the top-level statement being parsed ran at parse
+    /// time, leaving its replay inside the statement (ADR-20166).
+    static NESTED_REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// See [`UNIT_VARS`].
@@ -353,15 +356,21 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
                 .collect()
         })
     };
+    let inner_names = if nested {
+        super::begin_scope_vars::inner_scope_names()
+    } else {
+        Vec::new()
+    };
     let unit = crate::compile_time_loader::UnitAtParse {
         uses: &uses,
         vars: &vars,
         nested,
         scope_vars: &scope_vars,
         subs: &subs,
+        inner_names: &inner_names,
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
-        crate::compile_time_loader::BeginOutcome::Ran(left) => {
+        crate::compile_time_loader::BeginOutcome::Ran(left, value) => {
             note_left_values(&left);
             // `BEGIN my $x = EXPR` declares `$x` in the unit: the prologue
             // declares it with the value `EXPR` gave (ADR-18342 D5).
@@ -372,7 +381,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             // The unit adopts its pad (ADR-20166 §2.2): each variable the
             // `BEGIN` reached is bound to the container it ran against, so
             // a closure it made over the variable sees the program's writes.
-            let replay: Vec<Stmt> = left
+            let mut replay: Vec<Stmt> = left
                 .iter()
                 .map(|(name, value)| Stmt::Assign {
                     name: name.clone(),
@@ -381,8 +390,16 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
                     target_is_sigilless: false,
                 })
                 .collect();
+            // A nested one that ends its block is the block's value.
+            if let Some(value) = value {
+                replay.push(Stmt::Expr(crate::ast::Expr::Literal(value)));
+            }
             if !replay.is_empty() {
-                REPLAY_RETURNED.with(|flag| flag.set(true));
+                if nested {
+                    NESTED_REPLAY_RETURNED.with(|flag| flag.set(true));
+                } else {
+                    REPLAY_RETURNED.with(|flag| flag.set(true));
+                }
             }
             UnitBegin::Ran(replay)
         }
@@ -563,8 +580,9 @@ pub(in crate::parser) fn note_unit_prologue_effects_of(stmt: &Stmt) {
     {
         return;
     }
+    let skip_begins = NESTED_REPLAY_RETURNED.with(|flag| flag.replace(false));
     if !UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get)
-        && super::prologue_effects::has_prologue_effect(stmt)
+        && super::prologue_effects::has_prologue_effect(stmt, skip_begins)
     {
         UNIT_PROLOGUE_EFFECT_SEEN.with(|seen| seen.set(true));
     }
