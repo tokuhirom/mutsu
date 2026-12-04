@@ -147,7 +147,7 @@ pub(crate) fn core_infix_candidates(name: &str) -> CoreInfixCandidates {
     };
     match core_infix_shape(name) {
         Some(shape) => CoreInfixCandidates::Modelled(shape),
-        None if crate::runtime::core_infix_names::rakudo_declares_infix(op) => {
+        None if crate::core_infix_names::rakudo_declares_infix(op) => {
             CoreInfixCandidates::Unmodelled
         }
         None => CoreInfixCandidates::Shadowing,

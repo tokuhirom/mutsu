@@ -3,7 +3,6 @@ mod attribute_identity;
 mod builtin_method_wrap;
 mod class_methods_loader;
 mod container_store;
-pub(crate) mod core_infix_names;
 pub(crate) mod deprecation;
 pub(crate) mod did_you_mean;
 pub(crate) mod rakudo_suggest;

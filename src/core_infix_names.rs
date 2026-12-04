@@ -3,7 +3,7 @@
 //!
 //! This is the classification [#8006](https://github.com/tokuhirom/mutsu/issues/8006)
 //! asked for, and the half of it that lives outside
-//! [`super::native_infix_dispatch`]'s type tables. mutsu used to treat every
+//! [`crate::runtime::native_infix_dispatch`]'s type tables. mutsu used to treat every
 //! core infix as an extendable `multi`: a user candidate joined the operator's
 //! candidate set, and when no user candidate matched, the builtin still
 //! answered. That is right for the operators rakudo really does declare
