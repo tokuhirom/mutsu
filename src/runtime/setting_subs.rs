@@ -74,6 +74,22 @@ const SETTING_SUBS: &[(&str, &str)] = &[
          expected 2 or 3 arguments but got {rest.elems + 1}\" }",
     ),
     ("full-barrier", "anon sub full-barrier() { full-barrier() }"),
+    // `EVAL` evaluates in its CALLER's lexical scope unless given a
+    // `:context`, as rakudo's does, so `my &e = &EVAL; e('$x')` sees the
+    // calling frame's `$x`. The signature is rakudo's. `EVALFILE` waits for
+    // #20221: rakudo's is a proto (`($, *%)`), which a row cannot declare yet.
+    (
+        "EVAL",
+        r#"anon sub EVAL($code is copy where Blob|Cool|Callable,
+            Str(Any) :$lang is copy = "Raku", PseudoStash :context($ctx),
+            Str(Any) :$filename = Str, Bool(Any) :$check, *%_) {
+            my %named = %_;
+            %named<lang> = $lang;
+            %named<filename> = $filename with $filename;
+            %named<check> = $check with $check;
+            EVAL $code, :context($ctx // CALLER::), |%named
+        }"#,
+    ),
 ];
 
 /// The source of the setting routine `name`, when it is one of [`SETTING_SUBS`].
@@ -123,7 +139,7 @@ impl Interpreter {
     // Cost: O(1) for a name that is no setting routine (first byte and a
     // short scan) or one already compiled; else as [`Self::setting_sub`].
     pub(crate) fn warm_setting_sub(&mut self, name: &str) -> Result<(), RuntimeError> {
-        if !name.starts_with(['W', 'H', 'D', 'R', 'a', 'c', 'f'])
+        if !name.starts_with(['W', 'H', 'D', 'R', 'E', 'a', 'c', 'f'])
             || self.caches.setting_subs.contains_key(name)
         {
             return Ok(());
