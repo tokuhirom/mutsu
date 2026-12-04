@@ -25,15 +25,30 @@ const SETTING_SUBS: &[(&str, &str)] = &[
     // builtin call of the same name (an anonymous sub does not bind its own
     // name, so the call is the builtin). rakudo declares each as a proto with
     // candidates; that shape follows #20221 (docs/rakudo-divergences.md).
-    ("atomic-fetch", "anon sub atomic-fetch($source is rw) { atomic-fetch($source) }"),
+    (
+        "atomic-fetch",
+        "anon sub atomic-fetch($source is rw) { atomic-fetch($source) }",
+    ),
     (
         "atomic-assign",
         "anon sub atomic-assign($target is rw, \\value) { atomic-assign($target, value) }",
     ),
-    ("atomic-fetch-inc", "anon sub atomic-fetch-inc($target is rw) { atomic-fetch-inc($target) }"),
-    ("atomic-fetch-dec", "anon sub atomic-fetch-dec($target is rw) { atomic-fetch-dec($target) }"),
-    ("atomic-inc-fetch", "anon sub atomic-inc-fetch($target is rw) { atomic-inc-fetch($target) }"),
-    ("atomic-dec-fetch", "anon sub atomic-dec-fetch($target is rw) { atomic-dec-fetch($target) }"),
+    (
+        "atomic-fetch-inc",
+        "anon sub atomic-fetch-inc($target is rw) { atomic-fetch-inc($target) }",
+    ),
+    (
+        "atomic-fetch-dec",
+        "anon sub atomic-fetch-dec($target is rw) { atomic-fetch-dec($target) }",
+    ),
+    (
+        "atomic-inc-fetch",
+        "anon sub atomic-inc-fetch($target is rw) { atomic-inc-fetch($target) }",
+    ),
+    (
+        "atomic-dec-fetch",
+        "anon sub atomic-dec-fetch($target is rw) { atomic-dec-fetch($target) }",
+    ),
     (
         "atomic-fetch-add",
         "anon sub atomic-fetch-add($target is rw, $add) { atomic-fetch-add($target, $add) }",
@@ -50,7 +65,14 @@ const SETTING_SUBS: &[(&str, &str)] = &[
         "atomic-sub-fetch",
         "anon sub atomic-sub-fetch($target is rw, $add) { atomic-sub-fetch($target, $add) }",
     ),
-    ("cas", "anon sub cas($target is rw, |rest) { cas($target, |rest) }"),
+    (
+        "cas",
+        "anon sub cas($target is rw, |rest) { \
+         rest.elems == 1 ?? cas($target, rest[0]) \
+         !! rest.elems == 2 ?? cas($target, rest[0], rest[1]) \
+         !! die \"Too {rest.elems ?? 'many' !! 'few'} positionals passed; \
+         expected 2 or 3 arguments but got {rest.elems + 1}\" }",
+    ),
     ("full-barrier", "anon sub full-barrier() { full-barrier() }"),
 ];
 
@@ -101,7 +123,9 @@ impl Interpreter {
     // Cost: O(1) for a name that is no setting routine (first byte and a
     // short scan) or one already compiled; else as [`Self::setting_sub`].
     pub(crate) fn warm_setting_sub(&mut self, name: &str) -> Result<(), RuntimeError> {
-        if !name.starts_with(['W', 'H', 'D', 'R', 'a', 'c', 'f']) || self.caches.setting_subs.contains_key(name) {
+        if !name.starts_with(['W', 'H', 'D', 'R', 'a', 'c', 'f'])
+            || self.caches.setting_subs.contains_key(name)
+        {
             return Ok(());
         }
         match self.setting_sub(name) {
@@ -126,5 +150,21 @@ impl Interpreter {
             Some(sub) => sub,
             None => Ok(target),
         }
+    }
+
+    /// What `&name` means where it is called by name (`&cas(...)`): the
+    /// setting routine's compiled `Sub`, or a routine of the name the
+    /// program declares. `None` when `name` is no setting routine.
+    // Cost: O(s) to recognise the name, s = rows; then as
+    // [`Self::warm_setting_sub`] and one `&name` resolution.
+    pub(crate) fn setting_sub_code_var(
+        &mut self,
+        name: &str,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if setting_sub_source(name).is_none() {
+            return Ok(None);
+        }
+        self.warm_setting_sub(name)?;
+        Ok(Some(self.resolve_code_var(name)))
     }
 }

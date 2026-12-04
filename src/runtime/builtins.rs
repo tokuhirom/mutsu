@@ -561,6 +561,15 @@ impl Interpreter {
                 Ok(Value::NIL)
             }
             "require" => self.builtin_require(&args),
+            // `cas` with two or three arguments compiles to its atomic forms
+            // (`compiler/expr_call.rs`); any other count reaches here, and
+            // rakudo refutes it as a plain `X::AdHoc`.
+            // Cost: O(1).
+            "cas" if !(2..=3).contains(&args.len()) => Err(RuntimeError::new(format!(
+                "Too {} positionals passed; expected 2 or 3 arguments but got {}",
+                if args.len() < 2 { "few" } else { "many" },
+                args.len()
+            ))),
             // Array operations
             "shift" => self.builtin_shift(&args),
             "pop" => self.builtin_pop(&args),
