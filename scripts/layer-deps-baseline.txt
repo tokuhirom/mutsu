@@ -6,8 +6,6 @@
 # trait, and re-cut with
 #   scripts/check-layer-deps.py --update
 
-src/parser/primary/container/allomorph.rs   2
+src/parser/primary/container/allomorph.rs   1
 src/parser/primary/regex/adverbs.rs         1
 src/parser/stmt/class/grammar_module.rs     1
-src/parser/stmt/simple/module_exports.rs    1
-src/parser/stmt/simple/slang_use.rs         2

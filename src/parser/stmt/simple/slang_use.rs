@@ -45,7 +45,7 @@ fn respells_sub_keyword(body: &str) -> bool {
 /// `routine-declarator:sym<sub>` would otherwise look like an L10N `routine-`
 /// token.
 pub(crate) fn apply_slang_overrides(
-    overrides: &[crate::runtime::slang_activation::SlangRuleOverride],
+    overrides: &[crate::slang_link::SlangRuleOverride],
 ) -> Result<(), String> {
     let mut modes = slang_modes();
     let mut vocabulary = l10n_vocabulary_snapshot()
@@ -304,7 +304,7 @@ pub(in crate::parser) fn activate_slang_module(
 /// the activation thread carries them. `None` when any argument is not a plain
 /// string/number/boolean literal or a `&sub` of the unit: such a `use` activates with no arguments, as
 /// it did before arguments were passed at all.
-pub(super) use crate::runtime::slang_activation::{SlangRuleOverride, SlangUseArg};
+pub(super) use crate::slang_link::{SlangRuleOverride, SlangUseArg};
 
 fn literal_use_args(arg: &Expr) -> Option<Vec<SlangUseArg>> {
     let items: &[Expr] = match arg.peel_parens() {

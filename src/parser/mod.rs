@@ -16,7 +16,9 @@ pub(crate) use expr::{
     operator_call_operands, should_wrap_whatevercode,
 };
 pub(crate) use stmt::assign::normalize_comma_list_items;
-pub(crate) use stmt::simple::{PREC_SEQUENCE, lookup_custom_infix_precedence, unit_sub_source};
+pub(crate) use stmt::simple::{
+    PREC_SEQUENCE, lookup_custom_infix_precedence, source_has_no_precompilation, unit_sub_source,
+};
 // `but`-mixing a plain value composes an anonymous role at RUNTIME, and it must
 // draw its `<anon|N>` id from the same counter the parser uses for a `role { }`
 // literal (see `Interpreter::apply_single_mixin`).

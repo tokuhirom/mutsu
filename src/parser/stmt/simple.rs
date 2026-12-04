@@ -33,6 +33,7 @@ mod lib_paths;
 mod module_exports;
 mod outer_vars;
 mod pragma_preseed;
+mod precomp_pragma;
 mod prologue_effects;
 mod registry;
 mod slang_hooks;
@@ -67,6 +68,7 @@ pub(crate) use l10n::{
     L10nVocabulary, l10n_active, l10n_adverb_alias, l10n_alias, l10n_canonical_keyword,
     l10n_match_infix, l10n_match_keyword, l10n_named_alias, set_l10n_preseed, set_l10n_vocabulary,
 };
+pub(crate) use precomp_pragma::source_has_no_precompilation;
 pub(crate) use registry::{
     DeclareKeyword, declare_keyword_is_role, declare_keyword_names, register_declare_keyword,
     register_scoped_supersede_keyword, superseded_declarator,

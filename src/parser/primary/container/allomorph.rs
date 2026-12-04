@@ -367,7 +367,7 @@ fn parse_angle_complex(word: &str) -> Option<Value> {
 /// `complex_number` literal term; a pure imaginary like `42i` parses to the
 /// same `Complex` value but is quote-words, so it stays a `ComplexStr`.
 fn parse_angle_complex_parts(word: &str) -> Option<(Value, bool)> {
-    crate::runtime::str_numeric::parse_complex_str(word.trim())
+    crate::value::str_numeric::parse_complex_str(word.trim())
 }
 
 /// Parse a Num (floating-point with exponent) from an angle bracket word.

@@ -440,7 +440,7 @@ impl Interpreter {
     // Cost: O(n), n = source bytes (the two directive scans).
     pub(super) fn module_precomp_eligible(&self, code: &str) -> bool {
         self.module.precomp_enabled
-            && !Self::source_has_no_precompilation(code)
+            && !crate::parser::source_has_no_precompilation(code)
             && !self.dependency_disables_precomp(code)
     }
 
