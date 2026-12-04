@@ -162,11 +162,9 @@ impl Interpreter {
         }
     }
 
-    /// Whether `decl` is `my ($a, @b) = EXPR`: plain variables, no type,
+    /// Whether `decl` is `my ($a, @b, &c) = EXPR`: plain variables, no type,
     /// trait, default or nested group, assigned rather than bound.
-    // TODO: a hash element needs the hash's pairs in its replay, and a code
-    // element (`&b`) a compile of the body that knows `&b` as a variable: the
-    // fragment compiles a store to an undeclared `&b` as read-only.
+    // TODO: a hash element needs the hash's pairs in its replay.
     // Cost: O(v), v = the variables of the declaration.
     fn plain_assigned_group(decl: &crate::ast::SignatureDecl) -> bool {
         !decl.is_state
@@ -185,8 +183,20 @@ impl Interpreter {
                     && var.where_constraint.is_none()
                     && var.literal_value.is_none()
                     && var.param_trait.is_none()
-                    && !var.name.starts_with(['*', '%', '&'])
+                    && !var.name.starts_with(['*', '%'])
             })
+    }
+
+    /// The name a declared variable is assigned under while the `BEGIN`
+    /// runs: its own, or for a code element (`&b`) a scalar alias. The
+    /// fragment compiles a store to an undeclared `&b` as read-only, and the
+    /// run only needs the value, which the replay declares as `&b`.
+    // Cost: O(n), n = length of `name`.
+    pub(super) fn declared_run_name(name: &str) -> String {
+        match name.strip_prefix('&') {
+            Some(bare) => format!("begin·code·{bare}"),
+            None => name.to_string(),
+        }
     }
 
     /// `lowered`, the lowered bare `BEGIN` that declares `declares`, as a
@@ -215,14 +225,17 @@ impl Interpreter {
                         expr,
                         has_initializer,
                         ..
-                    } if declares.contains(&name) => (has_initializer
+                    } if declares.contains(&name) => {
+                        let name = Self::declared_run_name(&name);
+                        (has_initializer
                         || !matches!(&expr, crate::ast::Expr::Literal(v) if v.is_nil()))
-                    .then(|| Stmt::Assign {
-                        name,
-                        expr,
-                        op: crate::ast::AssignOp::Assign,
-                        target_is_sigilless: false,
-                    }),
+                        .then(|| Stmt::Assign {
+                            name,
+                            expr,
+                            op: crate::ast::AssignOp::Assign,
+                            target_is_sigilless: false,
+                        })
+                    }
                     other => Some(other),
                 })
                 .collect();
