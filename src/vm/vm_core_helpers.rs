@@ -70,12 +70,14 @@ impl Interpreter {
     }
 
     #[inline]
+    #[track_caller]
     pub(crate) fn vm_call_method_with_values(
         &mut self,
         target: Value,
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        crate::vm::vm_stats::record_cmwv_site(std::panic::Location::caller(), &target, method);
         self.loan_env_for(|i| i.call_method_with_values(target, method, args))
     }
 
