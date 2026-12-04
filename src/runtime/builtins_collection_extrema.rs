@@ -77,11 +77,11 @@ impl Interpreter {
         })
     }
 
-    /// Engine-agnostic min/max fold over a flat list of values (the genuine
-    /// Category-B fork is the `:by` block, which each engine supplies through
-    /// `call`). Shared by the interpreter (`extrema_from_values_by`) and the VM
-    /// (`try_native_extrema`) so the flatten / failure / `Any`-filter / fold
-    /// logic exists once. `by_arity` is the resolved arity of `by`
+    /// The min/max fold over a flat list of values; the `:by` block is called
+    /// through `call`. The `min`/`max` rows and the `min`/`max` routines reach it
+    /// through `extrema_from_values_by` (the VM's `try_native_extrema` is gone,
+    /// ADR-11276 §9.204), so the flatten / failure / `Any`-filter / fold logic
+    /// exists once. `by_arity` is the resolved arity of `by`
     /// (`extrema_callable_arity`); 1 = sort-key mapper, otherwise a comparator.
     pub(crate) fn extrema_from_values_generic<F>(
         args: &[Value],

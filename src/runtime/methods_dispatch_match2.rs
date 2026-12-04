@@ -586,21 +586,32 @@ impl Interpreter {
             });
         }
         let mut call_args = vec![self.quanthash_extremum_source(target)?];
-        if let Some(first) = args.first() {
-            if matches!(
-                first.view(),
-                ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-            ) {
-                call_args.push(Value::pair("by".to_string(), first.clone()));
-            } else {
-                call_args.extend(args.clone());
-            }
-        }
+        call_args.extend(Self::extrema_by_args(args));
         if method == "max" {
             self.builtin_max(&call_args)
         } else {
             self.builtin_min(&call_args)
         }
+    }
+
+    /// The arguments of `min`/`max`/`minmax` after the target: a positional
+    /// callable first is the `:by` block, and the adverbs after it (`:k`,
+    /// `:p`, ...) are kept, as in `@a.min(*.abs, :k)`.
+    // Cost: O(a), a = arguments.
+    fn extrema_by_args(args: Vec<Value>) -> Vec<Value> {
+        let mut args = args.into_iter();
+        let Some(first) = args.next() else {
+            return Vec::new();
+        };
+        let first = if matches!(
+            first.view(),
+            ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
+        ) {
+            Value::pair("by".to_string(), first)
+        } else {
+            first
+        };
+        std::iter::once(first).chain(args).collect()
     }
 
     /// What `min`/`max`/`minmax` order for `target`. A `Set`/`Bag`/`Mix` (and
@@ -657,16 +668,7 @@ impl Interpreter {
         }
         let target = self.quanthash_extremum_source(target).ok()?;
         let mut call_args = vec![target];
-        if let Some(first) = args.first() {
-            if matches!(
-                first.view(),
-                ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-            ) {
-                call_args.push(Value::pair("by".to_string(), first.clone()));
-            } else {
-                call_args.extend(args.clone());
-            }
-        }
+        call_args.extend(Self::extrema_by_args(args));
         Some(self.builtin_minmax(&call_args))
     }
 }

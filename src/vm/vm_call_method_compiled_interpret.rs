@@ -763,14 +763,6 @@ impl Interpreter {
         if !lever_a_blocked && let Some(result) = self.try_native_subst(&target, method, &args) {
             return result;
         }
-        // Native `.min` / `.max` over a plain list, including `:by` blocks.
-        if !lever_a_blocked && let Some(result) = self.try_native_extrema(&target, method, &args) {
-            return result;
-        }
-        // Native `.minmax` over a plain list, including `:by` blocks.
-        if !lever_a_blocked && let Some(result) = self.try_native_minmax(&target, method, &args) {
-            return result;
-        }
         // Native `.first` over a plain list (no-adverb forms), including blocks.
         if !lever_a_blocked && let Some(result) = self.try_native_first(&target, method, &args) {
             return result;
