@@ -400,38 +400,8 @@ impl Interpreter {
         // (see call_compiled_function_named for the full rationale).
         self.pending_rw_writeback_sources.clear();
 
-        // Apply assumed args from .assuming() (same logic as tree-walker call_sub_value)
-        if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty() {
-            let mut positional = Vec::new();
-            let mut named = data.assumed_named.clone();
-            let mut incoming_positional = Vec::new();
-            for arg in &args {
-                if let ValueView::Pair(key, boxed) = arg.view() {
-                    named.insert(key.clone(), boxed.clone());
-                } else {
-                    incoming_positional.push(arg.clone());
-                }
-            }
-            let mut incoming_idx = 0usize;
-            for assumed in &data.assumed_positional {
-                let is_placeholder = matches!(assumed.view(), ValueView::Whatever)
-                    || matches!(assumed.view(), ValueView::Num(f) if f.is_infinite())
-                    || matches!(assumed.view(), ValueView::Rat(_, 0));
-                if is_placeholder {
-                    if incoming_idx < incoming_positional.len() {
-                        positional.push(incoming_positional[incoming_idx].clone());
-                        incoming_idx += 1;
-                    }
-                } else {
-                    positional.push(assumed.clone());
-                }
-            }
-            positional.extend(incoming_positional.into_iter().skip(incoming_idx));
-            for (key, value) in named {
-                positional.push(Value::pair(key, value));
-            }
-            args = positional;
-        }
+        // Apply assumed args from .assuming().
+        args = Self::merge_assumed_args(data, args);
 
         // Junction auto-threading: if any positional argument is a Junction and the
         // corresponding parameter's type constraint does not accept Junction (i.e., is

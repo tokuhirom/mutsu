@@ -1039,40 +1039,12 @@ impl Interpreter {
             }
             let (sanitized_args, callsite_line) = self.sanitize_call_args(&args);
             self.test_pending_callsite_line = callsite_line;
-            let mut call_args = sanitized_args.clone();
-            if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty() {
-                let mut positional = Vec::new();
-                let mut named = data.assumed_named.clone();
-                let mut incoming_positional = Vec::new();
-                for arg in &sanitized_args {
-                    if let ValueView::Pair(key, boxed) = arg.view() {
-                        named.insert(key.clone(), boxed.clone());
-                    } else {
-                        incoming_positional.push(arg.clone());
-                    }
-                }
-                // Fill bare `*` primers from incoming positional args in order.
-                // Remaining positional args are appended after all fixed primers.
-                let mut incoming_idx = 0usize;
-                for assumed in &data.assumed_positional {
-                    let is_placeholder = matches!(assumed.view(), ValueView::Whatever)
-                        || matches!(assumed.view(), ValueView::Num(f) if f.is_infinite())
-                        || matches!(assumed.view(), ValueView::Rat(_, 0));
-                    if is_placeholder {
-                        if incoming_idx < incoming_positional.len() {
-                            positional.push(incoming_positional[incoming_idx].clone());
-                            incoming_idx += 1;
-                        }
-                    } else {
-                        positional.push(assumed.clone());
-                    }
-                }
-                positional.extend(incoming_positional.into_iter().skip(incoming_idx));
-                call_args = positional;
-                for (key, value) in named {
-                    call_args.push(Value::pair(key, value));
-                }
-            }
+            // The arguments with `.assuming`'s primers merged in, for the
+            // branches below that call something else. The compiled body
+            // (`call_compiled_closure`) merges them itself, so it is handed the
+            // call's own arguments: merging twice passed an assumed argument
+            // twice (`@a.first(&f.assuming(*, 2))`, #20308).
+            let call_args = Self::merge_assumed_args(&data, sanitized_args.clone());
             // A `.assuming`-primed `Method` object: the merged arguments
             // (invocant first) go to the object's own `CALL-ME`.
             if let Some(callee) = data
@@ -1319,14 +1291,14 @@ impl Interpreter {
                 // X::TypeCheck::Argument. One-shot; consumed at the callee's
                 // entry — see suppress_binding_error_enhance.
                 self.dispatch.suppress_binding_error_enhance = true;
-                return self.call_compiled_closure(&data, &cf.code, call_args, fns);
+                return self.call_compiled_closure(&data, &cf.code, sanitized_args, fns);
             }
             // A `supply` block body keeps the carrier below, which hands it its
             // emitter and the panic->quit boundary (see `call_supply_callback`).
             if let Some(cc) = data.compiled_code.clone() {
                 let empty_fns = CompiledFns::default();
                 let fns = data.compiled_fns.as_deref().unwrap_or(&empty_fns);
-                return self.call_compiled_closure(&data, &cc, call_args, fns);
+                return self.call_compiled_closure(&data, &cc, sanitized_args, fns);
             }
             // Every code object carries compiled bytecode: a routine its
             // `compiled_routine`, a block or closure its `compiled_code`
