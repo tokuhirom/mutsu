@@ -149,7 +149,7 @@ impl Interpreter {
                 bind: None,
                 constant: None,
                 ..
-            }] if !name.starts_with('&') => vec![name.clone()],
+            }] => vec![name.clone()],
             [Stmt::Ast(node)] => match node.as_ref() {
                 crate::ast::parsed::ParsedStmt::SignatureDecl(decl)
                     if Self::plain_assigned_group(decl) =>
