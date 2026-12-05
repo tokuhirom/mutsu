@@ -5,6 +5,7 @@ impl Interpreter {
     // Cost: O(r), r = bytes in the return-type spelling.
     pub(crate) fn callable_return_type(&self, callable: &Value) -> Option<String> {
         match callable.view() {
+            ValueView::Mixin(inner, _) => self.callable_return_type(inner),
             ValueView::Sub(data)
                 if data.env.contains_key("__mutsu_multi_dispatch_name")
                     || data.env.contains_key("__mutsu_routine_name") =>

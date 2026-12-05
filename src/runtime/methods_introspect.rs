@@ -1309,7 +1309,8 @@ impl Interpreter {
                 // declarator's `WHEREFORE` included). The name is the
                 // composition's own (#20251), so a constant return (`--> 42`)
                 // names its value's type, `Callable[Int]`.
-                let composes = Self::return_type_composes_callable(base);
+                let composes = Self::return_type_composes_callable(base)
+                    && !data.env.contains_key("__mutsu_compose_left");
                 if composes
                     && let Some(Ok(what)) = self.code_return_type_what(target, base, Vec::new())
                 {
