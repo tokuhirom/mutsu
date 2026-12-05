@@ -31,6 +31,44 @@ impl VisitMut for Walker<'_> {
     }
 }
 
+/// Expose a nested `will begin` declaration and its phasers to the enclosing
+/// list's lift. The synthetic group has no lexical scope of its own.
+fn expand_will_begin_groups(list: &mut Vec<Stmt>) {
+    if !list.iter().any(|stmt| {
+        matches!(stmt, Stmt::SyntheticBlock(inner) if super::super::is_will_begin_group(inner))
+    }) {
+        return;
+    }
+    let mut expanded = Vec::with_capacity(list.len());
+    for stmt in std::mem::take(list) {
+        match stmt {
+            Stmt::SyntheticBlock(inner) if super::super::is_will_begin_group(&inner) => {
+                let mut members = inner.into_iter();
+                let decl = members.next().expect("will begin group has a declaration");
+                let name = match &decl {
+                    Stmt::VarDecl { name, .. } => name.clone(),
+                    _ => unreachable!("will begin group starts with a declaration"),
+                };
+                expanded.push(decl);
+                for mut member in members {
+                    if let Stmt::Phaser {
+                        kind: PhaserKind::Begin,
+                        body,
+                        ..
+                    } = &mut member
+                        && let [Stmt::Given { topic, .. }] = body.as_mut_slice()
+                    {
+                        *topic = Expr::Var(name.clone());
+                    }
+                    expanded.push(member);
+                }
+            }
+            other => expanded.push(other),
+        }
+    }
+    *list = expanded;
+}
+
 impl Walker<'_> {
     /// Walks `list` in a new scope `frame`, after `pre` has walked what is
     /// in that scope ahead of the list (a signature's defaults), then applies
@@ -41,6 +79,7 @@ impl Walker<'_> {
         frame: Frame,
         pre: impl FnOnce(&mut Self),
     ) {
+        expand_will_begin_groups(list);
         self.frames.push(frame);
         pre(self);
         let len = list.len();

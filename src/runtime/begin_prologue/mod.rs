@@ -747,7 +747,7 @@ pub(crate) fn is_known_pragma_name(module: &str) -> bool {
 
 /// `my $x will begin { ... }` parses to a `SyntheticBlock` of the declaration
 /// followed by its trait phasers. Its `begin` phaser is a BEGIN-time effect.
-fn is_will_begin_group(inner: &[Stmt]) -> bool {
+pub(crate) fn is_will_begin_group(inner: &[Stmt]) -> bool {
     matches!(inner.first(), Some(Stmt::VarDecl { .. }))
         && inner
             .iter()
