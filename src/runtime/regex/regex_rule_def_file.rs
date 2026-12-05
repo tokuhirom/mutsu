@@ -18,21 +18,15 @@ impl Interpreter {
     // Cost: O(m) hash probes, m = the grammar's MRO length; O(|file|) to
     // intern the file name once found.
     pub(crate) fn rule_def_file_sym(&self, pkg: Symbol, name: &str) -> Option<Symbol> {
-        let reg = self.registry();
-        let routines = self.routines();
-        let mro = reg.class_mro_readonly(&pkg.resolve());
-        let packages = std::iter::once(pkg).chain(mro.iter().flat_map(|m| m.iter().copied()));
-        for package in packages {
-            let key = crate::runtime::dispatch_key::qualified_intern(&package.resolve(), name);
-            if let Some(defs) = routines.token_defs.get(&key) {
-                return defs
-                    .first()?
-                    .source_file
-                    .as_deref()
-                    .map(Symbol::intern);
-            }
-        }
-        None
+        // Resolve through the same MRO and proto-candidate lookup as the
+        // subrule call. A role mixed into a grammar can contribute a candidate
+        // from a different compilation unit than the proto's base role.
+        let defs = self.resolve_token_defs_in_pkg(name, pkg);
+        defs.iter()
+            .find(|def| def.name.as_str() == name)
+            .or_else(|| defs.first())
+            .and_then(|def| def.source_file.as_deref())
+            .map(Symbol::intern)
     }
 
     /// [`Self::rule_def_file_sym`], memoized per `TOKEN_DEFS_GEN`.
