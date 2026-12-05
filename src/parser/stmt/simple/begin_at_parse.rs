@@ -523,6 +523,9 @@ pub(crate) fn begin_time_value(name: &str) -> Option<crate::value::Value> {
 /// one starts from it (§7.17).
 // Cost: O(v * l), v = the unit's variables, l = the values left.
 fn note_left_values(left: &[(String, crate::value::Value)]) {
+    for (_, value) in left {
+        crate::rakuast::begin_left::record(value);
+    }
     UNIT_VARS.with(|vars| {
         for (var, value) in vars.borrow_mut().iter_mut() {
             if let Some((_, left)) = left.iter().find(|(name, _)| name == var) {

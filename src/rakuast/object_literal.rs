@@ -19,6 +19,11 @@ pub(super) fn view_node(v: &Value) -> Result<RakuAstNode, RuntimeError> {
             class: RakuAstClass::Literal,
             fields: vec![leaf_field(None, v.clone())],
         }),
-        other => Err(unsupported(&format!("literal {other:?}"))),
+        // Only the kind: a value's `Debug` form can be unbounded (a routine
+        // holds its whole lexical environment).
+        _ => Err(unsupported(&format!(
+            "literal {}",
+            crate::value::type_name::value_type_name(v)
+        ))),
     }
 }

@@ -96,8 +96,9 @@ pub(super) fn expr_carried(expr: &Expr) -> bool {
                 .regex_source_tree()
                 .is_some_and(|tree| tree.declaration_kind.is_some()),
             // The live stand-in a declaration adopts (ADR-19903) is the object
-            // itself, not a parsed routine to read back.
-            ValueView::Sub(_) => super::minted::is_minted(v),
+            // itself, not a parsed routine to read back; so is a routine a
+            // parse-time `BEGIN` left (ADR-20166).
+            ValueView::Sub(_) => super::minted::is_minted(v) || super::begin_left::is_left(v),
             ValueView::RegexWithAdverbs(_) | ValueView::WeakSub(_) | ValueView::Instance { .. } => {
                 false
             }
