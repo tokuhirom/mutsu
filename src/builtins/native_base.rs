@@ -160,15 +160,6 @@ pub(crate) const CAPTURE_HASH: &str = "__mutsu_capture_hash";
 /// `CompUnit::DependencySpecification` carries its specification in (#14850).
 pub(crate) const DEPSPEC_PAYLOAD: &str = "__mutsu_depspec_value";
 
-/// The `Seq` an instance of a user subclass of `Seq` carries.
-// Cost: O(1), one attribute-map lookup.
-pub(crate) fn seq_payload(target: &Value) -> Option<Value> {
-    let ValueView::Instance { attributes, .. } = target.view() else {
-        return None;
-    };
-    attributes.as_map().get(wk::seq_payload()).cloned()
-}
-
 /// Whether `target` is an instance of a `Seq` or `Range` subclass: a value
 /// that iterates the sequence or range it carries.
 // Cost: O(1), two attribute-map lookups.
