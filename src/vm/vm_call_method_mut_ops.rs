@@ -964,10 +964,12 @@ impl Interpreter {
         // to) read `args` positionally, so an adverb none of them declares was
         // stored as an ELEMENT: `@a.push(:zzz)` left `[1, 2, 3, :zzz]` where
         // raku's implicit `*%_` swallows it and the array is untouched.
-        // Restricted to a native container receiver -- an `Instance`/`Package`
-        // may be a user class whose own `push` declares a named parameter, and a
-        // `Mixin` may carry a role method, so neither is touched here.
-        let args = if matches!(target.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+        // An augment can give a native container its own method of the same
+        // name. Its declared named parameters must reach that method intact.
+        let args = if matches!(target.view(), ValueView::Array(..) | ValueView::Hash(_))
+            && args.iter().any(Value::is_string_pair_value)
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+        {
             crate::builtins::strip_undeclared_nameds(method, &args).unwrap_or(args)
         } else {
             args

@@ -181,6 +181,7 @@ impl Interpreter {
             value_prototype: None,
             syms: Default::default(),
             lexical_package: Symbol::intern(owner),
+            lexical_import_chain: Default::default(),
             params: (params).into(),
             param_defs: (param_defs).into(),
             body: std::sync::Arc::new(Vec::new()),

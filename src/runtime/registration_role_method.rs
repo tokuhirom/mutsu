@@ -311,6 +311,7 @@ impl Interpreter {
                 crate::value::RoutinePrototype::new(site, method_cell.clone()))),
             syms: Default::default(),
             lexical_package,
+            lexical_import_chain: Default::default(),
             params: (effective_params).into(),
             param_defs: (effective_param_defs).into(),
             body: std::sync::Arc::new(decl.body.clone()),

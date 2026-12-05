@@ -4991,7 +4991,11 @@ pub(crate) enum OpCode {
     /// runtime statement). `exec_augment_class_op` claims `site_id` in the
     /// `once` store and skips re-applying an already-claimed site instead of
     /// hitting the class's own redeclaration check.
-    AugmentClass { idx: u32, site_id: u64 },
+    AugmentClass {
+        idx: u32,
+        site_id: u64,
+        lexical_import_chain: std::sync::Arc<[crate::symbol::Symbol]>,
+    },
     /// Register a `subset X of Y where ...`, and the anonymous subset a
     /// `where` clause on a scalar declaration creates (`my Int $x where * > 0`).
     /// Stack: `[] → []`, or `[closure] → []` when `with_closure` or `with_refinement`.

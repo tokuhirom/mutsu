@@ -97,6 +97,7 @@ impl Interpreter {
         name: &str,
         body: &[Stmt],
         does_roles: &[String],
+        lexical_import_chain: &[Symbol],
     ) -> Result<(), RuntimeError> {
         self.clear_private_zeroarg_method_cache();
         // `augment class C` inside a non-GLOBAL package names the qualified
@@ -190,6 +191,17 @@ impl Interpreter {
         }
 
         let saved_package = self.current_package();
+        // The augmented class owns the method for dispatch, but imports used
+        // by its body belong to the compunit that declared the augment.
+        let lexical_package = if crate::qualified::is_global_package(self.current_package_sym()) {
+            self.module
+                .module_load_stack
+                .last()
+                .map(|module| Symbol::intern(module))
+                .unwrap_or_else(|| Symbol::intern(name))
+        } else {
+            self.current_package_sym()
+        };
         self.set_current_package(name.to_string());
 
         // Process body statements and add methods/attributes to the existing class
@@ -284,7 +296,8 @@ impl Interpreter {
                     let def = MethodDef {
                         value_prototype: prototype.clone(),
                         syms: Default::default(),
-                        lexical_package: self.current_package_sym(),
+                        lexical_package,
+                        lexical_import_chain: lexical_import_chain.into(),
                         params: (effective_params.clone()).into(),
                         param_defs: (effective_param_defs.clone()).into(),
                         body: std::sync::Arc::new(if needs_placeholder_die {

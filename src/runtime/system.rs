@@ -948,6 +948,7 @@ impl Interpreter {
                     value_prototype: None,
                     syms: Default::default(),
                     lexical_package: self.current_package_sym(),
+                    lexical_import_chain: Default::default(),
                     params: (effective_params).into(),
                     param_defs: (effective_param_defs).into(),
                     body: std::sync::Arc::new(method_body.clone()),

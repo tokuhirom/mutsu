@@ -37,6 +37,7 @@ impl Interpreter {
             .or(def.role_origin.as_deref())
             .unwrap_or(package_name);
         compiler.set_current_package(method_package.to_string());
+        compiler.seed_lexical_import_chain(def.lexical_import_chain.iter().rev().copied().collect());
         if let Some((lexical_type_name, _)) = method_package.split_once('\u{0}') {
             compiler.seed_lexical_type_name(lexical_type_name);
         }

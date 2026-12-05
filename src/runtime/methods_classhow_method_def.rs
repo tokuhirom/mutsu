@@ -230,6 +230,7 @@ impl Interpreter {
             value_prototype: None,
             syms: Default::default(),
             lexical_package: sub_data.package,
+            lexical_import_chain: Default::default(),
             params: (filtered_params).into(),
             param_defs: (filtered_param_defs).into(),
             body: method_body,

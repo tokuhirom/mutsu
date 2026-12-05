@@ -1417,6 +1417,7 @@ impl Interpreter {
         code: &CompiledCode,
         idx: u32,
         site_id: u64,
+        lexical_import_chain: &[crate::symbol::Symbol],
     ) -> Result<(), RuntimeError> {
         let stmt = &code.stmt_pool[idx as usize];
         if let Stmt::AugmentClass {
@@ -1458,7 +1459,10 @@ impl Interpreter {
                 crate::runtime::once_store::OnceClaim::Claimed => {}
             }
             let does_role_names: Vec<String> = does_roles.iter().map(|s| s.resolve()).collect();
-            let result = loan_env!(self, augment_class(&name_str, body, &does_role_names));
+            let result = loan_env!(
+                self,
+                augment_class(&name_str, body, &does_role_names, lexical_import_chain)
+            );
             if let Err(e) = result {
                 store.abandon(&cache_key);
                 return Err(e);

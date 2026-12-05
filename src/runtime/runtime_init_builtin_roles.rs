@@ -135,6 +135,7 @@ fn stub_method() -> MethodDef {
         value_prototype: None,
         syms: Default::default(),
         lexical_package: crate::symbol::wk::global_package(),
+        lexical_import_chain: Default::default(),
         params: (Vec::new()).into(),
         param_defs: (Vec::new()).into(),
         body: std::sync::Arc::new(body),
