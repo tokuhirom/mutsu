@@ -6526,7 +6526,7 @@ impl Interpreter {
             }
 
             // -- CHECK Phaser scope --
-            // Cost: O(1).
+            // Cost: O(1) expected.
             OpCode::CheckPhaserStart {
                 is_begin,
                 scope,
@@ -6544,6 +6544,8 @@ impl Interpreter {
                     return Ok(());
                 }
                 self.sync_source_line(code, *ip);
+                let saved_error = self.env_mut().begin_phaser_error_var();
+                self.control.check_phaser_error_values.push(saved_error);
                 self.control.check_phaser_depth += 1;
                 self.control
                     .check_phaser_kinds
@@ -6558,8 +6560,11 @@ impl Interpreter {
                 self.begin_time_enter();
                 *ip += 1;
             }
-            // Cost: O(1).
+            // Cost: O(1) expected.
             OpCode::CheckPhaserEnd => {
+                if let Some(saved) = self.control.check_phaser_error_values.pop() {
+                    self.env_mut().end_phaser_error_var(saved);
+                }
                 self.control.check_phaser_depth = self.control.check_phaser_depth.saturating_sub(1);
                 self.control.check_phaser_kinds.pop();
                 self.control.check_phaser_scopes.pop();

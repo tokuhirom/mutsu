@@ -149,6 +149,9 @@ pub(crate) struct ControlState {
     /// so no `CATCH` outside it may see the raw exception at its throw site
     /// (ADR-19969).
     pub(crate) check_phaser_catch_marks: Vec<usize>,
+    /// The caller's `$!` at each BEGIN/CHECK entry. A phaser has its own
+    /// exception variable even when its bytecode is inlined into the unit.
+    pub(crate) check_phaser_error_values: Vec<Option<Value>>,
     /// The block id (`CheckPhaserStart::scope`) of each open BEGIN-time
     /// region, aligned with `check_phaser_kinds`.
     pub(crate) check_phaser_scopes: Vec<u32>,
