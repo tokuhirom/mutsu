@@ -8,7 +8,7 @@ use Test;
 # argument over an `Any` parameter (#20303). Every expectation is what rakudo
 # prints.
 
-plan 4;
+plan 5;
 
 sub peek { CALLER::OUTER::<$nothing> }
 
@@ -28,6 +28,13 @@ sub peek { CALLER::OUTER::<$nothing> }
     sub h(Mu $a) { $a.^name }
     my $z = h(1|2);
     is $z, 'Junction', 'a Mu parameter takes the Junction itself';
+}
+
+{
+    my $count = 0;
+    sub n($a, :$b) { $count++; $a ~ $b }
+    my Mu $r = n(1, b => 2|3);
+    is $count, 2, 'a Junction in a named argument autothreads too';
 }
 
 {

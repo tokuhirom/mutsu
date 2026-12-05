@@ -31,19 +31,22 @@ impl Interpreter {
         {
             return None;
         }
-        // A Junction argument has to reach the slow dispatch, which
-        // autothreads it, as every other fast call path leaves it to (#20303).
+        // A Junction argument, positional or named, has to reach the slow
+        // dispatch, which autothreads it, as every other fast call path leaves
+        // it to (#20303).
+        fn is_junction(v: &Value) -> bool {
+            match v.view() {
+                ValueView::Junction { .. } => true,
+                ValueView::VarRef { value, .. } => is_junction(value),
+                ValueView::Pair(_, value) => is_junction(value),
+                _ => false,
+            }
+        }
         let arity_usize = arity as usize;
         if self.stack.len() >= arity_usize
             && self.stack[self.stack.len() - arity_usize..]
                 .iter()
-                .any(|v| {
-                    let inner = match v.view() {
-                        ValueView::VarRef { value, .. } => value.clone(),
-                        _ => v.clone(),
-                    };
-                    matches!(inner.view(), ValueView::Junction { .. })
-                })
+                .any(is_junction)
         {
             return None;
         }
