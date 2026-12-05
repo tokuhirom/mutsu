@@ -222,6 +222,7 @@ impl Interpreter {
                         value_prototype: None,
                         syms: Default::default(),
                         lexical_package: proto.package,
+                        lexical_import_chain: Default::default(),
                         params: (proto.params.clone()).into(),
                         param_defs: (proto.param_defs.clone()).into(),
                         body: std::sync::Arc::new(proto.body.clone()),

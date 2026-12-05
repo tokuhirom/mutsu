@@ -7329,9 +7329,13 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(size of the augment body) per execution.
-            OpCode::AugmentClass { idx, site_id } => {
+            OpCode::AugmentClass {
+                idx,
+                site_id,
+                lexical_import_chain,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_augment_class_op(code, *idx, *site_id)?;
+                self.exec_augment_class_op(code, *idx, *site_id, lexical_import_chain)?;
                 *ip += 1;
             }
             _ => unreachable!("opcode routed to the wrong exec_ops group"),

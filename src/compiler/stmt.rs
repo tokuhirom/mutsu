@@ -5475,7 +5475,11 @@ impl Compiler {
                     self.note_augment_method_captures(&name.resolve(), body);
                 }
                 let idx = self.code.add_stmt(installed);
-                self.code.emit(OpCode::AugmentClass { idx, site_id });
+                self.code.emit(OpCode::AugmentClass {
+                    idx,
+                    site_id,
+                    lexical_import_chain: self.lexical_import_chain.clone().into(),
+                });
             }
             // ADR-0048 D7/Phase 5, VALUE half: NOT implemented — a role body
             // carrying a stray placeholder is still rejected here, where raku

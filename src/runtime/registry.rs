@@ -2552,6 +2552,7 @@ mod tests {
             value_prototype: None,
             syms: Default::default(),
             lexical_package: crate::symbol::wk::global_package(),
+            lexical_import_chain: Default::default(),
             params: Default::default(),
             param_defs: Default::default(),
             body: std::sync::Arc::new(Vec::new()),

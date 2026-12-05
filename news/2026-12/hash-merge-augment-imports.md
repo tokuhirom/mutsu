@@ -1,0 +1,1 @@
+Augmented methods on built-in types now resolve functions imported by their declaring module. Calls on a hash variable also preserve named arguments declared by an augmented method, including `:!positional-append` on `Hash::Merge`'s `Hash.merge`.

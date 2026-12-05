@@ -208,6 +208,9 @@ pub(crate) struct MethodDef {
     /// hash on a path that runs per call. Registration already knows the name,
     /// so the intern is paid once, where the declaration is read.
     pub(crate) lexical_package: crate::symbol::Symbol,
+    /// Import sets visible at the declaration site, outermost first.
+    /// Deferred compilation must retain them for bare calls in the body.
+    pub(crate) lexical_import_chain: std::sync::Arc<[crate::symbol::Symbol]>,
     pub(crate) params: std::sync::Arc<Vec<String>>,
     pub(crate) param_defs: std::sync::Arc<Vec<ParamDef>>,
     /// Method body AST. Wrapped in Arc to make MethodDef clones O(1) since
