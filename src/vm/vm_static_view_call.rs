@@ -35,13 +35,15 @@ impl Interpreter {
         // autothreads it, as every other fast call path leaves it to (#20303).
         let arity_usize = arity as usize;
         if self.stack.len() >= arity_usize
-            && self.stack[self.stack.len() - arity_usize..].iter().any(|v| {
-                let inner = match v.view() {
-                    ValueView::VarRef { value, .. } => value.clone(),
-                    _ => v.clone(),
-                };
-                matches!(inner.view(), ValueView::Junction { .. })
-            })
+            && self.stack[self.stack.len() - arity_usize..]
+                .iter()
+                .any(|v| {
+                    let inner = match v.view() {
+                        ValueView::VarRef { value, .. } => value.clone(),
+                        _ => v.clone(),
+                    };
+                    matches!(inner.view(), ValueView::Junction { .. })
+                })
         {
             return None;
         }
