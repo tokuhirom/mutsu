@@ -919,11 +919,30 @@ impl RegexTree {
                         };
                     Some(tokens)
                 }
+                RegexNode::Subrule {
+                    name,
+                    capturing,
+                    args: Some(args),
+                } if args.sym_adverb().is_none()
+                    && !(name == "at"
+                        && args
+                            .source
+                            .as_deref()
+                            .is_some_and(|source| source.trim().parse::<usize>().is_ok())) =>
+                {
+                    let source = args.source.as_deref()?;
+                    Some(vec![token(
+                        crate::runtime::RegexAtom::Named(
+                            format!("{}{name}({source})", if *capturing { "" } else { "." }).into(),
+                        ),
+                        crate::runtime::RegexQuant::One,
+                        ratchet,
+                    )])
+                }
                 RegexNode::Subrule { .. } => {
                     // Bare and dot-suppressed subrules share spelling with
                     // builtin assertions and grammar-local names. Let the
-                    // runtime parser resolve that context-sensitive spelling
-                    // instead of reducing it to a generic Named atom here.
+                    // runtime parser resolve that context-sensitive spelling.
                     None
                 }
                 RegexNode::SubruleAlias {
