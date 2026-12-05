@@ -1002,6 +1002,13 @@ impl Interpreter {
             .get(module)
             .cloned()
             .unwrap_or_default();
+        let declared_unit_package = self
+            .module
+            .world
+            .module_declared_unit_packages
+            .read()
+            .get(&Symbol::intern(module))
+            .copied();
         // A bare-file module (no `unit module`/package block) registers its
         // exports only under GLOBAL, so `exported_subs[module]` is empty; its
         // owned exports (name -> tags) live in `module_owned_exports`. Consult
@@ -1151,6 +1158,13 @@ impl Interpreter {
             // imported it -- and only there (#9944).
             self.record_infix_import_gate(&name);
             let source_single_sym = crate::qualified::qualified_text(module, &name);
+            // The file's `unit module` may have a different name from the
+            // requested module. Its proto belongs to that declared package,
+            // even though the export table is keyed by the requested name.
+            let proto_source_sym = declared_unit_package
+                .map(|package| crate::qualified::qualified(package, Symbol::intern(&name)))
+                .filter(|key| self.routines().proto_functions.contains_key(key))
+                .unwrap_or(source_single_sym);
             let source_single = source_single_sym.as_str();
             let target_single = crate::qualified::qualified_text(target_pkg, &name)
                 .as_str()
@@ -1196,7 +1210,7 @@ impl Interpreter {
                 || self
                     .routines()
                     .proto_functions
-                    .contains_key(&source_single_sym)
+                    .contains_key(&proto_source_sym)
                 || (unit_global_subs.contains_key(&name)
                     && self
                         .routines()
@@ -1321,7 +1335,7 @@ impl Interpreter {
             let proto_def = self
                 .routines()
                 .proto_functions
-                .get(&source_single_sym)
+                .get(&proto_source_sym)
                 .cloned()
                 .or_else(|| {
                     (unit_global_subs.contains_key(&name) || bare_file_module)
@@ -1453,7 +1467,7 @@ impl Interpreter {
             let global_proto_key = (unit_global_subs.contains_key(&name) || bare_file_module)
                 .then(|| Symbol::intern(&format!("GLOBAL::{name}")));
             let proto_entries: Vec<(Symbol, Arc<FunctionDef>)> =
-                [Some(source_single_sym), global_proto_key]
+                [Some(proto_source_sym), global_proto_key]
                     .into_iter()
                     .flatten()
                     .filter(|_| !family_bound_lexically)
