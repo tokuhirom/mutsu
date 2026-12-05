@@ -119,8 +119,16 @@ impl Interpreter {
 
     /// Drop the catch markers of the BEGIN/CHECK regions this run entered
     /// and an error is leaving (see `check_phaser_catch_marks`).
-    // Cost: O(r), r = the regions left.
+    // Cost: O(r) expected, r = regions left.
     fn unwind_check_phaser_catch_marks(&mut self, entry_regions: usize) {
+        let saved_errors: Vec<Option<Value>> = self
+            .control
+            .check_phaser_error_values
+            .drain(entry_regions..)
+            .collect();
+        for saved in saved_errors.into_iter().rev() {
+            self.env_mut().end_phaser_error_var(saved);
+        }
         if let Some(&mark) = self.control.check_phaser_catch_marks.get(entry_regions) {
             self.control.catch_handlers.truncate(mark);
             self.control
