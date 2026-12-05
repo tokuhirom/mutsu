@@ -14,7 +14,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.09,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -24,30 +24,29 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.42,
+        "secs": 0.35,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Too many positionals passed; expected 2 arguments but got 3",
         "nok": 0,
-        "ok": 0,
+        "ok": 50,
         "plan": 50,
-        "secs": 0.04,
+        "secs": 0.29,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/01-pod-contents.rakutest",
       "raku": {
         "nok": 0,
         "ok": 50,
         "plan": 50,
-        "secs": 1.54,
+        "secs": 1.46,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -62,7 +61,7 @@
     "date": "2026-12-05",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "4d9a0c00",
+    "mutsu_commit": "60bf2e55",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -73,13 +72,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/P/OD/POD_CONTENTS/71dc2a49e85374dafa1aa87a0bc6a09730cd3e53.tar.gz"
   },
-  "status": "partial",
+  "status": "green",
   "totals": {
     "baseline_assertions": 51,
     "baseline_files": 2,
-    "mutsu_assertions": 1,
-    "parity_files": 1,
-    "regressed_files": 1
+    "mutsu_assertions": 51,
+    "parity_files": 2,
+    "regressed_files": 0
   },
   "version": "0.1.1"
 }
