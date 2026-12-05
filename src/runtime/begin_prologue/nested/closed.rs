@@ -128,6 +128,11 @@ pub(crate) fn begin_body_core_names(
     if escapes.found {
         return None;
     }
+    // Source text a `Test` routine `EVAL`s in the caller reaches names the
+    // scan cannot list, as an `EVAL` does.
+    if !reach.dynamic_reach_ok && super::string_eval::evals_string_argument(body) {
+        return None;
+    }
     let mentions = Mentions::of(body);
     // A metamethod may change a package the program's parse composed
     // (`K.^add_method(...)`): the unit adopts that package (ADR-19959 §2.2),
@@ -168,10 +173,12 @@ pub(crate) fn begin_body_core_names(
             NameKind::SubDecl | NameKind::Decl | NameKind::Attribute => false,
             NameKind::Type => {
                 crate::known_types::is_known_type_constraint(name)
+                    || crate::known_compound_types::is_known_compound_type(name)
                     || crate::rakuast::is_model_class(name)
             }
             NameKind::Term => {
                 crate::known_types::is_known_type_constraint(name)
+                    || crate::known_compound_types::is_known_compound_type(name)
                     || crate::rakuast::is_model_class(name)
                     || crate::runtime::Interpreter::is_builtin_function(name)
                     || matches!(name.as_str(), "True" | "False" | "Nil" | "Empty" | "Inf" | "NaN")

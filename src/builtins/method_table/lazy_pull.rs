@@ -50,14 +50,14 @@ pub(crate) static PULLS: &[LazyPull] = pulls![
     "Array"."AT-POS" => at_pos,
     "Array"."default" => default,
     "Array"."of" => of,
-    "Seq"."hyper" => hyper,
-    "Seq"."race" => race,
-    "List"."hyper" => hyper,
-    "List"."race" => race,
-    "HyperSeq"."configuration" => hyper_configuration,
-    "HyperSeq"."is-lazy" => hyper_is_lazy,
-    "RaceSeq"."configuration" => hyper_configuration,
-    "RaceSeq"."is-lazy" => hyper_is_lazy,
+    "Seq"."hyper" => super::lazy_pull_hyper::hyper,
+    "Seq"."race" => super::lazy_pull_hyper::race,
+    "List"."hyper" => super::lazy_pull_hyper::hyper,
+    "List"."race" => super::lazy_pull_hyper::race,
+    "HyperSeq"."configuration" => super::lazy_pull_hyper::hyper_configuration,
+    "HyperSeq"."is-lazy" => super::lazy_pull_hyper::hyper_is_lazy,
+    "RaceSeq"."configuration" => super::lazy_pull_hyper::hyper_configuration,
+    "RaceSeq"."is-lazy" => super::lazy_pull_hyper::hyper_is_lazy,
     "Seq"."cache" => cache,
     "Any"."cache" => cache,
     "Seq"."gist" => gist,
@@ -74,6 +74,7 @@ pub(crate) static PULLS: &[LazyPull] = pulls![
     "Any"."values" => values,
     "Any"."list" => list_context,
     "Any"."List" => list_context,
+    "Any"."Seq" => seq,
     "Any"."first" => first,
     "Any"."sum" => super::lazy_refusal::sum,
     "Any"."reverse" => super::lazy_refusal::reverse,
@@ -329,83 +330,6 @@ fn cache(
     list.cache_lazy_view().map(Ok)
 }
 
-/// `hyper`/`race` of a list that may be infinite (#13918): Rakudo's
-/// `HyperSeq` wraps the source iterator and batches it on demand, so a
-/// prefix pulls one batch. The list stays a lazy pull, marked as a
-/// `HyperSeq`/`RaceSeq`; its stages then stream like any lazy `map`/`grep`
-/// (nothing is batched across threads, as for a settled `HyperSeq`). A list
-/// that will end declines and is reified into the settled `HyperSeq`.
-// Cost: O(c), c = elements already cached (the list is cloned).
-fn hyperize(
-    list: &LazyList,
-    kind: crate::value::HyperKind,
-    args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
-    if !list.renders_lazy_placeholder() {
-        return None;
-    }
-    let method = if kind == crate::value::HyperKind::Hyper {
-        "hyper"
-    } else {
-        "race"
-    };
-    let config = match Interpreter::hyper_adverbs(method, args) {
-        Ok(config) => config,
-        Err(err) => return Some(Err(err)),
-    };
-    Some(Ok(Value::lazy_list(crate::gc::Gc::new(
-        list.with_hyper_kind(kind, Some(config)),
-    ))))
-}
-
-// Cost: as `hyperize`.
-fn hyper(
-    _interp: &mut Interpreter,
-    _target: &Value,
-    list: &LazyList,
-    args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
-    hyperize(list, crate::value::HyperKind::Hyper, args)
-}
-
-// Cost: as `hyperize`.
-fn race(
-    _interp: &mut Interpreter,
-    _target: &Value,
-    list: &LazyList,
-    args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
-    hyperize(list, crate::value::HyperKind::Race, args)
-}
-
-/// `HyperSeq.configuration` of a lazy `.hyper` / `.race`: the `:batch` and
-/// `:degree` the list was tagged with.
-// Cost: O(1).
-fn hyper_configuration(
-    _interp: &mut Interpreter,
-    _target: &Value,
-    list: &LazyList,
-    args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
-    if !args.is_empty() {
-        return None;
-    }
-    let (batch, degree) = list.hyper_config().unwrap_or((None, None));
-    Some(Ok(Interpreter::make_hyper_configuration(batch, degree)))
-}
-
-/// `HyperSeq.is-lazy`: a hyper or race sequence is never lazy, though the
-/// tagged list streams (the work is batched on demand).
-// Cost: O(1).
-fn hyper_is_lazy(
-    _interp: &mut Interpreter,
-    _target: &Value,
-    _list: &LazyList,
-    args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
-    args.is_empty().then_some(Ok(Value::FALSE))
-}
-
 /// `gist`/`Str`/`raku` of a list that may be infinite: rendering it would
 /// reify it, so Rakudo prints a placeholder (`(...)` and `[...]` for
 /// `gist`/`raku`, `...` for `Str`), and `Seq.raku` of a bare lazy `Seq`
@@ -514,6 +438,22 @@ fn list_context(
             list.with_list_context(),
         )))
     })
+}
+
+/// `Seq` of a list marked `.lazy` (`(1, 2, 3).lazy.Seq`): the same lazy
+/// list, so `.is-lazy` stays `True` (the shared structural coercion's own
+/// rule). Any other lazy receiver declines.
+// Cost: O(1).
+fn seq(
+    _interp: &mut Interpreter,
+    target: &Value,
+    _list: &LazyList,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    if !args.is_empty() {
+        return None;
+    }
+    crate::builtins::seq_coerce::to_seq_structural(target).map(Ok)
 }
 
 /// `first`: pull until an element matches, instead of reifying a sequence
