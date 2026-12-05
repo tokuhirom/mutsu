@@ -581,7 +581,8 @@ impl Interpreter {
             return Some((Value::NIL, RequiredKey::None));
         }
         if module == "Test" {
-            // Test's routines are imported by the module load itself.
+            // TODO: compile listed `require` imports into lexical bindings.
+            // Test's listed routines currently rely on the load-time import.
             let value = match symbol.strip_prefix('&') {
                 Some(name) => self.resolve_code_var(name),
                 None => self.env.get(symbol).cloned().unwrap_or(Value::NIL),
@@ -939,10 +940,10 @@ impl Interpreter {
             let saved = std::mem::replace(&mut self.module.require_propagates_missing_module, true);
             // `require` loads the module without importing its exports: only
             // the symbols it lists are imported (below), as Rakudo does.
-            // Test's routines are still imported by the load
-            // (`import_single_require_symbol`).
             let target = format!("{module}{dist_selectors}");
-            let result = if module == "Test" {
+            // TODO: compile listed `require Test` imports into lexical
+            // bindings, then this case can use the ordinary preload too.
+            let result = if module == "Test" && !imports.is_empty() {
                 self.use_module(&target)
             } else {
                 self.preload_module(&target)
