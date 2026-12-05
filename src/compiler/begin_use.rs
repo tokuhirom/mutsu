@@ -200,31 +200,10 @@ pub(crate) fn preloadable_use_shape<'a>(
     if tags.iter().any(|t| t == "from") {
         return None;
     }
-    if is_pragma_like(module) || module == "Test" || module.starts_with("Test::") {
+    if is_pragma_like(module) || module == "Test" {
         return None;
     }
     Some(module)
-}
-
-/// The module the parse-time loader loads for `request`: one the prologue
-/// would preload ([`preloadable_use_shape`]), or a `Test::` module that
-/// activates a slang (`Test::Async::Decl`), which the prologue leaves to the
-/// mainline but the parse can activate no other way (#20290).
-// Cost: O(t), t = the `use`'s tags.
-pub(crate) fn parse_time_loadable_use<'a>(
-    request: &crate::compile_time_loader::UseRequest<'a>,
-) -> Option<&'a str> {
-    let has_arg = request.has_arg && request.literal_args.is_none();
-    preloadable_use_shape(request.module, request.tags, request.has_condition, has_arg).or_else(
-        || {
-            (request.activates_slang
-                && request.module.starts_with("Test::")
-                && !request.has_condition
-                && !has_arg
-                && !request.tags.iter().any(|t| t == "from"))
-            .then_some(request.module)
-        },
-    )
 }
 
 /// A `use` of something that loads no compunit of its own: the pragmas mutsu
