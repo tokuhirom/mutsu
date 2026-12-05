@@ -39,7 +39,7 @@ impl CompileTimeLoader for Interpreter {
             self.reserve_module_end_slot(request);
             return LoadOutcome::NotTaken;
         };
-        let (bare, _) = Self::split_dist_selectors(module);
+        let (bare, selectors) = Self::split_dist_selectors(module);
         // Another thread loading the same module finishes first (ADR-17216).
         let _claim = self.claim_module_load(bare);
         // A module loaded already (by an earlier `use`) does not load again,
@@ -61,7 +61,8 @@ impl CompileTimeLoader for Interpreter {
                 None => true,
             };
         if already_loaded
-            && (activation_recorded
+            && (request.empty_import
+                || activation_recorded
                 || (!request.activates_slang && !self.module.module_export_defs.contains_key(bare)))
         {
             return LoadOutcome::Loaded;
@@ -114,17 +115,24 @@ impl CompileTimeLoader for Interpreter {
             std::mem::replace(&mut self.module.parse_time_hook_site, request.site);
         take_hook_reached_importer();
         let nested = request.nested;
+        let empty_import = request.empty_import;
         let load = move |interp: &mut Self| {
-            if already_loaded {
+            if empty_import {
+                let saved = std::mem::replace(&mut interp.module.pending_dist_selectors, selectors);
+                let result = interp.need_module(bare);
+                interp.module.pending_dist_selectors = saved;
+                result
+            } else if already_loaded {
                 interp.run_export_hook_for_parse(bare)
             } else {
                 interp.without_use_attach_depth(|interp| interp.preload_module(module))
             }
         };
         let preload = move |interp: &mut Self| {
-            if nested {
-                // A `use` inside a block: what the module installs while it
-                // loads is lexical to the block (`OpCode::PreloadModule`'s scope).
+            if nested || empty_import {
+                // A `use` inside a block keeps its load's lexical changes in
+                // that block. An empty import keeps none of them in the
+                // importer, including a module's exported `&MAIN`.
                 interp.push_preload_scope();
                 let result = load(interp);
                 interp.pop_import_scope();

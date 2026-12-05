@@ -389,13 +389,12 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             module: &spec,
             tags: &use_tags,
             has_arg: arg.is_some(),
-            // An empty import list loads like `need`, at run time for now.
-            // TODO: load it at parse time through the `need` path (ADR-17558
-            // §7.2: `use M ()` loads at compile time).
-            literal_args: arg
-                .as_ref()
-                .filter(|_| !empty_import)
-                .and_then(literal_use_args),
+            empty_import,
+            literal_args: if empty_import {
+                Some(Vec::new())
+            } else {
+                arg.as_ref().and_then(literal_use_args)
+            },
             has_condition: condition.is_some(),
             nested: super::super::simple::in_nested_scope(),
             activates_slang,

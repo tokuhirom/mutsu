@@ -2325,6 +2325,7 @@ fn use_l10n_slang(module: &str) -> Result<crate::slang_link::SlangActivation, Ru
         module,
         tags: &[],
         has_arg: false,
+        empty_import: false,
         literal_args: None,
         has_condition: false,
         nested: true,

@@ -34,6 +34,9 @@ pub(crate) struct UseRequest<'a> {
     pub(crate) tags: &'a [String],
     /// Whether the `use` carries a positional argument list (for `sub EXPORT`).
     pub(crate) has_arg: bool,
+    /// `use M ()` or `use M Empty` loads M without importing or running its
+    /// export hook, like `need M`.
+    pub(crate) empty_import: bool,
     /// That argument list's values, when every element is a literal the
     /// parser can hand over as it stands (`use M <a b>`, `use M 'x', 2`);
     /// `None` for an argument list that has to be evaluated.
