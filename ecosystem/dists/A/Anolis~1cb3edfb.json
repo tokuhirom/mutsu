@@ -3,21 +3,23 @@
   "deps": {
     "bundled_would_supply": [],
     "mode": "flat-closure",
-    "resolved": [],
+    "resolved": [
+      "Terminal::ANSIParser"
+    ],
     "unresolved": []
   },
   "dist": "Anolis",
   "files": [],
   "load": {
-    "Anolis": "raku_also_fails",
+    "Anolis": "ok",
     "Anolis::Interface": "ok"
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-03",
+    "date": "2026-12-05",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "44d44445",
+    "mutsu_commit": "4d9a0c00",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -26,7 +28,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/A/NO/ANOLIS/f7413914cc43d77c0aee816fd654e062e87bdfe9.tar.gz"
+    "url": "https://360.zef.pm/A/NO/ANOLIS/486a28edb7a57260688ec8f7e8fe211046bb6bfb.tar.gz"
   },
   "status": "no_baseline",
   "totals": {
@@ -36,5 +38,5 @@
     "parity_files": 0,
     "regressed_files": 0
   },
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

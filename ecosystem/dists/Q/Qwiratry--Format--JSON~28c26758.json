@@ -21,7 +21,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 3.06,
+        "secs": 2.92,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -31,7 +31,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 39.15,
+        "secs": 52.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -43,7 +43,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 1.58,
+        "secs": 1.8,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -53,7 +53,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 3.23,
+        "secs": 3.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -65,7 +65,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.06,
+        "secs": 0.07,
         "skip": 6,
         "todo": 0,
         "verdict": "pass"
@@ -75,7 +75,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.75,
+        "secs": 0.64,
         "skip": 6,
         "todo": 0,
         "verdict": "pass"
@@ -85,11 +85,11 @@
       "cmp": "no_baseline",
       "path": "t/03-location-json.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/qwiratry-fmt-loc-json-2-1796399369' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/qwiratry-fmt-loc-json-2-1796435506' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 6,
-        "secs": 3.43,
+        "secs": 3.74,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -101,7 +101,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 3.24,
+        "secs": 3.53,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -111,7 +111,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 8.59,
+        "secs": 8.94,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -124,10 +124,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-04",
+    "date": "2026-12-05",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0b15587e",
+    "mutsu_commit": "4d9a0c00",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

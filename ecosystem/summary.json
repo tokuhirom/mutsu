@@ -1,8 +1,8 @@
 {
-  "accepted_files": 14,
+  "accepted_files": 15,
   "assertion_parity": 100.0,
-  "baseline_assertions": 200088,
-  "baseline_files": 5186,
+  "baseline_assertions": 200271,
+  "baseline_files": 5197,
   "dist_parity": 99.9,
   "distributions": 1693,
   "excluded_dists": [
@@ -23,18 +23,19 @@
     "uniprop"
   ],
   "file_parity": 100.0,
-  "generated": "2026-12-04",
-  "generated_at": "2026-12-04T16:41:13Z",
-  "graded_distributions": 1343,
+  "generated": "2026-12-05",
+  "generated_at": "2026-12-05T02:44:01Z",
+  "graded_distributions": 1344,
   "green_distributions": 1342,
-  "mutsu_assertions": 200075,
-  "parity_files": 5185,
+  "mutsu_assertions": 200219,
+  "parity_files": 5195,
   "schema": 1,
   "status": {
     "blocked_dep": 3,
     "blocked_load": 9,
     "green": 1345,
-    "no_baseline": 330,
+    "no_baseline": 329,
+    "partial": 1,
     "red": 6
   },
   "status_table": [
@@ -52,7 +53,11 @@
     ],
     [
       "no_baseline",
-      330
+      329
+    ],
+    [
+      "partial",
+      1
     ],
     [
       "red",

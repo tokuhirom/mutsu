@@ -28,10 +28,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-04",
+    "date": "2026-12-05",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0b15587e",
+    "mutsu_commit": "4d9a0c00",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -40,7 +40,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/T/ER/TERMINALWIDGETSPLUGINSANOLIS/337042f1130ff2a39f6c0f9ccd6a8a5ec37525cc.tar.gz"
+    "url": "https://360.zef.pm/T/ER/TERMINALWIDGETSPLUGINSANOLIS/dd28ab15df7f93afae07c7b36f5eec946676643f.tar.gz"
   },
   "status": "no_baseline",
   "totals": {
@@ -50,5 +50,5 @@
     "parity_files": 0,
     "regressed_files": 0
   },
-  "version": "1.0.0"
+  "version": "1.0.1"
 }

@@ -9,23 +9,22 @@
   "dist": "overload::constant",
   "files": [
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Runtime error: slang activation for 'overload::constant' failed: its `use` does not load at parse time (a `:from` or a non-literal argument the compile cannot evaluate)",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.02,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.12,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/01-basic.rakutest",
       "raku": {
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 1.51,
+        "secs": 1.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -37,10 +36,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-04",
+    "date": "2026-12-05",
     "harness": 3,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0b15587e",
+    "mutsu_commit": "4d9a0c00",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -51,13 +50,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/O/VE/OVERLOAD_CONSTANT/a7875eb5590c18df020357feba769ded4bac8120.tar.gz"
   },
-  "status": "red",
+  "status": "green",
   "totals": {
     "baseline_assertions": 13,
     "baseline_files": 1,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
-    "regressed_files": 1
+    "mutsu_assertions": 13,
+    "parity_files": 1,
+    "regressed_files": 0
   },
   "version": "0.0.4"
 }
