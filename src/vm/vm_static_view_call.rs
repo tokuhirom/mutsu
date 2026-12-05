@@ -11,7 +11,8 @@ impl Interpreter {
     /// Run the by-name call of `name_idx` on the activation's code object
     /// when this code declares the routine with a static view
     /// (`CompiledSubDeclPlan::static_view_slots`); `None` otherwise.
-    // Cost: O(p) to find the plan, p = this code's routine declarations;
+    // Cost: O(a + p), a = the call's arguments (a Junction declines), p = this
+    // code's routine declarations, to find the plan;
     // plus the capture (`capture_lexsub_activation`) for a routine that has
     // a static view.
     pub(super) fn try_static_view_call(
@@ -27,6 +28,22 @@ impl Interpreter {
             .sub_decl_plans
             .iter()
             .any(|p| p.name == name && !p.static_view_slots.is_empty())
+        {
+            return None;
+        }
+        // A Junction argument has to reach the slow dispatch, which
+        // autothreads it, as every other fast call path leaves it to (#20303).
+        let arity_usize = arity as usize;
+        if self.stack.len() >= arity_usize
+            && self.stack[self.stack.len() - arity_usize..]
+                .iter()
+                .any(|v| {
+                    let inner = match v.view() {
+                        ValueView::VarRef { value, .. } => value.clone(),
+                        _ => v.clone(),
+                    };
+                    matches!(inner.view(), ValueView::Junction { .. })
+                })
         {
             return None;
         }
