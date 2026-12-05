@@ -120,8 +120,6 @@ impl Interpreter {
         // for each of its variables.
         // (A nested one would declare into its own scope, not the unit's.)
         let declares = if nested { Vec::new() } else { Self::begin_declared_vars(begin) };
-        // The names the run assigns them under (a code element's alias).
-        let declares_run: Vec<String> = declares.iter().map(|name| Self::declared_run_name(name)).collect();
         // A nested one reaches the plain `my` variables of the scopes around
         // it, by the parser's table (ADR-18342 amendment 1): a parse-time
         // copy, whose value its ran mark replays as a `BEGIN` where it stood,
@@ -148,7 +146,7 @@ impl Interpreter {
                     )
                 );
             }
-            unit.vars.iter().any(|(var, _)| var == name) || declares_run.iter().any(|var| var == name)
+            unit.vars.iter().any(|(var, _)| var == name) || declares.iter().any(|var| var == name)
         };
         // A `Str.AST` unit's outer scope is the scope that called `.AST`
         // (ADR-18342 D2): its routines and variables, by name in the env the
@@ -323,7 +321,7 @@ impl Interpreter {
                 // declares it with the value it is left with.
                 let start = if (nested && !program_nested)
                     || is_ast_unit_parse()
-                    || declares_run.contains(name)
+                    || declares.contains(name)
                 {
                     left.unwrap_or_else(|| Self::parse_time_var_start(name))
                 } else {
@@ -403,9 +401,10 @@ impl Interpreter {
             // A bare `BEGIN my $x = EXPR` declares `$x` with the value `EXPR`
             // gave (ADR-18342 D5); every other variable keeps its pad
             // container, which the unit binds.
-            let (name, value) = match declares_run.iter().position(|run| *run == name) {
-                Some(at) => (declares[at].clone(), value.deref_container()),
-                None => (name, value),
+            let value = if declares.contains(&name) {
+                value.deref_container()
+            } else {
+                value
             };
             left.push((name, value));
         }
