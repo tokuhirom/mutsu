@@ -129,9 +129,10 @@ impl CompileTimeLoader for Interpreter {
             }
         };
         let preload = move |interp: &mut Self| {
-            if nested {
-                // A `use` inside a block: what the module installs while it
-                // loads is lexical to the block (`OpCode::PreloadModule`'s scope).
+            if nested || empty_import {
+                // A `use` inside a block keeps its load's lexical changes in
+                // that block. An empty import keeps none of them in the
+                // importer, including a module's exported `&MAIN`.
                 interp.push_preload_scope();
                 let result = load(interp);
                 interp.pop_import_scope();

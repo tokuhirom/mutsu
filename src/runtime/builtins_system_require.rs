@@ -202,7 +202,7 @@ impl Interpreter {
             // *exported* MAIN (`proto MAIN(|) is export`, as zef does), in which
             // case it becomes the importer's MAIN. Remove only non-exported
             // leaked MAINs.
-            self.promote_exported_main_to_global();
+            self.promote_exported_main_to_global(&before_function_keys);
             let main_exported = self
                 .module
                 .world.exported_subs.read()
@@ -341,8 +341,13 @@ impl Interpreter {
     /// `GLOBAL::MAIN` slot, so the importing program's auto-MAIN dispatch finds
     /// it. Exported MAIN in a `unit module` already lands under GLOBAL; a MAIN in
     /// a nested `package` block lands under `Pkg::MAIN` and would otherwise be
-    /// invisible to dispatch (and dropped as a leak).
-    pub(crate) fn promote_exported_main_to_global(&mut self) {
+    /// invisible to dispatch (and dropped as a leak). Only candidates added by
+    /// this load may be promoted: an earlier `need` may have registered an
+    /// exported MAIN that an unrelated later `use` must not import.
+    pub(crate) fn promote_exported_main_to_global(
+        &mut self,
+        before_function_keys: &std::collections::HashSet<Symbol>,
+    ) {
         let pkgs_with_main: Vec<String> = self
             .module
             .world.exported_subs.read()
@@ -364,7 +369,8 @@ impl Interpreter {
                 .iter()
                 .filter(|(k, _)| {
                     let ks = k.resolve();
-                    ks == prefix || ks.starts_with(&format!("{prefix}/"))
+                    (ks == prefix || ks.starts_with(&format!("{prefix}/")))
+                        && !before_function_keys.contains(k)
                 })
                 .map(|(k, v)| (k.resolve(), v.clone()))
                 .collect();

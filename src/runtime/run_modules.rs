@@ -2019,7 +2019,7 @@ impl Interpreter {
                 // and must not be auto-dispatched at program end -- unless the
                 // module *exported* MAIN (`proto MAIN(|) is export`, as zef's CLI
                 // does). Remove only non-exported leaked MAINs.
-                self.promote_exported_main_to_global();
+                self.promote_exported_main_to_global(&before_function_keys);
                 // A package-less top-level routine the module declared but did
                 // not export is lexical to the module's compunit, not a shared
                 // global. Move it out of the registry before the loading
@@ -2085,18 +2085,18 @@ impl Interpreter {
             // keeps them as the program's MAIN afterwards.
             // A `need` imports nothing, so an exported MAIN stays the
             // module's own (`use Mod ()` must not dispatch it).
-            let main_exported = (!self.module.loading_without_import
-                && self
+            let main_exported = !self.module.loading_without_import
+                && (self
                     .module
                     .world
                     .exported_subs
                     .read()
                     .values()
-                    .any(|m| m.contains_key("MAIN")))
-                || self.env.get("&MAIN").is_some_and(|v| {
-                    matches!(v.view(), ValueView::Sub(_) | ValueView::Routine { .. })
-                })
-                || self.parse_time_hook_exports_main(module);
+                    .any(|m| m.contains_key("MAIN"))
+                    || self.env.get("&MAIN").is_some_and(|v| {
+                        matches!(v.view(), ValueView::Sub(_) | ValueView::Routine { .. })
+                    })
+                    || self.parse_time_hook_exports_main(module));
             Self::remove_leaked_main_routines(
                 self.routines_mut().functions_mut(),
                 &before_function_keys,
