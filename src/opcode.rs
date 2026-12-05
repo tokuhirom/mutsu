@@ -9173,6 +9173,28 @@ impl CompiledCode {
         }
     }
 
+    /// Whether `slot` is one a package or class body of this chunk declares
+    /// itself (a `PackageScope`'s `own_slots_idx`): a lexical of that body,
+    /// not of the unit mainline, though its slot lives in the mainline frame.
+    // Cost: O(o + s), o = ops of the chunk, s = slots the bodies list. Asked
+    // only by a BEGIN-time capture of a mainline slot.
+    pub(crate) fn is_package_body_own_slot(&self, slot: usize) -> bool {
+        self.ops.iter().any(|op| {
+            let OpCode::PackageScope { own_slots_idx, .. } = op else {
+                return false;
+            };
+            self.constants
+                .get(*own_slots_idx as usize)
+                .and_then(Value::as_list_items)
+                .is_some_and(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_int)
+                        .any(|s| usize::try_from(s) == Ok(slot))
+                })
+        })
+    }
+
     /// Mark the slots a `PackageScope` body binds itself (its
     /// `own_slots_idx`), which its exit must restore so they do not leak out
     /// of the block. Many ops write a slot without naming it the way
