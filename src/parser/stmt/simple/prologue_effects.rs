@@ -84,7 +84,9 @@ impl<'ast> Visit<'ast> for Finder {
             | Stmt::Package { custom_traits, .. } => !custom_traits.is_empty(),
             Stmt::HasDecl { unknown_traits, .. } => !unknown_traits.is_empty(),
             // A `use` the parse loaded has `site` set; its load already ran, in
-            // source order. A `use lib` of literal paths was applied to the
+            // source order. A `use lib` of paths the parse folds (a literal,
+            // `$*PROGRAM.parent(2).add(...)`, `$?FILE.IO.parent.add(...)`)
+            // was applied to the
             // parse's own search path when the parser reached it; the only
             // thing a later parse-time `BEGIN` could read of it is `$*REPO`,
             // which keeps such a `BEGIN` in the prologue
@@ -97,7 +99,7 @@ impl<'ast> Visit<'ast> for Finder {
                     && !(module == "lib"
                         && arg.as_ref().is_some_and(|arg| {
                             crate::parser::use_lib_args(arg)
-                                .all(|item| matches!(item, Expr::Literal(_)))
+                                .all(super::lib_paths::is_parse_time_lib_path)
                         }))
             }
             _ => false,
