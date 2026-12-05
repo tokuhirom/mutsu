@@ -211,7 +211,7 @@ def sweep_dist(name, index, opts, bundled) -> dict:
     record = {
         "schema": SCHEMA, "dist": name,
         "version": (index.dists[name].get("version") or "?"),
-        "source": {"index": "fez", "url": index.url(name)},
+        "source": {"index": source_index(index, name), "url": index.url(name)},
         "measured": {
             "date": dt.date.today().isoformat(),
             "mutsu_commit": opts.mutsu_commit, "mutsu_version": opts.mutsu_version,
@@ -727,10 +727,12 @@ def preflight(args):
 
 def select(index, args):
     if args.only:
-        missing = [n for n in args.only if n not in index.targets]
+        # A named legacy REA distribution is measurable even though the
+        # automatic corpus consists only of fez targets.
+        missing = [n for n in args.only if n not in index.dists]
         for n in missing:
             log(f"warning: {n} is not in the index")
-        return [n for n in args.only if n in index.targets]
+        return [n for n in args.only if n in index.dists]
     names = sorted(index.targets)
     excluded = eco.load_exclude(EXCLUDE_LIST)
     if excluded:
@@ -764,6 +766,10 @@ def select(index, args):
                 keep.append(n)
         names = keep
     return names
+
+
+def source_index(index, name):
+    return "fez" if name in index.targets else "rea"
 
 
 def main():
@@ -875,7 +881,7 @@ def harness_error_record(name, index, opts, exc) -> dict:
     return {
         "schema": SCHEMA, "dist": name,
         "version": (index.dists.get(name, {}).get("version") or "?"),
-        "source": {"index": "fez", "url": index.url(name)},
+        "source": {"index": source_index(index, name), "url": index.url(name)},
         "measured": {
             "date": dt.date.today().isoformat(),
             "mutsu_commit": opts.mutsu_commit, "mutsu_version": opts.mutsu_version,
@@ -989,9 +995,10 @@ def _self_test() -> int:
             fh.write("Excluded::Dist reason\n"
                      "Pinned::Old@1.0 reason\n"
                      "Pinned::New@1.0 reason\n")
-        index = eco.Index({"Good::Dist": {}, "Excluded::Dist": {},
-                           "Pinned::Old": {"version": "1.0"},
-                           "Pinned::New": {"version": "1.1"}}, {}, {}, {})
+        targets = {"Good::Dist": {}, "Excluded::Dist": {},
+                   "Pinned::Old": {"version": "1.0"},
+                   "Pinned::New": {"version": "1.1"}}
+        index = eco.Index(targets, {**targets, "Legacy::Dist": {}}, {}, {})
         base_args = dict(only=[], prefix=None, status=None, stale=False)
         got = select(index, argparse.Namespace(**base_args))
         check("a bulk selection drops the excluded distribution and the pinned release, "
@@ -1000,6 +1007,9 @@ def _self_test() -> int:
         got = select(index, argparse.Namespace(**{**base_args, "only": ["Excluded::Dist"]}))
         check("--only still measures an excluded distribution",
               got == ["Excluded::Dist"])
+        got = select(index, argparse.Namespace(**{**base_args, "only": ["Legacy::Dist"]}))
+        check("--only measures a named REA-only distribution",
+              got == ["Legacy::Dist"] and source_index(index, "Legacy::Dist") == "rea")
     EXCLUDE_LIST = real_exclude_list
 
     # grade_file(): only a partial/regression file in exactly an accepted
