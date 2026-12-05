@@ -8,7 +8,7 @@ use Test;
 # prologue once the unit has declared something. Every expectation is what
 # rakudo prints.
 
-plan 4;
+BEGIN plan 4;
 
 sub run-code(Str $code) {
     my $proc = run $*EXECUTABLE, '-e', $code, :out, :err;
