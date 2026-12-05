@@ -674,6 +674,21 @@ pub(crate) fn invoke_mro(
     args: &[Value],
     target: &Value,
 ) -> Option<Result<Value, RuntimeError>> {
+    let owners: Vec<Symbol> = owners.iter().map(|owner| Symbol::intern(owner)).collect();
+    walk_mro(interp, &owners, Symbol::intern(method), args, target, false)
+}
+
+/// [`invoke_mro`] for a caller that holds the owners and the method as
+/// symbols already (a catalogued type's interned MRO): no name is interned
+/// per call.
+// Cost: as [`invoke_mro`], less the interning.
+pub(crate) fn invoke_mro_syms(
+    interp: &mut Interpreter,
+    owners: &[Symbol],
+    method: Symbol,
+    args: &[Value],
+    target: &Value,
+) -> Option<Result<Value, RuntimeError>> {
     walk_mro(interp, owners, method, args, target, false)
 }
 
@@ -689,19 +704,19 @@ pub(crate) fn invoke_mro_late(
     args: &[Value],
     target: &Value,
 ) -> Option<Result<Value, RuntimeError>> {
-    walk_mro(interp, owners, method, args, target, true)
+    let owners: Vec<Symbol> = owners.iter().map(|owner| Symbol::intern(owner)).collect();
+    walk_mro(interp, &owners, Symbol::intern(method), args, target, true)
 }
 
 // Cost: as [`invoke_mro`].
 fn walk_mro(
     interp: &mut Interpreter,
-    owners: &[&str],
-    method: &str,
+    owners: &[Symbol],
+    method: Symbol,
     args: &[Value],
     target: &Value,
     late_only: bool,
 ) -> Option<Result<Value, RuntimeError>> {
-    let method = Symbol::intern(method);
     let named_count = args.iter().filter(|arg| arg.is_string_pair_value()).count();
     let arity = args.len() - named_count;
     let (named, positional): (Vec<Value>, Vec<Value>) = args
@@ -715,8 +730,12 @@ fn walk_mro(
     let mut arity_rows = false;
     let mut only_type_refused = true;
     let answer = owners.iter().find_map(|owner| {
-        declared |= super::owner_declares(owner, method);
-        super::owner_rows_at(Symbol::intern(owner), method, arity).find_map(|id| {
+        // An owner with no row of the name at any arity has none at this one.
+        if !super::owner_declares_sym(*owner, method) {
+            return None;
+        }
+        declared = true;
+        super::owner_rows_at(*owner, method, arity).find_map(|id| {
             let row = row(id);
             if late_only
                 && !(row.handler.needs_interp() && row.flags.contains(RowFlags::OWNER_ONLY))
@@ -771,7 +790,7 @@ fn walk_mro(
         let takes_arity = |arity: usize| {
             owners
                 .iter()
-                .any(|owner| super::owner_row(Symbol::intern(owner), method, arity).is_some())
+                .any(|owner| super::owner_row(*owner, method, arity).is_some())
         };
         if !takes_arity(arity) {
             return Some(Err(arity_mismatch(
