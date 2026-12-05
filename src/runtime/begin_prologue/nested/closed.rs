@@ -168,10 +168,12 @@ pub(crate) fn begin_body_core_names(
             NameKind::SubDecl | NameKind::Decl | NameKind::Attribute => false,
             NameKind::Type => {
                 crate::known_types::is_known_type_constraint(name)
+                    || crate::known_compound_types::is_known_compound_type(name)
                     || crate::rakuast::is_model_class(name)
             }
             NameKind::Term => {
                 crate::known_types::is_known_type_constraint(name)
+                    || crate::known_compound_types::is_known_compound_type(name)
                     || crate::rakuast::is_model_class(name)
                     || crate::runtime::Interpreter::is_builtin_function(name)
                     || matches!(name.as_str(), "True" | "False" | "Nil" | "Empty" | "Inf" | "NaN")
