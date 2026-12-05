@@ -2194,6 +2194,13 @@ impl Compiler {
         }
         // See the twin call in `compile_sub_body` (#10827).
         self.absorb_outer_captures(&sub_compiler.code);
+        // A `samewith` in a block re-dispatches the routine the block is in
+        // (`&?ROUTINE`), so that routine must take a call path that pushes
+        // its dispatch context, as one that calls `samewith` itself does
+        // (#20311). A routine literal's `samewith` is its own.
+        if !is_routine && sub_compiler.code.uses_samewith {
+            self.code.uses_samewith = true;
+        }
         sub_compiler.code.package = Some(sub_compiler.compile_time_package_sym());
         sub_compiler.code
     }

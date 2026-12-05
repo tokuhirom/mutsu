@@ -66,7 +66,13 @@ impl Interpreter {
                 || export_tags
                     .iter()
                     .any(|t| matches!(t.as_str(), "DEFAULT" | "MANDATORY"));
-            if exported_by_default {
+            // A named module keeps its proto under its own package. The
+            // import installs the caller's alias; registering one in GLOBAL
+            // while merely loading the module leaks it through `require`.
+            if exported_by_default
+                && (self.module.module_load_stack.is_empty()
+                    || crate::qualified::is_global_package(self.current_package_sym()))
+            {
                 self.register_proto_decl_as_global(
                     &name_str,
                     params,

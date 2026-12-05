@@ -171,6 +171,15 @@ impl Interpreter {
                 .module_unit_bound_imports
                 .extend(block_vars.iter().copied());
         }
+        // A `use` in a block of the program (a `BEGIN` body, a `do` block in
+        // it) is the block's even while it runs at parse time: only the
+        // program's own top-level `use` keeps its families on the registry
+        // (#20312).
+        let in_block_region = self
+            .module
+            .import_scope_stack
+            .last()
+            .is_some_and(|scope| scope.unit == importer && scope.region.is_some());
         let capture = LexicalImportCapture {
             block_multis,
             block_ops,
@@ -188,6 +197,7 @@ impl Interpreter {
             module_unit,
             trait_families: HashSet::new(),
             families_on_registry: !module_unit
+                && !in_block_region
                 && !self.module_load_active()
                 && crate::runtime::compile_time_begin::is_program_parse(),
         };

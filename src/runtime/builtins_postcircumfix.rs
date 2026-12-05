@@ -81,6 +81,24 @@ impl Interpreter {
                 } else {
                     "ASSIGN-KEY"
                 };
+                // A slice index (`postcircumfix:<[ ]>(@a, (0, 1), <S Z>)`, the
+                // form a user candidate delegates an assignment with) assigns
+                // element by element, each index its value in turn, as
+                // `@a[0, 1] = <S Z>` does (#20310).
+                if Self::is_slice_index(&index) {
+                    let indices = crate::runtime::utils::value_to_list(&index);
+                    let values = crate::runtime::utils::value_to_list(&value);
+                    let mut assigned = Vec::with_capacity(indices.len());
+                    for (i, idx) in indices.into_iter().enumerate() {
+                        let v = values.get(i).cloned().unwrap_or(Value::NIL);
+                        assigned.push(self.try_compiled_method_or_interpret(
+                            target.clone(),
+                            method,
+                            vec![idx, v],
+                        )?);
+                    }
+                    return Ok(Value::array(assigned));
+                }
                 self.try_compiled_method_or_interpret(target, method, vec![index, value])
             }
             n => Err(RuntimeError::new(format!(
@@ -341,6 +359,17 @@ impl Interpreter {
         Some(self.core_subscript(target.clone(), idx.clone(), true))
     }
 
+    /// Whether a subscript index is a slice (several indices) rather than one
+    /// key: a non-itemized list, a `Seq` or a `Range`.
+    // Cost: O(1).
+    fn is_slice_index(index: &Value) -> bool {
+        match index.view() {
+            ValueView::Array(_, kind) => !kind.is_itemized(),
+            ValueView::Seq(_) | ValueView::LazyList(_) => true,
+            _ => index.is_range(),
+        }
+    }
+
     /// Run the native subscript opcode for one (target, index) pair.
     fn core_subscript(
         &mut self,
@@ -349,8 +378,13 @@ impl Interpreter {
         is_positional: bool,
     ) -> Result<Value, RuntimeError> {
         // A user candidate probed for the element an assignment addresses
-        // (`vm_user_subscript_lvalue`): note the index it delegated with.
-        if let Some(capture) = self.dispatch.subscript_lvalue_capture.as_mut() {
+        // (`vm_user_subscript_lvalue`): note the index it delegated with. The
+        // first delegation is the one: a slice index runs this routine again
+        // per element, which must not replace the slice with its last
+        // element (`@a[0.5, 1.5] = <S Z>` on Array::Rounded, #20310).
+        if let Some(capture) = self.dispatch.subscript_lvalue_capture.as_mut()
+            && capture.is_none()
+        {
             *capture = Some(index.clone());
         }
         // The ordinary `@a[$i]` read (`haystack.AT-POS($i)` in a binary
