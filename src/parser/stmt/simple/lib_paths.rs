@@ -210,6 +210,14 @@ fn absolute_parse_time_lib_path(path: String) -> String {
 /// literals, and path-method chains rooted at a compile-time path —
 /// `$?FILE` (the unit's own file) or `$*PROGRAM` — through `.IO`, `.Str`,
 /// `.parent(N)`, `.add`/`.child` and `.sibling`.
+/// Whether the parse folds `expr`, one `use lib` argument, to its path
+/// (see [`extract_lib_path`]): then the parse applied it to its own search
+/// path when it reached the `use`.
+// Cost: O(n), n = length of the method chain.
+pub(super) fn is_parse_time_lib_path(expr: &Expr) -> bool {
+    extract_lib_path(expr).is_some()
+}
+
 fn extract_lib_path(expr: &Expr) -> Option<String> {
     let program = PROGRAM_PATH.with(|p| p.borrow().clone());
     let file = parser_source_file().or_else(|| program.clone());

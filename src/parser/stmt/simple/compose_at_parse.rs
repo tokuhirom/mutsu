@@ -97,18 +97,11 @@ fn is_declarative(stmt: &Stmt) -> bool {
                 && hash_key_type.as_deref().is_none_or(type_resolves)
                 && is_type.as_deref().is_none_or(type_resolves)
                 && unknown_traits.is_empty()
-                && default.as_ref().is_none_or(is_constant)
-                && is_default.as_ref().is_none_or(is_constant)
+                && default.as_ref().is_none_or(is_closed)
+                && is_default.as_ref().is_none_or(is_closed)
         }
         _ => false,
     }
-}
-
-/// Whether `expr`, an attribute's default, is a literal: one that reads
-/// nothing of the unit, so the parse-time compose evaluates it the same.
-// Cost: O(1).
-fn is_constant(expr: &Expr) -> bool {
-    matches!(expr, Expr::Literal(_))
 }
 
 /// Whether every parameter of a signature names only types the parse-time
@@ -118,8 +111,8 @@ fn is_constant(expr: &Expr) -> bool {
 fn params_resolve(params: &[ParamDef]) -> bool {
     params.iter().all(|param| {
         param.type_constraint.as_deref().is_none_or(type_resolves)
-            && param.default.as_ref().is_none_or(is_constant)
-            && param.where_constraint.is_none()
+            && param.default.as_ref().is_none_or(is_closed)
+            && param.where_constraint.as_deref().is_none_or(is_closed)
             && param.sub_signature.as_deref().is_none_or(params_resolve)
             && param
                 .outer_sub_signature
@@ -157,4 +150,38 @@ fn type_resolves(name: &str) -> bool {
         || crate::parser::statement_package_name().is_some_and(|package| {
             crate::compile_time_loader::composed_package(&format!("{package}::{name}"))
         })
+}
+
+/// Whether `expr`, a default or a parameter's `where` constraint, reaches
+/// nothing of the unit: no variable, routine or term, only literals, core
+/// types and constants, methods and operators (`where *.not`, `= 0`,
+/// `has Bool $.b`'s seeded `Bool`). The parse-time compose then evaluates it
+/// the same.
+// Cost: O(n), n = size of `expr`.
+fn is_closed(expr: &Expr) -> bool {
+    use crate::ast_visit::{NameKind, Visit, walk_expr};
+    struct Reach(bool);
+    impl<'ast> Visit<'ast> for Reach {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            if !self.0 {
+                walk_expr(self, expr);
+            }
+        }
+        fn visit_name(&mut self, name: &str, kind: NameKind) {
+            self.0 |= match kind {
+                NameKind::Method | NameKind::Operator => false,
+                NameKind::Type => !crate::known_types::is_known_type_constraint(name),
+                // A type object (an attribute's seeded default) or a core
+                // constant.
+                NameKind::Term => {
+                    !crate::known_types::is_known_type_constraint(name)
+                        && !matches!(name, "True" | "False" | "Nil" | "Inf" | "NaN" | "Empty")
+                }
+                _ => true,
+            };
+        }
+    }
+    let mut reach = Reach(false);
+    reach.visit_expr(expr);
+    !reach.0
 }

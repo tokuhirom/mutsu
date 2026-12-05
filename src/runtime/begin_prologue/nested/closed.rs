@@ -385,6 +385,10 @@ impl<'ast> Visit<'ast> for Escapes {
                 | Stmt::Package { .. }
                 | Stmt::ClassDecl { .. }
                 | Stmt::VarDecl { is_our: true, .. }
+                // An `END` the body registers outlives the `BEGIN` and reads
+                // its lexicals when the program ends, which a parse-time run
+                // does not keep for it.
+                | Stmt::Phaser { kind: crate::ast::PhaserKind::End, .. }
         )
             || (self.bare && matches!(stmt, Stmt::VarDecl { .. }));
         if !self.found {
