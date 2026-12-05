@@ -175,35 +175,6 @@ impl Interpreter {
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
-        // Guard for the whole "lever A" native block below — see
-        // `native_lever_a_user_override`'s doc comment (mut path twin of the
-        // non-mut guard in `try_compiled_method_or_interpret_inner`).
-        let lever_a_blocked = self.native_lever_a_user_override_sym(&target, method_sym);
-        // ADR-0068 §20: the native readers below walk the receiver with nothing
-        // held, so a shared Array/Hash receiver is read through a snapshot. The
-        // fallback at the end keeps the live receiver: it may write back.
-        let snapshot = crate::value::container_read::snapshot_read_receiver(method, &target);
-        let native_target = snapshot.as_ref().unwrap_or(&target);
-        // A real mutable Array's `.Seq` yields its element containers, so it
-        // must reach the VM-aware producer before the pure structural coercion
-        // snapshots the elements.
-        if !lever_a_blocked
-            && args.is_empty()
-            && method == "Seq"
-            && !self.native_lever_a_user_override_sym(native_target, method_sym)
-            && let Some(result) =
-                self.try_element_container_producer(native_target, method, &args)?
-        {
-            return Ok(result);
-        }
-        // Native `.Seq` coercion for the remaining structural receivers.
-        if !lever_a_blocked
-            && args.is_empty()
-            && method == "Seq"
-            && let Some(result) = crate::builtins::seq_coerce::to_seq_structural(native_target)
-        {
-            return Ok(result);
-        }
         // TODO: compile to bytecode — native/Buf/Failure method fork, mut (ledger §1).
         // User-defined methods run as bytecode (compiled at registration or on
         // demand above); what remains is native receiver dispatch blocked on
