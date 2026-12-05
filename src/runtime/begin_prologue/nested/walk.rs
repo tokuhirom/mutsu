@@ -41,6 +41,43 @@ impl Walker<'_> {
         frame: Frame,
         pre: impl FnOnce(&mut Self),
     ) {
+        // A `will begin` group has no scope of its own. Expose its declaration
+        // and phasers to this list's walk so their BEGIN effects can be lifted
+        // in source order with the other BEGINs in the enclosing block.
+        if list.iter().any(|stmt| {
+            matches!(stmt, Stmt::SyntheticBlock(inner) if super::super::is_will_begin_group(inner))
+        }) {
+            let mut expanded = Vec::with_capacity(list.len());
+            for stmt in std::mem::take(list) {
+                match stmt {
+                    Stmt::SyntheticBlock(inner)
+                        if super::super::is_will_begin_group(&inner) =>
+                    {
+                        let mut members = inner.into_iter();
+                        let decl = members.next().expect("will begin group has a declaration");
+                        let name = match &decl {
+                            Stmt::VarDecl { name, .. } => name.clone(),
+                            _ => unreachable!("will begin group starts with a declaration"),
+                        };
+                        expanded.push(decl);
+                        for mut member in members {
+                            if let Stmt::Phaser {
+                                kind: PhaserKind::Begin,
+                                body,
+                                ..
+                            } = &mut member
+                                && let [Stmt::Given { topic, .. }] = body.as_mut_slice()
+                            {
+                                *topic = Expr::Var(name.clone());
+                            }
+                            expanded.push(member);
+                        }
+                    }
+                    other => expanded.push(other),
+                }
+            }
+            *list = expanded;
+        }
         self.frames.push(frame);
         pre(self);
         let len = list.len();
