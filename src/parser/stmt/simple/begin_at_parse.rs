@@ -6,6 +6,7 @@
 //! (§7.17), and a later `use` still loads at parse time. Any other `BEGIN` keeps its prologue position, and a `use` after it
 //! loads in the prologue too, so no module runs ahead of it (§7.6).
 
+use super::begin_trace::{trace_kept, trace_prologue_effect};
 use crate::ast::{PhaserKind, Stmt};
 
 thread_local! {
@@ -433,24 +434,6 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     }
 }
 
-/// Report, under `MUTSU_TRACE=begin`, a unit-level `BEGIN` the parse leaves in
-/// the BEGIN-time prologue, and why: the measurement ADR-20166 §2.4's close
-/// condition reads.
-// Cost: O(1) unless tracing; O(n) then, n = size of `body`.
-fn trace_kept(body: &[Stmt], nested: bool, why: &str) {
-    if !crate::trace::is_enabled("begin") {
-        return;
-    }
-    let mut shown = format!("{body:?}");
-    shown.truncate(shown.floor_char_boundary(160));
-    crate::trace::trace_log!(
-        "begin",
-        "kept in the prologue ({why}{}): {} {shown}",
-        if nested { ", nested" } else { "" },
-        super::parser_source_file().unwrap_or_default()
-    );
-}
-
 /// The unit's top-level `sub` declarations, by name (see [`UNIT_SUB_NAMES`]).
 pub(in crate::parser) type UnitSubs = Vec<(crate::symbol::Symbol, Option<Box<Stmt>>)>;
 
@@ -573,6 +556,7 @@ pub(in crate::parser) fn note_unit_prologue_effects_of(stmt: &Stmt) {
         && super::prologue_effects::has_prologue_effect(stmt, skip_begins)
     {
         UNIT_PROLOGUE_EFFECT_SEEN.with(|seen| seen.set(true));
+        trace_prologue_effect(stmt);
     }
 }
 
