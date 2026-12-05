@@ -512,7 +512,7 @@ fn use_stmt_condition_free(use_stmt: &Stmt) -> bool {
     )
 }
 
-/// The positional arguments of a `use` whose elements are all literals, as
+/// The positional arguments of a `use` whose elements are known at parse time, as
 /// the values its `sub EXPORT` receives (an `ArrayLiteral` is the list the
 /// `use` flattens into positional arguments). `None` when one has to be
 /// evaluated.
@@ -525,6 +525,7 @@ fn literal_use_args(arg: &Expr) -> Option<Vec<crate::value::Value>> {
     let value_of = |item: &Expr| match item.peel_parens() {
         Expr::Literal(value) => Some(value.clone()),
         Expr::CodeVar(name) => super::super::simple::begin_scope_vars::code_arg_value(name),
+        Expr::Var(name) => super::super::simple::begin_at_parse::begin_time_value(name),
         _ => None,
     };
     match arg.peel_parens() {
