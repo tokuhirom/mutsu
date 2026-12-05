@@ -256,9 +256,18 @@ struct CodeElementAliases<'a>(&'a [String]);
 
 impl crate::ast_visit::VisitMut for CodeElementAliases<'_> {
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
-        // The group's initializer (`@__destructure_tmp__ = EXPR`) is read
-        // before the elements exist: a `&b` in it names something else.
-        if matches!(stmt, Stmt::VarDecl { name, .. } if name.contains("__destructure_tmp__")) {
+        // An initializer (a group's `@__destructure_tmp__ = EXPR`, or the
+        // aliased `&b = EXPR` itself) is read before the elements exist: a
+        // `&b` in it names something else.
+        let initializer = match stmt {
+            Stmt::VarDecl { name, .. } => name.contains("__destructure_tmp__"),
+            Stmt::Assign { name, .. } => self
+                .0
+                .iter()
+                .any(|declared| *name == Interpreter::declared_run_name(declared)),
+            _ => false,
+        };
+        if initializer {
             return;
         }
         crate::ast_visit::walk_stmt_mut(self, stmt);
