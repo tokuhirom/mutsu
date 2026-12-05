@@ -30,7 +30,12 @@ impl CompileTimeLoader for Interpreter {
         // The same `use`s the prologue preloads: not a pragma, `Test`, a
         // `:from<...>` compunit, a `:if` load or one whose arguments feed a
         // `sub EXPORT`.
-        let Some(module) = crate::compiler::begin_use::parse_time_loadable_use(request) else {
+        let Some(module) = crate::compiler::begin_use::preloadable_use_shape(
+            request.module,
+            request.tags,
+            request.has_condition,
+            request.has_arg && request.literal_args.is_none(),
+        ) else {
             self.reserve_module_end_slot(request);
             return LoadOutcome::NotTaken;
         };
