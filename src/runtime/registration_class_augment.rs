@@ -198,7 +198,7 @@ impl Interpreter {
                 .module_load_stack
                 .last()
                 .map(|module| Symbol::intern(module))
-                .unwrap_or_else(|| self.current_package_sym())
+                .unwrap_or_else(|| Symbol::intern(name))
         } else {
             self.current_package_sym()
         };
