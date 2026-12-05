@@ -128,7 +128,9 @@ impl<'ast> Visit<'ast> for Finder {
 
 /// A `use` whose prologue effect no `BEGIN` that may run at parse time can
 /// observe: a language version, a pragma that only steers the parse or the
-/// compiler, and `Test`, whose load defines routines and prints nothing.
+/// compiler (the ones the compiler compiles to nothing: `nqp`, `soft`,
+/// `customtrait`, `oo`, `class`), and `Test`, whose load defines routines
+/// and prints nothing.
 // Cost: O(1).
 fn is_inert_pragma(module: &str) -> bool {
     module.starts_with("v6")
@@ -148,5 +150,10 @@ fn is_inert_pragma(module: &str) -> bool {
                 | "MONKEY-BARS"
                 | "MONKEY-SHINE"
                 | "MONKEY-BRAINS"
+                | "nqp"
+                | "soft"
+                | "customtrait"
+                | "oo"
+                | "class"
         )
 }
