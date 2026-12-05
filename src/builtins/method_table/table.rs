@@ -386,13 +386,21 @@ pub(crate) fn owner_rows_at(
 /// of an owner a shapeless receiver's rows are found under.
 // Cost: O(|owner|) to find its symbol, plus O(m), m = the owner's rows of the name.
 pub(crate) fn owner_declares(owner: &str, method: Symbol) -> bool {
-    let Some(name) = name_index(method) else {
-        return false;
-    };
     // Building the name's groups interns every owner a row of it names, so
     // an owner the symbol table does not know has none of them.
-    owner_groups(name);
-    Symbol::lookup(owner).is_some_and(|owner| owner_rows_named(owner, name).next().is_some())
+    name_index(method).is_some_and(|name| {
+        owner_groups(name);
+        Symbol::lookup(owner).is_some_and(|owner| owner_rows_named(owner, name).next().is_some())
+    })
+}
+
+/// [`owner_declares`] for an owner already interned.
+// Cost: as [`owner_declares`], less the symbol lookup.
+pub(crate) fn owner_declares_sym(owner: Symbol, method: Symbol) -> bool {
+    name_index(method).is_some_and(|name| {
+        owner_groups(name);
+        owner_rows_named(owner, name).next().is_some()
+    })
 }
 
 /// The roles mixed into `target` (a `Mixin`) that are catalog owners with a
