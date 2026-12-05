@@ -1166,6 +1166,7 @@ pub(crate) use crate::op_names as helpers_ops;
 pub(crate) use helpers_method_body::method_body_key;
 mod helpers_phaser_try;
 mod helpers_phasers;
+mod phaser_import_scope;
 mod helpers_placeholder_binds;
 mod helpers_stmt_analysis;
 mod helpers_sub_body;
