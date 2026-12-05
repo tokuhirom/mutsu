@@ -61,6 +61,7 @@ pub(crate) use instances::objat::objat_str;
 pub(crate) use instances::rakuast_node::children as rakuast_children;
 mod io_concurrency;
 pub(crate) mod lazy_pull;
+mod lazy_pull_hyper;
 mod lazy_refusal;
 pub(crate) mod lazy_stream;
 mod mutating;
@@ -128,8 +129,8 @@ pub(crate) use ctors_mop::{ENUM_HOW_OWNERS, MOP_OWNERS, mop_declares};
 pub(crate) use dispatch::try_dispatch;
 pub(crate) use dispatch::{
     admits, answer, answer_as, answer_shapeless, cool_text_for_shapeless, invoke, invoke_base,
-    invoke_in, invoke_mro, invoke_mro_late, invoke_mut, invoke_on_inert_scalar, invoke_owner,
-    invoke_owner_raw, shapeless_row, try_dispatch_in,
+    invoke_in, invoke_mro, invoke_mro_late, invoke_mro_syms, invoke_mut, invoke_on_inert_scalar,
+    invoke_owner, invoke_owner_raw, shapeless_row, try_dispatch_in,
 };
 pub(crate) use implicit_named::{strip_undeclared_nameds, strip_undeclared_nameds_sym};
 pub(crate) use mutating::owners_of as mut_owners_of;
@@ -143,9 +144,9 @@ use table::all_rows;
 pub(crate) use table::names_a_mut_row;
 use table::names_any_row;
 pub(crate) use table::{
-    Receiver, RowId, base_row, max_row_arity, names_a_row, owner_declares, owner_has_row,
-    owner_row, owner_row_names, owner_rows_at, resolve, row, row_arity_range, shape_has_row,
-    some_row_binds_named,
+    Receiver, RowId, base_row, max_row_arity, names_a_row, owner_declares, owner_declares_sym,
+    owner_has_row, owner_row, owner_row_names, owner_rows_at, resolve, row, row_arity_range,
+    shape_has_row, some_row_binds_named,
 };
 pub(crate) use table::{class_method_named, class_method_owner};
 pub(crate) use unadmitted::invoke_unadmitted;

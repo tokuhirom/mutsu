@@ -6009,3 +6009,28 @@ Two gaps in the rows were found and closed:
 
 `t/types/coercion/coercion-one-caller-shapes.t` and
 `t/io/io-path-subclass-mro.t` pin the shapes.
+
+### 9.208 Slice 5: the `.Seq` and `.iterator` checks (2026-12-04)
+
+`refactor/11276-seq-iterator-interceptors` removes the next name checks of
+the same lever-A block (§9.207). The compiled-call and mut-tail paths ran
+`method == "Seq"` twice: the element-container producer, then the
+structural `seq_coerce::to_seq_structural`. The compiled-call path also ran
+`try_native_iterator_construct` for `.iterator`. The `Any.Seq` late row
+(`dispatch_seq_coercion`, which starts with the same `to_seq_structural`) and
+the `Any.iterator` row (`dispatch_iterator_method`) already answer those
+shapes. That includes an `Array`'s element containers: `for @a.Seq { $_ *= 10 }`
+writes the array either way. So the checks, `try_native_iterator_construct`
+and the now-unused `native_base::seq_payload` are deleted. With them goes the
+mut-tail path's lever-A guard and receiver snapshot, which nothing read any
+more.
+
+One shape had no row path. `.Seq` of a finite list marked `.lazy`
+(`(1, 2, 3).lazy.Seq`) is a `LazyList`. `Seq` is in `lazy_pull::reifies`, so
+the lazy step reified it before the row ran, and `.is-lazy` became `False`.
+Only the VM's structural check had kept it lazy. `Any.Seq` now has a pull
+(`lazy_pull::seq`) that answers through the same
+`to_seq_structural` rule and declines for every other lazy receiver. The
+`hyper`/`race` pulls moved to `lazy_pull_hyper.rs`, so `lazy_pull.rs` shrinks
+rather than grows. `t/collections/lazy-seq/seq-iterator-row-shapes.t` pins
+the shapes.

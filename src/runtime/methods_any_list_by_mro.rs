@@ -11,82 +11,87 @@
 
 use super::*;
 
-/// The methods whose `Any` rows answer by the receiver's MRO.
-const ANY_LIST_BY_MRO: [&str; 72] = [
-    "are",
-    "nl-out",
-    "chomp",
-    "pending",
-    "say",
-    "print",
-    "put",
-    "note",
-    "printf",
-    "sprintf",
-    "shape",
-    "return-rw",
-    "polymod",
-    "can",
-    "does",
-    "list",
-    "Array",
-    "elems",
-    "Setty",
-    "Baggy",
-    "Mixy",
-    "toggle",
-    "tree",
-    "is-lazy",
-    "rotate",
-    "join",
-    "Seq",
-    "List",
-    "Set",
-    "SetHash",
-    "Bag",
-    "BagHash",
-    "Mix",
-    "MixHash",
-    "Map",
-    "Hash",
-    "hash",
-    "slice",
-    "take",
-    "new-from-pairs",
-    "any",
-    "all",
-    "one",
-    "none",
-    "min",
-    "max",
-    "minmax",
-    "minpairs",
-    "maxpairs",
-    "sort",
-    "unique",
-    "repeated",
-    "map",
-    "flatmap",
-    "deepmap",
-    "duckmap",
-    "nodemap",
-    "grep",
-    "first",
-    "reduce",
-    "produce",
-    "iterator",
-    "eager",
-    "squish",
-    "rotor",
-    "skip",
-    "collate",
-    "classify",
-    "categorize",
-    "classify-list",
-    "categorize-list",
-    // `Any.reverse` (`self.list.reverse`) of an instance is its twin's (#13819).
-    "reverse",
-];
+/// The methods whose `Any` rows answer by the receiver's MRO. A `match`, so
+/// the test is a jump on the length and a few compares, not a scan.
+// Cost: O(1).
+fn is_any_list_by_mro(method: &str) -> bool {
+    matches!(
+        method,
+        "are"
+            | "nl-out"
+            | "chomp"
+            | "pending"
+            | "say"
+            | "print"
+            | "put"
+            | "note"
+            | "printf"
+            | "sprintf"
+            | "shape"
+            | "return-rw"
+            | "polymod"
+            | "can"
+            | "does"
+            | "list"
+            | "Array"
+            | "elems"
+            | "Setty"
+            | "Baggy"
+            | "Mixy"
+            | "toggle"
+            | "tree"
+            | "is-lazy"
+            | "rotate"
+            | "join"
+            | "Seq"
+            | "List"
+            | "Set"
+            | "SetHash"
+            | "Bag"
+            | "BagHash"
+            | "Mix"
+            | "MixHash"
+            | "Map"
+            | "Hash"
+            | "hash"
+            | "slice"
+            | "take"
+            | "new-from-pairs"
+            | "any"
+            | "all"
+            | "one"
+            | "none"
+            | "min"
+            | "max"
+            | "minmax"
+            | "minpairs"
+            | "maxpairs"
+            | "sort"
+            | "unique"
+            | "repeated"
+            | "map"
+            | "flatmap"
+            | "deepmap"
+            | "duckmap"
+            | "nodemap"
+            | "grep"
+            | "first"
+            | "reduce"
+            | "produce"
+            | "iterator"
+            | "eager"
+            | "squish"
+            | "rotor"
+            | "skip"
+            | "collate"
+            | "classify"
+            | "categorize"
+            | "classify-list"
+            | "categorize-list"
+            // `Any.reverse` (`self.list.reverse`) of an instance is its twin's (#13819).
+            | "reverse"
+    )
+}
 
 impl Interpreter {
     /// Answer one of `Any`'s iteration methods from the first row of the
@@ -100,32 +105,86 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if self.any_list_method_declines(target, method, args) {
+            return None;
+        }
+        let mro = self.classhow_mro_unhidden_names(target);
+        let owners: Vec<&str> = mro.iter().map(String::as_str).collect();
+        crate::builtins::method_table::invoke_mro(self, &owners, method, args, target)
+    }
+
+    /// [`Self::any_list_method_by_mro`] for a built-in value the VM's native
+    /// entry could not answer (`@a.Set`, `@a.first(...)`): the same guarded
+    /// row walk, over the catalogued MRO of the value's type, so the call does
+    /// not fall back to the by-name dispatcher (#20296). `None` for an
+    /// instance, a type object, a mixin or a junction (their MRO is the
+    /// registry's, which the by-name path reads), for a `Seq` or lazy list
+    /// (the general entry consumes or pulls it first), and for a type the
+    /// catalog does not list.
+    // Cost: O(1) to find the MRO (one catalog lookup), plus
+    // `any_list_method_by_mro`'s guards and `invoke_mro`'s own cost.
+    pub(crate) fn any_list_method_of_builtin_value(
+        &mut self,
+        target: &Value,
+        method_sym: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let method = method_sym.as_str();
+        if matches!(
+            target.view(),
+            ValueView::Instance { .. }
+                | ValueView::Package(_)
+                | ValueView::Mixin(..)
+                | ValueView::Junction { .. }
+                // A `Seq` is consumed, and a lazy list pulled, by the general
+                // entry before any method of it runs.
+                | ValueView::Seq(_)
+                | ValueView::LazyList(_)
+        ) || self.any_list_method_declines(target, method, args)
+        {
+            return None;
+        }
+        let owners = crate::builtin_types::catalog::builtin_type_mro_syms(
+            crate::value::type_name::value_type_name(target),
+        )?;
+        crate::builtins::method_table::invoke_mro_syms(
+            self,
+            &owners,
+            method_sym,
+            args,
+            target,
+        )
+    }
+
+    /// The calls [`Self::any_list_method_by_mro`] leaves to other paths.
+    // Cost: O(1) to test the name.
+    fn any_list_method_declines(&self, target: &Value, method: &str, args: &[Value]) -> bool {
         // A junction's methods autothread elsewhere, except the ones the
         // junction answers itself: `Mu`'s (`does`, `can`, the printing
         // routines, which write the junction's own gist or `Str`) and `map`
         // (ADR-11276 §9.151).
-        if !ANY_LIST_BY_MRO.contains(&method)
+        if !is_any_list_by_mro(method)
             || (matches!(target.view(), ValueView::Junction { .. })
                 && Self::junction_invocant_autothreads(method))
         {
-            return None;
+            return true;
         }
         // An `is Pair` or quant-hash subclass answers its base's methods on
         // the value it carries (`native_base::redirect`), not `Any`'s on itself.
         if crate::builtins::native_base::has_collection_payload(target)
             && crate::builtins::native_base::redirect(target, method).is_some()
         {
-            return None;
+            return true;
         }
         // `Mu.say`/`print`/`put`/`note` take no argument; a call with some is a
         // class acting as `$*OUT` (its own `print`), answered by the cascade.
         if matches!(method, "say" | "print" | "put" | "note") && !args.is_empty() {
-            return None;
+            return true;
         }
         // `.^can($name)` / `.^does($type)` is the HOW's two-argument call
         // (`$obj.HOW.can($obj, $name)`), answered by the metaobject.
         if matches!(method, "can" | "does") && args.len() != 1 {
-            return None;
+            return true;
         }
         // The list coercions of every receiver but a `Supply` keep the
         // answers of the native paths and of the cascades after this walk;
@@ -133,11 +192,9 @@ impl Interpreter {
         if matches!(method, "list" | "Array")
             && !matches!(target.view(), ValueView::Instance { class_name, .. } if crate::value::supply_class::is_supply_class(class_name))
         {
-            return None;
+            return true;
         }
-        let mro = self.classhow_mro_unhidden_names(target);
-        let owners: Vec<&str> = mro.iter().map(String::as_str).collect();
-        crate::builtins::method_table::invoke_mro(self, &owners, method, args, target)
+        false
     }
 
     /// `Any.flatmap`: `.map(...)` with each mapper result flattened one level.

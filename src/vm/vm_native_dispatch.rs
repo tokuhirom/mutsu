@@ -161,8 +161,18 @@ impl Interpreter {
         };
         let snapshot = crate::value::container_read::snapshot_read_receiver(method_name, target);
         let target = snapshot.as_ref().unwrap_or(target);
-        let result = self.try_native_method_raw(target, method_sym, args)?;
-        Some(self.settle_native_warning(result))
+        if let Some(result) = self.try_native_method_raw(target, method_sym, args) {
+            return Some(self.settle_native_warning(result));
+        }
+        // `Any`'s iteration and coercion rows are owner-only, so the table's
+        // shape lookup above does not reach them; ask them the way the by-name
+        // dispatcher would, without its fallback (#20296). An `augment`ed
+        // built-in type keeps its user method (the table step asks this veto
+        // only once a row matched).
+        if self.native_lever_a_user_override_sym(target, method_sym) {
+            return None;
+        }
+        self.any_list_method_of_builtin_value(target, method_sym, args)
     }
 
     /// Settle a resumable warning a pure native method returned, at its raise

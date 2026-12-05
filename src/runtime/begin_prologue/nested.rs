@@ -65,6 +65,7 @@
 
 mod cell_ast;
 mod closed;
+mod string_eval;
 mod code_uses;
 pub(super) use cell_ast::slot_read;
 mod decl_regex;
