@@ -1,0 +1,1 @@
+`use M $name` now loads and runs `sub EXPORT` when the parser reaches it if an earlier parse-time `BEGIN` set the unit variable `$name`. The hook receives that value before later source is parsed, matching Rakudo.

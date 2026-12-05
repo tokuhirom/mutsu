@@ -438,6 +438,16 @@ impl Interpreter {
         key
     }
 
+    /// A parse-time `use` has a unique site even when its argument's run-time
+    /// value differs from the value a preceding `BEGIN` left at parse time.
+    // Cost: O(|module| + log(site)) for a site, else O(|module| + arguments).
+    fn parse_time_hook_key(module: &str, args: &[Value], site: u32) -> String {
+        if site == 0 {
+            return Self::hook_replay_key(module, args);
+        }
+        format!("{module}\u{1e}{site}")
+    }
+
     /// Keep `result`, the map the hook of `module` returned for `args`, when
     /// an `EVAL` pre-run is running it.
     // Cost: O(1) when not recording; else one key build and table write.
@@ -470,7 +480,8 @@ impl Interpreter {
             return false;
         }
         let reached_importer = crate::runtime::compile_time_use::take_hook_reached_importer();
-        let key = Self::hook_replay_key(module, args);
+        let site = self.module.parse_time_hook_site;
+        let key = Self::parse_time_hook_key(module, args, site);
         let mut generated = std::mem::take(&mut self.module.pending_generated_lexicals);
         // A `use` inside a block loads under a preload scope: a declaration
         // the hook merged into the unit (`set-unit`) belongs to the unit, not
@@ -491,7 +502,6 @@ impl Interpreter {
         if reached_importer || crate::runtime::compile_time_use::parse_is_for_ast() {
             return true;
         }
-        let site = self.module.parse_time_hook_site;
         self.module
             .parse_time_hook_results
             .entry(key)
@@ -509,8 +519,9 @@ impl Interpreter {
             .parse_time_hook_results
             .iter()
             .filter(|(key, _)| {
-                key.strip_prefix(module)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('\u{1f}'))
+                key.strip_prefix(module).is_some_and(|rest| {
+                    rest.is_empty() || rest.starts_with(['\u{1f}', '\u{1e}'])
+                })
             })
             .flat_map(|(_, queue)| queue.iter())
             .any(|(_, map, _)| Self::export_map_binds(map, "&MAIN"))
@@ -553,7 +564,7 @@ impl Interpreter {
         if self.module.parse_time_hook_results.is_empty() {
             return None;
         }
-        let key = Self::hook_replay_key(module, args);
+        let key = Self::parse_time_hook_key(module, args, site);
         let queue = self.module.parse_time_hook_results.get_mut(&key)?;
         if site != 0 {
             return queue

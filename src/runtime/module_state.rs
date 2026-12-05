@@ -645,8 +645,8 @@ pub(crate) struct ModuleState {
     /// Whether a hook run now records its map in `eval_hook_results`.
     pub(crate) eval_hook_recording: bool,
     /// What each `sub EXPORT` hook returned when its `use` loaded the module
-    /// at parse time (ADR-17558 slice 2b), by module and `use` arguments
-    /// (`hook_replay_key`), one entry per parse-time run in source order. The
+    /// at parse time (ADR-17558 slice 2b), by parse site when one exists,
+    /// otherwise by module and `use` arguments. The
     /// `use`'s import in position installs the oldest entry instead of
     /// running the hook a second time (`rerun_module_export`).
     pub(crate) parse_time_hook_results:
