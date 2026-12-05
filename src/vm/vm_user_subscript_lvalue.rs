@@ -80,6 +80,13 @@ impl Interpreter {
         result?;
         match captured {
             Some(Some(index)) => {
+                // The CORE routine got a `Seq` (`index.map(*.round)`) as its
+                // positional slice; the native store takes a slice as a List.
+                let index = if matches!(index.view(), ValueView::Seq(_)) {
+                    Value::array(crate::runtime::utils::value_to_list(&index))
+                } else {
+                    index
+                };
                 let top = self.stack.len() - 1;
                 self.stack[top] = index;
             }

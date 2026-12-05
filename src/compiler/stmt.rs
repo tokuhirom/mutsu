@@ -4432,8 +4432,10 @@ impl Compiler {
                 kind: PhaserKind::Begin,
                 body,
                 scope,
+                bare,
                 ..
             } => {
+                let body = &*Self::phaser_scoped_body(body, *bare);
                 // BEGIN runs at compile time; an error thrown inside it is wrapped
                 // in X::Comp::BeginTime (same mechanism as CHECK — the
                 // CheckPhaserStart/End opcodes raise the `check_phaser_depth`
@@ -4455,8 +4457,10 @@ impl Compiler {
             Stmt::Phaser {
                 kind: PhaserKind::Init | PhaserKind::Enter,
                 body,
+                bare,
                 ..
             } => {
+                let body = &*Self::phaser_scoped_body(body, *bare);
                 // INIT runs at run start, ENTER on block entry — neither is a
                 // compile-time phaser, so their errors are NOT X::Comp::BeginTime.
                 // ENTER at top-level scope compiles inline (in sub/method/closure

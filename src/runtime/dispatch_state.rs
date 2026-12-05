@@ -399,6 +399,10 @@ impl DispatchState {
             // parent (stub hoisted, then defined) does not re-raise
             // X::Redeclaration when the thread re-executes the block.
             registered_stub_decl_sites: self.registered_stub_decl_sites.clone(),
+            // `samewith` is lexical (it re-dispatches `&?ROUTINE`): a block
+            // the routine hands to a worker (`.hyper.map`, `start`) still
+            // re-dispatches that routine there (#20311).
+            samewith_context_stack: self.samewith_context_stack.last().cloned().into_iter().collect(),
             ..Default::default()
         }
     }
