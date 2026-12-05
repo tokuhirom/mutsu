@@ -120,6 +120,14 @@ impl Interpreter {
         // for each of its variables.
         // (A nested one would declare into its own scope, not the unit's.)
         let declares = if nested { Vec::new() } else { Self::begin_declared_vars(begin) };
+        // A `Str.AST` unit lowers its declaration through RakuAST, whose
+        // shape the code element's alias does not reach: such a `BEGIN`
+        // waits for that unit's own prologue.
+        // TODO: alias the element in the RakuAST-lowered shape too, so a
+        // `.AST` unit's declaring BEGIN of a code variable runs at parse time.
+        if is_ast_unit_parse() && declares.iter().any(|name| name.starts_with('&')) {
+            return BeginOutcome::NotTaken;
+        }
         // The names the run assigns them under (a code element's alias).
         let declares_run: Vec<String> = declares.iter().map(|name| Self::declared_run_name(name)).collect();
         // A nested one reaches the plain `my` variables of the scopes around
