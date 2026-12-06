@@ -1854,12 +1854,12 @@ impl Interpreter {
                         return Ok(());
                     }
                 }
-                // Native fast path for the Iterator protocol on a self-contained
-                // array-backed iterator (ledger §1: native receiver dispatch ->
-                // Interpreter-native). `$it.pull-one` etc. compile to CallMethodMut, so the
-                // index-advancing dispatch lands here.
+                // Enter the common native dispatch early for Iterator rows;
+                // an advancing pull must not pay the general method path.
                 if modifier.is_none()
-                    && let Some(result) = self.try_native_iterator(&target, method, &args)
+                    && !skip_native
+                    && Self::native_iterator_row_available(&target, method_sym, &args)
+                    && let Some(result) = self.try_native_method(&target, method_sym, &args)
                 {
                     crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "native");
                     self.stack.push(result?);

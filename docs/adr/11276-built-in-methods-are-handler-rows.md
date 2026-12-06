@@ -6034,3 +6034,21 @@ Only the VM's structural check had kept it lazy. `Any.Seq` now has a pull
 `hyper`/`race` pulls moved to `lazy_pull_hyper.rs`, so `lazy_pull.rs` shrinks
 rather than grows. `t/collections/lazy-seq/seq-iterator-row-shapes.t` pins
 the shapes.
+
+### 9.209 Slice 5: the Iterator protocol's common native entry (2026-12-06)
+
+`refactor/11276-next-row-slice` removes the VM-only
+`try_native_iterator` probe from both method opcodes. The built-in
+`Iterator` and `PredictiveIterator` protocol rows are `OWNER_ONLY`, so the
+shape lookup in `try_native_method` cannot reach them. The common native
+entry now asks those owners for a row before the general receiver step, with
+the augment/wrap veto. The opcode paths still check user declarations before
+that entry; their shadow query now distinguishes a built-in iterator's own
+owner row from the `Iterator` role's registered defaults. The defaults do not
+override the native row. Both opcodes enter the common native dispatch early
+only when an Iterator owner has a row for the call, so `pull-one` does not pay
+for the general method path. The `CallMethodMut`
+iterator site lane's debug cross-check counts that common entry's answers.
+
+`t/collections/lazy-seq/iterator-protocol-common-entry.t` pins named and
+temporary iterators, predictive counts and the iterator identity rows.

@@ -1,6 +1,41 @@
 use super::*;
 
 impl Interpreter {
+    /// Whether the receiver has a built-in Iterator protocol row at this
+    /// arity. Both method opcodes use this to enter the common native dispatch
+    /// before their slower general paths.
+    // Cost: O(o + a), o = Iterator owners (at most two), a = arguments.
+    pub(super) fn native_iterator_row_available(
+        target: &Value,
+        method: crate::symbol::Symbol,
+        args: &[Value],
+    ) -> bool {
+        if !matches!(
+            target.receiver_shape(),
+            Some(
+                crate::value::DispatchShape::Iterator
+                    | crate::value::DispatchShape::PredictiveIterator
+            )
+        ) {
+            return false;
+        }
+        let Some(owners) = crate::builtins::method_table::opaque_owners_of(target) else {
+            return false;
+        };
+        let arity = args
+            .iter()
+            .filter(|arg| !arg.is_string_pair_value())
+            .count();
+        owners.iter().any(|owner| {
+            crate::builtins::method_table::owner_row(
+                crate::symbol::Symbol::intern(owner),
+                method,
+                arity,
+            )
+            .is_some()
+        })
+    }
+
     /// Dispatch a pure native method, then settle any resumable warning it
     /// raised *at the raise site*.
     ///
@@ -25,6 +60,30 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let _region = crate::profile::enter(crate::profile::Region::NativeBuiltin);
+        // A built-in iterator's protocol rows are owner-only. Resolve them at
+        // this common native entry so both method opcodes take the same path.
+        // A user augment or wrapper still takes precedence; the Iterator
+        // role's own defaults do not shadow a built-in iterator's rows.
+        if matches!(
+            target.receiver_shape(),
+            Some(
+                crate::value::DispatchShape::Iterator
+                    | crate::value::DispatchShape::PredictiveIterator
+            )
+        ) && !self.native_lever_a_user_override_sym(target, method_sym)
+            && let Some(owners) = crate::builtins::method_table::opaque_owners_of(target)
+            && let Some(answer) = crate::builtins::method_table::invoke_owner(
+                self,
+                owners,
+                method_sym.as_str(),
+                args,
+                || target.clone(),
+            )
+        {
+            #[cfg(debug_assertions)]
+            super::vm_iterator_site_lane::note_native_iterator_answer();
+            return Some(self.settle_native_warning(answer));
+        }
         // The receiver step (ADR-11276 §2.4, `method_table::receiver_step`):
         // a container is transparent, a hash-like receiver and a `Match`
         // answer `Any`'s `self.list.METHOD` methods on their list, an enum

@@ -2,7 +2,7 @@
 //!
 //! `$it.pull-one` on one of mutsu's built-in iterators is answered by a row
 //! of the `Iterator` / `PredictiveIterator` roles found by its owner
-//! (`try_native_iterator`, ADR-11276 §9.126). Those rows are `OWNER_ONLY`, so
+//! (`try_native_method`, ADR-11276 §9.126). Those rows are `OWNER_ONLY`, so
 //! the method-table lane (`vm_method_site_lane`) never reaches them and every
 //! call ran the full `CallMethodMut` path first: ~14,000 instructions of
 //! probes (accessor and constructor lanes, proto bodies, the user-shadow
@@ -27,7 +27,7 @@
 //! - the method is none the full path inspects by name before its native
 //!   probe, and no user method, accessor, `augment` or `handles`/`FALLBACK`
 //!   shadows it (`user_shadows_builtin`, `native_lever_a_user_override_sym`:
-//!   the checks the full path itself makes in front of `try_native_iterator`).
+//!   the checks the full path itself makes in front of the iterator row).
 //!
 //! The last two checks depend only on the method, the receiver's shape and the
 //! registry, so the site's memo (`CompiledCode::method_sites`) keeps the
@@ -37,7 +37,7 @@
 //!
 //! The row advances the iterator, so the answer cannot be computed twice and
 //! compared. Debug builds instead run only the full path and assert that it was
-//! answered by `try_native_iterator`: a probe added to the full path later that
+//! answered by the native iterator row: a probe added to the full path later that
 //! claims one of these calls fails CI's `debug-tap` job.
 
 use super::vm_method_site_lane::{SiteLaneAnswer, pack, payload_matches, payload_row};
@@ -46,12 +46,12 @@ use crate::builtins::method_table::{self, Receiver, RowFlags, RowId};
 
 #[cfg(debug_assertions)]
 thread_local! {
-    /// Debug builds: how many calls `try_native_iterator` has answered on this
+    /// Debug builds: how many calls the native iterator row has answered on this
     /// thread (see the module docs).
     static NATIVE_ITERATOR_ANSWERS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Debug builds: count one call `try_native_iterator` answered.
+/// Debug builds: count one call the native iterator row answered.
 // Cost: O(1).
 #[cfg(debug_assertions)]
 pub(super) fn note_native_iterator_answer() {
@@ -173,7 +173,7 @@ impl Interpreter {
 
     /// Debug builds: run the full path for the `CallMethodMut` at
     /// `code.ops[ip]`, which the lane would have answered with `row`, and
-    /// assert that `try_native_iterator` answered it (see the module docs).
+    /// assert that the native iterator row answered it (see the module docs).
     #[cfg(debug_assertions)]
     pub(super) fn check_iterator_site_lane(
         &mut self,
@@ -187,7 +187,7 @@ impl Interpreter {
         debug_assert!(
             full.is_err() || after > before,
             "the Iterator lane would answer .{} with row {} at ip {ip}, but the full \
-             CallMethodMut path did not reach try_native_iterator -- a probe the lane \
+             CallMethodMut path did not reach the native iterator row -- a probe the lane \
              skips now claims this call",
             Self::const_str(
                 code,
