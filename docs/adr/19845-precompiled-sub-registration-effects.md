@@ -97,6 +97,8 @@ shadowing and repeated loads in one process. `MUTSU_PRECOMP_VERIFY=1` must
 continue to verify the compiled section; it additionally checks the recorded
 effect shape against fresh selection where selection has no Raku side effect.
 The test suite and roast whitelist run with replay enabled and disabled.
+`MUTSU_REGISTRATION_REPLAY=0` disables effect recording and replay for a
+same-binary A/B run without changing the compiled cache behavior.
 
 The performance verdict is a warm-cache callgrind run on a non-incremental
 release build, paired against current `main` and with the first run after each
