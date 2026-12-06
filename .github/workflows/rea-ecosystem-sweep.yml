@@ -15,6 +15,14 @@ on:
         description: Timeout per test file in seconds
         type: number
         default: 120
+      prefix:
+        description: Optional single-letter target prefix
+        type: string
+        default: ''
+      only:
+        description: Optional comma- or space-separated exact target names
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -25,6 +33,22 @@ jobs:
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Plan REA-only targets
+        env:
+          PREFIX: ${{ inputs.prefix }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "$PREFIX" ]; then args+=(--prefix "$PREFIX"); fi
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          python3 scripts/ecosystem-rea-plan.py "${args[@]}" | tee rea-plan.json
+      - name: Upload target plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rea-only-plan-${{ github.run_id }}
+          path: rea-plan.json
+          retention-days: 30
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
       - name: Build mutsu
         run: cargo build --release
@@ -44,13 +68,21 @@ jobs:
           JOBS: ${{ inputs.jobs }}
           ATTEMPTS: ${{ inputs.attempts }}
           FILE_TIMEOUT: ${{ inputs.file_timeout }}
+          PREFIX: ${{ inputs.prefix }}
+          ONLY: ${{ inputs.only }}
           MUTSU_BIN: target/release/mutsu
         run: |
           set -euo pipefail
           export MUTSU_ECO_HOST="gha-${ImageOS:-ubuntu}-$(nproc)c"
-          scripts/ecosystem-sweep.py --rea-only --output-dir rea-results \
+          args=(--rea-only --output-dir rea-results)
+          if [ -n "$PREFIX" ]; then args+=(--prefix "$PREFIX"); fi
+          if [ -n "$ONLY" ]; then
+            while IFS= read -r name; do args+=(--only "$name"); done < <(printf '%s' "$ONLY" | tr ',' ' ' | xargs -n1)
+          else
+            args+=(--all)
+          fi
+          scripts/ecosystem-sweep.py "${args[@]}" \
             --jobs "$JOBS" --attempts "$ATTEMPTS" --timeout "$FILE_TIMEOUT"
-          python3 -c 'import sys; sys.path.insert(0,"scripts"); import ecosystem_common as e; i=e.load_index(); print("REA-only targets:", len(i.rea_targets))'
           cp -a "$HOME/.cache/mutsu-ecosystem/index" rea-results/index
           git rev-parse HEAD > rea-results/mutsu-commit.txt
           raku --version > rea-results/rakudo-version.txt
