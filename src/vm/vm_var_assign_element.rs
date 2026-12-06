@@ -581,7 +581,9 @@ impl Interpreter {
             return Ok(());
         }
         // A package-block `my %h` reached from one of the package's routines
-        // lives in the package store, which every path below is blind to.
+        // lives in the package store. That is a Named place, so the wrapper
+        // supplies it to the remaining by-name paths below. A routine's own
+        // declared `my %h` is a Slot place and needs no temporary env binding.
         //
         // ADR-0068: the element read (`existing_element_container`) and the
         // store below walk and restructure a container that other threads
@@ -597,15 +599,13 @@ impl Interpreter {
         // process stash, as a whole `%*ENV = ...` is (#16559).
         let process_env = self.process_hash_store_begin(Self::const_str(code, name_idx));
         let result = self.with_package_lexical_seeded(code, name_idx, |vm| {
-            vm.with_own_container_seeded(code, name_idx, target_slot, |vm| {
-                vm.exec_index_assign_expr_named_op_unseeded(
-                    code,
-                    name_idx,
-                    is_positional,
-                    target_slot,
-                    element_share,
-                )
-            })
+            vm.exec_index_assign_expr_named_op_unseeded(
+                code,
+                name_idx,
+                is_positional,
+                target_slot,
+                element_share,
+            )
         });
         if process_env && result.is_ok() {
             self.publish_process_hash_store();

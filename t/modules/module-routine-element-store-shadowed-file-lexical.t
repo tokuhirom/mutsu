@@ -8,10 +8,11 @@ use lib $?FILE.IO.parent(2).add('lib').Str;
 
 use ShadowedFileLexicals;
 
-plan 6;
+plan 7;
 
 is push-own(), '2/2', 'a push to the routine-local array';
 is key-own(), 1, 'a key store to the routine-local hash';
+is key-own-twice(), 'a,b', 'successive key stores stay in the routine-local slot';
 is index-own(), 1, 'an element store to the routine-local array';
 is typed-key-own('k'), 'k', 'a key store to a routine-local typed hash';
 is file-sizes(), '0/0', "the file-scope containers stayed empty";

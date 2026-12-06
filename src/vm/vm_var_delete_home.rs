@@ -1,23 +1,17 @@
 //! The temporary env view `:delete` runs over.
 //!
-//! The delete handler (`exec_delete_index_named_op_inner`) resolves its
-//! container out of `env[var_name]` and writes it back by name. A variable
-//! whose container does not live there as a plain Hash/Array (a scalar-held
-//! one in a local slot, a compunit's file-scope `@`/`%`, an `our` variable, a
-//! `:=`-bound cell, a for-bound Scalar wrapper, a `Mixin`, a lazy array) is
-//! therefore exposed in env for the duration of the op ([`Interpreter::enter_delete_home`])
-//! and handed back to its real home afterwards ([`Interpreter::exit_delete_home`]).
-//!
-//! One type owns that dance so the handler is "enter, delete, exit"; replacing
-//! the by-name reads of the inner handler with a resolved container (ADR-14632
-//! follow-up, #14701) then only has to change this type.
+//! The delete handler addresses a [`StorePlace`]: a declared local uses its
+//! slot, while a free, package, or aliased target resolves by name. The
+//! latter may need a temporary env view of its real home. A bound cell,
+//! Scalar wrapper, or Mixin can also need temporary unwrapping at either
+//! place. This type owns that enter/delete/exit operation.
 
 use super::*;
 use crate::value::ContainerCell;
 use crate::vm::StorePlace;
 
-/// What [`Interpreter::enter_delete_home`] changed in env, to be undone by
-/// [`Interpreter::exit_delete_home`].
+/// What [`Interpreter::enter_delete_home`] changed at the target place, to be
+/// restored by [`Interpreter::exit_delete_home`].
 pub(super) struct DeleteHome {
     /// Where the op finds its container: the declaring slot of a local, else
     /// the name. A compunit's file-scope or an `our` variable is always `Named`.
@@ -32,7 +26,7 @@ pub(super) struct DeleteHome {
 }
 
 impl Interpreter {
-    /// Expose the container of `var_name` in env for `:delete`.
+    /// Expose the container of `var_name` at its resolved place for `:delete`.
     // Cost: O(1) beyond the lazy-array reify of `reify_array_for_index`
     // (bounded by the touched index) and the slot sync.
     pub(super) fn enter_delete_home(
@@ -182,7 +176,7 @@ impl Interpreter {
         })
     }
 
-    /// Hand the container `:delete` mutated in env back to its real home and
+    /// Hand the container `:delete` mutated at its place back to its real home and
     /// restore what [`Self::enter_delete_home`] displaced.
     // Cost: O(1), plus the pad of a lazy array's trimmed prefix.
     pub(super) fn exit_delete_home(
