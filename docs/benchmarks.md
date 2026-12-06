@@ -35,6 +35,11 @@ mutsu's own JIT-on vs JIT-off comparison (seconds and counter charts), never as 
 
 ### Adding a benchmark
 
+Add a permanent suite entry when a performance gap needs ongoing measurement,
+such as a difficult optimization with several iterations. A reported slow case
+can be measured with a focused, temporary workload while fixing it; the report
+alone does not require a new benchmark in the suite.
+
 - Keep it **deterministic** and **self-checking** (print a checksum).
 - Give it a **warm timed section** (next heading): the workload is a `sub workload()` that returns
   its checksum line; two untimed runs, then the timed third, printing `bench-section-seconds:`.
