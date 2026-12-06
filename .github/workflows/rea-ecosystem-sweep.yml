@@ -56,9 +56,21 @@ jobs:
           CARGO_PROFILE_RELEASE_DEBUG: "false"
       - name: Install bubblewrap
         run: |
+          set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap
-          bwrap --unshare-all --ro-bind / / --dev /dev --proc /proc --die-with-parent true
+          probe() {
+            bwrap --unshare-all --ro-bind / / --dev /dev --proc /proc \
+              --die-with-parent true
+          }
+          if ! probe; then
+            echo "bwrap probe failed; relaxing kernel.apparmor_restrict_unprivileged_userns"
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+            probe || {
+              echo "::error::bwrap does not work on this runner; refusing to measure unsandboxed"
+              exit 1
+            }
+          fi
       - name: Install Rakudo
         run: |
           .agents/skills/install-raku/install-raku.sh
