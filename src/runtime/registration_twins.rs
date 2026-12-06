@@ -44,6 +44,7 @@ impl Interpreter {
             .is_some_and(|unit| unit == &package)
             && self.routine_stack.is_empty()
             && self.block_scope_depth == 0
+            && self.env().get("__mutsu_in_eval").is_none_or(|flag| !flag.truthy())
             && self.dispatch.rewritten_unit_candidates.is_none()
             && self.env().get(&format!("&{name}")).is_none()
             && !self.imported_routine_alias_in_scope(name)
@@ -94,23 +95,23 @@ impl Interpreter {
         fingerprint: u64,
         name: Symbol,
         params: &[crate::ast::ParamDef],
-    ) -> bool {
+    ) -> Option<Vec<Symbol>> {
         let code_key = std::ptr::from_ref(code) as usize;
         if self.dispatch.registered_multi_twin_code != Some(code_key) {
-            return false;
+            return None;
         }
         let Some(entries) = self
             .dispatch
             .registered_multi_twins
             .remove(&(code_key, fingerprint, name))
         else {
-            return false;
+            return None;
         };
         let Some((_, first)) = entries.first() else {
-            return false;
+            return None;
         };
         if first.param_defs.len() != params.len() {
-            return false;
+            return None;
         }
         let package = self.current_package();
         for (written, installed) in params.iter().zip(&first.param_defs) {
@@ -119,15 +120,18 @@ impl Interpreter {
                 self.resolve_method_type_name(&package, &name)
             });
             if now != installed.type_constraint {
-                return false;
+                return None;
             }
         }
         let routines = self.routines();
-        entries.iter().all(|(key, recorded)| {
-            routines
-                .functions
-                .get(key)
-                .is_some_and(|current| Arc::ptr_eq(current, recorded))
-        })
+        entries
+            .iter()
+            .all(|(key, recorded)| {
+                routines
+                    .functions
+                    .get(key)
+                    .is_some_and(|current| Arc::ptr_eq(current, recorded))
+            })
+            .then(|| entries.iter().map(|(key, _)| *key).collect())
     }
 }

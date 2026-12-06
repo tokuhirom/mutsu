@@ -374,6 +374,8 @@ impl Interpreter {
                 && site_fp.is_some()
                 && name_chunk.is_none()
                 && !resolved_name.contains(':')
+                && !self.current_package_is_global_name()
+                && !Self::is_monkey_see_no_eval_routine(&resolved_name)
                 && !*supersede
                 && !*is_test_assertion
                 && *scope != crate::ast::SubScope::Our
@@ -425,14 +427,12 @@ impl Interpreter {
             // Compile-time declaration fingerprint for this site (absent for a
             // runtime-resolved `name_expr` sub), enabling the idempotent
             // re-registration fast path inside `register_sub_decl_fp`.
-            let reused_twin = !is_hoisted_pass
-                && static_multi_twin
-                && self.take_multi_twin(code, site_fp.unwrap_or_default(), *name, param_defs);
-            let outcome = if reused_twin {
+            let reused_twin = (!is_hoisted_pass && static_multi_twin)
+                .then(|| self.take_multi_twin(code, site_fp.unwrap_or_default(), *name, param_defs))
+                .flatten();
+            let outcome = if let Some(multi_keys) = reused_twin {
                 self.note_registration_callable_id(&self.current_package(), &resolved_name);
-                crate::runtime::registration_sub::SubRegisterOutcome::Installed {
-                    multi_keys: Vec::new(),
-                }
+                crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }
             } else {
                 self.loan_env_for(|i| {
                     i.register_compiled_sub_decl(

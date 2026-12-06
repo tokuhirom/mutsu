@@ -12,7 +12,6 @@ custom traits, altered type aliases, nested scopes and changed registry
 entries take the ordinary registration path.
 
 On a warm precompiled `use Test` with a non-incremental profiling build,
-callgrind's inclusive sub-registration cost fell from 7.23M to 6.44M
-instructions. The module's total fell from 26.83M to 26.05M. This is one
-slice of #19845; its remaining registration and export work still needs the
-proposed guarded effect replay in ADR-19845.
+callgrind's inclusive sub-registration cost fell from 7.23M to 6.57M
+instructions. The module's total fell from 26.83M to 26.15M. This is one
+slice of #19845; registration and export work remain for the campaign.
