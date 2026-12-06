@@ -630,12 +630,65 @@ impl Interpreter {
             self.absolutify_unit_name(&unit_name)
         };
         let saved_source_file = crate::parser::set_parser_source_file(Some(file_spelling));
-        // `context => $ctx` names a scope the running frame's static link
-        // cannot express (a `PseudoStash` does not carry a frame's lexicals
-        // yet), so such a snippet resolves through the whole caller chain, as
-        // every lookup did before ADR-12529 phase 3 gave frames a static link.
-        // TODO: resolve `$ctx`'s own lexical scope instead; the whole chain
-        // also shows the names of every frame between `$ctx` and this EVAL.
+        // A CALLER:: context carries the frame it selected, including its
+        // lexical environment and slot-only locals. Keep the current env as
+        // the parent so imports and runtime facilities remain available, but
+        // place the selected frame's own and captured lexicals in the
+        // innermost tier. File lexicals stay in the compilation-unit store;
+        // copying a dynamic caller's same-named env value would shadow them
+        // (#13604).
+        let context_frame = context_arg
+            .as_ref()
+            .and_then(|ctx| self.eval_context_frame(ctx));
+        let explicit_frame_context = context_frame.is_some();
+        let selected_lexicals: Vec<(Symbol, Value)> = context_frame
+            .map(|frame| {
+                let source_code = frame
+                    .routine
+                    .as_ref()
+                    .map(|routine| routine.code)
+                    .filter(|code| *code != 0)
+                    .or_else(|| frame.flushed_frame.map(|(code, _)| code))
+                    .map(|code| {
+                        // SAFETY: the context points at a live callframe. Its
+                        // routine's CompiledCode remains alive until that
+                        // callframe returns.
+                        unsafe {
+                            &*(code as *const crate::opcode::CompiledCode)
+                        }
+                    });
+                let mut selected = std::collections::HashMap::new();
+                for (name, value) in frame.env.flattened_static_view().iter() {
+                    if !crate::env::is_eval_context_lexical(&name.resolve()) {
+                        continue;
+                    }
+                    if source_code.is_none_or(|code| {
+                        let has_declared_slot = code
+                            .locals_sym
+                            .iter()
+                            .enumerate()
+                            .any(|(slot, local)| local == name && code.declares_slot(slot));
+                        let uppercase_scalar = name.as_str().chars().next().is_some_and(char::is_uppercase);
+                        has_declared_slot
+                            || (!uppercase_scalar && code.my_declared_sym.contains(name))
+                            || (code.free_var_syms.contains(name)
+                                && frame.env.frame_capture_holds_name(
+                                    name.as_str(),
+                                    Some(*name),
+                                ))
+                    }) {
+                        selected.insert(*name, value.clone());
+                    }
+                }
+                selected.into_iter().collect()
+            })
+            .unwrap_or_default();
+        let names = selected_lexicals.iter().map(|(name, _)| *name).collect();
+        let saved_context_lexicals = if explicit_frame_context {
+            self.module.eval_context_lexicals.replace(names)
+        } else {
+            self.module.eval_context_lexicals.take()
+        };
         let run = |interp: &mut Self| {
             if check_only {
                 interp.eval_eval_string_check_only(&code)
@@ -650,9 +703,12 @@ impl Interpreter {
             .as_ref()
             .map(|ctx| self.eval_context_flushed(ctx))
             .unwrap_or_default();
-        let env_before_context = (!context_flushed.is_empty()).then(|| {
+        let env_before_context = explicit_frame_context.then(|| {
             let saved = self.env.clone();
             let mut env = crate::env::Env::scoped_child(saved.clone());
+            for (sym, value) in &selected_lexicals {
+                env.insert_sym(*sym, value.clone());
+            }
             for (sym, value) in &context_flushed {
                 env.insert_sym(*sym, value.clone());
             }
@@ -667,12 +723,14 @@ impl Interpreter {
         if let Some(saved) = env_before_context {
             // What the snippet assigned to those names belongs to the caller's
             // variables, which live in slots.
-            let changed = self.write_back_context_flushed(&context_flushed, context_frame);
+            let mut changed = self.write_back_context_flushed(&selected_lexicals, context_frame);
+            changed.extend(self.write_back_context_flushed(&context_flushed, context_frame));
             self.env = saved;
             for (sym, value) in changed {
                 self.env.insert_sym(sym, value);
             }
         }
+        self.module.eval_context_lexicals = saved_context_lexicals;
         // Left before the compile-failure handling below: a snippet that
         // never compiled has no running frame of its own.
         self.routine_stack.side.leave(side_frames_saved);

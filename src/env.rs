@@ -220,6 +220,24 @@ pub(crate) fn is_plain_user_lexical(name: &str) -> bool {
     }
 }
 
+/// User lexical names that a selected EVAL context may carry. An uppercase
+/// initial can name a scalar, array, hash or code lexical as well as a type;
+/// all of them belong to the selected static scope. Qualified names are
+/// package bindings and retain their ordinary package resolution.
+#[inline]
+pub(crate) fn is_eval_context_lexical(name: &str) -> bool {
+    if crate::qualified::is_qualified_str(name) {
+        return false;
+    }
+    if is_plain_user_lexical(name) {
+        return true;
+    }
+    name.trim_start_matches(['$', '@', '%', '&', '\\'])
+        .chars()
+        .next()
+        .is_some_and(char::is_uppercase)
+}
+
 /// [`is_plain_user_lexical`], also accepting an uppercase-initial term key
 /// (`\U`, a sigilless binding or constant): the term namespace holds no type
 /// names, so the case check that keeps a type `U` apart from a scalar `$U` has

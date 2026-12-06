@@ -216,6 +216,11 @@ impl UndeclaredVars<'_> {
     /// setting only.
     // Cost: O(d) hash probes, d = env tiers.
     pub(super) fn env_declares(&self, name: &str) -> bool {
+        if let Some(names) = &self.interp.module.eval_context_lexicals
+            && crate::env::is_eval_context_lexical(name)
+        {
+            return names.contains(&crate::symbol::Symbol::intern(name));
+        }
         self.interp.env().contains_key(name) && !self.interp.repl_unit_hides(name)
     }
 
@@ -224,6 +229,9 @@ impl UndeclaredVars<'_> {
     /// env does not hold a lexical declared after the call yet (#10511).
     // Cost: O(|name|).
     pub(super) fn caller_scope_declares(&self, name: &str) -> bool {
+        if let Some(names) = &self.interp.module.eval_context_lexicals {
+            return names.contains(&crate::symbol::Symbol::intern(name));
+        }
         self.caller_code().is_some_and(|code| code.eval_scope_names.contains(name))
     }
 

@@ -1086,6 +1086,20 @@ impl Interpreter {
     /// for it. Asking the symbol whether the name is qualified is a memoized
     /// flag read.
     pub(crate) fn unit_lexical_slot(&self, name: &str, name_sym: Option<Symbol>) -> Option<Value> {
+        // An EVAL mainline resolves a name from the lexical frame selected at
+        // its call site. A same-named file lexical belongs to an outer scope
+        // and must not intercept either the read or the matching write.
+        if self.routine_stack().len() <= self.module.eval_unit_routine_depth
+            && self
+                .module
+                .eval_context_lexicals
+                .as_ref()
+                .is_some_and(|names| {
+                    names.contains(&name_sym.unwrap_or_else(|| Symbol::intern(name)))
+                })
+        {
+            return None;
+        }
         // A sub called through the code object its declaring activation
         // made reads that activation's cells from its capture (#12692).
         if self.env().frame_capture_holds_name(name, name_sym) {

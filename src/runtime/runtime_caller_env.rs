@@ -124,7 +124,7 @@ impl Interpreter {
             synthetic: false,
             eval_frame: false,
             routine_depth: self.routine_stack.len(),
-            flushed_frame: (!flushed.is_empty()).then_some(frame),
+            flushed_frame: (frame.0 != 0).then_some(frame),
             flushed,
         });
     }
