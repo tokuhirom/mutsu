@@ -443,19 +443,13 @@ pub(crate) fn module_decl(input: &str) -> PResult<'_, Stmt> {
 /// other errors it reports have not yet been checked against real grammars in
 /// declaration bodies, so they stay deferred to match time for now.
 fn reject_attribute_in_regex_decl(pattern: &str) -> Result<(), PError> {
-    let Err(err) = crate::runtime::regex_parse::validate_regex_structurally(pattern) else {
+    let Some(symbol) = crate::regex_source_scan::regex_declaration_attribute(pattern) else {
         return Ok(());
     };
-    let Some(ex) = err.exception else {
-        return Ok(());
-    };
-    let is_attribute_error = matches!(
-        ex.view(),
-        crate::value::ValueView::Instance { class_name, .. }
-            if class_name.resolve() == "X::Attribute::Regex"
-    );
-    if is_attribute_error {
-        return Err(PError::fatal_with_exception(err.message.into_owned(), ex));
-    }
-    Ok(())
+    let message = crate::regex_source_scan::regex_attribute_error_message(&symbol);
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    attrs.insert("symbol".to_string(), Value::str(symbol));
+    let ex = Value::make_instance(Symbol::intern("X::Attribute::Regex"), attrs);
+    Err(PError::fatal_with_exception(message, Box::new(ex)))
 }

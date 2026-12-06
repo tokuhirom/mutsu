@@ -1110,9 +1110,7 @@ pub(super) fn check_missing_class_operator(content: &str) -> Result<(), RuntimeE
 }
 
 pub(super) fn make_attribute_regex_error(symbol: &str) -> RuntimeError {
-    let msg = format!(
-        "Attribute '{symbol}' not available inside of a regex, since regexes are methods on the Cursor class. Consider storing the attribute in a lexical, and using that in the regex."
-    );
+    let msg = crate::regex_source_scan::regex_attribute_error_message(symbol);
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     attrs.insert("symbol".to_string(), Value::str(symbol.to_string()));
@@ -1138,22 +1136,7 @@ pub(super) fn make_hash_reserved_error() -> RuntimeError {
 /// an attribute used within a larger expression (`{ say $!a }`, `<?{ $!a }>`).
 // Cost: O(n), n = the length of `code`.
 pub(super) fn find_bare_attribute_statement(code: &str) -> Option<String> {
-    code.split(';').map(str::trim).find_map(|stmt| {
-        let mut chars = stmt.chars();
-        let sigil = chars.next()?;
-        if !matches!(sigil, '$' | '@' | '%') || chars.next() != Some('!') {
-            return None;
-        }
-        let name = chars.as_str();
-        let is_name = name
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphabetic() || c == '_')
-            && name
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
-        is_name.then(|| stmt.to_string())
-    })
+    crate::regex_source_scan::bare_regex_code_attribute(code)
 }
 
 /// Whether `name` is a known regex inline adverb (`:i`, `:ignorecase`, ...).
