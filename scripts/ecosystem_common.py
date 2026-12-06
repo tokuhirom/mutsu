@@ -266,6 +266,7 @@ class Index:
 
     def __init__(self, targets: dict, dists: dict, provides: dict, snapshot: dict):
         self.targets = targets
+        self.rea_targets = {}
         self.dists = dists
         self.provides = provides
         self.snapshot = snapshot
@@ -330,7 +331,15 @@ def load_index(cache_dir: str = CACHE_DIR, *, refresh: bool = False,
         all_entries.extend(rea)
     provides = _provides_by_module(all_entries)
     snapshot["modules"] = len(provides)
-    return Index(targets, dists, provides, snapshot)
+    index = Index(targets, dists, provides, snapshot)
+    if with_rea:
+        rea_targets = _latest_by_name(rea)
+        index.rea_targets = {name: entry for name, entry in rea_targets.items()
+                             if name not in targets}
+        index.rea_members = set(rea_targets)
+    else:
+        index.rea_members = set()
+    return index
 
 
 # --- tarball cache -----------------------------------------------------------
