@@ -171,6 +171,15 @@ impl Interpreter {
         ) {
             return None;
         }
+        // `Any` rows may need to inspect a user list or an Iterable element
+        // before a pure row can answer. Their handlers decline ordinary
+        // receivers; the name index keeps unrelated calls off the row.
+        if let Some(row) = crate::builtins::method_table::preemptive_any_row(method_sym, args.len())
+            && let Some(answer) =
+                crate::builtins::method_table::invoke_preemptive_any_row(row, self, target, args)
+        {
+            return Some(self.settle_native_warning(answer));
+        }
         if let Some(result) = self.try_hash_list_element_producer(target, method_sym, args) {
             return Some(Ok(result));
         }
@@ -278,41 +287,6 @@ impl Interpreter {
         method_sym: crate::symbol::Symbol,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        // `(C.new, 9).flat` reads the `iterator` of an `Iterable` element
-        // (#15322); the pure flattener cannot, so expand those elements first.
-        // A `List`'s `.flat` defers that to its pull instead (#15962).
-        if method_sym == crate::sym!("flat")
-            && args.is_empty()
-            && !matches!(
-                target.view(),
-                ValueView::Array(
-                    _,
-                    crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
-                )
-            )
-            && Self::flat_may_hold_iterable_instance(target)
-            && !match self.user_shadows_builtin(target, method_sym, args, false) {
-                Ok(shadows) => shadows,
-                Err(e) => return Some(Err(e)),
-            }
-        {
-            // The pure flattener answers what is left: the expanded list
-            // holds no instance any more, and one that holds an instance with
-            // no elements of its own (or a `Mixin`) flattens as a plain item.
-            return match self.expand_iterable_instances(target) {
-                Ok(Some(expanded)) => crate::builtins::method_table::flat_list(&expanded, &[]),
-                Ok(None) => crate::builtins::method_table::flat_list(target, &[]),
-                Err(err) => Some(Err(err)),
-            };
-        }
-        // `Any.kv`/`.pairs`/... are `self.list.<method>`: an object that
-        // overrides `list` answers from that list, not as one item.
-        if let Some(view) = self
-            .try_any_list_view_method(target, method_sym.as_str(), args)
-            .transpose()
-        {
-            return Some(view);
-        }
         // `as_str`, not `resolve`: see `native_method_0arg`. An owned copy of
         // an already-`&'static str` per native method call.
         let method_name: &str = method_sym.as_str();
