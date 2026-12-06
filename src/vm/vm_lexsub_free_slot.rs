@@ -16,8 +16,8 @@
 //! `GetLexFree { slot, .. }` (`CompiledCode::lexsub_free_slot_plan`). The
 //! slot holds the binding or, as every call opens its frame, Nil:
 //!
-//! - **Nil**: take the running sub's alias binding from the env
-//!   (`lexsub_alias_binding`) -- or, for a sub declared at the mainline or in
+//! - **Nil**: take the running sub's binding selected at call entry
+//!   (`lexsub_call_cell`) -- or, for a sub declared at the mainline or in
 //!   a bare block, the cell ADR-0024 captured into its unit-lexical bucket,
 //!   also fixed for the call -- unless a probe the by-name chain asks ahead of
 //!   the alias could answer instead (the guards below, a frame linked to a
@@ -41,10 +41,10 @@
 //! alias: a constant is never rebound, so the slot keeps whatever the call's
 //! first by-name read answered.
 //!
-//! The slot is per frame by construction, so recursion, threads and a sub
-//! that escaped its declaring activation need no bookkeeping: a call through
-//! a code object that captured its activation fails the capture test and
-//! reads by name, as before.
+//! The slot is per frame by construction. Call entry selects a live declaring
+//! activation, the latest registration for an escaped sub, or a code value's
+//! captured alias. A code value whose own activation capture answers first
+//! still reads by name when the capture guard requires it.
 
 use super::*;
 use crate::opcode::LexFreeKind;
@@ -52,8 +52,8 @@ use crate::opcode::LexFreeKind;
 impl Interpreter {
     /// Execute `GetLexFree { slot, name_idx, kind }`.
     // Cost: O(l) on a filled slot, l = names of the running `for` parameters
-    // (the guards); on the first read of a call O(l + a + d), a = the sub's
-    // aliases, d = env chain depth; otherwise the by-name read of `kind`.
+    // (the guards); on the first read of a call O(l + v), v = the sub's free
+    // variables; otherwise the by-name read of `kind`.
     pub(super) fn exec_get_lex_free_op(
         &mut self,
         code: &CompiledCode,
@@ -237,8 +237,8 @@ impl Interpreter {
     /// either behind one of those tests or cannot hold a routine's `my`
     /// lexical that the declaring routine shadows; a debug build checks the
     /// answer against the chain on every first read.
-    // Cost: O(l + a + d), l = running `for` parameter names, a = the sub's
-    // aliases, d = env chain depth.
+    // Cost: O(l + v), l = running `for` parameter names, v = the sub's
+    // free-variable cells selected at call entry.
     fn lex_free_binding(
         &self,
         code: &CompiledCode,
@@ -253,8 +253,17 @@ impl Interpreter {
         {
             return None;
         }
-        let binding = match self.lexsub_alias_binding(name, Some(name_sym)) {
+        let binding = match self.lexsub_call_cell(name_sym) {
             Some(cell) => cell.clone(),
+            // A code value with its own declaring-activation capture takes
+            // the by-name capture path. It must not borrow a same-named unit
+            // routine's bucket when this call has no direct cell.
+            None if self.routine_stack().last().is_some_and(|frame| {
+                self.lexicals.lexsub_code_captures.contains_key(&frame.code)
+            }) =>
+            {
+                return None;
+            }
             // A mainline or bare-block sub: its ADR-0024 capture.
             None => self
                 .active_unit_lexical_entry()
