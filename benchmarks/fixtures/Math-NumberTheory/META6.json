@@ -1,0 +1,47 @@
+{
+    "name": "Math::NumberTheory",
+    "description": "Raku package for number theory functions.",
+    "version": "0.1.4",
+    "raku": "6.d",
+    "authors": [
+        "Anton Antonov"
+    ],
+    "auth": "zef:antononcube",
+    "build-depends": [],
+    "provides": {
+        "Math::NumberTheory": "lib/Math/NumberTheory.rakumod",
+        "Math::NumberTheory::Constants": "lib/Math/NumberTheory/Constants.rakumod",
+        "Math::NumberTheory::ContinuedFraction": "lib/Math/NumberTheory/ContinuedFraction.rakumod",
+        "Math::NumberTheory::Expansions": "lib/Math/NumberTheory/Expansions.rakumod",
+        "Math::NumberTheory::Fibonacci": "lib/Math/NumberTheory/Fibonacci.rakumod",
+        "Math::NumberTheory::Utilities": "lib/Math/NumberTheory/Utilities.rakumod"
+    },
+    "license": "Artistic-2.0",
+    "tags": [
+        "chinese remainder",
+        "continued fraction",
+        "divisor sigma",
+        "euler phi",
+        "happy number",
+        "gaussian integers",
+        "kronecker delta",
+        "integer digits",
+        "liouville lambda",
+        "math",
+        "moebius mu",
+        "number theory",
+        "number expansion",
+        "number",
+        "phi number system",
+        "power mod",
+        "prime omega",
+        "prime number",
+        "prime",
+        "primes",
+        "primitive root",
+        "real digits",
+        "totient"
+    ],
+    "api": "1",
+    "source-url": "https://github.com/antononcube/Raku-Math-NumberTheory.git"
+}
