@@ -3331,6 +3331,19 @@ impl Env {
         self.untombstone(key);
     }
 
+    /// Hide a lexical that belongs to a deeper source scope while a handler
+    /// executes with the environment captured at its installation site.
+    /// Unlike `remove_sym`, the mask is needed even when the captured parent
+    /// has no such key: a static fallback may otherwise find the later binding.
+    // Cost: O(1) expected.
+    pub(crate) fn mask_sym(&mut self, key: Symbol) {
+        crate::symbol::mark_tier_key(key);
+        self.cow_mut().remove(&key);
+        self.tombstones
+            .get_or_insert_with(Default::default)
+            .insert(key);
+    }
+
     pub fn remove_sym(&mut self, key: Symbol) -> Option<Value> {
         if key == file_key() {
             // Flat: the key is gone. Scoped: the tombstone below stops the

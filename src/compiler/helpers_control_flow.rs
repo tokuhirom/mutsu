@@ -1,5 +1,6 @@
 use super::*;
 use crate::ast::CallArg;
+use std::sync::Arc;
 
 impl Compiler {
     /// Check if the body uses @_ or %_ legacy argument variables.
@@ -1306,6 +1307,7 @@ impl Compiler {
             catch_start: 0,
             control_start: 0,
             body_end: 0,
+            visible_locals: Arc::from([]),
             explicit_catch: has_explicit_catch,
             catch_value,
             resume_safe,
@@ -1462,6 +1464,51 @@ impl Compiler {
         // too: rakudo's `try { $f }` throws an unhandled `$f` (#19910).
         if traps {
             self.code.emit(OpCode::ThrowIfFailure);
+        }
+        // The handler is compiled after the protected body, but executes in
+        // this scope. The active scope frames identify visible declarations;
+        // local_map also retains names from closed nested blocks.
+        if control_stmts.is_some() {
+            let mut names = std::collections::HashMap::new();
+            for (name, &slot) in &self.local_map {
+                if !crate::env::is_plain_user_lexical(name)
+                    || !self
+                        .local_scopes
+                        .iter()
+                        .any(|scope| scope.contains_key(name))
+                {
+                    continue;
+                }
+                names.insert(crate::symbol::Symbol::intern(name), Some(slot));
+                if !name.starts_with(['$', '@', '%', '&']) {
+                    names.insert(
+                        crate::symbol::Symbol::intern(&format!("${name}")),
+                        Some(slot),
+                    );
+                }
+            }
+            // The monotonic local table also contains names declared in a
+            // nested body that has since closed. Mask both spellings so a
+            // reflective lookup cannot reach that body's binding through a
+            // caller or static link when the CONTROL handler runs.
+            for name in &self.code.locals {
+                if !crate::env::is_plain_user_lexical(name) {
+                    continue;
+                }
+                names
+                    .entry(crate::symbol::Symbol::intern(name))
+                    .or_insert(None);
+                if !name.starts_with(['$', '@', '%', '&']) {
+                    names
+                        .entry(crate::symbol::Symbol::intern(&format!("${name}")))
+                        .or_insert(None);
+                }
+            }
+            let mut visible: Vec<_> = names.into_iter().collect();
+            visible.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+            if let OpCode::TryCatch { visible_locals, .. } = &mut self.code.ops[try_idx] {
+                *visible_locals = Arc::from(visible);
+            }
         }
         // Jump over catch/control on success.
         let jump_end = self.code.emit(OpCode::Jump(0));

@@ -717,12 +717,9 @@ pub(crate) struct ControlHandlerEntry {
     /// decide whether a `take` inside a `gather` must raise the control
     /// exception instead of appending to the gather buffer directly.
     pub handles_take: bool,
-    /// `self.locals.base()` and `call_frames.len()` of the installing
-    /// activation, as on `CatchHandlerEntry`: an inline run at a deeper raise
-    /// site seeds the handler's slots from that activation's live slots and
-    /// writes its changes straight back into them (`enter_installing_frame`).
-    pub installing_base: usize,
-    pub installing_call_depth: usize,
+    /// The lexical scope that installed this handler, including its live slot
+    /// coordinates and the bindings visible there.
+    pub installing_scope: ControlHandlerInstallScope,
     /// The installing frame's fixture record (`self`, `?CLASS`, `?ROLE`): an
     /// inline run at a deeper raise site pushes it, so the handler body reads
     /// its own frame's invocant, not the raise site's (ADR-14843).
@@ -734,6 +731,15 @@ pub(crate) struct ControlHandlerEntry {
     /// The package the installing activation ran in (its `$?PACKAGE`), for
     /// the same reason: an `our sub` of the module resolves by package.
     pub installing_package: crate::symbol::Symbol,
+}
+
+#[derive(Clone)]
+pub(crate) struct ControlHandlerInstallScope {
+    pub base: usize,
+    pub depth: usize,
+    pub env: crate::env::Env,
+    /// `Some(slot)` is visible at install; `None` masks a later nested name.
+    pub visible_locals: Arc<[(Symbol, Option<u32>)]>,
 }
 
 /// Self-contained bytecode for running a CONTROL handler inline. The `code` is

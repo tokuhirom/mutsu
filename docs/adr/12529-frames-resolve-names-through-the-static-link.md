@@ -1878,6 +1878,23 @@ regresses one of those rows is fixed on its branch, not landed with a note.
    and caller-shadow cases are pinned by
    `t/routines/lexical-sub-static-link-activation.t`.
 
+   **Slice 59** (`refactor/12529-control-install-scope`): a CONTROL handler
+   carries the lexical names visible at its installation site, with their
+   compiled slot identities. A nested warning block may have another binding
+   of the same name, or a name absent at installation; reflective reads in the
+   handler now use the saved installation env and mask the later binding.
+   Both the internal scalar name and its `$` spelling refer to the same
+   visible slot. The compiler derives this view from active lexical scope
+   frames, since its monotonic local table retains names from closed blocks.
+   `t/exceptions/catch-control-inline-handler-writes.t` pins EVAL and symbolic
+   reads, later writes to a visible binding, and an invisible nested binding.
+
+   Still open: a reflective **write** from `EVAL` inside a CONTROL handler
+   must be applied to the installing slot without changing a same-named
+   lexical of the warning block. The carrier's name-based writeback currently
+   treats duplicate local names as one binding; this requires slot-specific
+   carrier writeback, not another env mirror.
+
 4. **Retire the dynamic-chain machinery.** Delete `layered_capture`,
    `CaptureView`, the capture fallback, `flatten_scoped_env`,
    `MAX_OVERLAY_DEPTH` and the `filtered_flat_capture` family; mark ADR-0092,
