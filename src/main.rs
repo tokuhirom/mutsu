@@ -336,7 +336,7 @@ fn run_main() {
                 std::process::exit(1);
             });
             let rest = filtered_args[1..].to_vec();
-            (buf, "-".to_string(), rest)
+            (mutsu::translate_nl_in(buf), "-".to_string(), rest)
         } else if !filtered_args.is_empty() {
             let path = std::path::Path::new(&filtered_args[0]);
             if path.is_dir() {
@@ -351,14 +351,22 @@ fn run_main() {
                 std::process::exit(1);
             });
             let rest = filtered_args[1..].to_vec();
-            (content, filtered_args[0].clone(), rest)
+            (
+                mutsu::translate_nl_in(content),
+                filtered_args[0].clone(),
+                rest,
+            )
         } else {
             let mut buf = String::new();
             io::stdin().read_to_string(&mut buf).unwrap_or_else(|err| {
                 eprintln!("Failed to read stdin: {}", err);
                 std::process::exit(1);
             });
-            (buf, "<stdin>".to_string(), Vec::new())
+            (
+                mutsu::translate_nl_in(buf),
+                "<stdin>".to_string(),
+                Vec::new(),
+            )
         };
 
     // Each line is a fresh copy the code may change (`-pe '.=uc'`), as in
