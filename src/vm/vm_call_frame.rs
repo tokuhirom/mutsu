@@ -32,6 +32,8 @@ pub(crate) struct VmCallFrame {
     /// so `pop_call_frame` only clears what the callee left behind.
     pub saved_spill: Option<Box<VmCallFrameSpill>>,
     pub saved_stack_depth: usize,
+    /// Inline given/with scopes active in the caller at frame entry.
+    pub saved_inline_given_depth: usize,
     /// Rollback mark of this frame's readonly scope (see
     /// `enter_readonly_frame`): `pop_call_frame` replays the readonly-set
     /// mutations journaled since the frame was pushed. Replaces both the old

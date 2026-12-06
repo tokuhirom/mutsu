@@ -30,6 +30,31 @@ impl Interpreter {
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        let scope_depth = self.topic_state.inline_given_scopes.len();
+        self.exec_inline_given_enter(code, slot, topic_readonly);
+        let result = self.run_range(code, *ip + 1, body_end as usize, compiled_fns);
+        match result {
+            Ok(()) => self.exec_inline_given_leave(),
+            Err(e) if e.is_succeed() => {
+                self.unwind_inline_given_scopes(scope_depth);
+                self.stack.push(e.return_value.unwrap_or(Value::NIL));
+            }
+            Err(e) => {
+                self.unwind_inline_given_scopes(scope_depth);
+                return Err(e);
+            }
+        }
+        *ip = body_end as usize;
+        Ok(())
+    }
+
+    // Cost: O(1) amortized, one scope record and one slot store.
+    pub(super) fn exec_inline_given_enter(
+        &mut self,
+        code: &CompiledCode,
+        slot: u32,
+        topic_readonly: bool,
+    ) {
         let topic = self.stack.pop().unwrap_or(Value::NIL);
         let source = self.take_container_ref_for(code);
         // The element-source tag is a one-shot signal for the next
@@ -78,23 +103,39 @@ impl Interpreter {
         if saved_when {
             loan_env!(self, set_when_matched(false));
         }
-        let stack_base = self.stack.len();
-        let result = self.run_range(code, *ip + 1, body_end as usize, compiled_fns);
-        let value = match result {
-            Ok(()) => {
-                let last = if self.stack.len() > stack_base {
-                    self.stack.pop().unwrap_or(Value::NIL)
-                } else {
-                    Value::NIL
-                };
-                Ok(last)
-            }
-            Err(e) if e.is_succeed() => Ok(e.return_value.unwrap_or(Value::NIL)),
-            Err(e) => Err(e),
+        self.topic_state
+            .inline_given_scopes
+            .push(crate::runtime::topic_state::InlineGivenScope {
+                slot,
+                stack_base: self.stack.len(),
+                saved_topic_source,
+                saved_container_source,
+                saved_when,
+                mirror,
+            });
+    }
+
+    // Cost: O(1) amortized, one scope record and one slot clear.
+    pub(super) fn exec_inline_given_leave(&mut self) {
+        let scope = self
+            .topic_state
+            .inline_given_scopes
+            .pop()
+            .expect("given scope");
+        let value = if self.stack.len() > scope.stack_base {
+            self.stack.pop().unwrap_or(Value::NIL)
+        } else {
+            Value::NIL
         };
-        self.stack.truncate(stack_base);
-        self.locals[slot] = Value::NIL;
-        if let Some(saved) = mirror {
+        self.restore_inline_given_scope(scope);
+        self.stack.push(value);
+    }
+
+    // Cost: O(1) amortized, one scope record and one slot clear.
+    fn restore_inline_given_scope(&mut self, scope: crate::runtime::topic_state::InlineGivenScope) {
+        self.stack.truncate(scope.stack_base);
+        self.locals[scope.slot] = Value::NIL;
+        if let Some(saved) = scope.mirror {
             match saved {
                 Some(v) => {
                     self.env_mut().insert_sym(crate::symbol::wk::topic(), v);
@@ -104,13 +145,19 @@ impl Interpreter {
                 }
             }
         }
-        self.topic_state.topic_source_var = saved_topic_source;
-        self.topic_state.topic_container_source = saved_container_source;
-        if self.when_matched() != saved_when {
-            loan_env!(self, set_when_matched(saved_when));
+        self.topic_state.topic_source_var = scope.saved_topic_source;
+        self.topic_state.topic_container_source = scope.saved_container_source;
+        if self.when_matched() != scope.saved_when {
+            loan_env!(self, set_when_matched(scope.saved_when));
         }
-        self.stack.push(value?);
-        *ip = body_end as usize;
-        Ok(())
+    }
+
+    /// Restore every inline given scope opened after `depth`, newest first.
+    // Cost: O(s), s = scopes exited by the control signal or exception.
+    pub(super) fn unwind_inline_given_scopes(&mut self, depth: usize) {
+        while self.topic_state.inline_given_scopes.len() > depth {
+            let scope = self.topic_state.inline_given_scopes.pop().unwrap();
+            self.restore_inline_given_scope(scope);
+        }
     }
 }

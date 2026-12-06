@@ -180,6 +180,7 @@ impl Interpreter {
         crate::vm::vm_stats::record_clone_env();
         let saved_env = self.env().clone();
         let saved_locals_base = self.locals.push_frame(0);
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let saved_stack = std::mem::take(&mut self.stack);
         // See the matching comment in `force_lazy_list_vm_inner`: this inline
         // exec bypasses closure dispatch, and `LazyList` has no upvalue array
@@ -456,6 +457,7 @@ impl Interpreter {
 
         // Restore Interpreter state
         self.lexicals.state_scope_id.set(saved_state_scope);
+        self.unwind_inline_given_scopes(entry_given_depth);
         self.locals.pop_frame(saved_locals_base);
         self.stack = saved_stack;
         self.upvalues = saved_upvalues;

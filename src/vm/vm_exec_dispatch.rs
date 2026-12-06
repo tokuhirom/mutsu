@@ -5835,6 +5835,26 @@ impl Interpreter {
             }
 
             // -- Given/When/Default --
+            // Cost: O(1) amortized, one topic scope record and a slot store.
+            OpCode::GivenEnter {
+                slot,
+                topic_readonly,
+                tagged_source,
+            } => {
+                self.sync_source_line(code, *ip);
+                if !*tagged_source {
+                    self.topic_state.container_ref_var = None;
+                }
+                let topic_readonly = *topic_readonly
+                    || (*tagged_source && self.topic_state.container_ref_var.is_none());
+                self.exec_inline_given_enter(code, *slot, topic_readonly);
+                *ip += 1;
+            }
+            // Cost: O(1) amortized, one topic scope record and a slot clear.
+            OpCode::GivenLeave => {
+                self.exec_inline_given_leave();
+                *ip += 1;
+            }
             // Cost: O(1) plus the body.
             OpCode::Given {
                 body_end,

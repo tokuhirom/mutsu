@@ -108,3 +108,21 @@ The slot itself needs no restore. Like rakudo's inlined `$_`, it is a local of t
   or in each call path's exit.
 - Whether `BlockLocalScope` should follow in the same ADR, since it has the same unwinding
   shape.
+
+## 6. Implementation
+
+The compiler emits `GivenEnter` and `GivenLeave` for a slot-closed body when
+the `given`/`with` itself needs neither a block-local save, a `let`/`temp`
+frame, nor a phaser or implicit exception wrapper. The same pair covers the
+value-position form. Other bodies retain `Given` or `DoGivenExpr`.
+
+The VM records the entry stack height, topic source fields, matched flag and
+optional reflective env mirror in `TopicState::inline_given_scopes`. A normal
+`GivenLeave` restores one record and turns the body's stack tail into its
+single result. Each `run_range` entry records the scope depth and restores
+records opened inside that range when an error or control signal leaves it.
+That single range boundary covers the try/CATCH and loop catchers as well as
+the range's own exit. The VM's several routine call paths snapshot the depth
+at frame entry and restore before releasing the frame's local slots. The
+top-level and re-entrant execution loops do the same. A nested catcher keeps
+records that were active when its own range started.

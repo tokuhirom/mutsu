@@ -3801,15 +3801,29 @@ impl Compiler {
                 } else {
                     self.alloc_topic_slot(body, topic_readonly)
                 };
-                let given_idx = self.code.emit(OpCode::Given {
-                    body_end: 0,
-                    topic_readonly,
-                    pointy_param_idx,
-                    restore_outer_topic,
-                    has_pointy_topic_binding,
-                    tagged_source,
-                    topic_slot,
-                });
+                let inline_given = topic_slot.is_some()
+                    && (*is_statement_modifier || !Self::branch_declares_block_local(body))
+                    && (*is_statement_modifier || !Self::has_let_deep(body))
+                    && !Self::has_block_leave_worthy_phasers(body)
+                    && !Self::has_catch_or_control(body)
+                    && !super::body_scans::declares_dynamic_local(body);
+                let given_idx = if inline_given {
+                    self.code.emit(OpCode::GivenEnter {
+                        slot: topic_slot.unwrap(),
+                        topic_readonly,
+                        tagged_source,
+                    })
+                } else {
+                    self.code.emit(OpCode::Given {
+                        body_end: 0,
+                        topic_readonly,
+                        pointy_param_idx,
+                        restore_outer_topic,
+                        has_pointy_topic_binding,
+                        tagged_source,
+                        topic_slot,
+                    })
+                };
                 let topic_scope = self.enter_topic_slot_scope(
                     topic_slot,
                     topic_readonly,
@@ -3906,7 +3920,11 @@ impl Compiler {
                     self.code.patch_block_local_body_end(idx);
                 }
                 self.leave_topic_slot_scope(topic_scope);
-                self.code.patch_body_end(given_idx);
+                if inline_given {
+                    self.code.emit(OpCode::GivenLeave);
+                } else {
+                    self.code.patch_body_end(given_idx);
+                }
             }
             Stmt::When {
                 cond,

@@ -58,6 +58,10 @@ pub(crate) struct TopicState {
     pub(crate) regex_topic_pinned: u32,
     pub(crate) last_topic_value: Option<Value>,
     pub(crate) topic_save_stack: Vec<Value>,
+    /// Saved state for slot-backed given/with bodies executed in the enclosing
+    /// bytecode range (ADR-19875). Restored in reverse order on ordinary exit
+    /// or when a range propagates a control signal or exception.
+    pub(crate) inline_given_scopes: Vec<InlineGivenScope>,
     /// Current values for active pointy `given`/`with` bindings. Kept separately
     /// from `$_` so restoring the enclosing topic after the bind does not
     /// retarget the parameter's alias to the enclosing topic.
@@ -177,6 +181,17 @@ pub(crate) struct TopicState {
     /// loop variable.
     pub(crate) loop_local_saved_env: ScopeStack<rustc_hash::FxHashMap<crate::symbol::Symbol, Option<Value>>>,
     pub(crate) loop_cond_active: bool,
+}
+
+pub(crate) struct InlineGivenScope {
+    pub(crate) slot: usize,
+    pub(crate) stack_base: usize,
+    pub(crate) saved_topic_source: Option<String>,
+    pub(crate) saved_container_source: Option<String>,
+    pub(crate) saved_when: bool,
+    /// `None` means no reflective env mirror was installed; `Some(None)`
+    /// means one was installed over an absent outer binding.
+    pub(crate) mirror: Option<Option<Value>>,
 }
 
 impl TopicState {

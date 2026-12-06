@@ -181,6 +181,7 @@ impl Compiler {
                     _ => None,
                 };
                 let has_element_source = element_source.is_some();
+                let mut tagged_source = false;
                 if let Some((container, index, is_positional)) = element_source {
                     if let Expr::Index { target, .. } = topic {
                         self.compile_expr(target);
@@ -194,6 +195,7 @@ impl Compiler {
                 } else {
                     self.compile_expr(topic);
                     if let Some(source_name) = topic.container_var_key() {
+                        tagged_source = true;
                         let source_slot = self.local_map.get(source_name.as_str()).copied();
                         let name_idx = self.code.add_constant(Value::str(source_name));
                         self.code
@@ -236,11 +238,24 @@ impl Compiler {
                 } else {
                     self.alloc_topic_slot(body, topic_readonly)
                 };
-                let given_idx = self.code.emit(OpCode::DoGivenExpr {
-                    body_end: 0,
-                    restore_outer_topic,
-                    topic_slot,
-                });
+                let inline_given = topic_slot.is_some()
+                    && !Self::branch_declares_block_local(body)
+                    && !Self::has_let_deep(body)
+                    && !Self::has_catch_or_control(body)
+                    && !Self::has_block_leave_worthy_phasers(body);
+                let given_idx = if inline_given {
+                    self.code.emit(OpCode::GivenEnter {
+                        slot: topic_slot.unwrap(),
+                        topic_readonly,
+                        tagged_source,
+                    })
+                } else {
+                    self.code.emit(OpCode::DoGivenExpr {
+                        body_end: 0,
+                        restore_outer_topic,
+                        topic_slot,
+                    })
+                };
                 let topic_scope = self.enter_topic_slot_scope(
                     topic_slot,
                     topic_readonly,
@@ -255,7 +270,11 @@ impl Compiler {
                     }
                 });
                 self.leave_topic_slot_scope(topic_scope);
-                self.code.patch_body_end(given_idx);
+                if inline_given {
+                    self.code.emit(OpCode::GivenLeave);
+                } else {
+                    self.code.patch_body_end(given_idx);
+                }
             }
             // A sigil-less target is a term (ADR-12441): the statement
             // compiler resolves its key.

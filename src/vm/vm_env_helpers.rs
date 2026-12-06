@@ -147,6 +147,7 @@ impl Interpreter {
             saved_locals_base: Some(self.locals.push_frame(0)),
             saved_spill: self.take_call_frame_spill(),
             saved_stack_depth: self.stack.len(),
+            saved_inline_given_depth: self.topic_state.inline_given_scopes.len(),
             saved_loop_local_vars: Some(self.topic_state.loop_local_vars.push_frame()),
             saved_loop_local_saved_env: Some(self.topic_state.loop_local_saved_env.push_frame()),
             saved_block_declared_vars: Some(self.lexicals.block_declared_vars.push_frame()),
@@ -178,6 +179,7 @@ impl Interpreter {
             saved_locals_base: Some(self.locals.push_frame(0)),
             saved_spill: self.take_call_frame_spill(),
             saved_stack_depth: self.stack.len(),
+            saved_inline_given_depth: self.topic_state.inline_given_scopes.len(),
             saved_loop_local_vars: Some(self.topic_state.loop_local_vars.push_frame()),
             saved_loop_local_saved_env: Some(self.topic_state.loop_local_saved_env.push_frame()),
             saved_block_declared_vars: Some(self.lexicals.block_declared_vars.push_frame()),
@@ -202,6 +204,7 @@ impl Interpreter {
             .call_frames
             .pop()
             .expect("pop_call_frame: no frame to pop");
+        self.unwind_inline_given_scopes(frame.saved_inline_given_depth);
         self.cur_source_line = frame.saved_cur_line;
         if let Some(caller) = frame.saved_locals_base.take() {
             self.locals.pop_frame(caller);
