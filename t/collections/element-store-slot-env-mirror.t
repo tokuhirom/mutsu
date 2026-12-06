@@ -4,7 +4,7 @@ use Test;
 # (ADR-14632). A by-name reader that still exists (an `EVAL`) must see what
 # the store wrote: the env mirror follows the slot.
 
-plan 10;
+plan 11;
 
 sub slice-store() { my @a = 1, 2; @a[0, 1] = 7, 8; EVAL q[@a] }
 is slice-store().join(','), '7,8', 'an EVAL sees a slice store into the routine\'s @a';
@@ -49,3 +49,9 @@ sub typed-refuses() {
     $err
 }
 is typed-refuses(), 'X::TypeCheck::Assignment', 'a slice store still checks the declared type';
+
+# A package variable stays a Named place; it still needs the by-name store
+# while the routine's declared locals above use their slots.
+our %named = a => 1;
+sub named-store() { %named<b> = 2; EVAL q[%named<b>] }
+is named-store(), 2, 'a Named package binding keeps its element store';

@@ -3487,8 +3487,10 @@ impl Interpreter {
     }
 
     /// Refresh the env mirror of a SCALAR-held container from its authoritative
-    /// local slot when the mirror is stale, so an env-centric subscript handler
-    /// (element assignment, `:delete`) operates on the live container.
+    /// local slot when the mirror is stale, so a `Named` subscript handler
+    /// (element assignment or `:delete`) operates on the live container.
+    /// A `StorePlace::Slot` handler reads its authoritative slot directly and
+    /// never needs this env seed (ADR-14632, #14701).
     ///
     /// A scalar-held container (`my $b = "hi".encode`, `my $m = %h.Map`,
     /// `my $h = {...}`) skips its env mirror, leaving it at the `my`-declaration

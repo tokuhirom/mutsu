@@ -251,3 +251,13 @@ HTTP::UserAgent batteries (they caught ADR-12529 slice 45's regressions).
   (`exec_get_local_op_inner`). §2.1's second condition demotes those stores to `Named`; whether
   a thread clone's store should instead write through the shared node is ADR-0068's question,
   not this one's.
+
+## 7. Follow-up: retire the slot scaffolds (#14701)
+
+The named element-store body now resolves a declared local through `StorePlace::Slot`.
+The temporary scalar seed, package lexical seed, and failed nested-store restoration
+are confined to the `Named` place that still resolves its container through a name.
+The `eff_slot` and `orig_slot` shadow-build values are likewise computed only for
+`Named`; a `Slot` store reaches its declaring slot directly through the place helpers.
+The slot/env-mirror and package-binding cases in
+`t/collections/element-store-slot-env-mirror.t` pin both sides of this boundary.

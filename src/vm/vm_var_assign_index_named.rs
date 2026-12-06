@@ -481,7 +481,17 @@ impl Interpreter {
         // name), which diverges on chained slice-lvalue assignment
         // (`(@b[*-3,…] = @a) = …`, `roast/S02-types/array.t` #62). Only the shadow
         // build needs the baked slot (to disambiguate duplicate `code.locals` names).
-        let shadow_active = crate::compiler::shadow_slots_active();
+        let place = self.store_place(
+            code,
+            target_slot,
+            sigilless_alias_target.is_some(),
+            &var_name,
+        );
+        // The shadow-build slot gate applies only to a Named place. A Slot
+        // place already addresses its declaring slot directly through every
+        // place helper; it has no by-name slot search to disambiguate.
+        let named = matches!(place, StorePlace::Named);
+        let shadow_active = named && crate::compiler::shadow_slots_active();
         let eff_slot = if shadow_active && sigilless_alias_target.is_none() {
             target_slot
         } else {
@@ -494,22 +504,11 @@ impl Interpreter {
         // (ADR-13757): its constraint comes from that slot's record, never
         // from a by-name walk. An aliased or undeclared target asks by name.
         let decl = self.store_decl(code, target_slot, sigilless_alias_target.is_some());
-        // (B) per-store env-write: a scalar-held container
-        // (`my $b = "hi".encode; $b[0] = 200`, `my $m = %h.Map; $m<c> = 9`) skips
-        // its env mirror, so the env reads throughout this env-centric handler
-        // would see the stale `my`-decl seed (Any) instead of the live Blob/Map —
-        // and an immutable-container element assignment would silently NOT throw.
-        // Seed env from the authoritative slot before the handler runs.
-        let place = self.store_place(
-            code,
-            target_slot,
-            sigilless_alias_target.is_some(),
-            &var_name,
-        );
         // A `Slot` store reads and writes the slot itself (ADR-14632), so only
         // a `Named` store (an aliased, undeclared or cross-thread target) has an
-        // env mirror to refresh.
-        if matches!(place, StorePlace::Named) {
+        // env mirror to refresh. A scalar-held container in that Named shape
+        // can have a stale declaration-time seed in the env.
+        if named {
             self.seed_env_from_scalar_slot(code, eff_slot, &var_name);
         }
         self.check_store_place(place, &var_name);
