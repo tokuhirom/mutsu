@@ -437,9 +437,13 @@ impl Interpreter {
         // on return. The parameter itself shares the caller's array, so store
         // into it (#16988).
         let sigilless_alias_target = sigilless_alias_target.filter(|target| {
-            self.env().get(target).is_some()
-                || self.find_local_slot(code, target).is_some()
-                || self.module_scope_lexical(target).is_some()
+            // A bound attribute already holds its container on the invocant.
+            // Its bind source belonged to the binding frame; a lexical with
+            // the same name in this frame can be a different array or hash.
+            !crate::value::is_attr_twigil_sym(original_var_sym)
+                && (self.env().get(target).is_some()
+                    || self.find_local_slot(code, target).is_some()
+                    || self.module_scope_lexical(target).is_some())
         });
         let var_name = sigilless_alias_target
             .as_deref()
