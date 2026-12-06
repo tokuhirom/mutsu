@@ -99,8 +99,6 @@ impl Interpreter {
             block_scope_depth: self.block_scope_depth,
             regex_state: self.regex_state.fork_for_thread(),
             caches: self.caches.fork_for_thread(),
-            pending_eval_sigilless: Vec::new(),
-            pending_eval_placeholder_params: Vec::new(),
             pending_eval_context_routine: None,
             repl_compiler: Default::default(),
             pending_runtime_name_writes: Vec::new(),

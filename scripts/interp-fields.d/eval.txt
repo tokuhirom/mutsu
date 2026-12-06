@@ -4,6 +4,4 @@ last_value
 main_hidden_from_usage
 nested_mode
 pending_eval_context_routine
-pending_eval_placeholder_params
-pending_eval_sigilless
 repl_compiler

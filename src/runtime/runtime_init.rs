@@ -221,8 +221,6 @@ impl Interpreter {
             block_scope_depth: 0,
             regex_state: Default::default(),
             caches: Default::default(),
-            pending_eval_sigilless: Vec::new(),
-            pending_eval_placeholder_params: Vec::new(),
             pending_eval_context_routine: None,
             repl_compiler: Default::default(),
             pending_runtime_name_writes: Vec::new(),

@@ -17,6 +17,14 @@ pub(crate) struct BlockRoutineness {
     pub(crate) lexically_in_routine: bool,
 }
 
+/// Definition-site names a fallback routine's fresh body compiler needs.
+/// These belong to one call, not to the interpreter's ambient state.
+#[derive(Default)]
+pub(crate) struct CarrierCompileSeeds {
+    pub(crate) sigilless: Vec<String>,
+    pub(crate) placeholder_params: Vec<String>,
+}
+
 impl BlockRoutineness {
     /// The classification `code`'s definition-site compile recorded.
     // Cost: O(1).
@@ -40,14 +48,15 @@ impl BlockRoutineness {
 /// What kind of body `eval_block_value_inner` runs, as far as its compile's
 /// routine classification goes: an EVAL'd unit's mainline (ADR-0037), a body a
 /// code object owns (its recorded classification, ADR-0050), or a body nothing
-/// owns (the ambient fallback).
+/// owns (the ambient fallback). An unowned fallback routine carries its
+/// explicit definition-site parameter names with this call.
 /// An owned body also carries the code its owner was compiled to, when it
 /// has one: the recompile sees that code's lexical import chain (ADR-8751).
 #[derive(Clone, Copy)]
 enum CarrierBody<'a> {
     EvalUnit,
     Owned(BlockRoutineness, Option<&'a crate::opcode::CompiledCode>),
-    Unowned,
+    Unowned(Option<&'a CarrierCompileSeeds>),
 }
 
 impl<'a> CarrierBody<'a> {
@@ -58,14 +67,21 @@ impl<'a> CarrierBody<'a> {
     fn routineness(self) -> Option<BlockRoutineness> {
         match self {
             CarrierBody::Owned(routineness, _) => Some(routineness),
-            CarrierBody::EvalUnit | CarrierBody::Unowned => None,
+            CarrierBody::EvalUnit | CarrierBody::Unowned(_) => None,
         }
     }
 
     fn origin(self) -> Option<&'a crate::opcode::CompiledCode> {
         match self {
             CarrierBody::Owned(_, origin) => origin,
-            CarrierBody::EvalUnit | CarrierBody::Unowned => None,
+            CarrierBody::EvalUnit | CarrierBody::Unowned(_) => None,
+        }
+    }
+
+    fn seeds(self) -> Option<&'a CarrierCompileSeeds> {
+        match self {
+            CarrierBody::Unowned(seeds) => seeds,
+            CarrierBody::EvalUnit | CarrierBody::Owned(..) => None,
         }
     }
 }
@@ -102,22 +118,23 @@ impl Interpreter {
     pub(crate) fn eval_block_value_with_pre_post(
         &mut self,
         body: &[Stmt],
+        seeds: &CarrierCompileSeeds,
     ) -> Result<Value, RuntimeError> {
         let (pre_ph, _enter_ph, _success_ph, _failure_ph, post_ph, body_main) =
             self.split_block_phasers(body);
         if pre_ph.is_empty() && post_ph.is_empty() {
-            return self.eval_block_value(body);
+            return self.eval_block_value_seeded(body, seeds);
         }
         // Run PRE phasers
         for pre in &pre_ph {
             let (pre_body, condition) = Self::phaser_body_and_condition(pre);
-            let result = self.eval_block_value(&[Stmt::Block(pre_body.to_vec())])?;
+            let result = self.eval_block_value_seeded(&[Stmt::Block(pre_body.to_vec())], seeds)?;
             if !result.truthy() {
                 return Err(crate::runtime::phaser_prepost_error(true, condition));
             }
         }
         // Run main body
-        let result = self.eval_block_value(&body_main);
+        let result = self.eval_block_value_seeded(&body_main, seeds);
         // Run POST phasers (with $_ set to return value for POST checks)
         let ret_val = match &result {
             Ok(v) => v.clone(),
@@ -127,7 +144,7 @@ impl Interpreter {
         self.env.insert("_".to_string(), ret_val);
         for post in &post_ph {
             let (post_body, condition) = Self::phaser_body_and_condition(post);
-            let post_result = self.eval_block_value(&[Stmt::Block(post_body.to_vec())]);
+            let post_result = self.eval_block_value_seeded(&[Stmt::Block(post_body.to_vec())], seeds);
             match post_result {
                 Ok(v) if !v.truthy() => {
                     if let Some(t) = saved_topic {
@@ -226,7 +243,7 @@ impl Interpreter {
         is_eval_unit: bool,
         routineness: Option<BlockRoutineness>,
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
-        self.compile_block_value_opts_under(body, is_eval_unit, routineness, None)
+        self.compile_block_value_opts_under(body, is_eval_unit, routineness, None, None)
     }
 
     /// The compiled chunk of the bytecode frame running now (the one calling
@@ -251,6 +268,7 @@ impl Interpreter {
         is_eval_unit: bool,
         routineness: Option<BlockRoutineness>,
         origin: Option<&crate::opcode::CompiledCode>,
+        seeds: Option<&CarrierCompileSeeds>,
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
         // Entered before the compiler exists: `Compiler::new` builds the
         // top-level chunk, which takes its unit stamp from this guard (see
@@ -345,8 +363,8 @@ impl Interpreter {
         // Let a nested closure in this body recognize the enclosing routine's
         // sigilless parameters (`\attr`) as lexical captures rather than
         // barewords. The fresh compiler otherwise has no signature context.
-        compiler.seed_enclosing_sigilless(&self.pending_eval_sigilless);
-        compiler.seed_prebound_placeholders(&self.pending_eval_placeholder_params);
+        compiler.seed_enclosing_sigilless(seeds.map_or(&[], |seeds| &seeds.sigilless));
+        compiler.seed_prebound_placeholders(seeds.map_or(&[], |seeds| &seeds.placeholder_params));
         if is_eval_unit {
             compiler.seed_outer_code_var_names(self.eval_site_amp_lexicals());
             // The EVAL unit's enclosing scopes are the seeded names, so a
@@ -434,7 +452,15 @@ impl Interpreter {
     }
 
     pub(crate) fn eval_block_value(&mut self, body: &[Stmt]) -> Result<Value, RuntimeError> {
-        self.eval_block_value_inner(body, CarrierBody::Unowned, false, None, None, None)
+        self.eval_block_value_inner(body, CarrierBody::Unowned(None), false, None, None, None)
+    }
+
+    fn eval_block_value_seeded(
+        &mut self,
+        body: &[Stmt],
+        seeds: &CarrierCompileSeeds,
+    ) -> Result<Value, RuntimeError> {
+        self.eval_block_value_inner(body, CarrierBody::Unowned(Some(seeds)), false, None, None, None)
     }
 
     /// `eval_block_value`, but for a body that belongs to a specific,
@@ -452,7 +478,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         self.eval_block_value_inner(
             body,
-            CarrierBody::Unowned,
+            CarrierBody::Unowned(None),
             false,
             Some(CarrierCacheKey::Id(cache_id)),
             None,
@@ -479,7 +505,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         self.eval_block_value_inner(
             body,
-            routineness.map_or(CarrierBody::Unowned, |routineness| {
+            routineness.map_or(CarrierBody::Unowned(None), |routineness| {
                 CarrierBody::Owned(routineness, origin)
             }),
             false,
@@ -504,7 +530,7 @@ impl Interpreter {
         }
         self.eval_block_value_inner(
             &def.body,
-            CarrierBody::Unowned,
+            CarrierBody::Unowned(None),
             false,
             Some(CarrierCacheKey::Decl(def.decl_order)),
             None,
@@ -531,7 +557,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         self.eval_block_value_inner(
             body,
-            CarrierBody::Unowned,
+            CarrierBody::Unowned(None),
             false,
             Some(CarrierCacheKey::Id(cache_id)),
             Some(free_var_writes_out),
@@ -554,7 +580,7 @@ impl Interpreter {
         &mut self,
         body: &[Stmt],
     ) -> Result<Value, RuntimeError> {
-        self.eval_block_value_inner(body, CarrierBody::Unowned, true, None, None, None)
+        self.eval_block_value_inner(body, CarrierBody::Unowned(None), true, None, None, None)
     }
 
     /// Run a chunk the compiler built from a signature expression (ADR-0133)
@@ -569,7 +595,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         self.eval_block_value_inner(
             &[],
-            CarrierBody::Unowned,
+            CarrierBody::Unowned(None),
             record_free_var_writes,
             None,
             None,
@@ -608,9 +634,10 @@ impl Interpreter {
         )
     }
 
-    /// The ambient compile context `compile_block_value_opts` folds into a
-    /// fresh `Compiler` for `body`, WITHOUT actually compiling — used as the
-    /// carrier-compile cache's lookup/store key. Must stay in exact sync
+    /// The context `compile_block_value_opts` folds into a fresh `Compiler`
+    /// for `body`, including explicit parameter seeds, WITHOUT actually
+    /// compiling. Used as the carrier-compile cache's lookup/store key.
+    /// Must stay in exact sync
     /// with `compile_block_value_opts`'s own derivation of `in_routine`,
     /// `scope`, and `compiler.current_distribution`; a divergence here would
     /// only cause spurious cache misses (safe), never a wrong cache hit,
@@ -621,6 +648,7 @@ impl Interpreter {
         &self,
         is_eval_unit: bool,
         routineness: Option<BlockRoutineness>,
+        seeds: Option<&CarrierCompileSeeds>,
     ) -> CarrierCompileCtxKey {
         let ambient = self.carrier_ambient_routineness(is_eval_unit);
         let return_routineness = routineness.filter(|_| !is_eval_unit);
@@ -640,8 +668,8 @@ impl Interpreter {
             in_routine: ambient.is_routine,
             return_routineness,
             scope,
-            sigilless: self.pending_eval_sigilless.clone(),
-            placeholder_params: self.pending_eval_placeholder_params.clone(),
+            sigilless: seeds.map_or_else(Vec::new, |seeds| seeds.sigilless.clone()),
+            placeholder_params: seeds.map_or_else(Vec::new, |seeds| seeds.placeholder_params.clone()),
             import_chain: if !is_eval_unit {
                 self.eval_lexical_import_chain()
             } else {
@@ -668,11 +696,12 @@ impl Interpreter {
         routineness: Option<BlockRoutineness>,
         cache_id: CarrierCacheKey,
         origin: Option<&crate::opcode::CompiledCode>,
+        seeds: Option<&CarrierCompileSeeds>,
     ) -> (
         std::sync::Arc<crate::opcode::CompiledCode>,
         std::sync::Arc<crate::opcode::CompiledFns>,
     ) {
-        let key = self.carrier_compile_ctx_key(is_eval_unit, routineness);
+        let key = self.carrier_compile_ctx_key(is_eval_unit, routineness, seeds);
         if let Some(entries) = self.caches.carrier_compile_cache.get(&cache_id)
             && let Some((_, code, fns)) = entries.iter().find(|(k, ..)| *k == key)
         {
@@ -681,7 +710,7 @@ impl Interpreter {
         }
         crate::vm::vm_stats::record_carrier_compile(false);
         let (code, fns) =
-            self.compile_block_value_opts_under(body, is_eval_unit, routineness, origin);
+            self.compile_block_value_opts_under(body, is_eval_unit, routineness, origin, seeds);
         let code = std::sync::Arc::new(code);
         let fns = std::sync::Arc::new(fns);
         let entries = self
@@ -733,6 +762,7 @@ impl Interpreter {
         let is_eval_unit = kind.is_eval_unit();
         let origin = kind.origin();
         let routineness = kind.routineness();
+        let seeds = kind.seeds();
         if body.is_empty() && precompiled.is_none() {
             return Ok(Value::NIL);
         }
@@ -787,11 +817,11 @@ impl Interpreter {
             // ADR-0133: compiled once by the compiler, in the declaring scope.
             (chunk.code.clone(), chunk.fns.clone())
         } else if let Some(id) = cache_id {
-            self.compile_block_value_cached(body, is_eval_unit, routineness, id, origin)
+            self.compile_block_value_cached(body, is_eval_unit, routineness, id, origin, seeds)
         } else {
             crate::vm::vm_stats::record_carrier_compile_uncached();
             let (code, fns) =
-                self.compile_block_value_opts_under(body, is_eval_unit, routineness, origin);
+                self.compile_block_value_opts_under(body, is_eval_unit, routineness, origin, seeds);
             (std::sync::Arc::new(code), std::sync::Arc::new(fns))
         };
         // An `EVAL` unit's `our sub`s close over their block's lexicals like the

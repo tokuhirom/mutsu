@@ -818,36 +818,31 @@ impl Interpreter {
                 self.set_current_package_sym(def.package);
             }
             self.prepare_definite_return_slot(return_spec.as_deref());
-            // Tell the fresh-compiler body path which parameters are sigilless
-            // (`\attr`) so a nested closure captures them by name instead of
-            // compiling a bare reference as a bareword (lost capture). Restored
-            // after the eval; a nested call sets and restores its own.
-            let saved_eval_sigilless = std::mem::replace(
-                &mut self.pending_eval_sigilless,
-                def.param_defs
+            // The fresh body compiler needs these definition-site parameter
+            // names for nested captures and placeholder checks. Pass them with
+            // this call, including to its compile-cache key.
+            let compile_seeds = super::resolution_eval::CarrierCompileSeeds {
+                sigilless: def
+                    .param_defs
                     .iter()
                     .filter(|pd| pd.sigilless && !pd.name.is_empty())
                     .map(|pd| pd.name.clone())
                     .collect(),
-            );
-            let saved_eval_placeholders = std::mem::replace(
-                &mut self.pending_eval_placeholder_params,
-                def.params
+                placeholder_params: def
+                    .params
                     .iter()
                     .filter(|p| p.trim_start_matches(['$', '@', '%', '&']).starts_with('^'))
                     .cloned()
                     .collect(),
-            );
+            };
             // Key the body's `state` variables by the registration clone id,
             // matching the compiled named path's `state_scope_id`: the body
             // runs via `run_nested`, whose register reset would otherwise
             // clear the scope, so hand it across (consumed by
             // `with_nested_registers`).
             self.lexicals.pending_nested_state_scope = registration_id.map(Into::into);
-            let result = self.eval_block_value_with_pre_post(&def.body);
+            let result = self.eval_block_value_with_pre_post(&def.body, &compile_seeds);
             self.lexicals.pending_nested_state_scope = None;
-            self.pending_eval_placeholder_params = saved_eval_placeholders;
-            self.pending_eval_sigilless = saved_eval_sigilless;
             self.set_current_package(saved_package);
             self.routine_stack.pop();
             self.block_stack.pop();
