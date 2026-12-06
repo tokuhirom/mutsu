@@ -141,6 +141,7 @@ impl Interpreter {
             Arc::as_ptr(&cf.code) as usize,
             cf.code.outer_is_unit,
         );
+        self.bind_lexsub_call_cells(Arc::as_ptr(&cf.code) as usize, routine_push_name, None);
         let routine_frame_index = self.routine_stack_len() - 1;
         let mut callable_id: Option<u64> = None;
         if !fn_name.is_empty() {

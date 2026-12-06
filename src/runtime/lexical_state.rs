@@ -231,6 +231,11 @@ pub(crate) struct LexicalState {
     /// The latest activation's cell per routine-nested sub free variable
     /// (see `vm::LexSubLatestCells`).
     pub(crate) lexsub_latest_cells: std::sync::Arc<crate::vm::LexSubLatestCells>,
+    /// Declaration identities and per-activation cells for compiled reads.
+    pub(crate) lexsub_code_captures:
+        rustc_hash::FxHashMap<usize, Vec<crate::vm::LexSubCodeCapture>>,
+    pub(crate) lexsub_activations: Vec<crate::vm::LexSubActivation>,
+    pub(crate) lexsub_call_cells: rustc_hash::FxHashMap<u64, Vec<(Symbol, Value)>>,
     /// The alias cells the running routine-nested sub's free-variable reads
     /// resolved to, keyed by that call's frame (see
     /// `vm/vm_lexsub_free_cache.rs`). Holds one frame's entries at a time.
@@ -440,6 +445,9 @@ impl LexicalState {
             mainline_lexical_subs: Default::default(),
             lexsub_free_aliases: Default::default(),
             lexsub_latest_cells: Default::default(),
+            lexsub_code_captures: Default::default(),
+            lexsub_activations: Default::default(),
+            lexsub_call_cells: Default::default(),
             lexsub_free_cache: Default::default(),
             escaped_our_lexical_cells: ValueMap::default(),
             escaping_our_lexical_names: Default::default(),
@@ -503,6 +511,11 @@ impl LexicalState {
             mainline_lexical_subs: self.mainline_lexical_subs.clone(),
             lexsub_free_aliases: self.lexsub_free_aliases.clone(),
             lexsub_latest_cells: self.lexsub_latest_cells.clone(),
+            lexsub_code_captures: self.lexsub_code_captures.clone(),
+            // A thread has its own stack. Calls there may use the latest
+            // capture, but cannot inherit an activation on this stack.
+            lexsub_activations: Default::default(),
+            lexsub_call_cells: Default::default(),
             // Per frame of this interpreter: a thread starts with none.
             lexsub_free_cache: Default::default(),
             escaped_our_lexical_cells: self.escaped_our_lexical_cells.clone(),

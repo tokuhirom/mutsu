@@ -9,11 +9,10 @@
 //! Each execution of the declaration (hoisted and in-sequence) binds a hidden
 //! local of the declaring frame to the free variable's cell, boxing the
 //! variable in place when it is not one yet, exactly as ADR-0024's capture
-//! does. While the sub's own frame is on top, a by-name access to one of its
-//! free variables resolves that alias from env first. The alias is visible
-//! there because the sub runs in an overlay of its caller's env and every
-//! lexical caller either is the declaring frame or captured the alias
-//! (the compiler folds it into the calls' capture set).
+//! does. A compiled `GetLexFree` read uses the cells selected at call entry
+//! (`vm_lexsub_call_cells`); a remaining by-name access resolves its alias
+//! from env. The alias is visible because the sub runs in an overlay of its
+//! caller's env and lexical callers capture it.
 //!
 //! Frame discipline follows ADR-0024 §3: only the last routine frame counts,
 //! and a block frame on top opts out, so a closure keeps its own captures.
@@ -205,6 +204,7 @@ impl Interpreter {
             }
             self.note_lexsub_alias(sub, a);
         }
+        self.record_lexsub_activation(plan, compiled_fns);
     }
 
     /// An `is export` sub declared in a method body reads `self` (and so its

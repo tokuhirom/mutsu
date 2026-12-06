@@ -1862,6 +1862,22 @@ regresses one of those rows is fixed on its branch, not landed with a note.
    constant rule excludes) -0.03%, which a first cut that matched every
    constant had at +3.6% (+25% allocations).
 
+   **Slice 58** (`refactor/12529-static-link`): a compiled routine-nested
+   sub's free-variable read takes its cell from the declaring activation at
+   call entry. Registration records the compiled body's identity and the
+   alias cells bound by that activation. The named, fast, positional-light,
+   typed-light and code-value entry paths select the live declaring frame's
+   cells; an escaped call uses the latest cells registered for that body.
+   A code value carrying a captured hidden alias uses that alias instead of
+   a newer registration's cell. A closure calling a named sub likewise passes
+   the hidden alias it captured, and identical compiled bodies remain distinct
+   through that alias even when one belongs to the program unit.
+   `GetLexFree` then fills its local from this call's binding, without an
+   alias-name walk through the caller env. A code value's own activation
+   capture still takes precedence when one exists. The recursion, sibling
+   and caller-shadow cases are pinned by
+   `t/routines/lexical-sub-static-link-activation.t`.
+
 4. **Retire the dynamic-chain machinery.** Delete `layered_capture`,
    `CaptureView`, the capture fallback, `flatten_scoped_env`,
    `MAX_OVERLAY_DEPTH` and the `filtered_flat_capture` family; mark ADR-0092,
