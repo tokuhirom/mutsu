@@ -190,6 +190,7 @@ mod vm_call_light_uint;
 mod vm_call_method_compiled;
 mod vm_call_method_compiled_cache;
 mod vm_call_method_compiled_direct;
+mod vm_call_method_compiled_instance;
 mod vm_call_method_compiled_interpret;
 mod vm_call_method_compiled_io;
 mod vm_call_token_args;
