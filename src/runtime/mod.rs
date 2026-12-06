@@ -554,8 +554,8 @@ pub(crate) enum EvalContextRoutineState {
 
 /// The ambient interpreter state `compile_block_value_opts` folds into a
 /// fresh `Compiler` before compiling a carrier block's body (`is_routine`/
-/// `lexically_in_routine`, the enclosing package scope, sigilless/placeholder
-/// seeding, `$?DISTRIBUTION`). A block invoked repeatedly from the SAME call
+/// `lexically_in_routine`, the enclosing package scope, `$?DISTRIBUTION`), plus
+/// the call's explicit sigilless/placeholder compile seeds. A block invoked repeatedly from the SAME call
 /// site (the overwhelmingly common shape — a `lives-ok { ... }` in a loop, a
 /// comparator called many times) has an identical context on every call, so
 /// this is the key `carrier_compile_cache` matches on to decide whether a
@@ -2130,19 +2130,6 @@ pub struct Interpreter {
     pub(crate) args_scratch_pool: Vec<Vec<Value>>,
     block_stack: Vec<CodeFrame>,
     block_scope_depth: usize,
-    /// Sigilless parameter names (`\attr`, `my \x`) of the routine whose body is
-    /// about to be compiled by the interpret path (`compile_block_value_opts`).
-    /// The multi/user-sub fallback runs a body via a *fresh* `Compiler`, which
-    /// otherwise would not know these bare names are lexical variables — so a
-    /// nested closure would compile them as barewords and lose the capture
-    /// (e.g. Attribute::Predicate's `is predicate` builds `method {
-    /// attr.get_value(self) }`). Seeded right before the eval and consumed by the
-    /// fresh compiler's `enclosing_sigilless`. Empty except across that call.
-    pending_eval_sigilless: Vec<String>,
-    /// Placeholder params (e.g. `^p`) the current interpret-path sub call has
-    /// bound in env, seeded into `compile_block_value_opts`'s fresh compiler
-    /// so its stray-placeholder checks know they are attached.
-    pending_eval_placeholder_params: Vec<String>,
     /// ADR-0037 §2.3: how `EVAL ..., context => $ctx` should classify the
     /// snippet's `return`, computed once by `builtin_eval` from `$ctx`'s
     /// stamped routine identity (`Interpreter::eval_context_routine`) and
@@ -2150,8 +2137,7 @@ pub struct Interpreter {
     /// compiling the EVAL unit's mainline. `None` means either no `context`
     /// argument was passed at all, or it carried no routine identity — both
     /// leave the ambient `enclosing_routine_exists()`-driven classification
-    /// unchanged. Saved/restored around the `EVAL` call (mirrors
-    /// `pending_eval_sigilless`), since a nested EVAL sets and restores its
+    /// unchanged. Saved/restored around the `EVAL` call, since a nested EVAL sets and restores its
     /// own.
     pending_eval_context_routine: Option<EvalContextRoutineState>,
     /// State behind `nqp::getcomp("Raku")`'s compiler object and the

@@ -11,7 +11,7 @@ use Test;
 #   3. An angle-bracket trait argument (`is predicate<bazzy>`) must reach the
 #      trait sub as the named argument's value, not leak out as a statement.
 
-plan 8;
+plan 9;
 
 multi sub trait_mod:<is>(Attribute:D \attr, :$predicate!) {
     my $name := $predicate ~~ Bool
@@ -51,3 +51,13 @@ my @seen;
 multi sub trait_mod:<is>(Attribute:D \attr, :$tag!) { @seen = $tag.list }
 class C { has $.c is tag<x y z>; }
 is-deeply @seen, ['x', 'y', 'z'], 'multi-word `is tag<x y z>` passes a list';
+
+# A nested fallback trait call must keep the outer call's sigilless binding
+# available to the method it compiles after the inner trait returns.
+multi sub trait_mod:<is>(Attribute:D \attr, :$inner!) { }
+multi sub trait_mod:<is>(Attribute:D \attr, :$outer!) {
+    class Nested { has $.child is inner; }
+    attr.package.^add_method('name-of-parent', method { attr.name });
+}
+class Host { has $.parent is outer; }
+is Host.new.name-of-parent, '$!parent', 'nested trait call preserves the outer sigilless capture';

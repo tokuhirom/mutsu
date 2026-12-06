@@ -313,3 +313,25 @@ and a `return` from a map block). The roast files §5 names (`S04-statements/ret
 
 Slice 3 (auditing the other ambient facts the carrier re-derives — `scope`/`enclosing_package`
 foremost) is [#11675](https://github.com/tokuhirom/mutsu/issues/11675).
+
+## 8. Slice 3a: fallback routine compile seeds
+
+The original `call_sub_value` route through `eval_block_value_inner` no longer
+exists: code values now run their compiled bytecode. In particular, a `.wrap`
+block defined in another package keeps its definition-site `$?PACKAGE` on both
+rakudo and mutsu. `eval_block_value_cached_for_site` currently has one call
+site, regex code evaluation, which has no owning code object. Thus a wrapper's
+package no longer needs a carrier recompilation fix.
+
+The fallback route for a user routine still compiles its body afresh. It used
+two `Interpreter` fields, `pending_eval_sigilless` and
+`pending_eval_placeholder_params`, to hand parameter names to that compiler.
+They are definition-site facts of the routine, not ambient facts of the
+interpreter. The fallback now builds `CarrierCompileSeeds` from its own
+`FunctionDef` and passes it through the body compiler and cache-key construction
+as an argument. PRE/POST phaser bodies receive the same seeds. A nested
+fallback invocation therefore cannot replace the outer invocation's names.
+
+The remaining Slice 3 audit concerns the scope and distribution chosen for
+unowned ad-hoc bodies (regex code, `where` and other interpreter fallback
+sites), and the activation meaning of `Compiler::is_routine` described in §7.
