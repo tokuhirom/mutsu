@@ -264,9 +264,9 @@ impl Interpreter {
             .unwrap_or_default()
     }
 
-    /// The live lexical environment named by a CALLER:: context stash.
+    /// The live frame named by a CALLER:: context stash.
     // Cost: O(1).
-    pub(crate) fn eval_context_frame_env(&self, ctx: &Value) -> Option<&Env> {
+    pub(crate) fn eval_context_frame(&self, ctx: &Value) -> Option<&CallFrameEntry> {
         let ValueView::Instance {
             class_name,
             attributes,
@@ -282,7 +282,7 @@ impl Interpreter {
             .get(Self::STASH_CALLER_FRAME_ATTR)
             .and_then(Value::as_int)
             .and_then(|i| usize::try_from(i).ok())?;
-        self.callframe_stack.get(index).map(|entry| &entry.env)
+        self.callframe_stack.get(index)
     }
 
     /// Store the values an `EVAL` run with `context` left in `flushed`'s env

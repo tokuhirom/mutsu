@@ -1094,7 +1094,7 @@ impl Interpreter {
                 .module
                 .eval_context_lexicals
                 .as_ref()
-                .is_some_and(|(names, _)| {
+                .is_some_and(|names| {
                     names.contains(&name_sym.unwrap_or_else(|| Symbol::intern(name)))
                 })
         {

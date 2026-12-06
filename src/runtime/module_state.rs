@@ -597,10 +597,9 @@ pub(crate) struct ModuleState {
     /// owner): code of any other compunit it calls reads its own top-level
     /// `use`s, not the chain (#14481).
     pub(crate) eval_import_unit: Option<Symbol>,
-    /// Lexicals of the frame selected for the current EVAL. The boolean says
-    /// whether `:context` selected it explicitly, in which case the caller's
-    /// compiled scope must not contribute names to strict checking.
-    pub(crate) eval_context_lexicals: Option<(HashSet<Symbol>, bool)>,
+    /// Names bound by the frame selected for an explicit EVAL context. The
+    /// EVAL helper's own compiled scope must not contribute to strict checks.
+    pub(crate) eval_context_lexicals: Option<HashSet<Symbol>>,
     /// The routine table as the running `EVAL` unit found it: an `END` the unit
     /// installs carries the routines the unit declared on top of it (see
     /// `EndPhaser::unit_routines`).

@@ -633,26 +633,57 @@ impl Interpreter {
         // A CALLER:: context carries the frame it selected, including its
         // lexical environment and slot-only locals. Keep the current env as
         // the parent so imports and runtime facilities remain available, but
-        // place the selected frame's user lexicals in the innermost tier.
-        // A call through &EVAL has no explicit context; its invoking frame is
-        // still the lexical scope for this invocation.
-        let context_frame_env = context_arg
+        // place the selected frame's own and captured lexicals in the
+        // innermost tier. File lexicals stay in the compilation-unit store;
+        // copying a dynamic caller's same-named env value would shadow them
+        // (#13604).
+        let context_frame = context_arg
             .as_ref()
-            .and_then(|ctx| self.eval_context_frame_env(ctx));
-        let explicit_frame_context = context_frame_env.is_some();
-        let selected_env = context_frame_env
-            .unwrap_or_else(|| self.env())
-            .flattened_static_view();
-        let selected_lexicals: Vec<(Symbol, Value)> = selected_env
-            .iter()
-            .filter(|(name, _)| crate::env::is_eval_context_lexical(&name.resolve()))
-            .map(|(name, value)| (*name, value.clone()))
-            .collect();
+            .and_then(|ctx| self.eval_context_frame(ctx));
+        let explicit_frame_context = context_frame.is_some();
+        let selected_lexicals: Vec<(Symbol, Value)> = context_frame
+            .map(|frame| {
+                let source_code = frame
+                    .routine
+                    .as_ref()
+                    .filter(|routine| routine.code != 0)
+                    .map(|routine| {
+                        // SAFETY: the context points at a live callframe. Its
+                        // routine's CompiledCode remains alive until that
+                        // callframe returns.
+                        unsafe {
+                            &*(routine.code as *const crate::opcode::CompiledCode)
+                        }
+                    });
+                let mut selected = std::collections::HashMap::new();
+                for (name, value) in frame.env.flattened_static_view().iter() {
+                    if !crate::env::is_eval_context_lexical(&name.resolve()) {
+                        continue;
+                    }
+                    if source_code.is_none_or(|code| {
+                        code.locals_sym
+                            .iter()
+                            .enumerate()
+                            .any(|(slot, local)| local == name && code.declares_slot(slot))
+                            || code.my_declared_sym.contains(name)
+                            || (code.free_var_syms.contains(name)
+                                && frame.env.frame_capture_holds_name(
+                                    name.as_str(),
+                                    Some(*name),
+                                ))
+                    }) {
+                        selected.insert(*name, value.clone());
+                    }
+                }
+                selected.into_iter().collect()
+            })
+            .unwrap_or_default();
         let names = selected_lexicals.iter().map(|(name, _)| *name).collect();
-        let saved_context_lexicals = self
-            .module
-            .eval_context_lexicals
-            .replace((names, explicit_frame_context));
+        let saved_context_lexicals = if explicit_frame_context {
+            self.module.eval_context_lexicals.replace(names)
+        } else {
+            self.module.eval_context_lexicals.take()
+        };
         let run = |interp: &mut Self| {
             if check_only {
                 interp.eval_eval_string_check_only(&code)
