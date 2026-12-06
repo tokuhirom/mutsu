@@ -78,6 +78,7 @@ mod rakuast;
 pub(crate) mod regex_code_nested;
 pub(crate) mod regex_qq_atoms;
 pub(crate) mod regex_source_scan;
+pub(crate) mod regex_syntax;
 pub(crate) mod regex_tree;
 #[cfg(feature = "native")]
 pub mod repl;
