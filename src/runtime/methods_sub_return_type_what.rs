@@ -38,6 +38,12 @@ impl Interpreter {
         let ValueView::Sub(data) = target.view() else {
             return None;
         };
+        // A composed Block already carries FakeSignature[arity,count,T].
+        // Its result type is still available through .of, but composing
+        // Callable[T] onto the inner code would replace that Block base.
+        if data.env.contains_key("__mutsu_compose_left") {
+            return None;
+        }
         if !matches!(
             data.env.get("__mutsu_return_type").map(Value::view),
             Some(ValueView::Str(_))

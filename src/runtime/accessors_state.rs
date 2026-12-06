@@ -7,6 +7,7 @@ use crate::symbol::Symbol;
 impl Interpreter {
     pub(crate) fn callable_signature(&self, callable: &Value) -> (Vec<String>, Vec<ParamDef>) {
         match callable.view() {
+            ValueView::Mixin(inner, _) => self.callable_signature(inner),
             // `SubData` shares these behind an `Arc` (see `SubData::params`);
             // this accessor hands back an owned, caller-mutable pair.
             ValueView::Sub(data) => (data.params.to_vec(), data.param_defs.to_vec()),
@@ -96,6 +97,7 @@ impl Interpreter {
         ))
     }
 
+    // Cost: O(p + r), p = right-hand parameters, r = left-hand return-type spelling.
     pub(crate) fn compose_callables(&self, left: Value, right: Value) -> Value {
         use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -115,11 +117,15 @@ impl Interpreter {
         let mut env = crate::env::Env::new();
         env.insert("__mutsu_compose_left".to_string(), left);
         env.insert("__mutsu_compose_right".to_string(), right);
-        if let Some(rt) = left_return_type {
-            env.insert("__mutsu_return_type".to_string(), Value::str(rt));
+        env.insert(
+            "__mutsu_callable_type".to_string(),
+            Value::str("Block".to_string()),
+        );
+        if let Some(rt) = &left_return_type {
+            env.insert("__mutsu_return_type".to_string(), Value::str(rt.clone()));
         }
 
-        Value::make_sub_with_id(
+        let composed = Value::make_sub_with_id(
             Symbol::intern(""),
             Symbol::intern("<composed>"),
             params,
@@ -128,7 +134,32 @@ impl Interpreter {
             false,
             env,
             id,
-        )
+        );
+        // Rakudo models a composition as a Block with a FakeSignature role.
+        // Its exposed signature accepts a capture; arity and count still come
+        // from the right operand's actual call parameters.
+        let role_name = format!(
+            "FakeSignature[Int,Int,{}]",
+            left_return_type.as_deref().unwrap_or("Mu")
+        );
+        let signature = crate::value::signature::make_signature_value_with_owner(
+            crate::value::signature::SigInfo {
+                params: vec![crate::value::signature::SigParam {
+                    name: "args".to_string(),
+                    is_capture: true,
+                    multi_invocant: true,
+                    sigil: '$',
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            None,
+            Some(self),
+        );
+        let mut overrides = crate::value::ValueMap::default();
+        overrides.insert(MetaNs::Role.owned_key_for_str(&role_name), Value::TRUE);
+        overrides.insert("signature".to_string(), signature);
+        Value::mixin(composed, overrides)
     }
 
     pub(crate) fn env_mut(&mut self) -> &mut Env {
