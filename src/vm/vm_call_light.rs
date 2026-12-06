@@ -1144,6 +1144,7 @@ impl Interpreter {
             Arc::as_ptr(&cf.code) as usize,
             cf.code.outer_is_unit,
         );
+        self.bind_lexsub_call_cells(Arc::as_ptr(&cf.code) as usize, func_name_sym, None);
         if value_only_result {
             self.mark_top_frame_value_only_result();
         }
