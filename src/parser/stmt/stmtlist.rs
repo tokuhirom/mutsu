@@ -611,12 +611,12 @@ fn stmt_list_inner(
                 // unit.
                 // So does a purely declarative package of the program's top
                 // level (ADR-19959 §2.1, #20243).
-                if let Some(decl @ Stmt::ClassDecl { name, .. }) =
-                    crate::ast::package_header::declaration(&stmt)
+                if let Some(decl) = crate::ast::package_header::declaration(&stmt)
                     && !super::simple::in_package_body()
+                    && let Stmt::ClassDecl { name, .. } | Stmt::RoleDecl { name, .. } = decl
                 {
-                    let action =
-                        crate::compile_time_loader::take_declarator_action(&name.resolve());
+                    let action = matches!(decl, Stmt::ClassDecl { .. })
+                        && crate::compile_time_loader::take_declarator_action(&name.resolve());
                     let declarative = !action
                         && !super::simple::in_nested_scope()
                         && super::simple::composes_at_parse(decl);
@@ -629,7 +629,23 @@ fn stmt_list_inner(
                         } else {
                             super::simple::unit_parse_time_uses()
                         };
-                        crate::compile_time_loader::compose_package(decl, &uses, declarative);
+                        let role_index = if matches!(decl, Stmt::RoleDecl { .. }) {
+                            stmts
+                                .iter()
+                                .filter_map(crate::ast::package_header::declaration)
+                                .filter(|prior| {
+                                    matches!(prior, Stmt::RoleDecl { name: prior_name, .. } if prior_name == name)
+                                })
+                                .count()
+                        } else {
+                            0
+                        };
+                        crate::compile_time_loader::compose_package(
+                            decl,
+                            &uses,
+                            declarative,
+                            role_index,
+                        );
                     }
                 }
                 let consumed_raw = source_tail(input_before_stmt, r).map_or("", |t| t.before());

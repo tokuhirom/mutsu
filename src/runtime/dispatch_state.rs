@@ -331,6 +331,10 @@ pub(crate) struct DispatchState {
     /// composed when it closed them (ADR-19959 slice 2): the unit's own
     /// `RegisterDecl` of such a declaration adopts the composed package.
     pub(crate) parse_composed_packages: rustc_hash::FxHashSet<Symbol>,
+    /// Role declaration sites composed during parsing. A role group can
+    /// declare several candidates under one package name, so name membership
+    /// alone cannot identify which registration the unit must adopt.
+    pub(crate) parse_composed_role_decls: rustc_hash::FxHashMap<u64, (u64, usize)>,
     /// The packages the parse of the `EVAL` being compiled composed: its
     /// redeclaration check takes each for the unit's own declaration.
     pub(crate) eval_unit_composed: Vec<Symbol>,
