@@ -3,11 +3,9 @@
 //! rakudo's `$*CU` is the compunit being built: a `BEGIN` the parse runs
 //! reads it with an empty statement list, and the same object holds the
 //! unit's statements once the parse ends, which its CHECK-time code (an
-//! `add-check-code` closure) reads. mutsu builds `$*CU` from the unit's whole
-//! tree, which exists only after the parse. So a `BEGIN` the parse runs gets a
-//! pending compunit, which the unit keeps as its `$*CU`; the first read after
-//! the parse builds the tree as before and fills the pending one with it in
-//! place, so every holder sees the finished unit.
+//! `add-check-code` closure) reads. The whole tree exists only after the parse.
+//! A `BEGIN` the parse runs therefore gets a pending compunit; the first read
+//! after the parse fills it in place, so every holder sees the finished unit.
 
 use super::{UNITS, Unit, Value, active_index, tree_fingerprint};
 use std::rc::Rc;
@@ -81,7 +79,13 @@ pub(crate) fn refresh_cu_resolution(
     imported_type: &dyn Fn(&str) -> bool,
 ) {
     enum Source {
-        Source(Rc<str>, Rc<crate::slang_replay::Records>),
+        Parsed(
+            Rc<str>,
+            Vec<crate::ast::Stmt>,
+            Vec<crate::decl_doc::DocComment>,
+            Rc<crate::slang_replay::Records>,
+        ),
+        Replay(Rc<str>, Rc<crate::slang_replay::Records>),
         Tree(Value),
     }
     let mut old = None;
@@ -98,7 +102,16 @@ pub(crate) fn refresh_cu_resolution(
         }
         match &unit.tree {
             Some(tree) => Some(Source::Tree(tree.clone())),
-            None => Some(Source::Source(
+            None if unit.parsed.is_some() => {
+                let (stmts, docs) = unit.parsed.as_ref().expect("checked above");
+                Some(Source::Parsed(
+                    unit.source.clone(),
+                    stmts.clone(),
+                    docs.clone(),
+                    unit.slang_records.clone(),
+                ))
+            }
+            None => Some(Source::Replay(
                 unit.source.clone(),
                 unit.slang_records.clone(),
             )),
@@ -111,8 +124,18 @@ pub(crate) fn refresh_cu_resolution(
             imported,
             imported_type,
         )),
-        Some(Source::Source(source, records)) => {
+        Some(Source::Replay(source, records)) => {
             crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)
+        }
+        Some(Source::Parsed(source, stmts, docs, records)) => {
+            super::cu_build::parsed_compunit_or_replay(
+                &source,
+                stmts,
+                docs,
+                records,
+                imported,
+                imported_type,
+            )
         }
     };
     if let Some(cu) = cu {

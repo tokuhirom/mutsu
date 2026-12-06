@@ -63,6 +63,7 @@ pub(crate) fn parse_compilation_unit_of(
     input: &str,
 ) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
     let (stmts, finish) = parser::parse_program_unfinalized(input)?;
+    crate::unit_source_text::publish_parsed_unit(input, &stmts);
     Ok((crate::rakuast::frontend::finish_unit(stmts)?, finish))
 }
 
