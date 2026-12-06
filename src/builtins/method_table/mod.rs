@@ -84,7 +84,6 @@ pub(crate) use collections::any_interp::{ANY_VIA_ITERATOR, MAP_NAMED};
 pub(crate) use collections::composed_real::is_user_real_instance;
 pub(crate) use collections::composed_roles;
 pub(crate) use collections::list_transform::flat_defers_long_list;
-pub(crate) use collections::list_transform::flat_plain as flat_list;
 pub(crate) use collections::pair::{key as pair_key_row, value as pair_value_row};
 pub(crate) use collections::positional::is_native_array;
 pub(crate) use collections::sampling::callable_count as sampling_callable_count;
@@ -143,13 +142,13 @@ pub(crate) use row::{Handler, MethodRow, Named, NamedFn, NarrowFn, RowFlags};
 use table::all_rows;
 pub(crate) use table::names_a_mut_row;
 use table::names_any_row;
-pub(crate) use table::preemptive_mu_row;
 pub(crate) use table::{
     Receiver, RowId, base_row, max_row_arity, names_a_row, owner_declares, owner_declares_sym,
     owner_has_row, owner_row, owner_row_names, owner_rows_at, resolve, row, row_arity_range,
     shape_has_row, some_row_binds_named,
 };
 pub(crate) use table::{class_method_named, class_method_owner};
+pub(crate) use table::{invoke_preemptive_any_row, preemptive_any_row, preemptive_mu_row};
 pub(crate) use unadmitted::invoke_unadmitted;
 
 /// The owners an instance or the type object of an opaque shape (`DispatchShape::is_opaque`: a

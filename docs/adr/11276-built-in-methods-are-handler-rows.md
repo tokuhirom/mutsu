@@ -6077,3 +6077,21 @@ user override precedence, while
 `t/concurrency/supply/capture-channel-supply-amp-invocant.t` pins the live
 sources. The two files failed on a bare gate deletion and pass through the
 row-declared entry.
+
+### 9.211 Slice 5: Any receiver-state rows share the preemptive resolver (2026-12-06)
+
+`refactor/11276-list-view-row-probes` extends the preemptive row resolver to
+`Any`. Two native dispatch gates had inspected method names before the row
+table: `.flat` expanded `Iterable` elements, and twelve list-derived defaults
+could delegate through a user-defined `.list`. These gates are now `Any`
+interpreter rows in a preemptive catalog. They use a one-time name index,
+because several names already have a pure row and a late interpreter twin in
+the ordinary owner walk. The `.flat` row combines the two decisions in their
+prior order. Each handler declines when the receiver does not need the
+interpreter; the ordinary pure row then answers.
+
+The row handlers reuse the existing list-view delegation and Iterable
+expansion. No second implementation of either operation was added. The VM's
+two method-name gates are removed, and
+`t/types/any-list-view-preemptive-rows.t` pins user overrides, delegation,
+Iterable expansion, and ordinary receiver answers.
