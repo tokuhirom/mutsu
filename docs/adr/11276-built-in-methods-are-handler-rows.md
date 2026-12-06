@@ -6052,3 +6052,28 @@ iterator site lane's debug cross-check counts that common entry's answers.
 
 `t/collections/lazy-seq/iterator-protocol-common-entry.t` pins named and
 temporary iterators, predictive counts and the iterator identity rows.
+
+### 9.210 Slice 5: receiver-state interpreter rows precede pure rows (2026-12-06)
+
+`refactor/11276-next-resolver-slice` removes the `.Capture` name check in
+`try_native_method_raw`. A bare deletion exposed why it survived: the pure
+`Mu.Capture` row captures an object's raw attribute store, a `Channel` as one
+item, or a `Supply`'s internal fields before the later interpreter twin can
+read public accessors or drain a live source.
+
+`RowFlags::PREEMPTS_PURE` marks an interpreter row whose handler inspects the
+receiver before a pure row of the same owner can answer. The native entry
+tests a compile-time per-name arity mask, looks up such `Mu` rows by owner and
+method, checks user declarations, and
+invokes the row. A handler that declines leaves the ordinary shape lookup
+unchanged. `Mu.Capture`'s existing interpreter twin is the first such row;
+the pure row remains the answer for receivers that need no interpreter. No
+method-name check or duplicate Capture implementation remains in the VM.
+The quoted-arm inventory remains 236 total, 121 naming built-in methods;
+this slice removes a dedicated native dispatch gate rather than a quoted arm.
+
+`t/routines/call/capture-fmt-interpreter-twins.t` pins public accessor and
+user override precedence, while
+`t/concurrency/supply/capture-channel-supply-amp-invocant.t` pins the live
+sources. The two files failed on a bare gate deletion and pass through the
+row-declared entry.

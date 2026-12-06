@@ -568,6 +568,26 @@ const fn mut_arities() -> [u8; U] {
     out
 }
 
+/// Per name, the arities with a receiver-state interpreter row on `Mu`.
+/// Most calls can skip the owner lookup with one bit test.
+const fn preemptive_mu_arities() -> [u8; U] {
+    let mut out = [0u8; U];
+    let mut id = 0;
+    while id < N {
+        let row = ROWS[id];
+        if row.flags.contains(RowFlags::PREEMPTS_PURE) && const_str_eq(row.owner, "Mu") {
+            let name = ROW_NAME[id] as usize;
+            let mut arity = row.arity;
+            while arity <= arity_hi(row) {
+                out[name] |= 1 << arity;
+                arity += 1;
+            }
+        }
+        id += 1;
+    }
+    out
+}
+
 /// The number of resolved `(receiver, name, arity)` entries.
 const M: usize = REGISTERED.len;
 
@@ -591,6 +611,8 @@ const fn truncate<const L: usize>(src: &[u16; G]) -> [u16; L] {
 pub(super) static ARITIES: [u8; U] = REGISTERED.arities;
 /// The same bits for the `Mut` rows, which are not registered by shape.
 pub(super) static MUT_ARITIES: [u8; U] = mut_arities();
+/// The `Mu` interpreter rows that inspect receiver state before a pure row.
+pub(super) static PREEMPTIVE_MU_ARITIES: [u8; U] = preemptive_mu_arities();
 /// Per name, one bit per [`DispatchShape`] some registered row answers on an instance.
 pub(super) static SHAPES: [u128; U] = REGISTERED.shapes;
 /// The same bits for a type object receiver.

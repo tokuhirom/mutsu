@@ -228,6 +228,10 @@ impl RowFlags {
     /// The named arguments are a raw capture relayed to another binder
     /// (`Mu.new`/`bless`), rather than ordinary named parameter values.
     pub(crate) const RAW_NAMED: RowFlags = RowFlags(1 << 20);
+    /// An interpreter row that may answer before a pure row of the same
+    /// owner. Its handler declines receiver states the pure row can answer.
+    /// The native entry probes these rows before the ordinary shape lookup.
+    pub(crate) const PREEMPTS_PURE: RowFlags = RowFlags(1 << 21);
 
     /// The flags of both.
     // Cost: O(1).
