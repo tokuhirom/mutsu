@@ -1,6 +1,6 @@
 use Test;
 
-plan 11;
+plan 14;
 
 my $x = 5;
 sub plain($n) { EVAL q{$x}, :context(CALLER::) }
@@ -63,3 +63,15 @@ my &X = { 5 };
 sub uppercase-code { EVAL q{&X()}, :context(CALLER::) }
 sub uppercase-code-caller { my &X = { 9 }; my &keep = { &X() }; uppercase-code() }
 is uppercase-code-caller(), 9, 'an uppercase code lexical uses the selected context';
+
+{
+    my $str = '';
+    throws-like q{$str ~= 'x'; die 'e'}, Exception,
+        'a selected mainline lexical remains visible inside Test.throws-like';
+    is $str, 'x', 'an EVAL write reaches the selected mainline lexical slot';
+}
+{
+    class Foo { }
+}
+throws-like q{my $foo = 10; say $Foo}, X::Undeclared,
+    'a class from an exited block does not declare a same-named scalar';

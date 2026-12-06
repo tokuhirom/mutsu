@@ -646,13 +646,15 @@ impl Interpreter {
                 let source_code = frame
                     .routine
                     .as_ref()
-                    .filter(|routine| routine.code != 0)
-                    .map(|routine| {
+                    .map(|routine| routine.code)
+                    .filter(|code| *code != 0)
+                    .or_else(|| frame.flushed_frame.map(|(code, _)| code))
+                    .map(|code| {
                         // SAFETY: the context points at a live callframe. Its
                         // routine's CompiledCode remains alive until that
                         // callframe returns.
                         unsafe {
-                            &*(routine.code as *const crate::opcode::CompiledCode)
+                            &*(code as *const crate::opcode::CompiledCode)
                         }
                     });
                 let mut selected = std::collections::HashMap::new();
@@ -661,11 +663,14 @@ impl Interpreter {
                         continue;
                     }
                     if source_code.is_none_or(|code| {
-                        code.locals_sym
+                        let has_declared_slot = code
+                            .locals_sym
                             .iter()
                             .enumerate()
-                            .any(|(slot, local)| local == name && code.declares_slot(slot))
-                            || code.my_declared_sym.contains(name)
+                            .any(|(slot, local)| local == name && code.declares_slot(slot));
+                        let uppercase_scalar = name.as_str().chars().next().is_some_and(char::is_uppercase);
+                        has_declared_slot
+                            || (!uppercase_scalar && code.my_declared_sym.contains(name))
                             || (code.free_var_syms.contains(name)
                                 && frame.env.frame_capture_holds_name(
                                     name.as_str(),
@@ -718,7 +723,8 @@ impl Interpreter {
         if let Some(saved) = env_before_context {
             // What the snippet assigned to those names belongs to the caller's
             // variables, which live in slots.
-            let changed = self.write_back_context_flushed(&context_flushed, context_frame);
+            let mut changed = self.write_back_context_flushed(&selected_lexicals, context_frame);
+            changed.extend(self.write_back_context_flushed(&context_flushed, context_frame));
             self.env = saved;
             for (sym, value) in changed {
                 self.env.insert_sym(sym, value);
