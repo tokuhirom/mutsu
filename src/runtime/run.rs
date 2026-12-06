@@ -1220,7 +1220,9 @@ impl Interpreter {
         plan: Option<crate::runtime::begin_replay::Plan>,
     ) -> Result<(), RuntimeError> {
         let guard = crate::runtime::begin_replay::begin_mainline(code, plan);
+        let parent_twins = self.begin_multi_twin_mainline(code);
         let ran = self.run_compiled_block_raw(code, fns);
+        self.end_multi_twin_mainline(code, parent_twins);
         guard.finish(ran.is_ok());
         ran
     }

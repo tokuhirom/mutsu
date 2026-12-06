@@ -6,6 +6,9 @@
 
 use super::*;
 
+pub(crate) type RegisteredMultiTwins =
+    rustc_hash::FxHashMap<(usize, u64, Symbol), Vec<(Symbol, std::sync::Arc<FunctionDef>)>>;
+
 /// A built-in operator's user candidates in scope for one op
 /// (`DispatchState::lexical_operator_scopes`): the operator name, the
 /// dispatcher holding them, and the routine-stack depth the op runs at, so a
@@ -322,6 +325,15 @@ pub(crate) struct DispatchState {
     /// `sha256` silently computed with `sha512`'s 64-bit rotations.
     pub(crate) registered_fn_fingerprints:
         rustc_hash::FxHashMap<Symbol, (u64, std::sync::Arc<FunctionDef>)>,
+    /// A hoisted module-mainline multi and its source-order twin share a plan.
+    /// The first pass records the exact candidate Arcs; the second may skip
+    /// deriving the same candidate only while all those Arcs remain installed.
+    /// Entries are scoped to the running compiled code and removed at its end.
+    pub(crate) registered_multi_twins: RegisteredMultiTwins,
+    /// The module mainline whose hoisted multi registrations may be paired
+    /// with their source-order registrations. Nested loads restore the outer
+    /// code identity when they return.
+    pub(crate) registered_multi_twin_code: Option<usize>,
     /// The fully-qualified names of the `sub`s of the program the parse
     /// installed for parse-time code that needed them (ADR-19959 slice 1):
     /// the unit's own registration of such a declaration keeps the installed
