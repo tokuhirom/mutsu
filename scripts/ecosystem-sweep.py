@@ -223,6 +223,7 @@ def sweep_dist(name, index, opts, bundled) -> dict:
     """Measure one distribution and return its record."""
     record = {
         "schema": SCHEMA, "dist": name,
+        **({"dataset": "rea-only-v1"} if opts.rea_only else {}),
         "version": (index.dists[name].get("version") or "?"),
         "source": {"index": source_index(index, name), "url": index.url(name)},
         "measured": {
@@ -843,8 +844,8 @@ def main():
     _active_args = args
     if args.rea_only:
         index.targets = index.rea_targets
-        args.only = []
-        args.all = True
+        if not (args.only or args.prefix or args.all):
+            args.all = True
         args.no_index_snapshot = True
     os.makedirs(DATA_DIR, exist_ok=True)
     write_index_snapshot(index, args)
@@ -917,6 +918,7 @@ def harness_error_record(name, index, opts, exc) -> dict:
     """
     return {
         "schema": SCHEMA, "dist": name,
+        **({"dataset": "rea-only-v1"} if opts.rea_only else {}),
         "version": (index.dists.get(name, {}).get("version") or "?"),
         "source": {"index": source_index(index, name), "url": index.url(name)},
         "measured": {
@@ -1115,6 +1117,11 @@ def _self_test() -> int:
         got = select(index, argparse.Namespace(**{**base_args, "only": ["Legacy::Dist"]}))
         check("--only measures a named REA-only distribution",
               got == ["Legacy::Dist"] and source_index(index, "Legacy::Dist") == "rea")
+        index.targets = {"Legacy::Dist": {}, "Other::Legacy": {}}
+        rea_only_args = argparse.Namespace(**{**base_args, "only": ["Legacy::Dist"],
+                                                "all": False})
+        check("REA-only --only selection does not expand to the full target set",
+              select(index, rea_only_args) == ["Legacy::Dist"])
     EXCLUDE_LIST = real_exclude_list
 
     # grade_file(): only a partial/regression file in exactly an accepted
