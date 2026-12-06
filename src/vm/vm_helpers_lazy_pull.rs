@@ -218,6 +218,9 @@ impl Interpreter {
                 ip = coro.ip;
                 self.locals.refill_from(&coro.locals.clone());
                 self.stack = coro.stack.clone();
+                self.topic_state
+                    .inline_given_scopes
+                    .extend(coro.inline_given_scopes.iter().cloned());
                 let puller = self.env().clone();
                 *self.env_mut() = coro.env.clone();
                 self.inherit_puller_dynamics(&puller);
@@ -400,6 +403,8 @@ impl Interpreter {
                 ip,
                 locals: self.locals.to_vec(),
                 stack: self.stack.clone(),
+                inline_given_scopes: self.topic_state.inline_given_scopes[entry_given_depth..]
+                    .to_vec(),
                 env: self.env().clone(),
                 finished: false,
                 started: true,

@@ -1022,6 +1022,7 @@ impl Interpreter {
         let entry_caller_env_depth = self.caller_env_stack_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.run_range(code, start, end, compiled_fns)
         }));
@@ -1029,6 +1030,7 @@ impl Interpreter {
         match caught {
             Ok(r) => r,
             Err(payload) => {
+                self.unwind_inline_given_scopes(entry_given_depth);
                 self.recover_call_frames_after_panic(
                     entry_call_frame_depth,
                     entry_stack_depth,
@@ -1085,7 +1087,10 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let given_depth = self.topic_state.inline_given_scopes.len();
         let result = self.run_range_polled_inner(code, start, end, compiled_fns, entry_poll);
-        if result.is_err() {
+        if result
+            .as_ref()
+            .is_err_and(|e| !Self::is_await_park(e) && !Self::is_gather_take_limit_signal(e))
+        {
             self.unwind_inline_given_scopes(given_depth);
         }
         result

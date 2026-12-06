@@ -105,7 +105,7 @@ impl Interpreter {
         }
         self.topic_state
             .inline_given_scopes
-            .push(crate::runtime::topic_state::InlineGivenScope {
+            .push(crate::value::InlineGivenScope {
                 slot,
                 stack_base: self.stack.len(),
                 saved_topic_source,
@@ -132,7 +132,7 @@ impl Interpreter {
     }
 
     // Cost: O(1) amortized, one scope record and one slot clear.
-    fn restore_inline_given_scope(&mut self, scope: crate::runtime::topic_state::InlineGivenScope) {
+    fn restore_inline_given_scope(&mut self, scope: crate::value::InlineGivenScope) {
         self.stack.truncate(scope.stack_base);
         self.locals[scope.slot] = Value::NIL;
         if let Some(saved) = scope.mirror {

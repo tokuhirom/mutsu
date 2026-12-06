@@ -3,9 +3,15 @@ use Test;
 # ADR-19875: a slot-backed, when-free given runs in its caller's bytecode
 # range. An exceptional exit restores the enclosing topic before execution
 # resumes at the catcher or loop boundary.
-plan 10;
+plan 13;
 
 is do given 3 { $_ + 4 }, 7, 'value-position given leaves its body value';
+is (gather { given 4 { take $_; take $_ + 1 } }).join(','), '4,5',
+    'a gather resumes inside an inline given after take';
+is await(start { given 4 { await start { 1 }; $_ + 1 } }), 5,
+    'a start task resumes inside an inline given after await';
+is await(start { given 4 { await start { 1 }; given 2 { $_ + 3 } } }), 5,
+    'a resumed task can enter another inline given';
 sub with-value($x) { with $x { $_ + 2 } else { 0 } }
 is with-value(4), 6, 'with body leaves its value';
 

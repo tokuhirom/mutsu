@@ -126,3 +126,10 @@ the range's own exit. The VM's several routine call paths snapshot the depth
 at frame entry and restore before releasing the frame's local slots. The
 top-level and re-entrant execution loops do the same. A nested catcher keeps
 records that were active when its own range started.
+
+Suspension is not an exception exit. A gather's `take` and a parkable task's
+`await` preserve the inline scope records with their coroutine or parked frame,
+then restore them alongside locals and the operand stack on resume. The range
+unwinder leaves these two signals alone; the enclosing frame still removes its
+live copy before returning to its caller. The saved record type lives in the
+value layer so a lazy list can own it without depending on the VM.
