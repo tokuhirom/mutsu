@@ -3,7 +3,7 @@
 
 use super::table_const::{
     ALL, ARITIES, ENTRY_IDS, ENTRY_KEYS, ENTRY_START, MUT_ARITIES, NAME_ROWS, NAME_START, NAMES,
-    SHAPES, TYPE_SHAPES,
+    PREEMPTIVE_MU_ARITIES, SHAPES, TYPE_SHAPES,
 };
 use super::{MethodRow, PackedRow, RowFlags};
 use crate::symbol::Symbol;
@@ -380,6 +380,20 @@ pub(crate) fn owner_rows_at(
             && arity >= usize::from(row.arity)
     });
     fixed.chain(slurpy).map(RowId)
+}
+
+/// A `Mu` interpreter candidate that must inspect the receiver before a
+/// pure row of the same name can answer it. The row itself declines ordinary
+/// receivers, so the standard table lookup then takes over.
+// Cost: O(m), m = Mu rows named `method` at this arity.
+pub(crate) fn preemptive_mu_row(method: Symbol, arity: usize) -> Option<RowId> {
+    if arity >= 8
+        || !name_index(method).is_some_and(|name| PREEMPTIVE_MU_ARITIES[name] & (1 << arity) != 0)
+    {
+        return None;
+    }
+    owner_rows_at(Symbol::intern("Mu"), method, arity)
+        .find(|&id| row(id).flags.contains(RowFlags::PREEMPTS_PURE))
 }
 
 /// Whether `owner` declares a row for `method` at any arity: what `.can` asks

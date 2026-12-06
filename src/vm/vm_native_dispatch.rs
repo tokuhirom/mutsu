@@ -60,6 +60,19 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let _region = crate::profile::enter(crate::profile::Region::NativeBuiltin);
+        // Some interpreter rows inspect receiver state before a pure row of
+        // the same owner can answer. A declined row leaves the ordinary table
+        // lookup untouched; a user declaration still takes precedence.
+        if let Some(id) = crate::builtins::method_table::preemptive_mu_row(method_sym, args.len()) {
+            match self.user_shadows_builtin(target, method_sym, args, false) {
+                Ok(true) => return None,
+                Ok(false) => {}
+                Err(e) => return Some(Err(e)),
+            }
+            if let Some(answer) = crate::builtins::method_table::invoke_in(id, self, target, args) {
+                return Some(self.settle_native_warning(answer));
+            }
+        }
         // A built-in iterator's protocol rows are owner-only. Resolve them at
         // this common native entry so both method opcodes take the same path.
         // A user augment or wrapper still takes precedence; the Iterator
@@ -325,15 +338,6 @@ impl Interpreter {
             && let Some(v) = self.try_native_handle_repr_where(target, method_name)
         {
             return Some(Ok(v));
-        }
-        // `.Capture` that must call user methods / drain a live source (Channel/
-        // Supply, or a non-Str Pair key needing `.Str`) is interpreter-aware; other
-        // targets fall through to the pure native `value_to_capture` below.
-        if method_name == "Capture"
-            && args.is_empty()
-            && let Some(r) = self.try_interpreter_capture(target)
-        {
-            return Some(r);
         }
         // Eager list operations cannot run on a lazy/infinite source: throw
         // X::Cannot::Lazy instead of hanging while the native impl materializes

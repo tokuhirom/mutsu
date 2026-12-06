@@ -143,6 +143,7 @@ pub(crate) use row::{Handler, MethodRow, Named, NamedFn, NarrowFn, RowFlags};
 use table::all_rows;
 pub(crate) use table::names_a_mut_row;
 use table::names_any_row;
+pub(crate) use table::preemptive_mu_row;
 pub(crate) use table::{
     Receiver, RowId, base_row, max_row_arity, names_a_row, owner_declares, owner_declares_sym,
     owner_has_row, owner_row, owner_row_names, owner_rows_at, resolve, row, row_arity_range,

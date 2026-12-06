@@ -5,10 +5,13 @@ use Test;
 # interpreter twins of `Mu.Capture` and `Any.fmt` (ADR-11276 §9.187): a user
 # object, a live source, user `.Str` elements, a `Format` object.
 
-plan 8;
+plan 9;
 
 class P { has $.a = 1; has $!b = 2; method a { 42 } }
 is P.new.Capture.raku, '\(:a(42))', 'Capture of an object reads its public accessors';
+
+class Override { has $.a = 1; method Capture { \(:ok(42)) } }
+is Override.new.Capture.raku, '\(:ok(42))', 'a user Capture method wins over the built-in coercion';
 
 my $c = Channel.new; $c.send(1); $c.send(2); $c.close;
 is $c.Capture.raku, '\(1, 2)', 'Capture of a Channel drains it';
