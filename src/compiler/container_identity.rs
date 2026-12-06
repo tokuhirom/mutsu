@@ -69,6 +69,24 @@ impl Compiler {
             None
         };
         if let Some(name) = self_decont_name {
+            if name == "_"
+                && let Some(&slot) = self.local_map.get("_")
+                && self.readonly_topic_slot == Some(slot)
+                && self.code.local_sym(slot as usize) == Some(crate::symbol::wk::given_topic())
+            {
+                // A value topic in a hidden slot has no name-based binding
+                // record. Read the raw slot so any cell it carries still stays
+                // distinct from a bare value such as IterationEnd.
+                for operand in [left, right] {
+                    if matches!(operand.peel_parens(), Expr::Var(n) if n == "_") {
+                        self.code.emit(OpCode::GetLocalRaw(slot));
+                    } else {
+                        self.compile_expr(operand);
+                    }
+                }
+                self.code.emit(OpCode::ContainerEq(4));
+                return;
+            }
             self.compile_expr(left);
             self.compile_expr(right);
             let name_idx = self.code.add_constant(Value::str(name));
