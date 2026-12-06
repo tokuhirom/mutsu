@@ -2112,7 +2112,7 @@ fn parse_unit_ast(
     }
     // A parse failure is reported against this string's unit -- its name and
     // its text for the `------>` excerpt -- not the calling file (#18870).
-    let (mut stmts, _finish) = parsed.map_err(|mut e| {
+    let (stmts, _finish) = parsed.map_err(|mut e| {
         if let Some(file) = file
             && e.code().is_some_and(|c| c.is_parse())
             && e.source_text().is_none()
@@ -2122,6 +2122,19 @@ fn parse_unit_ast(
         e
     })?;
     let unit_docs = crate::parser::decl_doc::take_unit_docs();
+    statement_list_of_stmts(names, source, stmts, unit_docs, unit_check, file)
+}
+
+/// Convert a unit's original parser tree without parsing its source again.
+// Cost: O(n * d), n = nodes of the tree, d = scope depth.
+fn statement_list_of_stmts(
+    names: &NameScope,
+    source: &str,
+    mut stmts: Vec<crate::ast::Stmt>,
+    unit_docs: Vec<crate::decl_doc::DocComment>,
+    unit_check: UnitCheck<'_>,
+    file: Option<&str>,
+) -> Result<Value, RuntimeError> {
     // Rakudo's `.AST` raises the compile errors running the code does
     // (ADR-15760 Amendment 1, slice 1c): a type or term used before its
     // declaration.
@@ -2139,6 +2152,27 @@ fn parse_unit_ast(
     named_docs::attach(&mut node, unit_docs);
     sink_propagation::annotate(&mut node)?;
     Ok(Value::rakuast(Box::new(node)))
+}
+
+/// `$*CU` from the unit's original parser result, before frontend lowering.
+// Cost: O(n * d), n = nodes of the tree, d = scope depth.
+pub(crate) fn compile_time_compunit_of_stmts(
+    source: &str,
+    stmts: Vec<crate::ast::Stmt>,
+    docs: Vec<crate::decl_doc::DocComment>,
+    imported: &dyn Fn(&str) -> bool,
+    imported_type: &dyn Fn(&str) -> bool,
+) -> Result<Value, RuntimeError> {
+    let list = statement_list_of_stmts(
+        &NameScope::default(),
+        source,
+        stmts,
+        docs,
+        &no_unit_check,
+        None,
+    )?;
+    let cu = wrap_compunit(list, source);
+    Ok(compunit_of_tree(&cu, imported, imported_type))
 }
 
 /// The `RakuAST::CompUnit` of the unit being compiled, as `$*CU` answers it:

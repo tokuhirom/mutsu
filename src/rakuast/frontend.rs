@@ -16,7 +16,8 @@
 //! to the parser's own tree: a fallback would count a file as round-tripping when
 //! it does not.
 
-use crate::ast::Stmt;
+use crate::ast::{Expr, Stmt};
+use crate::ast_visit::VisitMut;
 use crate::scope::NameScope;
 use crate::value::RuntimeError;
 
@@ -35,6 +36,25 @@ pub(crate) fn cache_tag() -> &'static str {
 // Cost: O(n), n = size of the unit.
 pub(crate) fn finish_unit(stmts: Vec<Stmt>) -> Result<Vec<Stmt>, RuntimeError> {
     finish_unit_in(&NameScope::default(), stmts).map_err(refusal)
+}
+
+/// Drop source spellings from the executable copy of a unit; the `$*CU` copy
+/// keeps them for its RakuAST view.
+// Cost: O(n), n = expressions in the unit.
+pub(crate) fn strip_execution_spellings(stmts: &mut [Stmt]) {
+    struct Strip;
+    impl VisitMut for Strip {
+        fn visit_expr_mut(&mut self, expr: &mut Expr) {
+            while matches!(expr, Expr::Spelled(_)) {
+                let Expr::Spelled(spelled) = std::mem::replace(expr, Expr::Whatever) else {
+                    unreachable!("matched above");
+                };
+                *expr = spelled.expr;
+            }
+            crate::ast_visit::walk_expr_mut(self, expr);
+        }
+    }
+    crate::ast_visit::walk_stmts_mut(&mut Strip, stmts);
 }
 
 /// [`finish_unit`] for a declaration composed at parse time out of the unit

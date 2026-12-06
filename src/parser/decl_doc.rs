@@ -183,6 +183,11 @@ pub(crate) fn take_unit_docs() -> Vec<DocComment> {
     LAST_UNIT_DOCS.with(|d| std::mem::take(&mut *d.borrow_mut()))
 }
 
+/// Snapshot docs for the in-flight unit without consuming the runtime's copy.
+pub(crate) fn clone_unit_docs() -> Vec<DocComment> {
+    LAST_UNIT_DOCS.with(|d| d.borrow().clone())
+}
+
 /// Put back docs taken with [`take_unit_docs`] (a precompiled unit replays
 /// the ones its parse produced).
 pub(crate) fn set_unit_docs(docs: Vec<DocComment>) {

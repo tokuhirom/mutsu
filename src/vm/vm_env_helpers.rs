@@ -2,12 +2,12 @@ use super::*;
 use crate::meta_ns::MetaNs;
 
 impl Interpreter {
-    /// The compile-time `$*CU`: the unit's tree parsed from its source text
-    /// now, with the search paths its `use` lines were scanned with, so a class
+    /// The compile-time `$*CU`: the unit's retained parser tree converted
+    /// with the search paths its `use` lines were scanned with, so a class
     /// an earlier `use` imported is a type and not a call (`Sum.()`). While
     /// the program's parse runs, the pending compunit the parse fills.
-    // Cost: O(n), n = the unit's source text (parsed per call); O(1) while
-    // the program's parse runs.
+    // Cost: O(n * d) on first read, O(1) later; n = unit tree size,
+    // d = scope depth. A unit without a retained tree also pays parse cost.
     pub(crate) fn compile_time_cu_value(&self) -> Option<Value> {
         // A `BEGIN` the program's parse runs, in the program's unit (not a
         // module the parse loads): the unit's tree does not exist yet, and its
