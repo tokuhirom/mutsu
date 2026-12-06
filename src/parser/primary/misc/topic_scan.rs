@@ -75,12 +75,7 @@ pub(super) fn body_references_topic(input: &str) -> bool {
                 }
             }
             // Single-quoted strings do not interpolate: skip their contents.
-            b'\'' => {
-                i += 1;
-                while i < bytes.len() && bytes[i] != b'\'' {
-                    i += 1;
-                }
-            }
+            b'\'' => i = single_quote_end(bytes, i),
             // A `< … >` word list is literal text too: the `.abs` in
             // `{ :parts< .abs > }` is a word, not a topic call.
             // `<->` opens an rw pointy signature, not a word list.
@@ -129,6 +124,19 @@ pub(super) fn body_references_topic(input: &str) -> bool {
         i += 1;
     }
     false
+}
+
+/// The closing delimiter (or end of input) of a single-quoted string.
+fn single_quote_end(bytes: &[u8], open: usize) -> usize {
+    let mut i = open + 1;
+    while let Some(&byte) = bytes.get(i) {
+        match byte {
+            b'\\' => i += 2,
+            b'\'' => return i,
+            _ => i += 1,
+        }
+    }
+    bytes.len()
 }
 
 /// If `at` starts an anonymous `sub (…)` or a pointy `-> …` signature, the
@@ -298,37 +306,32 @@ fn is_implicit_topic_call(bytes: &[u8], at: usize) -> bool {
 /// `Block`. The scan is therefore gated on `depth == 1`, exactly like the
 /// sibling `body_references_topic` above.
 pub(super) fn body_has_placeholder_vars(input: &str) -> bool {
+    let bytes = input.as_bytes();
     let mut depth = 1u32;
-    let mut chars = input.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '{' => depth += 1,
-            '}' => {
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        match byte {
+            b'{' => depth += 1,
+            b'}' => {
                 depth -= 1;
                 if depth == 0 {
                     break;
                 }
             }
-            '$' | '@' | '%' if depth == 1 => {
-                if let Some(&'^') = chars.peek() {
-                    chars.next(); // consume '^'
-                    if let Some(&next) = chars.peek()
-                        && (next.is_alphabetic() || next == '_')
-                    {
-                        return true;
-                    }
-                }
+            b'$' | b'@' | b'%'
+                if depth == 1
+                    && bytes.get(i + 1) == Some(&b'^')
+                    && input[i + 2..]
+                        .chars()
+                        .next()
+                        .is_some_and(|next| next.is_alphabetic() || next == '_') =>
+            {
+                return true;
             }
-            // Skip string contents to avoid false positives
-            '\'' => {
-                for sc in chars.by_ref() {
-                    if sc == '\'' {
-                        break;
-                    }
-                }
-            }
+            b'\'' => i = single_quote_end(bytes, i),
             _ => {}
         }
+        i += 1;
     }
     false
 }
