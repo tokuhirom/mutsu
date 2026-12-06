@@ -1869,7 +1869,9 @@ regresses one of those rows is fixed on its branch, not landed with a note.
    typed-light and code-value entry paths select the live declaring frame's
    cells; an escaped call uses the latest cells registered for that body.
    A code value carrying a captured hidden alias uses that alias instead of
-   a newer registration's cell.
+   a newer registration's cell. A closure calling a named sub likewise passes
+   the hidden alias it captured, and identical compiled bodies remain distinct
+   through that alias even when one belongs to the program unit.
    `GetLexFree` then fills its local from this call's binding, without an
    alias-name walk through the caller env. A code value's own activation
    capture still takes precedence when one exists. The recursion, sibling

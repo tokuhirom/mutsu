@@ -11,6 +11,7 @@ use super::*;
 pub(crate) struct LexSubCodeCapture {
     pub(crate) _code: Arc<CompiledCode>,
     pub(crate) owner: LexSubOwner,
+    pub(crate) declaration: Symbol,
     pub(crate) aliases: Vec<(Symbol, Symbol)>,
 }
 
@@ -18,6 +19,7 @@ pub(crate) struct LexSubCodeCapture {
 #[derive(Clone)]
 pub(crate) struct LexSubActivation {
     pub(crate) code: usize,
+    pub(crate) declaration: Symbol,
     pub(crate) declaring_id: u64,
     pub(crate) declaring_depth: usize,
     pub(crate) cells: Vec<(Symbol, Value)>,
@@ -47,6 +49,9 @@ impl Interpreter {
             return;
         };
         let owner = (first.package_sym(), first.source_file_sym());
+        let Some(declaration) = plan.lexsub_free_aliases.first().map(|a| a.alias) else {
+            return;
+        };
         let cells: Vec<_> = plan
             .lexsub_free_aliases
             .iter()
@@ -67,24 +72,31 @@ impl Interpreter {
                 continue;
             };
             let ptr = Arc::as_ptr(&cf.code) as usize;
-            self.lexicals
-                .lexsub_code_captures
-                .entry(ptr)
-                .or_insert_with(|| LexSubCodeCapture {
+            let declarations = self.lexicals.lexsub_code_captures.entry(ptr).or_default();
+            if !declarations
+                .iter()
+                .any(|entry| entry.declaration == declaration)
+            {
+                declarations.push(LexSubCodeCapture {
                     _code: cf.code.clone(),
                     owner,
+                    declaration,
                     aliases: plan
                         .lexsub_free_aliases
                         .iter()
                         .map(|a| (a.var, a.alias))
                         .collect(),
                 });
+            }
             self.lexicals.lexsub_activations.retain(|entry| {
-                (entry.declaring_id != declaring_id || entry.code != ptr)
+                (entry.declaring_id != declaring_id
+                    || entry.code != ptr
+                    || entry.declaration != declaration)
                     && live_ids.get(entry.declaring_depth) == Some(&entry.declaring_id)
             });
             self.lexicals.lexsub_activations.push(LexSubActivation {
                 code: ptr,
+                declaration,
                 declaring_id,
                 declaring_depth,
                 cells: cells.clone(),
@@ -95,7 +107,8 @@ impl Interpreter {
     /// Bind the running compiled call directly to its declaring activation.
     /// A sibling or recursive call inherits the live activation; an escaped
     /// routine uses the declaration's latest cells, as `capturelex` does.
-    // Cost: O(a + v), a = active declarations, v = free variables.
+    // Cost: O(a + d * v), a = active declarations, d = declarations sharing
+    // the compiled body, v = their free variables.
     pub(super) fn bind_lexsub_call_cells(
         &mut self,
         code: usize,
@@ -107,20 +120,75 @@ impl Interpreter {
         };
         let call_id = frame.invocation_id;
         let owner = (frame.package, frame.def_file);
-        let Some(decl) = self.lexicals.lexsub_code_captures.get(&code) else {
+        // A declaration's hidden alias is the lexical link even when its
+        // body is deduplicated with a program-scope routine's compiled code.
+        // Match the existing by-name alias order once at call entry.
+        let mut alias_cells: Vec<(Symbol, Value)> = Vec::new();
+        if let Some(aliases) = self.lexicals.lexsub_free_aliases.get(&name) {
+            for &(var, alias) in aliases {
+                if alias_cells.iter().any(|(seen, _)| *seen == var) {
+                    continue;
+                }
+                if let Some(cell) = capture
+                    .and_then(|env| env.get_sym(alias))
+                    .or_else(|| self.env().get_sym(alias))
+                {
+                    alias_cells.push((var, cell.clone()));
+                }
+            }
+        }
+        let Some(declarations) = self.lexicals.lexsub_code_captures.get(&code) else {
+            if !alias_cells.is_empty() {
+                self.lexicals.lexsub_call_cells.insert(call_id, alias_cells);
+            }
             return;
         };
-        if decl.owner != owner {
-            return;
-        }
+        // Identical bodies may share a `CompiledCode` even when they were
+        // declared in different scopes (#13890). The hidden alias, minted at
+        // each declaration, identifies the one this lexical caller captured.
+        let bound = declarations
+            .iter()
+            .filter(|decl| decl.owner == owner)
+            .find_map(|decl| {
+                let found: Vec<_> = decl
+                    .aliases
+                    .iter()
+                    .filter_map(|&(var, alias)| {
+                        capture
+                            .and_then(|env| env.get_sym(alias))
+                            .or_else(|| self.env().get_sym(alias))
+                            .map(|cell| (var, cell.clone()))
+                    })
+                    .collect();
+                (!found.is_empty()).then_some((decl, found))
+            });
+        let (decl, captured) = if let Some(bound) = bound {
+            bound
+        } else {
+            // A program-scope sub can share this body's address. With no
+            // declaration alias in scope, its unit bucket is authoritative.
+            if self.active_unit_lexical_bucket().is_some() && alias_cells.is_empty() {
+                return;
+            }
+            let Some(decl) = declarations.iter().rev().find(|decl| decl.owner == owner) else {
+                if !alias_cells.is_empty() {
+                    self.lexicals.lexsub_call_cells.insert(call_id, alias_cells);
+                }
+                return;
+            };
+            (decl, Vec::new())
+        };
         let active = self.lexicals.lexsub_activations.iter().rev().find(|entry| {
             entry.code == code
+                && entry.declaration == decl.declaration
                 && self
                     .routine_stack()
                     .get(entry.declaring_depth)
                     .is_some_and(|frame| frame.invocation_id == entry.declaring_id)
         });
-        let mut cells = if let Some(entry) = active {
+        let mut cells = if self.active_unit_lexical_bucket().is_some() {
+            Vec::new()
+        } else if let Some(entry) = active {
             entry.cells.clone()
         } else {
             decl.aliases
@@ -134,20 +202,18 @@ impl Interpreter {
                 })
                 .collect()
         };
-        // A routine-nested sub taken as `&name` captures the declaration's
-        // uniquely named alias in its code object's env. That can be an older
-        // activation than either a live recursive call or `capturelex`'s
-        // latest registration. Read the capture once here, never at each
-        // compiled free-variable read.
-        if let Some(capture) = capture {
-            for &(var, alias) in &decl.aliases {
-                if let Some(cell) = capture.get_sym(alias) {
-                    if let Some((_, bound)) = cells.iter_mut().find(|(name, _)| *name == var) {
-                        *bound = cell.clone();
-                    } else {
-                        cells.push((var, cell.clone()));
-                    }
-                }
+        for (var, cell) in captured {
+            if let Some((_, bound)) = cells.iter_mut().find(|(name, _)| *name == var) {
+                *bound = cell;
+            } else {
+                cells.push((var, cell));
+            }
+        }
+        for (var, cell) in alias_cells {
+            if let Some((_, bound)) = cells.iter_mut().find(|(name, _)| *name == var) {
+                *bound = cell;
+            } else {
+                cells.push((var, cell));
             }
         }
         self.lexicals.lexsub_call_cells.insert(call_id, cells);

@@ -1,6 +1,6 @@
 use Test;
 
-plan 7;
+plan 11;
 
 sub outer($x, $recurse) {
     my sub read() { $x }
@@ -32,3 +32,22 @@ my &first = maker(5);
 my &second = maker(6);
 is first(), 5, 'a code value keeps its earlier declaring activation';
 is second(), 6, 'a later code value keeps its own declaring activation';
+
+sub maker-call($x) { my sub named() { $x }; -> { named() } }
+my &older = maker-call(7);
+my &newer = maker-call(8);
+is older(), 7, 'a closure calling a named sub keeps its older activation';
+is newer(), 8, 'a later closure calling the sub keeps its own activation';
+
+my $unit-value = 'unit';
+sub same-body() { $unit-value }
+sub make-same-body($x) {
+    my $unit-value = $x;
+    my $answer = same-body();
+    sub same-body() { $unit-value }
+    $answer
+}
+is make-same-body('nested'), 'nested',
+    'a nested declaration sharing bytecode uses its own alias';
+is same-body(), 'unit',
+    'the program-scope declaration keeps its unit lexical';

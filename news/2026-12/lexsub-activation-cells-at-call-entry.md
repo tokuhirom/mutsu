@@ -8,6 +8,9 @@ the caller's environment chain to find a hidden alias on its first access.
 
 The named, fast, both light, and code-value call paths use the same binding.
 A code value's captured alias overrides a newer declaration of the same sub.
+When a closure calls a named sub, its captured alias is selected at call entry.
+An alias also distinguishes a nested declaration from a program-scope routine
+that shares identical compiled bytecode.
 The declaration's compiled body identifies its cells independently of other
 subs with the same name. Recursion and caller shadowing are covered by
 `t/routines/lexical-sub-static-link-activation.t`.
