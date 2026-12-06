@@ -620,7 +620,7 @@ fn stmt_list_inner(
                     let declarative = !action
                         && !super::simple::in_nested_scope()
                         && super::simple::composes_at_parse(decl);
-                    if action || declarative {
+                    let composed = if action || declarative {
                         // A declarative package needs none of the unit's
                         // `use`s run again ahead of it: it names only core
                         // types and packages composed already.
@@ -645,7 +645,18 @@ fn stmt_list_inner(
                             &uses,
                             declarative,
                             role_index,
-                        );
+                        )
+                    } else {
+                        false
+                    };
+                    // A role this parse did not compose may invoke a custom
+                    // HOW's compose when the unit runs. Do not let a later
+                    // role or BEGIN overtake that observable effect.
+                    if matches!(decl, Stmt::RoleDecl { .. })
+                        && !composed
+                        && !super::simple::in_nested_scope()
+                    {
+                        super::simple::note_unit_prologue_effect();
                     }
                 }
                 let consumed_raw = source_tail(input_before_stmt, r).map_or("", |t| t.before());
