@@ -22,6 +22,13 @@ requires a reduction of at least 4.9 times. More isolated string, signature or
 lookup cuts cannot supply that multiple. The registration result needs a
 representation that can be applied without deriving it again.
 
+An exact-object reuse of a static multi's hoisted candidate at its
+source-order twin (the first slice of #19845) reduced this cost from 7.23M to
+6.44M instructions. It removes derivation on the duplicate pass when the
+installed candidate survives, but still derives the hoisted candidate and
+repeats export handling. Its remaining cost confirms that in-process twin
+reuse alone cannot meet the ceiling.
+
 The compiled entry already has the declaration plans, routine-body handles,
 source identity and load facts. Registration still reads mutable state:
 package and unit identity, pre-existing functions and protos, import aliases,

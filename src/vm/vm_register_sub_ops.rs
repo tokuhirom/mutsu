@@ -364,6 +364,37 @@ impl Interpreter {
             // declaration's own in-sequence registration can roll it back.
             let pre_hoist_defs =
                 is_hoisted_pass.then(|| self.capture_pre_hoist_defs(&resolved_name, *multi));
+            // The hoist and source-order opcodes of a plain module multi share
+            // one declaration plan. If the first pass's exact candidate Arcs
+            // survive, the second pass can reuse them; all bookkeeping below
+            // the registrar (exports, reached markers and lexical captures)
+            // still runs in source order. Dynamic names, traits, signatures,
+            // aliases and nested scopes retain the ordinary registration.
+            let static_multi_twin = *multi
+                && site_fp.is_some()
+                && name_chunk.is_none()
+                && !resolved_name.contains(':')
+                && !*supersede
+                && !*is_test_assertion
+                && *scope != crate::ast::SubScope::Our
+                && pass.declarator == crate::ast::RoutineDeclarator::Sub
+                && !pass.nested_scope
+                && !pass.lexical_hoist
+                && associativity.is_none()
+                && return_type.is_none()
+                && custom_traits.is_empty()
+                && signature_alternates.is_empty()
+                && frame_aliases.is_empty()
+                && canon_defs.is_none()
+                && canon_return.is_none()
+                && param_defs.iter().all(|p| {
+                    p.sub_signature.is_none()
+                        && p.type_constraint.as_ref().is_none_or(|t| !t.contains('['))
+                        && p.traits
+                            .iter()
+                            .all(|t| crate::parser::is_builtin_param_trait(t))
+                })
+                && self.multi_twin_context_is_plain(&resolved_name);
             // ADR-0019 C6e-3c: a plan-derived def always registers with an
             // EMPTY body — its identity and dispatch run entirely from the
             // plan-recorded fingerprints/facts (C6e-3a) and the attached
@@ -394,28 +425,38 @@ impl Interpreter {
             // Compile-time declaration fingerprint for this site (absent for a
             // runtime-resolved `name_expr` sub), enabling the idempotent
             // re-registration fast path inside `register_sub_decl_fp`.
-            let outcome = self.loan_env_for(|i| {
-                i.register_compiled_sub_decl(
-                    &resolved_name,
-                    params,
-                    param_defs,
-                    return_type.as_ref(),
-                    associativity.as_ref(),
-                    body,
-                    *multi,
-                    *is_rw,
-                    *is_raw,
-                    *is_test_assertion,
-                    *is_hidden_from_backtrace,
-                    *supersede,
-                    *scope,
-                    *pass,
-                    custom_traits,
-                    reg_fp,
-                    routine_metadata,
-                    primary_compiled,
-                )
-            })?;
+            let reused_twin = !is_hoisted_pass
+                && static_multi_twin
+                && self.take_multi_twin(code, site_fp.unwrap_or_default(), *name, param_defs);
+            let outcome = if reused_twin {
+                self.note_registration_callable_id(&self.current_package(), &resolved_name);
+                crate::runtime::registration_sub::SubRegisterOutcome::Installed {
+                    multi_keys: Vec::new(),
+                }
+            } else {
+                self.loan_env_for(|i| {
+                    i.register_compiled_sub_decl(
+                        &resolved_name,
+                        params,
+                        param_defs,
+                        return_type.as_ref(),
+                        associativity.as_ref(),
+                        body,
+                        *multi,
+                        *is_rw,
+                        *is_raw,
+                        *is_test_assertion,
+                        *is_hidden_from_backtrace,
+                        *supersede,
+                        *scope,
+                        *pass,
+                        custom_traits,
+                        reg_fp,
+                        routine_metadata,
+                        primary_compiled,
+                    )
+                })?
+            };
             if let Some(before) = pre_hoist_defs {
                 self.note_hoisted_decl(&resolved_name, *multi, before);
             }
@@ -555,6 +596,14 @@ impl Interpreter {
                         self.refresh_exported_multi_family(&resolved_name, multi_keys, None);
                     }
                 }
+            }
+            if is_hoisted_pass
+                && static_multi_twin
+                && let crate::runtime::registration_sub::SubRegisterOutcome::Installed {
+                    multi_keys,
+                } = &outcome
+            {
+                self.record_multi_twin(code, site_fp.unwrap_or_default(), *name, multi_keys);
             }
             // An `our sub` declared in a bare block closes over the block's `my`
             // lexicals, but a registry routine has no per-sub closure env and the
