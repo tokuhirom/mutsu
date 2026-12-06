@@ -4,6 +4,7 @@
 //! [`name_resolution_snapshot`].
 
 pub(crate) use crate::stats_gate::enabled;
+#[cfg(debug_assertions)]
 use crate::symbol::Symbol;
 use std::sync::atomic::{AtomicU64, Ordering};
 
