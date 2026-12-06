@@ -67,12 +67,9 @@ pub(crate) struct StageProgram {
     /// path only; the multi light call, which binds plain positionals, never
     /// takes it.
     has_general_steps: bool,
-    /// The winner of a program with no value check at all: every verdict
-    /// came from the argument-type key, so the tie analysis (`prune` /
-    /// `settle_ranked_matches`: dispatch shapes, `is default`, ambiguity)
-    /// gives the same answer on every call of this key. Set once, by the
-    /// first call whose settle produced a winner without any exception.
-    settled: std::sync::OnceLock<Arc<FunctionDef>>,
+    /// The winner, or a proven miss, when no check reads argument values.
+    /// A dispatch error is never cached.
+    settled: std::sync::OnceLock<Option<Arc<FunctionDef>>>,
 }
 
 impl StageProgram {
@@ -190,10 +187,22 @@ impl Interpreter {
                     && pd.outer_sub_signature.is_none()
                     && (pd.sub_signature.is_none() || pd.named_alias)
                     && pd.type_capture.is_none()
+                    && pd.shape_constraints.is_none()
+                    && !pd.is_variadic()
+                    && !pd.slurpy
+                    && !pd.double_slurpy
+                    && pd.no_traits()
+                    // `Int @a` checks the array's declared element type,
+                    // which the type key does not record.
+                    && !pd.name.starts_with(['@', '%'])
+                    && !(pd.name.starts_with('&') && pd.type_constraint.is_some())
                     && pd.type_constraint.as_deref().is_none_or(|tc| {
-                        !self.constraint_is_subset(tc)
+                        // The cache key records Array, not its element type:
+                        // Positional[Int] may bind for one Array and fail for
+                        // another with the same key.
+                        !tc.contains('[')
+                            && !self.type_constraint_is_value_dependent(tc)
                             && self.try_resolved_type_capture_name(tc).is_none()
-                            && !tc.contains('(')
                     })
             })
     }
@@ -325,7 +334,7 @@ impl Interpreter {
         program: &StageProgram,
     ) -> Resolved {
         if let Some(winner) = program.settled.get() {
-            return Ok(Some(winner.clone()));
+            return Ok(winner.clone());
         }
         let mut matches: Vec<(MultiRank, Arc<FunctionDef>)> = Vec::new();
         let mut best_key: Option<MultiRank> = None;
@@ -350,6 +359,9 @@ impl Interpreter {
             matches.push((step.key, step.def.clone()));
         }
         if matches.is_empty() {
+            if program.steps.iter().all(|step| step.checks.is_empty()) {
+                let _ = program.settled.set(None);
+            }
             return Ok(None);
         }
         let tier_bind_check = matches.first().is_some_and(|(rank, _)| rank.tier_bind_check);
@@ -365,7 +377,7 @@ impl Interpreter {
         if key_decided
             && let Ok(Some(winner)) = &settled
         {
-            let _ = program.settled.set(winner.clone());
+            let _ = program.settled.set(Some(winner.clone()));
         }
         settled
     }
