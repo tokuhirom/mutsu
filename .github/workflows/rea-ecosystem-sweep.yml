@@ -1,0 +1,63 @@
+name: REA-only ecosystem sweep
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Parallel distribution workers
+        type: number
+        default: 4
+      attempts:
+        description: Attempts per test file
+        type: number
+        default: 3
+      file_timeout:
+        description: Timeout per test file in seconds
+        type: number
+        default: 120
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+      - name: Build mutsu
+        run: cargo build --release
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: "false"
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          bwrap --unshare-all --ro-bind / / --dev /dev --proc /proc --die-with-parent true
+      - name: Install Rakudo
+        run: |
+          .agents/skills/install-raku/install-raku.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Measure REA-only distributions
+        env:
+          JOBS: ${{ inputs.jobs }}
+          ATTEMPTS: ${{ inputs.attempts }}
+          FILE_TIMEOUT: ${{ inputs.file_timeout }}
+          MUTSU_BIN: target/release/mutsu
+        run: |
+          set -euo pipefail
+          export MUTSU_ECO_HOST="gha-${ImageOS:-ubuntu}-$(nproc)c"
+          scripts/ecosystem-sweep.py --rea-only --output-dir rea-results \
+            --jobs "$JOBS" --attempts "$ATTEMPTS" --timeout "$FILE_TIMEOUT"
+          python3 -c 'import sys; sys.path.insert(0,"scripts"); import ecosystem_common as e; i=e.load_index(); print("REA-only targets:", len(i.rea_targets))'
+          cp -a "$HOME/.cache/mutsu-ecosystem/index" rea-results/index
+          git rev-parse HEAD > rea-results/mutsu-commit.txt
+          raku --version > rea-results/rakudo-version.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rea-only-ecosystem-results-${{ github.run_id }}
+          path: rea-results
+          retention-days: 30
+          if-no-files-found: warn

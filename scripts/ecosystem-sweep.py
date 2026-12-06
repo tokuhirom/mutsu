@@ -79,6 +79,7 @@ _tally_lock = threading.Lock()
 # Every interpreter run takes this gate: shared, so `--jobs N` runs overlap, or
 # alone for a file `ecosystem/file-overrides.txt` marks `alone`.
 _run_gate = eco.RunGate()
+_active_args = None
 
 
 def log(msg):
@@ -428,7 +429,8 @@ def record_path(name):
     # The filename mapping lives in ecosystem_common (with its own self-test):
     # a name that reaches the filesystem unescaped can fail an artifact upload
     # and take a whole shard's measurements with it.
-    return os.path.join(DISTS_DIR, shard_of(name), eco.record_filename(name))
+    root = getattr(_active_args, "output_dir", DISTS_DIR)
+    return os.path.join(root, shard_of(name), eco.record_filename(name))
 
 
 def write_record(record):
@@ -791,6 +793,9 @@ def main():
     ap.add_argument("--only", action="append", default=[], help="measure these distributions")
     ap.add_argument("--prefix", help="measure one shard, e.g. A")
     ap.add_argument("--all", action="store_true", help="measure the whole corpus")
+    ap.add_argument("--rea-only", action="store_true",
+                    help="measure REA distributions absent from fez into --output-dir")
+    ap.add_argument("--output-dir", help="record directory for --rea-only runs")
     ap.add_argument("--status", help="only distributions whose current record has this status")
     ap.add_argument("--stale", action="store_true",
                     help="only records measured at another mutsu commit or rakudo version")
@@ -818,7 +823,10 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="resolve and print the plan only")
     args = ap.parse_args()
 
-    eco.require_ledger(DISTS_DIR)
+    if args.rea_only and not args.output_dir:
+        ap.error("--rea-only requires --output-dir")
+    if not args.rea_only:
+        eco.require_ledger(DISTS_DIR)
     if args.regrade:
         regrade()
     if args.rollup or args.regrade:
@@ -831,6 +839,13 @@ def main():
     args = preflight(args)
     args.file_overrides = eco.load_file_overrides(OVERRIDE_LIST)
     index = eco.load_index(refresh=args.refresh_index)
+    global _active_args
+    _active_args = args
+    if args.rea_only:
+        index.targets = index.rea_targets
+        args.only = []
+        args.all = True
+        args.no_index_snapshot = True
     os.makedirs(DATA_DIR, exist_ok=True)
     write_index_snapshot(index, args)
 
@@ -859,7 +874,16 @@ def main():
             # surprise from any of 1624 unaudited archives is a fact about that
             # distribution, so it is recorded as one.
             record = harness_error_record(name, index, args, exc)
-        changed = write_record(record)
+        if args.rea_only:
+            os.makedirs(args.output_dir, exist_ok=True)
+            path = os.path.join(args.output_dir, shard_of(name), eco.record_filename(name))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(record, fh, indent=2, sort_keys=True, ensure_ascii=False)
+                fh.write("\n")
+            changed = True
+        else:
+            changed = write_record(record)
         with _tally_lock:
             done[record["status"]] += 1
             seen = sum(done.values())
