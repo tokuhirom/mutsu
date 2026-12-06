@@ -1,0 +1,1 @@
+String `EVAL` now runs eligible unit-level `BEGIN` phasers while parsing, before its CHECK-time validation. Their writes to unit lexicals are handed to the unit, and a later syntax error does not run an already executed phaser again. This matches Rakudo's ordering when a later undeclared symbol rejects the unit.

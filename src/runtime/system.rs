@@ -369,7 +369,7 @@ impl Interpreter {
         crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         // An EVAL'd `use` loads as the EVAL's parse reaches it (ADR-17558).
-        let parse_result = self.parse_with_loader(|| {
+        let (parse_result, already_run_begins) = self.parse_with_loader(|| {
             crate::parser::parse_program_with_operators_and_user_subs(
                 src,
                 op_names,
@@ -421,7 +421,7 @@ impl Interpreter {
                 // before returning the parse error.
                 let (partial_stmts, _) =
                     crate::parser::parse_program_partial_with_operators(src, op_names, op_assoc);
-                self.execute_begin_phasers(&partial_stmts);
+                self.execute_begin_phasers(&partial_stmts, already_run_begins);
                 Err(parse_err)
             }
         }
@@ -992,8 +992,10 @@ impl Interpreter {
 
     /// Execute BEGIN phasers found in a list of statements (used for partial
     /// parse results where a later parse error prevents full evaluation).
-    pub(super) fn execute_begin_phasers(&mut self, stmts: &[Stmt]) {
-        for stmt in stmts {
+    pub(super) fn execute_begin_phasers(&mut self, stmts: &[Stmt], already_run: usize) {
+        for stmt in stmts.iter().filter(|stmt| {
+            matches!(stmt, Stmt::Phaser { kind: PhaserKind::Begin, .. })
+        }).skip(already_run) {
             if let Stmt::Phaser {
                 kind: PhaserKind::Begin,
                 body,

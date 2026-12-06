@@ -337,10 +337,13 @@ impl Interpreter {
     pub(crate) fn parse_with_loader<T>(
         &mut self,
         parse: impl FnOnce() -> Result<T, RuntimeError>,
-    ) -> Result<T, RuntimeError> {
+    ) -> (Result<T, RuntimeError>, usize) {
         crate::runtime::compile_time_begin::with_parse_kind(
             crate::runtime::compile_time_begin::ParseKind::Eval,
-            || self.parse_unit_with_loader(parse),
+            || {
+                let result = self.parse_unit_with_loader(parse);
+                (result, crate::runtime::compile_time_begin::eval_begin_runs())
+            },
         )
     }
 
