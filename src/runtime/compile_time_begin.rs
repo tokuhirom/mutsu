@@ -316,8 +316,13 @@ impl Interpreter {
         // `X::Comp::BeginTime` the prologue would raise.
         // The imports it runs ahead of it bind for the program unit only, as
         // its own parse-time imports do (ADR-17558 §7.19).
-        let (code, compiled_fns) =
-            self.compile_program_fragment(&program, caller_unit || program_nested);
+        let mut fragment_lexicals = pad_vars.clone();
+        fragment_lexicals.extend(closed.caller.iter().cloned());
+        let (code, compiled_fns) = self.compile_program_fragment(
+            &program,
+            caller_unit || program_nested,
+            &fragment_lexicals,
+        );
         // Installed in dependency order is not needed: a routine finds another
         // by name when it is called, and all of them are installed by then.
         for (decl, lowered) in &routines {
@@ -350,7 +355,7 @@ impl Interpreter {
                 // A variable the `BEGIN` declares starts plain: the replay
                 // declares it with the value it is left with.
                 let start = if (nested && !program_nested)
-                    || caller_unit
+                    || ast_unit
                     || declares_run.contains(name)
                 {
                     left.unwrap_or_else(|| Self::parse_time_var_start(name))

@@ -1,7 +1,7 @@
 use Test;
 use MONKEY-SEE-NO-EVAL;
 
-plan 7;
+plan 8;
 
 my @events;
 throws-like { EVAL q[BEGIN { @events.push('begin') }; nosuch()] },
@@ -15,6 +15,12 @@ is-deeply @events, [3], 'BEGIN reaches its unit lexical before CHECK';
 
 is EVAL(q[my $x; BEGIN { $x = 3 }; $x]), 3,
     'the unit lexical value reached by BEGIN is available to the unit';
+
+module EvalBeginPackage {
+    our sub run($code) { EVAL $code }
+}
+is EvalBeginPackage::run(q[my $x; BEGIN { $x = 3 }; $x]), 3,
+    'a package caller also hands the BEGIN write to the EVAL unit';
 
 @events = ();
 dies-ok { EVAL q[BEGIN { @events.push('parsed') }; 1 + ] },

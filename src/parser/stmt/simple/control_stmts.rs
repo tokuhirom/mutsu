@@ -443,7 +443,7 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
     // that only `--doc` runs.
     if let Some(r) = keyword("DOC", input) {
         let (r, _) = ws1(r)?;
-        let (r, phaser) = phaser_stmt(r)?;
+        let (r, phaser) = super::begin_at_parse::with_doc_phaser_parse(|| phaser_stmt(r))?;
         if !matches!(
             phaser,
             Stmt::Phaser {

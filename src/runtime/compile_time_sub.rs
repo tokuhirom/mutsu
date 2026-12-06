@@ -78,7 +78,7 @@ impl Interpreter {
         let names = [name];
         let registered = self.snapshot_routine_names(&names);
         let suspended = crate::parser::unit_state::suspend();
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true, &[]);
         let result = if kind == ParseKind::Program {
             self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns))
         } else {
@@ -173,7 +173,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return Ok(());
         };
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[]);
         let before: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
         let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
@@ -203,9 +203,15 @@ impl Interpreter {
         &self,
         stmts: &[Stmt],
         begin_value: bool,
+        unit_lexicals: &[String],
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
         let mut compiler = crate::compiler::Compiler::new();
         compiler.set_current_package(self.current_package());
+        // A BEGIN compiled before its unit exists still reads and writes the
+        // unit's lexical pad by its bare name, even inside a package. Without
+        // this, the compiler would qualify `$x` as `Package::x` and miss the
+        // parse-time container handed to the unit's prologue.
+        compiler.package_body_lexicals.extend(unit_lexicals.iter().cloned());
         compiler.is_mainline = true;
         compiler.parse_time_begin_unit = begin_value;
         compiler.unit_tail_on_stack = begin_value;
@@ -329,7 +335,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return false;
         };
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[]);
         // The program's parse runs before its frame exists; a module's compile
         // or an `EVAL`'s may run inside a running frame (a `require`, an
         // `EVAL` call), which the declaration's run must leave as it was.
