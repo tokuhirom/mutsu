@@ -4127,7 +4127,16 @@ pub(crate) enum OpCode {
         collect: bool,
     },
 
-    // -- Given/When/Default (compound opcodes) --
+    // -- Given/When/Default --
+    /// Enter a slot-closed, when-free given/with body in the enclosing range.
+    /// Stack: `[topic] -> []`. `GivenLeave` closes it and pushes one result.
+    GivenEnter {
+        slot: u32,
+        topic_readonly: bool,
+        tagged_source: bool,
+    },
+    /// Close `GivenEnter`, leaving the body's last value or `Nil` on the stack.
+    GivenLeave,
     /// `given EXPR { ... }` (and the `with`/`without` topicalizers) as one
     /// compound op. Stack: `[topic] → [result]`.
     ///

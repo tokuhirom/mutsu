@@ -176,6 +176,7 @@ impl Interpreter {
         let _mark_context_guard = crate::vm::vm_call_state_guard::MarkContextGuard::new(self);
         // Save/swap stack and locals for the block
         let saved_locals_base = self.locals.push_frame(0);
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let saved_stack = std::mem::take(&mut self.stack);
         // A detached copy of the enclosing frame's slots. This path reads the
         // enclosing lexicals through `outer_slot_of` *and* writes the
@@ -343,6 +344,7 @@ impl Interpreter {
 
         // Get return value before restoring state
         let ret_val = self.stack.pop().unwrap_or(Value::NIL);
+        self.unwind_inline_given_scopes(entry_given_depth);
 
         // Restore outer state: close the block's frame, then write the enclosing
         // frame's slots back from the copy the writeback above mutated.

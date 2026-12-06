@@ -58,6 +58,10 @@ pub(crate) struct TopicState {
     pub(crate) regex_topic_pinned: u32,
     pub(crate) last_topic_value: Option<Value>,
     pub(crate) topic_save_stack: Vec<Value>,
+    /// Saved state for slot-backed given/with bodies executed in the enclosing
+    /// bytecode range (ADR-19875). Restored in reverse order on ordinary exit
+    /// or when a range propagates a control signal or exception.
+    pub(crate) inline_given_scopes: Vec<crate::value::InlineGivenScope>,
     /// Current values for active pointy `given`/`with` bindings. Kept separately
     /// from `$_` so restoring the enclosing topic after the bind does not
     /// retarget the parameter's alias to the enclosing topic.

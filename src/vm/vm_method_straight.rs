@@ -122,6 +122,7 @@ impl Interpreter {
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let saved_stack_depth = self.stack.len();
         let caller_frame = self.locals.push_frame(cc.locals.len());
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         for (i, local) in cc.locals.iter().enumerate() {
             let name = local.as_str();
             let value = if matches!(name, "self" | "__ANON_STATE#" | "?CLASS" | "?ROLE" | "%_")
@@ -172,6 +173,7 @@ impl Interpreter {
                 Value::NIL
             })
         });
+        self.unwind_inline_given_scopes(entry_given_depth);
         self.stack.truncate(saved_stack_depth);
         self.locals.pop_frame(caller_frame);
         self.current_unit = saved_unit;

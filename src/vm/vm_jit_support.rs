@@ -52,6 +52,8 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
         op,
         // Constants / stack shape
         OpCode::LoadNil
+            | OpCode::GivenEnter { .. }
+            | OpCode::GivenLeave
             | OpCode::LoadTrue
             | OpCode::LoadFalse
             | OpCode::Dup

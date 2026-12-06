@@ -205,6 +205,7 @@ impl Interpreter {
         let entry_caller_env_depth = self.caller_env_stack_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         // Every frame run restores its caller's chunk address, whatever path it
         // leaves by (the frame's own chunk may be dropped on return).
         let caller_code = self.current_code;
@@ -216,6 +217,7 @@ impl Interpreter {
         match caught {
             Ok(r) => r,
             Err(payload) => {
+                self.unwind_inline_given_scopes(entry_given_depth);
                 self.recover_call_frames_after_panic(
                     entry_call_frame_depth,
                     entry_stack_depth,
@@ -247,11 +249,13 @@ impl Interpreter {
         let entry_caller_env_depth = self.caller_env_stack_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(self)));
         IN_VM_PANIC_BOUNDARY.with(|f| f.set(prev));
         match caught {
             Ok(r) => r,
             Err(payload) => {
+                self.unwind_inline_given_scopes(entry_given_depth);
                 self.recover_call_frames_after_panic(
                     entry_call_frame_depth,
                     entry_stack_depth,
@@ -318,6 +322,7 @@ impl Interpreter {
         // does not raise `check_phaser_depth`), so unwind them by their own
         // entry depth rather than by the phaser depth.
         let entry_begin_time_depth = self.control.begin_time_hidden.len() as u32;
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let mut ip = 0;
         // VM poll (design doc §1.2): between instructions no container borrow
         // is live, so a cycle collect may run here. Fires on worker threads
@@ -362,6 +367,7 @@ impl Interpreter {
                     poll_due = ip <= op_ip;
                     continue;
                 }
+                self.unwind_inline_given_scopes(entry_given_depth);
                 self.sync_state_locals(code);
                 self.pop_once_scope();
                 // An uncaught CX::Return signal that escapes the top-level
@@ -434,6 +440,7 @@ impl Interpreter {
                 break;
             }
         }
+        self.unwind_inline_given_scopes(entry_given_depth);
         self.sync_state_locals(code);
         self.pop_once_scope();
         // ADR-0041 §9 safety net: a BEGIN-time region whose closing opcode was
@@ -534,6 +541,7 @@ impl Interpreter {
         // fresh) and reset them to their fresh-Interpreter defaults for the nested run.
         let saved_stack = std::mem::take(&mut self.stack);
         let saved_locals_base = self.locals.push_frame(0);
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let saved_upvalues = std::mem::take(&mut self.upvalues);
         // ADR-19969: the suspended run's call frames are parked where an
         // inline `CATCH` handler it installed can find them again.
@@ -647,6 +655,7 @@ impl Interpreter {
         self.nested_run_depth = self.nested_run_depth.saturating_sub(1);
 
         // Restore the outer execution registers.
+        self.unwind_inline_given_scopes(entry_given_depth);
         self.stack = saved_stack;
         self.locals.pop_frame(saved_locals_base);
         self.upvalues = saved_upvalues;
@@ -728,6 +737,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         mut seed: Option<(usize, Value)>,
     ) -> Result<(), RuntimeError> {
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         Self::validate_labels(code)?;
         self.stack.clear();
         // Initialize local variable slots
@@ -797,6 +807,7 @@ impl Interpreter {
                     poll_due = ip <= op_ip;
                     continue;
                 }
+                self.unwind_inline_given_scopes(entry_given_depth);
                 self.sync_state_locals(code);
                 self.pop_once_scope();
                 return Err(e);
@@ -806,6 +817,7 @@ impl Interpreter {
                 break;
             }
         }
+        self.unwind_inline_given_scopes(entry_given_depth);
         self.sync_state_locals(code);
         self.pop_once_scope();
         Ok(())
@@ -1010,6 +1022,7 @@ impl Interpreter {
         let entry_caller_env_depth = self.caller_env_stack_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.run_range(code, start, end, compiled_fns)
         }));
@@ -1017,6 +1030,7 @@ impl Interpreter {
         match caught {
             Ok(r) => r,
             Err(payload) => {
+                self.unwind_inline_given_scopes(entry_given_depth);
                 self.recover_call_frames_after_panic(
                     entry_call_frame_depth,
                     entry_stack_depth,
@@ -1064,6 +1078,26 @@ impl Interpreter {
 
     // Cost: as `run_range`.
     fn run_range_polled(
+        &mut self,
+        code: &CompiledCode,
+        start: usize,
+        end: usize,
+        compiled_fns: &CompiledFns,
+        entry_poll: bool,
+    ) -> Result<(), RuntimeError> {
+        let given_depth = self.topic_state.inline_given_scopes.len();
+        let result = self.run_range_polled_inner(code, start, end, compiled_fns, entry_poll);
+        if result
+            .as_ref()
+            .is_err_and(|e| !Self::is_await_park(e) && !Self::is_gather_take_limit_signal(e))
+        {
+            self.unwind_inline_given_scopes(given_depth);
+        }
+        result
+    }
+
+    // Cost: as `run_range`.
+    fn run_range_polled_inner(
         &mut self,
         code: &CompiledCode,
         start: usize,

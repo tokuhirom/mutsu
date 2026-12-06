@@ -313,6 +313,8 @@ impl Interpreter {
             | OpCode::GetCodeVar(..)
             | OpCode::GetCodeVarLocal { .. }
             | OpCode::Given { .. }
+            | OpCode::GivenEnter { .. }
+            | OpCode::GivenLeave
             | OpCode::RepeatLoop { .. }
             | OpCode::RestoreForParam
             | OpCode::RuntimeHasDecl(..)

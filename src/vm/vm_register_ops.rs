@@ -377,6 +377,7 @@ impl Interpreter {
                     ip: 0,
                     locals: Vec::new(),
                     stack: Vec::new(),
+                    inline_given_scopes: Vec::new(),
                     env: crate::env::Env::new(),
                     finished: false,
                     started: false,

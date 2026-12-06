@@ -453,6 +453,7 @@ impl Interpreter {
             saved_locals_base: Some(self.locals.push_frame(0)),
             saved_spill: None,
             saved_stack_depth: self.stack.len(),
+            saved_inline_given_depth: self.topic_state.inline_given_scopes.len(),
             saved_loop_local_vars: None,
             saved_loop_local_saved_env: None,
             saved_block_declared_vars: None,
