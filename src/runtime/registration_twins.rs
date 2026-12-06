@@ -100,16 +100,11 @@ impl Interpreter {
         if self.dispatch.registered_multi_twin_code != Some(code_key) {
             return None;
         }
-        let Some(entries) = self
+        let entries = self
             .dispatch
             .registered_multi_twins
-            .remove(&(code_key, fingerprint, name))
-        else {
-            return None;
-        };
-        let Some((_, first)) = entries.first() else {
-            return None;
-        };
+            .remove(&(code_key, fingerprint, name))?;
+        let (_, first) = entries.first()?;
         if first.param_defs.len() != params.len() {
             return None;
         }
