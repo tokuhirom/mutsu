@@ -958,7 +958,7 @@ impl Interpreter {
         type_args: &[Value],
         from_defaults: bool,
     ) -> Result<Option<String>, RuntimeError> {
-        if type_args.is_empty() {
+        if type_args.is_empty() && !from_defaults {
             return Ok(None);
         }
         let (role_spelling, pun_name) = Self::parametric_role_pun_name(base_name, type_args);

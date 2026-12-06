@@ -1574,7 +1574,11 @@ impl Interpreter {
                 && candidate
                     .type_param_defs
                     .iter()
-                    .all(|pd| pd.default.is_some() || pd.optional_marker)
+                    .all(|pd| {
+                        pd.default.is_some()
+                            || pd.optional_marker
+                            || (pd.is_variadic() && pd.sub_signature.is_none())
+                    })
         }) else {
             return Ok(value);
         };
@@ -1594,18 +1598,18 @@ impl Interpreter {
         let type_args = candidate
             .type_param_defs
             .iter()
+            // The binder supplies empty variadics again when composing the
+            // pun. Passing these bound containers as arguments would put an
+            // empty Capture inside the new Capture (or an Array in a slurpy).
+            .filter(|pd| !pd.is_variadic())
             .filter_map(|pd| {
-                if let Some(captured) = pd.captured_type_name() {
+                let value = if let Some(captured) = pd.captured_type_name() {
                     self.env.get(captured).cloned()
                 } else {
                     // A sigilless parameter bound its term key (ADR-12441).
                     self.env.get(&pd.storage_name()).cloned()
-                }
-            })
-            .enumerate()
-            .map(|(i, value)| {
-                let pd = &candidate.type_param_defs[i];
-                if pd.named {
+                }?;
+                Some(if pd.named {
                     let key = pd
                         .name
                         .strip_prefix('@')
@@ -1617,7 +1621,7 @@ impl Interpreter {
                     Value::pair(key, value)
                 } else {
                     value
-                }
+                })
             })
             .collect::<Vec<_>>();
         self.env = saved_env;
