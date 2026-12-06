@@ -2035,16 +2035,18 @@ impl RegexParser<'_> {
                     // regex is prohibited (rakudo: X::Attribute::Regex, since a
                     // regex is a method on the Cursor, not on the class).
                     if next == Some('!') {
-                        let mut symbol = format!("{c}!");
-                        let mut peeked = chars.clone();
-                        peeked.next(); // skip '!'
-                        while peeked
-                            .peek()
-                            .is_some_and(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
+                        let suffix: Vec<char> = chars
+                            .clone()
+                            .skip(1)
+                            .take_while(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
+                            .collect();
+                        let mut candidate = Vec::with_capacity(suffix.len() + 2);
+                        candidate.push(c);
+                        candidate.push('!');
+                        candidate.extend(suffix);
+                        if let Some(symbol) =
+                            crate::regex_source_scan::regex_attribute_symbol(&candidate, 0)
                         {
-                            symbol.push(peeked.next().unwrap());
-                        }
-                        if symbol.chars().count() > 2 {
                             PENDING_REGEX_ERROR.with(|e| {
                                 *e.borrow_mut() = Some(make_attribute_regex_error(&symbol));
                             });

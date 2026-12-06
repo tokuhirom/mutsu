@@ -7,7 +7,7 @@ use Test;
 # expression; only a statement that is a bare attribute is rejected.
 # Expectations checked against rakudo (#10544).
 
-plan 13;
+plan 19;
 
 sub rejects(Str $code, Str $symbol, Str $desc) {
     throws-like { EVAL $code }, X::Attribute::Regex, :$symbol,
@@ -20,6 +20,8 @@ rejects 'my regex r { $!a }', '$!a', 'my regex';
 rejects 'my rule r { <$!a> }', '$!a', 'rule with <$!attr>';
 rejects 'grammar G1 { has $.a; token TOP { $!a } }', '$!a', 'grammar token';
 rejects 'grammar G2 { has @.a; token TOP { @!a } }', '@!a', 'array attribute in a token';
+rejects 'grammar G3 { has $.a; token TOP { <$!a> } }', '$!a', 'angle assertion in a token';
+rejects 'grammar G4 { has $.a; token TOP { x { 1; $!a } } }', '$!a', 'bare attribute in declaration code';
 rejects 'class C2 { has $.a; method f { "x" ~~ / $!a / } }', '$!a', 'regex literal in a method';
 rejects 'class C3 { has @.a; method f { "x" ~~ / @!a / } }', '@!a', 'array attribute in a literal';
 rejects 'class C4 { has $!c; method m() { /<?> { $!c }/ } }', '$!c', 'bare attribute statement in a code block';
@@ -36,3 +38,12 @@ ok Ok3.new.f, 'an attribute in a double-quoted string inside the regex is fine';
 
 lives-ok { EVAL 'class Ok4 { has $.a; method f { "x" ~~ / <[$!a]> / } }' },
     '$!a inside a character class is literal';
+lives-ok { EVAL 'grammar Ok5 { token TOP { <[$!a]> } }' },
+    '$!a in a declaration character class is literal';
+lives-ok { EVAL 'grammar Ok6 { has $.a; token TOP { "$!a" } }' },
+    '$!a in a declaration quoted atom is data';
+lives-ok { EVAL 'grammar Ok7 { has $.a; token TOP { x { say $!a } } }' },
+    '$!a in a larger declaration code expression is allowed';
+lives-ok { EVAL 'grammar Ok8 { token TOP { x # $!a
+ y } }' },
+    '$!a in a declaration comment is data';
