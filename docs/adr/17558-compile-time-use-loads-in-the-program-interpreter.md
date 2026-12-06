@@ -855,3 +855,16 @@ stays, and A is large.
 interpreter and three replays), and its observable change only affects a slang module whose load
 reads an effect of a `BEGIN` before it that cannot run at parse time. A later supersedes B's
 divergence without undoing the deletion.
+
+### 7.21 Implementation note (2026-12-06): retaining a source-syntax `$*CU`
+
+The first original-parse slice retains the main program's parser tree with term spellings before
+frontend lowering. Its executable copy drops those spellings. Before parsing, an over-inclusive
+ASCII substring check for `use` and `BEGIN` leaves their executable parser path untouched; a
+typed AST visitor then checks the parsed tree for every `Use` and parse-time `BEGIN` node. `-M`
+preloads also exclude retention. These effects can change the parser's result or replace syntax
+with executable values. The retained tree is used
+for `$*CU` and CHECK-time resolution refresh in the remaining units; a CHECK phaser may inspect
+and rewrite it. Modules, EVAL, cache hits, and excluded program units still use the existing
+source conversion and slang replay. The end state remains preserving source syntax alongside
+all parse-time effects so those replays can be retired (#17558).

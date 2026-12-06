@@ -62,8 +62,18 @@ pub(crate) fn parse_fragment(input: &str) -> Result<(Vec<Stmt>, Option<String>),
 pub(crate) fn parse_compilation_unit_of(
     input: &str,
 ) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
-    let (stmts, finish) = parser::parse_program_unfinalized(input)?;
-    crate::unit_source_text::publish_parsed_unit(input, &stmts);
+    // `use` and `BEGIN` are ASCII grammar tokens. This over-inclusive source
+    // check avoids changing the executable parse of units that cannot retain
+    // their tree; the typed AST check in `publish_parsed_unit` is the final gate.
+    let capture = crate::unit_source_text::capturing_program_syntax(input)
+        && !input.contains("use")
+        && !input.contains("BEGIN");
+    let _spellings = capture.then(crate::parser::term_origins::Wanted::enter);
+    let (mut stmts, finish) = parser::parse_program_unfinalized(input)?;
+    if capture {
+        crate::unit_source_text::publish_parsed_unit(input, &stmts);
+        crate::rakuast::frontend::strip_execution_spellings(&mut stmts);
+    }
     Ok((crate::rakuast::frontend::finish_unit(stmts)?, finish))
 }
 

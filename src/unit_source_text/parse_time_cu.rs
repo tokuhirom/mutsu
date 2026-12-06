@@ -16,11 +16,12 @@ pub(crate) struct UnitParseGuard(Option<usize>);
 
 impl UnitParseGuard {
     // Cost: O(1).
-    pub(crate) fn enter() -> Self {
+    pub(crate) fn enter(capture_allowed: bool) -> Self {
         Self(UNITS.with(|units| {
             let mut units = units.borrow_mut();
             let index = units.len().checked_sub(1)?;
             units[index].parsing = true;
+            units[index].capture_allowed = capture_allowed;
             Some(index)
         }))
     }

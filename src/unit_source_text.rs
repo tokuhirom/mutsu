@@ -14,8 +14,10 @@ use std::rc::Rc;
 
 mod cu_build;
 mod parse_time_cu;
+mod parsed;
 pub(crate) use cu_build::compile_time_cu;
 pub(crate) use parse_time_cu::{UnitParseGuard, parse_time_cu, refresh_cu_resolution};
+pub(crate) use parsed::{capturing_program_syntax, publish_parsed_unit};
 
 pub(crate) struct Unit {
     pub(crate) source: Rc<str>,
@@ -32,6 +34,8 @@ pub(crate) struct Unit {
     cu_pending: bool,
     /// The unit's own parse is running (`UnitParseGuard`).
     parsing: bool,
+    /// This program parse has no `-M` preloads that could alter source syntax.
+    capture_allowed: bool,
     /// Closures `$*CU.add-check-code` queued, each with the `CompUnit` it was
     /// called on, for the unit's CHECK phase.
     check_code: Vec<(Value, Value)>,
@@ -90,6 +94,7 @@ impl UnitSourceTextGuard {
                 cu: None,
                 cu_pending: false,
                 parsing: false,
+                capture_allowed: false,
                 check_code: Vec::new(),
                 check_phasers: None,
                 sorries: Vec::new(),
@@ -105,21 +110,6 @@ impl UnitSourceTextGuard {
         });
         Self
     }
-}
-
-/// Retain the executing unit's own parse before frontend lowering changes it.
-/// Nested parses have separate unit guards; only the matching source is saved.
-// Cost: O(n), n = size of the parsed tree.
-pub(crate) fn publish_parsed_unit(source: &str, stmts: &[crate::ast::Stmt]) {
-    UNITS.with(|units| {
-        let mut units = units.borrow_mut();
-        if let Some(unit) = units
-            .last_mut()
-            .filter(|unit| unit.source.as_ref() == source)
-        {
-            unit.parsed = Some((stmts.to_vec(), crate::parser::decl_doc::clone_unit_docs()));
-        }
-    });
 }
 
 impl UnitSourceTextGuard {
