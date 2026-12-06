@@ -125,6 +125,8 @@ pub(crate) mod with_desugar;
 pub(crate) mod word_wrap;
 
 pub use interpreter::{Entry, Interpreter};
+#[doc(hidden)]
+pub use runtime::utils::translate_nl_in;
 pub use value::{HashKey, RuntimeError, RuntimeErrorCode, Value};
 
 /// Arm the deep-recursion guard (ADR-0100) for the calling thread, which must
