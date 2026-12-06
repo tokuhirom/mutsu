@@ -1,6 +1,6 @@
 # ADR-20342: Measure REA-only distributions in an isolated sweep
 
-- **Status**: Proposed
+- **Status**: Accepted
 - Date: 2026-12-06
 - Issue: [#20342](https://github.com/tokuhirom/mutsu/issues/20342)
 
