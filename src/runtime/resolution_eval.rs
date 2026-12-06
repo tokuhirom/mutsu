@@ -255,7 +255,12 @@ impl Interpreter {
                 .filter(|value| !value.is_nil())
                 .cloned();
             return CarrierPackageContext {
-                scope: package.clone(),
+                // Keep the active routine scope for lexical lookup; only the
+                // enclosing package belongs to the stored regex literal.
+                scope: self.routine_stack.last().map_or_else(
+                    || package.clone(),
+                    |frame| format!("{}::&{}", frame.package, frame.name),
+                ),
                 enclosing_package: Some(package),
                 distribution,
             };
