@@ -533,11 +533,6 @@ impl Compiler {
             });
         }
 
-        let mut last_state_bindings = Vec::new();
-        if !last_ph.is_empty() {
-            self.capture_loop_last_state(&mut body_main, &mut pre, &mut last_state_bindings);
-        }
-
         let mut loop_body = Vec::new();
         loop_body.push(Stmt::Assign {
             name: ran_var.clone(),
@@ -805,6 +800,13 @@ impl Compiler {
             && (wants_value || result_var.is_some())
         {
             loop_body.push(Stmt::Expr(Expr::Var(capture_var)));
+        }
+
+        // Leave the original declarations visible to the tail-value lowering
+        // above. The capture does not change the value a loop collects.
+        let mut last_state_bindings = Vec::new();
+        if !last_ph.is_empty() {
+            self.capture_loop_last_state(&mut loop_body, &mut pre, &mut last_state_bindings);
         }
 
         if !last_param_copies.is_empty() {

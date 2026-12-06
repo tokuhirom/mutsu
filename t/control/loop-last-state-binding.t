@@ -32,4 +32,10 @@ for ^2 {
 is @seen[*-1], '0,1', 'an aggregate state binding survives until LAST';
 is-deeply @items, ['outer'], 'the enclosing aggregate is restored';
 
+my @values = do for ^2 {
+    LAST { }
+    state $tail = 7;
+};
+is-deeply @values, [7, 7], 'capturing the state preserves the loop body value';
+
 done-testing;
