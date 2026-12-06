@@ -1,6 +1,6 @@
 # ADR-0050: A Block's routine-ness is a definition-site lexical property, not a re-derived dynamic one
 
-- Status: Accepted — Slices 1 and 2 implemented ([#9892](https://github.com/tokuhirom/mutsu/issues/9892), see §7); Slice 3 residue open as [#11675](https://github.com/tokuhirom/mutsu/issues/11675)
+- Status: Accepted — Slices 1 and 2 implemented ([#9892](https://github.com/tokuhirom/mutsu/issues/9892), see §7); Slice 3 continues under [#11675](https://github.com/tokuhirom/mutsu/issues/11675)
 - Date: 2026-08-20
 - Origin: `todo/deep/nextsame-in-wrap-closure-lexical-return-target.md` (the
   architectural half; the small half became
@@ -335,3 +335,27 @@ fallback invocation therefore cannot replace the outer invocation's names.
 The remaining Slice 3 audit concerns the scope and distribution chosen for
 unowned ad-hoc bodies (regex code, `where` and other interpreter fallback
 sites), and the activation meaning of `Compiler::is_routine` described in §7.
+
+## 9. Slice 3b: package of a stored regex's embedded code
+
+An `rx/ <{ $?PACKAGE.^name }> /` literal created in package A and matched
+from package B used B while compiling its code body. Rakudo uses A. The body
+is an unowned carrier input at match time, but its regex value owns a captured
+definition-site scope. The literal's compiled chunk now stamps its package in
+that scope beside the already captured defining unit. It also captures the
+distribution visible when the literal is created, including an explicit Nil
+when there is none. The regex evaluator switches to the captured package while
+running embedded code; the carrier compiler and its cache key use the package
+and distribution stamps rather than the match site's ambient values.
+Adverb-bearing and ordinary regex values take the same
+route; the one-op smartmatch optimization constructs the regex closure when
+the pattern carries code, so it cannot skip the stamp. A named subrule called
+inside that regex still needs its own match-time package scope: matching
+`rx/<G::named>/` from another package leaves `$?PACKAGE` in `G::named` at
+the match site's package even though the rule resolves under `G`. That is a
+separate remaining part of the Slice 3 package audit.
+
+The scope of other unowned bodies remains dynamic: a `where` expression,
+signature default or registration-time expression does not carry a regex
+literal's definition-site package. The remaining named Slice 3 audit is the
+activation meaning of `Compiler::is_routine` (§7).

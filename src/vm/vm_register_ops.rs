@@ -103,6 +103,20 @@ impl Interpreter {
     /// defining compunit ([`Self::regex_literal_facts_of`]).
     pub(crate) const REGEX_UNIT_KEY: &'static str = "regex-unit";
 
+    /// The lexical package of code embedded in a regex literal. The carrier
+    /// compiler reads this when the regex is matched from another package.
+    // Cost: O(1).
+    pub(crate) fn regex_package_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-package"))
+    }
+
+    // Cost: O(1).
+    pub(crate) fn regex_distribution_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-distribution"))
+    }
+
     pub(super) fn capture_regex_closure(
         &mut self,
         code: &CompiledCode,
@@ -185,12 +199,22 @@ impl Interpreter {
         // wherever the regex is matched, but the routines it names are those
         // of the compunit it was written in: carry that unit along (#16512).
         if facts.has_code {
+            let package = code.package.unwrap_or(self.current_package_sym());
             scope.insert(
                 crate::meta_ns::MetaNs::Pragma
                     .key_for_str(Self::REGEX_UNIT_KEY)
                     .as_str()
                     .to_string(),
                 Value::str(self.current_unit.resolve().to_string()),
+            );
+            scope.insert(
+                Self::regex_package_key().resolve(),
+                Value::str(package.resolve()),
+            );
+            scope.insert(
+                Self::regex_distribution_key().resolve(),
+                self.resolve_package_distribution(package.as_str())
+                    .unwrap_or(Value::NIL),
             );
         }
         // The defining frame's `$_` (see `RegexClosure::topic`): a set local
