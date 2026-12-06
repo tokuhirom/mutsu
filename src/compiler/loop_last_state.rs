@@ -8,7 +8,7 @@ impl Compiler {
     /// an explicit `last` also leaves that container available to the phaser.
     pub(super) fn capture_loop_last_state(
         &mut self,
-        body: &mut Vec<Stmt>,
+        body: &mut [Stmt],
         pre: &mut Vec<Stmt>,
         bindings: &mut Vec<Stmt>,
     ) {
