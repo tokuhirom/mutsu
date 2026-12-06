@@ -3920,18 +3920,11 @@ impl Interpreter {
         }
     }
 
-    /// Both nested-store ops invalidate the target's local slot to `Nil` before
-    /// walking (so the env root's `Gc` refcount is 1 and the in-place mutation
-    /// does not COW-detach), and refresh it from `env` when they finish. A
-    /// REFUSED store — `my %h = :x(:y(1)); %h<x><y> = 2` now dies, as rakudo
-    /// does — returned before that refresh, leaving the caller's `%h` reading
-    /// `Nil`: the failed assignment destroyed the variable. Restore the slot on
-    /// the error path too, so a refusal changes nothing.
-    ///
-    /// Kept for the nested-store ops, which resolve their root by name and
-    /// invalidate its slot (a `Named` shape; the single-subscript store takes
-    /// its container from the slot and needs no such repair).
-    fn restore_nested_store_local(&mut self, code: &CompiledCode, name_idx: u32) {
+    /// A `Named` nested store can invalidate a local copy while mutating the
+    /// env root. Restore that copy after a refused store; a `Slot` store never
+    /// invalidates its own slot and must not read a by-name env mirror here.
+    // Cost: O(1) expected for the local lookup and env read.
+    fn restore_named_nested_store_local(&mut self, code: &CompiledCode, name_idx: u32) {
         let var_name = Self::const_str(code, name_idx).to_string();
         if let Some(slot) = self.find_local_slot(code, &var_name)
             && matches!(self.locals[slot].view(), ValueView::Nil)
@@ -3971,8 +3964,13 @@ impl Interpreter {
             inner_positional,
             target_slot,
         );
-        if result.is_err() {
-            self.restore_nested_store_local(code, name_idx);
+        if result.is_err()
+            && matches!(
+                self.store_place(code, target_slot, false, Self::const_str(code, name_idx)),
+                StorePlace::Named
+            )
+        {
+            self.restore_named_nested_store_local(code, name_idx);
         }
         result
     }
@@ -5774,9 +5772,13 @@ impl Interpreter {
             positional_flags_idx,
             target_slot,
         );
-        if result.is_err() {
-            // See `restore_nested_store_local`.
-            self.restore_nested_store_local(code, name_idx);
+        if result.is_err()
+            && matches!(
+                self.store_place(code, target_slot, false, Self::const_str(code, name_idx)),
+                StorePlace::Named
+            )
+        {
+            self.restore_named_nested_store_local(code, name_idx);
         }
         result
     }
