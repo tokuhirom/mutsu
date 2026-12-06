@@ -24,6 +24,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Above the decoder's own limit, a cache file cannot yield a usable entry.
+/// Check before allocating and cap the read too, since a writer can grow a
+/// file after its metadata has been inspected.
+const MAX_PRIVATE_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
 /// The POSIX implementation: modes, `O_NOFOLLOW`/`O_EXCL` and the owner check.
 #[cfg(all(unix, not(miri), not(target_arch = "wasm32"), feature = "native"))]
 mod imp {
@@ -63,7 +68,7 @@ mod imp {
 
     // Cost: O(n), n = size of the file.
     pub(super) fn read_private(path: &Path) -> io::Result<Vec<u8>> {
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(path)?;
@@ -74,8 +79,21 @@ mod imp {
         if meta.uid() != euid() || meta.mode() & 0o022 != 0 {
             return Err(denied("cache entry is not private", path));
         }
+        if meta.len() > super::MAX_PRIVATE_FILE_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cache entry is too large",
+            ));
+        }
         let mut data = Vec::with_capacity(meta.len() as usize);
-        file.read_to_end(&mut data)?;
+        file.take(super::MAX_PRIVATE_FILE_BYTES + 1)
+            .read_to_end(&mut data)?;
+        if data.len() as u64 > super::MAX_PRIVATE_FILE_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cache entry grew too large",
+            ));
+        }
         Ok(data)
     }
 
@@ -95,7 +113,7 @@ mod imp {
 #[cfg(not(all(unix, not(miri), not(target_arch = "wasm32"), feature = "native")))]
 mod imp {
     use std::fs;
-    use std::io;
+    use std::io::{self, Read};
     use std::path::Path;
 
     pub(super) fn ensure_private_dir(dir: &Path) -> io::Result<()> {
@@ -103,7 +121,23 @@ mod imp {
     }
 
     pub(super) fn read_private(path: &Path) -> io::Result<Vec<u8>> {
-        fs::read(path)
+        let file = fs::File::open(path)?;
+        if file.metadata()?.len() > super::MAX_PRIVATE_FILE_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cache entry is too large",
+            ));
+        }
+        let mut data = Vec::new();
+        file.take(super::MAX_PRIVATE_FILE_BYTES + 1)
+            .read_to_end(&mut data)?;
+        if data.len() as u64 > super::MAX_PRIVATE_FILE_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cache entry grew too large",
+            ));
+        }
+        Ok(data)
     }
 
     pub(super) fn create_private(path: &Path, data: &[u8]) -> io::Result<()> {
@@ -239,6 +273,24 @@ mod tests {
         assert!(read_private(&entry).is_err());
         fs::set_permissions(&entry, fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(read_private(&entry).unwrap(), b"x");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refuses_a_cache_entry_larger_than_the_decode_limit() {
+        let root = scratch_dir("oversized");
+        ensure_private_dir(&root).unwrap();
+        let entry = root.join("entry.bin");
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&entry)
+            .unwrap();
+        file.set_len(MAX_PRIVATE_FILE_BYTES + 1).unwrap();
+        assert_eq!(
+            read_private(&entry).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -1200,11 +1200,11 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         match slot {
             Some(slot) if !has_block_phasers && !ast.is_empty() => {
-                let (code, fns, plan) = self.compile_module_mainline(
+                let (code, fns, plan, registration_plan) = self.compile_module_mainline(
                     super::module_bytecode::MainlineBody::Module(ast),
                     &slot,
                 )?;
-                self.run_module_mainline_code(&code, &fns, plan)
+                self.run_module_mainline_code(&code, &fns, plan, registration_plan)
             }
             slot => self.run_block_with(ast.stmts()?, slot, None, true),
         }
@@ -1218,11 +1218,15 @@ impl Interpreter {
         code: &crate::opcode::CompiledCode,
         fns: &crate::opcode::CompiledFns,
         plan: Option<crate::runtime::begin_replay::Plan>,
+        registration_plan: Option<crate::runtime::registration_replay::Plan>,
     ) -> Result<(), RuntimeError> {
         let guard = crate::runtime::begin_replay::begin_mainline(code, plan);
+        let registration_guard =
+            crate::runtime::registration_replay::begin_mainline(code, registration_plan);
         let parent_twins = self.begin_multi_twin_mainline(code);
         let ran = self.run_compiled_block_raw(code, fns);
         self.end_multi_twin_mainline(code, parent_twins);
+        registration_guard.finish(ran.is_ok());
         guard.finish(ran.is_ok());
         ran
     }
@@ -1255,11 +1259,11 @@ impl Interpreter {
         self.run_block_raw(&enter_ph)?;
         let body_result = match &slot {
             Some(slot) if !body_main.is_empty() => {
-                let (code, fns, plan) = self.compile_module_mainline(
+                let (code, fns, plan, registration_plan) = self.compile_module_mainline(
                     super::module_bytecode::MainlineBody::Split(&body_main),
                     slot,
                 )?;
-                self.run_module_mainline_code(&code, &fns, plan)
+                self.run_module_mainline_code(&code, &fns, plan, registration_plan)
             }
             _ if module_unit && !body_main.is_empty() => {
                 let (code, fns) = self.compile_module_mainline_uncached(&body_main);

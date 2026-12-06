@@ -374,6 +374,9 @@ impl Interpreter {
                 && site_fp.is_some()
                 && name_chunk.is_none()
                 && !resolved_name.contains(':')
+                && !self.current_package_is_global_name()
+                && self.operator_alias_target(&resolved_name).is_none()
+                && !Self::is_monkey_see_no_eval_routine(&resolved_name)
                 && !*supersede
                 && !*is_test_assertion
                 && *scope != crate::ast::SubScope::Our
@@ -422,17 +425,38 @@ impl Interpreter {
                 };
             let primary_compiled = plan_compiled(0);
             let body: &[Stmt] = &[];
+            let replayable_static_multi = is_hoisted_pass
+                && static_multi_twin
+                && !routine_metadata.is_stub
+                && !routine_metadata.has_param_return_redeclaration
+                && primary_compiled.is_some_and(|routine| !routine.has_nested_exports())
+                && param_defs.iter().all(|p| p.default.is_none());
             // Compile-time declaration fingerprint for this site (absent for a
             // runtime-resolved `name_expr` sub), enabling the idempotent
             // re-registration fast path inside `register_sub_decl_fp`.
-            let reused_twin = !is_hoisted_pass
-                && static_multi_twin
-                && self.take_multi_twin(code, site_fp.unwrap_or_default(), *name, param_defs);
-            let outcome = if reused_twin {
+            let replayed_keys = replayable_static_multi
+                .then(|| crate::runtime::registration_replay::take_site(code, idx))
+                .flatten()
+                .and_then(|record| {
+                    self.apply_recorded_multi_sub(
+                        &code.sub_decl_plans[idx as usize],
+                        compiled_fns,
+                        &record,
+                    )
+                });
+            let replayed_effect = replayed_keys.is_some();
+            let code_watch = (replayable_static_multi
+                && !replayed_effect
+                && crate::runtime::registration_replay::is_recording(code))
+            .then(|| crate::runtime::begin_replay::watch::Watch::start(code));
+            let reused_twin = (!is_hoisted_pass && static_multi_twin)
+                .then(|| self.take_multi_twin(code, site_fp.unwrap_or_default(), *name, param_defs))
+                .flatten();
+            let outcome = if let Some(multi_keys) = replayed_keys {
+                crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }
+            } else if let Some(multi_keys) = reused_twin {
                 self.note_registration_callable_id(&self.current_package(), &resolved_name);
-                crate::runtime::registration_sub::SubRegisterOutcome::Installed {
-                    multi_keys: Vec::new(),
-                }
+                crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }
             } else {
                 self.loan_env_for(|i| {
                     i.register_compiled_sub_decl(
@@ -604,6 +628,30 @@ impl Interpreter {
                 } = &outcome
             {
                 self.record_multi_twin(code, site_fp.unwrap_or_default(), *name, multi_keys);
+            }
+            let no_user_code = code_watch.is_some_and(|watch| watch.finish());
+            if replayable_static_multi
+                && !replayed_effect
+                && no_user_code
+                && let crate::runtime::registration_sub::SubRegisterOutcome::Installed {
+                    multi_keys,
+                } = &outcome
+                && let Some(first) = multi_keys.first()
+                && let Some(def) = self.routines().functions.get(first)
+            {
+                let resolved_types = def
+                    .param_defs
+                    .iter()
+                    .map(|param| param.type_constraint.clone())
+                    .collect();
+                crate::runtime::registration_replay::record_site(
+                    code,
+                    crate::runtime::registration_replay::SiteRecord {
+                        site: idx,
+                        keys: multi_keys.clone(),
+                        resolved_types,
+                    },
+                );
             }
             // An `our sub` declared in a bare block closes over the block's `my`
             // lexicals, but a registry routine has no per-sub closure env and the

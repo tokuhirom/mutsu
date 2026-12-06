@@ -25,10 +25,10 @@ use std::path::{Path, PathBuf};
 const BEGIN_MAGIC: &[u8; 4] = b"MTSB";
 
 // Cost: O(1) (a canonicalize and a hash of the path).
-fn begin_file(source_path: &Path) -> Option<PathBuf> {
+fn effect_file(source_path: &Path, suffix: &str) -> Option<PathBuf> {
     let canonical = source_path.canonicalize().ok()?;
     let dir = cache_dir().ok()?;
-    Some(dir.join(format!("{}.begin", path_hash(&canonical))))
+    Some(dir.join(format!("{}.{}", path_hash(&canonical), suffix)))
 }
 
 // Cost: O(n), n = body bytes.
@@ -44,9 +44,20 @@ fn body_checksum(body: &[u8]) -> u64 {
 /// checksum is `entry_checksum`, if there is an intact one.
 // Cost: O(n), n = size of the file.
 pub(crate) fn load_begin_log(source_path: &Path, entry_checksum: u64) -> Option<Vec<u8>> {
-    let file = begin_file(source_path)?;
+    load_effect_log(source_path, entry_checksum, BEGIN_MAGIC, "begin")
+}
+
+/// Load a versioned, checksum-bound effect body from the private cache.
+// Cost: O(n), n = size of the file.
+pub(super) fn load_effect_log(
+    source_path: &Path,
+    entry_checksum: u64,
+    magic: &[u8; 4],
+    suffix: &str,
+) -> Option<Vec<u8>> {
+    let file = effect_file(source_path, suffix)?;
     let data = private_files::read_private(&file).ok()?;
-    let parsed = parse(&data, entry_checksum);
+    let parsed = parse_with_magic(&data, entry_checksum, magic);
     if parsed.is_none() {
         let _ = fs::remove_file(&file);
     }
@@ -54,8 +65,14 @@ pub(crate) fn load_begin_log(source_path: &Path, entry_checksum: u64) -> Option<
 }
 
 // Cost: O(n), n = size of `data`.
+#[cfg(test)]
 fn parse(data: &[u8], entry_checksum: u64) -> Option<&[u8]> {
-    let rest = data.strip_prefix(BEGIN_MAGIC.as_slice())?;
+    parse_with_magic(data, entry_checksum, BEGIN_MAGIC)
+}
+
+// Cost: O(n), n = size of `data`.
+fn parse_with_magic<'a>(data: &'a [u8], entry_checksum: u64, magic: &[u8; 4]) -> Option<&'a [u8]> {
+    let rest = data.strip_prefix(magic.as_slice())?;
     let (checksum, rest) = take_u64(rest)?;
     if checksum != entry_checksum {
         return None;
@@ -81,12 +98,24 @@ fn take_u64(data: &[u8]) -> Option<(u64, &[u8])> {
 /// load records one again.
 // Cost: O(n), n = body bytes.
 pub(crate) fn save_begin_log(source_path: &Path, entry_checksum: u64, body: &[u8]) {
-    let Some(file) = begin_file(source_path) else {
+    save_effect_log(source_path, entry_checksum, body, BEGIN_MAGIC, "begin");
+}
+
+/// Store a versioned, checksum-bound effect body in the private cache.
+// Cost: O(n), n = body bytes.
+pub(super) fn save_effect_log(
+    source_path: &Path,
+    entry_checksum: u64,
+    body: &[u8],
+    magic: &[u8; 4],
+    suffix: &str,
+) {
+    let Some(file) = effect_file(source_path, suffix) else {
         return;
     };
     let version = interpreter_version();
     let mut data = Vec::with_capacity(28 + version.len() + body.len());
-    data.extend_from_slice(BEGIN_MAGIC);
+    data.extend_from_slice(magic);
     data.extend_from_slice(&entry_checksum.to_le_bytes());
     data.extend_from_slice(&(version.len() as u32).to_le_bytes());
     data.extend_from_slice(version.as_bytes());

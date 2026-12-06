@@ -319,7 +319,12 @@ impl Interpreter {
         &self,
         body: MainlineBody<'_>,
         slot: &ModuleCodeSlot,
-    ) -> Result<(CompiledCode, CompiledFns, Option<crate::runtime::begin_replay::Plan>), RuntimeError>
+    ) -> Result<(
+        CompiledCode,
+        CompiledFns,
+        Option<crate::runtime::begin_replay::Plan>,
+        Option<crate::runtime::registration_replay::Plan>,
+    ), RuntimeError>
     {
         let (mut compiler, compile_unit) = self.module_mainline_compiler();
         // See `compile_module_mainline_uncached`: the tail value is discarded.
@@ -366,10 +371,15 @@ impl Interpreter {
             });
         drop(validation_scans);
         let mut plan = None;
+        let mut registration_plan = None;
         let (mut code, mut fns) = match cached {
             Some((latches, checksum, decoded)) => {
                 trace(slot, "hit");
                 plan = crate::runtime::begin_replay::Plan::for_entry(
+                    slot.unit.source_path.clone(),
+                    checksum,
+                );
+                registration_plan = crate::runtime::registration_replay::Plan::for_entry(
                     slot.unit.source_path.clone(),
                     checksum,
                 );
@@ -435,6 +445,10 @@ impl Interpreter {
                             unit.source_path.clone(),
                             checksum,
                         );
+                        registration_plan = crate::runtime::registration_replay::Plan::record(
+                            unit.source_path.clone(),
+                            checksum,
+                        );
                     }
                 }
                 compiled
@@ -443,7 +457,7 @@ impl Interpreter {
         if let MainlineBody::Split(stmts) = body {
             self.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
         }
-        Ok((code, fns, plan))
+        Ok((code, fns, plan, registration_plan))
     }
 
     /// `MUTSU_PRECOMP_VERIFY`: the load facts an entry served must equal the

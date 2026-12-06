@@ -67,6 +67,7 @@
 pub(crate) mod begin_log;
 pub(crate) mod bytecode;
 pub(crate) mod private_files;
+pub(crate) mod registration_log;
 
 use crate::ast::Stmt;
 use std::collections::hash_map::DefaultHasher;

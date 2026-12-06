@@ -342,7 +342,7 @@ impl Interpreter {
     ///
     /// Returns the key the candidate was installed under, or `None` when the
     /// identical candidate was already present and nothing was written.
-    pub(super) fn insert_multi_overload(
+    pub(crate) fn insert_multi_overload(
         &mut self,
         base_key: &str,
         def: FunctionDef,
@@ -417,7 +417,7 @@ impl Interpreter {
     /// lexical env holds `&name` as a `Routine` carrying the *target* operator's
     /// name. Return that canonical target so multi candidates declared on the
     /// synonym extend the shared routine. Returns `None` for ordinary operators.
-    fn operator_alias_target(&self, name: &str) -> Option<String> {
+    pub(crate) fn operator_alias_target(&self, name: &str) -> Option<String> {
         let is_operator = |n: &str| {
             (n.starts_with("infix:<") || n.starts_with("prefix:<") || n.starts_with("postfix:<"))
                 && n.ends_with('>')
@@ -1854,85 +1854,8 @@ impl Interpreter {
         }
         // The keys this `multi` candidate is installed under, handed to the
         // export path so it aliases only this candidate (#11761).
-        let mut installed_multi_keys: Vec<Symbol> = Vec::new();
-        if multi {
-            let arity = if def.param_defs.is_empty() && !params.is_empty() {
-                // Auto-params ($^a, $^b): param_defs is empty but params
-                // contains the placeholder variable names.
-                params.len()
-            } else {
-                def.param_defs
-                    .iter()
-                    .filter(|p| {
-                        !p.named
-                            && (!p.slurpy || p.name == "_capture")
-                            && !p.is_capture_subsignature()
-                    })
-                    .count()
-            };
-            let type_sig: Vec<&str> = def
-                .param_defs
-                .iter()
-                .filter(|p| {
-                    !p.named && (!p.slurpy || p.name == "_capture") && !p.is_capture_subsignature()
-                })
-                .map(|p| p.type_constraint.as_deref().unwrap_or("Any"))
-                .collect();
-            let has_types = type_sig.iter().any(|t| *t != "Any");
-            // When `name` is an operator synonym created via `constant &op := &other`,
-            // a later `multi sub op(...)` candidate must extend the *shared* routine
-            // so that both names dispatch it (raku: `&op === &other`). Register the
-            // candidate under both the declared name and the alias target.
-            let mut targets = vec![name.to_string()];
-            if let Some(canonical) = self.operator_alias_target(name) {
-                targets.push(canonical);
-            }
-            for reg_name in targets {
-                if has_types {
-                    let typed_fq = format!(
-                        "{}::{}/{}:{}",
-                        self.current_package(),
-                        reg_name,
-                        arity,
-                        type_sig.join(",")
-                    );
-                    installed_multi_keys.extend(self.insert_multi_overload(&typed_fq, def.clone()));
-                }
-                let fq = format!("{}::{}/{}", self.current_package(), reg_name, arity);
-                if !has_types || reg_name == "trait_mod:<is>" {
-                    installed_multi_keys.extend(self.insert_multi_overload(&fq, def.clone()));
-                } else {
-                    let fq_sym = Symbol::intern(&fq);
-                    let mut redeclared = self.dispatch.rewritten_unit_candidates.take();
-                    match self.routines_mut().functions_mut().entry(fq_sym) {
-                        std::collections::hash_map::Entry::Vacant(entry) => {
-                            entry.insert(std::sync::Arc::new(def.clone()));
-                            installed_multi_keys.push(fq_sym);
-                            if let Some(keys) = redeclared.as_mut() {
-                                keys.insert(fq_sym);
-                            }
-                        }
-                        // The CHECK-rewritten tree's copy replaces the
-                        // program's (`insert_multi_overload`).
-                        std::collections::hash_map::Entry::Occupied(mut existing)
-                            if existing.get().package == def.package
-                                && redeclared.as_mut().is_some_and(|keys| keys.insert(fq_sym)) =>
-                        {
-                            existing.insert(std::sync::Arc::new(def.clone()));
-                            installed_multi_keys.push(fq_sym);
-                        }
-                        std::collections::hash_map::Entry::Occupied(_) => {}
-                    }
-                    self.dispatch.rewritten_unit_candidates = redeclared;
-                    // Same missed invalidation as `insert_multi_overload`: this
-                    // arm also adds a key (#8300) — a single one, named here so
-                    // the base-name index keeps the rest (#8314).
-                    self.invalidate_fn_resolution_for_keys([Symbol::intern(&fq)]);
-                }
-            }
-            if crate::qualified::is_global_package(self.current_package_sym()) {
-                self.scope_main_family_if_contested(name, def.source_file.as_deref());
-            }
+        let installed_multi_keys: Vec<Symbol> = if multi {
+            self.install_multi_candidate(name, &def)
         } else {
             let pkg = self.current_package().to_string();
             let fq = crate::qualified::qualified_text(&pkg, name)
@@ -1988,7 +1911,8 @@ impl Interpreter {
             // Invalidate name-keyed resolution caches — one key moved (#8314).
             self.invalidate_fn_resolution_for_keys([fq_sym]);
             self.note_main_unit_routine(&package, name);
-        }
+            Vec::new()
+        };
         // A proto can be exported before its multi candidates are declared.
         // Keep the candidate family in the module's EXPORT stash as each
         // candidate arrives, so a preload scope can retain it for a later
