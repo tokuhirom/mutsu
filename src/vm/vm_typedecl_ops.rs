@@ -1581,6 +1581,46 @@ impl Interpreter {
                 source_compound_name.is_some(),
                 *decl_id,
             );
+            // The program's parse already registered a declarative role so
+            // that a following BEGIN could inspect or compose it. Preserve
+            // that identity and install bodies compiled in the unit's scope.
+            if !*is_lexical
+                && type_params.is_empty()
+                && type_param_defs.is_empty()
+                && self
+                    .dispatch
+                    .parse_composed_role_decls
+                    .contains_key(decl_id)
+                && self.is_role(&qualified_name)
+            {
+                if pass.hoisted {
+                    return Ok(());
+                }
+                let (role_id, role_index) = self
+                    .dispatch
+                    .parse_composed_role_decls
+                    .remove(decl_id)
+                    .expect("parse-composed role site has an identity");
+                let adopted = self.adopt_unit_compiled_role_methods(
+                    &qualified_name,
+                    role_id,
+                    role_index,
+                    method_decls,
+                    compiled_fns,
+                );
+                self.capture_declared_role_method_envs(
+                    code,
+                    &qualified_name,
+                    method_outer_lexical_slots,
+                    type_param_defs,
+                    Some(role_id),
+                );
+                if adopted {
+                    self.registry_mut().bump_method_generation();
+                }
+                self.give_role_captures_to_composed_classes(&qualified_name);
+                return Ok(());
+            }
             // If the short name was suppressed by an earlier lexical type with
             // the same name, re-enable it before registering the new role.
             self.unsuppress_name(&name_str);
@@ -1853,6 +1893,7 @@ impl Interpreter {
                 &qualified_name,
                 method_outer_lexical_slots,
                 type_param_defs,
+                None,
             );
             self.record_role_body_bind_cells(code, &qualified_name, body_bind_source_slots);
             // A class composed before this registration ran (a hoisted shell)

@@ -262,8 +262,14 @@ impl CompileTimeLoader for Interpreter {
     }
 
     // Cost: the package's registration.
-    fn compose_package(&mut self, decl: &Stmt, uses: &[Stmt], declarative: bool) -> bool {
-        self.compose_parse_time_package(decl, uses, declarative)
+    fn compose_package(
+        &mut self,
+        decl: &Stmt,
+        uses: &[Stmt],
+        declarative: bool,
+        role_index: usize,
+    ) -> bool {
+        self.compose_parse_time_package(decl, uses, declarative, role_index)
     }
 
     // Cost: O(1).

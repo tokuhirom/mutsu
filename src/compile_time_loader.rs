@@ -250,6 +250,7 @@ pub(crate) trait CompileTimeLoader {
         decl: &crate::ast::Stmt,
         uses: &[crate::ast::Stmt],
         declarative: bool,
+        role_index: usize,
     ) -> bool;
 
     /// The routine `&name` resolves to at this point of the parse: one the
@@ -385,8 +386,10 @@ pub(crate) fn compose_package(
     decl: &crate::ast::Stmt,
     uses: &[crate::ast::Stmt],
     declarative: bool,
+    role_index: usize,
 ) -> bool {
-    with_loader(|loader| loader.compose_package(decl, uses, declarative)).unwrap_or(false)
+    with_loader(|loader| loader.compose_package(decl, uses, declarative, role_index))
+        .unwrap_or(false)
 }
 
 /// See [`CompileTimeLoader::scope_sub_value`].

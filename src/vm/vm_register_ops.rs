@@ -619,6 +619,7 @@ impl Interpreter {
         role: &str,
         outer_lexical_slots: &[(Symbol, u32)],
         type_param_defs: &[crate::ast::ParamDef],
+        only_role_id: Option<u64>,
     ) {
         // A role's TYPE PARAMETERS are bound per composition, not captured:
         // `my role R[Str:D $s] { method tag { $s } }` reads `$s` from the
@@ -642,7 +643,23 @@ impl Interpreter {
         let outer_lexical_slots = &outer_lexical_slots[..];
         let method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)> = {
             let registry = self.registry();
-            let Some(role_def) = registry.roles.get(role) else {
+            let Some(role_def) = registry
+                .roles
+                .get(role)
+                .filter(|def| only_role_id.is_none_or(|role_id| def.role_id == role_id))
+                .map(|def| &**def)
+                .or_else(|| {
+                    registry
+                        .role_candidates
+                        .get(role)?
+                        .iter()
+                        .find(|candidate| {
+                            only_role_id
+                                .is_some_and(|role_id| candidate.role_def.role_id == role_id)
+                        })
+                        .map(|candidate| &candidate.role_def)
+                })
+            else {
                 return;
             };
             role_def
@@ -695,12 +712,16 @@ impl Interpreter {
             }
         };
         let mut registry = self.registry_mut();
-        if let Some(role_def) = registry.roles.get_mut(role) {
+        if let Some(role_def) = registry.roles.get_mut(role)
+            && only_role_id.is_none_or(|role_id| role_def.role_id == role_id)
+        {
             apply(role_def);
         }
         if let Some(candidates) = registry.role_candidates.get_mut(role) {
             for candidate in candidates.iter_mut() {
-                apply(&mut candidate.role_def);
+                if only_role_id.is_none_or(|role_id| candidate.role_def.role_id == role_id) {
+                    apply(&mut candidate.role_def);
+                }
             }
         }
     }

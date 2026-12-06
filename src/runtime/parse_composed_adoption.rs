@@ -13,6 +13,80 @@
 use super::*;
 
 impl Interpreter {
+    /// Replace the parse-composed role's method bodies with the unit's own
+    /// compiled bodies, while retaining the role and method identities that a
+    /// following BEGIN may already have observed.
+    // Cost: O(d * c * m), d = declared methods, c = role candidates, m = methods per candidate.
+    pub(crate) fn adopt_unit_compiled_role_methods(
+        &mut self,
+        role: &str,
+        role_id: u64,
+        role_index: usize,
+        method_decls: &[crate::opcode::CompiledMethodDecl],
+        compiled_fns: &crate::opcode::CompiledFns,
+    ) -> bool {
+        let compiled: Vec<_> = method_decls
+            .iter()
+            .filter(|decl| decl.name_expr.is_none())
+            .filter_map(|decl| {
+                Some((
+                    decl.name.as_str().to_string(),
+                    decl.is_private,
+                    std::sync::Arc::clone(compiled_fns.get(&decl.compiled_routine_key?)?),
+                ))
+            })
+            .collect();
+        let install = |role_def: &mut crate::runtime::RoleDef| {
+            let mut taken = Vec::new();
+            let mut installed = false;
+            for (name, is_private, function) in &compiled {
+                let Some(defs) = role_def.methods.get_mut(name) else {
+                    continue;
+                };
+                let signature = format!("{:?}", function.param_defs);
+                let Some((index, def)) = defs.iter_mut().enumerate().find(|(index, def)| {
+                    def.role_origin.is_none()
+                        && def.is_private == *is_private
+                        && !taken.contains(&(name, *index))
+                        && signature == format!("{:?}", def.param_defs)
+                }) else {
+                    continue;
+                };
+                taken.push((name, index));
+                def.compiled_code = Some(std::sync::Arc::clone(&function.code));
+                def.compiled_fns = function.compiled_fns.clone();
+                installed = true;
+            }
+            installed
+        };
+        let mut registry = self.registry_mut();
+        let mut installed = registry
+            .roles
+            .get_mut(role)
+            .is_some_and(|def| def.role_id == role_id && install(def));
+        if let Some(candidates) = registry.role_candidates.get_mut(role) {
+            for candidate in candidates.iter_mut() {
+                if candidate.role_def.role_id == role_id {
+                    installed |= install(&mut candidate.role_def);
+                }
+            }
+            // The parse registered this candidate before the unit ran. If
+            // the unit's other declarations register, restore the candidate's
+            // written position. The unit may have hoisted later roles already,
+            // so simply moving this one to the end loses source order.
+            if let Some(index) = candidates
+                .iter()
+                .position(|candidate| candidate.role_def.role_id == role_id)
+                && index != role_index
+            {
+                let candidate = candidates.remove(index);
+                let position = role_index.min(candidates.len());
+                candidates.insert(position, candidate);
+            }
+        }
+        installed
+    }
+
     /// Install into the methods of `class`, a package the parse composed,
     /// the bodies the unit's compile compiled for its declaration
     /// (`method_decls`, keyed into `compiled_fns`). A method is matched by

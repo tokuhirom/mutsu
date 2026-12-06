@@ -280,6 +280,7 @@ impl Interpreter {
         decl: &Stmt,
         uses: &[Stmt],
         declarative: bool,
+        role_index: usize,
     ) -> bool {
         use crate::runtime::compile_time_begin::ParseKind;
         let Some(kind) = crate::runtime::compile_time_begin::parse_kind() else {
@@ -288,14 +289,19 @@ impl Interpreter {
         if declarative && kind != ParseKind::Program {
             return false;
         }
-        let Stmt::ClassDecl {
-            name,
-            is_lexical: false,
-            name_expr: None,
-            ..
-        } = decl
-        else {
-            return false;
+        let name = match decl {
+            Stmt::ClassDecl {
+                name,
+                is_lexical: false,
+                name_expr: None,
+                ..
+            } => name,
+            Stmt::RoleDecl {
+                name,
+                is_lexical: false,
+                ..
+            } if declarative && kind == ParseKind::Program => name,
+            _ => return false,
         };
         // A module's compile runs in its importer's interpreter state: the
         // declaration registers in the module's package (ADR-19959 slice 4).
@@ -366,6 +372,13 @@ impl Interpreter {
         }
         // `fq` is the name `RegisterDecl` registers it under: bare in `GLOBAL`.
         self.dispatch.parse_composed_packages.insert(fq);
+        if let Stmt::RoleDecl { decl_id, .. } = decl
+            && let Some(role) = self.get_role_def(fq.as_str())
+        {
+            self.dispatch
+                .parse_composed_role_decls
+                .insert(*decl_id, (role.role_id, role_index));
+        }
         if matches!(kind, ParseKind::Eval | ParseKind::AstUnit) {
             self.dispatch.eval_unit_composed.push(fq);
         }
