@@ -533,6 +533,11 @@ impl Compiler {
             });
         }
 
+        let mut last_state_bindings = Vec::new();
+        if !last_ph.is_empty() {
+            self.capture_loop_last_state(&mut body_main, &mut pre, &mut last_state_bindings);
+        }
+
         let mut loop_body = Vec::new();
         loop_body.push(Stmt::Assign {
             name: ran_var.clone(),
@@ -837,9 +842,13 @@ impl Compiler {
                 is_statement_modifier: false,
                 with_kind: None,
             };
+            // The branch owns the state aliases; the given only supplies the
+            // last topic. A bound aggregate at the head of a given body would
+            // be interpreted as its pointy parameter.
+            last_state_bindings.push(given_stmt);
             vec![Stmt::If {
                 cond: Expr::Var(ran_var),
-                then_branch: vec![given_stmt],
+                then_branch: last_state_bindings,
                 else_branch: Vec::new(),
                 binding_var: None,
                 is_statement_modifier: false,

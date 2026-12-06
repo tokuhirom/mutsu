@@ -1172,6 +1172,7 @@ mod helpers_sub_body;
 mod hoist_nested_types;
 mod lazy_body_env_sync;
 mod lazy_body_reads;
+mod loop_last_state;
 mod phaser_import_scope;
 pub(crate) use crate::lex_scope;
 mod lexical_stash;
