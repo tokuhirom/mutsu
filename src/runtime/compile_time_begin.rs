@@ -1,5 +1,5 @@
 //! The interpreter's side of a parse-time `BEGIN` (ADR-17558 slice 5): a
-//! statement-form `BEGIN` of the program's top level runs when the parser
+//! statement-form `BEGIN` of the program's or an `EVAL` unit's top level runs when the parser
 //! reaches it, in the interpreter that will run the program, interleaved with
 //! the parse-time `use` loads in source order, as on rakudo.
 //!
@@ -15,13 +15,16 @@ use crate::compile_time_loader::BeginOutcome;
 
 thread_local! {
     /// The kind of the innermost parse with a loader on this thread: only the
-    /// program's and a `Str.AST` unit's unit-level `BEGIN`s run at parse time
+    /// program's, `EVAL`'s and a `Str.AST` unit's unit-level `BEGIN`s run at parse time
     /// for now.
     static PARSE_KIND: std::cell::Cell<Option<ParseKind>> = const { std::cell::Cell::new(None) };
     /// Whether the innermost parse with a loader on this thread is a
     /// `Str.AST` unit's (ADR-18342 D1): its unit-level `BEGIN`s run at parse
     /// time too, and the tree keeps each one, marked as run (D3).
     static AST_UNIT_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Number of the EVAL unit's leading BEGINs the loader has already run.
+    /// A partial reparse after a syntax error must not run them again.
+    static EVAL_BEGIN_RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The kind of a parse with a loader: what its parse-time effects reach.
@@ -44,7 +47,9 @@ pub(crate) enum ParseKind {
 pub(crate) fn with_parse_kind<T>(kind: ParseKind, parse: impl FnOnce() -> T) -> T {
     let saved = PARSE_KIND.with(|cell| cell.replace(Some(kind)));
     let saved_ast = AST_UNIT_PARSE.with(|flag| flag.replace(false));
+    let saved_eval_runs = EVAL_BEGIN_RUNS.with(|cell| cell.replace(0));
     let result = parse();
+    EVAL_BEGIN_RUNS.with(|cell| cell.set(saved_eval_runs));
     AST_UNIT_PARSE.with(|flag| flag.set(saved_ast));
     PARSE_KIND.with(|cell| cell.set(saved));
     result
@@ -81,9 +86,20 @@ pub(crate) fn is_program_parse() -> bool {
     parse_kind() == Some(ParseKind::Program)
 }
 
+// Cost: O(1).
+fn is_eval_parse() -> bool {
+    parse_kind() == Some(ParseKind::Eval)
+}
+
+// Cost: O(1).
+pub(crate) fn eval_begin_runs() -> usize {
+    EVAL_BEGIN_RUNS.with(std::cell::Cell::get)
+}
+
 impl Interpreter {
     /// Run a unit-level statement-form `BEGIN` the parser just finished, if
-    /// the parse is the program's and the body reaches nothing of the unit
+    /// the parse is the program's, an `EVAL` unit's, or a `Str.AST` unit's,
+    /// and the body reaches nothing of the unit
     /// but core names, the routines the unit's parse-time `use`s import and
     /// its plain top-level `my` variables (`unit`). The imports it needs run
     /// first, as the prologue would have run them ahead of it; the variables
@@ -97,13 +113,16 @@ impl Interpreter {
         begin: &Stmt,
         unit: &crate::compile_time_loader::UnitAtParse<'_>,
     ) -> BeginOutcome {
-        if !is_program_parse() && !is_ast_unit_parse() {
+        if !is_program_parse() && !is_ast_unit_parse() && !is_eval_parse() {
             return BeginOutcome::NotTaken;
         }
-        // A `BEGIN` in a block, a routine or a package body runs at parse
-        // time in a `Str.AST` unit only (ADR-18342 slice 4); the program's
-        // stays in the BEGIN-time prologue.
+        // Nested EVAL BEGINs keep their existing prologue path. Unlike a
+        // top-level EVAL BEGIN, their lexical scopes cannot be handed back
+        // through the unit-level replay.
         let nested = unit.nested;
+        if nested && is_eval_parse() {
+            return BeginOutcome::NotTaken;
+        }
         // The program's nested one (in a routine, a block, a package body)
         // reaches only the unit's own variables that no enclosing scope
         // shadows, through their unit-pad containers; its replay, a `BEGIN`
@@ -162,8 +181,9 @@ impl Interpreter {
         // (ADR-18342 D2): its routines and variables, by name in the env the
         // call runs in. The program's unit has none.
         let ast_unit = is_ast_unit_parse();
+        let caller_unit = ast_unit || is_eval_parse();
         let caller = |name: &str| {
-            ast_unit
+            caller_unit
                 && (self.env.get(name).is_some()
                     || self.caller_local_slot(name).is_some()
                     || self.env.get(&format!("&{name}")).is_some()
@@ -297,7 +317,7 @@ impl Interpreter {
         // The imports it runs ahead of it bind for the program unit only, as
         // its own parse-time imports do (ADR-17558 §7.19).
         let (code, compiled_fns) =
-            self.compile_program_fragment(&program, is_ast_unit_parse() || program_nested);
+            self.compile_program_fragment(&program, caller_unit || program_nested);
         // Installed in dependency order is not needed: a routine finds another
         // by name when it is called, and all of them are installed by then.
         for (decl, lowered) in &routines {
@@ -330,7 +350,7 @@ impl Interpreter {
                 // A variable the `BEGIN` declares starts plain: the replay
                 // declares it with the value it is left with.
                 let start = if (nested && !program_nested)
-                    || is_ast_unit_parse()
+                    || caller_unit
                     || declares_run.contains(name)
                 {
                     left.unwrap_or_else(|| Self::parse_time_var_start(name))
@@ -373,7 +393,7 @@ impl Interpreter {
             .into_iter()
             .map(|name| (name, self.env.get(name).cloned()))
             .collect();
-        let result = if is_ast_unit_parse() {
+        let result = if caller_unit {
             self.run_nested(&code, &compiled_fns)
         } else {
             self.run_top(&code, &compiled_fns)
@@ -418,6 +438,9 @@ impl Interpreter {
             left.push((name, value));
         }
         drop(suspended);
+        if is_eval_parse() {
+            EVAL_BEGIN_RUNS.with(|cell| cell.set(cell.get() + 1));
+        }
         // An `exit` in it ends the process here, before the rest of the unit
         // is parsed (rakudo: `BEGIN { plan 1; skip-rest; exit }; 1 +;` reports
         // no syntax error). The parse stops with this error, which the
@@ -432,7 +455,7 @@ impl Interpreter {
             Ok(value) => BeginOutcome::Ran(
                 left,
                 value
-                    .filter(|_| program_nested)
+                    .filter(|_| program_nested || is_eval_parse())
                     .filter(|value| !value.is_nil()),
             ),
             Err(err) => BeginOutcome::Failed(err),

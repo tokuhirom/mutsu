@@ -512,7 +512,7 @@ impl Interpreter {
             Err(parse_err) => {
                 let (partial_stmts, _) =
                     crate::parser::parse_program_partial_with_operators(src, op_names, op_assoc);
-                self.execute_begin_phasers(&partial_stmts);
+                self.execute_begin_phasers(&partial_stmts, 0);
                 Err(parse_err)
             }
         }
