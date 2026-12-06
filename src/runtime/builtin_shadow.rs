@@ -69,6 +69,20 @@ impl Interpreter {
             let owner = Symbol::intern(target.match_dispatch_class());
             return Ok(self.instance_class_shadows_builtin(owner, method, args));
         }
+        // The built-in iterator's protocol rows outrank the default methods
+        // of the Iterator role it composes. Those defaults are registered as
+        // class methods, so the general instance probe would mistake them for
+        // a user override. Only an augment or wrapper can override this
+        // built-in instance; a user subclass has a different receiver shape.
+        if matches!(
+            target.receiver_shape(),
+            Some(
+                crate::value::DispatchShape::Iterator
+                    | crate::value::DispatchShape::PredictiveIterator
+            )
+        ) {
+            return Ok(self.native_lever_a_user_override_sym(target, method));
+        }
         match target.view() {
             ValueView::Instance { class_name, .. } => {
                 if self.instance_class_shadows_builtin(class_name, method, args) {
