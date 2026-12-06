@@ -49,6 +49,9 @@ existing mutation routines are moved behind this application boundary, not
 copied into a second cache-only implementation. A generated effect set is
 applied in the declaration's source position; effects from later declarations
 must not become visible before intervening statements, `use`s or `BEGIN`s.
+During migration, a declaration whose path still writes any relevant state
+outside the application boundary is ineligible. An unsupported write cannot
+be ignored just because a common test does not observe it.
 
 ### Sound eligibility and guards
 
