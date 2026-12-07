@@ -460,16 +460,11 @@ struct MarkStrip {
 }
 
 fn strip_marks_pattern_uncached(pattern: &RegexPattern, strip: &MarkStrip) -> RegexPattern {
-    if strip.keep_exact
-        && pattern
-            .derived
-            .exact_mark
-            .load(std::sync::atomic::Ordering::Relaxed)
-    {
+    if strip.keep_exact && pattern.exact_mark {
         strip.kept.set(true);
         return pattern.clone();
     }
-    RegexPattern {
+    RegexPattern::from_syntax(RegexPatternSyntax {
         tokens: pattern
             .tokens
             .iter()
@@ -479,8 +474,8 @@ fn strip_marks_pattern_uncached(pattern: &RegexPattern, strip: &MarkStrip) -> Re
         anchor_end: pattern.anchor_end,
         ignore_case: pattern.ignore_case,
         ignore_mark: false,
-        derived: Default::default(),
-    }
+        exact_mark: false,
+    })
 }
 
 fn strip_marks_token(token: &RegexToken, strip: &MarkStrip) -> RegexToken {
@@ -541,7 +536,7 @@ fn wrap_capture_isolated_atom(
     ignore_case: bool,
     ignore_mark: bool,
 ) -> RegexPattern {
-    RegexPattern {
+    RegexPattern::from_syntax(RegexPatternSyntax {
         tokens: vec![RegexToken {
             atom,
             quant: RegexQuant::One,
@@ -559,8 +554,8 @@ fn wrap_capture_isolated_atom(
         anchor_end: false,
         ignore_case,
         ignore_mark,
-        derived: Default::default(),
-    }
+        exact_mark: false,
+    })
 }
 
 fn strip_marks_atom(atom: &RegexAtom, strip: &MarkStrip) -> RegexAtom {

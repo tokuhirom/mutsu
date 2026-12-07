@@ -161,14 +161,14 @@ pub(super) fn casefold_pattern_cached(pattern: &RegexPattern) -> Arc<RegexPatter
 }
 
 pub(super) fn casefold_pattern(pattern: &RegexPattern) -> RegexPattern {
-    RegexPattern {
+    RegexPattern::from_syntax(RegexPatternSyntax {
         tokens: pattern.tokens.iter().flat_map(casefold_token).collect(),
         anchor_start: pattern.anchor_start,
         anchor_end: pattern.anchor_end,
         ignore_case: pattern.ignore_case,
         ignore_mark: pattern.ignore_mark,
-        derived: Default::default(),
-    }
+        exact_mark: false,
+    })
 }
 
 /// Case-fold the sub-pattern of a `%` / `%%` quantifier separator, if present.
@@ -216,14 +216,14 @@ fn casefold_token(token: &RegexToken) -> Vec<RegexToken> {
                     subrule_call_capture: false,
                 })
                 .collect();
-            let group = RegexPattern {
+            let group = RegexPattern::from_syntax(RegexPatternSyntax {
                 tokens: inner_tokens,
                 anchor_start: false,
                 anchor_end: false,
                 ignore_case: false,
                 ignore_mark: false,
-                derived: Default::default(),
-            };
+                exact_mark: false,
+            });
             vec![RegexToken {
                 atom: RegexAtom::Group(group),
                 quant: token.quant.clone(),
@@ -348,7 +348,7 @@ fn casefold_char_class(class: &CharClass) -> RegexAtom {
         ));
     }
     branches.extend(expanded.into_iter().map(|chars| {
-        RegexPattern {
+        RegexPattern::from_syntax(RegexPatternSyntax {
             tokens: chars
                 .into_iter()
                 .map(|ch| RegexToken {
@@ -369,8 +369,8 @@ fn casefold_char_class(class: &CharClass) -> RegexAtom {
             anchor_end: false,
             ignore_case: false,
             ignore_mark: false,
-            derived: Default::default(),
-        }
+            exact_mark: false,
+        })
     }));
     match branches.len() {
         0 => RegexAtom::CharClass(CharClass {
@@ -380,7 +380,7 @@ fn casefold_char_class(class: &CharClass) -> RegexAtom {
         1 => {
             let branch = branches.pop().unwrap();
             if branch.tokens.len() == 1 {
-                branch.tokens.into_iter().next().unwrap().atom
+                branch.syntax.tokens.into_iter().next().unwrap().atom
             } else {
                 RegexAtom::Group(branch)
             }
@@ -390,7 +390,7 @@ fn casefold_char_class(class: &CharClass) -> RegexAtom {
 }
 
 pub(super) fn one_atom_pattern(atom: RegexAtom, ignore_case: bool) -> RegexPattern {
-    RegexPattern {
+    RegexPattern::from_syntax(RegexPatternSyntax {
         tokens: vec![RegexToken {
             atom,
             quant: RegexQuant::One,
@@ -408,8 +408,8 @@ pub(super) fn one_atom_pattern(atom: RegexAtom, ignore_case: bool) -> RegexPatte
         anchor_end: false,
         ignore_case,
         ignore_mark: false,
-        derived: Default::default(),
-    }
+        exact_mark: false,
+    })
 }
 
 #[cfg(test)]
