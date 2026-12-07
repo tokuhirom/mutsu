@@ -157,9 +157,8 @@ pub(crate) fn use_lib_args(expr: &Expr) -> impl Iterator<Item = &Expr> {
     let mut stack = vec![expr];
     std::iter::from_fn(move || {
         while let Some(e) = stack.pop() {
-            match e {
+            match e.peel_parens() {
                 Expr::ArrayLiteral(items) => stack.extend(items.iter().rev()),
-                Expr::Grouped(inner) => stack.push(inner),
                 leaf => return Some(leaf),
             }
         }
@@ -239,16 +238,12 @@ pub(crate) fn fold_use_lib_path(
 /// Fold a path-method chain rooted at `$?FILE`, `$*PROGRAM` or a string
 /// literal to its path string (see [`extract_lib_path`]).
 fn static_path(expr: &Expr, file: Option<&str>, program: Option<&str>) -> Option<String> {
-    match expr {
+    match expr.peel_parens() {
         // The parser folds `$?FILE` itself to a string literal when it knows
         // the unit's file, so a literal is a chain root too (`'t'.IO.add(..)`).
         Expr::Literal(lit) => lit.as_str().map(|s| s.to_string()),
         Expr::Var(v) if v == "*PROGRAM" => program.map(str::to_string),
         Expr::Var(v) if v == "?FILE" => file.or(program).map(str::to_string),
-        // A parenthesised chain link: `($?FILE.IO.parent).add('lib')`.
-        Expr::Grouped(inner) => static_path(inner, file, program),
-        // A `.AST` parse keeps the written `$?FILE` beside its folded literal.
-        Expr::Spelled(spelled) => static_path(&spelled.expr, file, program),
         Expr::MethodCall {
             target, name, args, ..
         } => {
@@ -257,7 +252,7 @@ fn static_path(expr: &Expr, file: Option<&str>, program: Option<&str>) -> Option
                 // Coercions between Str and IO::Path leave the path unchanged.
                 "IO" | "Str" if args.is_empty() => Some(base),
                 "parent" => {
-                    let levels = match args.first() {
+                    let levels = match args.first().map(Expr::peel_parens) {
                         None => 1,
                         Some(Expr::Literal(lit)) => usize::try_from(lit.as_int()?).ok()?,
                         Some(_) => return None,
@@ -310,25 +305,25 @@ fn path_parent(mut path_str: String, levels: usize) -> String {
 /// Try to statically evaluate an expression to a string.
 /// Handles string literals and `$*SPEC.catdir(<word list>)`.
 fn extract_static_string(expr: &Expr) -> Option<String> {
-    match expr {
+    match expr.peel_parens() {
         Expr::Literal(lit) => lit.as_str().map(|s| s.to_string()),
         // $*SPEC.catdir(<packages Test-Helpers lib>) → "packages/Test-Helpers/lib"
         Expr::MethodCall {
             target, name, args, ..
         } if *name == crate::sym!("catdir") || *name == crate::sym!("catfile") => {
             // Target should be $*SPEC
-            if let Expr::Var(v) = target.as_ref()
+            if let Expr::Var(v) = target.peel_parens()
                 && v == "*SPEC"
             {
                 let parts: Vec<String> = args
                     .iter()
-                    .filter_map(|a| match a {
+                    .filter_map(|a| match a.peel_parens() {
                         Expr::Literal(lit) => lit.as_str().map(|s| s.to_string()),
                         Expr::ArrayLiteral(items) => {
                             let strs: Vec<String> = items
                                 .iter()
                                 .filter_map(|i| {
-                                    if let Expr::Literal(lit) = i
+                                    if let Expr::Literal(lit) = i.peel_parens()
                                         && let Some(s) = lit.as_str()
                                     {
                                         Some(s.to_string())

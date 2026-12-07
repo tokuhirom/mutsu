@@ -13,6 +13,9 @@ use crate::parser::method_lvalue_target_name;
 pub(crate) fn unwrap_grouped_lvalue(target: Expr) -> Expr {
     match target {
         Expr::Grouped(inner) => unwrap_grouped_lvalue(*inner),
+        // Source-origin wrappers do not change whether a term is bindable.
+        // The target form is rebuilt from the bind node for RakuAST.
+        Expr::Spelled(spelled) => unwrap_grouped_lvalue(spelled.expr),
         // A source-preserving literal is an immutable lvalue exactly like the
         // plain literal it wraps; the sink-warn source text is irrelevant here.
         Expr::LiteralSrc(v, _) => Expr::Literal(v),

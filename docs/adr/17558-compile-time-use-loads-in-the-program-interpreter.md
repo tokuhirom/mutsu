@@ -868,3 +868,29 @@ for `$*CU` and CHECK-time resolution refresh in the remaining units; a CHECK pha
 and rewrite it. Modules, EVAL, cache hits, and excluded program units still use the existing
 source conversion and slang replay. The end state remains preserving source syntax alongside
 all parse-time effects so those replays can be retired (#17558).
+
+### 7.22 Source-syntax `$*CU` across imports (2026-12-07)
+
+The main program now retains its original parser tree when it contains a
+`use` statement but no parse-time `BEGIN` and no `-M` preload. An import
+remains a `Stmt::Use` in that tree, including its parse site and names; the
+parser's later statements already reflect any grammar or scope the import
+installed. The RakuAST view reads the source form from this tree, while the
+executable copy drops spellings before frontend lowering. A CHECK rewrite of
+the tree still restarts execution from the rewritten unit. When conversion of
+the retained tree succeeds, this removes the second source parse and slang
+replay for this class of importing programs.
+
+Keeping source spellings during an executing parse also produces source-only
+empty statements. The executable copy drops those statements, strips both
+ordinary AST spellings and regex values' separate source trees, then disables
+spelling capture before finalization parses generated fragments. Bindable
+targets look through spelling wrappers while the parser is still active.
+The existing static `use lib` path folder likewise looks through those
+wrappers at every path-chain link, so a path written before a subsequent
+import is still added to the parse's named search locations.
+
+The capture gate is entered only by an executing main-program parse; analysis,
+LSP and `--dump-*` paths do not enter it and remain non-executing. A parse-time
+`BEGIN` can replace source nodes, so it stays on source conversion. `-M`
+preloads, modules, EVAL and cache hits still need their own retention path.
