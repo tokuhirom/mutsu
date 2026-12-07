@@ -501,7 +501,16 @@ impl Interpreter {
             && !meta_method.is_empty()
             && meta_method != "name"
         {
-            return self.dispatch_compiled_caret_meta(target, method, meta_method, args);
+            let (how, how_args) = self.prepare_compiled_caret_meta(&target, meta_method, args)?;
+            if let Some(result) = loan_env!(
+                self,
+                try_builtin_how_meta_lane(&how, meta_method, &how_args)
+            ) {
+                return result;
+            }
+            // CARRIER: MOP dispatch through the receiver's HOW. See ledger §C.
+            crate::vm::vm_stats::record_method_fallback(method);
+            return loan_env!(self, call_method_with_values(how, meta_method, how_args));
         }
         // Only attempt compiled path for Instance or Package targets. Reuse the
         // receiver's already-interned class Symbol and borrow its string
