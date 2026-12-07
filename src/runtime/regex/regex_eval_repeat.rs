@@ -36,7 +36,10 @@ impl Interpreter {
             interp.eval_block_value_cached(&stmts, id)
         }) {
             Ok(v) => v,
-            Err(_) => return None,
+            Err(e) => {
+                Self::park_regex_code_error(e);
+                return None;
+            }
         };
 
         /// Helper: check if a Value is a non-numeric type (Str/Bool/etc.) for range endpoints.

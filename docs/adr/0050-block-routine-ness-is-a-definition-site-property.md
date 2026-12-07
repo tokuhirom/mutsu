@@ -417,8 +417,9 @@ afterward. Second, regex evaluators treated a returned `RuntimeError` as the
 block's value or silently discarded it. They now park that control signal
 just as they park a `die`;
 the match entry point re-raises it after unwinding the regex engine.
-`t/routines/carrier-routine-scope.t` checks the live fallback, the three
-embedded-code forms and an owned closure's lexical answer against Rakudo.
+`t/routines/carrier-routine-scope.t` checks the live fallback, action,
+assertion, interpolation and quantifier code, and an owned closure's lexical
+answer against Rakudo.
 The §7 exception has thus been retired, completing #11675's activation audit.
 A stored regex still needs its defining routine's callable identity: its
 `return` must bypass an intervening routine while the target is live, and

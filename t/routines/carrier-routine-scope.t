@@ -2,7 +2,7 @@ use Test;
 
 # The carrier compiles only ad-hoc fragments. Their return target follows the
 # running frame, while an owned closure keeps its definition-site target.
-plan 8;
+plan 9;
 
 my $outside = rx/{ return 4 }/;
 throws-like { 'a' ~~ $outside }, X::ControlFlow::Return,
@@ -39,6 +39,13 @@ sub assertion-carrier() {
     9;
 }
 is assertion-carrier(), 8, 'regex assertion returns from its routine';
+
+sub quantifier-carrier() {
+    my $regex = rx/a ** { return 4 }/;
+    'a' ~~ $regex;
+    9;
+}
+is quantifier-carrier(), 4, 'regex quantifier code returns from its routine';
 
 sub named-regex-code() {
     my regex inner { { return 4 } }
