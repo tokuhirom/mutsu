@@ -3082,22 +3082,50 @@ impl Interpreter {
                 self.stack.push(deitemized);
                 *ip += 1;
             }
-            // Cost: O(1) (one env probe; an Instance/Mixin operand adds a method-table probe).
-            OpCode::ItemizeVar(name_idx) => {
+            // Cost: O(1) (one slot-tag or env probe; an Instance/Mixin operand adds a method-table probe).
+            OpCode::ItemizeVar { name_idx, slot } => {
                 // Itemize a scalar variable's value for `@a = $var`, UNLESS the
                 // scalar was bound (`:=`) to a Positional. A bound scalar is not
                 // a Scalar container, so its value must flatten on `@`-assignment.
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                let is_bound_decont = if self.bound_decont_active().get() {
-                    let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
-                    let key = MetaNs::BoundDecont.key_for_str(var_name);
-                    matches!(
-                        self.env().get_sym(key).map(Value::view),
-                        Some(ValueView::Bool(true))
-                    )
-                } else {
-                    false
-                } || {
+                // A slot-only local already carries the answer on its value:
+                // `=` itemizes an Array/Hash, while `:=` keeps the aggregate
+                // unitemized. The tag travels with snapshots and cross-frame
+                // writes, so no second mutable cache can go stale. Other
+                // value kinds and names still use the env marker.
+                let is_bound_decont = (self.bound_decont_active().get() && {
+                    let slot_answer = (*slot)
+                        .filter(|slot| code.lean_bound_decont_slot(*slot as usize))
+                        .and_then(|slot| self.locals.get(slot as usize))
+                        .and_then(|holder| match holder.view() {
+                            ValueView::Array(_, kind) => Some(!kind.is_itemized()),
+                            ValueView::Hash(_) => Some(!holder.hash_is_itemized()),
+                            ValueView::ContainerRef(cell) => {
+                                let inner = cell.load();
+                                match inner.view() {
+                                    ValueView::Array(_, kind) => Some(
+                                        !holder.container_ref_is_itemized() && !kind.is_itemized(),
+                                    ),
+                                    ValueView::Hash(_) => Some(
+                                        !holder.container_ref_is_itemized()
+                                            && !inner.hash_is_itemized(),
+                                    ),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        });
+                    if let Some(active) = slot_answer {
+                        active
+                    } else {
+                        let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
+                        let key = MetaNs::BoundDecont.key_for_str(var_name);
+                        matches!(
+                            self.env().get_sym(key).map(Value::view),
+                            Some(ValueView::Bool(true))
+                        )
+                    }
+                }) || {
                     // A process-level dynamic bound with `PROCESS::<$X> := v`
                     // has no container, from whichever frame it is read.
                     let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
