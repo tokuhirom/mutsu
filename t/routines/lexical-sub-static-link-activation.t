@@ -1,6 +1,6 @@
 use Test;
 
-plan 11;
+plan 12;
 
 sub outer($x, $recurse) {
     my sub read() { $x }
@@ -26,6 +26,14 @@ is with-shadow(31), 31,
     'a sibling call skips the caller same-named lexical';
 is with-shadow(47), 47,
     'a later shadowing call does not reuse the earlier cell';
+
+sub pair($left, $right) {
+    my sub read-pair() { "$left/$right" }
+    my $first = read-pair();
+    { my $left = 'shadow'; "$first|" ~ read-pair() }
+}
+is pair('outer', 'other'), 'outer/other|outer/other',
+    'both captured bindings survive a caller that shadows one of them';
 
 sub maker($x) { my sub captured() { $x }; &captured }
 my &first = maker(5);
