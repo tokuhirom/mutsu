@@ -6,7 +6,7 @@ use Test;
 # was scope-blind — news/2026-09/type-constraint-global-side-table-retired.md,
 # Text::CSV t/66_formula.t line 129).
 
-plan 12;
+plan 14;
 
 # The Text::CSV shape: a module method's `my Str $e = ...` must not poison
 # the caller script's untyped `$e` declared BEFORE the call.
@@ -35,6 +35,16 @@ plan 12;
     lives-ok { $x = "b" }, 'caller Str constraint survives callee Int param';
     throws-like { $x = 42 }, Exception, message => /'expected Str'/,
         'caller Str constraint still enforced after the call';
+}
+
+# An untyped parameter does not take the caller's same-named type record.
+# Clearing its own record must leave the caller's record intact.
+{
+    sub untyped($x is copy) { $x = 'callee'; $x }
+    my Int $x = 3;
+    is untyped('input'), 'callee', 'untyped parameter ignores caller Int record';
+    throws-like { $x = 'bad' }, Exception, message => /'expected Int'/,
+        'caller Int record remains enforced after untyped call';
 }
 
 # Enforcement INSIDE the routine still works (env-scoped registration).

@@ -317,7 +317,7 @@ impl Interpreter {
             );
         } else if Self::may_carry_hash_key_meta(name) {
             self.env
-                .remove_sym(Self::hash_key_meta_key_for_sym(name_sym));
+                .remove_record_in_frame(Self::hash_key_meta_key_for_sym(name_sym));
         }
         Self::mark_env_type_constraint_seen_for(name_sym);
     }
@@ -360,7 +360,7 @@ impl Interpreter {
                 );
             } else if Self::may_carry_hash_key_meta(name) {
                 self.env
-                    .remove_sym(Self::hash_key_meta_key_for_sym(name_sym));
+                    .remove_record_in_frame(Self::hash_key_meta_key_for_sym(name_sym));
             }
             // Only register container type metadata for container-sigil variables
             // (`@a`, `%h`). For scalar parameters (e.g. `Mu $a`) the bound value
@@ -395,9 +395,10 @@ impl Interpreter {
             if !Self::env_type_constraint_seen_for(name_sym) {
                 return;
             }
-            self.env.remove_sym(Self::type_meta_key_for_sym(name_sym));
             self.env
-                .remove_sym(Self::hash_key_meta_key_for_sym(name_sym));
+                .remove_record_in_frame(Self::type_meta_key_for_sym(name_sym));
+            self.env
+                .remove_record_in_frame(Self::hash_key_meta_key_for_sym(name_sym));
         }
     }
 
@@ -518,13 +519,10 @@ impl Interpreter {
                 Self::mark_env_type_constraint_seen_for(name_sym);
             }
             None => {
-                // An untyped scalar parameter shadows any same-named lexical: it
-                // has NO constraint in the callee's scope, so drop the
-                // (inherited) env metadata for the callee frame. The caller's
-                // own entry lives in the caller's env and is restored with it,
-                // so the enclosing lexical keeps its enforcement after the
-                // callee returns.
-                self.env.remove_sym(meta_key);
+                // The parameter has no type record of its own. A record in
+                // the caller belongs to a different binding and must not
+                // create a tombstone in this frame.
+                self.env.remove_record_in_frame(meta_key);
             }
         }
     }

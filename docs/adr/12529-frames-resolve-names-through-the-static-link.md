@@ -1933,6 +1933,19 @@ regresses one of those rows is fixed on its branch, not landed with a note.
    boundary; `t/control/inline-map-grep-consumer-frame-topic.t` pins the
    corresponding map, grep, first, nested-topic, and dynamic-capture behavior.
 
+   **Slice 63** (`fix/12529-callee-tombstone-frame-root`): clearing a
+   variable's type or hash-key record now checks the running frame's tiers
+   before removing it. An untyped parameter or declaration with no record
+   of its own no longer probes through a caller's same-named record and
+   leaves a tombstone in the callee. A record owned by this frame, or one
+   supplied by its lexical capture, still follows the ordinary removal
+   path. `removing_missing_record_does_not_tombstone_caller_record` and
+   `removing_owned_record_still_hides_lower_record` pin the boundary;
+   `t/types/coercion/typed-lexical-constraint-frame-scoped.t` pins the
+   untyped-parameter and caller-constraint behavior against Rakudo.
+   Other `remove_sym` callers that clear sigilless aliases or `?ROLE` remain
+   in phase 3, alongside `__mutsu_callable_id::*` reads.
+
 4. **Retire the dynamic-chain machinery.** Delete `layered_capture`,
    `CaptureView`, the capture fallback, `flatten_scoped_env`,
    `MAX_OVERLAY_DEPTH` and the `filtered_flat_capture` family; mark ADR-0092,
