@@ -1150,6 +1150,8 @@ impl Compiler {
                     // A routine call's value: whether its `sink` runs depends on
                     // whether the callee hands back a container (#11537).
                     self.emit_sink_pop_call(*name);
+                } else if let Expr::LvalueCall { form, .. } = expr {
+                    self.emit_sink_pop_call(Symbol::intern(form.name()));
                 } else if matches!(expr, Expr::CallOn { target, .. }
                     if matches!(target.as_ref(), Expr::Var(name) if name == "_"))
                 {
@@ -3470,7 +3472,7 @@ impl Compiler {
                 if self.return_is_routine() {
                     // ADR-20111: `return f(...)` forwards what `f` owes; the
                     // Return settles it (`Interpreter::settle_owed_return`).
-                    if matches!(expr, Expr::Call { .. })
+                    if matches!(expr, Expr::Call { .. } | Expr::LvalueCall { .. })
                         && let Some(ip) = self.last_call_func_ip()
                     {
                         self.mark_owed_return_site(ip);
