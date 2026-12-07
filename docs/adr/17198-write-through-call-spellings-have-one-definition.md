@@ -48,6 +48,17 @@ Three steps, one PR each; this ADR is accepted per step, the first being ready n
    the builtin function. This changes the serialized `Expr` shape, so it bumps the precompilation cache
    in its PR (`src/precomp.rs`).
 
+### Step 3 implementation (2026-12-07)
+
+The six write-through constructors now produce `Expr::LvalueCall` with a typed
+`LvalueCallForm`. The AST visitors traverse its arguments, and the bytecode and
+TRIR compilers dispatch it through their existing call emitters. Those emitters
+still use the builtin name when creating a `CallFunc` site, because runtime
+dispatch uses that name. RakuAST rendering keeps its existing boundary for
+desugared internal calls; a user-written call to a reserved builtin name
+remains `Expr::Call`.
+The serialized `Expr` layout changed, so the precompilation cache format is 80.
+
 ## 3. Consequences
 
 - Adding or renaming a write-through form touches `lvalue_call` first; the ratchet fails a consumer

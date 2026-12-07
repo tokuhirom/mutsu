@@ -938,9 +938,9 @@ impl Compiler {
     fn is_list_assign_call(expr: &Expr) -> bool {
         matches!(
             expr,
-            Expr::Call { name, args, .. }
+            Expr::LvalueCall { form, args }
                 if matches!(
-                    crate::lvalue_call::classify(name.resolve().as_str(), args),
+                    crate::lvalue_call::classify(form.name(), args),
                     Some(crate::lvalue_call::LvalueCall::AssignCallable(call))
                         if matches!(call.callable, Expr::ArrayLiteral(targets) if targets.iter().all(|t| {
                         matches!(

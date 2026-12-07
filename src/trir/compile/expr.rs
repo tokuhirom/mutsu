@@ -130,6 +130,7 @@ impl TrirCompiler<'_> {
                 left, op, right, ..
             } => self.compile_binary(left, op, right),
             Expr::Call { name, args, .. } => self.compile_call(&name.resolve(), args),
+            Expr::LvalueCall { form, args } => self.compile_call(form.name(), args),
             Expr::MethodCall {
                 target,
                 name,

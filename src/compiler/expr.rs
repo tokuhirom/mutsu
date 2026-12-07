@@ -958,6 +958,9 @@ impl Compiler {
             Expr::UserRoutineCall { name, args, .. } => {
                 self.compile_expr_user_routine_call(name, args);
             }
+            Expr::LvalueCall { form, args } => {
+                self.compile_expr_call(&Symbol::intern(form.name()), args);
+            }
             // A contextualizer is the `.item` / `.list` / `.hash` call rakudo
             // lowers it to; it is its own node only so `.AST` can tell it from
             // a user-written call of the same name.

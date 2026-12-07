@@ -313,7 +313,7 @@ fn mark_expr_after_plant(expr: &mut Expr) {
                 mark_value_leaf(a);
             }
         }
-        Expr::UserRoutineCall { args, .. } => {
+        Expr::UserRoutineCall { args, .. } | Expr::LvalueCall { args, .. } => {
             for a in args {
                 mark_value_leaf(a);
             }

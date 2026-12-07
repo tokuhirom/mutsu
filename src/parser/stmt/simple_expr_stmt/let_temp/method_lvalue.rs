@@ -111,7 +111,7 @@ pub(super) fn method_lvalue_temporize<'a>(
     // call (an rw-accessor assignment is a full expression). Recover the
     // pieces to save/restore the target.
     if let Some(parts) = crate::rakuast::method_lvalue_call_parts(expr)
-        && let Expr::Call { args, .. } = expr
+        && let Expr::LvalueCall { args, .. } = expr
         && args.len() == 5
         && let Some(invocant) = Invocant::of(parts.invocant)
     {

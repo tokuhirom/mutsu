@@ -2379,7 +2379,6 @@ pub(super) fn view_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
     super::infix_origins::derive(names, &mut node);
     Ok(node)
 }
-
 fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
     if let Some(node) = super::deferred_name::view_node(names, expr) {
         return node;
@@ -2392,6 +2391,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
         return node;
     }
     match expr {
+        Expr::LvalueCall { form, .. } => Err(desugared(form.name())),
         // An expression the parser built in its RakuAST shape (ADR-10723
         // Stage 2): rendered, not reconstructed.
         Expr::Ast(node) => super::parsed_view::parsed_expr_node(names, node),
