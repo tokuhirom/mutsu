@@ -24,7 +24,7 @@
 //! [`Interpreter::retain_visible_operator_candidates`], and the name probes
 //! (`has_proto`, `has_multi_candidates`, ...), then answer per executing unit.
 
-use super::dispatch_resolve::function_key_base_name;
+use super::dispatch_resolve::function_key_base_sym;
 use super::*;
 
 /// A module's own package-less `multi`/`proto` candidates, by registry key.
@@ -95,21 +95,23 @@ impl Interpreter {
                     .map(|(key, def)| (*key, def.clone()))
                     .collect();
             }
-            let scoped = |base: &str| {
-                Symbol::lookup(base)
-                    .and_then(|name| self.module.operator_import_units.get(&name))
+            let scoped = |base: Symbol| {
+                self.module
+                    .operator_import_units
+                    .get(&base)
                     .is_some_and(|families| families.contains_key(&decl_unit))
             };
             for (key, def) in registry.functions.iter() {
                 let ks = key.as_str();
-                let base = function_key_base_name(ks);
+                let base_sym = function_key_base_sym(*key);
+                let base = base_sym.as_str();
                 if ks
                     .strip_prefix("GLOBAL::")
                     .and_then(|tail| tail.strip_prefix(base))
                     .is_some_and(|rest| rest.starts_with('/'))
                     && crate::qualified::is_global_package(def.package)
                     && self.unit_of_source(def.source_file.as_deref()) == decl_unit
-                    && scoped(base)
+                    && scoped(base_sym)
                 {
                     own.functions.push((*key, def.clone()));
                 }
@@ -118,7 +120,7 @@ impl Interpreter {
                 let ks = key.as_str();
                 if Self::toplevel_global_routine_name(ks).is_some()
                     && self.unit_of_source(def.source_file.as_deref()) == decl_unit
-                    && scoped(function_key_base_name(ks))
+                    && scoped(function_key_base_sym(*key))
                 {
                     own.protos.push((*key, def.clone()));
                     if registry.proto_subs_contains(ks) {
@@ -263,7 +265,8 @@ impl Interpreter {
                     continue;
                 }
                 let ks = key.as_str();
-                let base = function_key_base_name(ks);
+                let base_sym = function_key_base_sym(*key);
+                let base = base_sym.as_str();
                 let Some(tail) = ks.strip_prefix("GLOBAL::") else {
                     continue;
                 };
@@ -276,7 +279,7 @@ impl Interpreter {
                     Self::toplevel_global_routine_name(ks).is_some()
                 };
                 if package_less {
-                    names.insert(Symbol::intern(base));
+                    names.insert(base_sym);
                 }
             }
         }
@@ -289,7 +292,8 @@ impl Interpreter {
             let registry = self.routines();
             for (key, def) in registry.functions.iter() {
                 let ks = key.as_str();
-                let base = function_key_base_name(ks);
+                let base_sym = function_key_base_sym(*key);
+                let base = base_sym.as_str();
                 if ks
                     .strip_prefix("GLOBAL::")
                     .and_then(|tail| tail.strip_prefix(base))
@@ -297,7 +301,7 @@ impl Interpreter {
                     && crate::qualified::is_global_package(def.package)
                     && self.unit_of_source(def.source_file.as_deref()) == main
                 {
-                    contested_main.insert(Symbol::intern(base));
+                    contested_main.insert(base_sym);
                 }
             }
         }
@@ -359,7 +363,7 @@ impl Interpreter {
             .functions
             .iter()
             .filter(|(key, def)| {
-                function_key_base_name(key.as_str()) == name && {
+                function_key_base_sym(**key).as_str() == name && {
                     let decl_unit = self.unit_of_source(def.source_file.as_deref());
                     decl_unit != unit
                         && families

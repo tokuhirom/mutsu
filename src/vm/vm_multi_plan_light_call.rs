@@ -172,7 +172,7 @@ impl Interpreter {
                     std::ptr::eq(Arc::as_ptr(f), cf)
                 } else {
                     f.fingerprint == fingerprint
-                        && crate::runtime::dispatch_resolve::function_key_base_name(k.as_str())
+                        && crate::runtime::dispatch_resolve::function_key_base_sym(**k).as_str()
                             == base
                 }
             });

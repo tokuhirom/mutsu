@@ -60,6 +60,22 @@ pub(crate) fn function_key_base_name(key: &str) -> &str {
     head
 }
 
+/// The base name of an interned registry key, derived once for that symbol.
+/// Registry scans revisit the same keys on each module load, so callers that
+/// already hold a `Symbol` should use this instead of scanning its text again.
+// Cost: O(1) on a hit; O(n) once per symbol, n = key bytes.
+pub(crate) fn function_key_base_sym(key: Symbol) -> Symbol {
+    static BASE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
+    BASE.get_with(key, |text| {
+        let base = function_key_base_name(text);
+        if base.len() == text.len() {
+            key
+        } else {
+            Symbol::intern(base)
+        }
+    })
+}
+
 impl Interpreter {
     /// The package chain a bare-name *multi-candidate* search may draw from,
     /// innermost first.
@@ -194,8 +210,7 @@ impl Interpreter {
         // The base name is a pure function of the name, memoized per symbol:
         // reducing it was ~190 Ir of every routine-value operator call's
         // override probe (`try_plain_infix_routine_value`, #15786).
-        static BASE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
-        let base_sym = BASE.get(name_sym, |s| Symbol::intern(function_key_base_name(s)));
+        let base_sym = function_key_base_sym(name_sym);
         let base = if base_sym == name_sym {
             name
         } else {
@@ -222,7 +237,7 @@ impl Interpreter {
         registry
             .functions
             .keys()
-            .filter(|k| function_key_base_name(k.as_str()) == base)
+            .filter(|k| function_key_base_sym(**k).as_str() == base)
             .copied()
             .collect()
     }
@@ -782,7 +797,7 @@ impl Interpreter {
 
 #[cfg(test)]
 mod base_name_tests {
-    use super::function_key_base_name;
+    use super::{function_key_base_name, function_key_base_sym};
     use crate::symbol::Symbol;
 
     /// The hand-rolled `::` scan must agree with the `rfind` it replaced on
@@ -801,6 +816,23 @@ mod base_name_tests {
         assert_eq!(function_key_base_name("::"), "");
         assert_eq!(function_key_base_name(""), "");
         assert_eq!(function_key_base_name("a"), "a");
+    }
+
+    #[test]
+    fn interned_key_base_matches_text_for_operator_and_package_shapes() {
+        for key in [
+            "foo",
+            "GLOBAL::foo/2:Int",
+            "GLOBAL::infix:</>/2",
+            "A::B::term:<Foo::Bar>/1",
+            "::foo",
+            "",
+        ] {
+            let symbol = Symbol::intern(key);
+            let expected = function_key_base_name(key);
+            assert_eq!(function_key_base_sym(symbol).as_str(), expected);
+            assert_eq!(function_key_base_sym(symbol).as_str(), expected);
+        }
     }
 
     /// The base-name index survives a registration that touched a DIFFERENT
