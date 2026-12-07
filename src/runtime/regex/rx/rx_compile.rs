@@ -385,10 +385,7 @@ impl Compiler {
         // The walk tests a level's atoms under that level's own `:i`
         // (`ctx.pattern.ignore_case`), so a scoped `[:i …]` covers its body only.
         let outer_ic = std::mem::replace(&mut self.ignore_case, pattern.ignore_case);
-        let exact = pattern
-            .derived
-            .exact_mark
-            .load(std::sync::atomic::Ordering::Relaxed);
+        let exact = pattern.exact_mark;
         let outer_exact = self.exact;
         self.exact |= exact;
         let result = self.pattern_tokens(pattern);

@@ -196,14 +196,14 @@ fn append_per_item_ws(token: &mut RegexToken, ignore_case: bool, ignore_mark: bo
     }
     let ratchet = token.ratchet;
     let placeholder = RegexToken {
-        atom: RegexAtom::Group(RegexPattern {
+        atom: RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
             tokens: Vec::new(),
             anchor_start: false,
             anchor_end: false,
             ignore_case,
             ignore_mark,
-            derived: Default::default(),
-        }),
+            exact_mark: false,
+        })),
         quant: RegexQuant::One,
         named_capture: None,
         hash_capture: None,
@@ -549,7 +549,7 @@ impl RegexParser<'_> {
         ignore_case: bool,
         ignore_mark: bool,
     ) -> RegexAtom {
-        let inner_pattern = RegexPattern {
+        let inner_pattern = RegexPattern::from_syntax(RegexPatternSyntax {
             tokens: vec![RegexToken {
                 atom: RegexAtom::Named(subrule.to_string().into()),
                 quant: RegexQuant::One,
@@ -567,8 +567,8 @@ impl RegexParser<'_> {
             anchor_end: false,
             ignore_case,
             ignore_mark,
-            derived: Default::default(),
-        };
+            exact_mark: false,
+        });
         RegexAtom::Lookaround {
             pattern: inner_pattern,
             negated,
@@ -1221,14 +1221,14 @@ impl RegexParser<'_> {
             // the modifiers are an atom-less construct that matches the empty
             // string.
             if had_modifier {
-                return Some(RegexPattern {
+                return Some(RegexPattern::from_syntax(RegexPatternSyntax {
                     tokens: Vec::new(),
                     anchor_start: false,
                     anchor_end: false,
                     ignore_case,
                     ignore_mark,
-                    derived: Default::default(),
-                });
+                    exact_mark: false,
+                }));
             }
             PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(make_null_regex_error()));
             return None;
@@ -1265,7 +1265,7 @@ impl RegexParser<'_> {
                     try_collapse_alternation_to_charclass(&alt_patterns)
                         .unwrap_or(RegexAtom::Alternation(alt_patterns))
                 };
-                return Some(RegexPattern {
+                return Some(RegexPattern::from_syntax(RegexPatternSyntax {
                     tokens: vec![RegexToken {
                         atom,
                         quant: RegexQuant::One,
@@ -1286,8 +1286,8 @@ impl RegexParser<'_> {
                     anchor_end: false,
                     ignore_case,
                     ignore_mark,
-                    derived: Default::default(),
-                });
+                    exact_mark: false,
+                }));
             } else if alt_patterns.len() == 1 {
                 return alt_patterns.into_iter().next();
             }
@@ -1316,7 +1316,7 @@ impl RegexParser<'_> {
                 }
             }
             if conj_patterns.len() > 1 {
-                return Some(RegexPattern {
+                return Some(RegexPattern::from_syntax(RegexPatternSyntax {
                     tokens: vec![RegexToken {
                         atom: RegexAtom::Conjunction(conj_patterns),
                         quant: RegexQuant::One,
@@ -1336,8 +1336,8 @@ impl RegexParser<'_> {
                     anchor_end: false,
                     ignore_case,
                     ignore_mark,
-                    derived: Default::default(),
-                });
+                    exact_mark: false,
+                }));
             } else if conj_patterns.len() == 1 {
                 return conj_patterns.into_iter().next();
             }
@@ -1435,14 +1435,14 @@ impl RegexParser<'_> {
                         tokens.push(token);
                     } else if !span_tokens.is_empty() {
                         tokens.push(RegexToken {
-                            atom: RegexAtom::Group(RegexPattern {
+                            atom: RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
                                 tokens: span_tokens,
                                 anchor_start: false,
                                 anchor_end: false,
                                 ignore_case,
                                 ignore_mark,
-                                derived: Default::default(),
-                            }),
+                                exact_mark: false,
+                            })),
                             quant,
                             named_capture: None,
                             hash_capture: None,
@@ -3052,7 +3052,7 @@ impl RegexParser<'_> {
                                 // only reflects an explicitly negated class form.
                                 if let Some(inner_atom) = inner_atom {
                                     // Build a lookahead with the char class as the inner pattern
-                                    let inner_pattern = RegexPattern {
+                                    let inner_pattern = RegexPattern::from_syntax(RegexPatternSyntax {
                                         tokens: vec![RegexToken {
                                             atom: inner_atom,
                                             quant: RegexQuant::One,
@@ -3070,8 +3070,8 @@ impl RegexParser<'_> {
                                         anchor_end: false,
                                         ignore_case,
                                         ignore_mark,
-                                        derived: Default::default(),
-                                    };
+                                        exact_mark: false,
+                                    });
                                     RegexAtom::Lookaround {
                                         pattern: inner_pattern,
                                         negated,
@@ -3257,14 +3257,14 @@ impl RegexParser<'_> {
                                 let inner_pattern = if mode == RegexParseMode::Match
                                     && inner.trim().is_empty()
                                 {
-                                    RegexPattern {
+                                    RegexPattern::from_syntax(RegexPatternSyntax {
                                         tokens: Vec::new(),
                                         anchor_start: false,
                                         anchor_end: false,
                                         ignore_case,
                                         ignore_mark,
-                                        derived: Default::default(),
-                                    }
+                                        exact_mark: false,
+                                    })
                                 } else {
                                     // The body is a nested nibbler: `:ratchet`
                                     // in force here holds inside it too, as in
@@ -3389,14 +3389,14 @@ impl RegexParser<'_> {
                                                         subrule_call_capture: false,
                                                     })
                                                     .collect();
-                                                RegexPattern {
+                                                RegexPattern::from_syntax(RegexPatternSyntax {
                                                     tokens: toks,
                                                     anchor_start: false,
                                                     anchor_end: false,
                                                     ignore_case,
                                                     ignore_mark,
-                                                    derived: Default::default(),
-                                                }
+                                                    exact_mark: false,
+                                                })
                                             })
                                             .collect();
                                         RegexAtom::Alternation(alternatives)
@@ -3584,7 +3584,7 @@ impl RegexParser<'_> {
                                         // lookahead's own pattern (`ltm_atom_mode`'s
                                         // `TerminateAfter` inlining) sees it as
                                         // non-declarative too.
-                                        let inner_pattern = RegexPattern {
+                                        let inner_pattern = RegexPattern::from_syntax(RegexPatternSyntax {
                                             tokens: vec![RegexToken {
                                                 atom: inner_atom,
                                                 quant: RegexQuant::One,
@@ -3602,8 +3602,8 @@ impl RegexParser<'_> {
                                             anchor_end: false,
                                             ignore_case,
                                             ignore_mark,
-                                            derived: Default::default(),
-                                        };
+                                            exact_mark: false,
+                                        });
                                         RegexAtom::Lookaround {
                                             pattern: inner_pattern,
                                             negated,
@@ -3651,7 +3651,7 @@ impl RegexParser<'_> {
                                                 continue;
                                             };
                                             RegexAtom::Lookaround {
-                                                pattern: RegexPattern {
+                                                pattern: RegexPattern::from_syntax(RegexPatternSyntax {
                                                     tokens: vec![RegexToken {
                                                         atom: inner_atom,
                                                         quant: RegexQuant::One,
@@ -3669,8 +3669,8 @@ impl RegexParser<'_> {
                                                     anchor_end: false,
                                                     ignore_case,
                                                     ignore_mark,
-                                                    derived: Default::default(),
-                                                },
+                                                    exact_mark: false,
+                                                }),
                                                 negated: true,
                                                 is_behind: false,
                                             }
@@ -3710,7 +3710,7 @@ impl RegexParser<'_> {
                                                 )
                                             } else if is_known {
                                                 let inner_atom = if clean_name == "ident" {
-                                                    RegexAtom::Group(RegexPattern {
+                                                    RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
                                                         tokens: vec![
                                                             RegexToken {
                                                                 atom: RegexAtom::CharClass(
@@ -3761,8 +3761,8 @@ impl RegexParser<'_> {
                                                         anchor_end: false,
                                                         ignore_case,
                                                         ignore_mark,
-                                                        derived: Default::default(),
-                                                    })
+                                                        exact_mark: false,
+                                                    }))
                                                 } else {
                                                     RegexAtom::CharClass(CharClass {
                                                         items: vec![ClassItem::NamedBuiltin(
@@ -3771,7 +3771,7 @@ impl RegexParser<'_> {
                                                         negated: false,
                                                     })
                                                 };
-                                                let inner_pattern = RegexPattern {
+                                                let inner_pattern = RegexPattern::from_syntax(RegexPatternSyntax {
                                                     tokens: vec![RegexToken {
                                                         atom: inner_atom,
                                                         quant: RegexQuant::One,
@@ -3789,8 +3789,8 @@ impl RegexParser<'_> {
                                                     anchor_end: false,
                                                     ignore_case,
                                                     ignore_mark,
-                                                    derived: Default::default(),
-                                                };
+                                                    exact_mark: false,
+                                                });
                                                 RegexAtom::Lookaround {
                                                     pattern: inner_pattern,
                                                     negated: true,
@@ -4193,7 +4193,7 @@ impl RegexParser<'_> {
                                         let clean_name =
                                             pos_name.strip_prefix('.').unwrap_or(pos_name);
                                         let inner_atom = if clean_name == "ident" {
-                                            RegexAtom::Group(RegexPattern {
+                                            RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
                                                 tokens: vec![
                                                     RegexToken {
                                                         atom: RegexAtom::CharClass(CharClass {
@@ -4236,8 +4236,8 @@ impl RegexParser<'_> {
                                                 anchor_end: false,
                                                 ignore_case,
                                                 ignore_mark,
-                                                derived: Default::default(),
-                                            })
+                                                exact_mark: false,
+                                            }))
                                         } else {
                                             RegexAtom::CharClass(CharClass {
                                                 items: vec![ClassItem::NamedBuiltin(
@@ -4247,7 +4247,7 @@ impl RegexParser<'_> {
                                             })
                                         };
                                         RegexAtom::Lookaround {
-                                            pattern: RegexPattern {
+                                            pattern: RegexPattern::from_syntax(RegexPatternSyntax {
                                                 tokens: vec![RegexToken {
                                                     atom: inner_atom,
                                                     quant: RegexQuant::One,
@@ -4265,8 +4265,8 @@ impl RegexParser<'_> {
                                                 anchor_end: false,
                                                 ignore_case,
                                                 ignore_mark,
-                                                derived: Default::default(),
-                                            },
+                                                exact_mark: false,
+                                            }),
                                             negated: false,
                                             is_behind: false,
                                         }
@@ -4407,7 +4407,7 @@ impl RegexParser<'_> {
                                                         pending_builtin_named_capture =
                                                             Some("ident".to_string());
                                                     }
-                                                    RegexAtom::Group(RegexPattern {
+                                                    RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
                                                         tokens: vec![
                                                             RegexToken {
                                                                 atom: RegexAtom::CharClass(
@@ -4458,8 +4458,8 @@ impl RegexParser<'_> {
                                                         anchor_end: false,
                                                         ignore_case,
                                                         ignore_mark,
-                                                        derived: Default::default(),
-                                                    })
+                                                        exact_mark: false,
+                                                    }))
                                                 }
                                                 _ => {
                                                     // <sym> / <.sym> can only be used in a proto regex
@@ -4604,7 +4604,7 @@ impl RegexParser<'_> {
                                     try_collapse_alternation_to_charclass(&alt_patterns)
                                         .unwrap_or(RegexAtom::Alternation(alt_patterns))
                                 };
-                                let group_pat = RegexPattern {
+                                let group_pat = RegexPattern::from_syntax(RegexPatternSyntax {
                                     tokens: vec![RegexToken {
                                         atom: group_atom,
                                         quant: RegexQuant::One,
@@ -4622,8 +4622,8 @@ impl RegexParser<'_> {
                                     anchor_end: false,
                                     ignore_case,
                                     ignore_mark: ignore_mark && !mark_exact,
-                                    derived: Default::default(),
-                                };
+                                    exact_mark: false,
+                                });
                                 RegexAtom::CaptureGroup(group_pat)
                             }
                         } else {
@@ -5250,14 +5250,14 @@ impl RegexParser<'_> {
                     subrule_call_capture: false,
                 };
                 tokens.push(RegexToken {
-                    atom: RegexAtom::Group(RegexPattern {
+                    atom: RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
                         tokens: vec![inner],
                         anchor_start: false,
                         anchor_end: false,
                         ignore_case,
                         ignore_mark,
-                        derived: Default::default(),
-                    }),
+                        exact_mark: false,
+                    })),
                     quant: RegexQuant::One,
                     named_capture: primary_named,
                     hash_capture: None,
@@ -5339,14 +5339,14 @@ impl RegexParser<'_> {
                 );
                 let aliased = tokens.pop().expect("aliased token was just pushed");
                 tokens.push(RegexToken {
-                    atom: RegexAtom::Group(RegexPattern {
+                    atom: RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
                         tokens: vec![aliased],
                         anchor_start: false,
                         anchor_end: false,
                         ignore_case,
                         ignore_mark,
-                        derived: Default::default(),
-                    }),
+                        exact_mark: false,
+                    })),
                     quant: outer_quant,
                     named_capture: None,
                     hash_capture: None,
@@ -5373,14 +5373,14 @@ impl RegexParser<'_> {
                 return None;
             }
         };
-        Some(RegexPattern {
+        Some(RegexPattern::from_syntax(RegexPatternSyntax {
             tokens,
             anchor_start,
             anchor_end,
             ignore_case,
             ignore_mark,
-            derived: Default::default(),
-        })
+            exact_mark: false,
+        }))
     }
 }
 
