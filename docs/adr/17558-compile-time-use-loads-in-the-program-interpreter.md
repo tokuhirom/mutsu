@@ -886,6 +886,9 @@ empty statements. The executable copy drops those statements, strips both
 ordinary AST spellings and regex values' separate source trees, then disables
 spelling capture before finalization parses generated fragments. Bindable
 targets look through spelling wrappers while the parser is still active.
+The existing static `use lib` path folder likewise looks through those
+wrappers at every path-chain link, so a path written before a subsequent
+import is still added to the parse's named search locations.
 
 The capture gate is entered only by an executing main-program parse; analysis,
 LSP and `--dump-*` paths do not enter it and remain non-executing. A parse-time
