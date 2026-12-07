@@ -369,3 +369,14 @@ The steps:
   build with `CARGO_INCREMENTAL=0` and a warm cache took **24.609M → 23.863M**
   callgrind instructions for `use Test; ok 1;` minus an empty script (median of
   three paired samples, **−3.03%**). The 20.6M close condition remains open.
+- **Native parameter codec trial** (§2.5, not merged): branch
+  `perf/12026-native-decl-plan-codec` replaces serde for the ordinary fields of
+  `ParamDef` in compiled sub plans and routine metadata, retaining serde for
+  expression and value payloads. Cold/warm semantic tests, cache verification
+  and roundtrip passed. On `main` `ca861d7429` versus that feature branch
+  merged with the same base, profiling builds with `CARGO_INCREMENTAL=0` and
+  warm caches measured **24.019M → 23.936M** callgrind instructions for
+  `use Test; ok 1;` minus an empty script (median of three paired samples,
+  **−0.34%**; one pair was slower). This is below the ~2% whole-program noise
+  threshold. A hand-written 29-field codec is not justified by this result;
+  leave §2.5 deferred pending a better measured approach.
