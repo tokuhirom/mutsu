@@ -11,6 +11,16 @@ use super::methods::{
 use super::*;
 use crate::value::ValueView;
 
+/// The positional protocol operation selected by its method row.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArrayPosMethod {
+    At,
+    Exists,
+    Assign,
+    Bind,
+    Delete,
+}
+
 impl Interpreter {
     /// One of the five positional methods on a list or array; `None` when the
     /// call is not one this routine answers (one index on a plain array is
@@ -20,7 +30,7 @@ impl Interpreter {
     // container (`ArrayData::value_type`), not looked up through the env.
     pub(crate) fn array_pos_late(
         target: &Value,
-        method: &str,
+        method: ArrayPosMethod,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let ValueView::Array(items, _) = target.view() else {
@@ -37,8 +47,8 @@ impl Interpreter {
         if let Some(ref shape) = shape {
             let needed_dims = shape.len();
             let (action, got_dims) = match method {
-                "ASSIGN-POS" if args.len() >= 2 => ("assign to", args.len() - 1),
-                "DELETE-POS" => ("delete from", args.len()),
+                ArrayPosMethod::Assign if args.len() >= 2 => ("assign to", args.len() - 1),
+                ArrayPosMethod::Delete => ("delete from", args.len()),
                 _ => ("", needed_dims),
             };
             if got_dims < needed_dims {
@@ -53,20 +63,23 @@ impl Interpreter {
         // Multi-arg *-POS methods on arrays: dig into nested arrays.
         // `BIND-POS($idx, $value)` and `ASSIGN-POS($idx, $value)` are the
         // one-index forms below.
-        if args.len() >= 2 && !(matches!(method, "ASSIGN-POS" | "BIND-POS") && args.len() < 3) {
+        if args.len() >= 2
+            && !(matches!(method, ArrayPosMethod::Assign | ArrayPosMethod::Bind)
+                && args.len() < 3)
+        {
             let answer = match method {
-                "AT-POS" => shape
+                ArrayPosMethod::At => shape
                     .as_ref()
                     .map_or(Ok(()), |shape| check_shaped_bounds(shape, args))
                     .map(|()| multidim_at_pos(target, args)),
-                "EXISTS-POS" => Ok(Value::truth(match shape {
+                ArrayPosMethod::Exists => Ok(Value::truth(match shape {
                     Some(ref shape) if !is_native => {
                         shaped_multidim_exists_pos(target, args, shape)
                     }
                     _ => multidim_exists_pos(target, args),
                 })),
                 // Cost: O(d), d = dimensions (in place through each level's node).
-                "ASSIGN-POS" => {
+                ArrayPosMethod::Assign => {
                     let (indices, value) = args.split_at(args.len() - 1);
                     shape
                         .as_ref()
@@ -74,7 +87,7 @@ impl Interpreter {
                         .and_then(|()| multidim_assign_pos(target, indices, value[0].clone()))
                         .map(|_| value[0].clone())
                 }
-                "BIND-POS" => {
+                ArrayPosMethod::Bind => {
                     if is_native {
                         return Some(Err(RuntimeError::new(
                             "Cannot bind to a natively typed array",
@@ -83,7 +96,7 @@ impl Interpreter {
                     let (indices, value) = args.split_at(args.len() - 1);
                     multidim_bind_pos(target, indices, value[0].clone()).map(|_| value[0].clone())
                 }
-                "DELETE-POS" => {
+                ArrayPosMethod::Delete => {
                     if is_native {
                         return Some(Err(RuntimeError::new(
                             "Cannot delete from a natively typed array",
@@ -94,14 +107,13 @@ impl Interpreter {
                         .map_or(Ok(()), |shape| check_shaped_bounds(shape, args))
                         .and_then(|()| multidim_delete_pos(target, args))
                 }
-                _ => return None,
             };
             return Some(answer);
         }
         match (method, args) {
             // Cost: O(1) expected (bounds check plus an `initialized` HashSet
             // probe; a sparse array is stored densely, as in Rakudo).
-            ("EXISTS-POS", [idx]) => {
+            (ArrayPosMethod::Exists, [idx]) => {
                 let index = match idx.view() {
                     ValueView::Int(i) if i >= 0 => Some(i as usize),
                     ValueView::Num(f) if f >= 0.0 => Some(f as usize),
@@ -118,7 +130,7 @@ impl Interpreter {
                 )))
             }
             // Cost: O(1) amortized, in place through the shared node (as ASSIGN-POS).
-            ("BIND-POS", [idx, value]) => {
+            (ArrayPosMethod::Bind, [idx, value]) => {
                 if is_native {
                     return Some(Err(RuntimeError::new("Cannot bind to a natively typed array")));
                 }

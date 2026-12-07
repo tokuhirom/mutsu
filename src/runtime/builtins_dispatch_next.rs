@@ -656,7 +656,11 @@ impl Interpreter {
         if is_array
             && method_name == "BIND-POS"
             && let Some(outcome) = attributes.with_attr_mut("__mutsu_array_storage", |storage| {
-                Self::array_pos_late(storage, method_name, args)
+                Self::array_pos_late(
+                    storage,
+                    crate::runtime::methods_array_pos_rows::ArrayPosMethod::Bind,
+                    args,
+                )
             })?
         {
             return Some(outcome);
