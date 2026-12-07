@@ -40,13 +40,12 @@ throws-like 'use nqp; nqp::forceouterctx($_, 1)', X::AdHoc,
 # it, then `nqp::chr` until the JSON::Fast slice did, then `nqp::sprintf` until
 # the string-op slice (#11495) did, then `nqp::cas` until the atomic-op slice
 # (#11502) did, then `nqp::signal`, `nqp::watchfile`, `nqp::spawnprocasync`
-# and `nqp::asyncconnect` until the async slices (#11502) did. The example
-# must stay a real nqp op that mutsu does NOT provide and whose Raku face
-# would have answered plausibly: NativeCall calls a C function, so aliasing
-# `nqp::nativecallinvoke` to it would look right and hide the gap.)
-throws-like 'use nqp; nqp::nativecallinvoke("x")', X::AdHoc,
-    message => /'nqp::nativecallinvoke'/,
-    'including ops whose Raku namesake would have produced a plausible answer';
+# and `nqp::asyncconnect` until the async slices (#11502) did, then
+# `nqp::nativecallinvoke` until the NativeCall slice (#11504) did. This
+# example must remain a real nqp op that mutsu does not provide.)
+throws-like 'use nqp; nqp::mvmendprofile()', X::AdHoc,
+    message => /'nqp::mvmendprofile'/,
+    'including an unsupported profiling op';
 
 # Regression guard: this must stay scoped to `nqp::`. An ordinary qualified
 # call still resolves through the package-prefix strip.
