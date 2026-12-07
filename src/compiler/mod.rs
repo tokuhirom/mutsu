@@ -1700,16 +1700,6 @@ pub(crate) struct Compiler {
     /// Names declared by the routines (method/sub bodies) enclosing the code
     /// being compiled; see `CompiledCode::routine_scoped_free`.
     pub(crate) routine_scoped_names: std::collections::HashSet<String>,
-    /// ADR-0050: where a `return` compiled here goes, when it is not what
-    /// `is_routine` / `lexically_in_routine` say — `(is_routine,
-    /// lexically_in_routine)` of the block's own definition site. Set only by
-    /// the block-value carrier, which recompiles an owned closure body: there
-    /// `is_routine` keeps meaning "this body is a scope activation" (the
-    /// lexical-sub binding, scoped type constraints and phaser scope all ask
-    /// that), while a `return` must keep the answer the definition site gave.
-    /// Inherited by closures nested in such a body. Read through
-    /// [`Compiler::return_is_routine`] / [`Compiler::return_lexically_in_routine`].
-    pub(crate) return_routineness: Option<(bool, bool)>,
     /// ADR-0037 §2.3: set only for an EVAL unit whose `context => $ctx` named
     /// a routine that had already exited the dynamic call stack when the
     /// `EVAL` ran (decided once, at EVAL entry, by `builtin_eval`). Only
@@ -2458,7 +2448,6 @@ impl Compiler {
             in_closure_body: false,
             lexically_in_routine: false,
             routine_scoped_names: std::collections::HashSet::new(),
-            return_routineness: None,
             eval_context_dead_routine: false,
             lexically_in_block: false,
             lexically_in_method: false,

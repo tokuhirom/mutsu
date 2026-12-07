@@ -7,16 +7,6 @@ type ProtectBlockCapturedBindings = std::sync::Arc<Vec<(usize, String)>>;
 type ProtectBlockWritebackBindings = std::sync::Arc<Vec<(usize, String)>>;
 type ProtectBlockCapturedNames = std::sync::Arc<Vec<String>>;
 
-/// A block body's routine classification for a carrier compile (ADR-0050):
-/// whether the body is itself a Routine (`return` stops at it) and whether a
-/// Routine lexically encloses it (`return` re-targets outward instead of
-/// throwing `X::ControlFlow::Return`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct BlockRoutineness {
-    pub(crate) is_routine: bool,
-    pub(crate) lexically_in_routine: bool,
-}
-
 /// Definition-site names a fallback routine's fresh body compiler needs.
 /// These belong to one call, not to the interpreter's ambient state.
 #[derive(Default)]
@@ -32,37 +22,13 @@ struct CarrierPackageContext {
     distribution: Option<Value>,
 }
 
-impl BlockRoutineness {
-    /// The classification `code`'s definition-site compile recorded.
-    // Cost: O(1).
-    pub(crate) fn of_code(code: &crate::opcode::CompiledCode) -> Self {
-        BlockRoutineness {
-            is_routine: code.is_routine,
-            lexically_in_routine: code.lexically_in_routine || code.is_routine,
-        }
-    }
-
-    /// Both flags set to `in_routine` (see `carrier_ambient_routineness`).
-    // Cost: O(1).
-    fn uniform(in_routine: bool) -> Self {
-        BlockRoutineness {
-            is_routine: in_routine,
-            lexically_in_routine: in_routine,
-        }
-    }
-}
-
 /// What kind of body `eval_block_value_inner` runs, as far as its compile's
-/// routine classification goes: an EVAL'd unit's mainline (ADR-0037), a body a
-/// code object owns (its recorded classification, ADR-0050), or a body nothing
-/// owns (the ambient fallback). An unowned fallback routine carries its
-/// explicit definition-site parameter names with this call.
-/// An owned body also carries the code its owner was compiled to, when it
-/// has one: the recompile sees that code's lexical import chain (ADR-8751).
+/// routine classification goes: an EVAL'd unit's mainline (ADR-0037) or an
+/// body with no owning compiled code (the ambient fallback). A fallback
+/// routine carries its explicit definition-site parameter names.
 #[derive(Clone, Copy)]
 enum CarrierBody<'a> {
     EvalUnit,
-    Owned(BlockRoutineness, Option<&'a crate::opcode::CompiledCode>),
     Unowned(Option<&'a CarrierCompileSeeds>),
 }
 
@@ -71,24 +37,10 @@ impl<'a> CarrierBody<'a> {
         matches!(self, CarrierBody::EvalUnit)
     }
 
-    fn routineness(self) -> Option<BlockRoutineness> {
-        match self {
-            CarrierBody::Owned(routineness, _) => Some(routineness),
-            CarrierBody::EvalUnit | CarrierBody::Unowned(_) => None,
-        }
-    }
-
-    fn origin(self) -> Option<&'a crate::opcode::CompiledCode> {
-        match self {
-            CarrierBody::Owned(_, origin) => origin,
-            CarrierBody::EvalUnit | CarrierBody::Unowned(_) => None,
-        }
-    }
-
     fn seeds(self) -> Option<&'a CarrierCompileSeeds> {
         match self {
             CarrierBody::Unowned(seeds) => seeds,
-            CarrierBody::EvalUnit | CarrierBody::Owned(..) => None,
+            CarrierBody::EvalUnit => None,
         }
     }
 }
@@ -216,27 +168,25 @@ impl Interpreter {
         &self,
         body: &[Stmt],
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
-        self.compile_block_value_opts(body, false, None)
+        self.compile_block_value_opts(body, false)
     }
 
     /// The `is_routine` / `lexically_in_routine` a carrier compile sets on its
-    /// compiler: an EVAL unit's own (ADR-0037 §2.3), else whether any frame is
-    /// live. For an EVAL unit that is the whole classification. For any other
-    /// body it is the *activation* half only — "this body runs as a scope
-    /// activation", which the lexical-sub binding, scoped type constraints and
-    /// the phaser scope ask. Where a `return` goes is a separate, lexical fact:
-    /// an owned body gets it from its definition site
-    /// (`Compiler::return_routineness`, ADR-0050), and only a body nothing owns
-    /// (a regex code block, a `where` clause run by name, a grammar action)
-    /// falls back to this dynamic answer for that too. Narrowing the fallback
-    /// to `enclosing_routine_exists()` would turn an anonymous `sub`'s legal
+    /// compiler: an EVAL unit's own answer (ADR-0037 §2.3), a regex literal's
+    /// recorded definition-site answer when present, else whether any frame
+    /// is live. Carrier bodies have no owning compiled code (regex code,
+    /// fallback expressions, phasers and fallback routines). Narrowing the
+    /// truly ad-hoc fallback to
+    /// `enclosing_routine_exists()` would turn an anonymous `sub`'s legal
     /// `return` into a throw, since it pushes a block frame (ADR-0050 §3(a)).
     // Cost: O(1), plus `eval_unit_in_routine`'s frame walk for an EVAL unit.
-    fn carrier_ambient_routineness(&self, is_eval_unit: bool) -> BlockRoutineness {
+    fn carrier_ambient_routineness(&self, is_eval_unit: bool) -> bool {
         if is_eval_unit {
-            BlockRoutineness::uniform(self.eval_unit_in_routine())
+            self.eval_unit_in_routine()
         } else {
-            BlockRoutineness::uniform(!self.routine_stack.is_empty())
+            self.env()
+                .get_sym(Self::regex_routine_context_key())
+                .map_or_else(|| !self.routine_stack.is_empty(), Value::truthy)
         }
     }
 
@@ -294,16 +244,13 @@ impl Interpreter {
     }
 
     /// `compile_block_value`, with `is_eval_unit` marking the body as an EVAL'd
-    /// compilation unit's mainline (see `Compiler::mark_as_eval_unit`) and
-    /// `routineness` the owning code object's definition-site classification
-    /// (`None` for a body with no owner; see `carrier_ambient_routineness`).
+    /// compilation unit's mainline (see `Compiler::mark_as_eval_unit`).
     pub(crate) fn compile_block_value_opts(
         &self,
         body: &[Stmt],
         is_eval_unit: bool,
-        routineness: Option<BlockRoutineness>,
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
-        self.compile_block_value_opts_under(body, is_eval_unit, routineness, None, None)
+        self.compile_block_value_opts_under(body, is_eval_unit, None)
     }
 
     /// The compiled chunk of the bytecode frame running now (the one calling
@@ -319,15 +266,11 @@ impl Interpreter {
         Some(unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) })
     }
 
-    /// [`Self::compile_block_value_opts`] for a body `origin` was compiled
-    /// from: the recompile sees the import sets of the `use`-blocks around
-    /// it, as `origin` did (ADR-8751).
+    /// [`Self::compile_block_value_opts`] with fallback routine parameter seeds.
     pub(crate) fn compile_block_value_opts_under(
         &self,
         body: &[Stmt],
         is_eval_unit: bool,
-        routineness: Option<BlockRoutineness>,
-        origin: Option<&crate::opcode::CompiledCode>,
         seeds: Option<&CarrierCompileSeeds>,
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
         // Entered before the compiler exists: `Compiler::new` builds the
@@ -364,8 +307,6 @@ impl Interpreter {
             if let Some(code) = self.running_code() {
                 compiler.seed_eval_caller_code_vars(code.eval_scope_names.iter().map(String::as_str));
             }
-        } else if let Some(origin) = origin {
-            compiler.seed_lexical_import_chain_from(origin);
         } else {
             // A body nothing owns (a regex code block, a `where` clause run by
             // name, a phaser) calls what the `use`s around the running code
@@ -386,36 +327,12 @@ impl Interpreter {
         // decision (`compile_closure_body_of_kind` ORs them into a
         // nested block's own), so both ask the same question.
         //
-        // Only for an EVAL unit. The other callers hand this an ordinary
-        // closure/sub BODY to (re-)compile, and there the live frame is the
-        // routine being run — including an anonymous `sub`, which pushes a
-        // block frame — so narrowing it would turn their `return` into a throw.
-        //
-        // A closure body recompiled here is classified by its own definition
-        // site instead (ADR-0050): sampling the stack made a wrapper block
-        // `.wrap`ped onto a method compile as a routine, so its `return`
-        // returned from the wrapped method instead of throwing.
-        //
-        // Only the *return* half moves to the definition site: `is_routine`
-        // also says "this body is a scope activation" (lexical-sub binding,
-        // scoped type constraints, the phaser scope), which the ambient answer
-        // keeps meaning for a recompiled body, so the classification rides in
-        // `return_routineness` instead of replacing it.
+        // For unowned fragments the live frame also answers their activation
+        // scope. Owned closure bodies run their definition-site bytecode, so
+        // there is no second, competing routineness to carry here.
         let ambient = self.carrier_ambient_routineness(is_eval_unit);
-        compiler.is_routine = ambient.is_routine;
-        compiler.lexically_in_routine = ambient.lexically_in_routine;
-        if !is_eval_unit && let Some(routineness) = routineness {
-            compiler.return_routineness =
-                Some((routineness.is_routine, routineness.lexically_in_routine));
-            // A closure body recompiled here (a `supply { ... }` body) declares
-            // its routines as bindings for the closures nested in it, as its
-            // definition-site compile did (`block_lexsubs.rs`): a `whenever`
-            // body calling `acc()` declared after it must reach this
-            // activation's `acc`, not the registry's latest (#13613).
-            if !routineness.is_routine {
-                compiler.compile_as_block_body();
-            }
-        }
+        compiler.is_routine = ambient;
+        compiler.lexically_in_routine = ambient;
         // ADR-0037 §2.3: only meaningful together with `is_routine == false`
         // — see the field's doc comment on `Compiler`.
         compiler.eval_context_dead_routine = is_eval_unit
@@ -531,20 +448,13 @@ impl Interpreter {
     /// compiled chunk is reused across instantiations instead of being rebuilt
     /// for each one. See [`CarrierCacheKey`].
     ///
-    /// `routineness` is the owning code object's definition-site
-    /// classification when there is one (ADR-0050), `None` for a body nothing
-    /// owns.
     pub(crate) fn eval_block_value_cached_for_site(
         &mut self,
         body: &std::sync::Arc<Vec<Stmt>>,
-        routineness: Option<BlockRoutineness>,
-        origin: Option<&crate::opcode::CompiledCode>,
     ) -> Result<Value, RuntimeError> {
         self.eval_block_value_inner(
             body,
-            routineness.map_or(CarrierBody::Unowned(None), |routineness| {
-                CarrierBody::Owned(routineness, origin)
-            }),
+            CarrierBody::Unowned(None),
             false,
             Some(CarrierCacheKey::Site(std::sync::Arc::clone(body))),
             None,
@@ -684,16 +594,13 @@ impl Interpreter {
     fn carrier_compile_ctx_key(
         &self,
         is_eval_unit: bool,
-        routineness: Option<BlockRoutineness>,
         seeds: Option<&CarrierCompileSeeds>,
     ) -> CarrierCompileCtxKey {
         let ambient = self.carrier_ambient_routineness(is_eval_unit);
-        let return_routineness = routineness.filter(|_| !is_eval_unit);
         let package = self.carrier_package_context(is_eval_unit);
         CarrierCompileCtxKey {
             is_eval_unit,
-            in_routine: ambient.is_routine,
-            return_routineness,
+            in_routine: ambient,
             scope: package.scope,
             sigilless: seeds.map_or_else(Vec::new, |seeds| seeds.sigilless.clone()),
             placeholder_params: seeds.map_or_else(Vec::new, |seeds| seeds.placeholder_params.clone()),
@@ -720,15 +627,13 @@ impl Interpreter {
         &mut self,
         body: &[Stmt],
         is_eval_unit: bool,
-        routineness: Option<BlockRoutineness>,
         cache_id: CarrierCacheKey,
-        origin: Option<&crate::opcode::CompiledCode>,
         seeds: Option<&CarrierCompileSeeds>,
     ) -> (
         std::sync::Arc<crate::opcode::CompiledCode>,
         std::sync::Arc<crate::opcode::CompiledFns>,
     ) {
-        let key = self.carrier_compile_ctx_key(is_eval_unit, routineness, seeds);
+        let key = self.carrier_compile_ctx_key(is_eval_unit, seeds);
         if let Some(entries) = self.caches.carrier_compile_cache.get(&cache_id)
             && let Some((_, code, fns)) = entries.iter().find(|(k, ..)| *k == key)
         {
@@ -736,8 +641,7 @@ impl Interpreter {
             return (code.clone(), fns.clone());
         }
         crate::vm::vm_stats::record_carrier_compile(false);
-        let (code, fns) =
-            self.compile_block_value_opts_under(body, is_eval_unit, routineness, origin, seeds);
+        let (code, fns) = self.compile_block_value_opts_under(body, is_eval_unit, seeds);
         let code = std::sync::Arc::new(code);
         let fns = std::sync::Arc::new(fns);
         let entries = self
@@ -787,8 +691,6 @@ impl Interpreter {
         precompiled: Option<&crate::opcode::CompiledDeclExpr>,
     ) -> Result<Value, RuntimeError> {
         let is_eval_unit = kind.is_eval_unit();
-        let origin = kind.origin();
-        let routineness = kind.routineness();
         let seeds = kind.seeds();
         if body.is_empty() && precompiled.is_none() {
             return Ok(Value::NIL);
@@ -844,11 +746,10 @@ impl Interpreter {
             // ADR-0133: compiled once by the compiler, in the declaring scope.
             (chunk.code.clone(), chunk.fns.clone())
         } else if let Some(id) = cache_id {
-            self.compile_block_value_cached(body, is_eval_unit, routineness, id, origin, seeds)
+            self.compile_block_value_cached(body, is_eval_unit, id, seeds)
         } else {
             crate::vm::vm_stats::record_carrier_compile_uncached();
-            let (code, fns) =
-                self.compile_block_value_opts_under(body, is_eval_unit, routineness, origin, seeds);
+            let (code, fns) = self.compile_block_value_opts_under(body, is_eval_unit, seeds);
             (std::sync::Arc::new(code), std::sync::Arc::new(fns))
         };
         // An `EVAL` unit's `our sub`s close over their block's lexicals like the
