@@ -1,0 +1,269 @@
+//! Runtime-free constructors for structural regex diagnostics.
+
+use crate::symbol::Symbol;
+use crate::value::{RuntimeError, Value};
+use std::collections::HashMap;
+
+pub(crate) fn make_solitary_quantifier_error() -> RuntimeError {
+    let msg = "Quantifier quantifies nothing";
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.to_string()));
+    let ex = Value::make_instance(
+        Symbol::intern("X::Syntax::Regex::SolitaryQuantifier"),
+        attrs,
+    );
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+pub(crate) fn make_solitary_tilde_quantifier_error() -> RuntimeError {
+    make_solitary_quantifier_error()
+}
+
+pub(crate) fn make_non_quantifiable_error() -> RuntimeError {
+    let msg = "Can only quantify a construct that produces a match";
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.to_string()));
+    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::NonQuantifiable"), attrs);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+/// `X::Syntax::Regex::NullRegex` — a regex (or one of its alternation /
+/// conjunction branches, or a group body) that matches nothing syntactically,
+/// e.g. `/ /`, `/ a | /`, `/ () /`, `s//b/`. Raku rejects these at parse time.
+/// A *single leading* empty alternation branch is allowed for alignment
+/// (`/ | a /`), so callers pass `allow_leading_empty` accordingly.
+pub(crate) fn make_null_regex_error() -> RuntimeError {
+    let msg = "Null regex not allowed";
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.to_string()));
+    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::NullRegex"), attrs);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+pub(crate) fn make_unrecognized_metachar_error(metachar: char) -> RuntimeError {
+    let msg =
+        format!("Unrecognized regex metacharacter {metachar} (must be quoted to match literally)");
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    attrs.insert("metachar".to_string(), Value::str(metachar.to_string()));
+    let ex = Value::make_instance(
+        Symbol::intern("X::Syntax::Regex::UnrecognizedMetachar"),
+        attrs,
+    );
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+/// The `X::Syntax::Regex::UnrecognizedMetachar` exception *value* (not wrapped
+/// in a `RuntimeError`), for use as an accumulated sorrow.
+pub(crate) fn unrecognized_metachar_exception(metachar: char) -> Value {
+    let msg =
+        format!("Unrecognized regex metacharacter {metachar} (must be quoted to match literally)");
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg));
+    attrs.insert("metachar".to_string(), Value::str(metachar.to_string()));
+    Value::make_instance(
+        Symbol::intern("X::Syntax::Regex::UnrecognizedMetachar"),
+        attrs,
+    )
+}
+
+/// The `X::Syntax::Regex::MalformedRange` exception value, recorded as a sorrow
+/// when a `** N..M` quantifier range has a malformed (e.g. negative) endpoint.
+pub(crate) fn malformed_range_exception() -> Value {
+    let msg = "Malformed Range. If attempting to use variables for end points, \
+               wrap the entire range in curly braces."
+        .to_string();
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg));
+    Value::make_instance(Symbol::intern("X::Syntax::Regex::MalformedRange"), attrs)
+}
+
+/// The fatal "couldn't find final '/'" panic value. Once a sorrow has been
+/// accumulated, the parser bails out here rather than surfacing a later
+/// sub-diagnostic as the top-level error.
+pub(crate) fn regex_unparseable_panic_value() -> Value {
+    let msg = "Unable to parse regex; couldn't find final '/'".to_string();
+    let mut attrs = HashMap::new();
+    attrs.insert("payload".to_string(), Value::str(msg.clone()));
+    attrs.insert("message".to_string(), Value::str(msg));
+    Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+}
+
+pub(crate) fn make_unrecognized_modifier_error(modifier: &str) -> RuntimeError {
+    let msg = format!("Unrecognized regex modifier :{modifier}");
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    attrs.insert("modifier".to_string(), Value::str(modifier.to_string()));
+    let ex = Value::make_instance(
+        Symbol::intern("X::Syntax::Regex::UnrecognizedModifier"),
+        attrs,
+    );
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+pub(crate) fn make_solitary_backtrack_control_error() -> RuntimeError {
+    let msg = "Backtrack control ':' does not seem to have a preceding atom to control";
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.to_string()));
+    let ex = Value::make_instance(
+        Symbol::intern("X::Syntax::Regex::SolitaryBacktrackControl"),
+        attrs,
+    );
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+pub(crate) fn make_backslash_unrecognized_error(esc: char) -> RuntimeError {
+    let msg = format!("Unrecognized backslash sequence: \\{esc}");
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    let ex = Value::make_instance(Symbol::intern("X::Backslash::UnrecognizedSequence"), attrs);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+/// A backslash directly followed by whitespace (`\ `, `\<tab>`, ...) is an
+/// "unspace" — a main-slang construct that is not allowed in a regex; Raku
+/// rejects it with X::Syntax::Regex::Unspace. `ch` is the offending whitespace
+/// character (exposed as the `.char` attribute).
+pub(crate) fn make_unspace_error(ch: char) -> RuntimeError {
+    let msg = format!(
+        "No unspace allowed in regex; if you meant to match the literal character, please enclose in single quotes ('{}') or use a backslashed form like \\x{:02x}",
+        ch, ch as u32
+    );
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    attrs.insert("char".to_string(), Value::str(ch.to_string()));
+    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::Unspace"), attrs);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+/// Detect a missing `+`/`-` operator between parts of a compound character
+/// class assertion (e.g. `<[abc] [def]>`, `<:Kata :Hira>`). Ported from the
+/// former validator; used only at parse time (`Validate` mode).
+pub(crate) fn check_missing_class_operator(content: &str) -> Result<(), RuntimeError> {
+    let trimmed = content.trim();
+    let is_charclass = trimmed.starts_with('[')
+        || trimmed.starts_with('+')
+        || trimmed.starts_with('-')
+        || (trimmed.starts_with(':') && trimmed.chars().nth(1).is_some_and(|c| c.is_uppercase()));
+    if !is_charclass {
+        return Ok(());
+    }
+    // Simple bracket classes without multiple parts don't need operator checking.
+    if trimmed.starts_with('[') && !trimmed.contains("] ") && !trimmed.contains("]+") {
+        return Ok(());
+    }
+    let missing = || RuntimeError::new("Missing + or - in character class expression");
+    let mut remaining = trimmed;
+    let mut had_part = false;
+    while !remaining.is_empty() {
+        let first = remaining.chars().next().unwrap();
+        if first == '+' || first == '-' {
+            remaining = remaining[1..].trim_start();
+            had_part = false;
+        } else if first == '[' {
+            if had_part {
+                return Err(missing());
+            }
+            remaining = &remaining[1..];
+            let mut chars = remaining.chars();
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    // `\x[2B]`, `\c[NAME]`, `\o[53]`: the bracket belongs to the escape.
+                    let escape = chars.next();
+                    if matches!(escape, Some('x' | 'X' | 'o' | 'O' | 'c' | 'C'))
+                        && chars.as_str().starts_with('[')
+                    {
+                        for inner in chars.by_ref() {
+                            if inner == ']' {
+                                break;
+                            }
+                        }
+                    }
+                } else if c == ']' {
+                    break;
+                }
+            }
+            remaining = chars.as_str().trim_start();
+            had_part = true;
+        } else if first == ':' && remaining.chars().nth(1).is_some_and(|c| c.is_uppercase()) {
+            if had_part {
+                return Err(missing());
+            }
+            // A `-` belongs to the property name only when a letter follows
+            // (an identifier hyphen); otherwise it is the difference operator,
+            // as in `<:Cs-[\n]>` or `<:L-:Lu>`.
+            let bytes = remaining.as_bytes();
+            let end = remaining
+                .char_indices()
+                .find(|&(i, c)| {
+                    !(c.is_alphanumeric()
+                        || c == ':'
+                        || c == '_'
+                        || (c == '-' && bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic)))
+                })
+                .map_or(remaining.len(), |(i, _)| i);
+            remaining = remaining[end..].trim_start();
+            had_part = true;
+        } else if first.is_alphanumeric() && had_part {
+            return Err(missing());
+        } else if first.is_alphanumeric() {
+            let mut end = 0;
+            let mut citer = remaining.chars();
+            while let Some(ch) = citer.next() {
+                if ch.is_alphanumeric() || ch == '_' {
+                    end += ch.len_utf8();
+                } else if ch == '-' {
+                    let after = citer.as_str().trim_start();
+                    if after.starts_with('[') || after.starts_with(':') || after.is_empty() {
+                        break;
+                    }
+                    end += 1;
+                } else {
+                    break;
+                }
+            }
+            remaining = remaining[end..].trim_start();
+            had_part = true;
+        } else {
+            break;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn make_attribute_regex_error(symbol: &str) -> RuntimeError {
+    let msg = crate::regex_source_scan::regex_attribute_error_message(symbol);
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    attrs.insert("symbol".to_string(), Value::str(symbol.to_string()));
+    let ex = Value::make_instance(Symbol::intern("X::Attribute::Regex"), attrs);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+pub(crate) fn make_hash_reserved_error() -> RuntimeError {
+    let msg = "The use of hashes in regexes is reserved";
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.to_string()));
+    let ex = Value::make_instance(Symbol::intern("X::Syntax::Reserved"), attrs);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
