@@ -78,25 +78,21 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if args.len() < 5 {
+        let Some(crate::lvalue_call::ValueLvalueCall::IndexAssignMethod(call)) =
+            crate::lvalue_call::classify_values(crate::lvalue_call::INDEX_ASSIGN_METHOD, args)
+        else {
             return Err(RuntimeError::new(
                 "__mutsu_index_assign_method_lvalue expects target, method, optional method args, index, value, var_name",
             ));
-        }
-        let target = args[0].clone();
-        let method = args[1].to_string_value();
-        let has_method_args = args.len() >= 6;
-        let method_args = if has_method_args {
-            Self::sub_call_args_from_value(args.get(2))
-        } else {
-            Vec::new()
         };
-        let offset = usize::from(has_method_args);
-        if let Some(keys) = Self::method_lvalue_slice_keys(&args[2 + offset]) {
-            return self.index_assign_method_lvalue_slice(args, 2 + offset, keys);
+        let target = call.invocant.clone();
+        let method = call.method.to_string_value();
+        let method_args = Self::sub_call_args_from_value(call.method_args);
+        if let Some(keys) = Self::method_lvalue_slice_keys(call.index) {
+            return self.index_assign_method_lvalue_slice(args, call.index_pos, keys);
         }
-        let index = args[2 + offset].clone();
-        let raw_value = args[3 + offset].clone();
+        let index = call.index.clone();
+        let raw_value = call.value.clone();
         let is_bind = Self::is_bind_index_value(&raw_value);
         let (value, bind_source) = Self::unwrap_bind_index_value(raw_value);
         // An assignment copies the value into the element's own container. A
@@ -104,7 +100,7 @@ impl Interpreter {
         // the constant's `ContainerRef`) must not become the element, or the next
         // store through the element rewrites the constant (#16900).
         let value = if is_bind { value } else { value.into_deref() };
-        let var_name = args[4 + offset].to_string_value();
+        let var_name = call.target_var.to_string_value();
 
         // ADR-0068 §4 step 3: an attribute-rooted element store on an INSTANCE
         // is guarded from HERE -- before the accessor runs -- keyed on the
@@ -949,14 +945,19 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if args.len() < 4 {
+        let Some(crate::lvalue_call::ValueLvalueCall::IndexDeleteMethod(call)) =
+            crate::lvalue_call::classify_values(crate::lvalue_call::INDEX_DELETE_METHOD, args)
+        else {
             return Err(RuntimeError::new(
                 "__mutsu_index_delete_method_lvalue expects target, method, index, var_name",
             ));
-        }
-        let target = args[0].clone();
-        let method = args[1].to_string_value();
-        let index = args[2].clone();
+        };
+        let target = call.invocant.clone();
+        let method = call.method.to_string_value();
+        let index = call.index.clone();
+        // Deletion mutates the returned container in place; the historic
+        // writeback argument is still part of the call layout.
+        let _target_var = call.target_var;
 
         let current = self.call_method_with_values(target.clone(), &method, Vec::new())?;
         let current = match current.view() {
@@ -1082,21 +1083,25 @@ impl Interpreter {
         Ok(Value::NIL)
     }
 
+    // Cost: O(p + n + c), p = method arguments, n = realized sequence elements,
+    // c = invoked method and store cost.
     pub(super) fn builtin_assign_method_lvalue(
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if args.len() < 4 {
+        let Some(crate::lvalue_call::ValueLvalueCall::AssignMethod(call)) =
+            crate::lvalue_call::classify_values(crate::lvalue_call::ASSIGN_METHOD, args)
+        else {
             return Err(RuntimeError::new(
                 "__mutsu_assign_method_lvalue expects target, method name, method args, and value",
             ));
-        }
-        let target = args[0].clone();
+        };
+        let target = call.invocant.clone();
         // `$d.$m() = v` with a native/accessor Method object assigns through
         // the object's own candidate, not the invocant's override (#10344).
-        let method = match self.bound_method_object_name(&args[1], &target) {
+        let method = match self.bound_method_object_name(call.method, &target) {
             Some(qualified) => qualified.as_str().to_string(),
-            None => args[1].to_string_value(),
+            None => call.method.to_string_value(),
         };
         // NOTE: these keep their containers. The method's own arguments reach us
         // inside an `ArrayLiteral` carrier and ADR-0040 makes an `Array` element
@@ -1108,16 +1113,16 @@ impl Interpreter {
         // are plain offsets instead reads through the container itself; see
         // `assign_substr_rw`, where taking a `ContainerRef` at face value made a
         // variable length fall to the "no length given" default.
-        let method_args = match args[2].view() {
+        let method_args = match call.method_args.view() {
             ValueView::Array(items, ..) => items.to_vec(),
             ValueView::Nil => Vec::new(),
-            _ => vec![args[2].clone()],
+            _ => vec![call.method_args.clone()],
         };
         // ADR-0040's store boundary, Proxy half: the whole call is exempt from
         // the caller's argument auto-FETCH (`skip_proxy_fetch`) because the
         // TARGET must keep its container, but the assigned VALUE is an ordinary
         // rvalue — `$obj.attr = $p` stores what `$p` FETCHes.
-        let value = self.fetch_proxy_for_store(args[3].clone())?;
+        let value = self.fetch_proxy_for_store(call.value.clone())?;
         // The assigned value is an rvalue: a variable argument arrives as the
         // variable's own cell (`$msg.opcode = Binary`, an imported term), and
         // storing that cell would alias the attribute to the variable. The
@@ -1148,18 +1153,20 @@ impl Interpreter {
         } else {
             value
         };
-        let target_var = args.get(4).and_then(|v| {
+        let target_var = call.target_var.and_then(|v| {
             let name = v.to_string_value();
             if name.is_empty() { None } else { Some(name) }
         });
-        let preserve_hash_entries =
-            matches!(args.get(5).map(Value::view), Some(ValueView::Bool(true)));
+        let preserve_hash_entries = matches!(
+            call.preserve_hash_entries.map(Value::view),
+            Some(ValueView::Bool(true))
+        );
         // The compiler tags `$.attr = value` separately from an explicit
         // `$obj.attr = value`: a non-rw scalar accessor must report the
         // immutable value it returned, while the explicit method-lvalue form
         // reports that the method is not rw. Keep the marker out of
         // `target_var`, since that slot is a real caller writeback name.
-        let dot_twigil = matches!(args.get(6).map(Value::view), Some(ValueView::Bool(true)));
+        let dot_twigil = matches!(call.dot_twigil.map(Value::view), Some(ValueView::Bool(true)));
         if dot_twigil
             && self.check_dot_twigil_accessor_writable(&format!(".{method}"), false, Some(&value))?
         {

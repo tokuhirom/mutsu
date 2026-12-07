@@ -39,12 +39,7 @@ impl Interpreter {
     /// arguments) carries the target variable's name, if `name` is one.
     // Cost: O(1).
     pub(crate) fn lvalue_writeback_arg_index(name: &str, argc: usize) -> Option<usize> {
-        match name {
-            crate::lvalue_call::ASSIGN_METHOD => Some(4),
-            crate::lvalue_call::INDEX_ASSIGN_METHOD => Some(if argc >= 6 { 5 } else { 4 }),
-            crate::lvalue_call::INDEX_DELETE_METHOD => Some(3),
-            _ => None,
-        }
+        crate::lvalue_call::writeback_arg_index(name, argc)
     }
 
     /// Bind `target` to its compunit cell in the running frame's env tier when

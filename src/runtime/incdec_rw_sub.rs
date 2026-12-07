@@ -206,18 +206,21 @@ impl Interpreter {
     /// `op_label` is one of `prefix:<++>` / `prefix:<-->` / `postfix:<++>` /
     /// `postfix:<-->`, so it carries both the direction and the position as well
     /// as being the text of the fallback `X::Multi::NoMatch` message.
+    // Cost: O(p + c), p = call arguments, c = invoked routine and store cost.
     pub(crate) fn builtin_incdec_named_sub_lvalue(
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if args.len() < 3 {
+        let Some(crate::lvalue_call::ValueLvalueCall::IncDecNamedSub(call)) =
+            crate::lvalue_call::classify_values(crate::lvalue_call::INCDEC_NAMED_SUB, args)
+        else {
             return Err(RuntimeError::new(
                 "__mutsu_incdec_named_sub_lvalue expects name, call args, and op label",
             ));
-        }
-        let name = args[0].to_string_value();
-        let call_args = Self::sub_call_args_from_value(args.get(1));
-        let op_label = args[2].clone();
+        };
+        let name = call.routine.to_string_value();
+        let call_args = Self::sub_call_args_from_value(Some(call.call_args));
+        let op_label = call.last.clone();
         let label = op_label.to_string_value();
         let is_inc = label.contains("++");
         let is_prefix = label.starts_with("prefix");
