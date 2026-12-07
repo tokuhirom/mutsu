@@ -87,6 +87,34 @@ impl Env {
         }
     }
 
+    /// The first local binding or deletion marker for `key` in this frame.
+    /// The second result distinguishes an absent binding from a tombstone:
+    /// restoring an inline callback must preserve the latter, while leaving
+    /// the former unshadowed so the lexical outer remains visible.
+    // Cost: O(d), d = tiers in the running frame.
+    #[inline]
+    pub(crate) fn binding_state_in_frame(&self, key: Symbol) -> (Option<&Value>, bool) {
+        if crate::symbol::env_key_probe(key) == crate::symbol::EnvKeyProbe::Absent {
+            return (None, false);
+        }
+        let mut cur = self;
+        loop {
+            if let Some(value) = cur.inner.get(&key) {
+                return (Some(value), false);
+            }
+            if cur.is_tombstoned(key) {
+                return (None, true);
+            }
+            if cur.frame_root {
+                return (None, false);
+            }
+            let Some(parent) = cur.parent.as_deref() else {
+                return (None, false);
+            };
+            cur = parent;
+        }
+    }
+
     /// `key`'s binding in any tier of this env's chain, callers included,
     /// never the base tier (the process-level dynamics) or a capture: where a
     /// call frame that pushed no record of its caller (a light call) still

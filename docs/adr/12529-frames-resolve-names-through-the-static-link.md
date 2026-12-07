@@ -1683,8 +1683,9 @@ regresses one of those rows is fixed on its branch, not landed with a note.
      a nested named sub a call reaches);
    - `remove_sym` tombstoning a caller's `?ROLE`, `__mutsu_type::*` or
      sigilless-alias record from the callee frame;
-   - the CATCH handler's `leave_installing_env` and the inline map/grep
-     loop's topic probe (`enter_inline_loop_env`).
+   - the CATCH handler's `leave_installing_env` (settled in slice 61) and the
+     inline map/grep loop's topic probe (`enter_inline_loop_env`, settled in
+     slice 62).
    A tier that a deep chain's flattening copied past a frame root also
    counts as a caller frame here (`@mat` in
    `roast/integration/deep-recursion-initing-native-array.t` is the
@@ -1914,6 +1915,23 @@ regresses one of those rows is fixed on its branch, not landed with a note.
    preserves those writes across the shadowing block's exit.
    `t/exceptions/catch-handler-eval-installing-lexical-scope.t` pins these
    cases and repeated writes.
+
+   **Slice 62** (`fix/12529-inline-map-topic-frame`): the inline
+   map/grep/first callback saves only temporary and overwritten capture
+   bindings owned by its consuming frame. Previously `enter_inline_loop_env`
+   used the general name lookup, so a missing binding could be read through a
+   caller or answered as the routine-owned synthetic `Any` topic, then
+   installed as a real binding by the restore. Restoring an absent binding
+   now unshadows the frame, including a tombstone left by the callback,
+   rather than tombstoning the parent; a tombstone present before the callback
+   is preserved. Dynamic captures still give the caller
+   priority when the callback does not own that name. Sampled Raku programs
+   already had Rakudo-compatible results; this slice removes a redundant
+   caller-chain probe and frame write, not a demonstrated visible bug.
+   `inline_loop_saves_only_the_consuming_frames_bindings` and
+   `unshadow_clears_a_tombstone_without_an_overlay_value` pin the internal
+   boundary; `t/control/inline-map-grep-consumer-frame-topic.t` pins the
+   corresponding map, grep, first, nested-topic, and dynamic-capture behavior.
 
 4. **Retire the dynamic-chain machinery.** Delete `layered_capture`,
    `CaptureView`, the capture fallback, `flatten_scoped_env`,

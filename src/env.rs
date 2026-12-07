@@ -3317,17 +3317,18 @@ impl Env {
         self.remove_sym(Symbol::intern(key))
     }
 
-    /// Drop this tier's own entry for `key` so that whatever the parent chain
-    /// or base tier holds shows through again. Unlike [`Self::remove_sym`]
-    /// there is no tombstone: the name stays visible, it just is no longer
-    /// shadowed by (and no longer a write of) this frame.
+    /// Drop this tier's own entry or tombstone for `key` so that whatever the
+    /// parent chain or base tier holds shows through again. Unlike
+    /// [`Self::remove_sym`] the name is no longer deleted in this scope.
     // Cost: O(1) expected.
     pub fn unshadow_sym(&mut self, key: Symbol) {
-        if !self.inner.contains_key(&key) {
+        if !self.inner.contains_key(&key) && !self.is_tombstoned(key) {
             return;
         }
         self.note_frame_write(key);
-        self.cow_mut().remove(&key);
+        if self.inner.contains_key(&key) {
+            self.cow_mut().remove(&key);
+        }
         self.untombstone(key);
     }
 
@@ -3867,6 +3868,18 @@ mod tests {
 
     fn s(name: &str) -> Symbol {
         Symbol::intern(name)
+    }
+
+    #[test]
+    fn unshadow_clears_a_tombstone_without_an_overlay_value() {
+        let key = s("inline_temporary_parent_key");
+        let mut parent = Env::new();
+        parent.insert_sym(key, Value::int(7));
+        let mut frame = Env::scoped_child(parent);
+        assert_eq!(frame.remove_sym(key), Some(Value::int(7)));
+        assert_eq!(frame.get_sym(key), None);
+        frame.unshadow_sym(key);
+        assert_eq!(frame.get_sym(key), Some(&Value::int(7)));
     }
 
     #[test]
