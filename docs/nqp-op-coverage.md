@@ -17,7 +17,7 @@ scripts/nqp-op-coverage.py --mutsu target/debug/mutsu > table.md
 - **Universe**: NQP's op reference
   ([`docs/ops.markdown`](https://github.com/Raku/nqp/blob/main/docs/ops.markdown))
   plus the Rakudo-only ops registered in Rakudo's
-  [`src/vm/moar/Perl6/Ops.nqp`](https://github.com/rakudo/rakudo/blob/main/src/vm/moar/Perl6/Ops.nqp).
+  [`src/vm/moar/Raku/Ops.nqp`](https://github.com/rakudo/rakudo/blob/main/src/vm/moar/Raku/Ops.nqp).
 - **Implemented** means `use nqp; nqp::<op>(1, ...)` with some arity from 0 to
   5 does not die with `Unsupported nqp:: op`. This is a coverage probe, not a
   correctness test: an implemented op can still give a wrong answer.
