@@ -1903,6 +1903,18 @@ regresses one of those rows is fixed on its branch, not landed with a note.
    the same block exit. `t/vm/scope/control-handler-eval-write-lexical-scope.t`
    covers same-frame, nested-block, deeper-call and repeated writes.
 
+   **Slice 61** (`fix/12529-catch-installing-lexicals`): an inline CATCH
+   handler with reflective lexical access now carries the same installation
+   name/slot view as CONTROL. Its `EVAL` reads and writes the installing
+   binding, even when an exception is raised inside a block or routine with
+   a same-named lexical. A handler in the installing frame runs on a private
+   slot view, so the carrier cannot broadcast a by-name write to shadow
+   slots. Direct CATCH slot writes also use slot-specific writeback when the
+   compiled frame has shadow slots. The block-exit generation from slice 60
+   preserves those writes across the shadowing block's exit.
+   `t/exceptions/catch-handler-eval-installing-lexical-scope.t` pins these
+   cases and repeated writes.
+
 4. **Retire the dynamic-chain machinery.** Delete `layered_capture`,
    `CaptureView`, the capture fallback, `flatten_scoped_env`,
    `MAX_OVERLAY_DEPTH` and the `filtered_flat_capture` family; mark ADR-0092,

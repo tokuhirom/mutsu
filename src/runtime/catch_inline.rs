@@ -107,6 +107,7 @@ impl Interpreter {
             let return_target = entry.return_target;
             let installing_base = entry.installing_base;
             let installing_call_depth = entry.installing_call_depth;
+            let installing_scope = entry.installing_scope.clone();
             let routine_depth = entry.installing_routine_depth;
             let method_depth = entry.installing_method_depth;
             let installing_package = entry.installing_package;
@@ -150,6 +151,7 @@ impl Interpreter {
                 &code,
                 (catch_begin, control_begin),
                 (same_frame, installing_base, installing_call_depth),
+                installing_scope.as_ref(),
                 &fns,
                 err,
             );
@@ -243,6 +245,7 @@ impl Interpreter {
         code: &CompiledCode,
         (catch_begin, control_begin): (usize, usize),
         (same_frame, installing_base, installing_call_depth): (bool, usize, usize),
+        installing_scope: Option<&crate::vm::HandlerInstallScope>,
         fns: &CompiledFns,
         err: RuntimeError,
     ) -> CatchRunOutcome {
@@ -255,16 +258,28 @@ impl Interpreter {
         // Per Raku semantics the handler sees its own `$!`, starting out `Nil`:
         // inside the handler the exception is the topic, and the enclosing scope's
         // `$!` has not been written yet.
-        let handler_env = (!same_frame)
-            .then(|| self.enter_handler_env(code, (installing_base, installing_call_depth)));
-        let handler_env = handler_env.flatten();
+        let handler_env = if let Some(scope) = installing_scope {
+            self.enter_reflective_handler_env(code, scope)
+        } else if !same_frame {
+            self.enter_handler_env(code, (installing_base, installing_call_depth))
+        } else {
+            None
+        };
+        let scope_view = installing_scope.map(|scope| scope.visible_locals.as_ref());
         self.env_mut().assign_error_var(Value::NIL);
         self.env_mut().insert("_".to_string(), err_val.clone());
         let saved_when = self.when_matched();
         self.set_when_matched(false);
 
-        let frame = (!same_frame).then(|| {
-            self.enter_installing_frame(code, Some((installing_base, installing_call_depth)), None)
+        let needs_slot_writeback = !same_frame
+            || installing_scope.is_some()
+            || code.dup_named_locals.iter().any(|&duplicate| duplicate);
+        let frame = needs_slot_writeback.then(|| {
+            self.enter_installing_frame(
+                code,
+                Some((installing_base, installing_call_depth)),
+                scope_view,
+            )
         });
         // The handler runs on the throw site's operand stack; isolate its effects
         // so the suspended computation's stack is left exactly as it was.
@@ -276,10 +291,10 @@ impl Interpreter {
         let handled = self.when_matched();
         if let Some(frame) = frame {
             let on_installing = handler_env.as_ref().is_some_and(|h| h.on_installing);
-            self.leave_installing_frame(code, frame, on_installing, None);
+            self.leave_installing_frame(code, frame, on_installing, scope_view);
         }
         if let Some(st) = handler_env {
-            self.leave_installing_env(code, installing_call_depth, st, None);
+            self.leave_installing_env(code, installing_call_depth, st, scope_view);
         }
 
         self.set_when_matched(saved_when);
