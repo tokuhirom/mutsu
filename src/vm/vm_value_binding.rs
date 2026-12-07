@@ -91,10 +91,10 @@ impl Interpreter {
     }
 
     /// True when `v` reads the same through a binding cell as it does bare.
-    /// A cell itemizes what it holds, so a list-like value (`my $r := 1..3`,
-    /// a `Seq`, an immutable `List`) iterates as one item behind one, while
-    /// rakudo iterates the value a container-less `$r` is bound to. Those
-    /// keep a bare slot and only the readonly registry's mark.
+    /// A cell itemizes what it holds, so an iterable value (`my $r := 1..3`,
+    /// a `Seq`, an immutable `List`, or a Set/Bag/Mix) iterates as one item
+    /// behind one, while rakudo iterates the value a container-less `$r` is
+    /// bound to. Those keep a bare slot and only the readonly registry's mark.
     // Cost: O(1).
     pub(super) fn binding_cell_keeps_value_semantics(v: &Value) -> bool {
         !matches!(
@@ -113,6 +113,9 @@ impl Interpreter {
                 | ValueView::RaceSeq(_)
                 | ValueView::LazyList(_)
                 | ValueView::Slip(_)
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
                 | ValueView::Mixin(..)
                 | ValueView::Scalar(_)
                 | ValueView::Proxy { .. }

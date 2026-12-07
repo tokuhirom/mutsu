@@ -4,7 +4,22 @@ use Test;
 # `is Array` instance write the element in place (#9157): every alias of the
 # array observes the write, and a copy taken before it does not.
 
-plan 17;
+plan 22;
+
+{
+    # A dynamic method name still selects the corresponding late row before
+    # the positional operation reads or changes the shared array storage.
+    my @a = [1, 2], [3, 4];
+    for ('AT-POS', 'EXISTS-POS', 'ASSIGN-POS', 'BIND-POS', 'DELETE-POS') -> $method {
+        given $method {
+            when 'AT-POS'     { is @a."$method"(1, 0), 3, 'dynamic AT-POS reads the inner element' }
+            when 'EXISTS-POS' { ok @a."$method"(0, 1), 'dynamic EXISTS-POS sees the inner element' }
+            when 'ASSIGN-POS' { is @a."$method"(1, 1, 8), 8, 'dynamic ASSIGN-POS writes the inner element' }
+            when 'BIND-POS'   { is @a."$method"(0, 0, 9), 9, 'dynamic BIND-POS binds the inner element' }
+            when 'DELETE-POS' { is @a."$method"(0, 1), 2, 'dynamic DELETE-POS removes the inner element' }
+        }
+    }
+}
 
 {
     my @a = 1, 2, 3;

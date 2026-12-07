@@ -1819,8 +1819,9 @@ pub(crate) enum OpCode {
     /// Like `Itemize`, but skips itemization when the named scalar variable is
     /// bound (`:=`) to a Positional value. A bound scalar is NOT a Scalar
     /// container, so `@a = $bound` must flatten (matching Raku). The argument is
-    /// the constant-pool index of the variable name. Emitted for `@a = $var`.
-    ItemizeVar(u32),
+    /// `name_idx` is the constant-pool index of the variable name; `slot` is
+    /// its compiler-resolved local, when one exists. Emitted for `@a = $var`.
+    ItemizeVar { name_idx: u32, slot: Option<u32> },
     /// Wrap the top-of-stack value in a Scalar container.
     /// Used for `my $ = expr` (anonymous scalar) in argument position,
     /// so the anonymous container is preserved in immutable List contexts.
@@ -10334,6 +10335,22 @@ impl CompiledCode {
         self.binding_descs
             .get(idx)
             .is_some_and(|d| !d.flags.named_by_stashed_body())
+            && !self.dup_named_locals.get(idx).copied().unwrap_or(true)
+            && !self.needs_env_sync.get(idx).copied().unwrap_or(true)
+            && !self.needs_reflective_capture
+    }
+
+    /// This slot's binding is authoritative in the current frame. Its
+    /// aggregate value's itemization tag can answer `ItemizeVar` without a
+    /// name-keyed env marker; captured and by-name bindings keep that marker.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn lean_bound_decont_slot(&self, idx: usize) -> bool {
+        self.is_fresh_local(idx)
+            && self
+                .binding_descs
+                .get(idx)
+                .is_some_and(|d| !d.flags.named_by_stashed_body())
             && !self.dup_named_locals.get(idx).copied().unwrap_or(true)
             && !self.needs_env_sync.get(idx).copied().unwrap_or(true)
             && !self.needs_reflective_capture

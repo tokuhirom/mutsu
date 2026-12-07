@@ -323,7 +323,8 @@ impl Compiler {
             && !self.decont_scalar_params.contains(var_name)
         {
             let name_idx = self.code.add_constant(Value::str(var_name.clone()));
-            self.code.emit(OpCode::ItemizeVar(name_idx));
+            let slot = self.local_map.get(var_name).copied();
+            self.code.emit(OpCode::ItemizeVar { name_idx, slot });
         }
     }
 
