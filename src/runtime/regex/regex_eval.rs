@@ -21,8 +21,28 @@ pub(super) const CODE_RAN_VAR: &str = "\u{0}code-ran";
 impl Interpreter {
     /// Preserve a control signal or exception until the match entry point can
     /// re-raise it after the regex engine unwinds.
-    // Cost: O(1).
-    pub(super) fn park_regex_code_error(error: RuntimeError) {
+    // Cost: O(d) for a non-local return, d = live routine frames; O(1) otherwise.
+    pub(super) fn park_regex_code_error(&self, mut error: RuntimeError) {
+        if error.is_return()
+            && error.return_target_callable_id().is_none()
+            && self
+                .env()
+                .get_sym(Self::regex_routine_context_key())
+                .is_some_and(Value::truthy)
+        {
+            let target = self
+                .env()
+                .get_sym(Self::regex_return_target_key())
+                .and_then(|value| match value.view() {
+                    ValueView::Int(id) if id > 0 => Some(id as u64),
+                    _ => None,
+                });
+            if let Some(target) = target.filter(|id| self.return_target_is_live(*id)) {
+                error.set_return_target_callable_id(Some(target));
+            } else {
+                error = self.dead_return_error();
+            }
+        }
         super::super::regex_parse::PENDING_REGEX_ERROR.with(|slot| {
             slot.borrow_mut().get_or_insert(error);
         });
@@ -119,7 +139,7 @@ impl Interpreter {
         let val = match val {
             Ok(v) => v,
             Err(e) => {
-                Self::park_regex_code_error(e);
+                self.park_regex_code_error(e);
                 return None;
             }
         };
@@ -541,7 +561,7 @@ impl Interpreter {
         let value = match result {
             Ok(v) => Some(v),
             Err(e) => {
-                Self::park_regex_code_error(e);
+                self.park_regex_code_error(e);
                 None
             }
         };
