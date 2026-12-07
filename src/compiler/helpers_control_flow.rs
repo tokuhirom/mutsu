@@ -1309,6 +1309,7 @@ impl Compiler {
             body_end: 0,
             visible_locals: Arc::from([]),
             reflective_control: false,
+            reflective_catch: false,
             explicit_catch: has_explicit_catch,
             catch_value,
             resume_safe,
@@ -1469,7 +1470,7 @@ impl Compiler {
         // The handler is compiled after the protected body, but executes in
         // this scope. The active scope frames identify visible declarations;
         // local_map also retains names from closed nested blocks.
-        if control_stmts.is_some() {
+        if control_stmts.is_some() || catch_stmts.is_some() {
             let mut names = std::collections::HashMap::new();
             for (name, &slot) in &self.local_map {
                 if !crate::env::is_plain_user_lexical(name)
@@ -1552,6 +1553,23 @@ impl Compiler {
         }
         // Patch body_end and jump targets.
         self.code.patch_try_body_end(try_idx);
+        if catch_stmts.is_some() {
+            let (start, end) = match &self.code.ops[try_idx] {
+                OpCode::TryCatch {
+                    catch_start,
+                    control_start,
+                    ..
+                } => (*catch_start as usize, *control_start as usize),
+                _ => unreachable!("try placeholder must remain a TryCatch"),
+            };
+            let reflective = self.code.handler_reads_names_reflectively(start, end);
+            if let OpCode::TryCatch {
+                reflective_catch, ..
+            } = &mut self.code.ops[try_idx]
+            {
+                *reflective_catch = reflective;
+            }
+        }
         if control_stmts.is_some() {
             let (start, end) = match &self.code.ops[try_idx] {
                 OpCode::TryCatch {
@@ -1561,9 +1579,7 @@ impl Compiler {
                 } => (*control_start as usize, *body_end as usize),
                 _ => unreachable!("try placeholder must remain a TryCatch"),
             };
-            let reflective = self
-                .code
-                .control_handler_reads_names_reflectively(start, end);
+            let reflective = self.code.handler_reads_names_reflectively(start, end);
             if let OpCode::TryCatch {
                 reflective_control, ..
             } = &mut self.code.ops[try_idx]

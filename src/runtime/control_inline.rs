@@ -63,7 +63,7 @@ impl Interpreter {
             } => (visible_locals.clone(), *reflective_control),
             _ => unreachable!("CONTROL registration must name its TryCatch opcode"),
         };
-        let installing_scope = crate::vm::ControlHandlerInstallScope {
+        let installing_scope = crate::vm::HandlerInstallScope {
             base: self.locals.base(),
             depth: self.call_frames.len(),
             env: self.env().clone(),
@@ -239,7 +239,7 @@ impl Interpreter {
         fns: &CompiledFns,
         signal: &RuntimeError,
         resume_safe: bool,
-        installing: &crate::vm::ControlHandlerInstallScope,
+        installing: &crate::vm::HandlerInstallScope,
     ) -> ControlInlineOutcome {
         // Present the signal to the handler as its topic in `$_` (a `CX::Warn`
         // for a warning, the exception itself for a user control exception),
@@ -252,7 +252,7 @@ impl Interpreter {
         // lexicals, and a same-named lexical of a frame between it and the
         // raise site neither shadows them nor takes its writes.
         let handler_env = if installing.reflective_names {
-            self.enter_control_handler_env(code, installing)
+            self.enter_reflective_handler_env(code, installing)
         } else {
             self.enter_handler_env(code, (installing.base, installing.depth))
         };

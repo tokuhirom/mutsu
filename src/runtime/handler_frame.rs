@@ -322,16 +322,17 @@ impl Interpreter {
         })
     }
 
-    /// A CONTROL handler keeps the lexical env it had when installed. A warn
-    /// raised in a nested block of the same activation has no intervening
-    /// call-frame record, and the raise site's env may hold shadowing names.
+    /// A reflective CATCH or CONTROL handler keeps the lexical env it had when
+    /// installed. A throw or warn raised in a nested block of the same
+    /// activation has no intervening call-frame record, and the raise site's
+    /// env may hold shadowing names.
     /// The handler's live slots are published into the private overlay by
     /// `enter_installing_frame` using its compile-time visible-slot map.
     // Cost: O(d + l), d = dynamic entries at the raise site, l = lexical names in the handler view.
-    pub(crate) fn enter_control_handler_env(
+    pub(crate) fn enter_reflective_handler_env(
         &mut self,
         code: &CompiledCode,
-        scope: &crate::vm::ControlHandlerInstallScope,
+        scope: &crate::vm::HandlerInstallScope,
     ) -> Option<HandlerEnv> {
         let live_slots = Self::installing_slots_live(code, scope.base, self.locals.base());
         if let Some(st) = self.enter_installing_env(scope.base, scope.depth, live_slots) {

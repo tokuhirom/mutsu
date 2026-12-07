@@ -718,7 +718,7 @@ pub(crate) struct ControlHandlerEntry {
     pub handles_take: bool,
     /// The lexical scope that installed this handler, including its live slot
     /// coordinates and the bindings visible there.
-    pub installing_scope: ControlHandlerInstallScope,
+    pub installing_scope: HandlerInstallScope,
     /// The installing frame's fixture record (`self`, `?CLASS`, `?ROLE`): an
     /// inline run at a deeper raise site pushes it, so the handler body reads
     /// its own frame's invocant, not the raise site's (ADR-14843).
@@ -733,7 +733,7 @@ pub(crate) struct ControlHandlerEntry {
 }
 
 #[derive(Clone)]
-pub(crate) struct ControlHandlerInstallScope {
+pub(crate) struct HandlerInstallScope {
     pub base: usize,
     pub depth: usize,
     pub env: crate::env::Env,
@@ -788,6 +788,9 @@ pub(crate) struct CatchHandlerEntry {
     /// pushed by the installing activation holds its saved upvalue array,
     /// which the handler's upvalue reads address.
     pub installing_call_depth: usize,
+    /// The installing lexical view for a CATCH with reflective name access.
+    /// Direct-slot handlers keep their ordinary inline path.
+    pub installing_scope: Option<HandlerInstallScope>,
     /// `routine_stack` and `method_class_stack` depths when the region was
     /// entered. A cross-frame handler runs with the installing activation's
     /// routine frame on top and no method frame above its own, so its

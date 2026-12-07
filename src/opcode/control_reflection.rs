@@ -1,19 +1,15 @@
-//! Identify CONTROL bodies whose lexical names can be read reflectively.
+//! Identify handler bodies whose lexical names can be read reflectively.
 //! Direct-slot handlers keep the ordinary inline writeback path; a reflective
 //! handler needs the lexical scope captured when its CONTROL was installed.
 
 use super::*;
 
 impl CompiledCode {
-    /// Inspect the compiled CONTROL body once, after compilation. Only a
+    /// Inspect the compiled handler body once, after compilation. Only a
     /// name-based lexical read needs the installation-scope view; caller
     /// inspection keeps its dynamic scope and direct slot reads need no env.
-    // Cost: O(k), k = opcodes in the CONTROL handler body.
-    pub(crate) fn control_handler_reads_names_reflectively(
-        &self,
-        start: usize,
-        end: usize,
-    ) -> bool {
+    // Cost: O(k), k = opcodes in the handler body.
+    pub(crate) fn handler_reads_names_reflectively(&self, start: usize, end: usize) -> bool {
         self.ops[start..end].iter().any(|op| match op {
             OpCode::IndirectTypeLookup
             | OpCode::IndirectTypeLookupStore
