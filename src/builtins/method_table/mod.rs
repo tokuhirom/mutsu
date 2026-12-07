@@ -63,6 +63,7 @@ mod io_concurrency;
 pub(crate) mod lazy_pull;
 mod lazy_pull_hyper;
 mod lazy_refusal;
+pub(crate) use lazy_refusal::error as lazy_refusal_error;
 pub(crate) mod lazy_stream;
 mod mutating;
 pub(crate) mod native_array_result;

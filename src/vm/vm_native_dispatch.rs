@@ -313,7 +313,7 @@ impl Interpreter {
         // Eager list operations cannot run on a lazy/infinite source: throw
         // X::Cannot::Lazy instead of hanging while the native impl materializes
         // it (matches raku).
-        if let Some(err) = crate::runtime::Interpreter::lazy_guard_error(method_name, target) {
+        if let Some(err) = crate::builtins::method_table::lazy_refusal_error(method_name, target) {
             return Some(Err(err));
         }
         // A declaration of the program takes the call from the built-in row:

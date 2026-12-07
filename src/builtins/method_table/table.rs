@@ -145,7 +145,7 @@ thread_local! {
 // Cost: O(1) after the first ask per thread; O(log u * len), u = distinct row
 // names, len = name length, on the first.
 #[inline]
-fn name_index(method: Symbol) -> Option<usize> {
+pub(super) fn name_index(method: Symbol) -> Option<usize> {
     let id = method.id() as usize;
     let cached = NAME_MEMO.try_with(|memo| memo.borrow().get(id).copied());
     match cached {

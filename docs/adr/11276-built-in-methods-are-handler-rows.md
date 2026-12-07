@@ -6150,3 +6150,18 @@ as pinned in `t/collections/array/array-pos-methods-store-in-place.t`.
 The quoted-arm report also counts date format labels, encoding names, and
 argument keys as method names. Their totals are not a migration target;
 inspect each remaining arm before selecting a deletion unit.
+
+### 9.216 Slice 6: lazy receiver refusals use one indexed row catalog (2026-12-07)
+
+`refactor/11276-lazy-refusal-rows` moves the eager-method refusal for `sort`,
+`combinations`, `permutations`, `classify`, and `categorize` out of the
+interpreter's string match. The receiver-state rows live beside the lazy pull
+rows and index the method table's name catalog. VM native dispatch, ordinary
+method dispatch, sub-form dispatch, and the combinator handlers all ask this
+one catalog. The refusal still runs before the user-method shadow check where
+it did before this slice, so the behavior of a lazy receiver does not depend
+on which entry called the method. Dynamic method names are covered by
+`t/collections/lazy-seq/eager-ops-cannot-lazy.t`. The quoted-arm inventory
+falls from 229 to 227 total arms, and from 114 to 112 arms naming a built-in
+method. This is a guard consolidation; the catalog carries the five rejection
+actions while ordinary method rows continue to own their implementations.

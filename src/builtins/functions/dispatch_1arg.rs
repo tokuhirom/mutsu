@@ -12,7 +12,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
     // Eager list operations (combinations/permutations/...) cannot run on a
     // lazy/infinite source: throw X::Cannot::Lazy instead of hanging while
     // generating an unbounded result. Shared with the method-dispatch paths.
-    if let Some(err) = crate::runtime::Interpreter::lazy_guard_error(name, arg) {
+    if let Some(err) = crate::builtins::method_table::lazy_refusal_error(name, arg) {
         return Some(Err(err));
     }
     // Numeric allomorphs (IntStr/NumStr/RatStr/ComplexStr) are `Mixin`s whose
@@ -737,7 +737,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                 }
                 // A finite closure `...` sequence, already forced by
                 // `try_native_function`'s pre-dispatch reification and
-                // already past the `is_lazy_for_coerce` guard `lazy_guard_error`
+                // already past the `is_lazy_for_coerce` guard `lazy_refusal_error`
                 // ran above: sort its cached elements like Array/Seq. Any
                 // other (unforced or genuinely-lazy) `LazyList` falls through
                 // to `None` so the interpreter's `builtin_sort` handles it —

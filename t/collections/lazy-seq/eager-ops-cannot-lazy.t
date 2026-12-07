@@ -5,7 +5,7 @@ use Test;
 # materializing it (PLAN.md §8.1 / §8.2, matches raku). `.head`/`.first`/`.map`
 # stay lazy and are NOT affected.
 
-plan 18;
+plan 23;
 
 # --- method form on infinite Range: throws X::Cannot::Lazy ---
 throws-like { (1..Inf).sort },         X::Cannot::Lazy, 'method sort on 1..Inf';
@@ -16,6 +16,18 @@ throws-like { (1..Inf).categorize(* %% 2) }, X::Cannot::Lazy, 'method categorize
 
 # --- infinite sequence (LazyList) ---
 throws-like { (1, 2, 4 ... Inf).sort }, X::Cannot::Lazy, 'method sort on infinite sequence';
+
+# The receiver-state refusal is selected by the method row's name even when
+# dispatch receives a name computed at run time.
+for <sort combinations permutations classify categorize> -> $name {
+    if $name eq 'classify' || $name eq 'categorize' {
+        throws-like { (1..Inf)."$name"(* %% 2) }, X::Cannot::Lazy,
+            "dynamic $name on 1..Inf";
+    } else {
+        throws-like { (1..Inf)."$name"() }, X::Cannot::Lazy,
+            "dynamic $name on 1..Inf";
+    }
+}
 
 # --- sub form ---
 throws-like { sort(1..Inf) },         X::Cannot::Lazy, 'sub sort on 1..Inf';
