@@ -881,6 +881,12 @@ the tree still restarts execution from the rewritten unit. When conversion of
 the retained tree succeeds, this removes the second source parse and slang
 replay for this class of importing programs.
 
+Keeping source spellings during an executing parse also produces source-only
+empty statements. The executable copy drops those statements, strips both
+ordinary AST spellings and regex values' separate source trees, then disables
+spelling capture before finalization parses generated fragments. Bindable
+targets look through spelling wrappers while the parser is still active.
+
 The capture gate is entered only by an executing main-program parse; analysis,
 LSP and `--dump-*` paths do not enter it and remain non-executing. A parse-time
 `BEGIN` can replace source nodes, so it stays on source conversion. `-M`

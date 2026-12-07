@@ -47,9 +47,9 @@ thread_local! {
 }
 
 /// While alive, parses keep their spellings and note the ranges of their terms
-/// ([`begin`]): only a tree read as RakuAST (`.AST`) renders them. The
-/// executing finalization lowers the tree and reads neither, so building them
-/// for it is wasted work. One flag, `ast::spelled::KEEP`, is both.
+/// ([`begin`]): a tree read as RakuAST (`.AST` or a retained `$*CU` source
+/// tree) renders them. Executing finalization reads neither; its copy drops
+/// them before lowering. One flag, `ast::spelled::KEEP`, is both.
 pub(crate) struct Wanted {
     _keep: crate::ast::spelled::KeepSpellings,
 }

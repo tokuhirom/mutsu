@@ -1,9 +1,10 @@
 //! The RakuAST frontend (ADR-10723 Stages 0 and 3).
 //!
 //! Every compilation unit (the main program, every `EVAL` string, every `use`d
-//! module and `require`d file) is parsed without spellings (ADR-15760 §2.4) and
-//! finalized in place before it is compiled ([`super::finalize`]): the typed nodes of the
-//! migrated families are lowered where they stand. There is no opt-out.
+//! module and `require`d file) is finalized in place before it is compiled
+//! ([`super::finalize`]): the typed nodes of the migrated families are lowered
+//! where they stand. An eligible main program first retains a source-spelled
+//! copy for `$*CU`, then drops those spellings from its executable copy.
 //!
 //! The coverage of the `view` and `lower` arms that the `MUTSU_RAKUAST=convert`
 //! test level used to give (the whole unit converted to a `RakuAstNode` tree and
@@ -17,7 +18,7 @@
 //! it does not.
 
 use crate::ast::{Expr, Stmt};
-use crate::ast_visit::VisitMut;
+use crate::ast_visit::{Visit, VisitMut};
 use crate::scope::NameScope;
 use crate::value::RuntimeError;
 
@@ -31,19 +32,57 @@ pub(crate) fn cache_tag() -> &'static str {
 /// Finish a parsed compilation unit for the compiler (ADR-15760 §2.5): its
 /// typed nodes are lowered where they stand, and the
 /// passes that run on a whole unit (the frame-state ops)
-/// are applied. An executing parse builds no spellings (ADR-15760 §2.4); only a
-/// `.AST` parse does.
+/// are applied. An executing unit reaches this function without spellings;
+/// a retained source-syntax copy keeps them for `$*CU`.
 // Cost: O(n), n = size of the unit.
 pub(crate) fn finish_unit(stmts: Vec<Stmt>) -> Result<Vec<Stmt>, RuntimeError> {
     finish_unit_in(&NameScope::default(), stmts).map_err(refusal)
 }
 
-/// Drop source spellings from the executable copy of a unit; the `$*CU` copy
-/// keeps them for its RakuAST view.
-// Cost: O(n), n = expressions in the unit.
-pub(crate) fn strip_execution_spellings(stmts: &mut [Stmt]) {
+/// Drop source spellings and source-only empty statements from the executable
+/// copy of a unit; the `$*CU` copy keeps them for its RakuAST view.
+// Cost: O(n), n = statements and expressions in the unit.
+pub(crate) fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
+    struct SourceEmpty(bool);
+    impl<'ast> Visit<'ast> for SourceEmpty {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            if let Expr::Spelled(spelled) = expr {
+                if matches!(
+                    spelled.spelling,
+                    crate::ast::spelled::Spelling::EmptyStatement
+                ) {
+                    self.0 = true;
+                } else {
+                    crate::ast_visit::walk_expr(self, expr);
+                }
+            }
+        }
+    }
+    fn source_empty(expr: &Expr) -> bool {
+        let mut visitor = SourceEmpty(false);
+        visitor.visit_expr(expr);
+        visitor.0
+    }
+
     struct Strip;
+    impl Strip {
+        fn regex_value(&mut self, value: &mut crate::value::Value) {
+            if let Some(tree) = value.regex_source_tree() {
+                // Regex values carry a second, shared copy of their source
+                // tree. Finalization can read that copy before the reachable
+                // AST tree, so both executable copies need the same stripping.
+                let mut tree = tree.clone();
+                crate::ast_visit::walk_regex_tree_mut(self, &mut tree);
+                *value = value.with_regex_source_tree(tree);
+            }
+        }
+    }
     impl VisitMut for Strip {
+        fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
+            body.retain(|stmt| !matches!(stmt, Stmt::Expr(expr) if source_empty(expr)));
+            crate::ast_visit::walk_stmts_mut(self, body);
+        }
+
         fn visit_expr_mut(&mut self, expr: &mut Expr) {
             while matches!(expr, Expr::Spelled(_)) {
                 let Expr::Spelled(spelled) = std::mem::replace(expr, Expr::Whatever) else {
@@ -51,10 +90,18 @@ pub(crate) fn strip_execution_spellings(stmts: &mut [Stmt]) {
                 };
                 *expr = spelled.expr;
             }
+            match expr {
+                Expr::Literal(value)
+                | Expr::MatchRegex(value)
+                | Expr::RegexLiteral { value, .. }
+                | Expr::MatchRegexTree { value, .. }
+                | Expr::MatchRegexDynamicAdverbs { value, .. } => self.regex_value(value),
+                _ => {}
+            }
             crate::ast_visit::walk_expr_mut(self, expr);
         }
     }
-    crate::ast_visit::walk_stmts_mut(&mut Strip, stmts);
+    Strip.visit_stmts_mut(stmts);
 }
 
 /// [`finish_unit`] for a declaration composed at parse time out of the unit

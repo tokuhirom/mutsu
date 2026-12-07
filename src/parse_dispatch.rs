@@ -74,6 +74,10 @@ pub(crate) fn parse_compilation_unit_of(
         crate::unit_source_text::publish_parsed_unit(input, &stmts);
         crate::rakuast::frontend::strip_execution_spellings(&mut stmts);
     }
+    // Finalization can parse generated fragments (notably regex arguments).
+    // Those fragments belong only to the executable tree, after the source
+    // tree has been retained.
+    drop(_spellings);
     Ok((crate::rakuast::frontend::finish_unit(stmts)?, finish))
 }
 
