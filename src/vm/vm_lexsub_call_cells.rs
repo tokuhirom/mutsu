@@ -123,23 +123,32 @@ impl Interpreter {
         // A declaration's hidden alias is the lexical link even when its
         // body is deduplicated with a program-scope routine's compiled code.
         // Match the existing by-name alias order once at call entry.
-        let mut alias_cells: Vec<(Symbol, Value)> = Vec::new();
+        // The declaration probe below often asks for these same aliases.
+        // Keep the alias identity with each resolved cell so one call entry
+        // never walks the same lexical chain twice for the same binding.
+        let mut alias_cells: Vec<(Symbol, Symbol, Value)> = Vec::new();
         if let Some(aliases) = self.lexicals.lexsub_free_aliases.get(&name) {
             for &(var, alias) in aliases {
-                if alias_cells.iter().any(|(seen, _)| *seen == var) {
+                if alias_cells.iter().any(|(seen, _, _)| *seen == var) {
                     continue;
                 }
                 if let Some(cell) = capture
                     .and_then(|env| env.get_sym(alias))
                     .or_else(|| self.env().get_sym(alias))
                 {
-                    alias_cells.push((var, cell.clone()));
+                    alias_cells.push((var, alias, cell.clone()));
                 }
             }
         }
         let Some(declarations) = self.lexicals.lexsub_code_captures.get(&code) else {
             if !alias_cells.is_empty() {
-                self.lexicals.lexsub_call_cells.insert(call_id, alias_cells);
+                self.lexicals.lexsub_call_cells.insert(
+                    call_id,
+                    alias_cells
+                        .into_iter()
+                        .map(|(var, _, cell)| (var, cell))
+                        .collect(),
+                );
             }
             return;
         };
@@ -154,10 +163,17 @@ impl Interpreter {
                     .aliases
                     .iter()
                     .filter_map(|&(var, alias)| {
-                        capture
-                            .and_then(|env| env.get_sym(alias))
-                            .or_else(|| self.env().get_sym(alias))
-                            .map(|cell| (var, cell.clone()))
+                        alias_cells
+                            .iter()
+                            .find(|(_, seen_alias, _)| *seen_alias == alias)
+                            .map(|(_, _, cell)| cell.clone())
+                            .or_else(|| {
+                                capture
+                                    .and_then(|env| env.get_sym(alias))
+                                    .or_else(|| self.env().get_sym(alias))
+                                    .cloned()
+                            })
+                            .map(|cell| (var, cell))
                     })
                     .collect();
                 (!found.is_empty()).then_some((decl, found))
@@ -172,7 +188,13 @@ impl Interpreter {
             }
             let Some(decl) = declarations.iter().rev().find(|decl| decl.owner == owner) else {
                 if !alias_cells.is_empty() {
-                    self.lexicals.lexsub_call_cells.insert(call_id, alias_cells);
+                    self.lexicals.lexsub_call_cells.insert(
+                        call_id,
+                        alias_cells
+                            .into_iter()
+                            .map(|(var, _, cell)| (var, cell))
+                            .collect(),
+                    );
                 }
                 return;
             };
@@ -209,7 +231,7 @@ impl Interpreter {
                 cells.push((var, cell));
             }
         }
-        for (var, cell) in alias_cells {
+        for (var, _, cell) in alias_cells {
             if let Some((_, bound)) = cells.iter_mut().find(|(name, _)| *name == var) {
                 *bound = cell;
             } else {
