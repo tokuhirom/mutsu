@@ -501,14 +501,13 @@ impl Interpreter {
             && !meta_method.is_empty()
             && meta_method != "name"
         {
-            // See `try_compiled_method_mut_or_interpret_sym_inner`: the HOW of
-            // the receiver is a reflection answer, not a method call.
-            let how = loan_env!(self, dispatch_how(&target, &[]))?;
-            let mut how_args = Vec::with_capacity(args.len() + 1);
-            let type_target =
-                crate::runtime::Interpreter::meta_call_type_target(&how, meta_method, &target);
-            how_args.push(type_target);
-            how_args.extend(args);
+            let (how, how_args) = self.prepare_compiled_caret_meta(&target, meta_method, args)?;
+            if let Some(result) = loan_env!(
+                self,
+                try_builtin_how_meta_lane(&how, meta_method, &how_args)
+            ) {
+                return result;
+            }
             // CARRIER: MOP dispatch through the receiver's HOW. See ledger §C.
             crate::vm::vm_stats::record_method_fallback(method);
             return loan_env!(self, call_method_with_values(how, meta_method, how_args));
