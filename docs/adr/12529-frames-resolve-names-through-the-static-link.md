@@ -1943,6 +1943,13 @@ regresses one of those rows is fixed on its branch, not landed with a note.
    `removing_owned_record_still_hides_lower_record` pin the boundary;
    `t/types/coercion/typed-lexical-constraint-frame-scoped.t` pins the
    untyped-parameter and caller-constraint behavior against Rakudo.
+   Full-suite coverage exposed two reads that still crossed the boundary:
+   the declared type used by a `:=` bind, and a record lookup from a nested
+   `my sub` through an untyped local in its enclosing frame. Both now use
+   the variable's record lookup and apply the boundary at each enclosing
+   frame. `t/types/coercion/typed-whole-container-assign-own-slot.t` and
+   `t/routines/signature/store-ignores-caller-type-of-same-name-param.t`
+   cover those paths.
    Other `remove_sym` callers that clear sigilless aliases or `?ROLE` remain
    in phase 3, alongside `__mutsu_callable_id::*` reads.
 
