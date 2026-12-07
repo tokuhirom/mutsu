@@ -349,7 +349,7 @@ impl Interpreter {
                 continue;
             };
             let mut slot = 0usize;
-            for pd in &def.param_defs {
+            for pd in def.param_defs.iter() {
                 if pd.traits.iter().any(|t| matches!(t.as_str(), "rw" | "raw")) {
                     return None;
                 }

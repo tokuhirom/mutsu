@@ -5787,9 +5787,9 @@ pub(crate) struct CompiledSubDeclPlan {
     /// The compiled chunk producing a runtime-resolved routine name, for
     /// `sub ::($name) {...}`. `None` for the ordinary literal-name declaration.
     pub(crate) name_chunk: Option<CompiledDeclExpr>,
-    pub(crate) params: Vec<String>,
+    pub(crate) params: Arc<Vec<String>>,
     #[bincode(with_serde)]
-    pub(crate) param_defs: Vec<ParamDef>,
+    pub(crate) param_defs: Arc<Vec<ParamDef>>,
     pub(crate) return_type: Option<String>,
     pub(crate) associativity: Option<String>,
     #[bincode(with_serde)]
@@ -14439,8 +14439,8 @@ impl CompiledCode {
         self.sub_decl_plans.push(CompiledSubDeclPlan {
             name: *name,
             name_chunk,
-            params: params.clone(),
-            param_defs: param_defs.clone(),
+            params: Arc::new(params.clone()),
+            param_defs: Arc::new(param_defs.clone()),
             return_type: return_type.clone(),
             associativity: associativity.clone(),
             signature_alternates: signature_alternates.clone(),
@@ -15529,8 +15529,8 @@ pub(crate) struct CompiledFunction {
     /// Source file the routine was declared in (None = main script); flows
     /// from `FunctionDef::source_file` for backtrace frame attribution.
     pub(crate) source_file: Option<String>,
-    pub(crate) params: Vec<String>,
-    pub(crate) param_defs: Vec<ParamDef>,
+    pub(crate) params: Arc<Vec<String>>,
+    pub(crate) param_defs: Arc<Vec<ParamDef>>,
     pub(crate) return_type: Option<String>,
     pub(crate) fingerprint: u64,
     /// Whether this routine's frame is omitted from backtraces.
@@ -15878,7 +15878,7 @@ impl CompiledFunction {
         }
         let mut slots = Vec::new();
         if !self.param_defs.is_empty() {
-            for pd in &self.param_defs {
+            for pd in self.param_defs.iter() {
                 if pd.named {
                     continue;
                 }
@@ -15887,7 +15887,7 @@ impl CompiledFunction {
                 }
             }
         } else {
-            for param in &self.params {
+            for param in self.params.iter() {
                 if let Some(slot) = self.code.locals.iter().position(|n| n == param) {
                     slots.push(slot);
                 }
@@ -15933,7 +15933,7 @@ impl CompiledFunction {
         };
         let mut params = Vec::with_capacity(self.param_defs.len());
         let mut positional_count = 0usize;
-        for pd in &self.param_defs {
+        for pd in self.param_defs.iter() {
             if !pd.named {
                 positional_count += 1;
                 let slot = slot_of(&pd.name);
@@ -16073,7 +16073,7 @@ impl CompiledFunction {
         let mut declared: std::collections::HashSet<String> = std::collections::HashSet::new();
         // Parameters are always function-local (including sub-signature params)
         Self::collect_param_names(&self.param_defs, &mut declared);
-        for p in &self.params {
+        for p in self.params.iter() {
             // A sigilless parameter is spelled bare here but declares its term
             // key (ADR-12441), which `collect_param_names` already added.
             let sigilless_only = self
@@ -16360,8 +16360,8 @@ mod compiled_fns_identity {
         CompiledFunction {
             code: Arc::new(CompiledCode::new()),
             source_file: None,
-            params: Vec::new(),
-            param_defs: Vec::new(),
+            params: Default::default(),
+            param_defs: Default::default(),
             return_type: None,
             fingerprint: 1,
             is_hidden_from_backtrace: false,

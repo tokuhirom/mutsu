@@ -280,7 +280,7 @@ impl Interpreter {
                         .map(|s| s.to_string())
                         .chain(effective_params.iter().cloned())
                         .collect();
-                cf.params == expected_full_params
+                cf.params.as_ref() == &expected_full_params
                     && format!("{:?}", cf.param_defs) == format!("{effective_param_defs:?}")
             });
         let installed_compiled_code =

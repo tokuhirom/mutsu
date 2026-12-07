@@ -227,6 +227,7 @@ impl Interpreter {
                     Some(site_fingerprint),
                     &metadata,
                     Some(&crate::compiled_lazy::LazyFn::owned(compiled.clone())),
+                    None,
                 );
 
                 if let Ok(crate::runtime::registration_sub::SubRegisterOutcome::Installed {

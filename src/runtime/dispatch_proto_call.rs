@@ -58,7 +58,7 @@ impl Interpreter {
                 _ => None,
             }
             .and_then(|cn| self.lookup_proto_method(&cn, &proto_name))
-            .map(|(_, proto)| proto.param_defs.clone());
+            .map(|(_, proto)| proto.param_defs.as_ref().clone());
             if Self::should_autothread_method(&proto_name) {
                 if let ValueView::Junction { kind, values } = ctx.invocant.view() {
                     let mut results = Vec::with_capacity(values.len());

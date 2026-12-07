@@ -323,7 +323,7 @@ impl Compiler {
             let (code, param_defs) = match method.compiled_routine_key {
                 Some(key) => {
                     let cf = self.compiled_functions.get(&key)?;
-                    (&*cf.code, &cf.param_defs)
+                    (&*cf.code, cf.param_defs.as_slice())
                 }
                 None => {
                     let params: Vec<String> =
@@ -333,7 +333,7 @@ impl Compiler {
                         &method.param_defs,
                         &method.body,
                     );
-                    (&analysis, &method.param_defs)
+                    (&analysis, method.param_defs.as_slice())
                 }
             };
             if !lazy_body_reads_bounded(code) {

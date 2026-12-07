@@ -206,7 +206,7 @@ impl Interpreter {
             if def.param_defs.is_empty() {
                 positional_non_slurpy = def.params.len();
             } else {
-                for pd in &def.param_defs {
+                for pd in def.param_defs.iter() {
                     if pd.named {
                         continue;
                     }

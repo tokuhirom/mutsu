@@ -606,7 +606,7 @@ impl Interpreter {
         // the parameter (`sub rts(\x) {...}; my $x = 1; rts($x)`).
         let mut sigilless_writebacks: Vec<(String, Value)> = Vec::new();
         if crate::env::closure_meta_keys_possible() {
-            for pd in &cf.param_defs {
+            for pd in cf.param_defs.iter() {
                 if !pd.sigilless || pd.slurpy || pd.name.is_empty() {
                     continue;
                 }

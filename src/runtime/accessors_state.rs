@@ -13,10 +13,10 @@ impl Interpreter {
             ValueView::Sub(data) => (data.params.to_vec(), data.param_defs.to_vec()),
             ValueView::Routine { name, .. } => {
                 if let Some(def) = self.resolve_function(&name.resolve()) {
-                    return (def.params.clone(), def.param_defs.clone());
+                    return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
                 if let Some(def) = self.resolve_proto_function(&name.resolve()) {
-                    return (def.params.clone(), def.param_defs);
+                    return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
                 if let Some(arity) = Self::inferred_operator_arity(&name.resolve()) {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();

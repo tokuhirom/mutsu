@@ -36,7 +36,7 @@ impl Interpreter {
                 name.to_string(),
                 first.and_then(|d| d.source_line),
                 first.and_then(|d| d.source_file.clone()),
-                first.map(|d| d.param_defs.clone()).unwrap_or_default(),
+                first.map(|d| d.param_defs.as_ref().clone()).unwrap_or_default(),
             ));
         }
         for key in registry.proto_tokens.iter() {

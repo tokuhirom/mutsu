@@ -296,8 +296,8 @@ impl Compiler {
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
             source_file: None,
-            params: method_params,
-            param_defs: effective_param_defs,
+            params: method_params.into(),
+            param_defs: effective_param_defs.into(),
             return_type: return_type.cloned(),
             fingerprint,
             // A method always carries the synthetic prefix params, so this

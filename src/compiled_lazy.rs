@@ -135,10 +135,11 @@ impl LazyFn {
 /// registration derives the authoritative signature (normalized `param_defs`, auto
 /// `@_`/`%_`, empty-signature and rw/raw flags), so the installed bytecode takes its
 /// signature-derived data from the def and re-precomputes everything keyed on it.
+/// The parameter vectors are shared with the def and, when unchanged, its plan.
 #[derive(Debug)]
 pub(crate) struct AdaptInputs {
-    pub(crate) params: Vec<String>,
-    pub(crate) param_defs: Vec<crate::ast::ParamDef>,
+    pub(crate) params: Arc<Vec<String>>,
+    pub(crate) param_defs: Arc<Vec<crate::ast::ParamDef>>,
     pub(crate) return_type: Option<String>,
     pub(crate) empty_sig: bool,
     pub(crate) is_rw: bool,
@@ -148,7 +149,7 @@ pub(crate) struct AdaptInputs {
 }
 
 impl AdaptInputs {
-    // Cost: O(p), p = size of the signature.
+    // Cost: O(1).
     pub(crate) fn of(def: &crate::ast::FunctionDef) -> Self {
         Self {
             params: def.params.clone(),
@@ -165,8 +166,8 @@ impl AdaptInputs {
     // Cost: O(n), n = size of the signature plus the nested routine tables.
     fn adapt(&self, compiled: &CompiledFunction) -> Arc<CompiledFunction> {
         let mut adapted = compiled.clone();
-        adapted.params.clone_from(&self.params);
-        adapted.param_defs.clone_from(&self.param_defs);
+        adapted.params = self.params.clone();
+        adapted.param_defs = self.param_defs.clone();
         adapted.return_type.clone_from(&self.return_type);
         adapted.empty_sig = self.empty_sig;
         adapted.is_rw = self.is_rw;

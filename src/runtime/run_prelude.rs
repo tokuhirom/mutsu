@@ -497,8 +497,8 @@ impl Interpreter {
             is_cached: false,
             package: Symbol::intern(&self.current_package()),
             name,
-            params: params.to_vec(),
-            param_defs: param_defs.to_vec(),
+            params: params.to_vec().into(),
+            param_defs: param_defs.to_vec().into(),
             body: body.to_vec(),
             is_test_assertion: false,
             is_hidden_from_backtrace: false,
@@ -604,6 +604,7 @@ impl Interpreter {
                     None,
                     &metadata,
                     Some(&crate::compiled_lazy::LazyFn::owned(compiled.clone())),
+                    None,
                 )?;
                 if *is_export {
                     let saved_pkg = self.current_package();
@@ -627,6 +628,7 @@ impl Interpreter {
                         None,
                         &metadata,
                         Some(&crate::compiled_lazy::LazyFn::owned(compiled.clone())),
+                        None,
                     );
                     self.set_current_package(saved_pkg);
                     global_result?;
