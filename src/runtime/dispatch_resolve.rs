@@ -1,5 +1,6 @@
 use super::dispatch_key;
 use super::*;
+pub(crate) use super::function_key_base_sym::function_key_base_sym;
 
 /// A registry function key minus its arity/type suffix: `"Pkg::foo/2:Int,Str"` →
 /// `"Pkg::foo"`, `"GLOBAL::infix:</>/2"` → `"GLOBAL::infix:</>"`. The package
@@ -194,8 +195,7 @@ impl Interpreter {
         // The base name is a pure function of the name, memoized per symbol:
         // reducing it was ~190 Ir of every routine-value operator call's
         // override probe (`try_plain_infix_routine_value`, #15786).
-        static BASE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
-        let base_sym = BASE.get(name_sym, |s| Symbol::intern(function_key_base_name(s)));
+        let base_sym = function_key_base_sym(name_sym);
         let base = if base_sym == name_sym {
             name
         } else {
@@ -222,7 +222,7 @@ impl Interpreter {
         registry
             .functions
             .keys()
-            .filter(|k| function_key_base_name(k.as_str()) == base)
+            .filter(|k| function_key_base_sym(**k).as_str() == base)
             .copied()
             .collect()
     }

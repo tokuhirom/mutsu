@@ -369,3 +369,41 @@ The steps:
   build with `CARGO_INCREMENTAL=0` and a warm cache took **24.609M → 23.863M**
   callgrind instructions for `use Test; ok 1;` minus an empty script (median of
   three paired samples, **−3.03%**). The 20.6M close condition remains open.
+- **Native parameter codec trial** (§2.5, not merged): branch
+  `perf/12026-native-decl-plan-codec` replaces serde for the ordinary fields of
+  `ParamDef` in compiled sub plans and routine metadata, retaining serde for
+  expression and value payloads. Cold/warm semantic tests, cache verification
+  and roundtrip passed. On `main` `ca861d7429` versus that feature branch
+  merged with the same base, profiling builds with `CARGO_INCREMENTAL=0` and
+  warm caches measured **24.019M → 23.936M** callgrind instructions for
+  `use Test; ok 1;` minus an empty script (median of three paired samples,
+  **−0.34%**; one pair was slower). This is below the ~2% whole-program noise
+  threshold. A hand-written 29-field codec is not justified by this result;
+  leave §2.5 deferred pending a better measured approach.
+- **Hoisted single-sub re-registration trial** (§2.3 item 4, not merged):
+  branch `perf/12026-hoisted-sub-reregistration` computed a plan-time
+  eligibility bit and used the same declaration-site, routine-identity, and
+  source-file checks as ordinary idempotent registration to skip the second
+  signature scan. Cold/warm precomp tests, cache verification, and roundtrip
+  passed. On `main` `3dba49bfcd` versus the feature branch merged with that
+  base, profiling builds with `CARGO_INCREMENTAL=0` and warm caches measured
+  **23.707M → 23.711M** callgrind instructions for `use Test; ok 1;` minus an
+  empty script (median of three paired samples, **+0.018%**; pairs had mixed
+  signs). The whole-load effect is below the ~2% noise threshold. The VM
+  conditions and cache-format change are not justified by this result, so
+  item 4 remains deferred. A fresh profile is needed before choosing another
+  load-path target: item 3 was already completed with `CowTable`, and
+  `RoutineTables::functions` now starts empty.
+- **Memoized routine registry base names** (2026-12-07): a fresh profile found
+  repeated `function_key_base_name` scans on interned registry keys while a
+  warm `use Test` load builds and resolves multi families. A `SymbolSymMemo`
+  derives each key's base name once and reuses it in resolution, indexing,
+  scoped imports, and family generation checks. On `main` `8e3bb6dcb3` versus
+  the feature branch at the same base, three paired profiling builds with
+  `CARGO_INCREMENTAL=0` and warm caches measured **23.647M → 23.292M**
+  callgrind instructions for `use Test; ok 1;` minus an empty script (medians,
+  **−1.50%**; all pairs improved). The whole-load change is below the ~2%
+  noise threshold; the local `function_key_base_name` cost fell from 682K to
+  125K instructions in a representative sample. This removes repeated name
+  parsing without changing registry ownership. The 20.6M close condition
+  remains open.
