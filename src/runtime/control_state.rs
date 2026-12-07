@@ -175,6 +175,11 @@ pub(crate) struct ControlState {
     /// return path runs the scan and does not narrow its END-phaser refresh to
     /// the names the frame itself wrote.
     pub(crate) inline_env_write_gen: u64,
+    /// Last inline handler write to each absolute lexical slot. A block that
+    /// shadows a slot can distinguish a handler's write to its enclosing
+    /// binding from the block's own same-named declaration at exit.
+    pub(crate) inline_slot_writes: HashMap<usize, u64>,
+    pub(crate) inline_slot_write_gen: u64,
 }
 
 impl ControlState {

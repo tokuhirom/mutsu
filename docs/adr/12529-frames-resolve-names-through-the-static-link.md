@@ -1892,11 +1892,16 @@ regresses one of those rows is fixed on its branch, not landed with a note.
    `t/exceptions/catch-control-inline-handler-writes.t` pins EVAL and symbolic
    reads, later writes to a visible binding, and an invisible nested binding.
 
-   Still open: a reflective **write** from `EVAL` inside a CONTROL handler
-   must be applied to the installing slot without changing a same-named
-   lexical of the warning block. The carrier's name-based writeback currently
-   treats duplicate local names as one binding; this requires slot-specific
-   carrier writeback, not another env mirror.
+   **Slice 60** (`fix/12529-control-reflective-writeback`): a reflective write
+   from `EVAL` inside a CONTROL handler is flushed to the handler's exact
+   installing slot, including when the warning occurs in that same frame.
+   The block-exit restore checks whether an inline handler wrote that slot
+   after block entry; if so it preserves the value while discarding the
+   warning block's same-named shadow. A generation per absolute slot also
+   carries the write through multiple nested shadowing blocks without a
+   name-based broadcast. This also preserves a direct handler slot write across
+   the same block exit. `t/vm/scope/control-handler-eval-write-lexical-scope.t`
+   covers same-frame, nested-block, deeper-call and repeated writes.
 
 4. **Retire the dynamic-chain machinery.** Delete `layered_capture`,
    `CaptureView`, the capture fallback, `flatten_scoped_env`,
