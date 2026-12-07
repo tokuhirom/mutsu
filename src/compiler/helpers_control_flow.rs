@@ -1308,6 +1308,7 @@ impl Compiler {
             control_start: 0,
             body_end: 0,
             visible_locals: Arc::from([]),
+            reflective_control: false,
             explicit_catch: has_explicit_catch,
             catch_value,
             resume_safe,
@@ -1551,6 +1552,25 @@ impl Compiler {
         }
         // Patch body_end and jump targets.
         self.code.patch_try_body_end(try_idx);
+        if control_stmts.is_some() {
+            let (start, end) = match &self.code.ops[try_idx] {
+                OpCode::TryCatch {
+                    control_start,
+                    body_end,
+                    ..
+                } => (*control_start as usize, *body_end as usize),
+                _ => unreachable!("try placeholder must remain a TryCatch"),
+            };
+            let reflective = self
+                .code
+                .control_handler_reads_names_reflectively(start, end);
+            if let OpCode::TryCatch {
+                reflective_control, ..
+            } = &mut self.code.ops[try_idx]
+            {
+                *reflective_control = reflective;
+            }
+        }
         self.code.patch_jump(jump_end);
         if let Some(j) = jump_after_catch {
             self.code.patch_jump(j);

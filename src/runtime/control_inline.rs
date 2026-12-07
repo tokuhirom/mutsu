@@ -55,8 +55,12 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) {
         let (try_ip, control_begin, end) = range;
-        let visible_locals = match &code.ops[try_ip] {
-            OpCode::TryCatch { visible_locals, .. } => visible_locals.clone(),
+        let (visible_locals, reflective_names) = match &code.ops[try_ip] {
+            OpCode::TryCatch {
+                visible_locals,
+                reflective_control,
+                ..
+            } => (visible_locals.clone(), *reflective_control),
             _ => unreachable!("CONTROL registration must name its TryCatch opcode"),
         };
         let installing_scope = crate::vm::ControlHandlerInstallScope {
@@ -64,6 +68,7 @@ impl Interpreter {
             depth: self.call_frames.len(),
             env: self.env().clone(),
             visible_locals,
+            reflective_names,
         };
         self.control.control_handler_depth += 1;
         let handler = crate::vm::ControlHandlerCode {
@@ -246,7 +251,14 @@ impl Interpreter {
         // (`enter_installing_env`): its by-name reads resolve its own
         // lexicals, and a same-named lexical of a frame between it and the
         // raise site neither shadows them nor takes its writes.
-        let handler_env = self.enter_control_handler_env(code, installing);
+        let handler_env = if installing.reflective_names {
+            self.enter_control_handler_env(code, installing)
+        } else {
+            self.enter_handler_env(code, (installing.base, installing.depth))
+        };
+        let scope_view = installing
+            .reflective_names
+            .then_some(installing.visible_locals.as_ref());
         let on_installing = handler_env.as_ref().is_some_and(|h| h.on_installing);
         if let Some(t) = topic.clone() {
             self.env_mut().insert("_".to_string(), t);
@@ -263,7 +275,7 @@ impl Interpreter {
         let frame = self.enter_installing_frame(
             code,
             Some((installing.base, installing.depth)),
-            Some(&installing.visible_locals),
+            scope_view,
         );
         // The handler runs on the raise site's operand stack; isolate its
         // effects so the suspended computation's stack is left untouched.
@@ -288,9 +300,9 @@ impl Interpreter {
         self.resume_carrier_after_handler(carrier);
         self.stack.truncate(saved_stack);
         let matched = self.when_matched();
-        self.leave_installing_frame(code, frame, on_installing, Some(&installing.visible_locals));
+        self.leave_installing_frame(code, frame, on_installing, scope_view);
         if let Some(st) = handler_env {
-            self.leave_installing_env(code, installing.depth, st, Some(&installing.visible_locals));
+            self.leave_installing_env(code, installing.depth, st, scope_view);
         }
 
         self.set_when_matched(saved_when);

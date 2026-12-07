@@ -1886,6 +1886,9 @@ regresses one of those rows is fixed on its branch, not landed with a note.
    Both the internal scalar name and its `$` spelling refer to the same
    visible slot. The compiler derives this view from active lexical scope
    frames, since its monotonic local table retains names from closed blocks.
+   Only handlers that contain reflective lexical operations enter the saved
+   installation env; handlers that use direct slot operations keep their
+   existing env and writeback path.
    `t/exceptions/catch-control-inline-handler-writes.t` pins EVAL and symbolic
    reads, later writes to a visible binding, and an invisible nested binding.
 

@@ -740,6 +740,7 @@ pub(crate) struct ControlHandlerInstallScope {
     pub env: crate::env::Env,
     /// `Some(slot)` is visible at install; `None` masks a later nested name.
     pub visible_locals: Arc<[(Symbol, Option<u32>)]>,
+    pub reflective_names: bool,
 }
 
 /// Self-contained bytecode for running a CONTROL handler inline. The `code` is
