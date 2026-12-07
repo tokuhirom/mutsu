@@ -6,7 +6,7 @@ use Test;
 # was scope-blind — news/2026-09/type-constraint-global-side-table-retired.md,
 # Text::CSV t/66_formula.t line 129).
 
-plan 14;
+plan 15;
 
 # The Text::CSV shape: a module method's `my Str $e = ...` must not poison
 # the caller script's untyped `$e` declared BEFORE the call.
@@ -43,6 +43,8 @@ plan 14;
     sub untyped($x is copy) { $x = 'callee'; $x }
     my Int $x = 3;
     is untyped('input'), 'callee', 'untyped parameter ignores caller Int record';
+    sub untyped-eval($x is copy) { EVAL q[$x = 'reflective']; $x }
+    is untyped-eval('input'), 'reflective', 'EVAL of untyped parameter ignores caller Int record';
     throws-like { $x = 'bad' }, Exception, message => /'expected Int'/,
         'caller Int record remains enforced after untyped call';
 }
