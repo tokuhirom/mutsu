@@ -28,6 +28,9 @@ impl Env {
     /// routine's lexical frame roots.
     pub(super) fn walk_with_fallback(&self, key: Symbol, follow: Option<Symbol>) -> Option<&Value> {
         let mut cur = self;
+        // A record may continue into an enclosing frame. Keep that frame's
+        // top tier so its own binding wins over the linked outer's names.
+        let mut frame_head = self;
         // Tail-most wins, so keep overwriting: a closure created inside another
         // closure's body chains over it, and the outer capture is the enclosing
         // lexical scope of the inner one.
@@ -95,7 +98,7 @@ impl Env {
                 if let Some(outer) = cur.static_skip(key)
                     && key.shadow_meta_subject().is_none_or(|subject| {
                         outer.get_sym(subject).is_some_and(|theirs| {
-                            (if follow.is_some() { cur } else { self })
+                            (if follow.is_some() { frame_head } else { self })
                                 .get_sym_in_frame(subject)
                                 .is_none_or(|mine| same_variable(mine, theirs))
                         })
@@ -103,6 +106,7 @@ impl Env {
                 {
                     if follow.is_some() {
                         origin_root_seen = false;
+                        frame_head = outer;
                     }
                     cur = outer;
                     continue;
@@ -127,7 +131,12 @@ impl Env {
                 }
             }
             match &cur.parent {
-                Some(parent) => cur = parent,
+                Some(parent) => {
+                    if follow.is_some() && cur.frame_root {
+                        frame_head = parent;
+                    }
+                    cur = parent;
+                }
                 None => break,
             }
         }
