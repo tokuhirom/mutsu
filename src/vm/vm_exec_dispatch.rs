@@ -352,8 +352,8 @@ impl Interpreter {
                 *ip += 1;
             }
             // -- Constants (`LoadConst` is answered by `exec_one_front`) --
-            // Cost: O(c), c = captured names (one scope-map insert, and a name copy, each);
-            // O(1) (one payload allocation) for a literal that captures nothing.
+            // Cost: O(c + p), c = captured names, p = declaring package length;
+            // O(1) for a literal with no embedded code or captures.
             // What the pattern text says is settled once per chunk
             // (`regex_literal_facts`).
             OpCode::LoadRegexClosure {

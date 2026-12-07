@@ -41,14 +41,30 @@ impl Interpreter {
     /// left in place that mark made the caller's own same-named `$value`
     /// unassignable after the match.
     ///
-    /// Cost: O(1) (two `Env` Arc swaps, a readonly-set swap and a package
-    /// switch), plus `f`.
+    /// Cost: O(p), p = the captured package name length when one is present;
+    /// otherwise O(1), plus `f`.
     pub(in crate::runtime) fn run_regex_sub_eval<R>(
         &mut self,
-        env: Env,
+        mut env: Env,
         pkg: Option<Symbol>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
+        if let Some(package) = pkg
+            && env.get_sym(Self::regex_package_key()).is_some()
+        {
+            // A named rule owns its own package even when called from code
+            // embedded in a regex literal of another package.
+            env.insert_sym(Self::regex_package_key(), Value::str(package.resolve()));
+            env.insert_sym(
+                Self::regex_distribution_key(),
+                self.resolve_package_distribution(package.as_str())
+                    .unwrap_or(Value::NIL),
+            );
+        }
+        let pkg = pkg.or_else(|| {
+            env.get_sym(Self::regex_package_key())
+                .map(|value| Symbol::intern(&value.to_string_value()))
+        });
         let _pkg_guard = pkg.map(|p| self.enter_package_guarded_sym(p));
         let saved_env = std::mem::replace(&mut self.env, env);
         let saved_pending = std::mem::take(&mut self.pending_local_updates);

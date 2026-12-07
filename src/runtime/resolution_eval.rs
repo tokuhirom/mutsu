@@ -25,6 +25,13 @@ pub(crate) struct CarrierCompileSeeds {
     pub(crate) placeholder_params: Vec<String>,
 }
 
+/// Package facts shared by a carrier compile and its cache key.
+struct CarrierPackageContext {
+    scope: String,
+    enclosing_package: Option<String>,
+    distribution: Option<Value>,
+}
+
 impl BlockRoutineness {
     /// The classification `code`'s definition-site compile recorded.
     // Cost: O(1).
@@ -233,6 +240,59 @@ impl Interpreter {
         }
     }
 
+    /// Regex code belongs to its literal's package even when matched in a
+    /// different caller. Other unowned bodies retain their dynamic package;
+    /// EVAL uses its explicit context rule.
+    // Cost: O(p), p = package name length.
+    fn carrier_package_context(&self, is_eval_unit: bool) -> CarrierPackageContext {
+        if !is_eval_unit
+            && let Some(package) = self.env().get_sym(Self::regex_package_key())
+        {
+            let package = package.to_string_value();
+            let distribution = self
+                .env()
+                .get_sym(Self::regex_distribution_key())
+                .filter(|value| !value.is_nil())
+                .cloned();
+            return CarrierPackageContext {
+                // Keep the active routine scope for lexical lookup; only the
+                // enclosing package belongs to the stored regex literal.
+                scope: self.routine_stack.last().map_or_else(
+                    || package.clone(),
+                    |frame| format!("{}::&{}", frame.package, frame.name),
+                ),
+                enclosing_package: Some(package),
+                distribution,
+            };
+        }
+        let current_package = self.current_package();
+        let (scope, enclosing_package) = if let Some(frame) = self.routine_stack.last() {
+            (
+                format!("{}::&{}", frame.package, frame.name),
+                Some(if is_eval_unit && self.pending_eval_context_routine.is_some() {
+                    current_package.clone()
+                } else {
+                    frame.package.resolve()
+                }),
+            )
+        } else {
+            (current_package.clone(), None)
+        };
+        let distribution = self.module.current_distribution.clone().or_else(|| {
+            self.module
+                .world
+                .package_distributions
+                .read()
+                .get(&current_package)
+                .cloned()
+        });
+        CarrierPackageContext {
+            scope,
+            enclosing_package,
+            distribution,
+        }
+    }
+
     /// `compile_block_value`, with `is_eval_unit` marking the body as an EVAL'd
     /// compilation unit's mainline (see `Compiler::mark_as_eval_unit`) and
     /// `routineness` the owning code object's definition-site classification
@@ -372,33 +432,10 @@ impl Interpreter {
             // never a caller's `my &name` (#10997).
             compiler.lexical_scope_known = true;
         }
-        let scope = if let Some(frame) = self.routine_stack.last() {
-            // Set enclosing_package to the clean package name so that
-            // $?PACKAGE resolves to the package, not the mangled routine
-            // scope (e.g., "PackageTest" instead of "PackageTest::&pkg").
-            // An `EVAL $code, context => $ctx` compiles as if it stood at
-            // `$ctx`, whose package `builtin_eval` already made current: a
-            // package the code declares (`throws-like 'package A { }'`) is the
-            // caller's, not the EVALing routine's (#18480).
-            compiler.enclosing_package = Some(
-                if is_eval_unit && self.pending_eval_context_routine.is_some() {
-                    self.current_package()
-                } else {
-                    frame.package.resolve()
-                },
-            );
-            format!("{}::&{}", frame.package, frame.name)
-        } else {
-            self.current_package()
-        };
-        compiler.set_current_package(scope);
-        // Resolve distribution context for $?DISTRIBUTION
-        compiler.current_distribution = self.module.current_distribution.clone().or_else(|| {
-            self.module
-                .world.package_distributions.read()
-                .get(&self.current_package())
-                .cloned()
-        });
+        let package = self.carrier_package_context(is_eval_unit);
+        compiler.enclosing_package = package.enclosing_package;
+        compiler.set_current_package(package.scope);
+        compiler.current_distribution = package.distribution;
         // ADR-0106 Slice 0: stamp the chunks this compile produces with the unit
         // they belong to. `?FILE` already names it in every case: the script or
         // module for an ordinary closure/sub body recompiled here, and the
@@ -652,22 +689,12 @@ impl Interpreter {
     ) -> CarrierCompileCtxKey {
         let ambient = self.carrier_ambient_routineness(is_eval_unit);
         let return_routineness = routineness.filter(|_| !is_eval_unit);
-        let scope = if let Some(frame) = self.routine_stack.last() {
-            format!("{}::&{}", frame.package, frame.name)
-        } else {
-            self.current_package()
-        };
-        let distribution = self.module.current_distribution.clone().or_else(|| {
-            self.module
-                .world.package_distributions.read()
-                .get(&self.current_package())
-                .cloned()
-        });
+        let package = self.carrier_package_context(is_eval_unit);
         CarrierCompileCtxKey {
             is_eval_unit,
             in_routine: ambient.is_routine,
             return_routineness,
-            scope,
+            scope: package.scope,
             sigilless: seeds.map_or_else(Vec::new, |seeds| seeds.sigilless.clone()),
             placeholder_params: seeds.map_or_else(Vec::new, |seeds| seeds.placeholder_params.clone()),
             import_chain: if !is_eval_unit {
@@ -675,7 +702,7 @@ impl Interpreter {
             } else {
                 Vec::new()
             },
-            distribution,
+            distribution: package.distribution,
             eval_context_routine: if is_eval_unit {
                 self.pending_eval_context_routine
             } else {

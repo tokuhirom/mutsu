@@ -12,12 +12,15 @@ impl Interpreter {
     /// defining unit is worth carrying).
     // Cost: O(n + t), n = pattern length, t = nodes of its source tree.
     pub(super) fn regex_literal_facts_of(base: &Value) -> crate::opcode::RegexLiteralFacts {
-        let ValueView::Regex(p) = base.view() else {
-            return crate::opcode::RegexLiteralFacts::default();
+        let view = base.view();
+        let pattern = match &view {
+            ValueView::Regex(p) => p.as_str(),
+            ValueView::RegexWithAdverbs(a) => a.pattern.as_str(),
+            _ => return crate::opcode::RegexLiteralFacts::default(),
         };
-        let has_eval_block = p.contains("<{");
-        let has_code = has_eval_block || p.contains("$(") || {
-            let b = p.as_bytes();
+        let has_eval_block = pattern.contains("<{");
+        let has_code = has_eval_block || pattern.contains("$(") || {
+            let b = pattern.as_bytes();
             b.iter().enumerate().any(|(i, &c)| {
                 c == b'{'
                     && b.get(i + 1)

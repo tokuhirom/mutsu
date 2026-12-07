@@ -54,6 +54,7 @@ impl Interpreter {
             const_idx,
             topic: None,
             captures,
+            ..
         }) = code.ops.get(rhs_start)
         else {
             return Ok(false);
@@ -92,7 +93,9 @@ impl Interpreter {
         // (the Match does not hold its regex), so match the constant itself.
         // One that captures only set locals has them installed straight from
         // their slots (`pure_regex_direct_captures`).
-        let direct = if captures.is_empty() {
+        let direct = if facts.has_code {
+            None
+        } else if captures.is_empty() {
             Some((None, None))
         } else {
             self.pure_regex_direct_captures(code, literal, captures, facts)
