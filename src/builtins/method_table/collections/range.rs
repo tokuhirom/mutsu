@@ -3,8 +3,12 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::rng::builtin_rand;
+use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
+
+mod coercion;
+pub(crate) use coercion::{list, listify, numeric, numeric_coercion};
 
 macro_rules! row {
     ($name:literal, $handler:expr) => {
@@ -36,6 +40,14 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("is-int", is_int),
     row!("infinite", infinite),
     row!("int-bounds", int_bounds),
+    MethodRow {
+        owner: "Range",
+        name: "int-bounds",
+        arity: 2,
+        handler: Handler::Interp(int_bounds_rw),
+        flags: RowFlags::ANY_ARGS,
+        named: &[],
+    },
     row!("rand", rand),
     // `in-range($got)` and `in-range($got, $what)`: the argument is any value
     // the range can be compared with, so any plain argument is admitted.
@@ -151,9 +163,7 @@ pub(crate) fn infinite(target: &Value, _args: &[Value]) -> Option<Result<Value, 
 
 /// `Range.int-bounds`, the zero-argument candidate: the `(from, to)` List, or
 /// a failure when the range has no integer bounds (an infinite or `Whatever`
-/// end, a `Str` range, a fractional lower bound). The two-argument
-/// `int-bounds($from is rw, $to is rw --> Bool)` candidate needs the caller's
-/// containers, so the VM serves it (`vm/vm_range_int_bounds.rs`), not a row.
+/// end, a `Str` range, a fractional lower bound).
 // Cost: O(1) for an `Int` range, O(d) for big endpoints, d = digits.
 pub(crate) fn int_bounds(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if !target.is_range() {
@@ -165,6 +175,21 @@ pub(crate) fn int_bounds(target: &Value, _args: &[Value]) -> Option<Result<Value
             None => Err(RuntimeError::new("Cannot determine integer bounds")),
         },
     )
+}
+
+/// The two-argument candidate writes the bounds through the call site's
+/// argument sources. Its interpreter row shares the bound calculation with
+/// the zero-argument candidate.
+// Cost: O(d), d = digits in the Range endpoints.
+fn int_bounds_rw(
+    interp: &mut Interpreter,
+    target: &Value,
+    _args: &[Value],
+    _named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    target
+        .is_range()
+        .then(|| interp.range_int_bounds_rw(target))
 }
 
 /// `Range.rand`: a `Num` in the range, and a failure for a range whose
@@ -442,110 +467,4 @@ pub(crate) fn minmax(target: &Value, _args: &[Value]) -> Option<Result<Value, Ru
             "Cannot return minmax on Range with excluded ends",
         ))),
     }
-}
-
-/// `Range.Numeric` (and `.Int`, `.Real`, `.Num` through the cascade): the
-/// number of elements. An unbounded range yields `Inf` for the real-valued
-/// coercions and fails for `.Int`. `target` is a Range.
-// Cost: O(1) for an Int range or Int/BigInt endpoints, O(e) otherwise.
-pub(crate) fn numeric_coercion(target: &Value, method: &str) -> Result<Value, RuntimeError> {
-    if crate::builtins::methods_0arg::is_infinite_range(target) {
-        return if method == "Int" {
-            Err(RuntimeError::new("Cannot convert Inf to Int".to_string()))
-        } else {
-            Ok(Value::num(f64::INFINITY))
-        };
-    }
-    // An Int/BigInt-ended range counts from its endpoints (no expansion cap).
-    if let ValueView::GenericRange { start, end, .. } = target.view()
-        && matches!(start.view(), ValueView::Int(_) | ValueView::BigInt(_))
-        && matches!(end.view(), ValueView::Int(_) | ValueView::BigInt(_))
-    {
-        let exact = crate::value::radix_numeric::coerce_to_numeric(target.clone());
-        return Ok(if method == "Num" {
-            Value::num(exact.to_f64())
-        } else {
-            exact
-        });
-    }
-    let count = match target.view() {
-        ValueView::Range(s, e) => (e - s + 1).max(0),
-        ValueView::RangeExcl(s, e) | ValueView::RangeExclStart(s, e) => (e - s).max(0),
-        ValueView::RangeExclBoth(s, e) => (e - s - 1).max(0),
-        // GenericRange (e.g. Rat endpoints `1.5..5.5`) has no closed-form count;
-        // materialize it the same way `.elems` does.
-        _ => crate::runtime::utils::value_to_list(target).len() as i64,
-    };
-    Ok(if method == "Num" {
-        Value::num(count as f64)
-    } else {
-        Value::int(count)
-    })
-}
-
-/// `Range.Numeric`.
-// Cost: see [`numeric_coercion`].
-pub(crate) fn numeric(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    target
-        .is_range()
-        .then(|| numeric_coercion(target, "Numeric"))
-}
-
-/// `Range.list` (and `.Array`, through [`listify`]'s cascade caller):
-/// the elements. An unbounded range stays lazy: a lazy List for `.list`, a
-/// lazy Array for `.Array` (Rakudo: `(1..*).list.^name` is `List`,
-/// `(1.5..*).Array.is-lazy`). `want_array` makes the result a real `@`-sigiled
-/// Array whose aggregate elements are itemized.
-// Cost: O(1) for an unbounded range; O(e) otherwise, e = elements.
-pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, RuntimeError>> {
-    // ADR-0040 slice 2: `.Array` builds a REAL Array, whose elements are
-    // `Scalar` containers, so aggregates itemize on the way in. `.list` builds
-    // a List, whose elements are not containers, so it must not.
-    let wrap = |items: Vec<Value>| {
-        if want_array {
-            crate::runtime::utils::itemize_real_array_elements(Value::real_array(items))
-        } else {
-            Value::array(items)
-        }
-    };
-    if let Some(ll) = crate::runtime::unbounded_range::lazy_list(target) {
-        // `.Array` of an unbounded range is an Array whose lazy tail is the
-        // range's sequence (ADR-19760); `.List` stays the list.
-        return Some(Ok(if want_array {
-            Value::lazy_tailed_array_of(ll)
-        } else {
-            Value::lazy_list(crate::gc::Gc::new(ll.with_list_context()))
-        }));
-    }
-    // An open end of an Int range (`i64::MIN`/`MAX`) becomes a lazy array
-    // (supports indexing; `.Capture` on it throws).
-    let open = |a: i64, b: i64| b == i64::MAX || a == i64::MIN;
-    match target.view() {
-        ValueView::Range(a, b) if open(a, b) => {
-            Some(Ok(crate::runtime::utils::coerce_to_array(target.clone())))
-        }
-        ValueView::Range(a, b) => Some(Ok(wrap((a..=b).map(Value::int).collect()))),
-        ValueView::RangeExcl(a, b) if open(a, b) => {
-            Some(Ok(crate::runtime::utils::coerce_to_array(target.clone())))
-        }
-        ValueView::RangeExcl(a, b) => Some(Ok(wrap((a..b).map(Value::int).collect()))),
-        ValueView::RangeExclStart(a, b) if open(a, b) => {
-            Some(Ok(crate::runtime::utils::coerce_to_array(target.clone())))
-        }
-        ValueView::RangeExclStart(a, b) => Some(Ok(wrap((a + 1..=b).map(Value::int).collect()))),
-        ValueView::RangeExclBoth(a, b) if open(a, b) => {
-            Some(Ok(crate::runtime::utils::coerce_to_array(target.clone())))
-        }
-        ValueView::RangeExclBoth(a, b) => Some(Ok(wrap((a + 1..b).map(Value::int).collect()))),
-        ValueView::GenericRange { .. } => {
-            Some(Ok(wrap(crate::runtime::utils::value_to_list(target))))
-        }
-        _ => None,
-    }
-}
-
-/// `Range.list`.
-// Cost: see [`listify`].
-pub(crate) fn list(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    listify(target, false)
 }

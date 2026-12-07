@@ -334,13 +334,6 @@ impl Interpreter {
         if self.native_receiver_guard(target, method_name) {
             return None;
         }
-        // `Range.int-bounds($from is rw, $to is rw --> Bool)`: writes the bounds
-        // into the caller's containers, so it needs `&mut self` and the call
-        // site's arg-source names (see `vm/vm_range_int_bounds.rs`). The
-        // zero-argument candidate stays in the pure arity cascade below.
-        if Self::is_range_int_bounds_rw(target, method_name, args) {
-            return Some(self.range_int_bounds_rw(target));
-        }
         // A named argument the method does not accept must not be counted as a
         // positional: the cascade below picks its arm by `args.len()` and then
         // indexes `args[0]`/`args[1]`, so an undeclared `Pair` would be numified
