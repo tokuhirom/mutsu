@@ -32,6 +32,9 @@ pub(crate) const INCDEC_NAMED_SUB: &str = "__mutsu_incdec_named_sub_lvalue";
 pub(crate) const INDEX_ASSIGN_METHOD: &str = "__mutsu_index_assign_method_lvalue";
 /// `$obj.method(...)[$i]:delete`.
 pub(crate) const INDEX_DELETE_METHOD: &str = "__mutsu_index_delete_method_lvalue";
+/// The assigned value's position in an [`ASSIGN_METHOD`] call. The VM uses
+/// this to align its parallel compile-time source-name vector with the value.
+pub(crate) const ASSIGN_METHOD_VALUE_ARG_INDEX: usize = 3;
 
 use crate::ast::Expr;
 use crate::symbol::Symbol;
@@ -206,7 +209,7 @@ pub(crate) enum LvalueCall<'a> {
 
 /// Read the call `callee(args)` as a write-through call, `None` when the callee
 /// is no such name or the argument count does not match the layout in the module
-/// docs (the index forms are read by the VM from run-time values, not here).
+/// docs (the index forms use [`classify_values`] after evaluation).
 // Cost: O(1).
 pub(crate) fn classify<'a>(callee: &str, args: &'a [Expr]) -> Option<LvalueCall<'a>> {
     match callee {
@@ -233,6 +236,142 @@ pub(crate) fn classify<'a>(callee: &str, args: &'a [Expr]) -> Option<LvalueCall<
             callable: &args[0],
             value: &args[2],
         })),
+        _ => None,
+    }
+}
+
+/// The run-time arguments of an [`ASSIGN_METHOD`] call.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ValueAssignMethodArgs<'a> {
+    pub(crate) invocant: &'a Value,
+    pub(crate) method: &'a Value,
+    pub(crate) method_args: &'a Value,
+    pub(crate) value: &'a Value,
+    pub(crate) target_var: Option<&'a Value>,
+    pub(crate) preserve_hash_entries: Option<&'a Value>,
+    pub(crate) dot_twigil: Option<&'a Value>,
+}
+
+/// The run-time arguments of an [`ASSIGN_NAMED_SUB`] or
+/// [`INCDEC_NAMED_SUB`] call.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ValueNamedSubArgs<'a> {
+    pub(crate) routine: &'a Value,
+    pub(crate) call_args: &'a Value,
+    pub(crate) last: &'a Value,
+    pub(crate) target_var: Option<&'a Value>,
+}
+
+/// The run-time arguments of an [`ASSIGN_CALLABLE`] call.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ValueCallableArgs<'a> {
+    pub(crate) callable: &'a Value,
+    pub(crate) call_args: &'a Value,
+    pub(crate) value: &'a Value,
+}
+
+/// The run-time arguments of an [`INDEX_ASSIGN_METHOD`] call.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ValueIndexAssignMethodArgs<'a> {
+    pub(crate) invocant: &'a Value,
+    pub(crate) method: &'a Value,
+    pub(crate) method_args: Option<&'a Value>,
+    pub(crate) index: &'a Value,
+    pub(crate) value: &'a Value,
+    pub(crate) target_var: &'a Value,
+    /// The position of `index` in the original slice, for the slice helper.
+    pub(crate) index_pos: usize,
+}
+
+/// The run-time arguments of an [`INDEX_DELETE_METHOD`] call.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ValueIndexDeleteMethodArgs<'a> {
+    pub(crate) invocant: &'a Value,
+    pub(crate) method: &'a Value,
+    pub(crate) index: &'a Value,
+    pub(crate) target_var: &'a Value,
+}
+
+/// A write-through call after its arguments have been evaluated by the VM.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ValueLvalueCall<'a> {
+    AssignMethod(ValueAssignMethodArgs<'a>),
+    AssignNamedSub(ValueNamedSubArgs<'a>),
+    AssignCallable(ValueCallableArgs<'a>),
+    IncDecNamedSub(ValueNamedSubArgs<'a>),
+    IndexAssignMethod(ValueIndexAssignMethodArgs<'a>),
+    IndexDeleteMethod(ValueIndexDeleteMethodArgs<'a>),
+}
+
+/// Name the evaluated arguments of one write-through call. A malformed
+/// argument count returns `None`; the runtime caller reports its own error.
+// Cost: O(1).
+pub(crate) fn classify_values<'a>(callee: &str, args: &'a [Value]) -> Option<ValueLvalueCall<'a>> {
+    match callee {
+        ASSIGN_METHOD if args.len() >= 4 => {
+            Some(ValueLvalueCall::AssignMethod(ValueAssignMethodArgs {
+                invocant: &args[0],
+                method: &args[1],
+                method_args: &args[2],
+                value: &args[3],
+                target_var: args.get(4),
+                preserve_hash_entries: args.get(5),
+                dot_twigil: args.get(6),
+            }))
+        }
+        ASSIGN_NAMED_SUB | INCDEC_NAMED_SUB if args.len() >= 3 => {
+            let named = ValueNamedSubArgs {
+                routine: &args[0],
+                call_args: &args[1],
+                last: &args[2],
+                target_var: args.get(3),
+            };
+            Some(if callee == ASSIGN_NAMED_SUB {
+                ValueLvalueCall::AssignNamedSub(named)
+            } else {
+                ValueLvalueCall::IncDecNamedSub(named)
+            })
+        }
+        ASSIGN_CALLABLE if args.len() >= 3 => {
+            Some(ValueLvalueCall::AssignCallable(ValueCallableArgs {
+                callable: &args[0],
+                call_args: &args[1],
+                value: &args[2],
+            }))
+        }
+        INDEX_ASSIGN_METHOD if args.len() >= 5 => {
+            let index_pos = if args.len() >= 6 { 3 } else { 2 };
+            Some(ValueLvalueCall::IndexAssignMethod(
+                ValueIndexAssignMethodArgs {
+                    invocant: &args[0],
+                    method: &args[1],
+                    method_args: (index_pos == 3).then_some(&args[2]),
+                    index: &args[index_pos],
+                    value: &args[index_pos + 1],
+                    target_var: &args[index_pos + 2],
+                    index_pos,
+                },
+            ))
+        }
+        INDEX_DELETE_METHOD if args.len() >= 4 => Some(ValueLvalueCall::IndexDeleteMethod(
+            ValueIndexDeleteMethodArgs {
+                invocant: &args[0],
+                method: &args[1],
+                index: &args[2],
+                target_var: &args[3],
+            },
+        )),
+        _ => None,
+    }
+}
+
+/// Position of the caller variable used by a method writeback, if any.
+// Cost: O(1).
+pub(crate) fn writeback_arg_index(callee: &str, argc: usize) -> Option<usize> {
+    match callee {
+        ASSIGN_METHOD => Some(4),
+        INDEX_ASSIGN_METHOD => Some(if argc >= 6 { 5 } else { 4 }),
+        INDEX_DELETE_METHOD => Some(3),
         _ => None,
     }
 }
@@ -310,3 +449,7 @@ mod tests {
         assert_eq!(ASSIGN_CALLABLE, "__mutsu_assign_callable_lvalue");
     }
 }
+
+#[cfg(test)]
+#[path = "lvalue_call/value_tests.rs"]
+mod value_tests;

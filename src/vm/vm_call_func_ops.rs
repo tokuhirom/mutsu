@@ -1877,18 +1877,31 @@ impl Interpreter {
         // compile-time source name is only known here, so keep what the
         // post-store share needs (`share_scalar_attr_store_with_source`).
         let attr_share = if name == crate::lvalue_call::ASSIGN_METHOD
-            && args.len() >= 4
-            && let Some(Some(source)) = arg_sources.as_ref().and_then(|s| s.get(3))
+            && let Some(crate::lvalue_call::ValueLvalueCall::AssignMethod(call)) =
+                crate::lvalue_call::classify_values(&name, &args)
+            && let Some(Some(source)) = arg_sources
+                .as_ref()
+                .and_then(|s| s.get(crate::lvalue_call::ASSIGN_METHOD_VALUE_ARG_INDEX))
             && (source.starts_with('@') || source.starts_with('%'))
         {
-            Some((source.clone(), args[..4].to_vec()))
+            Some((
+                source.clone(),
+                [
+                    call.invocant.clone(),
+                    call.method.clone(),
+                    call.method_args.clone(),
+                    call.value.clone(),
+                ],
+            ))
         } else {
             None
         };
         let package_index_lvalue = name == crate::lvalue_call::INDEX_ASSIGN_METHOD
-            && args
-                .first()
-                .is_some_and(|target| matches!(target.view(), ValueView::Package(_)));
+            && matches!(
+                crate::lvalue_call::classify_values(&name, &args),
+                Some(crate::lvalue_call::ValueLvalueCall::IndexAssignMethod(call))
+                    if matches!(call.invocant.view(), ValueView::Package(_))
+            );
         // Snapshot the target's CURRENT env value so the writeback below can tell
         // whether the lvalue builtin actually changed it. Some lvalue methods do
         // NOT write `env[target]` at all (`Failure.handled = True` only flips a
@@ -1932,12 +1945,13 @@ impl Interpreter {
         let result = match dispatched {
             Ok(v) => {
                 if let Some((source, share_args)) = attr_share {
+                    let [invocant, method, method_args, value] = &share_args;
                     self.share_scalar_attr_store_with_source(
                         code,
-                        &share_args[0],
-                        &share_args[1],
-                        &share_args[2],
-                        &share_args[3],
+                        invocant,
+                        method,
+                        method_args,
+                        value,
                         &source,
                     );
                 }
@@ -2436,8 +2450,9 @@ impl Interpreter {
         // it here, the same way an ordinary call to `f(...)` does a few hundred
         // lines above, and hand the callable form the value.
         if name == crate::lvalue_call::ASSIGN_NAMED_SUB
-            && args.len() >= 3
-            && let Some(callee) = args[0].as_str()
+            && let Some(crate::lvalue_call::ValueLvalueCall::AssignNamedSub(call)) =
+                crate::lvalue_call::classify_values(name, &args)
+            && let Some(callee) = call.routine.as_str()
         {
             let ampname = format!("&{}", callee);
             if let Some(callable) = self
@@ -2450,8 +2465,8 @@ impl Interpreter {
                     )
                 })
             {
-                let call_args = Self::sub_call_args_from_value(args.get(1));
-                let value = args[2].clone();
+                let call_args = Self::sub_call_args_from_value(Some(call.call_args));
+                let value = call.last.clone();
                 let result = loan_env!(
                     self,
                     assign_callable_lvalue_with_values(callable, call_args, value)

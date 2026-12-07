@@ -870,36 +870,44 @@ impl Interpreter {
         }
     }
 
+    // Cost: O(p + c), p = call arguments, c = invoked routine and store cost.
     pub(super) fn builtin_assign_named_sub_lvalue(
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if args.len() < 3 {
+        let Some(crate::lvalue_call::ValueLvalueCall::AssignNamedSub(call)) =
+            crate::lvalue_call::classify_values(crate::lvalue_call::ASSIGN_NAMED_SUB, args)
+        else {
             return Err(RuntimeError::new(
                 "__mutsu_assign_named_sub_lvalue expects name, call args, and value",
             ));
-        }
-        let name = args[0].to_string_value();
-        let call_args = Self::sub_call_args_from_value(args.get(1));
-        let value = args[2].clone();
+        };
+        let name = call.routine.to_string_value();
+        let call_args = Self::sub_call_args_from_value(Some(call.call_args));
+        let value = call.last.clone();
         // The compiler appends the first argument's variable name for
         // `substr-rw` / `subbuf-rw` (`named_sub_lvalue_with_target_var`).
-        let target_var = args.get(3).and_then(|v| v.as_str().map(str::to_string));
+        let target_var = call
+            .target_var
+            .and_then(|v| v.as_str().map(str::to_string));
         self.assign_named_sub_lvalue_hinted(&name, call_args, value, target_var)
     }
 
+    // Cost: O(p + c), p = call arguments, c = invoked callable and store cost.
     pub(super) fn builtin_assign_callable_lvalue(
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if args.len() < 3 {
+        let Some(crate::lvalue_call::ValueLvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify_values(crate::lvalue_call::ASSIGN_CALLABLE, args)
+        else {
             return Err(RuntimeError::new(
                 "__mutsu_assign_callable_lvalue expects callable, call args, and value",
             ));
-        }
-        let callable = args[0].clone();
-        let call_args = Self::sub_call_args_from_value(args.get(1));
-        let value = args[2].clone();
+        };
+        let callable = call.callable.clone();
+        let call_args = Self::sub_call_args_from_value(Some(call.call_args));
+        let value = call.value.clone();
         self.assign_callable_lvalue_with_values(callable, call_args, value)
     }
 

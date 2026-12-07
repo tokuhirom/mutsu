@@ -38,7 +38,7 @@ Three steps, one PR each; this ADR is accepted per step, the first being ready n
    ratchet in `check-frontend-debt` counts quoted spellings outside the module; its ceiling is 0.
    No behaviour change and no precompilation-cache bump (the name is serialized, its value is
    unchanged).
-2. **One constructor and one reader.** (Constructors landed for all six forms. The compile-side reader landed too: `lvalue_call::classify` answers an `LvalueCall` with named arguments for the assign-method, assign-named-sub, assign-callable and incdec forms, and the compiler, the TRIR front end and `rakuast/assign_writeback.rs` use it instead of `args[n]`. The VM and the runtime builtins read run-time values and the two index forms, which are next.) `lvalue_call` gains constructors for each form
+2. **One constructor and one reader.** Constructors landed for all six forms. The compile-side reader, `lvalue_call::classify`, answers an `LvalueCall` with named arguments for the assign-method, assign-named-sub, assign-callable and incdec forms. The VM and builtins use `classify_values` for the evaluated arguments and both index forms. `lvalue_call` gains constructors for each form
    (`method(invocant, name, args, value)`) and a classifier returning the form and a typed view of the
    arguments, so the argument order is written once and a consumer reads `view.value()` rather than
    `args[3]`. The producers (`parser`, `rakuast/assign_writeback.rs`, `assign_target.rs`,
@@ -56,3 +56,15 @@ Three steps, one PR each; this ADR is accepted per step, the first being ready n
   reviewable and lets the compiler, not `grep`, find every site.
 - `__mutsu_star_lvalue_rhs` and `__mutsu_logical_lvalue_<n>` (a temporary name) are a different family
   (compiler-internal temporaries) and are not decided here.
+
+## 4. Step 2b: evaluated argument reader
+
+`classify_values` names the evaluated `Value` arguments of all six forms. The VM's
+named-sub lexical-call route and scalar attribute sharing, and the runtime
+builtins, read the views rather than duplicating argument indices. The index
+assignment view records whether method arguments are present and the index's
+position, because the slice helper still receives the original argument list.
+`writeback_arg_index` owns the three caller-variable positions used by the VM
+and TRIR. The compiler-side `Expr` classifier remains the reader before
+evaluation. Neither call spelling nor its serialized shape changes in this
+step; step 3 is the remaining typed `Expr` variant and cache-format bump.
