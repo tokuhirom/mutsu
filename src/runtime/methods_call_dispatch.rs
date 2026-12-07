@@ -746,7 +746,7 @@ impl Interpreter {
         // Operations that need the full (finite) list cannot run on a lazy or
         // infinite source: throw X::Cannot::Lazy instead of hanging while
         // materializing it, matching raku.
-        if let Some(err) = Self::lazy_guard_error(method, &target) {
+        if let Some(err) = crate::builtins::method_table::lazy_refusal_error(method, &target) {
             return Err(err);
         }
         // Seq reification/consumption (ADR-0034 §2.3): reify (in place) or

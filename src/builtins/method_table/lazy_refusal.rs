@@ -10,9 +10,68 @@
 
 use crate::runtime::Interpreter;
 use crate::runtime::utils::{cannot_lazy_exception, cannot_lazy_failure_onto};
+use crate::symbol::Symbol;
 use crate::value::{LazyList, RuntimeError, Value};
+use std::sync::OnceLock;
 
 type Answer = Option<Result<Value, RuntimeError>>;
+
+/// A receiver-state refusal attached to a method name. These are checked
+/// before the ordinary row on a lazy receiver, including when a method call
+/// enters through the interpreter or a routine enters through the sub form.
+struct RefusalRow {
+    name: &'static str,
+    onto: Option<&'static str>,
+}
+
+static REFUSALS: &[RefusalRow] = &[
+    RefusalRow {
+        name: "categorize",
+        onto: Some("Hash[Any,Mu]"),
+    },
+    RefusalRow {
+        name: "classify",
+        onto: Some("Hash[Any,Mu]"),
+    },
+    RefusalRow {
+        name: "combinations",
+        onto: None,
+    },
+    RefusalRow {
+        name: "permutations",
+        onto: None,
+    },
+    RefusalRow {
+        name: "sort",
+        onto: None,
+    },
+];
+
+/// The one indexed receiver-state decision for the eager methods that reject
+/// an unbounded source. A non-lazy receiver does not need a name lookup.
+// Cost: O(1) after the first name lookup per thread, plus one lazy-state probe.
+pub(crate) fn error(method: &str, target: &Value) -> Option<RuntimeError> {
+    if !Interpreter::is_lazy_for_coerce(target) {
+        return None;
+    }
+    let method = Symbol::intern(method);
+    let name_index = super::table::name_index(method)?;
+    static ROW_IDS: OnceLock<Vec<u8>> = OnceLock::new();
+    let row_ids = ROW_IDS.get_or_init(|| {
+        let mut ids = vec![u8::MAX; super::table_const::NAMES.len()];
+        for (id, refusal) in REFUSALS.iter().enumerate() {
+            if let Ok(index) = super::table_const::NAMES.binary_search(refusal.name) {
+                ids[index] = id as u8;
+            }
+        }
+        ids
+    });
+    let row = REFUSALS.get(*row_ids.get(name_index)? as usize)?;
+    Some(match row.onto {
+        Some(onto) => RuntimeError::cannot_lazy_with_action(row.name, onto),
+        None => RuntimeError::cannot_lazy(row.name),
+    })
+}
 
 /// The type a lazy receiver reports (`Seq`, `List` or `Array`), which
 /// Rakudo names as the type the refused method would reify onto.
