@@ -6134,3 +6134,19 @@ pure exception rows because it runs before those rows for an inherited
 receiver. Both dispatch entries now ask the same catalog instead of calling
 the implementation directly. Quoted method names and user overrides remain
 covered by `t/exceptions/exception-adhoc-subclass-payload.t`.
+
+### 9.215 Slice 5: positional late rows carry the selected operation (2026-12-07)
+
+`refactor/11276-residual-owner-rows` removes a second name dispatch inside
+`array_pos_late`. The five `Any` positional late rows already select
+`AT-POS`, `EXISTS-POS`, `ASSIGN-POS`, `BIND-POS`, and `DELETE-POS`; their
+handlers now pass an `ArrayPosMethod` value to the shared implementation.
+The `is Array` base candidate of `BIND-POS` passes the same operation directly.
+This deletes seven quoted method-name arms while retaining the one
+implementation of multidimensional bounds, holes, native-array refusals, and
+in-place element writes. Dynamic method names still select the correct row,
+as pinned in `t/collections/array/array-pos-methods-store-in-place.t`.
+
+The quoted-arm report also counts date format labels, encoding names, and
+argument keys as method names. Their totals are not a migration target;
+inspect each remaining arm before selecting a deletion unit.
