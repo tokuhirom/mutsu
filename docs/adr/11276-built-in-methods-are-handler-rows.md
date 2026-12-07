@@ -6095,3 +6095,14 @@ expansion. No second implementation of either operation was added. The VM's
 two method-name gates are removed, and
 `t/types/any-list-view-preemptive-rows.t` pins user overrides, delegation,
 Iterable expansion, and ordinary receiver answers.
+
+### 9.212 Slice 5: Hash list element cells are owner rows (2026-12-07)
+
+`refactor/11276-receiver-gate-rows` removes the VM's `list`/`List` name
+interceptor for a mutable Hash. The existing `Map` owner rows now expose
+Hash element cells in Pairs, so assigning through a Pair's value updates the
+Hash. Immutable Maps and bare-valued hashes retain their bare values. The
+element-cell producer is shared with the Hash `pairs` VM lane. This preserves
+the declaring owner Rakudo reports for both methods.
+`t/collections/hash/hash-list-element-rows.t` pins cell aliasing, dynamic
+method names, Map inheritance, and subclass method precedence.

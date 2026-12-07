@@ -264,13 +264,35 @@ pub(crate) fn list_pairs(map: &crate::value::HashData) -> Vec<Value> {
 }
 
 /// `Map.list` and `Map.List`: a Hash is its pairs (`%h.List` is `(:a(1),)`,
-/// not `({:a(1)},)`).
-// Cost: O(e), e = entries.
+/// not `({:a(1)},)`). A mutable Hash exposes its element cells; an immutable
+/// Map and a bare-valued hash keep their values bare.
+// Cost: O(e + k), e = entries, k = total key bytes for a mutable Hash.
 pub(crate) fn list(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
-        ValueView::Hash(map) => Some(Ok(Value::array(list_pairs(&map)))),
+        ValueView::Hash(map) => Some(Ok(Value::array(
+            if map.declared_type.as_deref() != Some("Map") && !map.bare_values {
+                hash_element_pairs(target)?
+            } else {
+                list_pairs(&map)
+            },
+        ))),
         _ => None,
     }
+}
+
+/// A mutable Hash Pair keeps the element's own cell as its value.
+// Cost: O(e + k), e = entries, k = total key bytes.
+pub(crate) fn hash_element_pairs(target: &Value) -> Option<Vec<Value>> {
+    let cells = target.hash_element_cells(|key, cell| (key.to_string(), cell))?;
+    let ValueView::Hash(data) = target.view() else {
+        return None;
+    };
+    Some(
+        cells
+            .into_iter()
+            .map(|(key, cell)| Value::value_pair(data.typed_key(&key), cell))
+            .collect(),
+    )
 }
 
 /// `Map.hash`: `.hash` on a hash IS that hash in Associative context,
