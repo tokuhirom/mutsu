@@ -8,7 +8,7 @@ The campaign replaces the 2026-07 "add `nqp::` ops on demand only" rule
 op set is a threshold function, so the whole documented set is closed category
 by category instead of one op per failing dist.
 
-**Measured 2026-10-21** with
+**Measured 2026-12-07** with
 
 ```sh
 scripts/nqp-op-coverage.py --mutsu target/debug/mutsu > table.md
@@ -52,7 +52,7 @@ recorded under "Not applicable" with its reason, never stubbed.
 | HLL-Specific | 13 / 13 | 0 | #11504 |
 | Input/Output | 14 / 14 | 0 | #11501 |
 | Relational / Logic | 40 / 40 | 0 | #11491 |
-| NativeCall | 6 / 7 | 1 | #11504 |
+| NativeCall | 7 / 7 | 0 | #11504 |
 | Numeric | 17 / 17 | 0 | #11490 |
 | Objects | 31 / 31 | 0 | #11499 |
 | Parametric Extensions | 5 / 5 | 0 | #11499 |
@@ -68,11 +68,10 @@ recorded under "Not applicable" with its reason, never stubbed.
 | Unicode Properties | 8 / 8 | 0 | #11495 |
 | Miscellaneous | 4 / 4 | 0 | #11499 |
 | Rakudo p6* (HLL) | 25 / 26 | 1 | #11505 |
-| **Total** | **570 / 575** | **5** | |
+| **Total** | **571 / 575** | **4** | |
 
 ## Missing ops by category
 
-- **NativeCall** (#11504): `nativecallinvoke`
 - **Profiling** (#11504): `mvmendprofile`, `mvmstartprofile`
 - **Serialization context** (#11504): `forceouterctx`
 - **Rakudo p6* (HLL)** (#11505): `p6staticouter`

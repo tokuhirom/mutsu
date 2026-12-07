@@ -1,6 +1,6 @@
-//! The six `nqp::` ops that are MoarVM's FFI layer (ADR-11203 §2.3, #11211):
+//! The seven `nqp::` ops that are MoarVM's FFI layer (ADR-11203 §2.3, #11211):
 //! `buildnativecall`, `nativecall`, `nativecallcast`, `nativecallsizeof`,
-//! `nativecallglobal` and `nativecallrefresh`.
+//! `nativecallglobal`, `nativecallinvoke` and `nativecallrefresh`.
 //!
 //! Upstream `NativeCall.rakumod` does all its Raku-level work itself (reading
 //! the routine's signature, choosing a type code per parameter, guessing the
@@ -57,6 +57,10 @@ impl Interpreter {
             // boxing the C return value as `$rettype`.
             // Cost: O(p + n), p = arguments, n = bytes marshalled (strings, CArrays); plus the C call itself.
             "nativecall" => self.nqp_nativecall(args),
+            // The lower-level form takes already decontainerized arguments.
+            // Both forms have the same callsite, marshalling, and return path.
+            // Cost: O(p + n), p = arguments, n = bytes marshalled (strings, CArrays); plus the C call itself.
+            "nativecallinvoke" => self.nqp_nativecall(args),
             // nqp::nativecallcast($target, $box-type, $source): reinterpret the
             // C address `$source` carries as `$target` (a scalar type reads
             // through it, a pointer-shaped type wraps it). `$box-type` is what

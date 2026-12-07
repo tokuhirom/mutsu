@@ -102,7 +102,7 @@ pub(crate) enum NqpOpTable {
 /// SORTED BY NAME — [`nqp_op_id`] binary-searches it, and an id IS an index
 /// into it. Ids are therefore not stable across edits to this list; nothing
 /// persists one (bytecode is compiled per run), but do not write one down.
-const NQP_OPS: [(&str, NqpOpTable); 535] = [
+const NQP_OPS: [(&str, NqpOpTable); 536] = [
     ("abs_I", NqpOpTable::Value),
     ("abs_i", NqpOpTable::Value),
     ("abs_n", NqpOpTable::Value),
@@ -461,6 +461,7 @@ const NQP_OPS: [(&str, NqpOpTable); 535] = [
     ("nativecall", NqpOpTable::Native),
     ("nativecallcast", NqpOpTable::Native),
     ("nativecallglobal", NqpOpTable::Native),
+    ("nativecallinvoke", NqpOpTable::Native),
     ("nativecallrefresh", NqpOpTable::Native),
     ("nativecallsizeof", NqpOpTable::Native),
     ("neg_I", NqpOpTable::Value),
