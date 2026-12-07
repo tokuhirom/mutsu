@@ -1,10 +1,9 @@
 //! The write-through calls the front ends lower an assignment to (ADR-17198).
 //!
-//! A write through a method call, a named routine or a callable is carried as a
-//! call whose callee is one of these names, and the compiler, the VM and the
-//! runtime builtins recognise it by that name. The names are executable IR, so
-//! they are defined once, here, and every producer and consumer spells them
-//! through these constants (`make check-frontend-debt` counts a quoted
+//! A write through a method call, a named routine or a callable is carried as
+//! [`Expr::LvalueCall`]. The compiler maps its typed form to the existing
+//! bytecode call; the VM and runtime builtins use these names as entry points.
+//! The names are defined once here (`make check-frontend-debt` counts a quoted
 //! spelling outside this file).
 //!
 //! The argument layouts, which the consumers rely on:
@@ -37,8 +36,31 @@ pub(crate) const INDEX_DELETE_METHOD: &str = "__mutsu_index_delete_method_lvalue
 pub(crate) const ASSIGN_METHOD_VALUE_ARG_INDEX: usize = 3;
 
 use crate::ast::Expr;
-use crate::symbol::Symbol;
 use crate::value::Value;
+
+/// The write-through operation carried by an internal expression.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum LvalueCallForm {
+    AssignMethod,
+    AssignNamedSub,
+    AssignCallable,
+    IncDecNamedSub,
+    IndexAssignMethod,
+    IndexDeleteMethod,
+}
+
+impl LvalueCallForm {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::AssignMethod => ASSIGN_METHOD,
+            Self::AssignNamedSub => ASSIGN_NAMED_SUB,
+            Self::AssignCallable => ASSIGN_CALLABLE,
+            Self::IncDecNamedSub => INCDEC_NAMED_SUB,
+            Self::IndexAssignMethod => INDEX_ASSIGN_METHOD,
+            Self::IndexDeleteMethod => INDEX_DELETE_METHOD,
+        }
+    }
+}
 
 /// The optional trailing arguments of an [`ASSIGN_METHOD`] call (ADR-17198).
 #[derive(Clone, Debug, Default)]
@@ -54,12 +76,8 @@ pub(crate) struct AssignMethodHints {
     pub(crate) dot_twigil: bool,
 }
 
-fn call(callee: &str, args: Vec<Expr>) -> Expr {
-    Expr::Call {
-        name: Symbol::intern(callee),
-        args,
-        listop: false,
-    }
+fn call(form: LvalueCallForm, args: Vec<Expr>) -> Expr {
+    Expr::LvalueCall { form, args }
 }
 
 /// An [`ASSIGN_METHOD`] call. The layout is `invocant, method, [method
@@ -89,14 +107,14 @@ pub(crate) fn assign_method(
     if hints.dot_twigil {
         args.push(Expr::Literal(Value::TRUE));
     }
-    call(ASSIGN_METHOD, args)
+    call(LvalueCallForm::AssignMethod, args)
 }
 
 /// An [`ASSIGN_NAMED_SUB`] call: `routine(call arguments) = value`.
 // Cost: O(n), n = size of the arguments.
 pub(crate) fn assign_named_sub(routine: String, call_args: Vec<Expr>, value: Expr) -> Expr {
     call(
-        ASSIGN_NAMED_SUB,
+        LvalueCallForm::AssignNamedSub,
         vec![
             Expr::Literal(Value::str(routine)),
             Expr::ArrayLiteral(call_args),
@@ -109,7 +127,7 @@ pub(crate) fn assign_named_sub(routine: String, call_args: Vec<Expr>, value: Exp
 // Cost: O(n), n = size of the arguments.
 pub(crate) fn assign_callable(callable: Expr, call_args: Vec<Expr>, value: Expr) -> Expr {
     call(
-        ASSIGN_CALLABLE,
+        LvalueCallForm::AssignCallable,
         vec![callable, Expr::ArrayLiteral(call_args), value],
     )
 }
@@ -119,7 +137,7 @@ pub(crate) fn assign_callable(callable: Expr, call_args: Vec<Expr>, value: Expr)
 // Cost: O(n), n = size of the arguments.
 pub(crate) fn incdec_named_sub(routine: String, call_args: Vec<Expr>, op_label: &str) -> Expr {
     call(
-        INCDEC_NAMED_SUB,
+        LvalueCallForm::IncDecNamedSub,
         vec![
             Expr::Literal(Value::str(routine)),
             Expr::ArrayLiteral(call_args),
@@ -145,7 +163,7 @@ pub(crate) fn index_assign_method(
         args.push(Expr::BracketArray(method_args.to_vec(), false));
     }
     args.extend([index, value, Expr::Literal(Value::str(writeback))]);
-    call(INDEX_ASSIGN_METHOD, args)
+    call(LvalueCallForm::IndexAssignMethod, args)
 }
 
 /// An [`INDEX_DELETE_METHOD`] call: `invocant.method[index]:delete`, written
@@ -158,7 +176,7 @@ pub(crate) fn index_delete_method(
     writeback: String,
 ) -> Expr {
     call(
-        INDEX_DELETE_METHOD,
+        LvalueCallForm::IndexDeleteMethod,
         vec![
             invocant,
             Expr::Literal(Value::str(method.to_string())),
@@ -402,7 +420,7 @@ mod tests {
     #[test]
     fn the_reader_names_the_arguments_each_constructor_wrote() {
         let lit = |text: &str| Expr::Literal(Value::str(text.to_string()));
-        let Expr::Call { name, args, .. } = assign_method(
+        let Expr::LvalueCall { form, args } = assign_method(
             lit("inv"),
             lit("meth"),
             vec![lit("a")],
@@ -414,7 +432,7 @@ mod tests {
         ) else {
             panic!("a call");
         };
-        let Some(LvalueCall::AssignMethod(view)) = classify(name.resolve().as_str(), &args) else {
+        let Some(LvalueCall::AssignMethod(view)) = classify(form.name(), &args) else {
             panic!("an assign-method call");
         };
         assert!(matches!(view.invocant, Expr::Literal(v) if v.as_str() == Some("inv")));
@@ -422,13 +440,12 @@ mod tests {
         assert!(matches!(view.method_args, Expr::ArrayLiteral(items) if items.len() == 1));
         assert!(matches!(view.value, Expr::Literal(v) if v.as_str() == Some("val")));
 
-        let Expr::Call { name, args, .. } =
+        let Expr::LvalueCall { form, args } =
             assign_named_sub("f".to_string(), vec![lit("a")], lit("v"))
         else {
             panic!("a call");
         };
-        let Some(LvalueCall::AssignNamedSub(view)) = classify(name.resolve().as_str(), &args)
-        else {
+        let Some(LvalueCall::AssignNamedSub(view)) = classify(form.name(), &args) else {
             panic!("an assign-named-sub call");
         };
         assert!(matches!(view.routine, Expr::Literal(v) if v.as_str() == Some("f")));
@@ -447,6 +464,32 @@ mod tests {
         assert_eq!(ASSIGN_METHOD, "__mutsu_assign_method_lvalue");
         assert_eq!(ASSIGN_NAMED_SUB, "__mutsu_assign_named_sub_lvalue");
         assert_eq!(ASSIGN_CALLABLE, "__mutsu_assign_callable_lvalue");
+    }
+
+    #[test]
+    fn constructors_preserve_typed_form_in_serialized_expr() {
+        let lit = || Expr::Literal(Value::NIL);
+        let forms = [
+            assign_method(lit(), lit(), vec![], lit(), AssignMethodHints::default()),
+            assign_named_sub("f".into(), vec![], lit()),
+            assign_callable(lit(), vec![], lit()),
+            incdec_named_sub("f".into(), vec![], "postfix:<++>"),
+            index_assign_method(lit(), "m", &[], lit(), lit(), "x".into()),
+            index_delete_method(lit(), "m", lit(), "x".into()),
+        ];
+        let expected = [
+            LvalueCallForm::AssignMethod,
+            LvalueCallForm::AssignNamedSub,
+            LvalueCallForm::AssignCallable,
+            LvalueCallForm::IncDecNamedSub,
+            LvalueCallForm::IndexAssignMethod,
+            LvalueCallForm::IndexDeleteMethod,
+        ];
+        for (expr, expected_form) in forms.iter().zip(expected) {
+            assert!(matches!(expr, Expr::LvalueCall { form, .. } if *form == expected_form));
+            let encoded = serde_json::to_value(expr).expect("serialize expression");
+            assert!(encoded.get("LvalueCall").is_some());
+        }
     }
 }
 

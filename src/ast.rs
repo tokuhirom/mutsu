@@ -2072,6 +2072,12 @@ pub(crate) enum Expr {
         /// listop, `Call::Name` otherwise).
         listop: bool,
     },
+    /// A write through a method, named routine or callable (ADR-17198).
+    /// The form is typed independently of the runtime builtin's name.
+    LvalueCall {
+        form: crate::lvalue_call::LvalueCallForm,
+        args: Vec<Expr>,
+    },
     Try {
         body: Vec<Stmt>,
         catch: Option<Vec<Stmt>>,

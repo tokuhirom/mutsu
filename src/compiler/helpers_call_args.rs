@@ -741,13 +741,9 @@ impl Compiler {
         // wrote. When both arms are native `is rw` parameters, run the
         // assignment inside whichever arm is chosen, then pass that arm's
         // reference on (the condition is evaluated exactly once).
-        if let Expr::Call {
-            name,
-            args,
-            listop: false,
-        } = arg
+        if let Expr::LvalueCall { form, args } = arg
             && let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
-                crate::lvalue_call::classify(name.resolve().as_str(), args)
+                crate::lvalue_call::classify(form.name(), args)
             && let Expr::Ternary {
                 cond,
                 then_expr,

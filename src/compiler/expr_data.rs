@@ -1137,7 +1137,7 @@ impl Compiler {
                     // container, and a later part must not see its write.
                     self.code.emit(OpCode::DerefContainer);
                 }
-                Expr::CallOn { .. } | Expr::Call { .. } => {
+                Expr::CallOn { .. } | Expr::Call { .. } | Expr::LvalueCall { .. } => {
                     self.compile_expr(part);
                     self.code.emit(OpCode::DerefContainer);
                 }
