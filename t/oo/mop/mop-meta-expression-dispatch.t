@@ -1,6 +1,6 @@
 use Test;
 
-plan 6;
+plan 7;
 
 class MetaExpr {
     method m { 42 }
@@ -12,6 +12,10 @@ is MetaExpr.new.^find_method('m').name, 'm', 'expression receiver finds a method
 is MetaExpr.new.^can('m').elems, 1, 'expression receiver checks a method';
 is MetaExpr.new.^find_method('absent').defined, False, 'missing method stays absent';
 my $object = MetaExpr.new;
+
+class MetaExprMixin { }
+role MetaExprExtra { method extra { 9 } }
+is MetaExprMixin.new.^mixin(MetaExprExtra).extra, 9, 'expression receiver mixes in a role';
 
 role MetaExprOverride {
     method find_method(Mu $type, $name, *%) { "role:$name" }
