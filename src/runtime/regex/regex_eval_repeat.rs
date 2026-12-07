@@ -37,7 +37,7 @@ impl Interpreter {
         }) {
             Ok(v) => v,
             Err(e) => {
-                Self::park_regex_code_error(e);
+                self.park_regex_code_error(e);
                 return None;
             }
         };

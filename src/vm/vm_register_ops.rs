@@ -124,6 +124,13 @@ impl Interpreter {
         *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-routine-context"))
     }
 
+    /// The invocation that owns a stored regex literal's non-local returns.
+    // Cost: O(1).
+    pub(crate) fn regex_return_target_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-return-target"))
+    }
+
     pub(super) fn capture_regex_closure(
         &mut self,
         code: &CompiledCode,
@@ -227,6 +234,14 @@ impl Interpreter {
                 Self::regex_routine_context_key().resolve(),
                 Value::truth(code.lexically_in_routine || code.is_routine),
             );
+            if (code.lexically_in_routine || code.is_routine)
+                && let Some(target) = self.catch_handler_return_target()
+            {
+                scope.insert(
+                    Self::regex_return_target_key().resolve(),
+                    Value::int(target as i64),
+                );
+            }
         }
         // The defining frame's `$_` (see `RegexClosure::topic`): a set local
         // slot by value, otherwise the env `$_`'s container cell.

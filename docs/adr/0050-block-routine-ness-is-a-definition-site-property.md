@@ -315,6 +315,18 @@ and a `return` from a map block). The roast files §5 names (`S04-statements/ret
 Slice 3 (auditing the other ambient facts the carrier re-derives — `scope`/`enclosing_package`
 foremost) is [#11675](https://github.com/tokuhirom/mutsu/issues/11675).
 
+## 8. Stored regex return targets
+
+[#20395](https://github.com/tokuhirom/mutsu/issues/20395) extends Slice 3's
+definition-site routine-context stamp with the identity of the routine
+invocation that owns a regex literal's embedded `return`. The literal captures
+that id when evaluated, and the match-time code forwards it on an otherwise
+untargeted `CX::Return`. Routine boundaries can then decline a signal belonging
+to an outer invocation. If the defining invocation has already exited, the
+signal becomes a catchable `X::ControlFlow::Return` before it leaves the regex
+engine. A nested block uses its recorded lexical return target rather than the
+routine that happened to call the block.
+
 ## 8. Slice 3a: fallback routine compile seeds
 
 The original `call_sub_value` route through `eval_block_value_inner` no longer

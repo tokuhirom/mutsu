@@ -669,7 +669,7 @@ impl Interpreter {
             Err(e) => {
                 // An exception or non-local return from a subrule argument
                 // leaves the match, as one in embedded code does.
-                Self::park_regex_code_error(e);
+                self.park_regex_code_error(e);
                 None
             }
         }
