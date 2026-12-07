@@ -29,6 +29,7 @@ mod receiver_class;
 pub(crate) mod regex;
 pub(crate) mod regex_grammar_state;
 mod regex_ltm_split;
+mod regex_pattern_derived;
 pub(crate) mod regex_parse;
 mod regex_parse_charclass;
 mod regex_parse_charclass_alts;

@@ -109,14 +109,14 @@ pub(in crate::runtime) fn dq_code_interp_atom(
         ));
     }
     push_literal(&mut tokens, tail);
-    RegexAtom::Group(RegexPattern {
+    RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
         tokens,
         anchor_start: false,
         anchor_end: false,
         ignore_case,
         ignore_mark: false,
-        derived: Default::default(),
-    })
+        exact_mark: false,
+    }))
 }
 
 /// The code and list-ness of an assertion `<$( code )>` / `<@( code )>`

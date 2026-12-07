@@ -64,16 +64,12 @@ pub(super) fn codepoint_escape_atom(
     })
 }
 
-/// `pattern`, flagged as a mark-exact level inside a `:m` scope
-/// (`PatternDerived::exact_mark`). The flag goes on derived slots of the
-/// pattern's own: a parsed pattern can share its slots with every other parse
-/// of the same text (the parse cache), which is not a mark-exact level.
+/// `pattern`, flagged as a mark-exact level inside a `:m` scope. Give the
+/// changed syntax fresh derived slots so it cannot reuse a compiled program
+/// from a pattern without the mark-exact level.
 // Cost: O(1).
 pub(super) fn mark_exact_level(mut pattern: super::RegexPattern) -> super::RegexPattern {
-    let derived = crate::runtime::regex_types::PatternDerived::default();
-    derived
-        .exact_mark
-        .store(true, std::sync::atomic::Ordering::Relaxed);
-    pattern.derived = std::sync::Arc::new(derived);
+    pattern.exact_mark = true;
+    pattern.derived = Default::default();
     pattern
 }

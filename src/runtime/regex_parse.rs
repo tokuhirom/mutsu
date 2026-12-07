@@ -531,14 +531,14 @@ pub(super) fn single_token_pattern(
     ignore_case: bool,
     ignore_mark: bool,
 ) -> RegexPattern {
-    RegexPattern {
+    RegexPattern::from_syntax(RegexPatternSyntax {
         tokens: vec![token],
         anchor_start: false,
         anchor_end: false,
         ignore_case,
         ignore_mark,
-        derived: Default::default(),
-    }
+        exact_mark: false,
+    })
 }
 
 pub(super) fn goal_text_for_token(token: &RegexToken) -> String {
@@ -999,14 +999,14 @@ pub(super) fn rewrite_tilde_tokens(
                 inner_tokens.push(ws_tok.clone());
                 resume += 1;
             }
-            let inner_pattern = RegexPattern {
+            let inner_pattern = RegexPattern::from_syntax(RegexPatternSyntax {
                 tokens: inner_tokens,
                 anchor_start: false,
                 anchor_end: false,
                 ignore_case,
                 ignore_mark,
-                derived: Default::default(),
-            };
+                exact_mark: false,
+            });
             out.push(RegexToken {
                 atom: RegexAtom::GoalMatch {
                     goal: single_token_pattern(goal_token.clone(), ignore_case, ignore_mark),
@@ -1136,14 +1136,14 @@ pub(super) fn regex_single_quote_atom(literal: String, ignore_case: bool) -> Reg
         // this token list is built here rather than by the tokenizer, so it
         // needs the same re-joining pass.
         let tokens = super::regex_parse_grapheme::merge_grapheme_literal_tokens(tokens, &[]);
-        RegexAtom::Group(RegexPattern {
+        RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
             tokens,
             anchor_start: false,
             anchor_end: false,
             ignore_case,
             ignore_mark: false,
-            derived: Default::default(),
-        })
+            exact_mark: false,
+        }))
     }
 }
 

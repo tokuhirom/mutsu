@@ -477,14 +477,14 @@ impl RegexTree {
             ignore_case: bool,
             ignore_mark: bool,
         ) -> crate::runtime::RegexPattern {
-            crate::runtime::RegexPattern {
+            crate::runtime::RegexPattern::from_syntax(crate::runtime::RegexPatternSyntax {
                 tokens,
                 anchor_start: false,
                 anchor_end: false,
                 ignore_case,
                 ignore_mark,
-                derived: Default::default(),
-            }
+                exact_mark: false,
+            })
         }
 
         /// A combining mark (or a `\r`, which joins a following `\n`) means the

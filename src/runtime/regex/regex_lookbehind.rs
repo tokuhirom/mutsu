@@ -303,14 +303,14 @@ mod tests {
     use crate::runtime::regex_types::{CharClass, ClassItem, RegexToken};
 
     fn pattern(tokens: Vec<RegexToken>) -> RegexPattern {
-        RegexPattern {
+        RegexPattern::from_syntax(RegexPatternSyntax {
             tokens,
             anchor_start: false,
             anchor_end: false,
             ignore_case: false,
             ignore_mark: false,
-            derived: Default::default(),
-        }
+            exact_mark: false,
+        })
     }
 
     fn token(atom: RegexAtom, quant: RegexQuant) -> RegexToken {

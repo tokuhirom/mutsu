@@ -372,14 +372,14 @@ impl Interpreter {
         // before walking it.  Keep the original pattern when no inheritance is
         // needed; this is the hot path for ordinary named calls.
         let scoped = if ignore_case && !parsed.ignore_case {
-            Some(RegexPattern {
+            Some(RegexPattern::from_syntax(RegexPatternSyntax {
                 tokens: parsed.tokens.clone(),
                 anchor_start: parsed.anchor_start,
                 anchor_end: parsed.anchor_end,
                 ignore_case: true,
                 ignore_mark: parsed.ignore_mark,
-                derived: Default::default(),
-            })
+                exact_mark: false,
+            }))
         } else {
             None
         };

@@ -49,14 +49,14 @@ pub(super) fn flip_pattern(pattern: &RegexPattern) -> Option<RegexPattern> {
             ..token.clone()
         });
     }
-    Some(RegexPattern {
+    Some(RegexPattern::from_syntax(RegexPatternSyntax {
         tokens,
         anchor_start: pattern.anchor_end,
         anchor_end: pattern.anchor_start,
         ignore_case: pattern.ignore_case,
         ignore_mark: pattern.ignore_mark,
-        derived: Default::default(),
-    })
+        exact_mark: false,
+    }))
 }
 
 fn flip_atom(atom: &RegexAtom) -> Option<RegexAtom> {
