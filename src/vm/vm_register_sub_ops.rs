@@ -231,6 +231,9 @@ impl Interpreter {
 
     /// The ordinary sub registration: install the plan's routine into the
     /// program-global registry.
+    // Cost: O(p + c + m), p = signature parameters, c = captured lexicals,
+    // m = this declaration's multi candidates; the identical plain single
+    // re-registration skips the O(p) signature work.
     pub(super) fn exec_register_sub_op_in_registry(
         &mut self,
         code: &CompiledCode,
@@ -264,6 +267,7 @@ impl Interpreter {
             custom_traits,
             pass,
             fingerprint: site_fp,
+            reregistration_checks_pure,
             routine_metadata,
             frame_lexical: _,
             frame_lexical_value: _,
@@ -275,6 +279,34 @@ impl Interpreter {
             } else {
                 name.resolve()
             };
+            // A plain source-order copy of a hoisted sub can reuse the exact
+            // installed definition before walking its signature. The plan
+            // proves that no alias or parameter trait needs a second look;
+            // registry identity and source-file checks are shared with the
+            // ordinary idempotent registration path.
+            let reuse_hoisted_single = !pass.hoisted
+                && *reregistration_checks_pure
+                && !*multi
+                && name_chunk.is_none()
+                && !resolved_name.starts_with("infix:<")
+                && *scope == crate::ast::SubScope::My
+                && !pass.lexical_hoist
+                && !pass.nested_scope
+                && pass.declarator == crate::ast::RoutineDeclarator::Sub
+                && !*supersede
+                && !*is_test_assertion
+                && associativity.is_none()
+                && signature_alternates.is_empty()
+                && custom_traits.is_empty()
+                && self.dispatch.rewritten_unit_candidates.is_none()
+                && self.dispatch.parse_installed_subs.is_empty()
+                && self.dispatch.empty_sig_proto_names.is_empty()
+                && self.module.imported_routine_aliases.is_empty()
+                && !crate::runtime::inline_package_subs::INLINE_PACKAGE_SUB_MARKERS
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                && site_fp.is_some_and(|fp| {
+                    self.registered_sub_site_is_current(&resolved_name, fp, false)
+                });
             // A type alias in the signature (`--> size_t` under
             // `constant size_t = NativeCall::Types::size_t`) names the aliased
             // type, resolved here in the declaring scope (#11555).
@@ -282,17 +314,17 @@ impl Interpreter {
             // not yet assigned (it reads `Any`), so only the in-sequence
             // registration can tell what the alias names.
             let hoisting = pass.hoisted;
-            let frame_aliases = if hoisting {
+            let frame_aliases = if hoisting || reuse_hoisted_single {
                 Vec::new()
             } else {
                 self.frame_signature_type_aliases(code, param_defs, return_type.as_deref())
             };
-            let canon_defs = (!hoisting)
+            let canon_defs = (!hoisting && !reuse_hoisted_single)
                 .then(|| self.canonical_signature_param_types_with(param_defs, &frame_aliases))
                 .flatten();
             let canon_return = return_type
                 .as_deref()
-                .filter(|_| !hoisting)
+                .filter(|_| !hoisting && !reuse_hoisted_single)
                 .and_then(|rt| self.declared_type_alias_target_with(rt, &frame_aliases));
             // The rewritten declaration is a different one from what a
             // registration that saw no alias (the hoist pass, before the
@@ -345,7 +377,9 @@ impl Interpreter {
             // every preceding `use`) validate it for real.
             let is_hoisted_pass = pass.hoisted;
             if !is_hoisted_pass {
-                self.check_param_custom_traits(param_defs)?;
+                if !reuse_hoisted_single {
+                    self.check_param_custom_traits(param_defs)?;
+                }
                 // ADR-0041 §9: the program has now textually reached this
                 // declaration, so a later BEGIN-time reference legitimately
                 // sees it. Recorded here rather than off a registry write:
@@ -431,7 +465,10 @@ impl Interpreter {
             let reused_twin = (!is_hoisted_pass && static_multi_twin)
                 .then(|| self.take_multi_twin(code, site_fp.unwrap_or_default(), *name, param_defs))
                 .flatten();
-            let outcome = if let Some(multi_keys) = reused_twin {
+            let outcome = if reuse_hoisted_single {
+                self.note_registration_callable_id(&self.current_package(), &resolved_name);
+                crate::runtime::registration_sub::SubRegisterOutcome::Unchanged
+            } else if let Some(multi_keys) = reused_twin {
                 self.note_registration_callable_id(&self.current_package(), &resolved_name);
                 crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }
             } else {

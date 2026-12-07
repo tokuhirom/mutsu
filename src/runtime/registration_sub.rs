@@ -853,6 +853,36 @@ impl Interpreter {
         !shadows_outer_eval_name
     }
 
+    /// The exact declaration installed by this site is still the registry's
+    /// current value. A restored lexical scope can replace the value under
+    /// the same name, so the fingerprint alone is insufficient.
+    pub(crate) fn registered_sub_site_is_current(
+        &self,
+        name: &str,
+        site_fp: u64,
+        in_nested_scope: bool,
+    ) -> bool {
+        if self.sub_decl_would_redeclare(name, in_nested_scope) {
+            return false;
+        }
+        let fq_sym = Symbol::intern(self.current_package_qualified(name));
+        self.dispatch
+            .registered_fn_fingerprints
+            .get(&fq_sym)
+            .is_some_and(|(fp, installed)| {
+                *fp == site_fp
+                    && self
+                        .routines()
+                        .functions
+                        .get(&fq_sym)
+                        .is_some_and(|current| std::sync::Arc::ptr_eq(current, installed))
+                    && installed.source_file.as_deref()
+                        == self
+                            .executing_source_file_for_module_load_sym()
+                            .map(|file| file.as_str())
+            })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn register_compiled_sub_decl(
         &mut self,
@@ -1103,41 +1133,10 @@ impl Interpreter {
             && !multi
             && !is_method_value_decl
             && !custom_traits.iter().any(|(t, _)| !t.starts_with("__"))
-            && !self.sub_decl_would_redeclare(name, in_nested_scope)
+            && self.registered_sub_site_is_current(name, site_fp, in_nested_scope)
         {
-            let fq = self.current_package_qualified(name).to_string();
-            let fq_sym = Symbol::intern(&fq);
-            // Identity, not mere presence: `restore_routine_registry` puts a
-            // whole snapshot of `registry.functions` back when a routine scope
-            // ends, so this name can now hold a DIFFERENT declaration (another
-            // routine's same-named inner `sub`) than the one recorded here. A
-            // `contains_key` test would then report "already installed" and
-            // leave that other routine's definition live inside this body —
-            // `Digest::SHA2`'s `sha256` computing with `sha512`'s `rotr`.
-            // The same declaration also means the same file: two modules
-            // can each declare a same-bodied `sub foo is export` in GLOBAL
-            // (roast's `Pseudo6c`/`Pseudo6e` each `sub pseudo-stash { MY:: }`),
-            // and the second must not be taken for the first.
-            let already_installed = self
-                .dispatch
-                .registered_fn_fingerprints
-                .get(&fq_sym)
-                .is_some_and(|(fp, installed)| {
-                    *fp == site_fp
-                        && self
-                            .routines()
-                            .functions
-                            .get(&fq_sym)
-                            .is_some_and(|current| std::sync::Arc::ptr_eq(current, installed))
-                        && installed.source_file.as_deref()
-                            == self
-                                .executing_source_file_for_module_load_sym()
-                                .map(|file| file.as_str())
-                });
-            if already_installed {
-                self.note_registration_callable_id(&self.current_package(), name);
-                return Ok(SubRegisterOutcome::Unchanged);
-            }
+            self.note_registration_callable_id(&self.current_package(), name);
+            return Ok(SubRegisterOutcome::Unchanged);
         }
         // Derive-once re-install fast path. A `my sub` is removed from the registry
         // when its routine returns (lexical-scope snapshot/restore) and re-installed

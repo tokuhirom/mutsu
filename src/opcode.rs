@@ -5860,6 +5860,10 @@ pub(crate) struct CompiledSubDeclPlan {
     /// Which registration this plan is for (see [`crate::ast::DeclPass`]).
     pub(crate) pass: crate::ast::DeclPass,
     pub(crate) fingerprint: Option<u64>,
+    /// An in-sequence copy of this plan has no signature type or parameter
+    /// trait to recheck after its hoisted copy was installed. Computed once
+    /// while lowering, so that re-registration need not scan the parameters.
+    pub(crate) reregistration_checks_pure: bool,
     /// Registration metadata derived once while lowering the declaration.
     /// Keeping it beside the plan prevents the registry adapter from walking
     /// `legacy_body` merely to reconstruct signature and identity facts.
@@ -14465,6 +14469,13 @@ impl CompiledCode {
             custom_traits: plan_traits,
             pass,
             fingerprint,
+            reregistration_checks_pure: return_type.is_none()
+                && param_defs.iter().all(|p| {
+                    p.type_constraint.is_none()
+                        && p.sub_signature.is_none()
+                        && p.code_signature.is_none()
+                        && p.traits.is_empty()
+                }),
             routine_metadata,
         });
         let idx = self.decl_plans.len() as u32;
