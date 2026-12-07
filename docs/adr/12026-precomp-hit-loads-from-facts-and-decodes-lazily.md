@@ -391,4 +391,19 @@ The steps:
   empty script (median of three paired samples, **+0.018%**; pairs had mixed
   signs). The whole-load effect is below the ~2% noise threshold. The VM
   conditions and cache-format change are not justified by this result, so
-  item 4 remains deferred; focus next on the shared builtin registry (item 3).
+  item 4 remains deferred. A fresh profile is needed before choosing another
+  load-path target: item 3 was already completed with `CowTable`, and
+  `RoutineTables::functions` now starts empty.
+- **Memoized routine registry base names** (2026-12-07): a fresh profile found
+  repeated `function_key_base_name` scans on interned registry keys while a
+  warm `use Test` load builds and resolves multi families. A `SymbolSymMemo`
+  derives each key's base name once and reuses it in resolution, indexing,
+  scoped imports, and family generation checks. On `main` `8e3bb6dcb3` versus
+  the feature branch at the same base, three paired profiling builds with
+  `CARGO_INCREMENTAL=0` and warm caches measured **23.647M → 23.292M**
+  callgrind instructions for `use Test; ok 1;` minus an empty script (medians,
+  **−1.50%**; all pairs improved). The whole-load change is below the ~2%
+  noise threshold; the local `function_key_base_name` cost fell from 682K to
+  125K instructions in a representative sample. This removes repeated name
+  parsing without changing registry ownership. The 20.6M close condition
+  remains open.

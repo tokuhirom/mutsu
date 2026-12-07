@@ -1,5 +1,6 @@
 use super::dispatch_key;
 use super::*;
+pub(crate) use super::function_key_base_sym::function_key_base_sym;
 
 /// A registry function key minus its arity/type suffix: `"Pkg::foo/2:Int,Str"` →
 /// `"Pkg::foo"`, `"GLOBAL::infix:</>/2"` → `"GLOBAL::infix:</>"`. The package
@@ -58,22 +59,6 @@ pub(crate) fn function_key_base_name(key: &str) -> &str {
         j -= 1;
     }
     head
-}
-
-/// The base name of an interned registry key, derived once for that symbol.
-/// Registry scans revisit the same keys on each module load, so callers that
-/// already hold a `Symbol` should use this instead of scanning its text again.
-// Cost: O(1) on a hit; O(n) once per symbol, n = key bytes.
-pub(crate) fn function_key_base_sym(key: Symbol) -> Symbol {
-    static BASE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
-    BASE.get_with(key, |text| {
-        let base = function_key_base_name(text);
-        if base.len() == text.len() {
-            key
-        } else {
-            Symbol::intern(base)
-        }
-    })
 }
 
 impl Interpreter {
@@ -797,7 +782,7 @@ impl Interpreter {
 
 #[cfg(test)]
 mod base_name_tests {
-    use super::{function_key_base_name, function_key_base_sym};
+    use super::function_key_base_name;
     use crate::symbol::Symbol;
 
     /// The hand-rolled `::` scan must agree with the `rfind` it replaced on
@@ -816,23 +801,6 @@ mod base_name_tests {
         assert_eq!(function_key_base_name("::"), "");
         assert_eq!(function_key_base_name(""), "");
         assert_eq!(function_key_base_name("a"), "a");
-    }
-
-    #[test]
-    fn interned_key_base_matches_text_for_operator_and_package_shapes() {
-        for key in [
-            "foo",
-            "GLOBAL::foo/2:Int",
-            "GLOBAL::infix:</>/2",
-            "A::B::term:<Foo::Bar>/1",
-            "::foo",
-            "",
-        ] {
-            let symbol = Symbol::intern(key);
-            let expected = function_key_base_name(key);
-            assert_eq!(function_key_base_sym(symbol).as_str(), expected);
-            assert_eq!(function_key_base_sym(symbol).as_str(), expected);
-        }
     }
 
     /// The base-name index survives a registration that touched a DIFFERENT
