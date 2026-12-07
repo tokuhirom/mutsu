@@ -54,12 +54,10 @@ pub(super) struct ResolvedCall {
 /// What a `<subrule>` call runs as a frame.
 #[derive(Clone)]
 pub(super) enum CallTarget {
-    /// One plain rule: its program and the package its body matches in (a rule
-    /// is matched in the package that defines it).
-    Plain(Arc<RxProgram>, Symbol),
-    /// A single plain `:m` rule: the program of its mark-stripped pattern, its
-    /// markless compile when the body allows one, the package, and the
-    /// candidates. Over a subject that has no marks `:m` changes nothing, so
+    /// One plain rule: program, dispatch package and declaration package.
+    Plain(Arc<RxProgram>, Symbol, Symbol),
+    /// A single plain `:m` rule: mark-stripped and markless programs, dispatch
+    /// and declaration packages, and candidates. With no subject marks,
     /// the call is a [`CallTarget::Plain`] frame of the first program; over
     /// one that has marks it is a frame of the markless program, whose atoms
     /// compare each grapheme's base (`rx_call_resolve` settles which); with
@@ -67,6 +65,7 @@ pub(super) enum CallTarget {
     PlainMarkless(
         Arc<RxProgram>,
         Option<Arc<RxProgram>>,
+        Symbol,
         Symbol,
         Arc<TokenCandidates>,
     ),
@@ -183,11 +182,11 @@ impl Interpreter {
             }
         };
         let verdict = match verdict {
-            CallTarget::PlainMarkless(program, markless, sub_pkg, candidates) => {
+            CallTarget::PlainMarkless(program, markless, sub_pkg, owner_pkg, candidates) => {
                 if subject_has_no_marks(chars) {
-                    CallTarget::Plain(program, sub_pkg)
+                    CallTarget::Plain(program, sub_pkg, owner_pkg)
                 } else if let Some(markless) = markless {
-                    CallTarget::Plain(markless, sub_pkg)
+                    CallTarget::Plain(markless, sub_pkg, owner_pkg)
                 } else {
                     CallTarget::Eager(candidates, "ignoremark-callee")
                 }
@@ -417,8 +416,8 @@ impl Interpreter {
         // could be a frame is offered one (`PlainMarkless`), because a frame
         // enters its ends lazily: over a mark-free subject as compiled, over
         // one with marks as its markless compile.
-        if candidates.iter().any(|(parsed, _, _)| parsed.ignore_mark) {
-            if let [(parsed, sub_pkg, None)] = &candidates[..]
+        if candidates.iter().any(|(parsed, _, _, _)| parsed.ignore_mark) {
+            if let [(parsed, sub_pkg, owner_pkg, None)] = &candidates[..]
                 && self.subrule_cannot_left_reenter(spec.lookup_sym, pkg)
                 && let stripped = strip_marks_keep_exact_or_all(parsed)
                 && let Some(program) = program_for(&stripped)
@@ -428,6 +427,7 @@ impl Interpreter {
                     Arc::clone(program),
                     markless,
                     *sub_pkg,
+                    *owner_pkg,
                     candidates.clone(),
                 );
             }
@@ -436,8 +436,8 @@ impl Interpreter {
         // Several candidates without a proto (multi rules) dedup their ends
         // across each other, which the growing-seed loop does; so does a mix
         // of both.
-        let proto = candidates.iter().all(|(_, _, sym)| sym.is_some());
-        if !proto && (candidates.len() != 1 || candidates[0].2.is_some()) {
+        let proto = candidates.iter().all(|(_, _, _, sym)| sym.is_some());
+        if !proto && (candidates.len() != 1 || candidates[0].3.is_some()) {
             return CallTarget::Eager(candidates, "multi-candidate");
         }
         // A wrapped proto candidate (`^find_method('p:sym<a>').wrap(..)`) is
@@ -445,7 +445,7 @@ impl Interpreter {
         if proto
             && candidates
                 .iter()
-                .filter_map(|(_, _, sym)| sym.as_deref())
+                .filter_map(|(_, _, _, sym)| sym.as_deref())
                 .any(|k| self.proto_candidate_has_wrap_chain(pkg, &spec.lookup_name, k))
         {
             return CallTarget::Eager(candidates, "wrapped-candidate");
@@ -461,16 +461,16 @@ impl Interpreter {
         }
         if candidates
             .iter()
-            .any(|(parsed, _, _)| program_for(parsed).is_none())
+            .any(|(parsed, _, _, _)| program_for(parsed).is_none())
         {
             return CallTarget::Eager(candidates, "declined-callee");
         }
         if proto {
             return CallTarget::Proto(candidates);
         }
-        let (parsed, sub_pkg, _) = &candidates[0];
+        let (parsed, sub_pkg, owner_pkg, _) = &candidates[0];
         match program_for(parsed) {
-            Some(program) => CallTarget::Plain(Arc::clone(program), *sub_pkg),
+            Some(program) => CallTarget::Plain(Arc::clone(program), *sub_pkg, *owner_pkg),
             None => CallTarget::Eager(candidates, "declined-callee"),
         }
     }

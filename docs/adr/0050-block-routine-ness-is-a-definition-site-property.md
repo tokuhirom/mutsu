@@ -359,3 +359,28 @@ The scope of other unowned bodies remains dynamic: a `where` expression,
 signature default or registration-time expression does not carry a regex
 literal's definition-site package. The remaining named Slice 3 audit is the
 activation meaning of `Compiler::is_routine` (§7).
+
+## 10. Slice 3c: package of code in a named subrule
+
+A stored regex literal in package H can call a rule in grammar G from package
+I. The rule's embedded code must compile under G: `$?PACKAGE.^name` inside
+`G::named` is `G`, on Rakudo, independently of the literal and caller packages.
+The anchored single-subrule matcher already switched the current package to G
+while measuring and matching each candidate, but the carrier compiler read
+the outer regex's `regex-package` env stamp first and used H. Switching the
+current package alone therefore could not fix the body.
+
+The candidate scope now sets the carrier's package and distribution stamps to
+the named rule's defining package for the duration of its match, then restores
+the outer literal's stamps. A candidate carries its declaration package
+separately from its dispatch package: an inherited `Base::named` reached through
+`Child` dispatches nested calls through `Child` but compiles its own code under
+`Base`. An eager named call starts a fresh inner regex VM, so that boundary is
+`subrule_candidate_ends`; a compiled subrule frame instead carries the
+declaration package to its code and interpolation ops. This preserves the outer
+regex's definition-site context after the call.
+`t/regex/regex-named-subrule-lexical-package.t` pins direct, nested and
+inherited calls, interpolation and assertion code, and the restoration case
+against Rakudo.
+The remaining named Slice 3 audit is the activation meaning of
+`Compiler::is_routine` (§7).

@@ -29,6 +29,7 @@ impl Interpreter {
         chars: &[char],
         pos: usize,
         pkg: Symbol,
+        rule_pkg: Option<Symbol>,
     ) -> Option<usize> {
         match op {
             // Cost: O(1).
@@ -95,12 +96,17 @@ impl Interpreter {
                 }
             }
             // Cost: `regex_leaf_atom`'s (O(n) for a backreference, n = the
-            // characters it compares; O(1) for a marker).
+            // characters it compares; O(1) for a marker), plus O(p) for a
+            // named-rule interpolation's package stamp, p = package length.
             RxOp::CapAtom(i) => {
                 let atom = &program.atoms[i as usize];
                 let caps = levels.top().caps();
                 let ic = program.atom_ic[i as usize];
-                let (next, delta) = self.regex_leaf_atom(atom, chars, pos, caps, pkg, ic)?;
+                let code_pkg = rule_pkg
+                    .filter(|_| matches!(atom, RegexAtom::ClosureInterpolation { .. }));
+                let (next, delta) = self.with_regex_rule_package_context(code_pkg, |interp| {
+                    interp.regex_leaf_atom(atom, chars, pos, caps, pkg, ic)
+                })?;
                 levels.edit(|s| s.merge_delta(delta));
                 return Some(next);
             }
@@ -200,6 +206,7 @@ impl Interpreter {
                     pos,
                     levels.top().caps(),
                     pkg,
+                    rule_pkg,
                 )?;
                 levels.edit(|s| s.merge_delta(delta));
                 return Some(next);

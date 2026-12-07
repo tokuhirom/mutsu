@@ -295,30 +295,29 @@ impl Interpreter {
                 &arg_values,
             );
             // Use LTM: compute declarative prefix match length for each candidate
-            let filtered: Vec<(String, Symbol, Option<String>)> = candidates
+            let filtered: Vec<(String, Symbol, Symbol, Option<String>)> = candidates
                 .into_iter()
-                .filter(|(sub_pat, _, _)| *sub_pat != pattern)
+                .filter(|(sub_pat, _, _, _)| *sub_pat != pattern)
                 .collect();
 
             let mut best: Option<RegexCaptures> = None;
             let mut best_sym: Option<String> = None;
             let mut best_prefix_match: usize = 0;
-            for (sub_pat, sub_pkg, sym_key) in filtered {
-                // Switch into the subrule's defining package *before* parsing its
-                // pattern: a nested char-class token reference (e.g. the RFC URI
-                // grammar's `<+unenc-pchar>`) must resolve in the grammar's
-                // package, not the caller's (`URI::Query` invoking
-                // `<IETF::RFC_Grammar::URI::query>`).
-                let saved_pkg = self.current_package();
-                self.set_current_package(sub_pkg.as_str().to_owned());
-                // Ordering only — this loop already runs the real match below and
-                // filters on its result, so a `None` length just ranks last.
-                let prefix_match_len = self
-                    .declarative_prefix_match_len(&sub_pat, text)
-                    .0
-                    .unwrap_or(0);
-                let mut caps = self.regex_match_with_captures(&sub_pat, text);
-                self.set_current_package(saved_pkg);
+            for (sub_pat, sub_pkg, owner_pkg, sym_key) in filtered {
+                // Parse under the subrule's dispatch package: nested char-class
+                // references such as URI's `<+unenc-pchar>` resolve in the
+                // grammar, even when `URI::Query` invokes its qualified rule.
+                let _package_guard = self.enter_package_guarded_sym(sub_pkg);
+                let (prefix_match_len, mut caps) =
+                    self.with_regex_rule_package_context(Some(owner_pkg), |interp| {
+                        // Ranking only: a `None` length ranks last.
+                        let prefix_match_len = interp
+                            .declarative_prefix_match_len(&sub_pat, text)
+                            .0
+                            .unwrap_or(0);
+                        let caps = interp.regex_match_with_captures(&sub_pat, text);
+                        (prefix_match_len, caps)
+                    });
                 if let Some(caps) = caps.take() {
                     if caps.from != 0 || caps.to != text.chars().count() {
                         continue;

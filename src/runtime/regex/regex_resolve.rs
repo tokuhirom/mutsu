@@ -259,7 +259,7 @@ impl Interpreter {
         &self,
         scope: &str,
         name: &str,
-        out: &mut Vec<(String, Symbol, Option<String>)>,
+        out: &mut Vec<(String, Symbol, Symbol, Option<String>)>,
         seen: &mut std::collections::HashSet<Option<String>>,
     ) {
         // Dedupe against ancestors only: multi candidates within ONE scope
@@ -269,28 +269,28 @@ impl Interpreter {
         self.collect_token_patterns_for_scope(scope, name, out);
         let mut idx = before;
         while idx < out.len() {
-            if seen_before.contains(&out[idx].2) {
+            if seen_before.contains(&out[idx].3) {
                 out.remove(idx);
             } else {
-                seen.insert(out[idx].2.clone());
+                seen.insert(out[idx].3.clone());
                 idx += 1;
             }
         }
     }
 
     /// Collect static token patterns for a given scope.
-    /// Returns (pattern, package, sym_key) tuples. sym_key is Some for :sym<> variants.
+    /// Returns (pattern, dispatch package, declaration package, sym_key).
     pub(super) fn collect_token_patterns_for_scope(
         &self,
         scope: &str,
         name: &str,
-        out: &mut Vec<(String, Symbol, Option<String>)>,
+        out: &mut Vec<(String, Symbol, Symbol, Option<String>)>,
     ) {
         let exact_key = crate::qualified::qualified(Symbol::intern(scope), Symbol::intern(name));
         if let Some(defs) = self.routines().token_defs.get(&exact_key) {
             for def in defs {
                 if let Some(p) = Self::token_pattern_from_def(def) {
-                    out.push((p, def.package, None));
+                    out.push((p, def.package, def.package, None));
                 }
             }
         }
@@ -299,7 +299,7 @@ impl Interpreter {
             if let Some(defs) = self.routines().token_defs.get(&key) {
                 for def in defs {
                     if let Some(p) = Self::token_pattern_from_def(def) {
-                        out.push((p, def.package, sym_val.clone()));
+                        out.push((p, def.package, def.package, sym_val.clone()));
                     }
                 }
             }
@@ -330,7 +330,7 @@ impl Interpreter {
         &self,
         name: &str,
         pkg: Symbol,
-    ) -> Vec<(String, Symbol, Option<String>)> {
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         let name_sym = Symbol::intern(name);
         if crate::qualified::is_qualified(name_sym) {
             let mut out = self.collect_qualified_token_patterns(name_sym);
@@ -383,7 +383,7 @@ impl Interpreter {
     fn collect_qualified_token_patterns(
         &self,
         name: Symbol,
-    ) -> Vec<(String, Symbol, Option<String>)> {
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         let name = self.qualified_token_identity(name);
         let mut out = Vec::new();
         // Callers pass a qualified name, so the split always succeeds.
@@ -393,7 +393,7 @@ impl Interpreter {
             // Walk the MRO for qualified names, merging proto candidates from
             // every ancestor (dedup by sym identity, derived-first).
             let mut seen: std::collections::HashSet<Option<String>> =
-                out.iter().map(|e| e.2.clone()).collect();
+                out.iter().map(|e| e.3.clone()).collect();
             let own = out.len();
             for ancestor in self.mro_readonly(qual_pkg) {
                 if ancestor == qual_pkg {
@@ -403,9 +403,8 @@ impl Interpreter {
                     &ancestor, token_name, &mut out, &mut seen,
                 );
             }
-            // Rewrite ancestor entries' dispatch package to the original
-            // qualified package so nested subrule lookups dispatch
-            // virtually through the receiver's MRO (Liskov substitution).
+            // Ancestors dispatch nested calls through the receiver's MRO;
+            // their declaration package remains unchanged for embedded code.
             for entry in out.iter_mut().skip(own) {
                 entry.1 = qual_pkg_sym;
             }
@@ -417,7 +416,7 @@ impl Interpreter {
         &self,
         name: &str,
         pkg: Symbol,
-    ) -> Vec<(String, Symbol, Option<String>)> {
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         let mut out = Vec::new();
         if !pkg.is_empty() {
             // Walk the MRO of pkg, merging proto candidates from every class:
@@ -432,7 +431,7 @@ impl Interpreter {
                 }
                 self.collect_token_patterns_for_scope_dedup(&scope, name, &mut out, &mut seen);
             }
-            // Ancestor entries dispatch virtually through the receiver package.
+            // Ancestors dispatch virtually; their declaration package stays put.
             let own = own.unwrap_or(out.len());
             for entry in out.iter_mut().skip(own) {
                 entry.1 = pkg;

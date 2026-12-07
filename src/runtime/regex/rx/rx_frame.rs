@@ -44,6 +44,8 @@ pub(super) struct Frame {
     /// matched in the package that defines it).
     pub(super) program: Arc<RxProgram>,
     pub(super) pkg: Symbol,
+    /// The package declaring this rule's code, distinct from virtual dispatch.
+    pub(super) owner_pkg: Option<Symbol>,
     /// Where the callee's register window starts in the arena.
     pub(super) base: usize,
     /// The caller's pc to continue at when the callee returns.

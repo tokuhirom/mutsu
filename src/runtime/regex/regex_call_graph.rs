@@ -208,7 +208,7 @@ impl Interpreter {
             callees: Vec::new(),
             runs_user_code: false,
         };
-        for (parsed, sub_pkg, _) in candidates.iter() {
+        for (parsed, sub_pkg, _, _) in candidates.iter() {
             // A candidate's own body resolves its unqualified subrule
             // references against the package that DEFINED it, not against the
             // caller's — the same rule `subrule_candidate_ends` matches under.
@@ -311,7 +311,7 @@ impl Interpreter {
         let verdict = self
             .resolve_token_patterns_static_in_pkg(name, pkg)
             .iter()
-            .all(|(pattern, _, _)| pattern_text_is_static_outside_code_blocks(pattern));
+            .all(|(pattern, _, _, _)| pattern_text_is_static_outside_code_blocks(pattern));
         STABLE_EDGES.with(|c| {
             let mut c = c.borrow_mut();
             if c.0 != generation {

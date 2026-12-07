@@ -435,7 +435,7 @@ impl Interpreter {
     ) -> Option<Option<(String, Symbol)>> {
         let names = self.runtime_rule_params(name, pkg)?;
         let raw = self.resolve_token_patterns_static_in_pkg(name, pkg);
-        let [(text, sub_pkg, _)] = &raw[..] else {
+        let [(text, sub_pkg, _, _)] = &raw[..] else {
             return Some(None);
         };
         if body_splices_list(text) {

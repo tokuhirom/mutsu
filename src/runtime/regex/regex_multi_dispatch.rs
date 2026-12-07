@@ -12,9 +12,9 @@
 use super::super::*;
 use crate::symbol::Symbol;
 
-/// A call's static candidates: pattern source, dispatch package and `:sym<>`
-/// key, as `resolve_token_patterns_static_in_pkg` returns them.
-type StaticCandidates = Vec<(String, Symbol, Option<String>)>;
+/// A call's static candidates: pattern source, dispatch package, declaration
+/// package and `:sym<>` key.
+type StaticCandidates = Vec<(String, Symbol, Symbol, Option<String>)>;
 
 /// What the signature dispatch of a protoless multi call decided.
 pub(super) enum MultiVerdict {
@@ -110,15 +110,15 @@ impl Interpreter {
         &mut self,
         name: &str,
         pkg: Symbol,
-        list: &[(String, Symbol, Option<String>)],
+        list: &[(String, Symbol, Symbol, Option<String>)],
     ) -> Result<Option<StaticCandidates>, RuntimeError> {
-        if list.len() < 2 || list.iter().any(|(_, _, sym)| sym.is_some()) {
+        if list.len() < 2 || list.iter().any(|(_, _, _, sym)| sym.is_some()) {
             return Ok(None);
         }
         let defs = self.resolve_token_defs_in_pkg(name, pkg);
         match self.dispatch_protoless_multi(name, pkg, &defs, &[]) {
             MultiVerdict::Winner(winner) => Ok(Self::token_pattern_from_def(&winner)
-                .map(|pattern| vec![(pattern, self.protoless_winner_package(&winner, pkg), None)])),
+                .map(|pattern| vec![(pattern, self.protoless_winner_package(&winner, pkg), winner.package, None)])),
             MultiVerdict::Failed(err) => Err(err),
             MultiVerdict::NotApplicable => Ok(None),
         }

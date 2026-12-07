@@ -211,14 +211,13 @@ impl Interpreter {
                 }
             }};
         }
-        // Switch the loop to a callee: a new register window and capture level,
-        // and a frame that returns to `$ret_pc` in the caller.
+        // Enter a callee with a register window and capture level; return to `$ret_pc`.
         macro_rules! enter_frame {
-            ($callee:expr, $callee_pkg:expr, $atom:expr, $entry:expr, $ret_pc:expr,
+            ($callee:expr, $packages:expr, $atom:expr, $entry:expr, $ret_pc:expr,
              $commit:expr, $stack_base:expr, $proto:expr, $window:expr, $interp:expr,
              $called:expr) => {{
                 let callee: Arc<RxProgram> = $callee;
-                let callee_pkg: Symbol = $callee_pkg;
+                let (callee_pkg, owner_pkg): (Symbol, Option<Symbol>) = $packages;
                 let entry: usize = $entry;
                 // With no choice point left nothing can rewind, so the undo
                 // trails start over: a run of ratcheted calls stays flat.
@@ -235,6 +234,7 @@ impl Interpreter {
                     parent: frame,
                     program: Arc::clone(&callee),
                     pkg: callee_pkg,
+                    owner_pkg,
                     base: new_base,
                     ret_pc: $ret_pc,
                     entry_pos: entry,
@@ -398,14 +398,10 @@ impl Interpreter {
                         pc = table.pcs[ltm_order[0].0];
                         true
                     }
-                    // Cost: O(n + r) plus the code's run (`regex_code_interp_parsed`),
-                    // n = the subject's length, r = the result's rendered length;
-                    // then O(w) to enter the yielded pattern as a frame, w = its
-                    // registers. Outside a frame-running loop the pattern is
-                    // matched up front instead: its all-ends match, then O(c) per
-                    // candidate entered, c = the captures it adds.
-                    // A `$x` (`VarInterp`) holding a plain value is a literal
-                    // compared in place: O(r), r = its length.
+                    // Cost: O(n + r) plus code run, n = subject length, r = result length;
+                    // then O(w) to enter the yielded pattern, w = its registers. Outside
+                    // a frame, compute all ends up front and add O(c) per candidate's
+                    // captures. A plain `$x` costs O(r).
                     RxOp::InterpEnds(i) => 'interp: {
                         let parsed = match &program.atoms[i as usize] {
                             RegexAtom::CodeInterp {
@@ -418,7 +414,10 @@ impl Interpreter {
                                 *as_regex,
                                 chars,
                                 levels.top().caps(),
-                                program.atom_ic[i as usize],
+                                (
+                                    program.atom_ic[i as usize],
+                                    frame.and_then(|f| frames[f as usize].owner_pkg),
+                                ),
                             ),
                             atom @ (RegexAtom::VarInterp(name)
                             | RegexAtom::VarInterpMarkless(name)
@@ -470,7 +469,7 @@ impl Interpreter {
                                     let stack_base = stack.len();
                                     enter_frame!(
                                         callee,
-                                        pkg,
+                                        (pkg, frame.and_then(|f| frames[f as usize].owner_pkg)),
                                         i,
                                         pos,
                                         pc,
@@ -540,7 +539,7 @@ impl Interpreter {
                                 pc += 1;
                                 enter_frame!(
                                     Arc::clone(callee),
-                                    pkg,
+                                    (pkg, frame.and_then(|f| frames[f as usize].owner_pkg)),
                                     i,
                                     pos,
                                     pc,
@@ -649,7 +648,7 @@ impl Interpreter {
                                         pc += 1;
                                         enter_cands!(ends)
                                     }
-                                    CallTarget::Plain(callee, callee_pkg) => {
+                                    CallTarget::Plain(callee, callee_pkg, owner_pkg) => {
                                         if frame.is_some_and(|f| {
                                             frames[f as usize].depth >= MAX_FRAME_DEPTH
                                         }) {
@@ -661,7 +660,7 @@ impl Interpreter {
                                             let commit = commit || callee.declared_ratchet();
                                             enter_frame!(
                                                 callee,
-                                                callee_pkg,
+                                                (callee_pkg, Some(owner_pkg)),
                                                 atom,
                                                 pos,
                                                 pc + 1,
@@ -715,7 +714,7 @@ impl Interpreter {
                                                         }
                                                     )));
                                                 }
-                                                let (parsed, sub_pkg, _) = &cands[first];
+                                                let (parsed, sub_pkg, owner_pkg, _) = &cands[first];
                                                 let Some(callee) = program_for(parsed) else {
                                                     debug_assert!(
                                                         false,
@@ -725,7 +724,7 @@ impl Interpreter {
                                                 };
                                                 enter_frame!(
                                                     Arc::clone(callee),
-                                                    *sub_pkg,
+                                                    (*sub_pkg, Some(*owner_pkg)),
                                                     atom,
                                                     pos,
                                                     pc + 1,
@@ -1065,6 +1064,7 @@ impl Interpreter {
                             chars,
                             pos,
                             pkg,
+                            frame.and_then(|f| frames[f as usize].owner_pkg),
                         ) {
                             Some(next) => {
                                 pos = next;
@@ -1138,7 +1138,7 @@ impl Interpreter {
                                 };
                                 // A proto candidate's Match carries its `:sym<…>`.
                                 if let Some((cands, idx)) = &f.proto {
-                                    inner.set_sym(cands[*idx].2.as_deref().map(Symbol::intern));
+                                    inner.set_sym(cands[*idx].3.as_deref().map(Symbol::intern));
                                 }
                                 // The callee's binding window, for its action.
                                 if let Some(k) = f.window {
@@ -1384,14 +1384,14 @@ impl Interpreter {
                         frame = target_frame;
                         match enter_proto {
                             Some((atom, entry, ret_pc, cands, idx, stack_base, window, commit, called)) => {
-                                let (parsed, sub_pkg, _) = &cands[idx];
+                                let (parsed, sub_pkg, owner_pkg, _) = &cands[idx];
                                 let Some(callee) = program_for(parsed) else {
                                     debug_assert!(false, "a proto's candidates compile");
                                     break 'run None;
                                 };
                                 enter_frame!(
                                     Arc::clone(callee),
-                                    *sub_pkg,
+                                    (*sub_pkg, Some(*owner_pkg)),
                                     atom,
                                     entry,
                                     ret_pc,
@@ -1412,14 +1412,14 @@ impl Interpreter {
                     }
                     match enter_proto {
                         Some((atom, entry, ret_pc, cands, idx, stack_base, window, commit, called)) => {
-                            let (parsed, sub_pkg, _) = &cands[idx];
+                            let (parsed, sub_pkg, owner_pkg, _) = &cands[idx];
                             let Some(callee) = program_for(parsed) else {
                                 debug_assert!(false, "a proto's candidates compile");
                                 break 'run None;
                             };
                             enter_frame!(
                                 Arc::clone(callee),
-                                *sub_pkg,
+                                (*sub_pkg, Some(*owner_pkg)),
                                 atom,
                                 entry,
                                 ret_pc,

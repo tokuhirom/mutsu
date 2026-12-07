@@ -26,6 +26,41 @@ use crate::env::Env;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// Stamp a named rule's declaration package on its match-time code while
+    /// retaining the outer regex literal's captured context for its own code.
+    /// The caller separately keeps the rule's dispatch package active; these
+    /// differ for an inherited rule. `None` keeps the current stamp.
+    ///
+    /// Cost: O(p), p = the package name length, plus `f`.
+    pub(in crate::runtime) fn with_regex_rule_package_context<R>(
+        &mut self,
+        pkg: Option<Symbol>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let Some(pkg) = pkg else {
+            return f(self);
+        };
+        let package_key = Self::regex_package_key();
+        let distribution_key = Self::regex_distribution_key();
+        let saved_package = self.env.get_sym(package_key).cloned();
+        let saved_distribution = self.env.get_sym(distribution_key).cloned();
+        let distribution = self
+            .resolve_package_distribution(pkg.as_str())
+            .unwrap_or(Value::NIL);
+        self.env.insert_sym(package_key, Value::str(pkg.resolve()));
+        self.env.insert_sym(distribution_key, distribution);
+        let result = f(self);
+        match saved_package {
+            Some(value) => self.env.insert_sym(package_key, value),
+            None => self.env.remove_sym(package_key),
+        };
+        match saved_distribution {
+            Some(value) => self.env.insert_sym(distribution_key, value),
+            None => self.env.remove_sym(distribution_key),
+        };
+        result
+    }
+
     /// Run `f` on this interpreter with `env` as its env and, when `pkg` is
     /// given, `pkg` as the current package; restore both afterwards.
     ///

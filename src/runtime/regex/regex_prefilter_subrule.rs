@@ -174,7 +174,7 @@ pub(super) fn chain_subrule(
     an.active.push(resolved.node);
     let mut pieces = Vec::with_capacity(resolved.candidates.len());
     let mut ok = true;
-    for (parsed, sub_pkg, _) in resolved.candidates.iter() {
+    for (parsed, sub_pkg, _, _) in resolved.candidates.iter() {
         match super::regex_prefilter_chain::chain_pattern(an, parsed, *sub_pkg, ctx.depth + 1) {
             Some(piece) => pieces.push(piece),
             None => {
@@ -190,8 +190,8 @@ pub(super) fn chain_subrule(
     Some(super::regex_prefilter_chain_atom::merge_alternation(pieces))
 }
 
-/// The union of a resolved rule's candidate bodies, each walked in the package
-/// that defined it.
+/// The union of a resolved rule's candidate bodies, each walked in its
+/// dispatch package.
 fn subrule_candidates_seq(
     an: &mut Analyzer,
     candidates: &[super::regex_token_resolve::ParsedTokenCandidate],
@@ -200,7 +200,7 @@ fn subrule_candidates_seq(
     let mut first = FirstSet::empty();
     let mut nullable = false;
     let mut min_len = usize::MAX;
-    for (parsed, sub_pkg, _) in candidates {
+    for (parsed, sub_pkg, _, _) in candidates {
         // One unanalyzable candidate sinks the rule, exactly as one
         // unanalyzable branch sinks an alternation: the others say nothing
         // about what that one could match.
