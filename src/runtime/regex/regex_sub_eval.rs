@@ -42,13 +42,19 @@ impl Interpreter {
         };
         let package_key = Self::regex_package_key();
         let distribution_key = Self::regex_distribution_key();
+        let routine_context_key = Self::regex_routine_context_key();
         let saved_package = self.env.get_sym(package_key).cloned();
         let saved_distribution = self.env.get_sym(distribution_key).cloned();
+        let saved_routine_context = self.env.get_sym(routine_context_key).cloned();
         let distribution = self
             .resolve_package_distribution(pkg.as_str())
             .unwrap_or(Value::NIL);
         self.env.insert_sym(package_key, Value::str(pkg.resolve()));
         self.env.insert_sym(distribution_key, distribution);
+        // Embedded code in a named regex belongs to that rule's declaration,
+        // not to an outer literal that happened to call it. A regex body is
+        // not a lexical Routine return boundary on Rakudo.
+        self.env.insert_sym(routine_context_key, Value::FALSE);
         let result = f(self);
         match saved_package {
             Some(value) => self.env.insert_sym(package_key, value),
@@ -57,6 +63,10 @@ impl Interpreter {
         match saved_distribution {
             Some(value) => self.env.insert_sym(distribution_key, value),
             None => self.env.remove_sym(distribution_key),
+        };
+        match saved_routine_context {
+            Some(value) => self.env.insert_sym(routine_context_key, value),
+            None => self.env.remove_sym(routine_context_key),
         };
         result
     }

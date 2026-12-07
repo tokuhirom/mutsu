@@ -666,15 +666,10 @@ impl Interpreter {
         self.writeback_assertion_free_var_writes(&names, &[]);
         match result {
             Ok(v) => Some(v),
-            Err(e) if e.return_value.is_some() => e.return_value,
             Err(e) => {
-                // An exception while evaluating a subrule's argument list
-                // (`<.panic: "dup $<name>">`) propagates out of the match, as
-                // one in an embedded `{ ... }` does; it is not a silent
-                // non-match.
-                crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|slot| {
-                    slot.borrow_mut().get_or_insert(e);
-                });
+                // An exception or non-local return from a subrule argument
+                // leaves the match, as one in embedded code does.
+                Self::park_regex_code_error(e);
                 None
             }
         }

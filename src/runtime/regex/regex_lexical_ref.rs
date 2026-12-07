@@ -126,7 +126,10 @@ impl Interpreter {
             interp.eval_block_value_cached(&stmts, id)
         }) {
             Ok(v) => v,
-            Err(e) => e.return_value?,
+            Err(e) => {
+                Self::park_regex_code_error(e);
+                return None;
+            }
         }
         .into_deref();
         match value.view() {
