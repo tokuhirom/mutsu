@@ -359,3 +359,9 @@ The steps:
   `SubParamTypes` collects the declared types on the first routine that constrains a
   parameter or return type. `use Test` load: **37.59M → 35.30M** Ir (−2.29M, paired
   A/B in one session).
+- **Shared parameter data** (§2.3 item 2): `CompiledSubDeclPlan`, `FunctionDef`,
+  `AdaptInputs` and the materialized `CompiledFunction` hold reference-counted
+  parameter vectors. A normal plan registration clones only the handles; a
+  class-relative constraint or a load-time type alias takes a private copy
+  before changing it. The encoded vector layout stays the same. A cold/warm
+  module test covers named parameters and distinct multi candidates.

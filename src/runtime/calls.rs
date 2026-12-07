@@ -82,7 +82,7 @@ impl Interpreter {
             .collect();
         // Also exclude sub_signature parameter names (array unpacking) so that
         // recursive calls don't write back inner-scope values to the caller.
-        for pd in &def.param_defs {
+        for pd in def.param_defs.iter() {
             Self::collect_sub_signature_names(&pd.sub_signature, &mut names);
         }
         // Collect for-loop parameters and *nested* `my` declarations (not just

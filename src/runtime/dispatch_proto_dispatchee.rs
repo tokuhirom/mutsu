@@ -207,8 +207,8 @@ impl Interpreter {
         Some(FunctionDef {
             package: data.package,
             name: Symbol::intern(name),
-            params: (*data.params).clone(),
-            param_defs: (*data.param_defs).clone(),
+            params: data.params.clone(),
+            param_defs: data.param_defs.clone(),
             // Never run: the row runs `dispatchee`. Selection reads only the
             // signature, and the fingerprint is seeded above.
             body: Vec::new(),

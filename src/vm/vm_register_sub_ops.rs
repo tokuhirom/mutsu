@@ -309,6 +309,7 @@ impl Interpreter {
                 canon_return.hash(&mut hasher);
                 hasher.finish()
             });
+            let plan_param_defs = param_defs;
             let param_defs: &[crate::ast::ParamDef] = canon_defs.as_deref().unwrap_or(param_defs);
             let return_type: &Option<String> = if canon_return.is_some() {
                 &canon_return
@@ -454,6 +455,7 @@ impl Interpreter {
                         reg_fp,
                         routine_metadata,
                         primary_compiled,
+                        canon_defs.is_none().then_some((params, plan_param_defs)),
                     )
                 })?
             };

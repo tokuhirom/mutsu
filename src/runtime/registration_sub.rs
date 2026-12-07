@@ -815,6 +815,7 @@ impl Interpreter {
             None,
             metadata,
             compiled,
+            None,
         )
     }
 
@@ -871,6 +872,7 @@ impl Interpreter {
         site_fingerprint: Option<u64>,
         metadata: &crate::opcode::CompiledRoutineMetadata,
         compiled: Option<&std::sync::Arc<crate::compiled_lazy::LazyFn>>,
+        shared_signature: Option<(&std::sync::Arc<Vec<String>>, &std::sync::Arc<Vec<ParamDef>>)>,
     ) -> Result<SubRegisterOutcome, RuntimeError> {
         self.register_sub_decl_with_metadata(
             name,
@@ -891,6 +893,7 @@ impl Interpreter {
             site_fingerprint,
             Some(metadata),
             compiled,
+            shared_signature,
         )
     }
 
@@ -915,6 +918,7 @@ impl Interpreter {
         site_fingerprint: Option<u64>,
         metadata: Option<&crate::opcode::CompiledRoutineMetadata>,
         compiled: Option<&std::sync::Arc<crate::compiled_lazy::LazyFn>>,
+        shared_signature: Option<(&std::sync::Arc<Vec<String>>, &std::sync::Arc<Vec<ParamDef>>)>,
     ) -> Result<SubRegisterOutcome, RuntimeError> {
         self.resolve_decl_parameterizations(param_defs, return_type.map(String::as_str));
         if name.starts_with("infix:<") {
@@ -1016,6 +1020,7 @@ impl Interpreter {
                     site_fingerprint,
                     metadata,
                     compiled,
+                    shared_signature,
                 );
                 self.set_current_package(saved);
                 return outcome;
@@ -1257,6 +1262,9 @@ impl Interpreter {
             return Err(Self::malformed_return_value_compile_error(spec));
         }
         // Auto-detect @_ / %_ usage for subs without explicit signatures
+        // A plan's signature is immutable across registrations. Keep its Arc
+        // until a load-time alias or class-name resolution actually changes a
+        // parameter; only that declaration needs a private copy.
         let (mut effective_param_defs, empty_sig) = if let Some(metadata) = metadata {
             // The plan records the declaration as written; a declared
             // signature is `param_defs` itself, which the caller may have
@@ -1264,9 +1272,11 @@ impl Interpreter {
             // `exec_register_sub_op_in_registry`). Only a signature-less
             // routine's implicit `*@_`/`*%_` comes from the plan.
             let defs = if param_defs.is_empty() {
-                metadata.effective_param_defs.clone()
+                std::sync::Arc::new(metadata.effective_param_defs.clone())
             } else {
-                param_defs.to_vec()
+                shared_signature
+                    .map(|(_, defs)| (*defs).clone())
+                    .unwrap_or_else(|| std::sync::Arc::new(param_defs.to_vec()))
             };
             (defs, metadata.empty_sig)
         } else if param_defs.is_empty() && params.is_empty() {
@@ -1339,9 +1349,9 @@ impl Interpreter {
             }
             // If neither @_ nor %_ is used, this is a true empty signature
             let is_empty = defs.is_empty();
-            (defs, is_empty)
+            (std::sync::Arc::new(defs), is_empty)
         } else {
-            (param_defs.to_vec(), false)
+            (std::sync::Arc::new(param_defs.to_vec()), false)
         };
         // `::?CLASS` in a class-scoped sub's signature is fixed to the
         // declaring class at compile time. Methods already receive this
@@ -1354,8 +1364,8 @@ impl Interpreter {
         let raw_param_defs_for_key_check = effective_param_defs.clone();
         let current_package = self.current_package();
         let is_class_scoped = self.registry().classes.contains_key(&current_package);
-        for pd in &mut effective_param_defs {
-            if let Some(tc) = &pd.type_constraint {
+        for index in 0..effective_param_defs.len() {
+            if let Some(tc) = effective_param_defs[index].type_constraint.clone() {
                 let resolved = if is_class_scoped {
                     tc.replace("::?CLASS", &current_package)
                 } else {
@@ -1365,8 +1375,9 @@ impl Interpreter {
                 // package too. Its dispatch key must retain that identity
                 // after the declaring scope has gone away.
                 let resolved = self.resolve_method_type_name(&current_package, &resolved);
-                if resolved != *tc {
-                    pd.type_constraint = Some(resolved);
+                if resolved != tc {
+                    std::sync::Arc::make_mut(&mut effective_param_defs)[index]
+                        .type_constraint = Some(resolved);
                 }
             }
         }
@@ -1376,7 +1387,7 @@ impl Interpreter {
             && resolve_aliases
             && let Some(defs) = self.canonical_signature_param_types(&effective_param_defs)
         {
-            effective_param_defs = defs;
+            effective_param_defs = std::sync::Arc::new(defs);
         }
         // An alias of a parameterization (`constant OidArray = CArray[Oid]`)
         // only shows its `C[T]` spelling now.
@@ -1447,7 +1458,9 @@ impl Interpreter {
         let mut new_def = FunctionDef {
             package: Symbol::intern(&self.current_package()),
             name: Symbol::intern(name),
-            params: params.to_vec(),
+            params: shared_signature
+                .map(|(params, _)| (*params).clone())
+                .unwrap_or_else(|| std::sync::Arc::new(params.to_vec())),
             param_defs: effective_param_defs,
             body: body.to_vec(),
             is_test_assertion,
@@ -2423,8 +2436,8 @@ impl Interpreter {
             is_cached: false,
             package: Symbol::intern(package),
             name: Symbol::intern(name),
-            params: params.to_vec(),
-            param_defs: param_defs.to_vec(),
+            params: params.to_vec().into(),
+            param_defs: param_defs.to_vec().into(),
             body: body.to_vec(),
             is_test_assertion: false,
             is_hidden_from_backtrace: false,
@@ -2633,8 +2646,8 @@ impl Interpreter {
                 is_cached: false,
                 package: Symbol::intern(&self.current_package()),
                 name: Symbol::intern(name),
-                params: params.to_vec(),
-                param_defs: param_defs.to_vec(),
+                params: params.to_vec().into(),
+                param_defs: param_defs.to_vec().into(),
                 body: body.to_vec(),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: false,
@@ -2717,8 +2730,8 @@ impl Interpreter {
                 is_cached: false,
                 package: Symbol::intern("GLOBAL"),
                 name: Symbol::intern(name),
-                params: params.to_vec(),
-                param_defs: param_defs.to_vec(),
+                params: params.to_vec().into(),
+                param_defs: param_defs.to_vec().into(),
                 body: body.to_vec(),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: false,

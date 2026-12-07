@@ -973,7 +973,7 @@ impl Interpreter {
                 .len()
                 < junction_indices.len()
             {
-                return Some(def.param_defs.clone());
+                return Some(def.param_defs.as_ref().clone());
             }
         }
         // Replace junction args with non-junction placeholder values for type resolution
@@ -982,7 +982,7 @@ impl Interpreter {
             .ok()
             .flatten()
         {
-            return Some(def.param_defs.clone());
+            return Some(def.param_defs.as_ref().clone());
         }
         // Native operators (infix:<eq>, prefix:<!>, etc.) are not in the function
         // registry but never accept Mu or Junction — synthesize Any-typed param defs

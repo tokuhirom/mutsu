@@ -109,7 +109,7 @@ impl Interpreter {
             return None;
         }
         let package = self.current_package();
-        for (written, installed) in params.iter().zip(&first.param_defs) {
+        for (written, installed) in params.iter().zip(first.param_defs.iter()) {
             let now = written.type_constraint.as_ref().map(|name| {
                 let name = name.replace("::?CLASS", &package);
                 self.resolve_method_type_name(&package, &name)

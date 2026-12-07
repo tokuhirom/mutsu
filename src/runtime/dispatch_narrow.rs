@@ -134,7 +134,7 @@ impl Interpreter {
     /// cannot drift apart: the refinement is only sound if it narrows away
     /// exactly the candidates that made the family gate say `false`.
     pub(crate) fn def_has_value_dependent_param(&self, def: &FunctionDef) -> bool {
-        for pd in &def.param_defs {
+        for pd in def.param_defs.iter() {
             if pd.where_constraint.is_some() || pd.literal_value.is_some() {
                 return true;
             }

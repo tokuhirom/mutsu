@@ -179,7 +179,7 @@ impl Interpreter {
                         .map(|s| s.to_string())
                         .chain(effective_params.iter().cloned())
                         .collect();
-                cf.params == expected_full_params
+                cf.params.as_ref() == &expected_full_params
                     && format!("{:?}", cf.param_defs) == format!("{raw_param_defs_for_key_check:?}")
             });
         // mutsu mutsu#14870: an `is export` routine nested in a method body is
@@ -412,8 +412,8 @@ impl Interpreter {
                 is_cached: false,
                 package: Symbol::intern(cx.name),
                 name: Symbol::intern(&resolved_method_name),
-                params: our_params,
-                param_defs: our_param_defs,
+                params: our_params.into(),
+                param_defs: our_param_defs.into(),
                 body: decl.body.clone(),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: decl.is_hidden_from_backtrace,
@@ -456,8 +456,8 @@ impl Interpreter {
                 is_cached: false,
                 package: Symbol::intern(cx.name),
                 name: Symbol::intern(&resolved_method_name),
-                params: my_params,
-                param_defs: my_param_defs,
+                params: my_params.into(),
+                param_defs: my_param_defs.into(),
                 body: decl.body.clone(),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: decl.is_hidden_from_backtrace,

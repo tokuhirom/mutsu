@@ -964,8 +964,8 @@ impl ParamDef {
 pub(crate) struct FunctionDef {
     pub(crate) package: Symbol,
     pub(crate) name: Symbol,
-    pub(crate) params: Vec<String>,
-    pub(crate) param_defs: Vec<ParamDef>,
+    pub(crate) params: std::sync::Arc<Vec<String>>,
+    pub(crate) param_defs: std::sync::Arc<Vec<ParamDef>>,
     pub(crate) body: Vec<Stmt>,
     pub(crate) is_test_assertion: bool,
     /// Whether this routine carries Raku's `is hidden-from-backtrace` trait.

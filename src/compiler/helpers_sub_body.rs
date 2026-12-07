@@ -731,8 +731,8 @@ impl Compiler {
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(sub_compiler.code),
             source_file: None,
-            params: params.to_vec(),
-            param_defs: param_defs.to_vec(),
+            params: params.to_vec().into(),
+            param_defs: param_defs.to_vec().into(),
             return_type: return_type.cloned(),
             fingerprint,
             // Named subs with no params and no param_defs that don't use @_/%_ have
