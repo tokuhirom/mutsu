@@ -5,22 +5,20 @@ use super::regex_token_candidates::TokenCandidates;
 use crate::symbol::Symbol;
 
 /// A resolved-and-parsed subrule candidate: (parsed pattern, dispatch package,
-/// `:sym<...>` key for proto candidates).
-/// The dispatch package is interned: a candidate is resolved once and then
-/// carried to every match position, where the old `String` was cloned per use
-/// and re-interned to be compared
+/// declaration package, `:sym<...>` key for proto candidates).
+/// Both packages are interned: a candidate is resolved once and then carried
+/// to every match position, where the old `String` was cloned per use and
+/// re-interned to be compared
 /// ([#7576](https://github.com/tokuhirom/mutsu/issues/7576)).
 pub(in crate::runtime::regex) type ParsedTokenCandidate =
-    (std::sync::Arc<RegexPattern>, Symbol, Option<String>);
+    (std::sync::Arc<RegexPattern>, Symbol, Symbol, Option<String>);
 
 /// Cache slot: the `TOKEN_DEFS_GEN` the entry was built under + the candidates.
 type CachedCandidates = (u64, std::sync::Arc<TokenCandidates>);
 
-/// A raw (pre-parse) candidate: pattern source text, dispatch package, and
-/// `:sym<...>` key -- the same shape [`Interpreter::resolve_token_patterns_static_in_pkg`]
-/// returns, before any candidate's pattern has been checked for staticness or
-/// parsed.
-type RawTokenCandidate = (String, Symbol, Option<String>);
+/// A raw candidate: pattern text, dispatch package, declaration package and
+/// `:sym<...>` key, before staticness checks and parsing.
+type RawTokenCandidate = (String, Symbol, Symbol, Option<String>);
 
 /// Cache slot: the `TOKEN_DEFS_GEN` the entry was built under + the raw candidates.
 type CachedRawCandidates = (u64, std::sync::Arc<Vec<RawTokenCandidate>>);
@@ -134,12 +132,12 @@ impl Interpreter {
             self.resolve_raw_token_candidates_in_pkg(name, pkg, cache_key, tok_gen);
         let mut parsed_list = Vec::with_capacity(raw.len());
         let mut all_static = !dispatch_failed;
-        for (sub_pat, sub_pkg, sym_key) in raw.iter() {
+        for (sub_pat, sub_pkg, owner_pkg, sym_key) in raw.iter() {
             if !crate::runtime::regex_parse::regex_pattern_is_static(sub_pat) {
                 all_static = false;
             }
             let parsed = self.parse_candidate_in_pkg(sub_pat, *sub_pkg)?;
-            parsed_list.push((parsed, *sub_pkg, sym_key.clone()));
+            parsed_list.push((parsed, *sub_pkg, *owner_pkg, sym_key.clone()));
         }
         let arc = std::sync::Arc::new(if dispatch_failed {
             TokenCandidates::with_failed_dispatch(parsed_list)
@@ -323,9 +321,9 @@ impl Interpreter {
                 let raw = self.resolve_named_regex_candidates_in_pkg(spec, pkg, arg_values);
                 let raw_empty = raw.is_empty();
                 let mut parsed_list = Vec::with_capacity(raw.len());
-                for (sub_pat, sub_pkg, sym_key) in raw {
+                for (sub_pat, sub_pkg, owner_pkg, sym_key) in raw {
                     if let Some(parsed) = self.parse_candidate_in_pkg(&sub_pat, sub_pkg) {
-                        parsed_list.push((parsed, sub_pkg, sym_key));
+                        parsed_list.push((parsed, sub_pkg, owner_pkg, sym_key));
                     }
                 }
                 (
@@ -448,7 +446,7 @@ impl Interpreter {
         name: &str,
         pkg: Symbol,
         arg_values: &[Value],
-    ) -> Vec<(String, Symbol, Option<String>)> {
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         let mut out = Vec::new();
         // The same test the call's window applies before binding them
         // (`install_runtime_rule_params`).
@@ -601,7 +599,7 @@ impl Interpreter {
         def: &Arc<FunctionDef>,
         arg_values: &[Value],
         runtime_params: Option<&[String]>,
-    ) -> Result<Vec<(String, Symbol, Option<String>)>, RuntimeError> {
+    ) -> Result<Vec<RawTokenCandidate>, RuntimeError> {
         let env = self.env.clone();
         self.run_regex_sub_eval(env, Some(def.package), |interp| {
             let mut out = Vec::new();
@@ -648,6 +646,7 @@ impl Interpreter {
                     out.push((
                         super::regex_rule_params::mark_rule_params(names, &pattern),
                         def.package,
+                        def.package,
                         sym_val,
                     ));
                     return Ok(out);
@@ -673,7 +672,7 @@ impl Interpreter {
                 let pattern = interp.interpolate_bound_regex_scalars(&pattern);
                 let instantiated = interp.bake_bound_params_into_regex_arguments(&pattern, &param_names);
                 let sym_val = Self::extract_sym_adverb(&def.name.resolve());
-                out.push((instantiated, def.package, sym_val));
+                out.push((instantiated, def.package, def.package, sym_val));
             }
             Ok(out)
         })
@@ -684,7 +683,7 @@ impl Interpreter {
         spec: &NamedRegexLookupSpec,
         pkg: Symbol,
         arg_values: &[Value],
-    ) -> Vec<(String, Symbol, Option<String>)> {
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         if arg_values.is_empty() && !self.argless_call_needs_binding(&spec.lookup_name, pkg) {
             let list = self.resolve_token_patterns_static_in_pkg(&spec.lookup_name, pkg);
             match self.narrow_protoless_static(&spec.lookup_name, pkg, &list) {

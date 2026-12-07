@@ -434,9 +434,9 @@ impl Interpreter {
                 // The candidates run on `remaining`, so their fates are
                 // relative to `pos` (`regex_ltm_fate`).
                 let enclosing_fate = ltm_fate_frame_open();
-                for (sub_pat, sub_pkg, _sym_key) in candidates {
+                for (sub_pat, sub_pkg, owner_pkg, _sym_key) in candidates {
                     if let Some(len) =
-                        self.regex_match_len_at_start_in_pkg(&sub_pat, &remaining, sub_pkg)
+                        self.regex_match_len_at_start_in_pkg(&sub_pat, &remaining, sub_pkg, owner_pkg)
                     {
                         let better = best_len.map(|current| len > current).unwrap_or(true);
                         if better {
@@ -773,7 +773,7 @@ impl Interpreter {
                         return true;
                     }
                     let measuring = LTM_DECLARATIVE_MODE.with(std::cell::Cell::get);
-                    for (sub_pat, sub_pkg, _sym_key) in &candidates {
+                    for (sub_pat, sub_pkg, _owner_pkg, _sym_key) in &candidates {
                         let Some(pattern) =
                             self.parse_regex_uncached(sub_pat, RegexParseMode::Match)
                         else {

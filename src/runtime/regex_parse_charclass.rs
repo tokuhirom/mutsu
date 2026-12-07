@@ -874,7 +874,7 @@ impl RegexParser<'_> {
         let saved_err = PENDING_REGEX_ERROR.with(|e| e.borrow_mut().take());
         let result = (|| {
             let mut parsed: Vec<RegexPattern> = Vec::new();
-            for (pat, _pkg, _sym) in &candidates {
+            for (pat, _pkg, _owner, _sym) in &candidates {
                 match self.parse_regex_uncached(pat, RegexParseMode::Match) {
                     Some(p) if Self::regex_pattern_is_closed(&p) => parsed.push(p),
                     _ => return None,

@@ -515,7 +515,7 @@ fn dyn_call(
     }
     let mut names = names.to_vec();
     names.push(spec.lookup_sym);
-    for (parsed, sub_pkg, _) in candidates.iter() {
+    for (parsed, sub_pkg, _, _) in candidates.iter() {
         let nfa = interp.ltm_nfa_for(parsed, *sub_pkg, ic);
         let run = nfa.run(interp, chars, pos, &names);
         out.ends.extend(run.ends);

@@ -13,8 +13,8 @@ impl Interpreter {
     /// cursor at and the capture delta it adds (the `:my` lexicals it wrote and
     /// the `make` value it produced), or `None` when an assertion fails or a
     /// block dies.
-    // Cost: O(c + m) plus one run of the body, c = the captures visible to the
-    // body (`$/`, `$0`, … are bound for it), m = the matched-so-far text.
+    // Cost: O(c + m + p) plus one run of the body, c = visible captures,
+    // m = matched-so-far text, p = the rule package's name length.
     pub(super) fn regex_code_atom(
         &mut self,
         atom: &RegexAtom,
@@ -22,6 +22,7 @@ impl Interpreter {
         pos: usize,
         current_caps: &RegexCaptures,
         pkg: Symbol,
+        owner_pkg: Option<Symbol>,
     ) -> Option<(usize, RegexCaptures)> {
         let RegexAtom::CodeAssertion {
             code,
@@ -76,7 +77,8 @@ impl Interpreter {
         // The rule's code closes over the scope of the file declaring it
         // (#13915), which is not the running rule's for an inherited one.
         let rule = self.regex_state.code_atom_rule.take();
-        let result = self.with_rule_def_file(pkg, rule, |interp| 'run: {
+        let result = self.with_regex_rule_package_context(owner_pkg, |interp| {
+            interp.with_rule_def_file(pkg, rule, |interp| 'run: {
             // The text matched up to this atom — becomes `$/.Str` inside the
             // code, so `$/.lc` / `~$/` see the matched-so-far text (e.g. the
             // card grammar's `%*PLAYED{$/.lc}++` dup check).
@@ -142,6 +144,7 @@ impl Interpreter {
             // to the subrule's own node rather than the parent's.
             new_caps.ast = outcome.made;
             Some((pos, new_caps))
+            })
         });
         if let Some(mark) = fixtures_mark {
             self.end_scoped_fixtures(mark);

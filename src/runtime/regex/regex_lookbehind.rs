@@ -144,7 +144,7 @@ impl Interpreter {
             return None;
         }
         let mut worst = 0;
-        for (parsed, sub_pkg, _) in candidates.iter() {
+        for (parsed, sub_pkg, _, _) in candidates.iter() {
             let sub_pkg = *sub_pkg;
             let bound = pattern_max_graphemes(parsed, &mut |inner| {
                 self.rule_call_max_graphemes(inner, sub_pkg, depth - 1)

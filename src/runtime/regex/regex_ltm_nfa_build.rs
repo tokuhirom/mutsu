@@ -101,7 +101,7 @@ impl<'a> NfaBuilder<'a> {
         self.build_roots(
             candidates
                 .iter()
-                .map(|(parsed, sub_pkg, _)| (&**parsed, *sub_pkg)),
+                .map(|(parsed, sub_pkg, _, _)| (&**parsed, *sub_pkg)),
         )
     }
 
@@ -547,7 +547,7 @@ impl<'a> NfaBuilder<'a> {
         let ret = self.ret;
         let bodies = candidates
             .iter()
-            .map(|(parsed, sub_pkg, _)| self.build_pattern(parsed, *sub_pkg, ic, true, ret))
+            .map(|(parsed, sub_pkg, _, _)| self.build_pattern(parsed, *sub_pkg, ic, true, ret))
             .collect();
         self.nodes[entry as usize] = NfaNode::Split(bodies);
         entry

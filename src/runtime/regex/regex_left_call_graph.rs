@@ -174,7 +174,7 @@ impl Interpreter {
             };
         }
         let mut sink = CallSink::default();
-        for (parsed, sub_pkg, _) in candidates.iter() {
+        for (parsed, sub_pkg, _, _) in candidates.iter() {
             left_calls_of_pattern(parsed, *sub_pkg, &mut sink)?;
         }
         self.left_calls_from_sink(sink)
