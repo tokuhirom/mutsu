@@ -348,6 +348,12 @@ impl Interpreter {
                     self.dispatch.method_dispatch_pure = true;
                     return native_result;
                 }
+                if let Some(native_result) =
+                    self.try_instance_native_owner_row(&target, class, method_sym, &args)
+                {
+                    self.dispatch.method_dispatch_pure = true;
+                    return native_result;
+                }
                 // TODO: compile to bytecode — Instance native-method fork (ledger §1).
                 crate::vm::vm_stats::record_method_fallback(method);
                 return loan_env!(self, call_method_with_values(target, method, args));
