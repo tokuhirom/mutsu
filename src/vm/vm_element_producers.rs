@@ -492,7 +492,7 @@ impl Interpreter {
         }
         if method == "pairs" {
             return Some(Value::seq_element_containers(
-                self.hash_element_pairs(target)?,
+                crate::builtins::method_table::hash_element_pairs(target)?,
             ));
         }
         // `.kv` hands the key back to the program through `hash_typed_key`,

@@ -180,9 +180,6 @@ impl Interpreter {
         {
             return Some(self.settle_native_warning(answer));
         }
-        if let Some(result) = self.try_hash_list_element_producer(target, method_sym, args) {
-            return Some(Ok(result));
-        }
         // The built-in method table (ADR-11276, #8888). For a plain receiver
         // of a shape it covers, a row is the method's implementation, and no
         // probe between here and the family cascade can claim the call: each
