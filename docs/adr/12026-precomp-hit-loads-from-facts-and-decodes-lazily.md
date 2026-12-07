@@ -364,4 +364,8 @@ The steps:
   parameter vectors. A normal plan registration clones only the handles; a
   class-relative constraint or a load-time type alias takes a private copy
   before changing it. The encoded vector layout stays the same. A cold/warm
-  module test covers named parameters and distinct multi candidates.
+  module test covers named parameters and distinct multi candidates. On `main`
+  `2ef3ac74` versus the feature branch merged with that same base, a profiling
+  build with `CARGO_INCREMENTAL=0` and a warm cache took **24.609M → 23.863M**
+  callgrind instructions for `use Test; ok 1;` minus an empty script (median of
+  three paired samples, **−3.03%**). The 20.6M close condition remains open.
