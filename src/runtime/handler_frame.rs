@@ -18,6 +18,7 @@ pub(crate) struct InstallingFrame {
     /// slots seeded the run, so the flush writes the handler's changes
     /// straight back into them.
     live_base: Option<usize>,
+    own_base: Option<usize>,
     saved_locals_base: crate::runtime::locals::CallerFrame,
     saved_upvalues: Vec<Option<Value>>,
     /// The reconstructed locals as seeded, so the flush writes back only slots
@@ -126,6 +127,7 @@ impl Interpreter {
             std::mem::replace(&mut self.upvalues, installing_upvalues.unwrap_or_default());
         InstallingFrame {
             live_base,
+            own_base,
             saved_locals_base,
             saved_upvalues,
             seeded,
@@ -156,6 +158,7 @@ impl Interpreter {
     ) {
         let InstallingFrame {
             live_base,
+            own_base,
             saved_locals_base,
             saved_upvalues,
             seeded,
@@ -175,8 +178,12 @@ impl Interpreter {
                 continue;
             }
             if handler_locals[i] != seeded[i] {
-                if let Some(b) = live_base {
+                if let Some(b) = live_base.or(own_base) {
                     *self.locals.absolute_slot_mut(b + i) = handler_locals[i].clone();
+                    self.control.inline_slot_write_gen += 1;
+                    self.control
+                        .inline_slot_writes
+                        .insert(b + i, self.control.inline_slot_write_gen);
                     if on_installing_env {
                         self.env_mut()
                             .insert(name.clone(), handler_locals[i].clone());

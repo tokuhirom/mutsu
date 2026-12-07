@@ -62,6 +62,28 @@ impl BlockWrites {
 }
 
 impl Interpreter {
+    /// Preserve an enclosing slot that a CONTROL handler wrote while a block
+    /// declared a same-named shadow. The block's name-keyed env contains the
+    /// shadow, so its exit must use the exact installing slot instead.
+    pub(super) fn retain_inline_handler_slot_write(
+        &self,
+        restored_env: &mut Env,
+        name: &str,
+        slot: usize,
+        entry_gen: u64,
+    ) -> bool {
+        if self
+            .control
+            .inline_slot_writes
+            .get(&(self.locals.base() + slot))
+            .is_some_and(|&write_gen| write_gen > entry_gen)
+        {
+            restored_env.insert(name.to_string(), self.locals[slot].clone());
+            return true;
+        }
+        false
+    }
+
     /// Enter a block's env scope: run what follows over a fresh tier chained
     /// over the current env. Pair with [`Self::close_block_env_tier`].
     // Cost: O(1) (an `Env` handle clone and one `Arc` allocation).

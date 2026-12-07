@@ -13,8 +13,9 @@
 //! own -- half of `RLIMIT_AS`, when there is a limit at all -- that is checked
 //! *before* a thread is created:
 //!
-//! - the worker pool grows only while a stack fits the budget, and otherwise
-//!   leaves the task queued for a worker that is still making progress;
+//! - optional worker-pool growth uses half the general budget, leaving heap
+//!   room for queued task contexts; otherwise it leaves the task queued for a
+//!   worker that is still making progress;
 //! - a thread that must exist (every pool worker is blocked, or the user asked
 //!   for a `Thread` explicitly) steps down to a smaller stack tier, and past
 //!   the budget if it has to -- the budget is the line for *optional* growth,
@@ -46,7 +47,7 @@ const MIB: usize = 1024 * 1024;
 // Cost: O(1).
 pub(crate) fn initial_stack_bytes() -> usize {
     let growable = cfg!(all(feature = "native", not(target_arch = "wasm32")));
-    if growable && budget().is_some() {
+    if growable && budget().0.is_some() {
         crate::native_stack::MIN_GUARDABLE_STACK_BYTES
     } else {
         crate::native_stack::LOGICAL_STACK_BYTES
@@ -57,21 +58,31 @@ pub(crate) fn initial_stack_bytes() -> usize {
 /// the main thread, whose stack exists before the budget is consulted).
 static RESERVED: AtomicUsize = AtomicUsize::new(0);
 
-/// The stack budget in bytes, or `None` when the address space is unlimited.
+/// The general stack budget in bytes, or `None` when the address space is
+/// unlimited, and whether an explicit setting supplied it.
 ///
 /// `MUTSU_STACK_BUDGET_MB` overrides the derived value (for tests, and for
 /// running under a limit the process cannot see); `0` is honoured as "no
 /// optional growth at all".
-fn budget() -> Option<usize> {
-    static BUDGET: OnceLock<Option<usize>> = OnceLock::new();
+fn budget() -> (Option<usize>, bool) {
+    static BUDGET: OnceLock<(Option<usize>, bool)> = OnceLock::new();
     *BUDGET.get_or_init(|| {
         if let Ok(mb) = std::env::var("MUTSU_STACK_BUDGET_MB")
             && let Ok(mb) = mb.trim().parse::<usize>()
         {
-            return Some(mb.saturating_mul(MIB));
+            return (Some(mb.saturating_mul(MIB)), true);
         }
-        address_space_limit().map(|limit| limit / 2)
+        (address_space_limit().map(|limit| limit / 2), false)
     })
+}
+
+/// Optional worker growth may reserve only half the general stack budget.
+/// Resumed parked tasks retain heap contexts, so allowing a burst of new
+/// workers to spend the whole budget can exhaust the heap during dispatch.
+/// An explicit budget override remains authoritative for both paths.
+fn optional_growth_budget() -> Option<usize> {
+    let (limit, overridden) = budget();
+    limit.map(|limit| if overridden { limit } else { limit / 2 })
 }
 
 /// The soft `RLIMIT_AS`, or `None` when it is unlimited or cannot be read.
@@ -153,7 +164,18 @@ impl Drop for StackReservation {
 
 /// Reserve `size` bytes if they fit the budget.
 pub(crate) fn try_reserve(size: usize) -> Option<StackReservation> {
-    let Some(limit) = budget() else {
+    try_reserve_with_limit(size, budget().0)
+}
+
+/// Reserve a stack for optional worker-pool growth while retaining more
+/// address space for runnable task contexts. Required threads and stack
+/// segments continue to use [`try_reserve`]'s general budget.
+pub(crate) fn try_reserve_optional(size: usize) -> Option<StackReservation> {
+    try_reserve_with_limit(size, optional_growth_budget())
+}
+
+fn try_reserve_with_limit(size: usize, limit: Option<usize>) -> Option<StackReservation> {
+    let Some(limit) = limit else {
         RESERVED.fetch_add(size, Ordering::AcqRel);
         return Some(StackReservation { size });
     };
