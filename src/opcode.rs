@@ -5788,11 +5788,9 @@ pub(crate) struct CompiledSubDeclPlan {
     /// `sub ::($name) {...}`. `None` for the ordinary literal-name declaration.
     pub(crate) name_chunk: Option<CompiledDeclExpr>,
     pub(crate) params: Arc<Vec<String>>,
-    #[bincode(with_serde)]
     pub(crate) param_defs: Arc<Vec<ParamDef>>,
     pub(crate) return_type: Option<String>,
     pub(crate) associativity: Option<String>,
-    #[bincode(with_serde)]
     pub(crate) signature_alternates: Vec<(Vec<String>, Vec<ParamDef>)>,
     /// Registration metadata for each `signature_alternates` slot (index-
     /// aligned), computed at plan lowering like `routine_metadata` is for the
@@ -5915,7 +5913,6 @@ pub(crate) struct FrameLexicalRef {
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub(crate) struct CompiledRoutineMetadata {
-    #[bincode(with_serde)]
     pub(crate) effective_param_defs: Vec<ParamDef>,
     pub(crate) empty_sig: bool,
     pub(crate) has_non_nil_return: bool,

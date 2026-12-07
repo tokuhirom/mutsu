@@ -20,6 +20,7 @@
 //! beyond that.
 
 mod compiled;
+mod param_def;
 mod sites;
 
 use crate::symbol::Symbol;

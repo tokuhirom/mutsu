@@ -179,7 +179,8 @@ pub(crate) fn interpreter_version() -> String {
     // (#8673).
     // 79: `OpCode::NqpIsTypeC` (an `nqp::istype` site with a constant type
     // operand, #8673) shifts the `OpCode` discriminants after `NqpCreateC`.
-    const CACHE_FORMAT_VERSION: u32 = 79;
+    // 80: compiled sub declaration parameters use a native bincode layout.
+    const CACHE_FORMAT_VERSION: u32 = 80;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
