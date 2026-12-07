@@ -325,8 +325,13 @@ impl Interpreter {
             Ok(false) => {}
             Err(e) => return Some(Err(e)),
         }
-        if let Some(value) = self.inherited_adhoc_method(target, method_name, args) {
-            return Some(Ok(value));
+        if let Some(answer) = crate::builtins::method_table::exception::inherited_answer(
+            self,
+            target,
+            method_name,
+            args,
+        ) {
+            return Some(answer);
         }
         // The receiver guard the interpreter's entry runs too: an
         // interpreter-side handler, a computed exception message, a `Cool`

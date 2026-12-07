@@ -6121,3 +6121,16 @@ The quoted-arm inventory remains 236 total, 121 naming built-in methods;
 this slice removes a dedicated native dispatch gate rather than a quoted
 arm. `t/collections/range-pair/range-int-bounds-handler-row.t` pins dynamic
 method names, rw aliases, failure without writes, and subclass precedence.
+
+### 9.214 Slice 5: inherited `X::AdHoc` receiver-state rows (2026-12-07)
+
+`refactor/11276-next-cascade-rows` moves the native and by-name entries for
+inherited `X::AdHoc` methods to one interpreter-row catalog. A subclass's
+`payload`, `message`, `gist`, `Str`, and `Stringy` answers depend on its own
+method declarations and attributes, so the pure `X::AdHoc` rows cannot answer
+them. Each row calls the existing inheritance-aware implementation; a declined
+row leaves ordinary method resolution intact. The catalog is separate from the
+pure exception rows because it runs before those rows for an inherited
+receiver. Both dispatch entries now ask the same catalog instead of calling
+the implementation directly. Quoted method names and user overrides remain
+covered by `t/exceptions/exception-adhoc-subclass-payload.t`.
