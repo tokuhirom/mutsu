@@ -1,14 +1,15 @@
 # ADR-0050: A Block's routine-ness is a definition-site lexical property, not a re-derived dynamic one
 
-- Status: Accepted — Slices 1 and 2 implemented ([#9892](https://github.com/tokuhirom/mutsu/issues/9892), see §7); Slice 3 continues under [#11675](https://github.com/tokuhirom/mutsu/issues/11675)
+- Status: Accepted — Slices 1 and 2 implemented ([#9892](https://github.com/tokuhirom/mutsu/issues/9892), see §7); Slice 3 completed under [#11675](https://github.com/tokuhirom/mutsu/issues/11675), see §§8–11
 - Date: 2026-08-20
 - Origin: `todo/deep/nextsame-in-wrap-closure-lexical-return-target.md` (the
   architectural half; the small half became
   `todo/tickets/nextsame-tail-call-is-not-a-real-return-signal.md`)
 - Related: [ADR-0037](0037-eval-context-frame-owns-the-return-target.md) — the
   *other branch of the same `if`*. ADR-0037 fixes the `is_eval_unit == true`
-  branch of `compile_block_value_opts`'s `in_routine` derivation; this ADR is
-  about the `else` branch, which every re-compiled closure body takes.
+  branch of `compile_block_value_opts`'s `in_routine` derivation. This ADR
+  originally covered the `else` branch for recompiled closure bodies; those
+  bodies now run their definition-site bytecode directly (§11).
 
 ## 1. Context
 
@@ -384,3 +385,42 @@ inherited calls, interpolation and assertion code, and the restoration case
 against Rakudo.
 The remaining named Slice 3 audit is the activation meaning of
 `Compiler::is_routine` (§7).
+
+## 11. Slice 3d: activation audit
+
+The owned-body carrier described in §7 is no longer called. An owned closure
+now runs its definition-site bytecode directly; `eval_block_value_cached_for_site`
+has only the regex interpolation caller, which has no owning `CompiledCode`.
+The remaining carrier compiles EVAL units and bodies without owning compiled
+code (including fallback routines). An ad-hoc body uses the live frame for both
+`return` and activation; EVAL uses its separate context rule from ADR-0037.
+There is no compiled-closure body in which the two answers can disagree.
+
+The compiler's activation consumers were audited: per-activation lexical-sub
+aliases, scoped type constraints, ENTER/LEAVE scope, routine-scoped free names,
+lexical stash specials, tail decontainerization and `OUTERS`/`CALLERS` routing.
+They still read `is_routine` or `lexically_in_routine` in their respective
+compiled bodies. Since an owned closure is no longer recompiled under an
+ambient frame, the carrier-specific `return_routineness` override and its
+cache-key component are dead state and have been removed. The map/grep inline
+compiler still takes the callback's definition-site
+`CompiledCode::lexically_in_routine`, and its cache key retains that input.
+
+The live regex path exposed two gaps. First, a regex literal owns a captured
+definition-site scope even without a `CompiledCode` for each embedded code
+block. Sampling the match-time routine stack made a literal defined in
+mainline acquire its caller's return target. The literal now stamps its
+definition-site routine context beside the package and distribution stamps;
+the carrier reads it when compiling the embedded code. A named subrule's code
+uses that rule's own non-Routine context, restoring the caller literal's stamp
+afterward. Second, regex evaluators treated a returned `RuntimeError` as the
+block's value or silently discarded it. They now park that control signal
+just as they park a `die`;
+the match entry point re-raises it after unwinding the regex engine.
+`t/routines/carrier-routine-scope.t` checks the live fallback, the three
+embedded-code forms and an owned closure's lexical answer against Rakudo.
+The §7 exception has thus been retired, completing #11675's activation audit.
+A stored regex still needs its defining routine's callable identity: its
+`return` must bypass an intervening routine while the target is live, and
+become a catchable dead-routine error after the target exits. That distinct
+target-identity gap is tracked in [#20395](https://github.com/tokuhirom/mutsu/issues/20395).

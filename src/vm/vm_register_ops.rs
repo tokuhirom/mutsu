@@ -117,6 +117,13 @@ impl Interpreter {
         *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-distribution"))
     }
 
+    /// Whether a routine lexically encloses a regex literal's code blocks.
+    // Cost: O(1).
+    pub(crate) fn regex_routine_context_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-routine-context"))
+    }
+
     pub(super) fn capture_regex_closure(
         &mut self,
         code: &CompiledCode,
@@ -215,6 +222,10 @@ impl Interpreter {
                 Self::regex_distribution_key().resolve(),
                 self.resolve_package_distribution(package.as_str())
                     .unwrap_or(Value::NIL),
+            );
+            scope.insert(
+                Self::regex_routine_context_key().resolve(),
+                Value::truth(code.lexically_in_routine || code.is_routine),
             );
         }
         // The defining frame's `$_` (see `RegexClosure::topic`): a set local

@@ -1481,21 +1481,17 @@ impl Compiler {
         self.compile_closure_body_of_kind(params, param_defs, body, kind)
     }
 
-    /// Whether a `return` compiled here stops at this body (`OpCode::Return`)
-    /// — the definition-site answer when the carrier handed one over
-    /// ([`Compiler::return_routineness`], ADR-0050).
+    /// Whether a `return` compiled here stops at this body (`OpCode::Return`).
     // Cost: O(1).
     pub(crate) fn return_is_routine(&self) -> bool {
-        self.return_routineness.map_or(self.is_routine, |r| r.0)
+        self.is_routine
     }
 
     /// Whether a Routine lexically encloses a `return` compiled here, so a
-    /// non-routine body re-targets it outward instead of throwing — the
-    /// definition-site answer when the carrier handed one over (ADR-0050).
+    /// non-routine body re-targets it outward instead of throwing.
     // Cost: O(1).
     pub(crate) fn return_lexically_in_routine(&self) -> bool {
-        self.return_routineness
-            .map_or(self.lexically_in_routine, |r| r.1)
+        self.lexically_in_routine
     }
 
     fn compile_closure_body_of_kind(
@@ -1566,15 +1562,6 @@ impl Compiler {
         sub_compiler.lexically_in_routine =
             is_routine || self.is_routine || self.lexically_in_routine;
         sub_compiler.in_closure_body = true;
-        // ADR-0050: a closure nested in a carrier-recompiled body classifies
-        // its `return` by the enclosing body's definition site, not by the
-        // activation flags above.
-        sub_compiler.return_routineness = self.return_routineness.map(|_| {
-            (
-                is_routine,
-                is_routine || self.return_is_routine() || self.return_lexically_in_routine(),
-            )
-        });
         // `%_` / `@_` from an enclosing method stay visible inside nested
         // closures (e.g. a `do {}` block inside a `.protect: { ... }` block),
         // so carry the method context down. A nested *named sub* is not a method
@@ -2125,8 +2112,8 @@ impl Compiler {
         sub_compiler.code.compiled_fns =
             (!own_compiled_fns.is_empty()).then(|| std::sync::Arc::new(own_compiled_fns));
         sub_compiler.code.is_routine = is_routine;
-        // ADR-0050: the definition-site half of the classification, recorded
-        // so a carrier recompile of this body can honour it.
+        // ADR-0050: record the definition-site classification for callback
+        // compilers such as the inline map/grep loop.
         sub_compiler.code.lexically_in_routine = sub_compiler.return_lexically_in_routine();
         sub_compiler.code.fatalize_calls = sub_compiler.fatalize_calls;
         sub_compiler.code.succeed_passes_through = !Self::body_has_toplevel_when(body);
