@@ -57,6 +57,8 @@ else {
 }
 
 # 2. The #17790 reproducer: 3000 parked tasks under a 1.5 GB address space.
+#    Their simultaneous resume must leave heap headroom while the worker pool
+#    grows; debug workers each reserve a 16 MiB stack (#20383).
 if $*KERNEL.name eq 'linux' {
     my ($rc, $out) = run-child(parked(3000), :ulimit-v<1500000>);
     is-deeply ($rc, $out), (0, ~[+](^3000)),
