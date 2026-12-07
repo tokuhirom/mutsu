@@ -22,8 +22,8 @@ pub(crate) fn publish_parsed_unit(source: &str, stmts: &[Stmt]) {
     });
 }
 
-/// The executing parser tree can stand for source syntax only when no import
-/// or BEGIN activation changed the parser or replaced source nodes.
+/// The executing parser tree can stand for source syntax when no BEGIN
+/// activation replaced source nodes. Imports remain as `Stmt::Use` nodes.
 // Cost: O(n), n = statements and expressions in the unit.
 fn syntax_unchanged_by_parse_time_effects(stmts: &[Stmt]) -> bool {
     struct Effects(bool);
@@ -32,7 +32,7 @@ fn syntax_unchanged_by_parse_time_effects(stmts: &[Stmt]) -> bool {
             if self.0 {
                 return;
             }
-            self.0 = matches!(stmt, Stmt::Use { .. } | Stmt::BeginRan { .. })
+            self.0 = matches!(stmt, Stmt::BeginRan { .. })
                 || matches!(
                     stmt,
                     Stmt::Phaser {
@@ -81,14 +81,26 @@ mod tests {
     use super::syntax_unchanged_by_parse_time_effects;
 
     #[test]
-    fn imports_and_begin_exclude_the_executing_tree() {
+    fn imported_unit_uses_its_retained_tree_for_cu() {
+        let (stmts, _) =
+            crate::parse_dispatch::parse_source_unfinalized("use Test; say 42;").unwrap();
+        // Re-parsing this source fails. A retained import tree still converts
+        // to the compilation unit that CHECK sees.
+        let source = "use Test; say (";
+        let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
+        crate::unit_source_text::publish_parsed_unit(source, &stmts);
+        assert!(crate::unit_source_text::compile_time_cu(&|_| false, &|_| false).is_some());
+    }
+
+    #[test]
+    fn imports_keep_the_executing_tree_but_begin_excludes_it() {
         let parsed = |source| {
             crate::parse_dispatch::parse_source_unfinalized(source)
                 .unwrap()
                 .0
         };
         assert!(syntax_unchanged_by_parse_time_effects(&parsed("say 42;")));
-        assert!(!syntax_unchanged_by_parse_time_effects(&parsed(
+        assert!(syntax_unchanged_by_parse_time_effects(&parsed(
             "use Test; say 42;"
         )));
         assert!(!syntax_unchanged_by_parse_time_effects(&parsed(
