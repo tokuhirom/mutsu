@@ -380,3 +380,15 @@ The steps:
   **−0.34%**; one pair was slower). This is below the ~2% whole-program noise
   threshold. A hand-written 29-field codec is not justified by this result;
   leave §2.5 deferred pending a better measured approach.
+- **Hoisted single-sub re-registration trial** (§2.3 item 4, not merged):
+  branch `perf/12026-hoisted-sub-reregistration` computed a plan-time
+  eligibility bit and used the same declaration-site, routine-identity, and
+  source-file checks as ordinary idempotent registration to skip the second
+  signature scan. Cold/warm precomp tests, cache verification, and roundtrip
+  passed. On `main` `3dba49bfcd` versus the feature branch merged with that
+  base, profiling builds with `CARGO_INCREMENTAL=0` and warm caches measured
+  **23.707M → 23.711M** callgrind instructions for `use Test; ok 1;` minus an
+  empty script (median of three paired samples, **+0.018%**; pairs had mixed
+  signs). The whole-load effect is below the ~2% noise threshold. The VM
+  conditions and cache-format change are not justified by this result, so
+  item 4 remains deferred; focus next on the shared builtin registry (item 3).
