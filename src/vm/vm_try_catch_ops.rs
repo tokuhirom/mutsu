@@ -161,7 +161,7 @@ impl Interpreter {
             let token = self.control.catch_handler_seq;
             self.push_control_handler(
                 code,
-                (control_begin, end),
+                (try_ip, control_begin, end),
                 resume_safe,
                 control_handles_take,
                 token,
@@ -601,7 +601,7 @@ impl Interpreter {
                             if let Some(token) = control_token {
                                 self.push_control_handler(
                                     code,
-                                    (control_begin, end),
+                                    (try_ip, control_begin, end),
                                     resume_safe,
                                     control_handles_take,
                                     token,

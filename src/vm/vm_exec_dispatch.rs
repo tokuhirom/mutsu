@@ -5946,6 +5946,7 @@ impl Interpreter {
                 is_bare_block,
                 traps,
                 decay_failure,
+                ..
             } => {
                 self.sync_source_line(code, *ip);
                 self.exec_try_catch_op(

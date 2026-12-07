@@ -3,6 +3,7 @@ mod borrow_call_sites;
 mod owed_arg_sites;
 pub(crate) use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 mod class_body_free_vars;
+mod control_reflection;
 mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
     ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_LEAN_BOUND,
@@ -4777,6 +4778,13 @@ pub(crate) enum OpCode {
         catch_start: u32,
         control_start: u32,
         body_end: u32,
+        /// Source-scope name view for CONTROL: `Some(slot)` is visible at
+        /// installation, `None` masks a name declared only in a nested body.
+        /// Scalar names have both bare and `$` spellings in this table.
+        visible_locals: Arc<[(Symbol, Option<u32>)]>,
+        /// Whether this CONTROL body can read lexical names reflectively.
+        /// A direct-slot handler keeps the existing writeback path.
+        reflective_control: bool,
         /// True when CATCH { } is explicitly present — unhandled exceptions
         /// (no `when`/`default` match) must be re-thrown.
         explicit_catch: bool,

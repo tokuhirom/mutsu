@@ -264,7 +264,7 @@ impl Interpreter {
         self.set_when_matched(false);
 
         let frame = (!same_frame).then(|| {
-            self.enter_installing_frame(code, Some((installing_base, installing_call_depth)))
+            self.enter_installing_frame(code, Some((installing_base, installing_call_depth)), None)
         });
         // The handler runs on the throw site's operand stack; isolate its effects
         // so the suspended computation's stack is left exactly as it was.
@@ -276,10 +276,10 @@ impl Interpreter {
         let handled = self.when_matched();
         if let Some(frame) = frame {
             let on_installing = handler_env.as_ref().is_some_and(|h| h.on_installing);
-            self.leave_installing_frame(code, frame, on_installing);
+            self.leave_installing_frame(code, frame, on_installing, None);
         }
         if let Some(st) = handler_env {
-            self.leave_installing_env(code, installing_call_depth, st);
+            self.leave_installing_env(code, installing_call_depth, st, None);
         }
 
         self.set_when_matched(saved_when);

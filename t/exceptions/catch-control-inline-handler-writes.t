@@ -7,7 +7,7 @@ use Test;
 # installing block's live slots; it no longer relies on each frame's return
 # merge to carry a by-name env write back up.
 
-plan 10;
+plan 16;
 
 class X::Neg is Exception { method message() { "neg" } }
 
@@ -77,4 +77,74 @@ sub mid() { my $m = 'mid'; my $r = warner(); "$m/$r" }
         warner();
     });
     is $outer, 42, 'a handler write to an enclosing scope\'s lexical survives';
+}
+
+# A reflective read in a CONTROL handler belongs to its installing lexical
+# scope even when the warning is raised in a nested block that shadows it.
+{
+    my $seen;
+    my &run = -> {
+        my $m = 'install';
+        CONTROL { when CX::Warn { $seen = EVAL q[$m]; .resume } }
+        { my $m = 'raise'; warn 'W' }
+    };
+    run();
+    is $seen, 'install', 'handler EVAL reads the installing scope, not the raise block';
+}
+
+{
+    my $seen;
+    my &run = -> {
+        my $m = 'before';
+        CONTROL { when CX::Warn { $seen = EVAL q[$m]; .resume } }
+        $m = 'after';
+        { my $m = 'raise'; warn 'W' }
+    };
+    run();
+    is $seen, 'after', 'handler EVAL sees a later write to the installing lexical';
+}
+
+{
+    my $seen;
+    my &run = -> {
+        my $m = 'outer';
+        {
+            my $m = 'install';
+            CONTROL { when CX::Warn { $seen = EVAL q[$m]; .resume } }
+            { my $m = 'raise'; warn 'W' }
+        }
+    };
+    run();
+    is $seen, 'install', 'handler EVAL keeps its nested installing block';
+}
+
+{
+    my $seen;
+    my &run = -> {
+        CONTROL { when CX::Warn { $seen = (try EVAL q[$raise-only]) // 'none'; .resume } }
+        { my $raise-only = 'raise'; warn 'W' }
+    };
+    run();
+    is $seen, 'none', 'handler EVAL cannot see a lexical declared only at the raise site';
+}
+
+{
+    my $seen;
+    my &run = -> {
+        CONTROL { when CX::Warn { $seen = ::('$raise-only') // 'none'; .resume } }
+        { my $raise-only = 'raise'; warn 'W' }
+    };
+    run();
+    is $seen, 'none', 'handler symbolic lookup cannot see a later nested lexical';
+}
+
+{
+    my $seen;
+    my &run = -> {
+        my $m = 'install';
+        CONTROL { when CX::Warn { EVAL q[$m = 'changed']; .resume } }
+        { my $m = 'raise'; warn 'W'; $seen = $m }
+    };
+    run();
+    is $seen, 'raise', 'a handler EVAL write leaves the warning block shadow untouched';
 }
