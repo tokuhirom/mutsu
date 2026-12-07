@@ -38,7 +38,9 @@ impl Interpreter {
         if !Self::env_type_constraint_seen_for(name_sym) {
             return None;
         }
-        let stored = self.env.get_sym(Self::type_meta_key_for_sym(name_sym))?;
+        let stored = self
+            .env
+            .get_record_sym(Self::type_meta_key_for_sym(name_sym))?;
         match stored.view() {
             ValueView::Str(tc) => Some(tc.as_str().to_owned()),
             ValueView::Pair(declared, _) => (!declared.is_empty()).then(|| declared.clone()),

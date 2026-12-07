@@ -186,4 +186,70 @@ impl Env {
             }
         }
     }
+
+    /// Remove a variable's shadow metadata only when this frame owns that
+    /// record. A caller's same-named record belongs to another binding: an
+    /// untyped declaration here has nothing to delete or tombstone there.
+    /// Captured records still use the ordinary removal because a declaration
+    /// in a closure must hide its lexical outer's record.
+    // Cost: O(d), d = tiers in the running frame.
+    pub(crate) fn remove_record_in_frame(&mut self, key: Symbol) {
+        debug_assert!(key.shadow_meta_subject().is_some());
+        let mut cur: &Env = self;
+        loop {
+            if cur.inner.contains_key(&key) || cur.fallback.is_some() {
+                self.remove_sym(key);
+                return;
+            }
+            if cur.is_tombstoned(key) || cur.frame_root {
+                return;
+            }
+            let Some(parent) = cur.parent.as_deref() else {
+                return;
+            };
+            cur = parent;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removing_missing_record_does_not_tombstone_caller_record() {
+        let name = Symbol::intern("frame_record_owner_probe");
+        let record = crate::meta_ns::MetaNs::Type.key(name);
+        let mut caller = Env::new();
+        caller.insert_sym(record, Value::str("Int".to_string()));
+        let mut callee = Env::scoped_child(caller);
+        callee.insert_sym(name, Value::int(1));
+
+        callee.remove_record_in_frame(record);
+        assert_eq!(callee.get_record_in_frame(record), None);
+        assert!(callee.tombstones.is_none());
+        assert_eq!(
+            callee.parent.as_deref().unwrap().get_sym(record),
+            Some(&Value::str("Int".to_string()))
+        );
+    }
+
+    #[test]
+    fn removing_owned_record_still_hides_lower_record() {
+        let name = Symbol::intern("owned_frame_record_probe");
+        let record = crate::meta_ns::MetaNs::Type.key(name);
+        let mut caller = Env::new();
+        caller.insert_sym(record, Value::str("Int".to_string()));
+        let mut callee = Env::scoped_child(caller);
+        callee.insert_sym(record, Value::str("Str".to_string()));
+
+        callee.remove_record_in_frame(record);
+        assert_eq!(callee.get_record_in_frame(record), None);
+        assert!(
+            callee
+                .tombstones
+                .as_ref()
+                .is_some_and(|t| t.contains(&record))
+        );
+    }
 }

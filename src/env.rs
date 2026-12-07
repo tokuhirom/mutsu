@@ -32,7 +32,6 @@ mod routine_owned;
 pub(crate) use routine_owned::SavedMatchVar;
 mod seeded_overlay;
 pub(crate) mod static_link;
-use static_link::same_variable;
 pub(crate) use static_link::{
     OuterScope, lexically_scoped_name, with_static_links_honoured, with_static_links_suppressed,
 };
@@ -2845,107 +2844,6 @@ impl Env {
     /// for it cost more than the capture merge this replaces ever did.
     fn get_sym_with_fallback(&self, key: Symbol) -> Option<&Value> {
         self.walk_with_fallback(key, None)
-    }
-
-    /// [`Self::get_sym_with_fallback`]'s walk. With `follow`, `key` is the
-    /// record of the variable `follow` and the walk ends at the running
-    /// routine's frame root (see `env::record_lookup`).
-    fn walk_with_fallback(&self, key: Symbol, follow: Option<Symbol>) -> Option<&Value> {
-        let mut cur = self;
-        // Tail-most wins, so keep overwriting: a closure created inside another
-        // closure's body chains over it, and the outer capture is the enclosing
-        // lexical scope of the inner one.
-        let mut found = None;
-        // Only the frame the lookup starts in has a say in where its lexicals
-        // continue: its root is the first one the walk meets. A caller
-        // frame's static link describes the caller's scope, not this one's, so
-        // a closure called from a linked routine still walks on past it.
-        let mut origin_root_seen = false;
-        loop {
-            if let Some(v) = cur.inner.get(&key) {
-                return Some(v);
-            }
-            if cur.is_tombstoned(key) {
-                return None;
-            }
-            if let Some(fb) = &cur.fallback {
-                // A layered capture's own system-name layers resolve above
-                // the base, as its flat copy did (`Layer::above_base`). Only
-                // a flat env -- the chain's tail -- carries them.
-                if fb.has_above_base()
-                    && cur.parent.is_none()
-                    && let Some(v) = fb.get_above_base(&key)
-                {
-                    return Some(v);
-                }
-                if let Some(v) = fb.get_below_base(&key) {
-                    found = Some(v);
-                }
-            }
-            if cur.frame_root && !origin_root_seen {
-                origin_root_seen = true;
-                if let Some(v) = cur.static_capture_hit(key) {
-                    return Some(v);
-                }
-                if cur.static_hides(key) {
-                    // A program-scope binding the running code cannot see:
-                    // the lookup ends with what a capture gave (#13604).
-                    return found;
-                }
-                if let Some(v) = cur.closure_outer_hit(key) {
-                    return Some(v);
-                }
-                if cur.closure_outer_ends(key) {
-                    return found;
-                }
-                // A closure whose capture holds the variable takes the
-                // variable's record from that capture too, never from the
-                // frames that happen to call it (ADR-13757).
-                if let Some(subject) = key.shadow_meta_subject()
-                    && cur
-                        .fallback
-                        .as_deref()
-                        .is_some_and(|fb| fb.get(&subject).is_some())
-                {
-                    return found;
-                }
-                // A variable's record follows the variable: it takes the link
-                // only when the program scope binds the variable and the frame
-                // either does not or holds that same container (an element
-                // store seeds a captured cell's container under its name). A
-                // record of a variable the frame binds to something else (a
-                // sigilless alias's mirror) or does not bind yet keeps the
-                // walk it had; the running code's own untyped locals no
-                // longer ask (`DeclaredConstraint::Untyped`, ADR-13757).
-                if let Some(outer) = cur.static_skip(key)
-                    && key.shadow_meta_subject().is_none_or(|subject| {
-                        outer.get_sym(subject).is_some_and(|theirs| {
-                            self.get_sym_in_frame(subject)
-                                .is_none_or(|mine| same_variable(mine, theirs))
-                        })
-                    })
-                {
-                    cur = outer;
-                    continue;
-                }
-                // A routine's record is the variable's own, and the variable is
-                // not reached through the frames that called it (ADR-13757
-                // step 4): a caller's `my Int @x` says nothing about this
-                // code's `@x`. A sigilless alias parameter carries its
-                // source's record under its own name (the binder writes it,
-                // `alias_param_declared_type`). A frame with no outer of its
-                // own is a block or closure running inside the frame below it,
-                // whose records are its scope, so those keep the walk.
-                if follow.is_some() && cur.has_static_outer() {
-                    return found;
-                }
-            }
-            match &cur.parent {
-                Some(parent) => cur = parent,
-                None => break,
-            }
-        }
-        cur.base_get(key).or(found)
     }
 
     /// Whether this frame root has a lexical outer of its own (a static link
