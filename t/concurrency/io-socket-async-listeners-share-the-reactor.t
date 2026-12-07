@@ -4,17 +4,17 @@ use Test;
 # loop watches them (#12968): opening more listeners adds no threads, every
 # listener still accepts, and a closed one frees its port.
 
-plan 14;
+plan 15;
 
 my $task-dir = '/proc/self/task'.IO;
-# This pins mutsu's shared-reactor architecture: its socket service threads
-# have `sock-` names. Scheduler workers and `pool-tick` are unrelated to
-# listeners. Connections are sent one at a time, and every listener completes
-# its handshake BEFORE the next connection or sample: both its accept thread
-# and the worker handling that event have run and set their own names. This
-# also covers a worker briefly inheriting the reactor's `sock-conn` name.
-sub socket-thread-count() {
-    $task-dir.dir.grep({ ((try .add('comm').slurp.chomp) // '').starts-with('sock-') }).elems
+# The shared reactor is named `sock-conn`; the old per-listener service
+# threads were named `sock-async`. A newly spawned pool worker can briefly
+# inherit its creator's `sock-conn` OS name before Rust names the child, so
+# counting every `sock-` task would confuse scheduler growth with listeners.
+# Every listener completes a handshake before either sample, so a dedicated
+# listener service thread has started and acquired its `sock-async` name.
+sub socket-thread-count($prefix) {
+    $task-dir.dir.grep({ ((try .add('comm').slurp.chomp) // '').starts-with($prefix) }).elems
 }
 
 sub fetch($port) {
@@ -34,12 +34,13 @@ for ^2 {
     @ports.push: await $tap.socket-port;
     is fetch(@ports[*-1]), "ok\n", 'a warmup listener completes its handshake';
 }
-my $before = $task-dir.d ?? socket-thread-count() !! 0;
+my $before = $task-dir.d ?? socket-thread-count('sock-async') !! 0;
 if $task-dir.d {
-    is $before, 1, 'the warm listeners share exactly one socket service thread';
+    ok socket-thread-count('sock-conn') >= 1, 'a shared socket reactor serves the warm listeners';
+    is $before, 0, 'warm listeners create no dedicated service threads';
 }
 else {
-    skip 'no /proc/self/task to count threads';
+    skip 'no /proc/self/task to count threads' for ^2;
 }
 for ^6 {
     my $tap = IO::Socket::Async.listen('127.0.0.1', 0).tap: -> $conn { $conn.print("ok\n"); $conn.close };
@@ -48,7 +49,7 @@ for ^6 {
     is fetch(@ports[*-1]), "ok\n", 'an additional listener completes its handshake';
 }
 if $task-dir.d {
-    is socket-thread-count(), $before, 'six more listeners add no socket service threads';
+    is socket-thread-count('sock-async'), $before, 'six more listeners add no dedicated service threads';
 }
 else {
     skip 'no /proc/self/task to count threads';
