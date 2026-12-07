@@ -6106,3 +6106,18 @@ element-cell producer is shared with the Hash `pairs` VM lane. This preserves
 the declaring owner Rakudo reports for both methods.
 `t/collections/hash/hash-list-element-rows.t` pins cell aliasing, dynamic
 method names, Map inheritance, and subclass method precedence.
+
+### 9.213 Slice 5: Range rw bounds use an interpreter row (2026-12-07)
+
+`refactor/11276-receiver-state-rows` registers the two-argument
+`Range.int-bounds($from is rw, $to is rw)` candidate as an interpreter row.
+It uses the call site's argument-source record to write the integer bounds
+through the caller's containers, alongside the existing pure zero-argument
+row. The VM's separate method-name interceptor and its receiver/arity probe
+are gone. This establishes an argument-source-aware row for a built-in rw
+candidate; the normal row veto still preserves a subclass override.
+
+The quoted-arm inventory remains 236 total, 121 naming built-in methods;
+this slice removes a dedicated native dispatch gate rather than a quoted
+arm. `t/collections/range-pair/range-int-bounds-handler-row.t` pins dynamic
+method names, rw aliases, failure without writes, and subclass precedence.

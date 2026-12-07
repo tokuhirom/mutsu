@@ -12,24 +12,11 @@
 use super::*;
 
 impl Interpreter {
-    /// True when this receiver/arity pair is the two-argument `int-bounds`.
-    pub(super) fn is_range_int_bounds_rw(target: &Value, method: &str, args: &[Value]) -> bool {
-        method == "int-bounds"
-            && args.len() == 2
-            && matches!(
-                target.view(),
-                ValueView::Range(..)
-                    | ValueView::RangeExcl(..)
-                    | ValueView::RangeExclStart(..)
-                    | ValueView::RangeExclBoth(..)
-                    | ValueView::GenericRange { .. }
-            )
-    }
-
     /// Bind the Range's integer bounds into the two caller-supplied containers
     /// and answer whether it has any. A Range without integer bounds leaves the
     /// arguments untouched (raku leaves them `Any`) and answers `False`.
-    pub(super) fn range_int_bounds_rw(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+    // Cost: O(d), d = digits in the Range endpoints.
+    pub(crate) fn range_int_bounds_rw(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         let Some((from, to)) = crate::builtins::range_bounds_int::range_int_bounds(target) else {
             return Ok(Value::FALSE);
         };
