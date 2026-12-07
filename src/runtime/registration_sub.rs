@@ -6,6 +6,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::collections::HashSet;
 
+type SharedSignature<'a> = Option<(&'a Arc<Vec<String>>, &'a Arc<Vec<ParamDef>>)>;
+
 /// Outcome of a `register_sub_decl` call, distinguishing a genuine
 /// (re-)installation from an idempotent no-op re-registration of an already
 /// present, structurally identical declaration. The VM uses this to decide
@@ -872,7 +874,7 @@ impl Interpreter {
         site_fingerprint: Option<u64>,
         metadata: &crate::opcode::CompiledRoutineMetadata,
         compiled: Option<&std::sync::Arc<crate::compiled_lazy::LazyFn>>,
-        shared_signature: Option<(&std::sync::Arc<Vec<String>>, &std::sync::Arc<Vec<ParamDef>>)>,
+        shared_signature: SharedSignature<'_>,
     ) -> Result<SubRegisterOutcome, RuntimeError> {
         self.register_sub_decl_with_metadata(
             name,
@@ -918,7 +920,7 @@ impl Interpreter {
         site_fingerprint: Option<u64>,
         metadata: Option<&crate::opcode::CompiledRoutineMetadata>,
         compiled: Option<&std::sync::Arc<crate::compiled_lazy::LazyFn>>,
-        shared_signature: Option<(&std::sync::Arc<Vec<String>>, &std::sync::Arc<Vec<ParamDef>>)>,
+        shared_signature: SharedSignature<'_>,
     ) -> Result<SubRegisterOutcome, RuntimeError> {
         self.resolve_decl_parameterizations(param_defs, return_type.map(String::as_str));
         if name.starts_with("infix:<") {
