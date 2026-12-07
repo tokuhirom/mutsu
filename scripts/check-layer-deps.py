@@ -62,7 +62,8 @@ LOWER = [
     "param_bind_shape.rs", "const_pool_stats.rs", "routine_scans.rs",
     "scheduler_host.rs", "opcode_sites.rs",
     # Compile-time state the bytecode carries or mints from (#10779).
-    "compile_session.rs", "lex_scope.rs", "regex_source_scan.rs", "regex_syntax.rs", "trir_ir",
+    "compile_session.rs", "lex_scope.rs", "regex_source_scan.rs", "regex_syntax.rs",
+    "regex_assertion_scan.rs", "regex_named_lookup.rs", "trir_ir",
     # The supply serialize-group lock the promise wake path takes (#10779).
     "supply_serialize.rs",
     # The plan slot a deferred map/grep Seq carries (#10779).

@@ -193,6 +193,12 @@ these preconditions:
 
 - Phase 1 (move misplaced helpers down, `check-layer-deps` ratchet): 208 → 71 upward references
   in #10809, #10837, #10871, #10909, #10973, #11120, #11130. Ongoing under D6.
+  The #20250 regex-parser campaign has moved flat syntax checks and nested
+  assertion scanners into lower leaves. Its named subrule atom lookup now
+  also lives in `src/regex_named_lookup.rs`: the parsed spec, interpolation
+  call spelling and text-keyed memo no longer name the runtime. The remaining
+  parser-to-runtime edge still enters the structural `RegexParser`; moving it
+  requires separating `RegexPattern`'s syntax from its runtime-derived caches.
 - Phase 2 (state map): done in #11141.
 - Phase 3 (this ADR): D4 ratchet landed (`make check-interp-fields`, baseline 439).
   - `guards`: done. `RakuCycleGuards` (`src/runtime/raku_cycle_guards.rs`) holds the two

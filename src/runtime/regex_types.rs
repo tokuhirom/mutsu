@@ -264,15 +264,15 @@ pub(crate) struct RegexSeparatorSpec {
 #[derive(Clone, Default)]
 pub(crate) struct NamedAtom {
     text: String,
-    spec: std::sync::OnceLock<Arc<crate::runtime::regex::regex_helpers::NamedRegexLookupSpec>>,
+    spec: std::sync::OnceLock<Arc<crate::regex_named_lookup::NamedRegexLookupSpec>>,
 }
 
 impl NamedAtom {
     /// This atom's parsed lookup spec, derived once.
     #[inline]
-    pub(crate) fn spec(&self) -> &Arc<crate::runtime::regex::regex_helpers::NamedRegexLookupSpec> {
+    pub(crate) fn spec(&self) -> &Arc<crate::regex_named_lookup::NamedRegexLookupSpec> {
         self.spec
-            .get_or_init(|| crate::runtime::Interpreter::parse_named_regex_lookup_spec(&self.text))
+            .get_or_init(|| crate::regex_named_lookup::parse_named_regex_lookup_spec(&self.text))
     }
 }
 
