@@ -36,7 +36,27 @@ use std::sync::Arc;
 
 /// The consuming frame's bindings an inline loop displaced, put back by
 /// [`Interpreter::leave_inline_loop_env`].
-pub(crate) struct SavedLoopBindings(Vec<(Symbol, Option<Value>)>, Option<usize>);
+pub(crate) struct SavedLoopBindings(Vec<(Symbol, PriorInlineBinding)>, Option<usize>);
+
+#[derive(Debug, PartialEq)]
+enum PriorInlineBinding {
+    Value(Value),
+    Tombstone,
+    Absent,
+}
+
+/// The binding an inline loop must restore when it leaves the consuming
+/// frame. A caller's binding, or the synthetic topic of an owning frame,
+/// remains visible without installing a copy in this frame.
+#[inline]
+fn prior_inline_binding(env: &Env, key: Symbol) -> PriorInlineBinding {
+    let (value, tombstoned) = env.binding_state_in_frame(key);
+    match (value, tombstoned) {
+        (Some(value), _) => PriorInlineBinding::Value(value.clone()),
+        (None, true) => PriorInlineBinding::Tombstone,
+        (None, false) => PriorInlineBinding::Absent,
+    }
+}
 
 impl MapGrepPlanSlot {
     /// An empty slot for a Seq whose source is `immutable` (an immutable
@@ -417,16 +437,23 @@ impl Interpreter {
     ) -> SavedLoopBindings {
         let mut saved = Vec::with_capacity(plan.temporaries.len() + plan.captures.len());
         for &k in &plan.temporaries {
-            saved.push((k, self.env.get_sym(k).cloned()));
+            // Only a binding owned by the consuming frame needs restoring.
+            // A lookup through its caller can answer the routine-owned
+            // synthetic Any topic; copying that answer back would turn an
+            // absent frame binding into a real one after every loop.
+            saved.push((k, prior_inline_binding(&self.env, k)));
         }
         for c in &plan.captures {
-            let current = if c.overwrites {
-                self.env.get_sym(c.name).cloned()
+            let prior = if c.overwrites {
+                // A lexical capture replaces this frame's binding, never a
+                // caller's; the caller must not be copied into this frame on
+                // exit. Dynamic captures below still give the caller priority.
+                prior_inline_binding(&self.env, c.name)
             } else if self.env.contains_key_sym(c.name) {
                 // Caller priority: nothing to install, nothing to save.
                 continue;
             } else {
-                None
+                PriorInlineBinding::Absent
             };
             let Some(v) = data.env.get_sym(c.name) else {
                 continue;
@@ -440,11 +467,11 @@ impl Interpreter {
             // consuming frame's binding is an unrelated lexical and is restored.
             let same_binding = c.overwrites
                 && plan.code.free_var_writes.contains(&c.name)
-                && current
-                    .as_ref()
-                    .is_some_and(|cur| crate::runtime::utils::container_identity_identical(cur, v));
+                && matches!(&prior,
+                    PriorInlineBinding::Value(current)
+                        if crate::runtime::utils::container_identity_identical(current, v));
             if !c.is_temporary && !same_binding {
-                saved.push((c.name, current));
+                saved.push((c.name, prior));
             }
             self.env.insert_sym(c.name, v.clone());
         }
@@ -463,13 +490,16 @@ impl Interpreter {
         if let Some(mark) = saved.1 {
             self.routine_stack.truncate_fixtures(mark);
         }
-        for (k, orig) in saved.0 {
-            match orig {
-                Some(v) => {
+        for (k, prior) in saved.0 {
+            match prior {
+                PriorInlineBinding::Value(v) => {
                     self.env.insert_sym(k, v);
                 }
-                None => {
+                PriorInlineBinding::Tombstone => {
                     self.env.remove_sym(k);
+                }
+                PriorInlineBinding::Absent => {
+                    self.env.unshadow_sym(k);
                 }
             }
         }
@@ -607,6 +637,32 @@ fn droppable_subject_uncached(k: &Symbol) -> Option<Symbol> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inline_loop_saves_only_the_consuming_frames_bindings() {
+        let topic = crate::symbol::wk::topic();
+        let captured_name = Symbol::intern("inline_capture_from_caller");
+        let mut caller = Env::new();
+        caller.insert_sym(topic, Value::int(42));
+        caller.insert_sym(captured_name, Value::int(7));
+        let mut frame = Env::scoped_child(caller);
+        frame.mark_owns_routine_state();
+
+        // The topic lookup answers synthetic Any and the name lookup reaches
+        // the caller, but neither is a binding this frame should restore.
+        assert!(frame.get_sym(topic).is_some());
+        assert!(frame.get_sym(captured_name).is_some());
+        assert_eq!(prior_inline_binding(&frame, topic), PriorInlineBinding::Absent);
+        assert_eq!(prior_inline_binding(&frame, captured_name), PriorInlineBinding::Absent);
+
+        frame.insert_sym(topic, Value::int(3));
+        frame.insert_sym(captured_name, Value::int(9));
+        assert_eq!(prior_inline_binding(&frame, topic), PriorInlineBinding::Value(Value::int(3)));
+        assert_eq!(prior_inline_binding(&frame, captured_name), PriorInlineBinding::Value(Value::int(9)));
+
+        frame.remove_sym(captured_name);
+        assert_eq!(prior_inline_binding(&frame, captured_name), PriorInlineBinding::Tombstone);
+    }
 
     #[test]
     fn droppable_subject_memo_agrees_with_the_classification() {
