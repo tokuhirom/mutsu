@@ -16,76 +16,17 @@
 //! plain `VarInterp` atom enters a `Regex` value as a capture-isolated group
 //! instead, which leaves the alias only the matched span. So the structural
 //! parser lowers an aliased match-time `$var` to a call atom spelled with
-//! [`INTERP_CALL_MARK`]: its lookup spec reads the variable when the call is
+//! [`crate::regex_named_lookup::INTERP_CALL_MARK`]: its lookup spec reads the variable when the call is
 //! made and matches a `Regex` value as itself and any other value as the
 //! literal the interpolation would have matched
 //! ([`Interpreter::interp_call_value`]).
 
 use super::super::*;
 
-/// Starts the text of a call atom that interpolates a variable under an alias:
-/// the mark, one case flag ([`INTERP_CASE_PLAIN`], [`INTERP_CASE_I`],
-/// [`INTERP_CASE_M`] or [`INTERP_CASE_IM`]), then `$name`. A reserved control
-/// character like `NON_DECLARATIVE_INTERP_MARK`: written pattern source never
-/// contains it.
-pub(crate) const INTERP_CALL_MARK: char = '\u{4}';
-
-const INTERP_CASE_PLAIN: char = '-';
-const INTERP_CASE_I: char = 'i';
-const INTERP_CASE_M: char = 'm';
-const INTERP_CASE_IM: char = 'b';
-
-/// How a non-`Regex` value of an interpolation call matches: the enclosing
-/// pattern's `:i` / `:m` at the atom, which a literal splice would have
-/// inherited.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct InterpCallCase {
-    pub(crate) ignore_case: bool,
-    pub(crate) ignore_mark: bool,
-}
-
-/// The call atom text for `$name` under an alias (see the module doc).
-// Cost: O(n), n = the name's length.
-pub(crate) fn interp_call_text(name: &str, case: InterpCallCase) -> String {
-    let flag = match (case.ignore_case, case.ignore_mark) {
-        (false, false) => INTERP_CASE_PLAIN,
-        (true, false) => INTERP_CASE_I,
-        (false, true) => INTERP_CASE_M,
-        (true, true) => INTERP_CASE_IM,
-    };
-    let mut text = String::with_capacity(name.len() + 3);
-    text.push(INTERP_CALL_MARK);
-    text.push(flag);
-    text.push('$');
-    text.push_str(name);
-    text
-}
-
-/// Split an interpolation call's atom text into its case flags and the
-/// variable's sigiled name (`$name`); `None` for any other call text.
-// Cost: O(1).
-pub(crate) fn parse_interp_call_text(text: &str) -> Option<(InterpCallCase, &str)> {
-    let rest = text.strip_prefix(INTERP_CALL_MARK)?;
-    let mut chars = rest.chars();
-    let case = match chars.next()? {
-        INTERP_CASE_PLAIN => InterpCallCase::default(),
-        INTERP_CASE_I => InterpCallCase {
-            ignore_case: true,
-            ignore_mark: false,
-        },
-        INTERP_CASE_M => InterpCallCase {
-            ignore_case: false,
-            ignore_mark: true,
-        },
-        INTERP_CASE_IM => InterpCallCase {
-            ignore_case: true,
-            ignore_mark: true,
-        },
-        _ => return None,
-    };
-    let name = chars.as_str();
-    name.starts_with('$').then_some((case, name))
-}
+/// Pure alias-call spelling and case flags, shared with the structural parser.
+pub(crate) use crate::regex_named_lookup::{InterpCallCase, interp_call_text};
+#[cfg(test)]
+use crate::regex_named_lookup::parse_interp_call_text;
 
 impl Interpreter {
     /// The Regex an interpolation call matches for the variable's `value`: a

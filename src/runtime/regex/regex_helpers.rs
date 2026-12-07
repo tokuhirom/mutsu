@@ -916,56 +916,7 @@ impl Iterator for CaseFoldIter {
     }
 }
 
-pub(crate) struct NamedRegexLookupSpec {
-    pub(crate) silent: bool,
-    pub(crate) token_lookup: bool,
-    pub(crate) lookup_name: String,
-    /// [`Self::lookup_name`] interned. The spec itself is memoized per atom
-    /// text, so this interns once per distinct `<subrule>` atom in the program
-    /// rather than once per call — the left-recursion key is built from it on
-    /// every subrule call at every position
-    /// ([#7576](https://github.com/tokuhirom/mutsu/issues/7576)).
-    pub(crate) lookup_sym: crate::symbol::Symbol,
-    /// The name grammar actions are dispatched under: the called rule's own
-    /// name, without the package a qualified call (`<.Pkg::rule>`) names it
-    /// through.
-    pub(crate) action_sym: crate::symbol::Symbol,
-    /// The hidden capture key a silent call (`<.rule>`) files its node under
-    /// (`SILENT_ACTION_MARKER_PREFIX` + [`Self::lookup_name`]), interned with
-    /// the spec so no subrule call has to `format!` and re-intern it
-    /// ([#9286](https://github.com/tokuhirom/mutsu/issues/9286)).
-    pub(crate) silent_marker_sym: crate::symbol::Symbol,
-    pub(crate) capture_name: Option<String>,
-    /// [`Self::capture_name`] interned, `None` when the atom carries no alias.
-    /// Interned with the spec (once per distinct `<subrule>` atom) rather than
-    /// per candidate: `build_named_candidates_from_inner` files every matched
-    /// subrule under this name, so interning it there re-hashed the same string
-    /// once per capture -- 37,012 interns on a 60-row YAML parse
-    /// ([#7576](https://github.com/tokuhirom/mutsu/issues/7576)).
-    pub(crate) capture_sym: Option<crate::symbol::Symbol>,
-    pub(crate) arg_exprs: Vec<String>,
-    /// When true, the alias replaces the original capture name (dot-call alias).
-    /// `<foo=.alpha>` sets this to true; `<foo=alpha>` leaves it false.
-    pub(crate) alias_replaces_original: bool,
-    /// An aliased match-time `$var` atom (`$<a>=$var`) lowered to a call of
-    /// the variable's value, with the case flags its literal matches under
-    /// (see `regex_alias_var_call`); `None` for every written call.
-    pub(crate) interp_call: Option<super::regex_alias_var_call::InterpCallCase>,
-}
-
-/// The rule name an action is dispatched under for a call spelled
-/// `lookup_name`: `Pkg::rule` reduces as `rule`, since the action belongs to the
-/// rule, not to the package the call reached it through.
-// Cost: O(n), n = the length of the name.
-pub(crate) fn action_rule_symbol(lookup_name: &str) -> crate::symbol::Symbol {
-    let sym = crate::symbol::Symbol::intern(lookup_name);
-    // A `:sym<..>` suffix may itself hold `::`, which is not a package split.
-    if lookup_name.contains('<') {
-        sym
-    } else {
-        crate::qualified::unqualified_part(sym)
-    }
-}
+pub(crate) use crate::regex_named_lookup::NamedRegexLookupSpec;
 
 /// Check if a character is a "word" character for word boundary purposes.
 /// In Raku, word characters are alphanumeric or underscore.

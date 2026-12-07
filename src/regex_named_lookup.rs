@@ -1,0 +1,458 @@
+//! Runtime-free syntax facts for a named regex atom.
+//!
+//! The structural regex parser and the matcher share these parsed names.
+//! Neither the parsed spec nor its memo consults an Interpreter.
+
+use crate::value::regex_caps::SILENT_ACTION_MARKER_PREFIX;
+use std::cell::RefCell;
+use std::sync::Arc;
+
+thread_local! {
+    static NAMED_LOOKUP_SPEC_CACHE: RefCell<rustc_hash::FxHashMap<String, Arc<NamedRegexLookupSpec>>> =
+        RefCell::new(rustc_hash::FxHashMap::default());
+}
+
+pub(crate) const INTERP_CALL_MARK: char = '\u{4}';
+
+const INTERP_CASE_PLAIN: char = '-';
+const INTERP_CASE_I: char = 'i';
+const INTERP_CASE_M: char = 'm';
+const INTERP_CASE_IM: char = 'b';
+
+/// How a non-`Regex` value of an interpolation call matches: the enclosing
+/// pattern's `:i` / `:m` at the atom, which a literal splice would have
+/// inherited.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct InterpCallCase {
+    pub(crate) ignore_case: bool,
+    pub(crate) ignore_mark: bool,
+}
+
+/// The call atom text for `$name` under an alias (see the module doc).
+// Cost: O(n), n = the name's length.
+pub(crate) fn interp_call_text(name: &str, case: InterpCallCase) -> String {
+    let flag = match (case.ignore_case, case.ignore_mark) {
+        (false, false) => INTERP_CASE_PLAIN,
+        (true, false) => INTERP_CASE_I,
+        (false, true) => INTERP_CASE_M,
+        (true, true) => INTERP_CASE_IM,
+    };
+    let mut text = String::with_capacity(name.len() + 3);
+    text.push(INTERP_CALL_MARK);
+    text.push(flag);
+    text.push('$');
+    text.push_str(name);
+    text
+}
+
+/// Split an interpolation call's atom text into its case flags and the
+/// variable's sigiled name (`$name`); `None` for any other call text.
+// Cost: O(1).
+pub(crate) fn parse_interp_call_text(text: &str) -> Option<(InterpCallCase, &str)> {
+    let rest = text.strip_prefix(INTERP_CALL_MARK)?;
+    let mut chars = rest.chars();
+    let case = match chars.next()? {
+        INTERP_CASE_PLAIN => InterpCallCase::default(),
+        INTERP_CASE_I => InterpCallCase {
+            ignore_case: true,
+            ignore_mark: false,
+        },
+        INTERP_CASE_M => InterpCallCase {
+            ignore_case: false,
+            ignore_mark: true,
+        },
+        INTERP_CASE_IM => InterpCallCase {
+            ignore_case: true,
+            ignore_mark: true,
+        },
+        _ => return None,
+    };
+    let name = chars.as_str();
+    name.starts_with('$').then_some((case, name))
+}
+
+pub(crate) struct NamedRegexLookupSpec {
+    pub(crate) silent: bool,
+    pub(crate) token_lookup: bool,
+    pub(crate) lookup_name: String,
+    /// [`Self::lookup_name`] interned. The spec itself is memoized per atom
+    /// text, so this interns once per distinct `<subrule>` atom in the program
+    /// rather than once per call — the left-recursion key is built from it on
+    /// every subrule call at every position
+    /// ([#7576](https://github.com/tokuhirom/mutsu/issues/7576)).
+    pub(crate) lookup_sym: crate::symbol::Symbol,
+    /// The name grammar actions are dispatched under: the called rule's own
+    /// name, without the package a qualified call (`<.Pkg::rule>`) names it
+    /// through.
+    pub(crate) action_sym: crate::symbol::Symbol,
+    /// The hidden capture key a silent call (`<.rule>`) files its node under
+    /// (`SILENT_ACTION_MARKER_PREFIX` + [`Self::lookup_name`]), interned with
+    /// the spec so no subrule call has to `format!` and re-intern it
+    /// ([#9286](https://github.com/tokuhirom/mutsu/issues/9286)).
+    pub(crate) silent_marker_sym: crate::symbol::Symbol,
+    pub(crate) capture_name: Option<String>,
+    /// [`Self::capture_name`] interned, `None` when the atom carries no alias.
+    /// Interned with the spec (once per distinct `<subrule>` atom) rather than
+    /// per candidate: `build_named_candidates_from_inner` files every matched
+    /// subrule under this name, so interning it there re-hashed the same string
+    /// once per capture -- 37,012 interns on a 60-row YAML parse
+    /// ([#7576](https://github.com/tokuhirom/mutsu/issues/7576)).
+    pub(crate) capture_sym: Option<crate::symbol::Symbol>,
+    pub(crate) arg_exprs: Vec<String>,
+    /// When true, the alias replaces the original capture name (dot-call alias).
+    /// `<foo=.alpha>` sets this to true; `<foo=alpha>` leaves it false.
+    pub(crate) alias_replaces_original: bool,
+    /// An aliased match-time `$var` atom (`$<a>=$var`) lowered to a call of
+    /// the variable's value, with the case flags its literal matches under
+    /// (see `regex_alias_var_call`); `None` for every written call.
+    pub(crate) interp_call: Option<InterpCallCase>,
+}
+
+/// The rule name an action is dispatched under for a call spelled
+/// `lookup_name`: `Pkg::rule` reduces as `rule`, since the action belongs to the
+/// rule, not to the package the call reached it through.
+// Cost: O(n), n = the length of the name.
+pub(crate) fn action_rule_symbol(lookup_name: &str) -> crate::symbol::Symbol {
+    let sym = crate::symbol::Symbol::intern(lookup_name);
+    // A `:sym<..>` suffix may itself hold `::`, which is not a package split.
+    if lookup_name.contains('<') {
+        sym
+    } else {
+        crate::qualified::unqualified_part(sym)
+    }
+}
+
+pub(super) fn split_regex_arg_list(args: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut brace_depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (i, ch) in args.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => quote = Some(ch),
+            '(' => paren_depth += 1,
+            ')' => paren_depth = paren_depth.saturating_sub(1),
+            '[' => bracket_depth += 1,
+            ']' => bracket_depth = bracket_depth.saturating_sub(1),
+            '{' => brace_depth += 1,
+            '}' => brace_depth = brace_depth.saturating_sub(1),
+            ',' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
+                let part = args[start..i].trim();
+                if !part.is_empty() {
+                    parts.push(part.to_string());
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = args[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail.to_string());
+    }
+    parts
+}
+
+pub(super) fn find_top_level_call_colon(text: &str) -> Option<usize> {
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut brace_depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (i, ch) in text.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => quote = Some(ch),
+            '(' => paren_depth += 1,
+            ')' => paren_depth = paren_depth.saturating_sub(1),
+            '[' => bracket_depth += 1,
+            ']' => bracket_depth = bracket_depth.saturating_sub(1),
+            '{' => brace_depth += 1,
+            '}' => brace_depth = brace_depth.saturating_sub(1),
+            ':' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
+                let prev_is_colon = i > 0 && text[..i].ends_with(':');
+                let next_is_colon = text[i + 1..].starts_with(':');
+                if !prev_is_colon && !next_is_colon {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+pub(super) fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
+    let trimmed = text.trim();
+    if let Some(open) = trimmed.find('(')
+        && trimmed.ends_with(')')
+        && open < trimmed.len() - 1
+    {
+        let name = trimmed[..open].trim().to_string();
+        let args = split_regex_arg_list(&trimmed[open + 1..trimmed.len() - 1]);
+        return (name, args);
+    }
+    // `<value:sym<number>>` names one candidate of a proto rule: the
+    // `:sym<…>` is part of the rule's long name, not a `<name: args>`
+    // argument colon.
+    if is_sym_long_name(trimmed) {
+        return (trimmed.to_string(), Vec::new());
+    }
+    if let Some(colon_idx) = find_top_level_call_colon(trimmed) {
+        // Don't split on colon that's part of a Unicode property prefix
+        // (e.g., ":Letter", ":!Letter", "-:Letter"), not a method call colon.
+        let is_unicode_prop_colon = colon_idx == 0
+            || (colon_idx == 1 && trimmed.starts_with('-'))
+            || (colon_idx == 1 && trimmed.starts_with('!'));
+        if !is_unicode_prop_colon {
+            let name = trimmed[..colon_idx].trim().to_string();
+            let arg_src = trimmed[colon_idx + 1..].trim();
+            let args = split_regex_arg_list(arg_src);
+            return (name, args);
+        }
+    }
+    (trimmed.to_string(), Vec::new())
+}
+
+pub(crate) fn is_interpolated_alias_target(rhs: &str) -> bool {
+    (rhs.starts_with('{') && rhs.ends_with('}'))
+        || rhs.strip_prefix('$').is_some_and(|rest| {
+            rest.strip_prefix(['*', '?'])
+                .unwrap_or(rest)
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+                && !rest.contains(['(', ':', ' '])
+        })
+}
+
+/// The code-block spelling of a `<name=$(EXPR)>` / `<name=@(EXPR)>`
+/// alias target: the contextualizer's expression, run at match time like
+/// `<name={ EXPR }>`.
+// Cost: O(n), n = target length.
+pub(crate) fn contextualizer_alias_code(rhs: &str) -> Option<String> {
+    let inner = rhs
+        .strip_prefix(['$', '@'])?
+        .strip_prefix('(')?
+        .strip_suffix(')')?;
+    // The `@` form reads the value as a list, so a lazy `.grep` / `.map`
+    // result is an alternation of its elements, not an unreified Seq.
+    Some(if rhs.starts_with('@') {
+        format!("{{(do {{ {inner} }}).list}}")
+    } else {
+        format!("{{{inner}}}")
+    })
+}
+
+pub(super) fn is_sym_long_name(text: &str) -> bool {
+    let Some((head, adverb)) = text.split_once(':') else {
+        return false;
+    };
+    !head.is_empty()
+        && head
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+        && ((adverb.starts_with("sym<") && adverb.ends_with('>'))
+            || (adverb.starts_with("sym«") && adverb.ends_with('»')))
+}
+
+fn parse_named_regex_lookup_spec_uncached(name: &str) -> NamedRegexLookupSpec {
+    // An aliased match-time `$var` (`regex_alias_var_call`): a silent call
+    // of the variable's value, renamed by the alias on its token.
+    if let Some((case, var)) = parse_interp_call_text(name) {
+        let lookup_name = var.to_string();
+        let lookup_sym = crate::symbol::Symbol::intern(&lookup_name);
+        return NamedRegexLookupSpec {
+            silent: true,
+            token_lookup: true,
+            silent_marker_sym: crate::symbol::Symbol::intern(&format!(
+                "{}{}",
+                SILENT_ACTION_MARKER_PREFIX, lookup_name
+            )),
+            action_sym: lookup_sym,
+            lookup_sym,
+            lookup_name,
+            capture_sym: None,
+            capture_name: None,
+            arg_exprs: Vec::new(),
+            alias_replaces_original: false,
+            interp_call: Some(case),
+        };
+    }
+    let mut raw = name.trim();
+    let mut silent = false;
+    if let Some(stripped) = raw.strip_prefix('.') {
+        silent = true;
+        raw = stripped.trim();
+    }
+    let mut token_lookup = false;
+    let mut capture_name = None;
+    let mut alias_replaces_original = false;
+
+    // Look for alias syntax <name=.subrule>, <name=&subrule>, <name=subrule>.
+    // Only match `=` that is NOT part of `=>` (fat-arrow pair syntax in args)
+    // and where the LHS is a simple identifier (no parens, which would indicate
+    // we're inside an argument list like `<.foo(a => 1)>`).
+    if let Some(eq_pos) = raw.find('=')
+        && !raw[eq_pos + 1..].starts_with('>')
+    {
+        let lhs = raw[..eq_pos].trim();
+        let rhs = raw[eq_pos + 1..].trim();
+        // LHS must be a simple identifier (no parens, commas, colons, etc.)
+        if !lhs.is_empty() && !lhs.contains('(') && !lhs.contains(',') && !lhs.contains(':') {
+            if let Some(stripped) = rhs.strip_prefix('&') {
+                // <name=&subrule> — call &subrule, capture under name
+                capture_name = Some(lhs.to_string());
+                raw = stripped.trim();
+                token_lookup = true;
+                silent = false;
+                alias_replaces_original = true;
+            } else if let Some(lookup_name) = Some(rhs)
+                .filter(|r| is_interpolated_alias_target(r))
+                .map(str::to_string)
+                .or_else(|| contextualizer_alias_code(rhs))
+                && lhs
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'')
+            {
+                // <name=$var> / <name={ code }> / <name=$(code)> /
+                // <name=@(code)> — match the Regex the variable holds (or
+                // the code returns) as an anonymous subrule and file it
+                // under `name` only: there is no rule name for a second
+                // slot. The target is kept whole (a code block may
+                // contain `(`/`:`), so it bypasses
+                // `parse_regex_lookup_target` below.
+                let lookup_sym = crate::symbol::Symbol::intern(&lookup_name);
+                return NamedRegexLookupSpec {
+                    silent: false,
+                    token_lookup: false,
+                    silent_marker_sym: crate::symbol::Symbol::intern(&format!(
+                        "{}{}",
+                        SILENT_ACTION_MARKER_PREFIX, lookup_name
+                    )),
+                    lookup_name,
+                    action_sym: lookup_sym,
+                    lookup_sym,
+                    capture_sym: Some(crate::symbol::Symbol::intern(lhs)),
+                    capture_name: Some(lhs.to_string()),
+                    arg_exprs: Vec::new(),
+                    alias_replaces_original: true,
+                    interp_call: None,
+                };
+            } else if let Some(stripped) = rhs.strip_prefix('.') {
+                // <name=.subrule> — call .subrule (non-capturing), capture under name
+                capture_name = Some(lhs.to_string());
+                raw = stripped.trim();
+                silent = false;
+                alias_replaces_original = true;
+            } else {
+                // <name=subrule> — call subrule, capture under name AND original
+                capture_name = Some(lhs.to_string());
+                raw = rhs;
+                silent = false;
+                alias_replaces_original = false;
+            }
+        }
+    }
+    if !token_lookup && let Some(stripped) = raw.strip_prefix('&') {
+        raw = stripped.trim();
+        token_lookup = true;
+        silent = true;
+    }
+
+    let (lookup_name, arg_exprs) = parse_regex_lookup_target(raw);
+    let lookup_sym = crate::symbol::Symbol::intern(&lookup_name);
+    let silent_marker_sym =
+        crate::symbol::Symbol::intern(&format!("{}{}", SILENT_ACTION_MARKER_PREFIX, lookup_name));
+    NamedRegexLookupSpec {
+        silent,
+        token_lookup,
+        action_sym: action_rule_symbol(&lookup_name),
+        lookup_name,
+        lookup_sym,
+        silent_marker_sym,
+        capture_sym: capture_name.as_deref().map(crate::symbol::Symbol::intern),
+        capture_name,
+        arg_exprs,
+        alias_replaces_original,
+        interp_call: None,
+    }
+}
+
+/// Parse a named atom once per distinct spelling, shared by every matching path.
+// Cost: O(n) on the first spelling, n = atom text length; O(1) expected on a hit.
+pub(crate) fn parse_named_regex_lookup_spec(name: &str) -> Arc<NamedRegexLookupSpec> {
+    if let Some(hit) = NAMED_LOOKUP_SPEC_CACHE.with(|c| c.borrow().get(name).cloned()) {
+        return hit;
+    }
+    let spec = Arc::new(parse_named_regex_lookup_spec_uncached(name));
+    NAMED_LOOKUP_SPEC_CACHE.with(|c| {
+        c.borrow_mut().insert(name.to_owned(), spec.clone());
+    });
+    spec
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_atom_syntax_keeps_capture_and_argument_shapes() {
+        let plain = parse_named_regex_lookup_spec("word");
+        assert_eq!(plain.lookup_name, "word");
+        assert!(!plain.silent);
+        assert!(plain.capture_name.is_none());
+
+        let alias = parse_named_regex_lookup_spec("short=.Pkg::word");
+        assert_eq!(alias.lookup_name, "Pkg::word");
+        assert_eq!(alias.capture_name.as_deref(), Some("short"));
+        assert!(alias.alias_replaces_original);
+        assert_eq!(alias.action_sym.as_str(), "word");
+
+        let args = parse_named_regex_lookup_spec("word('a,b', [1,2])");
+        assert_eq!(args.lookup_name, "word");
+        assert_eq!(args.arg_exprs, ["'a,b'", "[1,2]"]);
+
+        let long = parse_named_regex_lookup_spec("value:sym<number>");
+        assert_eq!(long.lookup_name, "value:sym<number>");
+        assert!(long.arg_exprs.is_empty());
+    }
+
+    #[test]
+    fn interpolation_case_and_spec_cache_are_shared() {
+        let text = interp_call_text(
+            "rx",
+            InterpCallCase {
+                ignore_case: true,
+                ignore_mark: true,
+            },
+        );
+        let spec = parse_named_regex_lookup_spec(&text);
+        assert_eq!(spec.lookup_name, "$rx");
+        assert!(spec.interp_call.unwrap().ignore_case);
+        assert!(spec.interp_call.unwrap().ignore_mark);
+        assert!(Arc::ptr_eq(&spec, &parse_named_regex_lookup_spec(&text)));
+    }
+}
