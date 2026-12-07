@@ -668,6 +668,7 @@ impl Interpreter {
         // All three are facts of the block's ops, computed once per chunk
         // (`CompiledCode::block_range_facts`), not by a scan per entry (#9170).
         let facts = code.block_range_facts(*ip, end);
+        let inline_slot_write_gen_at_entry = self.control.inline_slot_write_gen;
         let owned_slots = &facts.owned_slots;
         let state_slots = &facts.state_slots;
         let binds_own_topic = facts.binds_own_topic;
@@ -1134,6 +1135,14 @@ impl Interpreter {
                         } else if protected_slots.contains(&(sym, idx as u32)) {
                             continue;
                         } else {
+                            if self.retain_inline_handler_slot_write(
+                                &mut restored_env,
+                                name,
+                                idx,
+                                inline_slot_write_gen_at_entry,
+                            ) {
+                                continue;
+                            }
                             // The block-entry shadow prelude clears the formerly
                             // visible outer slot before initializing the fresh
                             // declaration slot. Restore that exact outer slot;
