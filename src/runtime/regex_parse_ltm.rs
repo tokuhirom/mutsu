@@ -191,6 +191,11 @@ impl Interpreter {
         // pairs be skipped too -- see `regex_quote_closer`.
         let mut quote: Option<char> = None;
         let mut is_sequential = false;
+        // One entry per open `<...>`: whether it is a lookaround, whose body
+        // is a nested regex where a quote IS a delimiter. `<!before '>' | '~'>`
+        // (DOM::Tiny's CSS `join-op`) otherwise closed the assertion at the
+        // quoted `>` and opened a quote at its `'` that hid the next `|`.
+        let mut angle_lookaround: Vec<bool> = Vec::new();
         let mut chars = pattern.chars().peekable();
 
         while let Some(ch) = chars.next() {
@@ -224,7 +229,7 @@ impl Interpreter {
                 current.push(ch);
                 continue;
             }
-            if depth_angle == 0
+            if (depth_angle == 0 || angle_lookaround.last() == Some(&true))
                 && let Some(closer) = super::regex_parse::regex_quote_closer(ch)
             {
                 quote = Some(closer);
@@ -281,6 +286,12 @@ impl Interpreter {
                         continue;
                     }
                     depth_angle += 1;
+                    let rest = chars.clone().take(9).collect::<String>();
+                    angle_lookaround.push(
+                        super::regex_parse_core::LOOKAROUND_PREFIXES
+                            .iter()
+                            .any(|kw| rest.starts_with(kw)),
+                    );
                     current.push(ch);
                 }
                 '>' => {
@@ -294,6 +305,7 @@ impl Interpreter {
                     }
                     if depth_angle > 0 {
                         depth_angle -= 1;
+                        angle_lookaround.pop();
                     }
                     current.push(ch);
                 }
