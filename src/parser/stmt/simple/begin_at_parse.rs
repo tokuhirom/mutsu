@@ -602,27 +602,64 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
     // Only the program's own parse runs one now; a body that ends with one of
     // the unit's variables hands out its container (ADR-19885), and a bare
     // declaration declares into the unit, which the statement form handles.
-    let hands_out_var = matches!(
-        body.iter()
-            .rev()
-            .find(|stmt| !matches!(stmt, Stmt::SetLine(..))),
-        Some(Stmt::Expr(
-            Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
-        ))
-    );
-    let declares = bare && body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }));
-    if super::in_nested_scope()
-        || super::statement_package().is_some()
-        || !crate::compile_time_loader::installs_at_parse()
-        || hands_out_var
-        || declares
+    // The unit-pad container of such a variable is that container, which the
+    // unit adopts; one the pad does not hold keeps the `BEGIN` in the
+    // prologue.
+    let tail_var = match body
+        .iter()
+        .rev()
+        .find(|stmt| !matches!(stmt, Stmt::SetLine(..)))
     {
-        trace_kept(body, false, "a BEGIN value the loader does not run");
+        Some(Stmt::Expr(Expr::Var(name))) => Some(name.clone()),
+        Some(Stmt::Expr(Expr::ArrayVar(name))) => Some(format!("@{name}")),
+        Some(Stmt::Expr(Expr::HashVar(name))) => Some(format!("%{name}")),
+        _ => None,
+    };
+    let nested = super::in_nested_scope() || super::statement_package().is_some();
+    // A nested one hands out a variable of its own scope, which the pad does
+    // not hold.
+    let hands_out_var = tail_var.as_ref().is_some_and(|name| {
+        nested || !UNIT_VARS.with(|vars| vars.borrow().iter().any(|(var, _)| var == name))
+    });
+    let declares = bare && body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }));
+    if !crate::compile_time_loader::installs_at_parse() || hands_out_var || declares {
+        trace_kept(body, nested, "a BEGIN value the loader does not run");
         super::note_unit_compile_time_effect();
         return UnitBeginValue::Kept;
     }
     match run_unit_begin_as(body, bare, true) {
         UnitBegin::Ran(mut replay) => {
+            // The unit variable it ends with: its pad container, which the
+            // replay binds, is the value.
+            if let Some(name) = &tail_var
+                && let Some(container) = replay.iter().find_map(|stmt| match stmt {
+                    Stmt::Assign {
+                        name: bound,
+                        expr: Expr::Literal(container),
+                        op: crate::ast::AssignOp::Bind,
+                        ..
+                    } if bound == name => Some(container.clone()),
+                    _ => None,
+                })
+            {
+                if matches!(replay.last(), Some(Stmt::Expr(Expr::Literal(_)))) {
+                    replay.pop();
+                }
+                // After the bindings the variable is that container, which
+                // the replay hands out as a BEGIN ending with it does
+                // (ADR-19885).
+                let _ = container;
+                let tail = match name.as_bytes().first() {
+                    Some(b'@') => Expr::ArrayVar(name[1..].to_string()),
+                    Some(b'%') => Expr::HashVar(name[1..].to_string()),
+                    _ => Expr::Var(name.clone()),
+                };
+                replay.push(Stmt::Expr(tail));
+                return UnitBeginValue::Ran(Expr::PhaserExpr {
+                    kind: PhaserKind::Begin,
+                    body: replay,
+                });
+            }
             let value = match replay.last() {
                 Some(Stmt::Expr(Expr::Literal(_))) => match replay.pop() {
                     Some(Stmt::Expr(value)) => value,
