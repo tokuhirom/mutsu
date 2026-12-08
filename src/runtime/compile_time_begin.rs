@@ -138,7 +138,7 @@ impl Interpreter {
         // leaves is that variable's value. So does `BEGIN my ($a, @b) = EXPR`
         // for each of its variables.
         // (A nested one would declare into its own scope, not the unit's.)
-        let declares = if nested { Vec::new() } else { Self::begin_declared_vars(begin) };
+        let declares = if nested { Vec::new() } else { Self::begin_declared_vars(begin, is_program_parse()) };
         // A `Str.AST` unit lowers its declaration through RakuAST, whose
         // shape the code element's alias does not reach: such a `BEGIN`
         // waits for that unit's own prologue.
@@ -239,6 +239,7 @@ impl Interpreter {
                 && is_program_parse()
                 && (crate::parser::unit_declares_nothing()
                     || crate::parser::unit_pad_models_declarations(&unit_type)),
+            literal_eval_ok: !nested && is_program_parse(),
             repo_unchanged: !nested
                 && crate::runtime::compile_time_begin::is_program_parse()
                 && crate::parser::parser_lib_paths_unchanged(),
@@ -271,6 +272,22 @@ impl Interpreter {
             // has of the same name (ADR-18342 D2).
             || closed.caller.iter().any(|name| crate::parser::unit_declares_var(name))
         {
+            return BeginOutcome::NotTaken;
+        }
+        // A `use` ahead of it that imports an operator changes what the
+        // body's operators mean, which a parse-time run does not apply yet
+        // (a `proto` shadowing the core operator still falls back to it).
+        // TODO: apply the operator scope the import opens to the parse-time
+        // fragment too (#20510); until then such a `BEGIN` waits for the
+        // prologue, which gives rakudo's answer.
+        let imports_operator = |use_stmt: &Stmt| {
+            matches!(use_stmt, Stmt::Use { imports, .. } if imports.iter().any(|name| {
+                ["infix:", "prefix:", "postfix:", "circumfix:", "postcircumfix:"]
+                    .iter()
+                    .any(|category| name.starts_with(category))
+            }))
+        };
+        if !nested && is_program_parse() && uses.iter().any(imports_operator) {
             return BeginOutcome::NotTaken;
         }
         // The program's own routines it calls, and the ones those call, are

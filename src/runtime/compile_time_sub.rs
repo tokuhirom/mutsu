@@ -462,6 +462,7 @@ fn closed_routine_names(
         unit_pad: true,
         unit_sub,
         dynamic_reach_ok: false,
+        literal_eval_ok: false,
         unit_type: &no_import,
         compile_dynamics: false,
     };

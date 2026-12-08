@@ -143,9 +143,11 @@ impl Interpreter {
 impl Interpreter {
     /// The variables `begin` declares when it is a bare `BEGIN my $x = EXPR`
     /// or `BEGIN my ($a, @b) = EXPR` of plain variables (ADR-18342 D5), by
-    /// the compiler's names; none otherwise.
+    /// the compiler's names; none otherwise. With `uninitialized_ok` (the
+    /// program's own parse) a plain `BEGIN my @a` with no initializer counts
+    /// too (ADR-20414).
     // Cost: O(v), v = the variables of the declaration.
-    pub(super) fn begin_declared_vars(begin: &Stmt) -> Vec<String> {
+    pub(super) fn begin_declared_vars(begin: &Stmt, uninitialized_ok: bool) -> Vec<String> {
         let Stmt::Phaser { bare: true, body, .. } = begin else {
             return Vec::new();
         };
@@ -156,11 +158,16 @@ impl Interpreter {
                 is_state: false,
                 is_our: false,
                 is_dynamic: false,
-                has_initializer: true,
+                has_initializer,
+                marks,
                 bind: None,
                 constant: None,
                 ..
-            }] => vec![name.clone()],
+            }] if *has_initializer
+                || (uninitialized_ok && marks.is_plain() && name.starts_with(['@', '%'])) =>
+            {
+                vec![name.clone()]
+            }
             [Stmt::Ast(node)] => match node.as_ref() {
                 crate::ast::parsed::ParsedStmt::SignatureDecl(decl)
                     if Self::plain_assigned_group(decl) =>
