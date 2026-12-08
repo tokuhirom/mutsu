@@ -35,6 +35,17 @@ impl Compiler {
         Symbol::intern(&format!("{base}{vars}{MODULE_UNIT_MARK}"))
     }
 
+    /// [`Self::block_multi_names`]' collector. A `unit class`/`unit module`
+    /// declaration wraps the rest of the file, so the multis its body declares
+    /// are the block's own too: they extend a family the file's top-level
+    /// `use` imported, as rakudo derives the dispatcher there (#20428).
+    // Cost: O(s), s = statements of the block and of a unit declaration in it.
+    pub(super) fn collect_block_multi_names(stmts: &[Stmt], names: &mut Vec<String>) {
+        let mut collector = BlockMultiNames(std::mem::take(names));
+        crate::ast_visit::walk_stmts(&mut collector, stmts);
+        *names = collector.0;
+    }
+
     /// The binding keys of what the top level `stmts` declares itself: its
     /// variables and constants (under both a scalar's and a term's key, the
     /// spelling alone does not say which) and its types and enum values. The
@@ -92,6 +103,38 @@ impl<'ast> crate::ast_visit::Visit<'ast> for UnitDeclaredNames {
                     self.term(variant);
                 }
             }
+            _ => {}
+        }
+    }
+}
+
+/// [`Compiler::collect_block_multi_names`]' collector: the `multi`/`proto`
+/// routines among the block's own statements, and those of a `unit`
+/// declaration's body (the rest of the file).
+struct BlockMultiNames(Vec<String>);
+
+impl<'ast> crate::ast_visit::Visit<'ast> for BlockMultiNames {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::SubDecl {
+                name, multi: true, ..
+            }
+            | Stmt::ProtoDecl { name, .. } => {
+                let name = name.resolve();
+                if !name.contains(":<") || Compiler::is_user_only_operator(&name) {
+                    self.0.push(name);
+                }
+            }
+            Stmt::ClassDecl {
+                body,
+                is_unit: true,
+                ..
+            }
+            | Stmt::Package {
+                body,
+                is_unit: true,
+                ..
+            } => crate::ast_visit::walk_stmts(self, body),
             _ => {}
         }
     }
