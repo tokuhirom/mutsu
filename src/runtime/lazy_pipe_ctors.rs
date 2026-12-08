@@ -36,7 +36,7 @@ impl LazyList {
         Self {
             fixtures: None,
             origin: None,
-            body: Vec::new(),
+            body: crate::value::LazyList::no_body(),
             env,
             cache: Mutex::new(Some(Vec::new())),
             generation_state: Mutex::new(None),
@@ -93,7 +93,7 @@ impl LazyList {
         Self {
             fixtures: None,
             origin: None,
-            body: Vec::new(),
+            body: crate::value::LazyList::no_body(),
             env,
             cache: Mutex::new(Some(Vec::new())),
             generation_state: Mutex::new(None),

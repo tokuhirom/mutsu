@@ -638,7 +638,7 @@ fn lazy_list_roundtrips_by_identity() {
     let node = Gc::new(LazyList {
         fixtures: None,
         origin: None,
-        body: vec![],
+        body: crate::value::LazyList::no_body(),
         env: Env::new(),
         cache: Mutex::new(Some(vec![Value::int(1)])),
         generation_state: Mutex::new(None),

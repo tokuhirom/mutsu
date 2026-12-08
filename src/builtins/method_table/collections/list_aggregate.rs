@@ -506,7 +506,7 @@ pub(crate) fn permutations(target: &Value, args: &[Value]) -> Option<Result<Valu
         let ll = crate::value::LazyList {
             fixtures: None,
             origin: None,
-            body: Vec::new(),
+            body: crate::value::LazyList::no_body(),
             env: crate::env::Env::new(),
             cache: std::sync::Mutex::new(None),
             generation_state: std::sync::Mutex::new(None),

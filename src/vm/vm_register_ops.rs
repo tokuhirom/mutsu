@@ -385,7 +385,8 @@ impl Interpreter {
             // statement per creation, and 3 constant-pool additions each. A
             // gather whose body has no analysis chunk (an `EVAL`-built one)
             // compiles fresh, exactly as the map/grep sibling does.
-            let (compiled_code, compiled_fns) = self.compile_gather_body_cached(&analysis_cc, body);
+            let (compiled_code, compiled_fns, shared_body) =
+                self.compile_gather_body_cached(&analysis_cc, body);
             // Record the compunit the `gather` is written in: pulled later by a
             // caller of another unit, its body must still see what this one imports.
             let list = LazyList {
@@ -397,7 +398,7 @@ impl Interpreter {
                     defining_unit: self.executing_unit_sym(),
                     package: self.current_package_sym(),
                 }),
-                body: body.clone(),
+                body: shared_body,
                 env,
                 cache: std::sync::Mutex::new(None),
                 generation_state: std::sync::Mutex::new(None),
