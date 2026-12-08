@@ -1,6 +1,6 @@
 # ADR-20414: What a BEGIN with dynamic reach or a stash effect does once the prologue goes
 
-- **Status**: Proposed
+- **Status**: Accepted as A2 + B1 (maintainer decision, 2026-12-08, [comment on #20415](https://github.com/tokuhirom/mutsu/pull/20415#issuecomment-7503612484)); A3 is not taken
 - **Issue**: [#20414](https://github.com/tokuhirom/mutsu/issues/20414)
 - **Relates to**: ADR-20166 (§2.4, close condition), ADR-17558 (§7.1, §7.20, divergence C18),
   ADR-19959 (packages compose at parse time), ADR-0134 (the BEGIN-time prologue)
@@ -83,7 +83,7 @@ after it runs late too. That is the gap C18 records.
 
 ## 3. Recommendation
 
-**A2 and B1, with A3 as the documented fallback for any shape not yet modelled.** §7.1, §7.20
+**A2 and B1, with A3 as the documented fallback for any shape not yet modelled.** (Decision: A2 + B1 were accepted; A3 is not taken, so every shape is modelled and the prologue is removed.) §7.1, §7.20
 and C18 can then be deleted as ADR-20166 intended. A shape that still needs the prologue keeps
 it without holding back later effects. It is listed in `docs/rakudo-divergences.md` until it is
 modelled.
