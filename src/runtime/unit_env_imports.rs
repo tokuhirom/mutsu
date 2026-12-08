@@ -67,6 +67,13 @@ impl Interpreter {
             .push(unit);
     }
 
+    /// Whether env key `key` holds an import of some other unit only: a
+    /// unit recorded importing it, and none of them is the running code's.
+    // Cost: as `env_key_imported_here`.
+    pub(crate) fn env_key_imported_elsewhere(&self, key: Symbol) -> bool {
+        self.module.unit_env_imports.contains_key(&key) && !self.env_key_imported_here(key)
+    }
+
     /// Whether the running code's unit, or a unit it is nested in, imported
     /// env key `key`.
     // Cost: O(1) when no unit imported `key`; otherwise O(d * u), d = EVAL
