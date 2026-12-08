@@ -756,9 +756,11 @@ impl ParamDef {
     /// invocant (`method m($self: $n)`, `method symbol(::?CLASS $self: ...)`) or
     /// an ordinary parameter (`sub ($self)`, `-> $self, $x`). A parser-synthesized
     /// anonymous invocant is excluded: it is named `self` only because that is the
-    /// invocant's env key, and it declares no lexical (ADR-0061).
+    /// invocant's env key, and it declares no lexical (ADR-0061). Nor does a
+    /// sigilless `\self`: it declares the term `self`, stored under its term
+    /// key like any other sigilless parameter (#20540).
     pub(crate) fn declares_self_lexical(&self) -> bool {
-        self.name == "self" && !self.is_implicit_invocant()
+        self.name == "self" && !self.is_implicit_invocant() && !self.sigilless
     }
 
     /// The storage key of the lexical this parameter binds (ADR-12441): a
