@@ -69,6 +69,11 @@ thread_local! {
     /// parse-time `BEGIN` reached it (ADR-20414 B1).
     static UNIT_OUR_VARS: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// The unit's top-level term constants of a literal value
+    /// (`constant PK = 3`) in [`UNIT_VARS`]: a parse-time `BEGIN` reads the
+    /// value, and the unit declares the constant itself (ADR-20414 B1).
+    static UNIT_CONSTANTS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -132,6 +137,13 @@ pub(in crate::parser) fn unit_declares_nothing() -> bool {
 pub(in crate::parser) fn unit_pad_models_declarations(composed: &dyn Fn(&str) -> bool) -> bool {
     !UNIT_PAD_UNMODELLED.with(std::cell::Cell::get)
         && UNIT_DECLARED_TYPES.with(|types| types.borrow().iter().all(|ty| composed(ty)))
+}
+
+/// Whether `name` is a term constant of a literal value the unit declared at
+/// its top level (see [`UNIT_CONSTANTS`]).
+// Cost: O(c), c = the unit's such constants.
+pub(in crate::parser) fn unit_constant(name: &str) -> bool {
+    UNIT_CONSTANTS.with(|consts| consts.borrow().iter().any(|c| c == name))
 }
 
 /// Whether the unit's top-level variable `name` (the compiler's name) is an
@@ -361,6 +373,32 @@ fn plain_our_var_decl_name(stmt: &Stmt) -> Option<&String> {
 /// ([`plain_var_decl_name`]).
 // Cost: O(1).
 fn note_unit_var(stmt: &Stmt) {
+    if let Stmt::VarDecl {
+        name,
+        constant: Some(crate::ast::ConstantSigil::Term),
+        expr: crate::ast::Expr::Literal(value),
+        type_constraint: None,
+        is_export: false,
+        custom_traits,
+        where_constraint: None,
+        ..
+    } = stmt
+        && custom_traits.is_empty()
+        && super::statement_package().is_none()
+    {
+        UNIT_CONSTANTS.with(|consts| {
+            let mut consts = consts.borrow_mut();
+            if !consts.contains(name) {
+                consts.push(name.clone());
+            }
+        });
+        UNIT_VARS.with(|vars| {
+            let mut vars = vars.borrow_mut();
+            vars.retain(|(var, _)| var != name);
+            vars.push((name.clone(), Some(value.clone())));
+        });
+        return;
+    }
     // A grouped declaration (`my ($a, @b)`) declares each of its elements;
     // the parser keeps it as a signature declaration.
     if let Stmt::Ast(node) = stmt
@@ -826,6 +864,7 @@ pub(in crate::parser) fn take_parse_time_uses() -> ParseTimeUnitState {
         UNIT_DECLARED_TYPES.with(|types| std::mem::take(&mut *types.borrow_mut())),
         UNIT_REQUIRE_STUBS.with(|stubs| std::mem::take(&mut *stubs.borrow_mut())),
         UNIT_OUR_VARS.with(|ours| std::mem::take(&mut *ours.borrow_mut())),
+        UNIT_CONSTANTS.with(|consts| std::mem::take(&mut *consts.borrow_mut())),
     )
 }
 
@@ -840,13 +879,15 @@ pub(in crate::parser) type ParseTimeUnitState = (
     Vec<String>,
     Vec<String>,
     Vec<String>,
+    Vec<String>,
 );
 
 /// Put back what [`take_parse_time_uses`] returned.
 // Cost: O(1).
 pub(in crate::parser) fn restore_parse_time_uses(
-    (uses, vars, sub_names, declared, declared_symbols, unmodelled, types, stubs, ours): ParseTimeUnitState,
+    (uses, vars, sub_names, declared, declared_symbols, unmodelled, types, stubs, ours, consts): ParseTimeUnitState,
 ) {
+    UNIT_CONSTANTS.with(|saved| *saved.borrow_mut() = consts);
     UNIT_OUR_VARS.with(|saved| *saved.borrow_mut() = ours);
     UNIT_REQUIRE_STUBS.with(|saved| *saved.borrow_mut() = stubs);
     UNIT_PAD_UNMODELLED.with(|saved| saved.set(unmodelled));

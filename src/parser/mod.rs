@@ -294,6 +294,13 @@ pub(crate) fn unit_our_var(name: &str) -> bool {
     stmt::simple::unit_our_var(name)
 }
 
+/// Whether the unit being parsed declared `name` as a top-level term constant
+/// of a literal value (ADR-20414 B1).
+// Cost: O(c), c = the unit's such constants.
+pub(crate) fn unit_constant(name: &str) -> bool {
+    stmt::simple::unit_constant(name)
+}
+
 /// Whether the unit being parsed provides `name` at the parse position: it
 /// declares it (a routine, a type, an enum value, a term) or a `use` before it
 /// imports it. A parse-time `BEGIN` that names one is left to the prologue
