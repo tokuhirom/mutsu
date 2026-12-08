@@ -337,6 +337,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Runti
         group_default: super::signature_decl_traits::group_default(names, node)?,
         has_nested_group,
         init,
+        group_traits: Default::default(),
     })
 }
 
