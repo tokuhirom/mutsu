@@ -1,6 +1,6 @@
-# Hash composers with `»`, `handles **` / `handles qw<...>`, and `f(;x)`
+# Hash composers with `»`, `handles **` / `handles qw<...>`, `f(;x)` and `append` as a listop
 
-Four more gaps found by the REA-only ecosystem sweep (ADR-20342):
+Five more gaps found by the REA-only ecosystem sweep (ADR-20342):
 
 - The hash-composer-vs-block scan treated the `.made` in `$<attr>».made` as an
   implicit-topic method call, so a brace body such as
@@ -14,3 +14,6 @@ Four more gaps found by the REA-only ecosystem sweep (ADR-20342):
   (Do123).
 - A leading `;` in an argument list now parses the argument that follows it:
   `ArrayHash.new(;$!multivalued)` passes `((), ($m,))` as in rakudo.
+- `append` and `prepend` are list operators in expression position too, so
+  `$c ?? append @a, $x !! [...]` (MinG) parses and appends `$x`; before,
+  `(append @a, 3)` even evaluated to `([] 3)`.

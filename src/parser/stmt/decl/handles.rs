@@ -326,15 +326,10 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
             // A `qw<...>` / `qqw<...>` quote is a typed word-list node: its
             // words name methods exactly like an `<...>` list (Do123's
             // `has $.timeline handles qw<add edit ...>`).
-            Expr::Ast(node) if matches!(node.as_ref(), crate::ast::parsed::ParsedExpr::WordList(_)) => {
-                if let crate::ast::parsed::ParsedExpr::WordList(list) = node.as_ref() {
-                    for item in &list.items {
-                        match item {
-                            crate::ast::parsed::WordItem::Expr(word) => self.visit_expr(word),
-                            crate::ast::parsed::WordItem::Atom { .. } => self.valid = false,
-                        }
-                    }
-                }
+            Expr::Ast(node)
+                if matches!(node.as_ref(), crate::ast::parsed::ParsedExpr::WordList(_)) =>
+            {
+                crate::ast_visit::walk_expr(self, term)
             }
             Expr::Whatever if self.depth == 1 => self.specs.push(HandleSpec::Wildcard),
             Expr::BareWord(name) => self.specs.push(HandleSpec::Name(name.clone())),
