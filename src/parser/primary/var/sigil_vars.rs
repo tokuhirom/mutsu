@@ -211,7 +211,7 @@ pub(crate) fn array_var(input: &str) -> PResult<'_, Expr> {
     }
     // Symbolic variable dereference: @::("name")
     if let Some(after_colons) = input.strip_prefix("::(") {
-        let (after_expr, expr) = crate::parser::expr::expression(after_colons)?;
+        let (after_expr, expr) = crate::parser::expr::expression(ws(after_colons)?.0)?;
         let (after_expr, _) = ws(after_expr)?;
         let (rest, _) = parse_char(after_expr, ')')?;
         return Ok((
@@ -432,7 +432,7 @@ pub(crate) fn hash_var(input: &str) -> PResult<'_, Expr> {
     }
     // Symbolic variable dereference: %::("name")
     if let Some(after_colons) = input.strip_prefix("::(") {
-        let (after_expr, expr) = crate::parser::expr::expression(after_colons)?;
+        let (after_expr, expr) = crate::parser::expr::expression(ws(after_colons)?.0)?;
         let (after_expr, _) = ws(after_expr)?;
         let (rest, _) = parse_char(after_expr, ')')?;
         return Ok((
@@ -797,7 +797,7 @@ pub(crate) fn code_var(input: &str) -> PResult<'_, Expr> {
     }
     // Handle &CALLER::($expr)::name — CALLER prefix followed by indirect lookup
     if let Some(after_caller) = input.strip_prefix("CALLER::(") {
-        let (after_expr, expr) = crate::parser::expr::expression(after_caller)?;
+        let (after_expr, expr) = crate::parser::expr::expression(ws(after_caller)?.0)?;
         let (after_expr, _) = parse_char(after_expr, ')')?;
         let (after_expr, _) = ws(after_expr)?;
         if let Some(after_sep) = after_expr.strip_prefix("::") {
@@ -816,9 +816,10 @@ pub(crate) fn code_var(input: &str) -> PResult<'_, Expr> {
     // Handle &::($expr)::name — indirect package lookup
     // Handle &::($expr) — symbolic code dereference (looks up &name at runtime)
     if let Some(after_colons) = input.strip_prefix("::(") {
-        let (after_expr, expr) = crate::parser::expr::expression(after_colons)?;
-        let (after_expr, _) = parse_char(after_expr, ')')?;
+        let (after_expr, expr) = crate::parser::expr::expression(ws(after_colons)?.0)?;
+        // `&::( $name )` (ProcStats): whitespace may precede the `)`.
         let (after_expr, _) = ws(after_expr)?;
+        let (after_expr, _) = parse_char(after_expr, ')')?;
         if let Some(after_sep) = after_expr.strip_prefix("::") {
             let (rest, name) = parse_ident_with_hyphens(after_sep)?;
             return Ok((

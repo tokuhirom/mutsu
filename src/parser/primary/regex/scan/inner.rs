@@ -21,6 +21,16 @@ pub(super) fn scan_to_delim_inner(
             if depth == 0 {
                 return Some((&input[..i], &input[i + c.len_utf8()..]));
             }
+        } else if c == '{' {
+            // A bare `{ ... }` embedded code block is Main-slang code, not regex:
+            // skip the whole balanced (string-aware) brace block so a delimiter
+            // inside it -- most commonly the `/` of the `$/` match variable
+            // (`/ (\d) { say $/ } \d+ /`) -- does not end the regex early.
+            // This holds for a `{ ... }`-delimited body too (a `token`): reading
+            // its code block as regex text let the `<` of `+<` open an angle
+            // construct that swallowed the closing brace (WebSocket's
+            // `(@c[0] +< 8) +| @c[1]`).
+            skip_interp_block(&mut chars)?;
         } else if is_paired && c == open_ch {
             depth += 1;
         } else if c == '#' {
@@ -66,12 +76,6 @@ pub(super) fn scan_to_delim_inner(
         } else if c == '>' && input[i + 1..].starts_with('>') {
             // >> is a right word boundary assertion — skip both chars
             chars.next(); // consume second >
-        } else if c == '{' {
-            // A bare `{ ... }` embedded code block is Main-slang code, not regex:
-            // skip the whole balanced (string-aware) brace block so a delimiter
-            // inside it — most commonly the `/` of the `$/` match variable
-            // (`/ (\d) { say $/ } \d+ /`) — does not end the regex early.
-            skip_interp_block(&mut chars)?;
         } else if c == ':' && starts_regex_decl(&input[i + 1..]) {
             // `:my $c = $/;` / `:our …` / `:constant …` / `:let …` / `:temp …`
             // (scalar form) or `:my token NAME { … }` (block form, a

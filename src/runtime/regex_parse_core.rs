@@ -1068,8 +1068,11 @@ impl RegexParser<'_> {
                 // The class's own brackets, counted so a `>` member cannot end
                 // the class early and so neither bracket reaches the group depth.
                 if let Some(frame) = angles.last_mut() {
+                    // Character-class brackets do not nest: inside `[...]` a
+                    // `[` is an ordinary member (`<-[,.#:[\ )>~+]>`, DOM::Tiny's
+                    // CSS `name` token), and the first `]` closes the class.
                     if ch == '[' {
-                        frame.class_bracket_depth += 1;
+                        frame.class_bracket_depth = 1;
                     } else {
                         frame.class_bracket_depth = frame.class_bracket_depth.saturating_sub(1);
                     }
