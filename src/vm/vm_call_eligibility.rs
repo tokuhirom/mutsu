@@ -230,7 +230,12 @@ impl Interpreter {
                     && !pd.slurpy
                     && !pd.double_slurpy
                     && (pd.default.is_none()
-                        || named_fast.as_ref().is_some_and(|fill| fill.is_some()))
+                        || named_fast.as_ref().is_some_and(|fill| fill.is_some())
+                        // A default that is an earlier positional (`:$t = $n`)
+                        // binds that slot's value, checked like a passed one.
+                        || (named_fast.is_some()
+                            && crate::ast::default_reads_earlier_positional(&cf.param_defs, pd)
+                                .is_some()))
                     && pd.code_signature.is_none()
                     && !pd.sigilless
                     && !pd.is_invocant

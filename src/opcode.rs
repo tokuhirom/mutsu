@@ -15336,6 +15336,10 @@ pub(crate) struct NamedParamBind {
     /// The constant default (`:$flag = True`, already verified against the
     /// type) an unsupplied call binds. `None` for no default.
     pub(crate) fill: Option<Value>,
+    /// The slot of an earlier positional parameter whose value is this
+    /// parameter's default (`Int :$target = $n`): an unsupplied call binds
+    /// that value as if it had been passed, type check included (#19680).
+    pub(crate) fill_from_slot: Option<usize>,
 }
 
 /// A compiled function body (SubDecl compiled to bytecode).
@@ -16026,6 +16030,8 @@ impl CompiledFunction {
                 .to_string();
             let slot = slot_of(&pd.name);
             let fast = named_fast(pd);
+            let fill_from_slot = crate::ast::default_reads_earlier_positional(&self.param_defs, pd)
+                .and_then(slot_of);
             let mut alias_keys = Vec::new();
             let mut alias_binds = Vec::new();
             if let Some(ref sub_params) = pd.sub_signature {
@@ -16086,6 +16092,7 @@ impl CompiledFunction {
                 outer_alias_keys,
                 typed: pd.type_constraint.is_some() && fast.is_some(),
                 fill: fast.flatten(),
+                fill_from_slot,
             }));
         }
         self.named_call_plan = Some(Box::new(NamedCallPlan {
