@@ -568,6 +568,20 @@ impl Interpreter {
             self.stack.push(Value::package(Symbol::intern(&resolved)));
             return Ok(());
         }
+        // Or a type the bare name reaches another way -- a module's published
+        // compound-name head (`Opt:D` after `use DK::Opt2`, whose
+        // `class Opt::Boolean` publishes `Opt`), a package-relative type: the
+        // smiley names that type, not the bare spelling (#20544).
+        if let (base, Some(smiley)) = crate::runtime::types::strip_type_smiley(name)
+            && !base.is_empty()
+            && !crate::qualified::is_qualified_str(base)
+            && let Some(real) = self.resolve_bareword_type_name(base)
+            && real != base
+        {
+            let resolved = format!("{real}{smiley}");
+            self.stack.push(Value::package(Symbol::intern(&resolved)));
+            return Ok(());
+        }
         // A bareword naming a PARAMETERISED type whose arguments are generic
         // type parameters bound in this scope (`Box[Type]` inside
         // `role Box[::Type]` composed with `Type => Int`) names the concrete
