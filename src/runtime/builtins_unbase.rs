@@ -103,6 +103,7 @@ impl Interpreter {
 
     /// Implement `:N[list]` radix list notation.
     /// First arg is the base (Int), remaining args are digit values or "." for fractional separator.
+    // Cost: O(n * m), n = digits, m = limbs of the accumulated big Int.
     pub(super) fn builtin_radix_list(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         if args.len() < 2 {
             return Err(RuntimeError::new(
@@ -170,7 +171,14 @@ impl Interpreter {
             let frac_scale = base.pow(frac_digits.len() as u32);
             let numerator = int_value * &frac_scale + frac_value;
             let denominator = frac_scale;
-            Ok(crate::value::make_big_rat(numerator, denominator))
+            // A Rat whose reduced denominator does not fit 64 bits is a Num
+            // (or a FatRat under `$*RAT-OVERFLOW = FatRat`), as rakudo's
+            // division of the digits makes it.
+            let prefers_fatrat = self.get_dynamic_var("*RAT-OVERFLOW").is_ok_and(|v| {
+                matches!(v.view(), crate::value::ValueView::Package(sym) if sym == crate::symbol::wk::fat_rat())
+            });
+            let _scope = crate::value::RatOverflowScope::set(prefers_fatrat);
+            Ok(crate::value::make_big_rat_arith(numerator, denominator))
         }
     }
 }
