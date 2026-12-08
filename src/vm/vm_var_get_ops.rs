@@ -1240,6 +1240,17 @@ impl Interpreter {
                 // GLOBAL merge exposes the whole `Packet::` stash.
                 } else if let Some(nested) = self.nested_type_via_package_binding(pkg, sym) {
                     nested
+                // `Debug::WARN` read in a routine of `unit module M` whose
+                // `class Debug` declares the enum: `Debug` is the short name
+                // of `M::Debug`, which a caller in another unit does not bind,
+                // so the member is read under the real name (#20504).
+                } else if let Some(real) = self
+                    .resolve_package_alias_prefix(name)
+                    .or_else(|| self.qualified_via_current_package(name))
+                    && real != name
+                    && let Some(found) = self.bare_word_value_under(&real, compiled_fns, route)
+                {
+                    found
                 // `MY::ENOENT`: the pseudo-package selects the scope, the bare
                 // name is a term the scope holds (an enum value or constant a
                 // `use` imported), read as the bare word is (#16562).
