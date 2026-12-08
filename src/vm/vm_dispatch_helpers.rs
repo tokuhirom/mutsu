@@ -959,7 +959,12 @@ impl Interpreter {
                 .get_sym(crate::symbol::well_known::multi_dispatch_name())
                 .map(Value::view)
             {
-                if self.has_proto_cached(&name)
+                // A lexically imported family is its captured candidates: the
+                // proto the name reaches here may be another module's (the
+                // program's `use Y` beside a module's `use X`, #20433).
+                let own_proto =
+                    !Self::is_lexical_family_dispatcher(&data) && self.has_proto_cached(&name);
+                if own_proto
                     && let Some(result) = self.vm_try_run_nontrivial_proto_body(
                         &name,
                         args.clone(),
@@ -969,7 +974,7 @@ impl Interpreter {
                     return result;
                 }
                 let mut proto_failed: Option<RuntimeError> = None;
-                if self.has_proto_cached(&name)
+                if own_proto
                     && let Some(def) =
                         self.vm_resolve_trivial_proto_candidate(&name, &args, &mut proto_failed)
                 {
