@@ -874,6 +874,12 @@ impl Interpreter {
                 // `our_vars` key is the bare spelling), instead of minting a
                 // second one under the qualified key that `@d` never sees (#11031).
                 let mut name = self.package_container_store_name(code.const_sym(*name_idx));
+                if !is_bind_ctx
+                    && !is_rebind
+                    && let Some(bare) = self.pseudo_package_scalar_store_name(&name)
+                {
+                    name = bare;
+                }
                 // A qualified variable of a package not merged here stores
                 // into its own, autovivified store (#13942).
                 if let Some(key) = self.unmerged_package_var_key(code.const_sym(*name_idx)) {
