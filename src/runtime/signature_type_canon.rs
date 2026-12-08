@@ -80,6 +80,12 @@ impl Interpreter {
             if crate::qualified::is_qualified(sym) {
                 return None;
             }
+            // A binding the loading code imported is not in the declaring
+            // scope: a module loaded by `require` inside a routine registers
+            // its routines against the requiring code's env (#20534).
+            if self.env_key_imported_by_loader(sym) {
+                return None;
+            }
             self.resolve_type_alias_chain(base)?
         };
         // A lexical type's mangled storage name (ADR-0047) is resolved where
