@@ -5,7 +5,11 @@ impl Interpreter {
         let val = self.stack.pop().unwrap().hllize_operand();
         // The container an `is raw` routine returns numifies as its value
         // (#20497).
-        let val = if val.is_container_ref() { val.deref_container() } else { val };
+        let val = if val.is_container_ref() {
+            val.deref_container()
+        } else {
+            val
+        };
         // ADR-0058: numifying a Seq counts its elements, so a still-deferred
         // `.map` has to run its callback first.
         self.reify_map_grep_seq(&val)?;
