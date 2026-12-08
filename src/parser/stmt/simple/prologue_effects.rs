@@ -78,7 +78,9 @@ impl<'ast> Visit<'ast> for Finder {
                 custom_traits,
                 ..
             } => {
-                (constant.is_some() && !matches!(expr, Expr::Literal(_)))
+                (constant.is_some()
+                    && !matches!(expr, Expr::Literal(_))
+                    && !matches!(expr, Expr::PhaserExpr { kind: PhaserKind::Begin, body } if is_replay(body)))
                     || !custom_traits.is_empty()
                     || (crate::parser::dynamic_var_key(name).is_some()
                         && (self.depth > 0
