@@ -43,9 +43,11 @@ impl Interpreter {
         }
         // `$GLOBAL::x = ...` of a top-level `our $x`: the one stash entry,
         // whose store key is the bare spelling, as for `@`/`%` above (#20416).
-        if !self.has_our_var(name)
-            && let Some(bare) = Self::pseudo_package_unqualified_name(name)
+        // The prefix test comes first: it interns nothing, and most names
+        // reaching here are bare (a store probe interns its key).
+        if let Some(bare) = Self::pseudo_package_unqualified_name(name)
             && !bare.starts_with('*')
+            && !self.has_our_var(name)
             && self.has_our_var(&bare)
         {
             return bare;
