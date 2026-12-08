@@ -27,7 +27,6 @@ mod registration_class_parents;
 pub(crate) mod registration_class_site;
 pub(crate) mod registration_class_validate;
 mod registration_method_traits;
-mod role_pun_attributes;
 mod trait_dynamics;
 pub(crate) use trait_dynamics::RoutineTraitDynamics;
 mod registration_private_access;
