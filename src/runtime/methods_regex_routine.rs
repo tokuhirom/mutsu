@@ -61,11 +61,9 @@ impl Interpreter {
         )
     }
 
-    /// `.signature`, `.arity` or `.count` on a `Regex` *value* (a `/.../` or
-    /// `rx/.../` literal, or an anonymous `token`/`rule`/`regex` term).
-    ///
-    /// `method` must be one of those three and `target` must be a regex; the
-    /// caller's match arm guarantees both.
+    /// `.signature` on a `Regex` *value* (a `/.../` or `rx/.../` literal, or an
+    /// anonymous `token`/`rule`/`regex` term); `target` must be a regex, which
+    /// the caller's match arm guarantees.
     ///
     /// TODO: the `Signature` is rebuilt on every read, so
     /// `$t.signature === $t.signature` is `False` where rakudo says `True`
@@ -77,29 +75,31 @@ impl Interpreter {
     /// the pattern text is not a substitute: rakudo answers `False` for two
     /// textually identical declarations. Needs a key design, not a lookup:
     /// #8417, which covers the same gap on name-based `Routine` handles.
-    pub(super) fn regex_value_routine_introspection(&self, target: &Value, method: &str) -> Value {
+    pub(super) fn regex_value_signature(&self, target: &Value) -> Value {
+        if let Some(regex_key) = target.regex_signature_cache_key() {
+            let key = crate::value::signature::SubSignatureKey::from_regex(regex_key);
+            if let Some(cached) = crate::value::signature::cached_sub_signature(&key) {
+                return cached;
+            }
+            let info = Self::regex_value_sig_info(target);
+            let signature = crate::value::signature::make_signature_value(info, Some(self));
+            crate::value::signature::cache_sub_signature(key, signature.clone());
+            signature
+        } else {
+            // The caller only reaches this method for regex values. Keep the
+            // result correct if a future representation falls outside the
+            // owned-payload variants above.
+            let info = Self::regex_value_sig_info(target);
+            crate::value::signature::make_signature_value(info, Some(self))
+        }
+    }
+
+    /// The signature a regex value declares, with the implicit `Mu` invocant:
+    /// what `.signature` renders and `.arity`/`.count` read (ADR-11276 §9.218).
+    // Cost: O(p), p = the regex's declared parameters.
+    pub(super) fn regex_value_sig_info(target: &Value) -> crate::value::signature::SigInfo {
         let declared = target.regex_signature();
         let declared = declared.as_deref().map(Vec::as_slice).unwrap_or(&[]);
-        let info = Self::regex_routine_sig_info("Mu", declared);
-        match method {
-            "signature" => {
-                if let Some(regex_key) = target.regex_signature_cache_key() {
-                    let key = crate::value::signature::SubSignatureKey::from_regex(regex_key);
-                    if let Some(cached) = crate::value::signature::cached_sub_signature(&key) {
-                        return cached;
-                    }
-                    let signature = crate::value::signature::make_signature_value(info, Some(self));
-                    crate::value::signature::cache_sub_signature(key, signature.clone());
-                    signature
-                } else {
-                    // The caller only reaches this method for regex values. Keep
-                    // the result correct if a future representation falls
-                    // outside the owned-payload variants above.
-                    crate::value::signature::make_signature_value(info, Some(self))
-                }
-            }
-            "arity" => Value::int(Self::signature_required_positional_count(&info)),
-            _ => Self::signature_count_value(&info),
-        }
+        Self::regex_routine_sig_info("Mu", declared)
     }
 }

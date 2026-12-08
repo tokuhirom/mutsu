@@ -1,4 +1,5 @@
 use super::*;
+use super::ArityCount;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::signature::{
@@ -157,7 +158,7 @@ impl Interpreter {
         None
     }
 
-    /// `Code.arity` and `Code.count` (`method` is one of them): the answer for a
+    /// `Code.arity` and `Code.count` (`which` selects one): the answer for a
     /// `Sub`, a `&name` handle, a regex or a `WeakSub`'s referent. `None` for any
     /// other value.
     // Cost: O(p) for a routine with p parameters; O(c * p) for a multi
@@ -165,24 +166,24 @@ impl Interpreter {
     pub(crate) fn code_arity_count(
         &mut self,
         target: &Value,
-        method: &str,
+        which: ArityCount,
     ) -> Option<Result<Value, RuntimeError>> {
         match target.view() {
             ValueView::Routine { name, package, .. } => {
                 let target = target.clone();
-                self.routine_arity_count(&target, name, package, method)
+                self.routine_arity_count(&target, name, package, which)
             }
             ValueView::Sub(data) => {
                 let data = data.clone();
-                self.sub_arity_count(&data, method)
+                self.sub_arity_count(&data, which)
             }
             ValueView::WeakSub(weak) => {
                 let strong = weak.upgrade()?;
-                self.code_arity_count(&Value::sub_value(strong), method)
+                self.code_arity_count(&Value::sub_value(strong), which)
             }
-            ValueView::Regex(..) | ValueView::RegexWithAdverbs(..) => Some(Ok(
-                self.regex_value_routine_introspection(target, method),
-            )),
+            ValueView::Regex(..) | ValueView::RegexWithAdverbs(..) => {
+                Some(Ok(which.of_info(&Self::regex_value_sig_info(target))))
+            }
             _ => None,
         }
     }
@@ -192,10 +193,10 @@ impl Interpreter {
         target: &Value,
         name: Symbol,
         package: Symbol,
-        method: &str,
+        which: ArityCount,
     ) -> Option<Result<Value, RuntimeError>> {
         if let Some(sig) = self.dispatcher_signature(&package.resolve(), &name.resolve()) {
-            return Some(Ok(Self::signature_arity_or_count(&sig, method)));
+            return Some(Ok(Self::signature_arity_or_count(&sig, which)));
         }
 
         let (params, param_defs) = self.callable_signature(target);
@@ -237,25 +238,21 @@ impl Interpreter {
                 .collect()
         };
         let info = param_defs_to_sig_info(&defs, None);
-        Some(Ok(if method == "arity" {
-            Value::int(Self::signature_required_positional_count(&info))
-        } else {
-            Self::signature_count_value(&info)
-        }))
+        Some(Ok(which.of_info(&info)))
     }
 
     fn sub_arity_count(
         &mut self,
         data: &crate::value::SubData,
-        method: &str,
+        which: ArityCount,
     ) -> Option<Result<Value, RuntimeError>> {
         // A signature bound to `$!signature` answers for the routine.
         if let Some(sig) = data.routine_cell.bound_signature() {
-            return Some(Ok(Self::signature_arity_or_count(&sig, method)));
+            return Some(Ok(Self::signature_arity_or_count(&sig, which)));
         }
         // A multi sub's dispatcher answers its proto's arity/count.
         if let Some(sig) = self.sub_dispatcher_signature(data) {
-            return Some(Ok(Self::signature_arity_or_count(&sig, method)));
+            return Some(Ok(Self::signature_arity_or_count(&sig, which)));
         }
         // Multi-dispatch dispatcher (a multi method's): this Sub's OWN param_defs are
         // empty (it is a synthesized dispatcher, not a declared body), so
@@ -273,23 +270,19 @@ impl Interpreter {
             let name_based =
                 self.routine_candidate_subs(&data.package.resolve(), disp_name.as_str());
             if !name_based.is_empty()
-                && let Some(result) = self.multi_candidate_arity_count(&name_based, method)
+                && let Some(result) = self.multi_candidate_arity_count(&name_based, which)
             {
                 return Some(Ok(result));
             }
         }
         if let Some(cands) = Self::captured_dispatch_candidates(data)
-            && let Some(result) = self.multi_candidate_arity_count(&cands, method)
+            && let Some(result) = self.multi_candidate_arity_count(&cands, which)
         {
             return Some(Ok(result));
         }
         let sig = self.sub_signature_value(data);
         if let Some(info) = extract_sig_info(&sig) {
-            return Some(Ok(if method == "arity" {
-                Value::int(Self::signature_required_positional_count(&info))
-            } else {
-                Self::signature_count_value(&info)
-            }));
+            return Some(Ok(which.of_info(&info)));
         }
         Some(Ok(Value::int(0)))
     }
@@ -314,7 +307,7 @@ impl Interpreter {
                 self.code_signature(&Value::sub_value(strong))
             }
             ValueView::Regex(..) | ValueView::RegexWithAdverbs(..) => Some(Ok(
-                self.regex_value_routine_introspection(target, "signature"),
+                self.regex_value_signature(target),
             )),
             _ => None,
         }
@@ -741,13 +734,4 @@ pub(crate) fn rename_code_object(target: &Value, name: &str) -> bool {
     // answers the new name too (#11844).
     gc.routine_cell.rename(Symbol::intern(name));
     true
-}
-
-/// The `Routine.prec` key behind `.precedence` / `.associative`.
-pub(super) fn prec_field_of(method: &str) -> Option<&'static str> {
-    match method {
-        "precedence" => Some("prec"),
-        "associative" => Some("assoc"),
-        _ => None,
-    }
 }

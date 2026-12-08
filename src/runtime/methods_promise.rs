@@ -2,6 +2,18 @@ use super::*;
 use crate::symbol::Symbol;
 use crate::value::AttrMap;
 
+/// Which of `Promise`'s chaining methods a row selected (ADR-11276 §9.218):
+/// the row passes it, so `promise_chain` does not read the method name again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PromiseChain {
+    /// `.then`: the block runs whatever the outcome.
+    Then,
+    /// `.andthen`: the block runs on a kept promise.
+    AndThen,
+    /// `.orelse`: the block runs on a broken promise.
+    OrElse,
+}
+
 impl Interpreter {
     pub(crate) fn as_exception_value(value: Value) -> Value {
         if matches!(
@@ -214,14 +226,18 @@ impl Interpreter {
     pub(crate) fn promise_chain(
         &mut self,
         shared: &SharedPromise,
-        method: &str,
+        chain: PromiseChain,
         block: Value,
     ) -> Result<Value, RuntimeError> {
         self.bind_callable_param("&code", &block)?;
-        Ok(match method {
-            "andthen" => self.promise_chain_method(shared, block, |s| s == "Kept", false),
-            "orelse" => self.promise_chain_method(shared, block, |s| s == "Broken", true),
-            _ => self.promise_chain_method(shared, block, |_| true, true),
+        Ok(match chain {
+            PromiseChain::AndThen => {
+                self.promise_chain_method(shared, block, |s| s == "Kept", false)
+            }
+            PromiseChain::OrElse => {
+                self.promise_chain_method(shared, block, |s| s == "Broken", true)
+            }
+            PromiseChain::Then => self.promise_chain_method(shared, block, |_| true, true),
         })
     }
 

@@ -5,7 +5,7 @@
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
-use super::methods_sub::prec_field_of;
+use super::PrecQuery;
 
 impl Interpreter {
     /// `assuming` of a `&name` handle: a `Sub` that re-dispatches by name.
@@ -353,86 +353,57 @@ impl Interpreter {
         None
     }
 
-    /// `prec`, `precedence`, `associative` and `is-implementation-detail` of a
-    /// `&name` handle.
-    // Cost: O(1), registry lookups.
+    /// `prec`, `precedence`, `associative` or `is-implementation-detail`
+    /// (`query` selects one) of a `&name` handle.
+    // Cost: O(c + k) for the precedence queries (`routine_prec`); O(1) for
+    // `is-implementation-detail`, a registry lookup.
     pub(crate) fn routine_handle_prec(
         &mut self,
-        target: &Value,
         name: &str,
         package: &str,
-        method: &str,
-        args: Vec<Value>,
-        is_regex: bool,
-    ) -> Option<Result<Value, RuntimeError>> {
-        let _ = (target, name, package, &args, is_regex);
-        // `is implementation-detail` -- see the matching arm in
-        // `dispatch_sub_method` below (a bare `&name` reference reaches this
-        // function instead, as a `ValueView::Routine`, so both need the arm).
-        if method == "prec" && args.is_empty() {
-            return Some(Ok(
-                self.routine_prec(Symbol::intern(package), Symbol::intern(name), None)
-            ));
-        }
-        if let Some(field) = prec_field_of(method).filter(|_| args.is_empty()) {
-            return Some(Ok(self.routine_prec_field(
-                Symbol::intern(package),
-                Symbol::intern(name),
-                None,
-                field,
-            )));
-        }
-        if method == "is-implementation-detail" && args.is_empty() {
-            let key = crate::qualified::qualified(Symbol::intern(package), Symbol::intern(name));
-            let is_impl_detail = self
-                .routines()
-                .functions
-                .get(&key)
-                .is_some_and(|def| def.is_implementation_detail);
-            return Some(Ok(Value::truth(is_impl_detail)));
-        }
-        None
+        query: PrecQuery,
+    ) -> Value {
+        // A bare `&name` reference reaches this function as a
+        // `ValueView::Routine`, a declared one `sub_prec` as a `Sub`.
+        self.code_prec(Symbol::intern(package), Symbol::intern(name), None, query)
     }
 
-    /// `prec`, `precedence`, `associative` and `is-implementation-detail` of a
-    /// `Sub`.
-    // Cost: O(1), registry lookups.
-    pub(crate) fn sub_prec(
+    /// `prec`, `precedence`, `associative` or `is-implementation-detail`
+    /// (`query` selects one) of a `Sub`.
+    // Cost: as `routine_handle_prec`.
+    pub(crate) fn sub_prec(&mut self, data: &crate::value::SubData, query: PrecQuery) -> Value {
+        self.code_prec(data.package, data.name, Some(&data.routine_cell), query)
+    }
+
+    // Cost: as `routine_handle_prec`.
+    fn code_prec(
         &mut self,
-        target: &Value,
-        data: &crate::value::SubData,
-        method: &str,
-        args: Vec<Value>,
-    ) -> Option<Result<Value, RuntimeError>> {
-        let _ = (target, data, &args);
-        // `is implementation-detail` -- read back from the registered
-        // `FunctionDef` (see `registration_sub.rs`'s `is_implementation_detail:
-        // custom_traits.iter().any(...)`). A builtin like `&say` has no
-        // registry entry under its own name and answers `False`, matching
-        // real Raku rather than raising "No such method".
-        if method == "prec" && args.is_empty() {
-            return Some(Ok(self.routine_prec(data.package, data.name, Some(&data.routine_cell))));
+        package: Symbol,
+        name: Symbol,
+        cell: Option<&crate::value::RoutineCell>,
+        query: PrecQuery,
+    ) -> Value {
+        match query {
+            PrecQuery::Prec => self.routine_prec(package, name, cell),
+            PrecQuery::Precedence => self.routine_prec_field(package, name, cell, "prec"),
+            PrecQuery::Associative => self.routine_prec_field(package, name, cell, "assoc"),
+            // `is implementation-detail` -- read back from the registered
+            // `FunctionDef` (see `registration_sub.rs`'s
+            // `is_implementation_detail: custom_traits.iter().any(...)`). A
+            // builtin like `&say` has no registry entry under its own name and
+            // answers `False`, matching real Raku rather than raising "No such
+            // method".
+            PrecQuery::ImplementationDetail => {
+                let key = crate::qualified::qualified(package, name);
+                let is_impl_detail = self
+                    .routines()
+                    .functions
+                    .get(&key)
+                    .is_some_and(|def| def.is_implementation_detail);
+                Value::truth(is_impl_detail)
+            }
         }
-        if let Some(field) = prec_field_of(method).filter(|_| args.is_empty()) {
-            return Some(Ok(self.routine_prec_field(
-                data.package,
-                data.name,
-                Some(&data.routine_cell),
-                field,
-            )));
-        }
-        if method == "is-implementation-detail" && args.is_empty() {
-            let key = crate::qualified::qualified(data.package, data.name);
-            let is_impl_detail = self
-                .routines()
-                .functions
-                .get(&key)
-                .is_some_and(|def| def.is_implementation_detail);
-            return Some(Ok(Value::truth(is_impl_detail)));
-        }
-        None
     }
-
 
     /// `Routine.yada`: whether the routine's body is nothing but a yada stub
     /// (`...`/`!!!`/`???`, a lone `__mutsu_stub_die`/`__mutsu_stub_warn` call).

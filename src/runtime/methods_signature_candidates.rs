@@ -698,14 +698,11 @@ impl Interpreter {
         Some(count)
     }
 
-    /// `.arity` (`method == "arity"`) or `.count` of a `Signature` value.
+    /// `.arity` or `.count` (`which`) of a `Signature` value.
     // Cost: O(p), p = signature parameters.
-    pub(crate) fn signature_arity_or_count(sig: &Value, method: &str) -> Value {
+    pub(crate) fn signature_arity_or_count(sig: &Value, which: super::ArityCount) -> Value {
         match crate::value::signature::extract_sig_info(sig) {
-            Some(info) if method == "arity" => {
-                Value::int(Self::signature_required_positional_count(&info))
-            }
-            Some(info) => Self::signature_count_value(&info),
+            Some(info) => which.of_info(&info),
             None => Value::int(0),
         }
     }
@@ -755,7 +752,7 @@ impl Interpreter {
     pub(super) fn multi_candidate_arity_count(
         &self,
         candidates: &[Value],
-        method: &str,
+        which: super::ArityCount,
     ) -> Option<Value> {
         if candidates.is_empty() {
             return None;
@@ -772,11 +769,7 @@ impl Interpreter {
         if infos.is_empty() {
             return Some(Value::int(0));
         }
-        Some(if method == "arity" {
-            Self::candidate_arity_value(&infos)
-        } else {
-            Self::candidate_count_value(&infos)
-        })
+        Some(which.of_candidates(&infos))
     }
 }
 

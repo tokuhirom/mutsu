@@ -22,7 +22,7 @@ impl Interpreter {
         if !matches!(nth.view(), ValueView::Sub(_)) {
             return Ok(nth.clone());
         }
-        let arity = match self.code_arity_count(nth, "arity") {
+        let arity = match self.code_arity_count(nth, crate::runtime::ArityCount::Arity) {
             Some(result) => result?.to_f64() as i64,
             None => 0,
         };

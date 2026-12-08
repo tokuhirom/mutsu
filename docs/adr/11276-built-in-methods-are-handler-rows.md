@@ -6181,3 +6181,39 @@ at any arity, as the table's own copy in `dispatch` (kept for the by-name
 entry, which calls `try_dispatch_in` without the receiver step) always did.
 So `$r.join(",")` takes the same path as `$r.join`. The answers are
 unchanged and pinned by `t/collections/lazy-seq/payload-subclass-own-iteration-entries.t`.
+
+### 9.218 Slice 6: rows pass their selected operation to shared bodies (2026-12-08)
+
+`refactor/11276-selected-op-helpers` continues §9.215. Four row families
+reached a shared implementation that read the called method's name again:
+
+- `Buf`'s `push`/`append`/`unshift`/`prepend`/`pop`/`shift`/`splice`/
+  `reallocate` rows (`mutating/buf.rs`) passed the name to
+  `Interpreter::buf_mutate_method`, `buf_pop_shift_splice` and the by-value
+  path. Each row now passes a `BufOp` (`runtime/methods_buf_op.rs`), whose
+  `growing_end` replaces the two `append | push` / `prepend | unshift`
+  matches; the name survives only in the messages that quote it.
+- `Promise`'s `then`/`andthen`/`orelse` rows passed the name to
+  `promise_chain`; they now pass a `PromiseChain`, as does the
+  `Promise`-backed `Supply`'s settle tap.
+- `Code`'s and `Signature`'s `arity`/`count` rows passed `"arity"` or
+  `"count"` down five helpers (`code_arity_count`, `routine_arity_count`,
+  `sub_arity_count`, `multi_candidate_arity_count`,
+  `signature_arity_or_count`), each of which compared it again, and a regex
+  value's `regex_value_routine_introspection` matched it beside
+  `"signature"`. They now pass an `ArityCount` (`runtime/methods_arity_count.rs`),
+  whose `of_info`/`of_candidates` are the one place the two answers differ;
+  a regex value's `signature` is its own function (`regex_value_signature`).
+- `Code`'s `prec`/`precedence`/`associative`/`is-implementation-detail` rows
+  shared one `row!` body that passed the name to `routine_handle_prec` and
+  `sub_prec`, which tested it with `==` and `prec_field_of`. A `prec_row!`
+  now passes a `PrecQuery` to one `code_prec` for both kinds. A method object
+  and a regex value still answer by the name (`other_kind`), because their
+  bodies delegate the call to the callable they wrap.
+
+No answer changes; `t/oo/method/selected-op-method-rows.t` pins each family
+through a literal and a dynamic method name. The quoted-arm report's
+built-in-method count falls from 112 to 101. The other `Code`/`Routine` rows
+(`wrap`, `candidates`, `assuming`, ...) still pass their name through
+`by_kind`, since the method-object body is a by-name block over the same
+names; converting it is its own slice.

@@ -15,7 +15,7 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
-use crate::runtime::Interpreter;
+use crate::runtime::{Interpreter, PrecQuery};
 use crate::value::{RuntimeError, SubData, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
@@ -55,6 +55,31 @@ macro_rules! row {
                 handler
             }),
             flags: $flags,
+            named: &[],
+        }
+    };
+}
+
+/// A `Code` precedence row: it passes its own [`PrecQuery`] to the body for
+/// the receiver's kind, so no body reads the method name (ADR-11276 §9.218).
+macro_rules! prec_row {
+    ($name:literal, $query:ident) => {
+        MethodRow {
+            owner: "Code",
+            name: $name,
+            arity: 0,
+            handler: Handler::Interp({
+                fn handler(
+                    interp: &mut Interpreter,
+                    target: &Value,
+                    args: &[Value],
+                    named: Named<'_>,
+                ) -> Answer {
+                    prec_by_kind(interp, target, args, named, PrecQuery::$query)
+                }
+                handler
+            }),
+            flags: NULLARY,
             named: &[],
         }
     };
@@ -119,31 +144,10 @@ pub(super) static ROWS: &[MethodRow] = &[
         sub_assuming
     ),
     row!("Code", "cando", 1, ARGS, routine_handle_cando, sub_cando),
-    row!("Code", "prec", 0, NULLARY, routine_handle_prec, sub_prec),
-    row!(
-        "Code",
-        "precedence",
-        0,
-        NULLARY,
-        routine_handle_prec,
-        sub_prec
-    ),
-    row!(
-        "Code",
-        "associative",
-        0,
-        NULLARY,
-        routine_handle_prec,
-        sub_prec
-    ),
-    row!(
-        "Code",
-        "is-implementation-detail",
-        0,
-        NULLARY,
-        routine_handle_prec,
-        sub_prec
-    ),
+    prec_row!("prec", Prec),
+    prec_row!("precedence", Precedence),
+    prec_row!("associative", Associative),
+    prec_row!("is-implementation-detail", ImplementationDetail),
     MethodRow {
         owner: "Block",
         name: "phasers",
@@ -287,6 +291,33 @@ fn current_candidates(
     }))
 }
 
+/// A precedence row's body for `target`'s kind. A call with an argument, a
+/// named one included, is none of these rows'.
+// Cost: O(1), plus the body's own cost.
+fn prec_by_kind(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    named: Named<'_>,
+    query: PrecQuery,
+) -> Answer {
+    if !args.is_empty() || !named.pairs().is_empty() {
+        return None;
+    }
+    match target.view() {
+        ValueView::Routine { name, package, .. } => Some(Ok(interp.routine_handle_prec(
+            &name.resolve(),
+            &package.resolve(),
+            query,
+        ))),
+        ValueView::Sub(data) => {
+            let data = data.clone();
+            Some(Ok(interp.sub_prec(&data, query)))
+        }
+        _ => other_kind(interp, target, query.name(), Vec::new()),
+    }
+}
+
 // Cost: O(1), plus the body's own cost.
 fn by_kind_body(
     interp: &mut Interpreter,
@@ -310,6 +341,15 @@ fn by_kind_body(
             let data = data.clone();
             sub(interp, target, &data, method, args)
         }
+        _ => other_kind(interp, target, method, args),
+    }
+}
+
+/// The body for a method object or a regex value, the kinds that answer by
+/// the method's name.
+// Cost: O(1), plus the body's own cost.
+fn other_kind(interp: &mut Interpreter, target: &Value, method: &str, args: Vec<Value>) -> Answer {
+    match target.view() {
         ValueView::Instance { .. } => interp.method_object_code_row(target, method, args),
         _ if super::code_regex::is_regex(target) && method == "assuming" => {
             Some(interp.regex_assuming(target, args))
