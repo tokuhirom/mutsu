@@ -1,3 +1,4 @@
+mod attr_paren_suffix;
 mod call_assign_target;
 pub(crate) use call_assign_target::call_assign_invocant;
 mod constant_subset;
