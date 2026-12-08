@@ -160,6 +160,78 @@ pub(crate) fn parse_subsig_tail(input: &str) -> PResult<'_, SubsigTail> {
     ))
 }
 
+/// The `is` traits and `where` clause that may come BETWEEN a parameter's
+/// variable and its destructuring sub-signature. Rakudo's parameter grammar is
+/// `param_var trait* post_constraint*`, where a post-constraint is either a
+/// `where` clause or a `(...)` / `[...]` sub-signature, so both
+/// `@command is copy [$cmd, *@args]` (Proc::Feed) and
+/// `:$fuzzed! where Map|List (:$returns, :&test)` (Test::Fuzz) unpack the
+/// argument. Returns `None` -- consuming nothing -- unless a sub-signature
+/// actually follows; the ordinary trait/where/default parse then runs as before.
+pub(crate) fn parse_pre_subsig_constraints(input: &str) -> PResult<'_, Option<SubsigTail>> {
+    use crate::parser::helpers::{ws, ws1};
+    let (mut rest, _) = ws(input)?;
+    let mut traits = Vec::new();
+    let mut trait_args = Vec::new();
+    while let Some(r) = super::super::keyword("is", rest) {
+        let Ok((r, _)) = ws1(r) else {
+            return Ok((input, None));
+        };
+        let Ok((r, trait_name)) = super::super::ident(r) else {
+            return Ok((input, None));
+        };
+        let (r, trait_arg) = super::super::sub::validate_param_trait(&trait_name, &traits, r)?;
+        if let Some(trait_arg) = trait_arg {
+            trait_args.push((trait_name.clone(), trait_arg));
+        }
+        traits.push(trait_name);
+        let (r, _) = ws(r)?;
+        rest = r;
+    }
+    let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest) {
+        let Ok((r, _)) = ws1(r) else {
+            return Ok((input, None));
+        };
+        match super::where_constraint::parse_where_constraint_expr(r) {
+            Ok((r, constraint)) => (r, Some(Box::new(constraint))),
+            Err(_) => return Ok((input, None)),
+        }
+    } else {
+        (rest, None)
+    };
+    if traits.is_empty() && where_constraint.is_none() {
+        return Ok((input, None));
+    }
+    let (rest, _) = ws(rest)?;
+    if !(rest.starts_with('(') || rest.starts_with('[')) {
+        return Ok((input, None));
+    }
+    Ok((
+        rest,
+        Some(SubsigTail {
+            traits,
+            trait_args,
+            where_constraint,
+            default: None,
+        }),
+    ))
+}
+
+/// Fold the constraints [`parse_pre_subsig_constraints`] read before a
+/// sub-signature into the parameter built after it.
+pub(crate) fn merge_pre_subsig_constraints(p: &mut ParamDef, pre: Option<SubsigTail>) {
+    let Some(pre) = pre else { return };
+    let mut traits = pre.traits;
+    traits.append(&mut p.traits);
+    p.traits = traits;
+    let mut trait_args = pre.trait_args;
+    trait_args.append(&mut p.trait_args);
+    p.trait_args = trait_args;
+    if p.where_constraint.is_none() {
+        p.where_constraint = pre.where_constraint;
+    }
+}
+
 /// An anonymous parameter that is nothing but a type — `multi infix:<->(e1, e2)`,
 /// `sub f(Int)`, `multi prefix:<-->(::?CLASS)` — together with the `is` traits and
 /// `where` clause it may still carry. `input` starts right after the type.

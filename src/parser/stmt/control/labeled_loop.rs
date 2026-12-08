@@ -36,37 +36,14 @@ pub(crate) fn labeled_loop_stmt(input: &str) -> PResult<'_, Stmt> {
     }
 
     // Check which loop keyword follows
-    if let Some(r) = keyword("for", rest) {
-        let (r, _) = ws1(r)?;
-        // Perl 5 `for my $x (LIST) { }` foreach syntax.
-        if looks_like_p5_foreach(r) {
-            return Err(p5_foreach_error());
-        }
-        let (r, iterable) = parse_comma_or_expr(r)?;
-        let (r, _) = ws(r)?;
-        let block_start = r;
-        let (r, (param, param_def, params, params_def, rw_block, explicit_zero_params)) =
-            parse_for_params(r)?;
-        let (r, _) = ws(r)?;
-        let block_input = r;
-        let (r, body) = block(r)?;
-        let uses_block_magic = block_input[..block_input.len() - r.len()].contains("&?BLOCK");
-        let spans = super::parsed_block::block_spans(block_start, block_input, r, &body);
-        let stmt = Stmt::For {
-            iterable,
-            param,
-            param_def: Box::new(param_def),
-            params,
-            params_def,
-            body,
-            label: Some(label),
-            mode: crate::ast::ForMode::Normal,
-            rw_block,
-            explicit_zero_params,
-            is_statement_modifier: false,
-            uses_block_magic,
-        };
-        return Ok((r, super::parsed_block::finish_for(stmt, spans)));
+    // `LABEL: for ...` is the ordinary `for` statement with the label stamped
+    // on: a private copy of the `for` grammar here missed the `<->` rw pointy
+    // block (Markit's `OUTERMOSTFOR: for @lines <-> $l`), placeholder loop
+    // parameters and the `&`/sigilless parameter scoping.
+    if keyword("for", rest).is_some() {
+        let (r, mut stmt) = super::for_loops::for_stmt(rest)?;
+        stamp_for_label(&mut stmt, &label);
+        return Ok((r, stmt));
     }
     if keyword("while", rest).is_some() {
         return super::while_until::parse_loop(rest, false, Some(label));
@@ -156,8 +133,12 @@ pub(crate) fn labeled_loop_stmt(input: &str) -> PResult<'_, Stmt> {
     // Used to lower to a dummy `Stmt::For` carrying `Nil`, which made both
     // forms wrongly behave as a one-iteration loop
     // (`todo/tickets/labelled-bare-block-is-not-a-loop-construct.md`).
-    if keyword("do", rest).is_some() {
-        let r = keyword("do", rest).unwrap();
+    // `do` before a block only: `check: do given $which { ... }` (LibGit2) is
+    // the label on an ordinary `do <statement>` expression statement, parsed by
+    // the generic labeled-statement path below.
+    if let Some(r) = keyword("do", rest)
+        && ws(r).is_ok_and(|(r, _)| r.starts_with('{'))
+    {
         let (r, _) = ws(r)?;
         let (r, body) = block(r)?;
         return Ok((
@@ -196,6 +177,21 @@ pub(crate) fn labeled_loop_stmt(input: &str) -> PResult<'_, Stmt> {
             stmt: Box::new(stmt),
         },
     ))
+}
+
+/// Stamp `label` on the `Stmt::For` that [`super::for_loops::for_stmt`] returns.
+// Cost: O(1).
+fn stamp_for_label(stmt: &mut Stmt, label: &str) {
+    let inner = match stmt {
+        Stmt::Ast(node) => match node.as_mut() {
+            crate::ast::parsed::ParsedStmt::For { stmt, .. } => stmt.as_mut(),
+            _ => return,
+        },
+        other => other,
+    };
+    if let Stmt::For { label: slot, .. } = inner {
+        *slot = Some(label.to_string());
+    }
 }
 
 /// Stamp `label` on `stmt` when it is a `loop` / `repeat` a `.AST` parse
