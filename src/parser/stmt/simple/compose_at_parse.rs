@@ -53,6 +53,72 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
     body.iter().all(is_declarative)
 }
 
+/// Whether composing `decl`, a top-level package the parse did not compose,
+/// runs anything a program observes, which a later `BEGIN` must not overtake.
+/// For a role: a custom HOW's compose (an `EXPORTHOW` declarator or a
+/// superseded `role`), a trait, or a body statement that runs when a class
+/// composes the role (rakudo runs a role body at each specialization, in the
+/// class's compose). For a class: a role argument that reaches the unit
+/// (`does R[f()]`), which rakudo evaluates in the class's compose. A role of
+/// only declarations composes unobserved: a parse-time `BEGIN` that names it
+/// is kept for the name anyway (ADR-20414).
+// Cost: O(b), b = the size of the declaration's header and body.
+pub(in crate::parser) fn compose_observable(decl: &Stmt) -> bool {
+    match decl {
+        Stmt::RoleDecl {
+            marks,
+            custom_traits,
+            body,
+            ..
+        } => {
+            marks.declarator.is_some()
+                || !custom_traits.is_empty()
+                || !body.iter().all(role_body_declares)
+        }
+        Stmt::ClassDecl {
+            parent_args, body, ..
+        } => {
+            parent_args
+                .iter()
+                .any(|(_, args)| !args.iter().all(is_closed))
+                || body.iter().any(|stmt| {
+                    matches!(stmt, Stmt::DoesDecl { args: Some(args), .. }
+                        if !args.iter().all(is_closed))
+                })
+        }
+        _ => false,
+    }
+}
+
+/// Whether `stmt`, a statement of a role body, only declares: specializing
+/// the role runs nothing of it a program observes.
+// Cost: O(n), n = size of `stmt`.
+fn role_body_declares(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::SetLine(..) => true,
+        Stmt::Ast(node) => matches!(
+            node.as_ref(),
+            ParsedStmt::RoutineTraits(traits) if traits.iter().all(|t| matches!(
+                t,
+                RoutineTrait::Parent { args: None, .. }
+            ))
+        ),
+        Stmt::MethodDecl { custom_traits, .. } => custom_traits.is_empty(),
+        Stmt::SubDecl { custom_traits, .. } => custom_traits
+            .iter()
+            .all(|(name, _)| name == crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT),
+        Stmt::HasDecl {
+            unknown_traits,
+            is_default,
+            ..
+        } => unknown_traits.is_empty() && is_default.as_ref().is_none_or(is_closed),
+        Stmt::DoesDecl { args, .. } => args
+            .as_deref()
+            .is_none_or(|args| args.iter().all(is_closed)),
+        _ => false,
+    }
+}
+
 /// Whether `stmt`, a statement of a package body, only declares: the unit's
 /// adoption leaves nothing of it to run.
 // Cost: O(1).

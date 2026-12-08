@@ -649,14 +649,15 @@ fn stmt_list_inner(
                     } else {
                         false
                     };
-                    // A role this parse did not compose may invoke a custom
-                    // HOW's compose when the unit runs. Do not let a later
-                    // role or BEGIN overtake that observable effect.
-                    if matches!(decl, Stmt::RoleDecl { .. })
-                        && !composed
+                    // A package this parse did not compose may run a custom
+                    // HOW's compose, a trait, a role body or a role argument
+                    // when the unit runs. Do not let a later package or BEGIN
+                    // overtake that observable effect.
+                    if !composed
                         && !super::simple::in_nested_scope()
+                        && super::simple::compose_observable(decl)
                     {
-                        super::simple::trace_effect_reason("a role not composed at parse time");
+                        super::simple::trace_effect_reason("a package not composed at parse time");
                         super::simple::note_unit_prologue_effect();
                     }
                 }
