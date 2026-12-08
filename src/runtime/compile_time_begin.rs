@@ -207,13 +207,21 @@ impl Interpreter {
         };
         // A package the program's parse composed ahead of it, which the unit
         // adopts (ADR-19959 §2.1, #20243).
+        // So is the stub package of a statically named `require` the unit
+        // made ahead of it, which the run binds (ADR-20414 A2).
+        let require_stubs = if !nested && is_program_parse() {
+            crate::parser::unit_require_stubs()
+        } else {
+            Vec::new()
+        };
         let unit_type = |name: &str| {
             !nested
                 && is_program_parse()
-                && self
+                && (self
                     .dispatch
                     .parse_composed_packages
                     .contains(&crate::symbol::Symbol::intern(name))
+                    || require_stubs.iter().any(|stub| stub == name))
         };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
@@ -224,9 +232,13 @@ impl Interpreter {
             caller_var: &caller_var,
             unit_pad: is_program_parse(),
             unit_sub: &unit_sub,
+            // A name it reaches only at run time finds what the unit has
+            // declared so far in the unit pad, when the pad models all of it
+            // (ADR-20414 A2).
             dynamic_reach_ok: !nested
                 && is_program_parse()
-                && crate::parser::unit_declares_nothing(),
+                && (crate::parser::unit_declares_nothing()
+                    || crate::parser::unit_pad_models_declarations(&unit_type)),
             repo_unchanged: !nested
                 && crate::runtime::compile_time_begin::is_program_parse()
                 && crate::parser::parser_lib_paths_unchanged(),
@@ -270,6 +282,17 @@ impl Interpreter {
         let mut pad_vars: Vec<String> = closed.unit_vars.clone();
         let mut routines: Vec<(Stmt, Vec<Stmt>)> = Vec::new();
         let mut pending: Vec<String> = closed.unit_subs.clone();
+        // One that reaches names only at run time (an `EVAL`, a `require`)
+        // sees the whole unit pad so far: every variable and routine the
+        // unit declared ahead of it (ADR-20414 A2).
+        if closed.dynamic && !nested {
+            for (var, _) in unit.vars {
+                if !pad_vars.contains(var) {
+                    pad_vars.push(var.clone());
+                }
+            }
+            pending.extend(unit.subs.iter().map(|(name, _)| name.resolve()));
+        }
         let mut seen: Vec<String> = Vec::new();
         while let Some(name) = pending.pop() {
             if seen.contains(&name) {
@@ -398,11 +421,31 @@ impl Interpreter {
             .into_iter()
             .map(|name| (name, self.env.get(name).cloned()))
             .collect();
+        // The unit's `require` stubs are lexicals of its pad: bound for the
+        // run where no package of that name resolves, taken away after it.
+        let mut stub_bindings: Vec<(String, Option<Value>)> = Vec::new();
+        for stub in &require_stubs {
+            if self.env.get(stub.as_str()).is_none() {
+                let package = Value::package(crate::symbol::Symbol::intern(stub));
+                let previous = self.env.insert(stub.clone(), package);
+                stub_bindings.push((stub.clone(), previous));
+            }
+        }
         let result = if caller_unit {
             self.run_nested(&code, &compiled_fns)
         } else {
             self.run_top(&code, &compiled_fns)
         };
+        for (stub, previous) in stub_bindings {
+            match previous {
+                Some(previous) => {
+                    self.env.insert(stub, previous);
+                }
+                None => {
+                    self.env.remove(&stub);
+                }
+            }
+        }
         if let Some(snapshot) = own_routines {
             self.restore_routine_names(&closed.own_subs, snapshot);
         }

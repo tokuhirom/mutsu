@@ -272,6 +272,21 @@ pub(crate) fn unit_declares_nothing() -> bool {
     stmt::simple::unit_declares_nothing()
 }
 
+/// Whether every name the unit being parsed has declared so far exists at
+/// parse time in its unit pad, the packages among them once `composed` says
+/// the parse composed them (ADR-20414 A2).
+// Cost: O(t), t = the packages the unit declared.
+pub(crate) fn unit_pad_models_declarations(composed: &dyn Fn(&str) -> bool) -> bool {
+    stmt::simple::unit_pad_models_declarations(composed)
+}
+
+/// The stub packages the unit being parsed declared so far by a statically
+/// named top-level `require` (ADR-20414 A2).
+// Cost: O(r), r = those packages.
+pub(crate) fn unit_require_stubs() -> Vec<String> {
+    stmt::simple::unit_require_stubs()
+}
+
 /// Whether the unit being parsed provides `name` at the parse position: it
 /// declares it (a routine, a type, an enum value, a term) or a `use` before it
 /// imports it. A parse-time `BEGIN` that names one is left to the prologue

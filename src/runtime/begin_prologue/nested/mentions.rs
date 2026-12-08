@@ -23,6 +23,17 @@ pub(super) struct Mentions {
     /// It may change a type it does not name directly: `augment`, `.HOW`, a
     /// metamethod on another expression, or an unreadable `EVAL`.
     pub(super) changes_unnamed_type: bool,
+    /// The names the code mentions itself, outside the source text of an
+    /// `EVAL` it runs: an `EVAL` compiles that text when it runs, so a name in
+    /// it is the one the scope provides then (ADR-20414 A2).
+    pub(super) direct: rustc_hash::FxHashSet<String>,
+    /// Whether the code itself, outside an `EVAL`'s text, may change a type
+    /// (`changes_type` without what the `EVAL`s do).
+    pub(super) direct_changes_type: bool,
+    /// [`Mentions::changes_unnamed_type`] outside an `EVAL`'s text.
+    pub(super) direct_changes_unnamed_type: bool,
+    /// [`Mentions::changed_types`] outside an `EVAL`'s text.
+    pub(super) direct_changed_types: Vec<String>,
 }
 
 /// The metamethods that only read a type. Any other may change it.
@@ -60,6 +71,8 @@ impl<'ast> Visit<'ast> for Mentions {
         if matches!(stmt, Stmt::AugmentClass { .. }) {
             self.changes_type = true;
             self.changes_unnamed_type = true;
+            self.direct_changes_type = true;
+            self.direct_changes_unnamed_type = true;
         }
         if let Stmt::Call { name, args, .. } = stmt {
             let source = match args.as_slice() {
@@ -91,13 +104,20 @@ impl<'ast> Visit<'ast> for Mentions {
             let meta = *modifier == Some('^') && !READ_ONLY_METAMETHODS.contains(&name.as_str());
             if name == "HOW" || meta {
                 self.changes_type = true;
+                self.direct_changes_type = true;
                 match target.as_ref() {
                     Expr::BareWord(ty) if meta => {
                         if !self.changed_types.contains(ty) {
                             self.changed_types.push(ty.clone());
                         }
+                        if !self.direct_changed_types.contains(ty) {
+                            self.direct_changed_types.push(ty.clone());
+                        }
                     }
-                    _ => self.changes_unnamed_type = true,
+                    _ => {
+                        self.changes_unnamed_type = true;
+                        self.direct_changes_unnamed_type = true;
+                    }
                 }
             }
             if modifier.is_none() {
@@ -118,6 +138,7 @@ impl<'ast> Visit<'ast> for Mentions {
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
         self.symbolic |= kind == NameKind::Symbolic;
+        self.direct.insert(name.to_string());
         self.names.push((name.to_string(), kind));
     }
 }

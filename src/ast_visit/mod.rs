@@ -20,6 +20,7 @@
 //!   reported, so a string literal `"return"` cannot look like a `return`.
 
 mod legacy_args;
+pub(crate) mod require_targets;
 mod visit_mut;
 mod walk_decl;
 mod walk_expr;
