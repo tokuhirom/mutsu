@@ -4534,6 +4534,11 @@ impl Interpreter {
                 // The block captures the current scope: publish the frame's
                 // locals to env before it is handed to another thread.
                 self.sync_env_from_locals_needed(code);
+                // Catch this thread's routine memos up with the `.wrap`
+                // tables before the worker shares them, as every named call
+                // op does on entry: a first sync after the share would
+                // copy the shared routine tables (ADR-17216 §2.3).
+                self.sync_world_wraps();
                 let promise = self.builtin_start(vec![block])?;
                 self.stack.push(promise);
                 *ip += 1;
