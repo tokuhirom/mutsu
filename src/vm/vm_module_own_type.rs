@@ -42,9 +42,10 @@ impl Interpreter {
         }
         // The method's class, while the innermost routine is that method (a
         // sub it calls is not inside the class body).
+        // Only the name as declared: `class Style::Line` binds no bare `Line`
+        // (Terminal::Table's `Line.new` in it is another class).
         let class = self.method_class_stack_top_sym()?;
-        if crate::qualified::unqualified_part(class).as_str() != name || !self.has_class(class.as_str())
-        {
+        if class.as_str() != name || !self.has_class(class.as_str()) {
             return None;
         }
         let routine = self.routine_stack().iter().rev().find(|frame| !frame.is_block)?;

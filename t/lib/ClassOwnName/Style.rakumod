@@ -11,3 +11,10 @@ class Style is export {
     }
     method own-name() { Style.^name }
 }
+class Line is export { has $.w; method width() { $!w } }
+class Style::Line {
+    has $.line;
+    sub make-line($w) { Line.new(:$w) }
+    method new(*%args) { self.bless(line => make-line(%args<w>)) }
+}
+sub style-line-width() is export { Style::Line.new(w => 4).line.width }
