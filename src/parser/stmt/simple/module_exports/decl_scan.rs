@@ -607,6 +607,24 @@ impl<'ast> Visit<'ast> for DeclScan {
                 }
                 walk_stmt(self, stmt)
             }
+            // A scopeless block (a list declaration's expansion, `our (%a,
+            // %b) is export`) declares into the enclosing scope (#20473).
+            Stmt::SyntheticBlock(_) => walk_stmt(self, stmt),
+            // The same list declaration a `.AST` parse keeps as written: scan
+            // its expansion.
+            Stmt::Ast(node)
+                if matches!(
+                    node.as_ref(),
+                    crate::ast::parsed::ParsedStmt::SignatureDecl(_)
+                ) =>
+            {
+                if let crate::ast::parsed::ParsedStmt::SignatureDecl(decl) = node.as_ref()
+                    && let Ok(expanded) =
+                        crate::rakuast::signature_expand::signature_decl((**decl).clone())
+                {
+                    walk_stmt(self, &expanded);
+                }
+            }
             _ => self.off_spine(|v| walk_stmt(v, stmt)),
         }
     }

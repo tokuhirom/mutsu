@@ -3826,8 +3826,8 @@ pub(crate) mod var_marks;
 pub(crate) mod var_will;
 mod where_match;
 pub(crate) use signature_decl::{
-    ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar, is_group_declaration,
-    scope_statements,
+    GroupTraits, ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar,
+    is_group_declaration, scope_statements,
 };
 pub(crate) mod regex_placeholders;
 pub(crate) mod result_decont;

@@ -146,6 +146,7 @@ mod tests {
                 is_binding: true,
                 rhs: Expr::ArrayLiteral(Vec::new()),
             }),
+            group_traits: Default::default(),
         };
         let error = crate::rakuast::signature_expand::signature_decl(declaration)
             .expect_err("signature allocation has a catchable budget error");

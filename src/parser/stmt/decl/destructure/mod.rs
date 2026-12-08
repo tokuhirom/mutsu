@@ -291,15 +291,21 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         if dvar.sigilless {}
     }
 
-    // Parse optional `is default(expr)` trait on grouped declaration
+    // Traits on the grouped declaration: `is default(expr)`, and the
+    // declaration traits `is export` / `is export(:TAGS)` / `is dynamic`,
+    // which apply to every declared variable (`our (%a, %b) is export`,
+    // #20473).
     let mut rest = rest;
     let mut group_default_expr: Option<Expr> = None;
-    if let Some(r) = keyword("is", rest)
+    let mut group_traits = crate::ast::GroupTraits::default();
+    while let Some(r) = keyword("is", rest)
         && let Ok((r, _)) = ws1(r)
-        && let Some(r) = keyword("default", r)
     {
-        let (r, _) = ws(r)?;
-        if let Some(inner) = r.strip_prefix('(') {
+        if let Some(r) = keyword("default", r) {
+            let (r, _) = ws(r)?;
+            let Some(inner) = r.strip_prefix('(') else {
+                break;
+            };
             let (inner, _) = ws(inner)?;
             let (inner, default_expr) = expression(inner)?;
             let (inner, _) = ws(inner)?;
@@ -307,8 +313,35 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
                 .strip_prefix(')')
                 .ok_or_else(|| PError::expected("closing paren in is default"))?;
             group_default_expr = Some(default_expr);
-            let (r2, _) = ws(inner)?;
-            rest = r2;
+            rest = ws(inner)?.0;
+        } else if let Some(r) = keyword("export", r) {
+            if !is_our {
+                return Err(PError::from_typed(crate::value::RuntimeError::trait_scope(
+                    "is",
+                    "export",
+                    "variable",
+                    if is_state { "state" } else { "my" },
+                    &["our"],
+                )));
+            }
+            let (r, tags) = crate::parser::stmt::decl::helpers::parse_export_trait_tags(r)?;
+            group_traits.is_export = true;
+            let tags = if tags.is_empty() {
+                vec!["DEFAULT".to_string()]
+            } else {
+                tags
+            };
+            for tag in tags {
+                if !group_traits.export_tags.contains(&tag) {
+                    group_traits.export_tags.push(tag);
+                }
+            }
+            rest = ws(r)?.0;
+        } else if let Some(r) = keyword("dynamic", r) {
+            group_traits.is_dynamic = true;
+            rest = ws(r)?.0;
+        } else {
+            break;
         }
     }
 
@@ -323,6 +356,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             is_binding,
             group_shape,
             (type_constraint, group_default_expr),
+            group_traits,
         );
     }
     // A sigilless term in a grouped declaration (`my (\a)`, `my (\a, \b)`)
@@ -372,6 +406,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         group_default: group_default_expr,
         has_nested_group,
         init: None,
+        group_traits,
     };
     let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_typed)?;
     match tail {
@@ -392,6 +427,7 @@ fn parse_destructuring_with_rhs(
     is_binding: bool,
     group_shape: Option<Vec<SignatureGroup>>,
     (type_constraint, group_default): (Option<String>, Option<Expr>),
+    group_traits: crate::ast::GroupTraits,
 ) -> PResult<'_, Stmt> {
     let rest = if let Some(stripped) = input.strip_prefix("::=") {
         stripped
@@ -429,6 +465,7 @@ fn parse_destructuring_with_rhs(
             is_binding,
             rhs: raw_rhs,
         }),
+        group_traits,
     };
     let (r, _) = ws(rest)?;
     if crate::parser::expr::starts_with_loose_word_logical(r) {
