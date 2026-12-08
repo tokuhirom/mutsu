@@ -70,7 +70,9 @@ impl Interpreter {
         self.validate_static_attribute_default(
             attr_name,
             decl.sigil,
-            decl.default.as_ref(),
+            // A seeded default (the type object an attribute with no
+            // initializer starts as) is not written, so not checked here.
+            decl.default.as_ref().filter(|_| !decl.default_is_seed),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
         )?;
@@ -247,7 +249,9 @@ impl Interpreter {
         if let Err(err) = self.validate_static_attribute_default(
             &attr_name_str,
             decl.sigil,
-            decl.default.as_ref(),
+            // A seeded default (the type object an attribute with no
+            // initializer starts as) is not written, so not checked here.
+            decl.default.as_ref().filter(|_| !decl.default_is_seed),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
         ) {
