@@ -5,6 +5,7 @@ pub(in crate::parser) use operators::parse_word_logical_op;
 mod postfix;
 pub(crate) mod precedence;
 pub(crate) mod precedence_meta_ops;
+pub(crate) use precedence_meta_ops::hyper_assignment_after;
 mod whatever;
 mod whatever_wrap;
 
