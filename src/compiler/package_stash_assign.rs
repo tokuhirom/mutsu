@@ -83,12 +83,13 @@ impl Compiler {
                 Expr::IndexBindValue(rhs) => (true, rhs.as_ref().clone()),
                 other => (false, other.clone()),
             };
-            // `GLOBAL::<$x> = v` (plain assign): the statement form's store, so
-            // a never-declared `$GLOBAL::x` lands where the GLOBAL stash reads
-            // it back (the expression-form `AssignExpr` op does not register it).
-            if !is_bind && stash_name == "GLOBAL::" {
+            // `Pkg::<$x> = v` (plain assign): the statement form's store, so a
+            // never-declared `$Pkg::x` lands where the stash, `$Pkg::x` and a
+            // later `our $x` in the package read it back (the expression-form
+            // `AssignExpr` op does not register it; #20416).
+            if !is_bind {
                 self.with_escape(true, |c| c.compile_expr(&rhs));
-                let qualified = format!("GLOBAL::{bare}");
+                let qualified = format!("{stash_name}{bare}");
                 self.emit_set_named_var(&qualified);
                 let name_idx = self
                     .code
