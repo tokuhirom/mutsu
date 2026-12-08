@@ -30,8 +30,8 @@ thread_local! {
 #[derive(Clone, Default)]
 pub(in crate::parser) struct BeginScopeVars {
     /// The variables the scope's finished statements declare, by the
-    /// compiler's name, and whether each is a plain `my` variable.
-    declared: Vec<(String, bool)>,
+    /// compiler's name, and how a parse-time `BEGIN` reaches each.
+    declared: Vec<(String, DeclReach)>,
     /// The parameters the scope's body binds, by the compiler's name, each
     /// with its declared type.
     params: Vec<(String, Option<String>)>,
@@ -40,6 +40,19 @@ pub(in crate::parser) struct BeginScopeVars {
     /// The `sub`s the scope's finished statements declare (not `multi`), by
     /// name, for a `use M &name` that hands one to the module (#20289).
     subs: Vec<(String, Stmt)>,
+}
+
+/// How a parse-time `BEGIN` reaches a variable a scope declares.
+#[derive(Clone)]
+enum DeclReach {
+    /// A plain `my` variable: it starts from its default.
+    Plain,
+    /// A `my` scalar plain but for its core type (`my Int $x`): it starts
+    /// from a Scalar holding the type object and constrained to it, as
+    /// rakudo's `BEGIN` sees it (ADR-20414).
+    Typed(String),
+    /// Anything else: the `BEGIN` waits.
+    Blocked,
 }
 
 /// How a parse-time `BEGIN` may reach a variable name (see
@@ -98,15 +111,21 @@ pub(in crate::parser) fn take_pending_params_for_scope() -> BeginScopeVars {
 /// `VarDecl`, and those of a destructuring declaration's scopeless wrapper.
 /// The bodies of other statements (`if`, `for`, a block) and expressions (a
 /// closure in an initializer) have scopes of their own and are not entered.
-struct Declared<'a>(&'a mut Vec<(String, bool)>);
+struct Declared<'a>(&'a mut Vec<(String, DeclReach)>);
 
 impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
             Stmt::VarDecl { name, .. } => {
-                let plain = super::begin_at_parse::plain_var_decl_name(stmt).is_some();
+                let reach = if super::begin_at_parse::plain_var_decl_name(stmt).is_some() {
+                    DeclReach::Plain
+                } else if let Some((_, ty)) = super::begin_at_parse::typed_scalar_decl(stmt) {
+                    DeclReach::Typed(ty.to_string())
+                } else {
+                    DeclReach::Blocked
+                };
                 self.0.retain(|(known, _)| known != name);
-                self.0.push((name.clone(), plain));
+                self.0.push((name.clone(), reach));
             }
             _ if stmt.scopeless_body().is_some() => crate::ast_visit::walk_stmt(self, stmt),
             _ => {}
@@ -170,11 +189,11 @@ pub(in crate::parser) fn scope_vars_snapshot(
                     out.push((name.clone(), ScopeVarReach::Param(type_constraint.clone())));
                 }
             }
-            for (name, plain) in vars.declared.iter().rev() {
+            for (name, decl) in vars.declared.iter().rev() {
                 if !seen.insert(name.clone()) {
                     continue;
                 }
-                let reach = if !plain {
+                let reach = if matches!(decl, DeclReach::Blocked) {
                     ScopeVarReach::Blocked
                 } else if depth == 0 {
                     let left = unit_vars
@@ -188,6 +207,14 @@ pub(in crate::parser) fn scope_vars_snapshot(
                         .iter()
                         .find(|(var, _)| var == name)
                         .map(|(_, value)| value.clone());
+                    // A typed one starts from its own constrained Scalar,
+                    // which what a `BEGIN` leaves in it keeps.
+                    let left = match decl {
+                        DeclReach::Typed(ty) if left.is_none() => {
+                            Some(super::begin_at_parse::typed_scalar_cell(name, ty))
+                        }
+                        _ => left,
+                    };
                     ScopeVarReach::Plain(left)
                 };
                 out.push((name.clone(), reach));
