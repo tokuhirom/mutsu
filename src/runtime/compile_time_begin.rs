@@ -96,6 +96,14 @@ pub(crate) fn eval_begin_runs() -> usize {
     EVAL_BEGIN_RUNS.with(std::cell::Cell::get)
 }
 
+/// Decline a `BEGIN`, naming why under `MUTSU_TRACE=begin`: the measurement
+/// ADR-20166 §2.4's close condition reads.
+// Cost: O(1) unless tracing.
+fn not_taken(why: impl std::fmt::Display) -> BeginOutcome {
+    crate::trace::trace_log!("begin", "the loader declines it: {why}");
+    BeginOutcome::NotTaken
+}
+
 impl Interpreter {
     /// Run a unit-level statement-form `BEGIN` the parser just finished, if
     /// the parse is the program's, an `EVAL` unit's, or a `Str.AST` unit's,
@@ -145,7 +153,7 @@ impl Interpreter {
         // TODO: alias the element in the RakuAST-lowered shape too, so a
         // `.AST` unit's declaring BEGIN of a code variable runs at parse time.
         if is_ast_unit_parse() && declares.iter().any(|name| name.starts_with('&')) {
-            return BeginOutcome::NotTaken;
+            return not_taken("a Str.AST unit declares a code variable");
         }
         // The names the run assigns them under (a code element's alias).
         let declares_run: Vec<String> = declares.iter().map(|name| Self::declared_run_name(name)).collect();
@@ -204,25 +212,39 @@ impl Interpreter {
             (!nested || (scope_var(name).is_none() && Self::ordinary_var_name(name)))
                 && (self.env.get(name).is_some() || self.caller_local_slot(name).is_some())
         };
+        // A routine, package or term a scope around a program's nested one
+        // binds is that scope's, not the unit's top-level one (ADR-20414).
+        let inner_symbol = |name: &str| unit.inner_symbols.iter().any(|inner| inner == name);
         // A routine the program's top level declared ahead of the `BEGIN`,
         // which the loader installs before running it (ADR-20166 slice 4).
         let unit_sub = |name: &str| {
-            !nested
+            (!nested || program_nested)
                 && is_program_parse()
+                && !inner_symbol(name)
                 && unit.subs.iter().any(|(known, _)| known.resolve() == name)
+        };
+        // What a unit routine it calls reaches: the unit's top-level
+        // variables, never those of the scopes around a nested `BEGIN`.
+        let sub_unit_var = |name: &str| {
+            if program_nested {
+                unit.vars.iter().any(|(var, _)| var == name)
+            } else {
+                unit_var(name)
+            }
         };
         // A package the program's parse composed ahead of it, which the unit
         // adopts (ADR-19959 §2.1, #20243).
         // So is the stub package of a statically named `require` the unit
         // made ahead of it, which the run binds (ADR-20414 A2).
-        let require_stubs = if !nested && is_program_parse() {
+        let require_stubs = if (!nested || program_nested) && is_program_parse() {
             crate::parser::unit_require_stubs()
         } else {
             Vec::new()
         };
         let unit_type = |name: &str| {
-            !nested
+            (!nested || program_nested)
                 && is_program_parse()
+                && !inner_symbol(name)
                 && (self
                     .dispatch
                     .parse_composed_packages
@@ -278,7 +300,7 @@ impl Interpreter {
             // has of the same name (ADR-18342 D2).
             || closed.caller.iter().any(|name| crate::parser::unit_declares_var(name))
         {
-            return BeginOutcome::NotTaken;
+            return not_taken("the unit provides a name it uses as a core or imported one");
         }
         // A `use` ahead of it that imports an operator changes what the
         // body's operators mean, which a parse-time run does not apply yet
@@ -294,7 +316,7 @@ impl Interpreter {
             }))
         };
         if !nested && is_program_parse() && uses.iter().any(imports_operator) {
-            return BeginOutcome::NotTaken;
+            return not_taken("a use ahead of it imports an operator (#20510)");
         }
         // The program's own routines it calls, and the ones those call, are
         // installed first, as rakudo has installed each by the time its parser
@@ -324,13 +346,21 @@ impl Interpreter {
             seen.push(name.clone());
             let Some((_, decl)) = unit.subs.iter().find(|(known, _)| known.resolve() == name)
             else {
-                return BeginOutcome::NotTaken;
+                return not_taken(format!("it calls the unit routine {name}, which is not one plain declaration"));
             };
-            let Some((lowered, reached)) = Self::analyze_parse_time_sub(decl, &unit_var, &unit_sub)
+            let Some((lowered, reached)) = Self::analyze_parse_time_sub(decl, &sub_unit_var, &unit_sub)
             else {
-                return BeginOutcome::NotTaken;
+                return not_taken(format!("the unit routine {name} it calls reaches more than the pad"));
             };
             for var in reached.unit_vars {
+                // The run binds one variable per name: a unit variable the
+                // routine reaches that a scope around a nested `BEGIN`
+                // shadows would be that scope's copy.
+                if program_nested && unit.inner_names.contains(&var) {
+                    return not_taken(format!(
+                        "the unit routine {name} reaches {var}, which a scope around it shadows"
+                    ));
+                }
                 if !pad_vars.contains(&var) {
                     pad_vars.push(var);
                 }
@@ -353,7 +383,7 @@ impl Interpreter {
                 Ok(lowered_uses) => program = lowered_uses,
                 Err(_) => {
                     drop(suspended);
-                    return BeginOutcome::NotTaken;
+                    return not_taken("the imports it needs do not lower");
                 }
             }
         }
@@ -382,7 +412,7 @@ impl Interpreter {
             && crate::runtime::begin_prologue::closure_captures_any(body, &copies)
         {
             drop(suspended);
-            return BeginOutcome::NotTaken;
+            return not_taken("a closure keeps a parse-time copy of a block variable");
         }
         let saved: Vec<(String, Option<Value>)> = pad_vars
             .iter()
@@ -446,7 +476,7 @@ impl Interpreter {
                     }
                 }
                 drop(suspended);
-                return BeginOutcome::NotTaken;
+                return not_taken("a unit routine it calls does not install");
             }
         }
         // A `Str.AST` unit's parse runs inside the caller's frame, which this

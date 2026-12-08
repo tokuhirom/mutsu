@@ -135,13 +135,13 @@ pub(crate) fn begin_body_core_names(
         escapes.visit_stmt(stmt);
     }
     if escapes.found {
-        return None;
+        return refused("it declares into the unit (an escaping declaration)");
     }
     // Source text a `Test` routine `EVAL`s in the caller reaches names the
     // scan cannot list, as an `EVAL` does.
     let evals_text = super::string_eval::evals_string_argument(body);
     if !reach.dynamic_reach_ok && evals_text {
-        return None;
+        return refused("a Test routine EVALs source text");
     }
     let mentions = Mentions::of(body);
     // A metamethod may change a package the program's parse composed
@@ -167,7 +167,7 @@ pub(crate) fn begin_body_core_names(
     let changes_other_type = changes_type
         && (changes_unnamed_type || !changed_types.iter().all(|ty| (reach.unit_type)(ty)));
     if (mentions.symbolic && !reach.dynamic_reach_ok) || mentions.has_begin || changes_other_type {
-        return None;
+        return refused("a symbolic lookup, a BEGIN of its own, or a change to a type the parse did not compose");
     }
     let mut names = Vec::new();
     let mut imported_names: Vec<String> = Vec::new();
@@ -188,7 +188,7 @@ pub(crate) fn begin_body_core_names(
         body_imports.visit_stmt(stmt);
     }
     if !reach.dynamic_reach_ok && !body_imports.required.is_empty() {
-        return None;
+        return refused("a require the loader may not run");
     }
     // A `sub` the body declares is its own lexical: its calls are the body's
     // (the loader takes it out of the registry after the run).
@@ -225,7 +225,7 @@ pub(crate) fn begin_body_core_names(
                 }
                 // One the unit declared that the pad does not hold.
                 Some(var) if !reach.dynamic_reach_ok && crate::parser::unit_declares_var(&var) => {
-                    return None;
+                    return refused(format!("its EVAL text names the unit variable {var} the pad does not hold"));
                 }
                 Some(_) => {}
                 None if matches!(kind, NameKind::Call | NameKind::Term) && (reach.unit_sub)(name) => {
@@ -245,7 +245,7 @@ pub(crate) fn begin_body_core_names(
                 None if matches!(kind, NameKind::Type | NameKind::Term)
                     && (reach.unit_type)(name) => {}
                 None if !reach.dynamic_reach_ok && crate::parser::unit_declares_name(name) => {
-                    return None;
+                    return refused(format!("its EVAL text names the unit symbol {name} the pad does not hold"));
                 }
                 None => {}
             }
@@ -306,7 +306,7 @@ pub(crate) fn begin_body_core_names(
                 note_caller(name.clone());
                 continue;
             }
-            return None;
+            return refused(format!("it names {name} ({kind:?}), which is neither core nor reachable"));
         }
         names.push(name.clone());
     }
@@ -318,7 +318,7 @@ pub(crate) fn begin_body_core_names(
         && !reach.dynamic_reach_ok
         && !(literal_evals_only && !Scan::of(&without_evals(body)).reflective)
     {
-        return None;
+        return refused("it is reflective");
     }
     // An `EVAL` of literal text reaches the pad entries that text names
     // (above); one whose text the scan cannot read, a symbolic lookup or a
@@ -372,7 +372,7 @@ pub(crate) fn begin_body_core_names(
             // the pending compunit the parse fills (#20242).
             Some(key) if matches!(key.as_str(), "$*CU" | "$*R") && reach.compile_dynamics => {}
             Some(key) if !COMPILE_TIME_DYNAMICS.contains(&key.as_str()) => {}
-            Some(_) => return None,
+            Some(key) => return refused(format!("it reads the compile-time dynamic {key}")),
             None if (reach.unit_var)(free.as_str()) => unit_vars.push(free.resolve()),
             // `$GLOBAL::y` (`GLOBAL::<$y>`) of an `our $y` the unit declared
             // ahead of it is that variable's stash entry, which the unit pad
@@ -389,7 +389,7 @@ pub(crate) fn begin_body_core_names(
             // A variable of the scope that called `Str.AST`: the run reads
             // and writes it there, by name.
             None if (reach.caller_var)(free.as_str()) => note_caller(free.resolve()),
-            None => return None,
+            None => return refused(format!("it reaches the variable {free}, which is not the unit's")),
         }
     }
     // A closure made over a parse-time copy would keep the copy, not the
@@ -401,7 +401,7 @@ pub(crate) fn begin_body_core_names(
         && !reach.unit_pad
         && closure_captures_any(body, &unit_vars)
     {
-        return None;
+        return refused("a closure keeps a parse-time copy of a unit variable");
     }
     for callee in &scan.callees {
         // A `require` loads through the parse-time loader, and an `EVAL`
@@ -412,7 +412,7 @@ pub(crate) fn begin_body_core_names(
                 && !mentions.unreadable_eval
                 && !mentions.symbolic;
             if !reach.dynamic_reach_ok && !literal_eval {
-                return None;
+                return refused(format!("it calls {callee} and may not reach names dynamically"));
             }
             // `EVALFILE`'s file is unreadable here.
             dynamic |= crate::sym_in!(*callee, "EVALFILE");
@@ -460,7 +460,7 @@ pub(crate) fn begin_body_core_names(
         } else if (reach.caller)(callee.as_str()) {
             note_caller(callee.resolve());
         } else {
-            return None;
+            return refused(format!("it calls {callee}, which is neither core nor reachable"));
         }
     }
     Some(ClosedBegin {
@@ -472,6 +472,14 @@ pub(crate) fn begin_body_core_names(
         own_subs,
         dynamic,
     })
+}
+
+/// Refuse a body, naming why under `MUTSU_TRACE=begin`: the measurement
+/// ADR-20166 §2.4's close condition reads.
+// Cost: O(1) unless tracing.
+fn refused(why: impl std::fmt::Display) -> Option<ClosedBegin> {
+    crate::trace::trace_log!("begin", "the loader refuses it: {why}");
+    None
 }
 
 /// The unqualified name of `name`, a variable of `GLOBAL` spelled with its

@@ -53,3 +53,20 @@ pub(in crate::parser) fn trace_effect_reason(why: &str) {
         super::parser_source_file().unwrap_or_default()
     );
 }
+
+/// Report, under `MUTSU_TRACE=begin`, a statement of a scope inside the
+/// unit's top level whose prologue effect holds every later `BEGIN` of the
+/// unit in the prologue.
+// Cost: O(1) unless tracing; O(n) then, n = size of `stmt`.
+pub(super) fn trace_nested_effect(stmt: &Stmt) {
+    if !crate::trace::is_enabled("begin") {
+        return;
+    }
+    let mut shown = format!("{stmt:?}");
+    shown.truncate(shown.floor_char_boundary(160));
+    crate::trace::trace_log!(
+        "begin",
+        "prologue effect: {} (an effect in a nested scope) {shown}",
+        super::parser_source_file().unwrap_or_default()
+    );
+}

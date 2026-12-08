@@ -556,11 +556,9 @@ impl LexicalScope {
         }
     }
 
-    /// Hand every name this scope binds to the CORE type fold
-    /// (`parser::core_type_fold`, ADR-0115), which must not fold a name the
-    /// unit binds anywhere.
-    fn note_bound_names(&self) {
-        use crate::parser::core_type_fold::note_bound;
+    /// Every routine, type and term name this scope binds.
+    // Cost: O(1) to build; O(n) to walk, n = names the scope binds.
+    fn bound_names(&self) -> impl Iterator<Item = &String> {
         self.user_subs
             .iter()
             .chain(&self.imported_functions)
@@ -569,8 +567,32 @@ impl LexicalScope {
             .chain(&self.imported_value_terms)
             .chain(self.term_symbols.keys())
             .chain(self.compile_time_constants.keys())
-            .for_each(|n| note_bound(n));
     }
+
+    /// Hand every name this scope binds to the CORE type fold
+    /// (`parser::core_type_fold`, ADR-0115), which must not fold a name the
+    /// unit binds anywhere.
+    fn note_bound_names(&self) {
+        use crate::parser::core_type_fold::note_bound;
+        self.bound_names().for_each(|n| note_bound(n));
+    }
+}
+
+/// The routine, type and term names the scopes inside the unit's top level
+/// bind at the parse position: a nested `BEGIN` of the program that names one
+/// means that scope's, not the unit's top-level routine or package
+/// (ADR-20414).
+// Cost: O(n), n = names the enclosing inner scopes bind.
+pub(in crate::parser) fn inner_scope_symbols() -> Vec<String> {
+    SCOPES.with(|scopes| {
+        scopes
+            .borrow()
+            .iter()
+            .skip(1)
+            .flat_map(LexicalScope::bound_names)
+            .cloned()
+            .collect()
+    })
 }
 
 /// Hand the names of every scope still open to the CORE type fold, and turn

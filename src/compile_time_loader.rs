@@ -148,6 +148,11 @@ pub(crate) struct UnitAtParse<'a> {
     /// declare or bind. A program's nested `BEGIN` reaches only the unit's
     /// variables none of them shadows (ADR-20166).
     pub(crate) inner_names: &'a [String],
+    /// For a nested `BEGIN`: the routine, type and term names the scopes
+    /// inside the unit's top level bind. A program's nested `BEGIN` reaches
+    /// only the unit's top-level routines and packages none of them shadows
+    /// (ADR-20414).
+    pub(crate) inner_symbols: &'a [String],
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,
