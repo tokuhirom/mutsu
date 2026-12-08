@@ -626,6 +626,11 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
                 },
                 _ => Expr::Literal(crate::value::Value::NIL),
             };
+            // A routine it gives is the object it made, which the RakuAST
+            // conversion carries as it is.
+            if let Expr::Literal(value) = &value {
+                crate::rakuast::begin_left::record(value);
+            }
             if replay.is_empty() {
                 return UnitBeginValue::Ran(value);
             }
