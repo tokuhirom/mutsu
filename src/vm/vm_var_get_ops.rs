@@ -752,6 +752,9 @@ impl Interpreter {
             // A term declared in this routine's live frame shadows the
             // module's off-frame copy and any term inherited from its caller.
             v
+        } else if let Some(own) = self.class_self_reference(name, name_sym) {
+            // Inside its own class, a type's name is that type (#20529).
+            own
         } else if let Some(v) = self.term_value(name).cloned().filter(|_| {
             // `term_value` walks through the caller's env. If this
             // routine has an off-frame lexical with the same spelling,
