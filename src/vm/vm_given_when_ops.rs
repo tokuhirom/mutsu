@@ -376,7 +376,12 @@ impl Interpreter {
             this.topic_state.element_source = None;
         };
 
-        let mut inner_ip = body_start;
+        // A lazy-gather pull that suspended inside the body re-enters here
+        // and continues where it stopped (#20566).
+        let given_ip = *ip;
+        let mut inner_ip = self
+            .clause_gather_resume(code, given_ip)
+            .unwrap_or(body_start);
         let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
         while inner_ip < end {
             // A `given` body is a nested range that cannot resume (ADR-19820);
@@ -400,6 +405,26 @@ impl Interpreter {
                     *ip = end;
                     return Ok(());
                 }
+                let e = if Self::is_gather_take_limit_signal(&e) {
+                    // The topic as the body left it, read before `restore`
+                    // puts the outer one back.
+                    let topic = topic_local_slot
+                        .map(|s| self.locals[s].clone())
+                        .or_else(|| self.env().get_sym(crate::symbol::wk::topic()).cloned())
+                        .unwrap_or(Value::NIL);
+                    match self.park_clause_gather_suspend(code, given_ip, end, e, stack_base) {
+                        Ok(e) => {
+                            restore(self, false);
+                            // The re-entered op pops its topic again: give it
+                            // back the one the suspended body was using.
+                            self.stack.push(topic);
+                            return Err(e);
+                        }
+                        Err(e) => e,
+                    }
+                } else {
+                    e
+                };
                 restore(self, false);
                 return Err(e);
             }
@@ -605,9 +630,15 @@ impl Interpreter {
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let cond_val = self.stack.pop().unwrap();
-        let body_start = *ip + 1;
+        let when_ip = *ip;
+        let body_start = when_ip + 1;
         let end = body_end as usize;
+        // A lazy-gather pull that suspended inside the matched body re-enters
+        // here: the clause already matched, so continue the body (#20566).
+        if let Some(run_start) = self.take_try_catch_gather_resume(code, when_ip) {
+            return self.exec_when_body(code, run_start, end, statement_modifier, ip, compiled_fns);
+        }
+        let cond_val = self.stack.pop().unwrap();
         // A condition that is already a Bool (`when $n < 0`) decides the
         // clause by itself: `Bool.ACCEPTS` answers the Bool, so no smartmatch
         // runs. The topic is still read, as rakudo reads it once per clause: a
@@ -624,78 +655,7 @@ impl Interpreter {
         };
 
         if matches {
-            let mut did_proceed = false;
-            // ADR-0052 §2.1: the clause's value lives in exactly one place. The
-            // body's own stack range starts here, so the value is taken (not
-            // peeked) from above this base and the range is drained — a body
-            // whose tail statement produced nothing must NOT hand the enclosing
-            // frame's stack top out as the clause's value, which the old
-            // `stack.last()` peek did (`say "A: ", (given 2 { when 2 { my $x =
-            // 5 } })` answered `"A: "`).
-            let stack_base = self.stack.len();
-            match self.run_range(code, body_start, end, compiled_fns) {
-                Ok(()) => {}
-                // A postfix `STMT when COND` is not a `when` clause (Rakudo
-                // lowers it to a plain conditional), so it must NOT consume a
-                // `proceed`: the signal keeps unwinding to the nearest real
-                // `when` clause. Record the match first, exactly as the
-                // catch-all arm below does for any other control signal.
-                Err(e) if e.is_proceed() && statement_modifier => {
-                    loan_env!(self, set_when_matched(true));
-                    return Err(e);
-                }
-                Err(e) if e.is_proceed() => {
-                    did_proceed = true;
-                }
-                Err(e) if e.is_succeed() => {
-                    loan_env!(self, set_when_matched(true));
-                    return Err(e);
-                }
-                // The `when` matched, so record the match before propagating any
-                // other control signal (e.g. an is_return produced by `done`
-                // inside the block). Otherwise a `when` body that exits via a
-                // control flow signal would lose the fact that it matched.
-                Err(e) => {
-                    loan_env!(self, set_when_matched(true));
-                    return Err(e);
-                }
-            }
-            if !did_proceed {
-                if statement_modifier {
-                    // `STMT when COND` is a plain conditional, not a
-                    // `when` clause. A matching body completes normally; it
-                    // must not raise the succeed signal that unwinds a real
-                    // `when` clause. Preserve the body's value on the normal
-                    // expression stack, just as an ordinary conditional does.
-                    let last = if self.stack.len() > stack_base {
-                        self.stack.pop().unwrap_or(Value::NIL)
-                    } else {
-                        Value::NIL
-                    };
-                    self.stack.truncate(stack_base);
-                    self.stack.push(last);
-                } else {
-                    loan_env!(self, set_when_matched(true));
-                    let last = if self.stack.len() > stack_base {
-                        self.stack.pop().unwrap_or(Value::NIL)
-                    } else {
-                        Value::NIL
-                    };
-                    self.stack.truncate(stack_base);
-                    let mut sig = RuntimeError::succeed_signal();
-                    sig.return_value = Some(last);
-                    sig.set_container_ref(self.take_container_ref_for(code));
-                    return Err(sig);
-                }
-            } else {
-                // `proceed`: the clause did not produce a value, so fall through
-                // to the next statement without one. The barrier that catches
-                // the ensuing control flow already truncates, but drain here too
-                // so the ordinary (non-`proceed`) path stays the only one that
-                // pushes.
-                self.stack.truncate(stack_base);
-                self.stack.push(Value::NIL);
-            }
+            return self.exec_when_body(code, body_start, end, statement_modifier, ip, compiled_fns);
         } else {
             // A failed `when` evaluates to the falsy result of its test
             // (control.rakudoc: "the block is not abandoned since the
@@ -755,8 +715,19 @@ impl Interpreter {
         // See `exec_when_op`: the body's value is taken from its own stack
         // range, never peeked off whatever the enclosing frame left below it.
         let stack_base = self.stack.len();
-        match self.run_range(code, body_start, end, compiled_fns) {
+        // A lazy-gather pull that suspended inside the body re-enters here
+        // and continues where it stopped (#20566).
+        let default_ip = *ip;
+        let run_start = self
+            .clause_gather_resume(code, default_ip)
+            .unwrap_or(body_start);
+        match self.run_range(code, run_start, end, compiled_fns) {
             Ok(()) => {}
+            Err(e) if Self::is_gather_take_limit_signal(&e) => {
+                return Err(self
+                    .park_clause_gather_suspend(code, default_ip, end, e, stack_base)
+                    .unwrap_or_else(|e| e));
+            }
             // `proceed` inside a `default` falls through WITHOUT the default
             // matching: suppress the succeed signal and continue past the block
             // (a `default` has no further candidate), so the enclosing `given`
