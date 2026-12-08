@@ -39,9 +39,10 @@ fn module_our_variables_are_not_left_pending() {
             );
             let output = interp.run(&program).unwrap();
             assert_eq!(output, "4\n");
-            let left: Vec<&String> = interp
+            let left: Vec<String> = interp
                 .pending_caller_var_writeback
                 .iter()
+                .map(|name| name.resolve())
                 .filter(|name| name.contains("OurMany::"))
                 .collect();
             assert!(

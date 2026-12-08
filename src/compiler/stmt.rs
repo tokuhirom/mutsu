@@ -2568,6 +2568,7 @@ impl Compiler {
                         has_arg: trait_arg.is_some(),
                         slot: self.local_map.get(name.as_str()).copied(),
                         raw_init,
+                        scope: crate::opcode::VarDeclScope::of(*is_our, *is_state),
                     });
                 }
                 // Deferred type constraint registration after traits are applied
@@ -4767,9 +4768,7 @@ impl Compiler {
                 // name resolve to this body when it is the scope's one plain
                 // `my sub` with a chunk.
                 if name_expr.is_none() {
-                    let plain = *scope == crate::ast::SubScope::My
-                        && !*multi
-                        && signature_alternates.is_empty();
+                    let plain = scope.is_lexical() && !*multi && signature_alternates.is_empty();
                     self.trir_forward_declare_sub(*name, plain, &compiled_routine_keys);
                 }
                 // Bake the DECLARING frame's compile-time slot for each free

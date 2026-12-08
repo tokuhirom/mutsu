@@ -73,7 +73,7 @@ impl Interpreter {
         body: &[crate::ast::Stmt],
         is_rw: bool,
         is_raw: bool,
-        is_proto: bool,
+        dynamics: super::trait_dynamics::RoutineTraitDynamics,
         return_type: Option<&str>,
         traits: &[(String, Option<crate::ast::Expr>)],
         cell: &crate::value::RoutineCell,
@@ -103,7 +103,7 @@ impl Interpreter {
             body,
             is_rw,
             is_raw,
-            is_proto,
+            dynamics,
             return_type,
             traits,
             cell,
@@ -196,7 +196,7 @@ impl Interpreter {
             body,
             false,
             false,
-            true,
+            super::trait_dynamics::RoutineTraitDynamics::new("", "proto"),
             return_type.as_deref(),
             trait_args,
             &Default::default(),
@@ -214,7 +214,7 @@ impl Interpreter {
         body: &[crate::ast::Stmt],
         is_rw: bool,
         is_raw: bool,
-        is_proto: bool,
+        dynamics: super::trait_dynamics::RoutineTraitDynamics,
         return_type: Option<&str>,
         traits: &[(String, Option<crate::ast::Expr>)],
         cell: &crate::value::RoutineCell,
@@ -237,7 +237,7 @@ impl Interpreter {
         // A `proto method` is the dispatcher itself, so it carries no
         // candidate index: that absence is what makes `.is_dispatcher`
         // answer True (`sub_multi_method_dispatcher_name`).
-        if !is_proto {
+        if !dynamics.is_proto() {
             trait_env.insert("__mutsu_lookup_candidate_idx".to_string(), Value::int(candidate_idx as i64));
         }
         // The code object passed to a user `trait_mod:<is>` candidate
@@ -326,14 +326,17 @@ impl Interpreter {
             // An exception the handler itself raises (`die` in a trait that
             // refuses its target) fails the declaration. Only "no candidate
             // matches" stays silent, as before.
-            match self.call_trait_mod_lexical_first("trait_mod:<is>", args) {
+            let bindings = dynamics.bindings();
+            match self.with_trait_dynamics(&bindings, |interp| {
+                interp.call_trait_mod_lexical_first("trait_mod:<is>", args)
+            }) {
                 Err(e) if !e.is_multi_no_match() => return Err(e),
                 _ => {}
             }
         }
         // A role with a `CALL-ME` composed onto the method by a handler
         // decides what a call of the method runs.
-        if !is_proto && cell.get().is_some() {
+        if !dynamics.is_proto() && cell.get().is_some() {
             self.bind_method_call_me_body(pkg, method_name, candidate_idx, &sub_val)?;
         }
         Ok(())

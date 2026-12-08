@@ -97,13 +97,36 @@ pub(crate) mod decl_id_serde {
     bincode::Decode,
 )]
 pub(crate) enum SubScope {
-    /// `sub f` / `my sub f`: lexical.
+    /// `sub f`: lexical.
     #[default]
     My,
+    /// `my sub f`: lexical, as [`SubScope::My`], with the declarator written
+    /// (a trait handler reads it as `$*SCOPE`, #20471).
+    WrittenMy,
     /// `our sub f`: also installed in the package.
     Our,
     /// `anon sub f`: built but never installed.
     Anon,
+}
+
+impl SubScope {
+    /// Lexically scoped (`sub f` / `my sub f`).
+    // Cost: O(1).
+    pub(crate) fn is_lexical(self) -> bool {
+        matches!(self, SubScope::My | SubScope::WrittenMy)
+    }
+
+    /// The declarator as written, which a routine trait handler reads as
+    /// `$*SCOPE`: empty for a bare `sub f`.
+    // Cost: O(1).
+    pub(crate) fn written(self) -> &'static str {
+        match self {
+            SubScope::My => "",
+            SubScope::WrittenMy => "my",
+            SubScope::Our => "our",
+            SubScope::Anon => "anon",
+        }
+    }
 }
 
 /// The sigil a `constant` declaration was written with (ADR-10723 Stage 2:
@@ -3795,6 +3818,8 @@ pub(crate) mod attribute_modifier;
 pub(crate) mod bind_decl;
 mod body_local_names;
 mod chains;
+mod param_default_ref;
+pub(crate) use param_default_ref::default_reads_earlier_positional;
 pub(crate) mod decl_compound_assign;
 pub(crate) mod decl_modifier;
 pub(crate) mod decl_tail;
@@ -3826,8 +3851,8 @@ pub(crate) mod var_marks;
 pub(crate) mod var_will;
 mod where_match;
 pub(crate) use signature_decl::{
-    ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar, is_group_declaration,
-    scope_statements,
+    GroupTraits, ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar,
+    is_group_declaration, scope_statements,
 };
 pub(crate) mod regex_placeholders;
 pub(crate) mod result_decont;

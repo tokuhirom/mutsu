@@ -298,7 +298,9 @@ pub(super) fn try_dot_twigil_attr<'a>(
         let (after_name, attr_name) = take_while1(after_dot, |c: char| {
             c.is_alphanumeric() || c == '_' || c == '-'
         })?;
-        let attr_name = attr_name.to_string();
+        // An extended name (`my Str $.box:<│>`, App::Platform::Output, #20465).
+        let (after_name, attr_name) =
+            crate::parser::stmt::declared_name_colonpairs(after_name, attr_name.to_string())?;
         let (mut after_name, _) = ws(after_name)?;
         let mut attr_type = type_constraint.clone();
         if attr_type.is_none()

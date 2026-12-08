@@ -950,6 +950,39 @@ pub(crate) struct WheneverPhaser {
     pub(crate) cc_idx: u32,
 }
 
+/// The declarator of a variable whose trait [`OpCode::ApplyVarTrait`]
+/// applies: a `trait_mod:<is>` handler reads it as `$*SCOPE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub(crate) enum VarDeclScope {
+    My,
+    Our,
+    State,
+}
+
+impl VarDeclScope {
+    /// The declarator for a declaration's `is_our` / `is_state` flags.
+    // Cost: O(1).
+    pub(crate) fn of(is_our: bool, is_state: bool) -> Self {
+        if is_our {
+            Self::Our
+        } else if is_state {
+            Self::State
+        } else {
+            Self::My
+        }
+    }
+
+    /// The declarator as written (`my`, `our`, `state`).
+    // Cost: O(1).
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::My => "my",
+            Self::Our => "our",
+            Self::State => "state",
+        }
+    }
+}
+
 /// The control step a [`OpCode::VarTraitCtl`] performs around a lifted
 /// variable-trait application (ADR-12131); the typed twin of
 /// [`crate::ast::VarTraitOp`] with its strings in the constant pool.
@@ -5300,6 +5333,8 @@ pub(crate) enum OpCode {
         has_arg: bool,
         slot: Option<u32>,
         raw_init: bool,
+        /// The declarator, which a handler reads as `$*SCOPE`.
+        scope: VarDeclScope,
     },
 
     /// A control step around a lifted variable-trait application (ADR-12131):
@@ -15336,6 +15371,10 @@ pub(crate) struct NamedParamBind {
     /// The constant default (`:$flag = True`, already verified against the
     /// type) an unsupplied call binds. `None` for no default.
     pub(crate) fill: Option<Value>,
+    /// The slot of an earlier positional parameter whose value is this
+    /// parameter's default (`Int :$target = $n`): an unsupplied call binds
+    /// that value as if it had been passed, type check included (#19680).
+    pub(crate) fill_from_slot: Option<usize>,
 }
 
 /// A compiled function body (SubDecl compiled to bytecode).
@@ -16026,6 +16065,8 @@ impl CompiledFunction {
                 .to_string();
             let slot = slot_of(&pd.name);
             let fast = named_fast(pd);
+            let fill_from_slot = crate::ast::default_reads_earlier_positional(&self.param_defs, pd)
+                .and_then(slot_of);
             let mut alias_keys = Vec::new();
             let mut alias_binds = Vec::new();
             if let Some(ref sub_params) = pd.sub_signature {
@@ -16086,6 +16127,7 @@ impl CompiledFunction {
                 outer_alias_keys,
                 typed: pd.type_constraint.is_some() && fast.is_some(),
                 fill: fast.flatten(),
+                fill_from_slot,
             }));
         }
         self.named_call_plan = Some(Box::new(NamedCallPlan {

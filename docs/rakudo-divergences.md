@@ -774,6 +774,7 @@ failure shapes are in `ecosystem/accepted-divergences.toml`
 | Dev::ContainerizedService `t/clickhouse.t` | bundled module runs its real flow (D2) | [#15525](https://github.com/tokuhirom/mutsu/issues/15525) |
 | DSL::Shared `t/Array-of-regexes-matches` | rakudo mixes `Match::CachedCompiledRegex` into an interpolated `Str` in place, changing its `.WHICH` | [#9746](https://github.com/tokuhirom/mutsu/issues/9746) |
 | Jupyter::Chatbook / Jupyter::Kernel `t/05-autocomplete` | surrogates in a `Str` (B1) | [#14416](https://github.com/tokuhirom/mutsu/issues/14416) |
+| LibraryMake `t/01-basic` | `$*VM.name` is not `moar` (D1) | [#12829](https://github.com/tokuhirom/mutsu/issues/12829) |
 | Linux::NFTables `t/02-oo` | libnftables double free in `DESTROY`; rakudo passes only because MoarVM never collects the object before exit | [#17834](https://github.com/tokuhirom/mutsu/issues/17834) |
 | MCP::Server `t/21-elicitation-dispatch` | cold-pool task order (D3) | [#17724](https://github.com/tokuhirom/mutsu/issues/17724), [#14684](https://github.com/tokuhirom/mutsu/issues/14684) |
 | NativeHelpers::Blob `t/02-cstruct` | `$*VM.name` is not `moar` (D1) | [#12829](https://github.com/tokuhirom/mutsu/issues/12829) |

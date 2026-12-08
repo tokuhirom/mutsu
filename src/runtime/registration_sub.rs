@@ -2160,6 +2160,13 @@ impl Interpreter {
         }
         // Apply custom trait_mod:<is> for each non-builtin trait; a role-body
         // sub's traits run at its first registration only (#18097).
+        // What a handler reads as `$*SCOPE` / `$*MULTINESS` (#20471).
+        // TODO: `only sub` should report `only`; the declaration plan does not
+        // carry the written `only` (it lives in the parse spans only).
+        let trait_dynamics = [
+            ("*SCOPE", scope.written()),
+            ("*MULTINESS", if multi { "multi" } else { "" }),
+        ];
         let has_trait_mod = self.has_trait_mod_handler("trait_mod:<is>");
         let role_trait_key = has_trait_mod
             .then(|| {
@@ -2283,7 +2290,9 @@ impl Interpreter {
                         };
                         args.push(arg_val);
                     }
-                    self.call_trait_mod("trait_mod:<is>", args)
+                    self.with_trait_dynamics(&trait_dynamics, |interp| {
+                        interp.call_trait_mod("trait_mod:<is>", args)
+                    })
                 } else {
                     let named_val = if let Some(arg_val) = trait_arg_val {
                         Value::pair(trait_name.clone(), arg_val)
@@ -2291,7 +2300,9 @@ impl Interpreter {
                         Value::pair(trait_name.clone(), Value::TRUE)
                     };
                     args.push(named_val);
-                    self.call_trait_mod("trait_mod:<is>", args)
+                    self.with_trait_dynamics(&trait_dynamics, |interp| {
+                        interp.call_trait_mod("trait_mod:<is>", args)
+                    })
                 };
                 self.trait_mod_writeback_key = None;
                 // Check if the trait_mod returned a Mixin or if the

@@ -128,7 +128,10 @@ impl Interpreter {
         // A body that touches `$/`, `$!` or `$_` reuses only a frame that
         // owns them, so they are never another frame's (`env::routine_owned`).
         let owns_state = cf.code.uses_routine_state || (cf.code.reads_topic && cf.code.is_routine);
+        // A closure the body creates captures up to its frame root, so a body
+        // with closures always gets a root of its own (#17497, ADR-20479).
         let caller_env = if self.env().overlay_is_shared_empty()
+            && !Self::light_body_creates_closures(cf)
             && (!outer_is_unit
                 || (self.env().is_empty_unit_frame()
                     && cf.code.unit_hidden_lexicals.is_none()
@@ -144,6 +147,8 @@ impl Interpreter {
             }
             Some(std::mem::replace(self.env_mut(), frame))
         };
+        // A closure's `return` targets this routine (#17497).
+        self.name_light_closure_frame(cf, func_name_sym);
 
         // Borrow-deref a possibly-VarRef-wrapped argument without cloning it.
         #[inline]
@@ -394,6 +399,15 @@ impl Interpreter {
                     }
                 }
             }
+            // A default that reads an earlier positional (`:$target = $n`)
+            // stands in for a passed value: the same checks then apply.
+            let from_earlier: Option<Value> = if found_val.is_none() {
+                npb.fill_from_slot
+                    .and_then(|slot| self.locals.get(slot).cloned())
+            } else {
+                None
+            };
+            let found_val = found_val.or(from_earlier.as_ref());
             let Some(v) = found_val else {
                 if npb.required {
                     // Missing required named param => runtime X::AdHoc.

@@ -464,7 +464,10 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
     };
 
     let (rest, name) = take_while1(rest, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?;
-    let name = name.to_string();
+    // An extended name (`has $.b:<x>`, App::Platform::Output's `$.box:<│>`),
+    // canonicalized as a lexical's is (#20465). `has $.x: ARGLIST` keeps its
+    // space after the colon, which no colonpair starts with.
+    let (rest, name) = crate::parser::stmt::declared_name_colonpairs(rest, name.to_string())?;
 
     // `has $.x: ARGLIST` -- see `parse_colon_arglist`. When present, the rest
     // of this declaration is parsed from an empty statement (`;`) and the real

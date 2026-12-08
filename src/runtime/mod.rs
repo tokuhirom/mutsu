@@ -2363,7 +2363,7 @@ pub struct Interpreter {
     /// (enum values, constants, exported symbols; see
     /// `apply_pending_caller_var_writeback_slow`). A `Vec` made both the
     /// dedup-on-insert and the drain linear in that accumulated size.
-    pub(crate) pending_caller_var_writeback: rustc_hash::FxHashSet<String>,
+    pub(crate) pending_caller_var_writeback: rustc_hash::FxHashSet<Symbol>,
     pub(crate) local_bind_pairs: Vec<(usize, usize)>,
     /// Slots of the current call's scalar `is rw` parameters that its body
     /// may rebind with `:=`, each with the value it held when first rebound

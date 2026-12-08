@@ -129,6 +129,15 @@ reason = """same as Jupyter::Chatbook t/05-autocomplete.rakutest: the candidate 
 refuses (ADR-12640 rejected, maintainer decision 2026-10-21, #14416)."""
 
 [[divergence]]
+dist = "LibraryMake"
+file = "t/01-basic.t"
+shape = { verdict = "die", ok = 0, nok = 0, first_failure = "Unknown VM; don't know how to build" }
+issue = 12829
+reason = """LibraryMake's `process-makefile` dispatches on `$*VM.name` (moar/jvm) and dies on \
+anything else; mutsu reports 'mutsu' and will not claim 'moar' (user decision 2026-09-25, #12829; \
+`MUTSU_VM_NAME=moar` opts in). Accepted as a divergence by the maintainer on 2026-12-08."""
+
+[[divergence]]
 dist = "Linux::NFTables"
 file = "t/02-oo.rakutest"
 shape = { verdict = "die", ok = 2, nok = 0, first_failure = [

@@ -1776,8 +1776,8 @@ impl Interpreter {
         let pending_sources: rustc_hash::FxHashSet<Symbol> = self
             .pending_rw_writeback_sources
             .iter()
-            .chain(self.pending_caller_var_writeback.iter())
             .map(|name| Symbol::intern(name))
+            .chain(self.pending_caller_var_writeback.iter().copied())
             .collect();
         for source in pending_sources {
             // Dynamic variables belong to the live dynamic frame, never to the

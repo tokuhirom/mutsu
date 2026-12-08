@@ -103,6 +103,7 @@ pub(crate) fn walk_signature_decl<'ast, V: Visit<'ast> + ?Sized>(
         group_default,
         has_nested_group: _,
         init,
+        group_traits: _,
     } = decl;
     for variable in vars {
         v.visit_signature_var(variable);

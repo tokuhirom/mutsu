@@ -22,6 +22,19 @@ pub(crate) struct SignatureDecl {
     pub(crate) has_nested_group: bool,
     /// The initializer, absent for a bare declaration.
     pub(crate) init: Option<SignatureInit>,
+    /// Declaration traits written after the group (`our (%a, %b) is export`),
+    /// applied to every declared variable.
+    pub(crate) group_traits: GroupTraits,
+}
+
+/// The declaration traits a group carries for each of its variables.
+#[derive(Debug, Clone, Default, Hash, serde::Serialize, serde::Deserialize)]
+pub(crate) struct GroupTraits {
+    /// `is export` / `is export(:TAGS)` (an `our` group only).
+    pub(crate) is_export: bool,
+    pub(crate) export_tags: Vec<String>,
+    /// `is dynamic`.
+    pub(crate) is_dynamic: bool,
 }
 
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
