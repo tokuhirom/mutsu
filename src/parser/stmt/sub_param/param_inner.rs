@@ -440,7 +440,11 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         } else {
             (r, pseudo_type.to_string())
         };
+        // `::?CLASS::D: $x` (Getopt::Advance) is the pseudo-type followed
+        // directly by a type capture `::D`, not an invocant marker: rakudo
+        // reads it as `:(::D ::?CLASS $: $x)`.
         if r.starts_with(':')
+            && !r.starts_with("::")
             && !r.starts_with(":D")
             && !r.starts_with(":U")
             && !r.starts_with(":_")
@@ -1395,6 +1399,9 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     let (rest, required, opt_marker) = super::helpers::parse_required_suffix(rest);
     let (rest, _) = ws(rest)?;
 
+    // Traits / a `where` clause may precede the sub-signature.
+    let (rest, pre_subsig) = super::helpers::parse_pre_subsig_constraints(rest)?;
+
     // Sub-signature after variable: $x ($a, $b) or $ ($a, $b)
     if rest.starts_with('(') {
         let (r, _) = parse_char(rest, '(')?;
@@ -1439,6 +1446,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             p.trait_args = tail.trait_args;
             p.where_constraint = tail.where_constraint;
             p.default = tail.default;
+            super::helpers::merge_pre_subsig_constraints(&mut p, pre_subsig);
             return Ok((r, p));
         }
         let (r, sub_params) = super::super::sub::parse_param_list(r)?;
@@ -1475,6 +1483,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         p.trait_args = tail.trait_args;
         p.where_constraint = tail.where_constraint;
         p.default = tail.default;
+        super::helpers::merge_pre_subsig_constraints(&mut p, pre_subsig);
         return Ok((r, p));
     }
 
@@ -1516,6 +1525,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         p.trait_args = tail.trait_args;
         p.where_constraint = tail.where_constraint;
         p.default = tail.default;
+        super::helpers::merge_pre_subsig_constraints(&mut p, pre_subsig);
         return Ok((r, p));
     }
 

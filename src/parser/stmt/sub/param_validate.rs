@@ -9,8 +9,11 @@ const VALID_PARAM_TRAITS: &[&str] = &["rw", "readonly", "copy", "required", "raw
 /// After a parameter trait name, parse an optional argument such as the
 /// `('utf8')` in `is encoded('utf8')` or the `<!>` in `is option<!>`. Balances
 /// nested parens and ignores parens inside single/double-quoted string
-/// literals. Leading whitespace before the `(` is permitted. Returns the input
-/// unchanged (and `None`) when no argument follows.
+/// literals. The `(` must follow the trait name directly, as in rakudo's
+/// `trait_mod:sym<is>` (`<longname><circumfix>?`): after whitespace it opens a
+/// destructuring sub-signature instead (`@a is copy [$h, *@t]`,
+/// `$x is copy (:$a)`). Returns the input unchanged (and `None`) when no
+/// argument follows.
 ///
 /// The captured `Expr` is what lets a *custom* parameter trait (one only a
 /// user/imported `trait_mod:<is>` accepts, see [`is_builtin_param_trait`])
@@ -26,7 +29,7 @@ pub(crate) fn skip_optional_trait_arg(input: &str) -> (&str, Option<Expr>) {
     if let Some((rest, arg)) = parse_optional_trait_word_arg(input) {
         return (rest, Some(arg));
     }
-    let trimmed = input.trim_start();
+    let trimmed = input;
     if !trimmed.starts_with('(') {
         return (input, None);
     }
