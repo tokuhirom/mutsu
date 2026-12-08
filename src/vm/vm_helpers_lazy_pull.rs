@@ -235,7 +235,7 @@ impl Interpreter {
                 self.inherit_puller_dynamics(&puller);
                 self.locals.refill_slots(cc.locals.len());
                 for (i, name) in cc.locals.iter().enumerate() {
-                    if let Some(val) = self.env().get(name) {
+                    if let Some(val) = self.env().get_for(name, cc.locals_sym.get(i).copied()) {
                         self.locals[i] = val.clone();
                     }
                 }
@@ -250,7 +250,7 @@ impl Interpreter {
             self.inherit_puller_dynamics(&puller);
             self.locals.refill_slots(cc.locals.len());
             for (i, name) in cc.locals.iter().enumerate() {
-                if let Some(val) = self.env().get(name) {
+                if let Some(val) = self.env().get_for(name, cc.locals_sym.get(i).copied()) {
                     self.locals[i] = val.clone();
                 }
             }
@@ -383,12 +383,14 @@ impl Interpreter {
             self.pop_gather_take_limit();
         }
 
-        // Sync locals back to env
+        // Sync locals back to env, by their pre-interned symbols (this runs
+        // once per pull).
         for (i, name) in cc.locals.iter().enumerate() {
-            {
-                let __v = self.locals[i].clone();
-                self.env_mut().insert(name.clone(), __v);
-            }
+            let value = self.locals[i].clone();
+            match cc.locals_sym.get(i) {
+                Some(&sym) => self.env_mut().insert_sym_noting(sym, value),
+                None => self.env_mut().insert(name.clone(), value),
+            };
         }
 
         // Save coroutine state before restoring outer env
