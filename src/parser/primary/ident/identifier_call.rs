@@ -2219,11 +2219,16 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     {
         let (r2, expr) = expression(r)?;
         let is_begin = kind == crate::ast::PhaserKind::Begin;
-        let phaser = |body| {
-            Expr::spelled(Expr::PhaserExpr { kind, body }, || Spelling::BareStatement)
-        };
+        let phaser =
+            |body| Expr::spelled(Expr::PhaserExpr { kind, body }, || Spelling::BareStatement);
         if is_begin {
-            return super::term_literals::begin_value(input, r2, vec![Stmt::Expr(expr)], true, phaser);
+            return super::term_literals::begin_value(
+                input,
+                r2,
+                vec![Stmt::Expr(expr)],
+                true,
+                phaser,
+            );
         }
         return Ok((r2, phaser(vec![Stmt::Expr(expr)])));
     }

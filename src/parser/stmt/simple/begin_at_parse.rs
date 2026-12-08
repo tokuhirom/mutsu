@@ -603,8 +603,12 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
     // the unit's variables hands out its container (ADR-19885), and a bare
     // declaration declares into the unit, which the statement form handles.
     let hands_out_var = matches!(
-        body.iter().rev().find(|stmt| !matches!(stmt, Stmt::SetLine(..))),
-        Some(Stmt::Expr(Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)))
+        body.iter()
+            .rev()
+            .find(|stmt| !matches!(stmt, Stmt::SetLine(..))),
+        Some(Stmt::Expr(
+            Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+        ))
     );
     let declares = bare && body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }));
     if super::in_nested_scope()
