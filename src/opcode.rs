@@ -8626,6 +8626,10 @@ pub(crate) struct CompiledCode {
     /// compiled closure literal, else `usize::MAX` (see
     /// [`CompiledCode::stmt_pool_runs_by_name`]).
     pub(crate) stmt_pool_closure_len: std::sync::OnceLock<usize>,
+    /// [`CompiledCode::self_declared_names`], built on first ask: a lazily
+    /// pulled gather body asks on every pull (#19680).
+    pub(crate) self_declared_names_memo:
+        std::sync::OnceLock<std::sync::Arc<rustc_hash::FxHashSet<Symbol>>>,
     /// Lazily-built borrowable method-call shapes, sorted by the `GetLocal`
     /// each starts at (see [`CompiledCode::borrow_call_site`], ADR-19599 D1).
     pub(crate) borrow_call_sites: std::sync::OnceLock<borrow_call_sites::BorrowCallSites>,
@@ -9442,6 +9446,7 @@ impl CompiledCode {
             native_int_step_slots: std::sync::OnceLock::new(),
             env_free_decl_slots: std::sync::OnceLock::new(),
             stmt_pool_closure_len: std::sync::OnceLock::new(),
+            self_declared_names_memo: std::sync::OnceLock::new(),
             borrow_call_sites: std::sync::OnceLock::new(),
             rebound_slots: Vec::new(),
             rebound_free_names: Vec::new(),
@@ -12236,7 +12241,17 @@ impl CompiledCode {
     /// (`for f() -> $a { ... }` pulling a gather whose body also loops `-> $a`)
     /// must not clobber the consumer's binding. Mirrors the scan in
     /// `CompiledFunction::compute_declared_locals`.
-    pub(crate) fn self_declared_names(&self) -> rustc_hash::FxHashSet<Symbol> {
+    // Cost: O(1) once built; the build is O(n), n = ops of this code.
+    pub(crate) fn self_declared_names(&self) -> std::sync::Arc<rustc_hash::FxHashSet<Symbol>> {
+        std::sync::Arc::clone(
+            self.self_declared_names_memo
+                .get_or_init(|| std::sync::Arc::new(self.scan_self_declared_names())),
+        )
+    }
+
+    /// [`Self::self_declared_names`]' scan.
+    // Cost: O(n), n = ops of this code.
+    fn scan_self_declared_names(&self) -> rustc_hash::FxHashSet<Symbol> {
         let mut declared: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         for op in &self.ops {
             match op {
