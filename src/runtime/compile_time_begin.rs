@@ -356,7 +356,7 @@ impl Interpreter {
                 // The run binds one variable per name: a unit variable the
                 // routine reaches that a scope around a nested `BEGIN`
                 // shadows would be that scope's copy.
-                if program_nested && unit.inner_names.iter().any(|inner| *inner == var) {
+                if program_nested && unit.inner_names.contains(&var) {
                     return not_taken(format!(
                         "the unit routine {name} reaches {var}, which a scope around it shadows"
                     ));
