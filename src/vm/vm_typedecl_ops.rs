@@ -909,7 +909,10 @@ impl Interpreter {
                     self.env_mut().insert(alias, value);
                 }
             }
+            // A lexical (`my class REQUIRE::Actions`) declaration publishes
+            // nothing.
             match source_compound_name.as_deref() {
+                _ if *is_lexical => {}
                 Some(written) => self.publish_compound_name_head(written),
                 None if resolved_is_qualified => self.publish_compound_name_head(&resolved_name),
                 None => {}

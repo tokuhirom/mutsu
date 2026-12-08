@@ -30,7 +30,12 @@ impl Interpreter {
         let Some(real_head) = self.resolve_type_in_current_package(head.as_str()) else {
             return;
         };
-        if real_head == head.as_str() || !self.has_type_direct(&real_head) {
+        // A lexical type (its storage name is mangled, `R\0<id>`) stays the
+        // module's own.
+        if real_head == head.as_str()
+            || real_head.contains('\u{0}')
+            || !self.has_type_direct(&real_head)
+        {
             return;
         }
         self.publish_short_package_name(head.as_str(), &real_head);
