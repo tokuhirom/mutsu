@@ -168,7 +168,7 @@ impl Interpreter {
     }
 
     /// `start { ... }` — spawn a thread to execute the block and return a Promise.
-    pub(super) fn builtin_start(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+    pub(crate) fn builtin_start(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
         let block = args.into_iter().next().unwrap_or(Value::NIL);
         // Under a user `$*SCHEDULER` the body is cued through it (ADR-0105 D1).
         let scheduler = self

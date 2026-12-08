@@ -1864,6 +1864,19 @@ impl Compiler {
             && self.emit_block_placeholder_die(body)
         {
         }
+        // The `start` statement prefix (the parser hands its block over as
+        // the one closure argument): a dedicated op, so neither a lexical
+        // `&start` nor a user `sub start` takes it over, as no declaration
+        // shadows a statement prefix in rakudo (#20441). The closure escapes
+        // to another thread, so its captured-and-mutated locals become
+        // shared cells.
+        else if *name == crate::sym!("start")
+            && args.len() == 1
+            && matches!(&args[0], Expr::AnonSub { .. } | Expr::AnonSubParams { .. })
+        {
+            self.compile_call_arg_with_escape(&args[0], true);
+            self.code.emit(OpCode::StartPrefix);
+        }
         // quietly: suppress warnings raised while evaluating the expression, but
         // run it INLINE in the current scope (so `quietly my $x = ...` leaks $x),
         // unlike the `quietly(&block)` builtin which runs the block in its own

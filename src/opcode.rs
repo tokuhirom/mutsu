@@ -2782,6 +2782,10 @@ pub(crate) enum OpCode {
     /// Mark a sunk `start` promise for Raku's deferred unhandled-exception
     /// diagnostic, then let the following `SinkPop` discard its value.
     MarkPromiseSink,
+    /// The `start` statement prefix: pop the block and push the Promise that
+    /// runs it (`Interpreter::builtin_start`). Its own op rather than a call
+    /// by name, so no lexical `&start` or user `sub start` shadows it (#20441).
+    StartPrefix,
     /// Pop with sink context — throws unhandled Failures.
     /// The first bool (`user_sink`) is `true` when the sunk value is a
     /// syntactically fresh rvalue (e.g. a method call / `Foo.new`) that may

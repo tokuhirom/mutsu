@@ -4527,6 +4527,17 @@ impl Interpreter {
                 self.pop_warn_suppression();
                 *ip += 1;
             }
+            // Cost: O(l), l = locals synced into env for the block to capture,
+            // plus the Promise creation (the block runs on another thread).
+            OpCode::StartPrefix => {
+                let block = self.stack.pop().unwrap_or(Value::NIL);
+                // The block captures the current scope: publish the frame's
+                // locals to env before it is handed to another thread.
+                self.sync_env_from_locals_needed(code);
+                let promise = self.builtin_start(vec![block])?;
+                self.stack.push(promise);
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::MarkPromiseSink => {
                 // A promise its worker already broke is fatal right here: it
