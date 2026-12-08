@@ -27,4 +27,27 @@ impl Interpreter {
             _ => None,
         }
     }
+
+    /// The running class itself when the unqualified bareword `name` is its
+    /// own name (`Style.new` in a method of `class Style`). The class
+    /// declaration binds the name in the scope that lexically encloses every
+    /// one of its methods, so neither a term of the calling code nor an
+    /// import of another unit on the routine stack can be what it means
+    /// (#20529: Terminal::Table's `Style.default`, called from a module that
+    /// imported Getopt::Advance's own `class Style`, built the caller's type).
+    // Cost: O(p), p = enclosing packages of the running one.
+    pub(super) fn class_self_reference(&self, name: &str, name_sym: Symbol) -> Option<Value> {
+        if crate::qualified::is_qualified(name_sym) {
+            return None;
+        }
+        // The method's class, while the innermost routine is that method (a
+        // sub it calls is not inside the class body).
+        let class = self.method_class_stack_top_sym()?;
+        if crate::qualified::unqualified_part(class).as_str() != name || !self.has_class(class.as_str())
+        {
+            return None;
+        }
+        let routine = self.routine_stack().iter().rev().find(|frame| !frame.is_block)?;
+        (routine.package == class).then(|| Value::package(class))
+    }
 }
