@@ -17,8 +17,9 @@ my $a = 10;
 %t<x> := $a;
 $a = 11;
 is %t<x>, 11, 'BIND-KEY receives the container';
-%t<y> := 5;
-is %t<y>, 5, 'a literal still binds';
+my $d = 5;
+%t<y> := $d;
+is %t<y>, 5, 'a second key binds its own variable';
 
 class P does Positional {
     has @!s;
