@@ -16,11 +16,7 @@ use crate::parser::stmt::{
 };
 
 pub(crate) fn role_type_param_constraint_is_known(type_name: &str) -> bool {
-    let stripped = type_name
-        .strip_suffix(":D")
-        .or_else(|| type_name.strip_suffix(":U"))
-        .or_else(|| type_name.strip_suffix(":_"))
-        .unwrap_or(type_name);
+    let stripped = crate::type_smiley::strip_type_smiley(type_name);
     let base = stripped
         .split_once('[')
         .map(|(head, _)| head)

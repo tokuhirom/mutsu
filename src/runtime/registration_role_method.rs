@@ -87,11 +87,7 @@ impl Interpreter {
                 }
                 // Base name of the constraint: strip definedness smiley,
                 // coercion `(...)`, and parameterization `[...]`.
-                let tc_base = tc
-                    .strip_suffix(":D")
-                    .or_else(|| tc.strip_suffix(":U"))
-                    .or_else(|| tc.strip_suffix(":_"))
-                    .unwrap_or(tc);
+                let tc_base = crate::type_smiley::strip_type_smiley(tc);
                 let tc_base = tc_base.split(['(', '[']).next().unwrap_or(tc_base);
                 // A role may reference its own type in a method param
                 // (`role R { method f(R:D $x) }`); the role is not yet in

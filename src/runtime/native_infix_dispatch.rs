@@ -495,11 +495,7 @@ impl Interpreter {
             return None;
         }
         let nominal = |constraint: &str| -> Symbol {
-            let base = constraint
-                .strip_suffix(":D")
-                .or_else(|| constraint.strip_suffix(":U"))
-                .or_else(|| constraint.strip_suffix(":_"))
-                .unwrap_or(constraint);
+            let base = crate::type_smiley::strip_type_smiley(constraint);
             Symbol::intern(base)
         };
         let (mut unrelated, mut user_wider, mut user_narrower) = (false, false, false);

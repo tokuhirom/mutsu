@@ -22,11 +22,7 @@ use super::*;
 /// The native kind a declared type stores: `'i'`, `'n'` or `'s'`.
 // Cost: O(1).
 fn native_kind_of_type(constraint: &str) -> Option<char> {
-    let base = constraint
-        .strip_suffix(":D")
-        .or_else(|| constraint.strip_suffix(":U"))
-        .or_else(|| constraint.strip_suffix(":_"))
-        .unwrap_or(constraint);
+    let base = crate::type_smiley::strip_type_smiley(constraint);
     if crate::runtime::native_types::is_native_int_type(base) {
         Some('i')
     } else if matches!(base, "num" | "num32" | "num64") {

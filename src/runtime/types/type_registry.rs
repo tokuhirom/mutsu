@@ -1466,12 +1466,7 @@ impl Interpreter {
     pub(crate) fn is_resolvable_type<'a>(&self, constraint: &'a str) -> bool {
         // Strip a definedness smiley that trails the whole constraint
         // (`Foo:D`, and the outer smiley of `Foo(Bar):D`).
-        let strip_smiley = |s: &'a str| -> &'a str {
-            s.strip_suffix(":D")
-                .or_else(|| s.strip_suffix(":U"))
-                .or_else(|| s.strip_suffix(":_"))
-                .unwrap_or(s)
-        };
+        let strip_smiley = |s: &'a str| -> &'a str { crate::type_smiley::strip_type_smiley(s) };
         let base = strip_smiley(constraint);
         // Strip coercion: the resolvable part of a coercion type `Target(From)`
         // is the target type name before `(` (e.g. `Int()` -> `Int`,

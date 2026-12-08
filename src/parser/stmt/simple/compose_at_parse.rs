@@ -145,11 +145,7 @@ fn params_resolve(params: &[ParamDef]) -> bool {
 /// lexical class, a package it registers at run time) is not known yet.
 // Cost: O(n), n = the length of `name`.
 fn type_resolves(name: &str) -> bool {
-    let name = name
-        .strip_suffix(":D")
-        .or_else(|| name.strip_suffix(":U"))
-        .or_else(|| name.strip_suffix(":_"))
-        .unwrap_or(name);
+    let name = crate::type_smiley::strip_type_smiley(name);
     // A coercion type `Target(Source)`.
     if let Some((target, source)) = name.strip_suffix(')').and_then(|n| n.split_once('(')) {
         return type_resolves(target) && (source.is_empty() || type_resolves(source));

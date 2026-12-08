@@ -165,11 +165,7 @@ impl Compiler {
             return Some(false);
         }
         // A smiley (`buf8:D`, `int:D`) leaves the name a type.
-        let unsmiled = s
-            .strip_suffix(":D")
-            .or_else(|| s.strip_suffix(":U"))
-            .or_else(|| s.strip_suffix(":_"))
-            .unwrap_or(s);
+        let unsmiled = crate::type_smiley::strip_type_smiley(s);
         if s.chars().next().is_some_and(|c| c.is_ascii_lowercase())
             && !crate::runtime::utils::is_known_type_constraint(unsmiled)
         {

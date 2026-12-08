@@ -1382,7 +1382,7 @@ impl Interpreter {
                                 matches!(tc, "::?CLASS" | "::?CLASS:D" | "::?CLASS:U")
                             }
                             Some(tc) => {
-                                let base = tc.strip_suffix(":D").or_else(|| tc.strip_suffix(":U")).unwrap_or(tc);
+                                let base = crate::type_smiley::strip_type_smiley(tc);
                                 crate::runtime::utils::is_known_type_constraint(base)
                                     && !role_params.iter().any(|(name, _)| name == base)
                                     && !self.constraint_is_subset(base)

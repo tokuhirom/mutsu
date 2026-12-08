@@ -494,10 +494,7 @@ impl Interpreter {
     /// literal Nil argument (URI's `authority(Nil)`).
     // Cost: O(d), d = depth of `Nil`'s type hierarchy.
     fn nil_type_distance(constraint: &str) -> usize {
-        let base = constraint
-            .strip_suffix(":D")
-            .or_else(|| constraint.strip_suffix(":U"))
-            .unwrap_or(constraint);
+        let base = crate::type_smiley::strip_type_smiley(constraint);
         let nil_mro =
             crate::builtin_types::ancestry::builtin_type_narrowness_chain("Nil").unwrap_or(&[]);
         nil_mro

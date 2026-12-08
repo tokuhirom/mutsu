@@ -74,6 +74,7 @@ pub(crate) mod predicate_shape;
 pub(crate) mod profile;
 pub(crate) mod qualified;
 pub(crate) mod qualified_tail_index;
+pub(crate) mod type_smiley;
 mod rakuast;
 pub(crate) mod regex_assertion_scan;
 pub(crate) mod regex_code_nested;

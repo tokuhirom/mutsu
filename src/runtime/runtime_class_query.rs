@@ -225,11 +225,7 @@ impl Interpreter {
         ];
         let base = constraint.split('[').next().unwrap_or(constraint);
         // `Associative:D` / `Hash:U` are the same container type.
-        let base = base
-            .strip_suffix(":D")
-            .or_else(|| base.strip_suffix(":U"))
-            .or_else(|| base.strip_suffix(":_"))
-            .unwrap_or(base);
+        let base = crate::type_smiley::strip_type_smiley(base);
         if !CONTAINER_TYPES.contains(&base) && !self.is_container_subclass(base) {
             return Some(constraint.to_string());
         }
