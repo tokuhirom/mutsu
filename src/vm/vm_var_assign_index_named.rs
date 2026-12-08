@@ -908,7 +908,7 @@ impl Interpreter {
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 // Unwrap the bind marker so neither BIND-KEY nor the ASSIGN
                 // fallback stores the internal wrapper pair as the value.
-                let (val, _bind_source) = Self::unwrap_bind_index_value(raw_val);
+                let (val, bind_source) = Self::unwrap_bind_index_value(raw_val);
                 if is_positional
                     && method == assign_method
                     && let Some(result) = self.assign_slice_through_assign_pos(&target, &idx, &val)
@@ -932,6 +932,29 @@ impl Interpreter {
                 let val_arg = match val.view() {
                     ValueView::Pair(k, v) => Value::value_pair(Value::str(k.clone()), v.clone()),
                     _ => val.clone(),
+                };
+                // `%obj<k> := $var` binds the VARIABLE: a user `BIND-KEY($k,
+                // $v is rw)` / `BIND-POS` receives its container, so a later
+                // `$var = ...` shows through the object (Hash::MultiValue).
+                let val_arg = match bind_source.as_deref() {
+                    Some(name)
+                        if method != assign_method
+                            && !name.starts_with(['@', '%', '&'])
+                            && !crate::qualified::is_qualified_str(name) =>
+                    {
+                        let cell = self.capture_rw_arg_cell(
+                            code,
+                            name.trim_start_matches('$'),
+                            val.deref_container(),
+                            None,
+                        );
+                        if cell.is_container_ref() {
+                            cell
+                        } else {
+                            val_arg
+                        }
+                    }
+                    _ => val_arg,
                 };
                 // The assignment's value is what the protocol method returns,
                 // as in rakudo: `my ($node, $v) = $list[0] = 9` gets
