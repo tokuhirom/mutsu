@@ -18,6 +18,8 @@ pub(crate) struct PhaserTryRegion {
     pub(super) catch: Option<Vec<Stmt>>,
     pub(super) traps: bool,
     pub(super) catch_value: bool,
+    /// The region's tail is sunk (see `compile_implicit_try_sunk`).
+    pub(super) sink_tail: bool,
     pub(super) decay_failure: bool,
     pub(super) is_bare_block: bool,
 }
@@ -55,7 +57,13 @@ impl Compiler {
         let owned: Vec<Stmt> = body_stmts.iter().map(|s| (*s).clone()).collect();
         self.next_try_decays_failure = region.decay_failure;
         self.next_try_is_bare_block = region.is_bare_block;
-        self.compile_try_region(&owned, &region.catch, region.traps, region.catch_value);
+        self.compile_try_region(
+            &owned,
+            &region.catch,
+            region.traps,
+            region.catch_value,
+            region.sink_tail,
+        );
         if nil_tail {
             self.code.emit(OpCode::Pop);
             self.emit_nil_value();
