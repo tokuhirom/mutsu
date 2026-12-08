@@ -637,6 +637,7 @@ fn lazy_list_roundtrips_by_identity() {
     // check node identity instead of Debug equality.
     let node = Gc::new(LazyList {
         fixtures: None,
+        origin: None,
         body: vec![],
         env: Env::new(),
         cache: Mutex::new(Some(vec![Value::int(1)])),

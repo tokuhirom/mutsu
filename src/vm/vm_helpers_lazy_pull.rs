@@ -11,14 +11,12 @@ impl Interpreter {
         &mut self,
         list: &LazyList,
     ) -> (usize, Option<(Option<Value>, crate::symbol::Symbol)>) {
-        let defining_unit = list
-            .env
-            .get_sym(crate::meta_ns::MetaNs::GatherUnit.key(crate::symbol::Symbol::intern("unit")))
-            .map(|v| v.to_string_value());
-        let saved = self.enter_source_file(defining_unit.as_deref());
+        let defining_unit = list.origin.map(|origin| origin.defining_unit);
+        let saved =
+            defining_unit.and_then(|unit| unit.with_str(|u| self.enter_source_file(Some(u))));
         let frame_len = self.routine_stack().len();
-        if let Some(unit) = defining_unit.as_deref() {
-            self.push_gather_body_frame(crate::symbol::Symbol::intern(unit));
+        if let Some(unit) = defining_unit {
+            self.push_gather_body_frame(unit);
         }
         (frame_len, saved)
     }

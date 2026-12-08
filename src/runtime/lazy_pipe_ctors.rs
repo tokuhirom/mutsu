@@ -35,6 +35,7 @@ impl LazyList {
         };
         Self {
             fixtures: None,
+            origin: None,
             body: Vec::new(),
             env,
             cache: Mutex::new(Some(Vec::new())),
@@ -91,6 +92,7 @@ impl LazyList {
         }
         Self {
             fixtures: None,
+            origin: None,
             body: Vec::new(),
             env,
             cache: Mutex::new(Some(Vec::new())),

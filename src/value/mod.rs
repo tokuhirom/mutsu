@@ -591,6 +591,8 @@ pub(crate) struct MixData {
 }
 
 mod aliased_mut;
+mod gather_origin;
+pub(crate) use gather_origin::GatherOrigin;
 pub(crate) mod ancestor_stack;
 pub(crate) mod array_coerce;
 mod array_data_ops;
@@ -4465,6 +4467,9 @@ pub(crate) struct LazyList {
     /// was evaluated in: pulling the list, however late, runs the body under it
     /// (ADR-14843).
     pub(crate) fixtures: Option<crate::value::frame_fixtures::FrameFixtures>,
+    /// Where a `gather` was written ([`GatherOrigin`]); `None` for every
+    /// other kind of lazy list and for an `EVAL`-built gather.
+    pub(crate) origin: Option<GatherOrigin>,
     pub(crate) cache: Mutex<Option<Vec<Value>>>,
     /// The sequence generator's OWN trailing history, kept separate from
     /// `cache`, the user-visible prefix: `generation_state` always holds the
