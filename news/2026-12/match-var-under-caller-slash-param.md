@@ -6,8 +6,7 @@ rakudo does. mutsu decided this from the readonly registry, which is keyed by
 name and follows the dynamic call stack, so a routine *called* from such a
 method also looked as if its `$/` were a readonly parameter: every smartmatch
 after its first restored the first match, and `~$/` after
-`$i ~~ /^ \w/; $i ~~ /^ \w+/` answered the shorter match (#20431, seen in
-FindBin-style helpers called from action methods).
+`$i ~~ /^ \w/; $i ~~ /^ \w+/` answered the shorter match (#20431).
 
 The smartmatch now keeps `$/` only when the running routine binds `$/` as its
 own slot, or when it runs in a block, whose `$/` is its scope's.
