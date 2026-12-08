@@ -680,7 +680,17 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     let (rest, _) = ws(input)?;
     // Indirect form `my $x .= $callable` (`.$callable`: the method name is a
     // Callable or type object held in a variable).
-    let (rest, dynamic_name, method_name) = if let Some(after_sigil) = rest.strip_prefix('$')
+    // A quoted method name (`my MMIOT $m .= "$meth"($arg)`, #20461), as the
+    // postfix `."name"(...)` takes it: a plain one names the method, an
+    // interpolating one is a dynamic name.
+    let quoted = crate::parser::expr::parse_quoted_method_name(rest);
+    let is_quoted = quoted.is_some();
+    let (rest, dynamic_name, method_name) = if let Some((r, name)) = quoted {
+        match name {
+            crate::parser::expr::QuotedMethodName::Static(n) => (r, None, n),
+            crate::parser::expr::QuotedMethodName::Dynamic(e) => (r, Some(e), String::new()),
+        }
+    } else if let Some(after_sigil) = rest.strip_prefix('$')
         && after_sigil.starts_with(|c: char| c.is_alphabetic() || c == '_')
     {
         let (r, var) = super::take_while1(after_sigil, |c: char| {
@@ -703,6 +713,14 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     };
     // Strip whitespace before checking for args
     let (rest_ws, _) = ws(rest)?;
+    // A quoted method name takes parenthesized arguments, as on a postfix
+    // `."name"(...)` (rakudo: "Quoted method name requires parenthesized
+    // arguments").
+    if is_quoted && !rest.starts_with('(') {
+        return Err(PError::expected(
+            "parenthesized arguments after quoted method name",
+        ));
+    }
     // Parse optional args (parenthesized, colon-form, or fake-infix adverbs)
     let (rest, args) = if rest_ws.starts_with('(') {
         let (r, _) = parse_char(rest_ws, '(')?;
@@ -753,14 +771,14 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
             name_expr: Box::new(name_expr),
             args,
             modifier: None,
-            quoted: false,
+            quoted: is_quoted,
         },
         None => Expr::MethodCall {
             target: Box::new(target_expr),
             name: Symbol::intern(&method_name),
             args,
             modifier: None,
-            quoted: false,
+            quoted: is_quoted,
             sugar: false,
         },
     };
@@ -797,6 +815,7 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
                     where_constraint: s.where_constraint,
                     method: Symbol::intern(&method_name),
                     callee: source_callee.map(Box::new),
+                    quoted: is_quoted,
                     args: source_args,
                     chain: chain.clone().map(Box::new),
                     shape: s.shape_dims.clone(),

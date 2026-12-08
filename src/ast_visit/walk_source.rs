@@ -63,6 +63,7 @@ pub(crate) fn walk_method_assign_decl<'ast, V: Visit<'ast> + ?Sized>(
         where_constraint,
         method,
         callee,
+        quoted: _,
         args,
         chain,
         shape,
