@@ -396,7 +396,7 @@ pub(crate) fn begin_body_core_names(
 fn global_stash_var(name: &str) -> Option<&str> {
     name.strip_prefix("GLOBAL::")
         .or_else(|| name.strip_prefix("OUR::"))
-        .filter(|bare| !bare.is_empty() && !bare.contains("::"))
+        .filter(|bare| !bare.is_empty() && !crate::qualified::is_qualified_str(bare))
 }
 
 /// Whether `name` is an operator's categorical name (`infix:<==>`,
