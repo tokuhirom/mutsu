@@ -1425,7 +1425,11 @@ impl Interpreter {
                 let pending: Vec<String> = self
                     .pending_rw_writeback_sources
                     .drain(..)
-                    .chain(self.pending_caller_var_writeback.drain())
+                    .chain(
+                        self.pending_caller_var_writeback
+                            .drain()
+                            .map(|sym| sym.resolve()),
+                    )
                     .collect();
                 for name in pending {
                     self.record_caller_var_writeback(&name);

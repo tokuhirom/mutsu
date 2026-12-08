@@ -106,7 +106,7 @@ pub(crate) struct VmCallFrameSpill {
     /// copy)` took the `$desc` a `lives-ok { $desc = ... }` block had just
     /// written and the caller kept its old value. `pop_call_frame` merges the
     /// frame's own unclaimed writebacks back over these.
-    pub saved_pending_caller_var_writeback: rustc_hash::FxHashSet<String>,
+    pub saved_pending_caller_var_writeback: rustc_hash::FxHashSet<crate::symbol::Symbol>,
     /// The caller frame's `rw_param_rebinds` (see `vm_rw_param_rebind`),
     /// hidden while this frame runs and restored on pop.
     pub saved_rw_param_rebinds: Vec<(u32, Option<Value>)>,

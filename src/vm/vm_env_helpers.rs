@@ -2999,7 +2999,8 @@ impl Interpreter {
                     // binding. Retained, it stayed in the list for the life of the
                     // frame chain and every later call drained it again (#17331).
                     if !source.starts_with("__mutsu_bind_index_ref_") {
-                        self.pending_caller_var_writeback.insert(source);
+                        self.pending_caller_var_writeback
+                            .insert(Symbol::intern(&source));
                     }
                 }
             }
@@ -3143,8 +3144,8 @@ impl Interpreter {
             let mut slots: Vec<usize> = self
                 .pending_caller_var_writeback
                 .iter()
-                .filter_map(|pending| {
-                    code.local_slots_named(pending)
+                .filter_map(|&pending| {
+                    code.local_slots_of(pending)
                         .first()
                         .map(|&slot| slot as usize)
                         .filter(|&slot| slot < live)
@@ -3180,7 +3181,10 @@ impl Interpreter {
         }) {
             return;
         }
-        if !self.pending_caller_var_writeback.remove(name.as_str()) {
+        let Some(sym) = code.local_sym(slot) else {
+            return;
+        };
+        if !self.pending_caller_var_writeback.remove(&sym) {
             return;
         }
         if baked_owner.is_some() {
