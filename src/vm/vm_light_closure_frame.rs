@@ -1,33 +1,46 @@
-//! The light frame of a routine whose body creates closures (#17497,
-//! ADR-20479 D1).
+//! The light frame of a routine whose body creates closures or calls a code
+//! value (#17497, ADR-20479 D1).
 //!
 //! A closure captures up to its frame root, and its `return` targets the
 //! routine that created it. A light call of such a body therefore opens an env
 //! root of its own instead of reusing the caller's empty frame, and names the
-//! routine on it, as the full call path does. The positional-light and the
-//! light-named paths share this, so the two cannot drift.
+//! routine on it, as the full call path does.
+//!
+//! A body that calls a code value (`CallOnValue` / `CallOnCodeVar`) gets the
+//! same frame: a control exception the called code raises (a `return` from a
+//! closure some outer routine created, a `die` its `CATCH` answers with
+//! `return`) unwinds through this frame, and finds its target or passes it by
+//! the routine named here, exactly as through a full-path frame.
+//!
+//! The positional-light and the light-named paths share this, so the two
+//! cannot drift.
 
 use super::*;
 
 impl Interpreter {
-    /// Whether `cf`'s body creates closures, so its light frame needs a root
-    /// of its own ([`Self::name_light_closure_frame`]).
+    /// Whether `cf`'s light frame needs a root of its own, named after the
+    /// routine ([`Self::name_light_closure_frame`]): its body creates closures
+    /// or calls a code value. On the light paths `has_inner_subs` means exactly
+    /// that, since their eligibility admits it only with
+    /// `inner_subs_are_closures` (no inner routine declaration).
     // Cost: O(1).
     #[inline]
-    pub(super) fn light_body_creates_closures(cf: &CompiledFunction) -> bool {
-        !cf.code.closure_compiled_codes.is_empty()
+    pub(super) fn light_body_needs_own_frame(cf: &CompiledFunction) -> bool {
+        cf.has_inner_subs
     }
 
     /// Name the routine on the light frame just opened for `cf`, so a closure
-    /// the body creates `return`s from it (#17497). A no-op for a body without
-    /// closures and for an anonymous routine.
+    /// the body creates `return`s from it, and a control exception raised by
+    /// code it calls unwinds through it as through a full-path frame (#17497).
+    /// A no-op for a body that needs no frame of its own and for an anonymous
+    /// routine.
     // Cost: O(1) (one callable-id lookup).
     pub(super) fn name_light_closure_frame(
         &mut self,
         cf: &CompiledFunction,
         func_name_sym: Symbol,
     ) {
-        if !Self::light_body_creates_closures(cf) || func_name_sym.with_str(str::is_empty) {
+        if !Self::light_body_needs_own_frame(cf) || func_name_sym.with_str(str::is_empty) {
             return;
         }
         let callable_key =

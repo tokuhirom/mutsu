@@ -15711,10 +15711,10 @@ pub(crate) struct CompiledFunction {
     pub(crate) has_inner_subs: bool,
     /// True when `has_inner_subs` is set by closures alone: the body creates
     /// blocks/closures (`closure_compiled_codes`) but declares no routine or
-    /// subset, has no `for` loop and calls no code value. The positional-light
-    /// path serves such a body in a frame of its own, whose root a closure it
-    /// creates captures up to, with every captured parameter mirrored into it
-    /// (`needs_env_sync`), exactly as the full path's scoped overlay (#17497).
+    /// subset (it may also call a code value). The light paths serve such a
+    /// body in a frame of its own, whose root a closure it creates captures up
+    /// to, with every captured parameter mirrored into it (`needs_env_sync`),
+    /// exactly as the full path's scoped overlay (#17497, ADR-20479).
     pub(crate) inner_subs_are_closures: bool,
     /// True if the function body *directly* declares a lexical routine via a
     /// top-level `RegisterDecl(Sub)` / `RegisterSubset` opcode (`my sub`, a bare
@@ -16165,18 +16165,21 @@ impl CompiledFunction {
             {
                 return false;
             }
+            matches!(op, OpCode::RegisterDecl(..) | OpCode::RegisterSubset { .. })
+        });
+        // A call on a code value (`CallOnValue` / `CallOnCodeVar`) keeps the
+        // body off the frameless fast path, but not off the light paths: they
+        // give it a frame of its own named after the routine, through which
+        // a control exception the called code raises unwinds as through a
+        // full-path frame (`name_light_closure_frame`, ADR-20479).
+        let calls_code_values = self.code.ops.iter().any(|op| {
             matches!(
                 op,
-                OpCode::RegisterDecl(..)
-                        | OpCode::RegisterSubset { .. }
-                        // CallOnValue/CallOnCodeVar may invoke closures that do `return`
-                        // targeting an outer routine, requiring the routine stack.
-                        | OpCode::CallOnValue { .. }
-                        | OpCode::CallOnCodeVar { .. }
+                OpCode::CallOnValue { .. } | OpCode::CallOnCodeVar { .. }
             )
         });
-        self.has_inner_subs = has_closures || has_other;
-        self.inner_subs_are_closures = has_closures && !has_other;
+        self.has_inner_subs = has_closures || has_other || calls_code_values;
+        self.inner_subs_are_closures = !has_other;
         // A routine declared directly in this body (not inside a nested
         // BlockScope, which restores the registry itself) is lexical to the
         // body and must be unregistered on return unless it escapes.

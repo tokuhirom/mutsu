@@ -130,8 +130,11 @@ impl Interpreter {
         let owns_state = cf.code.uses_routine_state || (cf.code.reads_topic && cf.code.is_routine);
         // A closure the body creates captures up to its frame root, so a body
         // with closures always gets a root of its own (#17497, ADR-20479).
+        // A caller-frame reader (`CALLER::CALLER::`) in code this routine
+        // calls counts this call as a frame (`push_light_call_caller_frame`).
+        let pushed_caller_frame = self.push_light_call_caller_frame(saved_locals_base.base());
         let caller_env = if self.env().overlay_is_shared_empty()
-            && !Self::light_body_creates_closures(cf)
+            && !Self::light_body_needs_own_frame(cf)
             && (!outer_is_unit
                 || (self.env().is_empty_unit_frame()
                     && cf.code.unit_hidden_lexicals.is_none()
@@ -250,6 +253,15 @@ impl Interpreter {
                         // routine parameter or an `Any $x` requires (#10878).
                         let failed = match cf.param_defs[i].type_constraint.as_deref() {
                             Some(tc) if !self.light_type_check_by_name(&val, tc) => Some(tc),
+                            // An untyped `&c` requires a `Callable`, as on the
+                            // positional-light path.
+                            _ if matches!(
+                                cf.param_fast_types.get(i),
+                                Some(crate::opcode::FastParamCheck::ImplicitCallable)
+                            ) && !self.type_matches_value("Callable", &val) =>
+                            {
+                                Some("Callable")
+                            }
                             _ if matches!(
                                 cf.param_fast_types.get(i),
                                 Some(crate::opcode::FastParamCheck::RequiresAny)
@@ -615,6 +627,9 @@ impl Interpreter {
                 .pop_frame(saved_block_declared_vars);
             self.local_bind_pairs = std::mem::take(&mut saved_local_bind_pairs);
             self.current_unit = saved_unit;
+            if pushed_caller_frame {
+                self.pop_caller_env();
+            }
             return Err(e);
         }
         // The binding is done: the call site's `static_arg_types` must not
@@ -888,6 +903,9 @@ impl Interpreter {
                 // an enclosing `catch_unwind` boundary resumes the caller.
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.pop_routine();
+                if pushed_caller_frame {
+                    self.pop_caller_env();
+                }
                 if cf.code.is_routine {
                     self.set_when_matched(saved_when_matched);
                 }
@@ -935,6 +953,9 @@ impl Interpreter {
         // reaches this point, there is no early `return` between push and
         // here.
         self.pop_routine();
+        if pushed_caller_frame {
+            self.pop_caller_env();
+        }
 
         // Restore the caller's `when_matched` — a bare `when` inside this
         // routine body must not leak its match state to an enclosing given/with.
