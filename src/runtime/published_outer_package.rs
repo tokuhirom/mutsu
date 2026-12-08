@@ -30,15 +30,22 @@ impl Interpreter {
         {
             return;
         }
-        let entry = (short.as_str().to_string(), outer.as_str().to_string());
-        // The program's own publications are filed under the empty name.
-        let module = self.module.module_load_stack.last().cloned();
         // The compunit's own package is not a nested one: `unit module
         // Foo::Reg; class Reg {}` keeps `Reg` for the class, and the module
         // is reached as `Foo::Reg` alone (#14086).
-        if module.as_deref() == Some(outer.as_str()) {
+        if self.module.module_load_stack.last().map(String::as_str) == Some(outer.as_str()) {
             return;
         }
+        self.publish_short_package_name(short.as_str(), outer.as_str());
+    }
+
+    /// Publish the package or type `outer` under the short name `short` to
+    /// the program, or, while a module loads, to that module's importers.
+    // Cost: O(p), p = packages the module published so far.
+    pub(crate) fn publish_short_package_name(&mut self, short: &str, outer: &str) {
+        let entry = (short.to_string(), outer.to_string());
+        // The program's own publications are filed under the empty name.
+        let module = self.module.module_load_stack.last().cloned();
         {
             let mut published_outer_packages_w =
                 self.module.world.published_outer_packages.write_guard();
