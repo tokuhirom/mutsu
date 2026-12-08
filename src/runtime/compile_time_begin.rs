@@ -162,9 +162,15 @@ impl Interpreter {
                 .map(|(_, reach)| reach)
         };
         let unit_var = |name: &str| {
+            // A variable of a block, routine or package body around it (an
+            // inner name) is reached through a parse-time copy, whose value
+            // the replay where it stood makes the variable's static value
+            // (ADR-20414; ADR-18342 amendment 1 for a `Str.AST` unit).
             if program_nested {
-                return !unit.inner_names.iter().any(|inner| inner == name)
-                    && unit.vars.iter().any(|(var, _)| var == name);
+                if unit.inner_names.iter().any(|inner| inner == name) {
+                    return matches!(scope_var(name), Some(crate::parser::ScopeVarReach::Plain(_)));
+                }
+                return unit.vars.iter().any(|(var, _)| var == name);
             }
             if nested {
                 return matches!(
@@ -366,10 +372,22 @@ impl Interpreter {
         // The unit's variables it reaches are its free variables, which the
         // run resolves by name: bind each to its parse-time copy, starting
         // from what an earlier parse-time `BEGIN` left in it.
+        // The inner-scope variables a program's nested one reaches are
+        // parse-time copies: a closure that captured one would keep the copy,
+        // not the variable.
+        let scope_copy = |name: &str| program_nested && unit.inner_names.iter().any(|inner| inner == name);
+        let copies: Vec<String> = pad_vars.iter().filter(|name| scope_copy(name)).cloned().collect();
+        if !copies.is_empty()
+            && let Stmt::Phaser { body, .. } = begin
+            && crate::runtime::begin_prologue::closure_captures_any(body, &copies)
+        {
+            drop(suspended);
+            return BeginOutcome::NotTaken;
+        }
         let saved: Vec<(String, Option<Value>)> = pad_vars
             .iter()
             .map(|name| {
-                let left = if nested && !program_nested {
+                let left = if (nested && !program_nested) || scope_copy(name) {
                     match scope_var(name) {
                         Some(crate::parser::ScopeVarReach::Plain(left)) => left.clone(),
                         // A parameter holds its type object at BEGIN time.
@@ -387,6 +405,7 @@ impl Interpreter {
                 // A variable the `BEGIN` declares starts plain: the replay
                 // declares it with the value it is left with.
                 let start = if (nested && !program_nested)
+                    || scope_copy(name)
                     || ast_unit
                     || declares_run.contains(name)
                 {
@@ -455,10 +474,15 @@ impl Interpreter {
         // they register is taken out again after the run (ADR-20166).
         let own_routines = (!closed.own_subs.is_empty())
             .then(|| self.snapshot_routine_names(&closed.own_subs));
-        let saved_specials: Vec<(&str, Option<Value>)> = ["!", "/"]
+        let saved_specials: Vec<(&str, Option<Value>)> = ["!", "/", "_"]
             .into_iter()
             .map(|name| (name, self.env.get(name).cloned()))
             .collect();
+        // The program's top-level one also has its own `$_`, in its static
+        // state: a fresh container (ADR-20414).
+        if !nested && is_program_parse() {
+            self.env.insert("_".to_string(), Self::unit_pad_container("_"));
+        }
         // The unit's `require` stubs are lexicals of its pad: bound for the
         // run where no package of that name resolves, taken away after it.
         let mut stub_bindings: Vec<(String, Option<Value>)> = Vec::new();

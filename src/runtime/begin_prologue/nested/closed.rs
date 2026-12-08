@@ -348,6 +348,12 @@ pub(crate) fn begin_body_core_names(
         // sets: while the unit has declared nothing, nothing of it has run
         // that could have set them, the same at parse time as in the
         // prologue.
+        // A top-level `BEGIN` of the program has its own `$_`, a fresh one
+        // the run binds (ADR-20414): what it writes never reaches the unit's
+        // run-time `$_`, as on rakudo.
+        if reach.literal_eval_ok && free.as_str() == "_" {
+            continue;
+        }
         if eval_reach && matches!(free.as_str(), "!" | "/") {
             continue;
         }
@@ -589,7 +595,7 @@ impl<'ast> Visit<'ast> for Escapes {
 /// routine, a WhateverCode, a `sub`) that captures one of `unit_vars`: compiled
 /// on its own, the closure has it among its free variables.
 // Cost: O(n), n = size of `body`, plus a compile of each closure found.
-fn closure_captures_any(body: &[Stmt], unit_vars: &[String]) -> bool {
+pub(crate) fn closure_captures_any(body: &[Stmt], unit_vars: &[String]) -> bool {
     let mut finder = ClosureFinder::default();
     for stmt in body {
         finder.visit_stmt(stmt);

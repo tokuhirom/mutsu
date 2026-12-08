@@ -36,7 +36,7 @@
 mod destructure;
 mod expr_type_decls;
 mod nested;
-pub(crate) use nested::{ClosedBegin, UnitReach, begin_body_core_names};
+pub(crate) use nested::{ClosedBegin, UnitReach, begin_body_core_names, closure_captures_any};
 mod nested_exports;
 mod package_body;
 mod package_phasers;

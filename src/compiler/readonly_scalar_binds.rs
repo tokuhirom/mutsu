@@ -62,7 +62,7 @@ impl Compiler {
     /// verdict of an earlier same-scope declaration of the name.
     // Cost: O(|name|).
     pub(super) fn record_scalar_decl_readonly(&mut self, name: &str, readonly: bool) {
-        if let Some(frame) = self.local_scopes.last_mut() {
+        if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
             frame.record_readonly_scalar(name, readonly);
         }
     }

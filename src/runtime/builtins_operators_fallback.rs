@@ -1466,6 +1466,25 @@ impl Interpreter {
         if pkg == head {
             return None;
         }
+        // On the bareword path a binding that is merely another type of the
+        // head's own name (`G::U::Style`, which an importer's `use` bound) is
+        // no alias when a type spelled exactly as the head is declared too
+        // (the `Style` whose `Style::Default` the running code imported): the
+        // bareword resolver's package rules decide between them (#20523).
+        if constants_only
+            && crate::qualified::unqualified_part(pkg) == head
+            && self.has_type_direct(head.as_str())
+        {
+            let rest = Symbol::intern(&name[head.as_str().len() + 2..]);
+            let rewritten = qualified(pkg, rest);
+            // Only when the name's own package (`Style::Default`) is a type
+            // under the head and not under the rewrite (`G::U::Style::Default`).
+            if package_parent(name_sym).is_some_and(|p| self.has_type_direct(p.as_str()))
+                && !package_parent(rewritten).is_some_and(|p| self.has_type_direct(p.as_str()))
+            {
+                return None;
+            }
+        }
         // Skip the head and its `::` separator.
         let rest = Symbol::intern(&name[head.as_str().len() + 2..]);
         Some(qualified(pkg, rest).as_str().to_string())
