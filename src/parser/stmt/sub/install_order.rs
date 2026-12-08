@@ -36,16 +36,32 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
         )),
         _ => crate::parser::stmt::simple::note_unit_compile_time_effect(),
     }
-    // The stamp only orders the candidate; a closed `BEGIN` after it still
-    // waits for the prologue, as before (ADR-17558 §7.12).
-    crate::parser::stmt::simple::trace_effect_reason("a multi declaration");
-    crate::parser::stmt::simple::note_unit_prologue_effect();
+    // A closed `BEGIN` after a candidate reaches it only by its name, which
+    // keeps that `BEGIN` in the prologue anyway (the unit provides the name).
+    // An operator candidate is reached by the operator, which names nothing,
+    // so the `BEGIN` waits for the prologue, which registers it (ADR-17558
+    // §7.12, ADR-20414).
+    if let Stmt::SubDecl { name, .. } = &stmt
+        && is_operator_routine_name(name.resolve().as_str())
+    {
+        crate::parser::stmt::simple::trace_effect_reason("an operator multi declaration");
+        crate::parser::stmt::simple::note_unit_prologue_effect();
+    }
     Ok((rest, stmt))
 }
 
-/// Note a `proto` declaration the parser has reached (see the module docs).
+/// Whether `name` is an operator's categorical routine name (`infix:<+>`).
 // Cost: O(1).
-pub(crate) fn note_proto_installed() {
+fn is_operator_routine_name(name: &str) -> bool {
+    ["infix:", "prefix:", "postfix:", "circumfix:", "postcircumfix:"]
+        .iter()
+        .any(|category| name.starts_with(category))
+}
+
+/// Note a `proto` declaration the parser has reached (see the module docs);
+/// `rest` is the source after its `proto` keyword.
+// Cost: O(1).
+pub(crate) fn note_proto_installed(rest: &str) {
     let installs_at_parse = !crate::parser::stmt::simple::in_nested_scope()
         && crate::parser::stmt::simple::statement_package().is_none()
         && !crate::parser::in_fragment_parse()
@@ -53,8 +69,13 @@ pub(crate) fn note_proto_installed() {
     if !installs_at_parse {
         crate::parser::stmt::simple::note_unit_compile_time_effect();
     }
-    crate::parser::stmt::simple::trace_effect_reason("a proto declaration");
-    crate::parser::stmt::simple::note_unit_prologue_effect();
+    // As for a `multi` (`note_multi_installed`): only an operator's proto
+    // changes what a closed `BEGIN` after it reaches without naming it.
+    let name = rest.strip_prefix("sub").map_or(rest, str::trim_start);
+    if is_operator_routine_name(name) {
+        crate::parser::stmt::simple::trace_effect_reason("an operator proto declaration");
+        crate::parser::stmt::simple::note_unit_prologue_effect();
+    }
 }
 
 /// Whether `stmt` is a candidate of the unit's top level outside any package
