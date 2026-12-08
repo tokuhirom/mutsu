@@ -159,33 +159,38 @@ pub(crate) fn definite_type_check_assignment_error(
 }
 
 /// The compile-time-shaped `X::TypeCheck::Attribute::Default` rakudo raises for
-/// an attribute initializer that can never satisfy the constraint, e.g.
-/// `Can never assign default value Str ("str") to attribute '$!n', it expects: Int:D`.
+/// an attribute default that can never satisfy the constraint. An initializer
+/// (`has Int:D $.n = "str"`) reports both sides as type names, `got` and
+/// `expected` being Strs: `Can never assign default value "Str" to attribute
+/// '$!n', it expects: "Int:D"`. An `is default(...)` value is reported as
+/// given, with the expected type object: `Can never assign default value Str
+/// ("x") to attribute '$!a', it expects: Int` (rakudo 2026.11).
 pub(crate) fn attribute_default_never_assign_error(
     attr_name: &str,
     constraint: &str,
     val: &Value,
+    from_default_trait: bool,
 ) -> RuntimeError {
-    let repr = value_short_repr(val);
     let got = got_type_name(val);
-    let msg = if repr.is_empty() {
-        format!(
-            "Can never assign default value {} to attribute '$!{}', it expects: {}",
-            got, attr_name, constraint
-        )
-    } else {
-        format!(
-            "Can never assign default value {} {} to attribute '$!{}', it expects: {}",
-            got, repr, attr_name, constraint
-        )
-    };
     let mut attrs = ValueMap::default();
     attrs.insert("name".to_string(), Value::str(format!("$!{}", attr_name)));
-    attrs.insert(
-        "expected".to_string(),
-        crate::value::expected_type_object(constraint),
-    );
-    attrs.insert("got".to_string(), val.clone());
+    let msg = if from_default_trait {
+        let repr = value_short_repr(val);
+        let shown = if repr.is_empty() { got } else { format!("{got} {repr}") };
+        attrs.insert(
+            "expected".to_string(),
+            crate::value::expected_type_object(constraint),
+        );
+        attrs.insert("got".to_string(), val.clone());
+        format!("Can never assign default value {shown} to attribute '$!{attr_name}', it expects: {constraint}")
+    } else {
+        let msg = format!(
+            "Can never assign default value \"{got}\" to attribute '$!{attr_name}', it expects: \"{constraint}\""
+        );
+        attrs.insert("expected".to_string(), Value::str(constraint.to_string()));
+        attrs.insert("got".to_string(), Value::str(got));
+        msg
+    };
     attrs.insert("message".to_string(), Value::str(msg));
     RuntimeError::typed("X::TypeCheck::Attribute::Default", attrs)
 }

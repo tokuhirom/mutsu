@@ -1,22 +1,41 @@
 use Test;
 
-plan 13;
+plan 16;
 
 # An attribute initializer that can NEVER satisfy the constraint — a *defined*
 # value of the wrong type, or any defined value for a `:U` — is rejected when
 # the class is declared, as X::TypeCheck::Attribute::Default.
 
 throws-like 'class AD1 { has Int $.n = "str" }', X::TypeCheck::Attribute::Default,
-    message => q{Can never assign default value Str ("str") to attribute '$!n', it expects: Int},
+    message => q{Can never assign default value "Str" to attribute '$!n', it expects: "Int"},
     'a defined default of the wrong type is rejected at declaration';
 
 throws-like 'class AD2 { has Int:D $.n = "str" }', X::TypeCheck::Attribute::Default,
-    message => q{Can never assign default value Str ("str") to attribute '$!n', it expects: Int:D},
+    message => q{Can never assign default value "Str" to attribute '$!n', it expects: "Int:D"},
     'the smiley is part of the expected type';
 
 throws-like 'class AD3 { has Int:U $.n = 5 }', X::TypeCheck::Attribute::Default,
-    message => q{Can never assign default value Int (5) to attribute '$!n', it expects: Int:U},
+    message => q{Can never assign default value "Int" to attribute '$!n', it expects: "Int:U"},
     'a defined default can never satisfy :U';
+
+# `got` and `expected` are the type names, as Strs (rakudo 2026.11).
+{
+    try EVAL 'class AD4 { has Int $.n = "str" }';
+    is-deeply ($!.got, $!.expected), ('Str', 'Int'), 'got and expected are type names';
+}
+
+# A default computed at construction is an ordinary assignment there.
+{
+    sub five { 5 }
+    class AD5 { has Int:U $.n = five() }
+    throws-like { AD5.new }, X::TypeCheck::Assignment,
+        message => 'Type check failed in assignment to $!n; expected Int:U but got Int (5)',
+        'a defined computed default under :U fails at construction';
+}
+
+# `is default` keeps reporting the value.
+throws-like 'class AD6 { has Int $!a is default("foo") }', X::TypeCheck::Attribute::Default,
+    got => 'foo', 'an `is default` value is reported as given';
 
 # A default that is a TYPE OBJECT the constraint can never accept is rejected
 # at declaration too (rakudo 2026.11 and later).

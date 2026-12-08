@@ -539,21 +539,16 @@ impl Interpreter {
                 continue;
             };
             match smiley.as_str() {
-                // `:U` wants a type object. A *defined* value can never satisfy
-                // it. A provided constructor argument is an assignment;
-                // only a declaration-time default gets the default error.
+                // `:U` wants a type object. A *defined* value reaching the slot
+                // at construction -- a constructor argument or a default
+                // computed then (`has Int:U $.n = f()`) -- is an assignment
+                // failure; a default that can never fit is rejected when the
+                // class is declared (`validate_static_attribute_default`).
                 "U" if super::types::value_is_defined(value) => {
                     let constraint =
                         self.attribute_constraint_with_smiley(class_name, attr_name, smiley);
-                    if provided.is_some_and(|p| p.contains(attr_name)) {
-                        return Err(crate::runtime::utils::definite_type_check_assignment_error(
-                            &format!("$!{}", attr_name),
-                            &constraint,
-                            value,
-                        ));
-                    }
-                    return Err(crate::runtime::utils::attribute_default_never_assign_error(
-                        attr_name,
+                    return Err(crate::runtime::utils::definite_type_check_assignment_error(
+                        &format!("$!{}", attr_name),
                         &constraint,
                         value,
                     ));

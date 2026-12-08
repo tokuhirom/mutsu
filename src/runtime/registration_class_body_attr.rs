@@ -75,6 +75,7 @@ impl Interpreter {
             decl.default.as_ref().filter(|_| !decl.default_is_seed),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
+            decl.default_is_trait,
         )?;
         let effective_is_rw = !decl.is_readonly && decl.is_rw;
         let declared_shape = decl
@@ -139,6 +140,7 @@ impl Interpreter {
         default: Option<&crate::opcode::DeclTraitArg>,
         type_constraint: Option<&str>,
         type_smiley: Option<&str>,
+        from_default_trait: bool,
     ) -> Result<(), RuntimeError> {
         // `@`/`%` constraints apply to the elements, not the container.
         if sigil != '$' {
@@ -209,6 +211,7 @@ impl Interpreter {
             attr_name,
             &constraint,
             val,
+            from_default_trait,
         ))
     }
 
@@ -254,6 +257,7 @@ impl Interpreter {
             decl.default.as_ref().filter(|_| !decl.default_is_seed),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
+            decl.default_is_trait,
         ) {
             self.set_current_package(cx.saved_package.clone());
             self.env = cx.saved_env.clone();
