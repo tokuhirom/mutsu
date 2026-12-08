@@ -101,19 +101,23 @@ impl Interpreter {
 
     /// [`Self::enter_source_file`] for a caller that holds the path as a
     /// `Symbol` (a `gather`'s defining unit, pulled once per element).
-    /// `?FILE` is left alone when the running code is already in that
-    /// compunit (a nested `gather` pulled by its own module's code), or
-    /// already names `file`: the env write is the costly part of a pull.
-    // Cost: O(1) when `?FILE` stays, else O(|file|) for its `Str` value.
+    /// `?FILE` is left alone when it already names that compunit: the file
+    /// itself (a nested `gather` pulled under its module's outer pull), or,
+    /// for the main script's unit, the program path. The env write is the
+    /// costly part of a pull. (`current_unit` alone does not say so: a
+    /// routine call moves it without touching `?FILE`.)
+    // Cost: O(|file|) to compare, plus O(|file|) for a new `Str` value when
+    // `?FILE` names another compunit.
     pub(crate) fn enter_source_file_sym(&mut self, file: Symbol) -> (Option<Value>, Symbol) {
         let key = crate::symbol::wk::file();
         let saved = self.env.get_sym(key).cloned();
         let unit = self.unit_of_source_sym(Some(file));
-        let in_place = unit == self.current_unit
-            || saved
-                .as_ref()
-                .and_then(Value::as_str)
-                .is_some_and(|cur| file.with_str(|f| f == cur));
+        let program = (unit == crate::runtime::main_unit())
+            .then_some(self.io.program_path_sym)
+            .flatten();
+        let in_place = saved.as_ref().and_then(Value::as_str).is_some_and(|cur| {
+            file.with_str(|f| f == cur) || program.is_some_and(|p| p.with_str(|p| p == cur))
+        });
         if !in_place {
             self.env
                 .insert_sym(key, Value::str(file.with_str(str::to_string)));
