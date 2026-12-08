@@ -89,6 +89,17 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
     } else {
         var
     };
+    // A bare `&` assignment target (`& = { .defined && .key eqv $key }`,
+    // ArrayHash's `want`) is an anonymous state variable holding the code,
+    // like a bare `$`; the value of the statement is what it was assigned.
+    let (prefix, var) = if sigil == b'&'
+        && var == "__ANON_CODE__"
+        && crate::parser::primary::var::bare_dollar_is_assign_target(rest)
+    {
+        ("", crate::parser::primary::var::mint_anon_state_name())
+    } else {
+        (prefix, var)
+    };
     let name = format!("{}{}", prefix, var);
     let after_var = rest;
     let (rest, _) = ws(rest)?;
