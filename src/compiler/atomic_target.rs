@@ -134,7 +134,7 @@ impl Compiler {
             return;
         }
         let ty = ty.map(|t| self.resolve_type_alias_constraint(t));
-        if let Some(frame) = self.local_scopes.last_mut() {
+        if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
             frame.record_scalar_type(name, ty.as_deref());
         }
     }

@@ -148,7 +148,7 @@ impl Compiler {
             return;
         };
         let mut protected = Vec::new();
-        for (name, prev) in own {
+        for (name, prev) in own.iter() {
             let Some(visible) = *prev else {
                 continue;
             };

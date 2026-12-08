@@ -119,7 +119,7 @@ impl super::Compiler {
             }
         });
         if !frame.is_empty() {
-            self.enclosing_scopes.push(frame);
+            self.enclosing_scopes.push(std::rc::Rc::new(frame));
         }
         // A block-declared routine the body read through its binding stays
         // one (`block_lexsubs.rs`); the closure carries it in its captured env.

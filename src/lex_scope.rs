@@ -14,6 +14,7 @@
 //! at the emit point. Both hand over the same chain (`Compiler::full_scope_chain`),
 //! so one implementation answers both spellings and they cannot drift.
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 
@@ -130,6 +131,13 @@ impl ScopeFrame {
     pub(crate) fn all_declared_names(&self) -> impl Iterator<Item = &String> {
         self.slots.keys().chain(self.predeclared.iter())
     }
+
+    /// Whether this scope declares `name`: compiled so far, or declared later
+    /// in its statement list ([`Self::all_declared_names`]).
+    // Cost: O(1), two hash probes.
+    pub(crate) fn declares(&self, name: &str) -> bool {
+        self.slots.contains_key(name) || self.predeclared.contains(name)
+    }
 }
 
 impl Deref for ScopeFrame {
@@ -191,7 +199,7 @@ pub(crate) enum OuterResolution {
 /// emit point: start at the currently-visible slot and undo each intervening
 /// scope's shadowing record, innermost first.
 fn resolve_slot(
-    scopes: &[ScopeFrame],
+    scopes: &[impl Borrow<ScopeFrame>],
     local_map: &HashMap<String, u32>,
     name: &str,
     depth: usize,
@@ -202,7 +210,7 @@ fn resolve_slot(
     }
     let target = n - 1 - depth;
     let mut slot = local_map.get(name).copied();
-    for frame in scopes[target + 1..].iter().rev() {
+    for frame in scopes[target + 1..].iter().rev().map(Borrow::borrow) {
         if let Some(prev) = frame.get(name) {
             slot = *prev;
         }
@@ -219,7 +227,7 @@ fn resolve_slot(
 /// compilation), and is left to the runtime's captured-env walk in
 /// `Interpreter::get_outer_var`.
 pub(crate) fn resolve_outer(
-    scopes: &[ScopeFrame],
+    scopes: &[impl Borrow<ScopeFrame>],
     local_map: &HashMap<String, u32>,
     bare: &str,
     depth: usize,
@@ -232,7 +240,7 @@ pub(crate) fn resolve_outer(
     // answers. `_` is never in `scopes` because it is never spelled as a
     // declaration, so without this it would resolve to a constant Nil.
     let implicitly_declared = bare == "_";
-    if depth < n && !implicitly_declared && !scopes[n - 1 - depth].contains_key(bare) {
+    if depth < n && !implicitly_declared && !scopes[n - 1 - depth].borrow().contains_key(bare) {
         return OuterResolution::NotDeclared;
     }
     OuterResolution::Read {
@@ -256,20 +264,24 @@ pub(crate) fn resolve_outer(
 /// cascade -- so it qualifies whenever no in-chain scope shadows the name.
 /// The topic `$_` never qualifies: every block declares its own.
 // Cost: O(d), d = the number of scopes between the emit point and the target.
-pub(crate) fn outer_is_visible_binding(scopes: &[ScopeFrame], bare: &str, depth: usize) -> bool {
+pub(crate) fn outer_is_visible_binding(
+    scopes: &[impl Borrow<ScopeFrame>],
+    bare: &str,
+    depth: usize,
+) -> bool {
     if depth == 0 || bare == "_" {
         return false;
     }
     let n = scopes.len();
     let inner = if depth < n {
-        if !scopes[n - 1 - depth].contains_key(bare) {
+        if !scopes[n - 1 - depth].borrow().contains_key(bare) {
             return false;
         }
         &scopes[n - depth..]
     } else {
         scopes
     };
-    !inner.iter().any(|frame| frame.contains_key(bare))
+    !inner.iter().any(|frame| frame.borrow().contains_key(bare))
 }
 
 /// The index, in `scopes`, of the scope `OUTER::` at `depth` names, when that
@@ -278,13 +290,17 @@ pub(crate) fn outer_is_visible_binding(scopes: &[ScopeFrame], bare: &str, depth:
 /// crosses the chain's outermost scope, and for a scope that does not declare
 /// the name (the read side answers that one with a constant Nil).
 // Cost: O(1).
-pub(crate) fn outer_target_index(scopes: &[ScopeFrame], bare: &str, depth: usize) -> Option<usize> {
+pub(crate) fn outer_target_index(
+    scopes: &[impl Borrow<ScopeFrame>],
+    bare: &str,
+    depth: usize,
+) -> Option<usize> {
     let n = scopes.len();
     if depth == 0 || depth >= n || bare == "_" {
         return None;
     }
     let target = n - 1 - depth;
-    scopes[target].contains_key(bare).then_some(target)
+    scopes[target].borrow().contains_key(bare).then_some(target)
 }
 
 /// The emit-point slot of the binding `bare` has in the scope at index
@@ -292,7 +308,7 @@ pub(crate) fn outer_target_index(scopes: &[ScopeFrame], bare: &str, depth: usize
 /// shadow-slot build recorded one for every intervening shadow.
 // Cost: O(d), d = the number of scopes between the emit point and the target.
 pub(crate) fn slot_at_index(
-    scopes: &[ScopeFrame],
+    scopes: &[impl Borrow<ScopeFrame>],
     local_map: &HashMap<String, u32>,
     bare: &str,
     target: usize,
@@ -312,13 +328,13 @@ pub(crate) fn slot_at_index(
 /// makes it exactly an `OUTER` at the depth of the first enclosing declaration,
 /// so the two share one implementation and only the choice of depth differs.
 pub(crate) fn resolve_outers(
-    scopes: &[ScopeFrame],
+    scopes: &[impl Borrow<ScopeFrame>],
     local_map: &HashMap<String, u32>,
     bare: &str,
 ) -> OuterResolution {
     let n = scopes.len();
     for depth in 1..n {
-        if scopes[n - 1 - depth].contains_key(bare) {
+        if scopes[n - 1 - depth].borrow().contains_key(bare) {
             return resolve_outer(scopes, local_map, bare, depth);
         }
     }
@@ -339,7 +355,7 @@ pub(crate) fn resolve_outers(
 /// the mainline; only when that chain is itself severed does the runtime env walk
 /// (depth `n`) take over.
 pub(crate) fn resolve_unit(
-    scopes: &[ScopeFrame],
+    scopes: &[impl Borrow<ScopeFrame>],
     local_map: &HashMap<String, u32>,
     bare: &str,
     unit_root_index: usize,
