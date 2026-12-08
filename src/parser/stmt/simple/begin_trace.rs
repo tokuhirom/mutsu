@@ -38,3 +38,18 @@ pub(super) fn trace_prologue_effect(stmt: &Stmt) {
         super::parser_source_file().unwrap_or_default()
     );
 }
+
+/// Report, under `MUTSU_TRACE=begin`, an effect the prologue runs that a
+/// declaration (not a statement [`trace_prologue_effect`] names) leaves, and
+/// which holds every later `BEGIN` of the unit in the prologue.
+// Cost: O(1) unless tracing.
+pub(in crate::parser) fn trace_effect_reason(why: &str) {
+    if !crate::trace::is_enabled("begin") {
+        return;
+    }
+    crate::trace::trace_log!(
+        "begin",
+        "prologue effect: {} ({why})",
+        super::parser_source_file().unwrap_or_default()
+    );
+}

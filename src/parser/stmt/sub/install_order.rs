@@ -38,6 +38,7 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
     }
     // The stamp only orders the candidate; a closed `BEGIN` after it still
     // waits for the prologue, as before (ADR-17558 §7.12).
+    crate::parser::stmt::simple::trace_effect_reason("a multi declaration");
     crate::parser::stmt::simple::note_unit_prologue_effect();
     Ok((rest, stmt))
 }
@@ -52,6 +53,7 @@ pub(crate) fn note_proto_installed() {
     if !installs_at_parse {
         crate::parser::stmt::simple::note_unit_compile_time_effect();
     }
+    crate::parser::stmt::simple::trace_effect_reason("a proto declaration");
     crate::parser::stmt::simple::note_unit_prologue_effect();
 }
 
