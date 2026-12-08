@@ -609,7 +609,7 @@ impl<'ast> Visit<'ast> for DeclScan {
             }
             // A scopeless block (a list declaration's expansion, `our (%a,
             // %b) is export`) declares into the enclosing scope (#20473).
-            Stmt::SyntheticBlock(_) => walk_stmt(self, stmt),
+            _ if stmt.scopeless_body().is_some() => walk_stmt(self, stmt),
             // The same list declaration a `.AST` parse keeps as written: scan
             // its expansion.
             Stmt::Ast(node)
