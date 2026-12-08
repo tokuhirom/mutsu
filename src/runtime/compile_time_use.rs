@@ -250,6 +250,11 @@ impl CompileTimeLoader for Interpreter {
         self.run_in_process_slang_hook(request, back_call)
     }
 
+    // Cost: O(p), p = `paths`, plus each registration.
+    fn apply_use_lib(&mut self, paths: &[String]) -> bool {
+        self.apply_parse_time_use_lib(paths)
+    }
+
     // Cost: O(n) for the analysis, n = size of the declaration; its install
     // otherwise.
     fn install_sub(&mut self, decl: &Stmt) -> bool {

@@ -497,6 +497,18 @@ impl Interpreter {
             // `GLOBAL::<$x>` names it (ADR-20414 B1).
             // (An `our @a` or `%h` publishes the container the unit adopts
             // when its declaration runs.)
+            // A constant is the unit's to declare: nothing is left for it.
+            if !nested && is_program_parse() && crate::parser::unit_constant(&name) {
+                match previous {
+                    Some(previous) => {
+                        self.env.insert(name, previous);
+                    }
+                    None => {
+                        self.env.remove(&name);
+                    }
+                }
+                continue;
+            }
             if !nested
                 && is_program_parse()
                 && !name.starts_with(['@', '%'])

@@ -167,6 +167,7 @@ pub(crate) fn begin_body_core_names(
     let mut imported_names: Vec<String> = Vec::new();
     let mut caller_names: Vec<String> = Vec::new();
     let mut unit_subs: Vec<String> = Vec::new();
+    let mut unit_consts: Vec<String> = Vec::new();
     let mut note_caller = |name: String| {
         if !caller_names.contains(&name) {
             caller_names.push(name);
@@ -232,6 +233,18 @@ pub(crate) fn begin_body_core_names(
                 }
                 continue;
             }
+            // A term constant of a literal value the unit declared ahead of
+            // it: its value, in the unit pad (ADR-20414 B1).
+            if matches!(kind, NameKind::Term)
+                && reach.unit_pad
+                && (reach.unit_var)(name)
+                && crate::parser::unit_constant(name)
+            {
+                if !unit_consts.contains(name) {
+                    unit_consts.push(name.clone());
+                }
+                continue;
+            }
             // A package the program's parse composed ahead of it (#20243).
             if matches!(kind, NameKind::Type | NameKind::Term) && (reach.unit_type)(name) {
                 continue;
@@ -256,7 +269,7 @@ pub(crate) fn begin_body_core_names(
             .names
             .iter()
             .any(|(name, kind)| matches!(kind, NameKind::Term) && name == "EVAL");
-    let mut unit_vars = Vec::new();
+    let mut unit_vars = unit_consts;
     // A closure's own topic falls back to the outer `$_` (a block called
     // with no argument), so compiled on its own the body lists `$_` as free
     // when only a closure reads it. That reach is the unit's `$_` in its
