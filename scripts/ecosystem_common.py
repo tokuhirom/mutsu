@@ -266,6 +266,10 @@ class Index:
 
     def __init__(self, targets: dict, dists: dict, provides: dict, snapshot: dict):
         self.targets = targets
+        # The fez membership, fixed at load time: a REA-only sweep replaces
+        # `targets` with the REA-only set, and a record's `source.index` must
+        # still say which index the distribution came from.
+        self.fez_names = frozenset(targets)
         self.rea_targets = {}
         self.dists = dists
         self.provides = provides

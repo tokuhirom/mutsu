@@ -785,7 +785,7 @@ def select(index, args):
 
 
 def source_index(index, name):
-    return "fez" if name in index.targets else "rea"
+    return "fez" if name in index.fez_names else "rea"
 
 
 def main():
@@ -1122,6 +1122,9 @@ def _self_test() -> int:
                                                 "all": False})
         check("REA-only --only selection does not expand to the full target set",
               select(index, rea_only_args) == ["Legacy::Dist"])
+        check("a REA-only target's record still names the REA index as its source",
+              source_index(index, "Legacy::Dist") == "rea"
+              and source_index(index, "Good::Dist") == "fez")
     EXCLUDE_LIST = real_exclude_list
 
     # grade_file(): only a partial/regression file in exactly an accepted
