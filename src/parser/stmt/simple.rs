@@ -54,6 +54,7 @@ pub(in crate::parser) use begin_at_parse::{
     take_unit_effects_seen, unit_constant, unit_declares_nothing, unit_declares_var, unit_our_var,
     unit_pad_models_declarations, unit_parse_time_uses, unit_require_stubs,
 };
+pub(in crate::parser) use begin_trace::trace_effect_reason;
 pub(in crate::parser) use outer_vars::note_scope_var_decl;
 pub(crate) use outer_vars::visible_scope_vars;
 

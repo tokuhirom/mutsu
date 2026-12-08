@@ -656,6 +656,7 @@ fn stmt_list_inner(
                         && !composed
                         && !super::simple::in_nested_scope()
                     {
+                        super::simple::trace_effect_reason("a role not composed at parse time");
                         super::simple::note_unit_prologue_effect();
                     }
                 }
