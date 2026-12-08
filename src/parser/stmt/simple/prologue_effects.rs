@@ -78,8 +78,7 @@ impl<'ast> Visit<'ast> for Finder {
                     || !custom_traits.is_empty()
                     || (crate::parser::dynamic_var_key(name).is_some()
                         && (self.depth > 0
-                            || super::begin_at_parse::plain_dynamic_var_decl_name(stmt)
-                                .is_none()))
+                            || super::begin_at_parse::plain_dynamic_var_decl_name(stmt).is_none()))
             }
             Stmt::EnumDecl { variants, .. } => variants.iter().any(|(_, value)| {
                 value
