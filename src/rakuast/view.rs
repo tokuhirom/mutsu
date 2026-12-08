@@ -3426,29 +3426,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
         }
         Expr::Binary {
             left, op, right, ..
-        } => {
-            Ok(RakuAstNode {
-                origin: Default::default(),
-                class: RakuAstClass::ApplyInfix,
-                fields: vec![
-                    node_field(Some("left"), view_expr(names, left)?),
-                    node_field(
-                        Some("infix"),
-                        // `but` and `does` are `Mixin` infixes in raku.
-                        operator_node(
-                            if matches!(op, crate::token_kind::TokenKind::Ident(name) if name == "but" || name == "does")
-                            {
-                                RakuAstClass::Mixin
-                            } else {
-                                RakuAstClass::Infix
-                            },
-                            op,
-                        ),
-                    ),
-                    node_field(Some("right"), view_expr(names, right)?),
-                ],
-            })
-        }
+        } => super::mixin_value::apply_infix(names, left, op, right),
         // A hyper infix `@a >>+<< @b` -> ApplyInfix(left, MetaInfix::Hyper(
         // [dwim-left,] infix, [dwim-right]), right). mutsu keeps the operator
         // text and both dwim flags on `Expr::HyperOp`, so this is a faithful
@@ -6025,7 +6003,7 @@ pub(super) fn colonpair_spelling(
         BinaryForm::ColonPairBracketed => colonpair_value_node(names, expr, false),
         BinaryForm::ColonPairNumber => colonpair_number_expr(names, expr),
         BinaryForm::Infix | BinaryForm::QuotedKey | BinaryForm::CaretPrefix => return None,
-        BinaryForm::DoesDeclInit => return None,
+        BinaryForm::DoesDeclInit | BinaryForm::MixinValue => return None,
     }
     .ok()
 }
