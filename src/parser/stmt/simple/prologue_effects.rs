@@ -122,6 +122,17 @@ impl<'ast> Visit<'ast> for Finder {
         if self.found {
             return;
         }
+        // A value-form `BEGIN` that ran at parse time left only its replay:
+        // the bindings of the unit's variables it reached, then its value
+        // (ADR-20414). That is no effect of its own.
+        if let Expr::PhaserExpr {
+            kind: PhaserKind::Begin,
+            body,
+        } = expr
+            && is_replay(body)
+        {
+            return;
+        }
         self.found = matches!(
             expr,
             Expr::PhaserExpr {
@@ -133,6 +144,25 @@ impl<'ast> Visit<'ast> for Finder {
             walk_expr(self, expr);
         }
     }
+}
+
+/// Whether `body` is the replay a value-form `BEGIN` that ran at parse time
+/// leaves (`begin_at_parse::run_unit_begin_value`): bindings of variables to
+/// literal containers, then a literal value. No source spells a literal
+/// container, so no `BEGIN` the program wrote has this shape.
+// Cost: O(s), s = statements of `body`.
+fn is_replay(body: &[Stmt]) -> bool {
+    matches!(body.last(), Some(Stmt::Expr(Expr::Literal(_))))
+        && body[..body.len() - 1].iter().all(|stmt| {
+            matches!(
+                stmt,
+                Stmt::Assign {
+                    expr: Expr::Literal(_),
+                    op: crate::ast::AssignOp::Bind,
+                    ..
+                }
+            )
+        })
 }
 
 /// A `use` whose prologue effect no `BEGIN` that may run at parse time can

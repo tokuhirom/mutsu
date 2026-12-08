@@ -2135,13 +2135,12 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         && let Ok((r2, block_body)) = parse_block_body(r)
     {
         if name == "BEGIN" {
-            return Ok((
-                r2,
+            return super::term_literals::begin_value(input, r2, block_body, false, |body| {
                 Expr::PhaserExpr {
                     kind: crate::ast::PhaserKind::Begin,
-                    body: block_body,
-                },
-            ));
+                    body,
+                }
+            });
         }
         let (r3, _) = ws(r2)?;
         // Also consume unspace before separator: `{ block }\ : args`
@@ -2219,16 +2218,19 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         && !r.starts_with('{')
     {
         let (r2, expr) = expression(r)?;
-        return Ok((
-            r2,
-            Expr::spelled(
-                Expr::PhaserExpr {
-                    kind,
-                    body: vec![Stmt::Expr(expr)],
-                },
-                || Spelling::BareStatement,
-            ),
-        ));
+        let is_begin = kind == crate::ast::PhaserKind::Begin;
+        let phaser =
+            |body| Expr::spelled(Expr::PhaserExpr { kind, body }, || Spelling::BareStatement);
+        if is_begin {
+            return super::term_literals::begin_value(
+                input,
+                r2,
+                vec![Stmt::Expr(expr)],
+                true,
+                phaser,
+            );
+        }
+        return Ok((r2, phaser(vec![Stmt::Expr(expr)])));
     }
 
     // `supply whenever EXPR { ... }` shorthand for `supply { whenever EXPR { ... } }`

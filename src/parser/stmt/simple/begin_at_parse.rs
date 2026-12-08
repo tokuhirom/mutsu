@@ -576,6 +576,89 @@ pub(in crate::parser) enum UnitBegin {
 /// unit) one nested in a block, a routine or a package body.
 // Cost: O(n) besides the loader's run, n = size of `body`.
 pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin {
+    run_unit_begin_as(body, bare, false)
+}
+
+/// What became of a value-form `BEGIN` (`my $x = BEGIN f()`) the parser
+/// finished at the program's top level.
+pub(in crate::parser) enum UnitBeginValue {
+    /// It ran now: the parse puts this expression in its place, the value it
+    /// gave, after the bindings of the unit's variables it reached
+    /// (ADR-20414).
+    Ran(crate::ast::Expr),
+    /// It died: the unit's compile fails at the `BEGIN` with this message.
+    Failed(String),
+    /// It stays in the parsed tree, for the prologue.
+    Kept,
+}
+
+/// Run the value-form `BEGIN` with `body` (`bare`: written without braces)
+/// now, if it stands at the program's top level and the loader takes it, as
+/// rakudo runs it when its parser reaches it (ADR-20414). Its value is a
+/// compile-time constant in the expression's place.
+// Cost: O(n) besides the loader's run, n = size of `body`.
+pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> UnitBeginValue {
+    use crate::ast::Expr;
+    // Only the program's own parse runs one now; a body that ends with one of
+    // the unit's variables hands out its container (ADR-19885), and a bare
+    // declaration declares into the unit, which the statement form handles.
+    let hands_out_var = matches!(
+        body.iter()
+            .rev()
+            .find(|stmt| !matches!(stmt, Stmt::SetLine(..))),
+        Some(Stmt::Expr(
+            Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+        ))
+    );
+    let declares = bare && body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }));
+    if super::in_nested_scope()
+        || super::statement_package().is_some()
+        || !crate::compile_time_loader::installs_at_parse()
+        || hands_out_var
+        || declares
+    {
+        trace_kept(body, false, "a BEGIN value the loader does not run");
+        super::note_unit_compile_time_effect();
+        return UnitBeginValue::Kept;
+    }
+    match run_unit_begin_as(body, bare, true) {
+        UnitBegin::Ran(mut replay) => {
+            let value = match replay.last() {
+                Some(Stmt::Expr(Expr::Literal(_))) => match replay.pop() {
+                    Some(Stmt::Expr(value)) => value,
+                    _ => unreachable!("matched a literal statement"),
+                },
+                _ => Expr::Literal(crate::value::Value::NIL),
+            };
+            // A routine it gives is the object it made, which the RakuAST
+            // conversion carries as it is.
+            if let Expr::Literal(value) = &value {
+                crate::rakuast::begin_left::record(value);
+            }
+            if replay.is_empty() {
+                return UnitBeginValue::Ran(value);
+            }
+            // The bindings run where it stood, then hand out the value: a
+            // `BEGIN` of bindings and a literal, which is no prologue effect
+            // (`prologue_effects::is_replay`).
+            replay.push(Stmt::Expr(value));
+            UnitBeginValue::Ran(Expr::PhaserExpr {
+                kind: PhaserKind::Begin,
+                body: replay,
+            })
+        }
+        UnitBegin::Failed(message) => UnitBeginValue::Failed(message),
+        UnitBegin::Kept => UnitBeginValue::Kept,
+        // Neither is produced for a value: it declares nothing, and only the
+        // program's parse runs one.
+        UnitBegin::Declared(_) | UnitBegin::RanKept(..) => {
+            unreachable!("a value-form BEGIN neither declares nor runs in a Str.AST unit")
+        }
+    }
+}
+
+// Cost: O(n) besides the loader's run, n = size of `body`.
+fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
     if DOC_PHASER_PARSE.with(std::cell::Cell::get) {
         return UnitBegin::Kept;
     }
@@ -630,6 +713,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
         uses: &uses,
         vars: &vars,
         nested,
+        wants_value: as_value,
         scope_vars: &scope_vars,
         subs: &subs,
         inner_names: &inner_names,
@@ -639,7 +723,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             note_left_values(&left);
             // `BEGIN my $x = EXPR` declares `$x` in the unit: the prologue
             // declares it with the value `EXPR` gave (ADR-18342 D5).
-            if super::begin_declares::note_declared_var(body, bare, &left) {
+            if !as_value && super::begin_declares::note_declared_var(body, bare, &left) {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
                 return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left, None)));
             }
@@ -659,7 +743,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             if let Some(value) = value {
                 replay.push(Stmt::Expr(crate::ast::Expr::Literal(value)));
             }
-            if !replay.is_empty() {
+            if !replay.is_empty() && !as_value {
                 if nested {
                     NESTED_REPLAY_RETURNED.with(|flag| flag.set(true));
                 } else {

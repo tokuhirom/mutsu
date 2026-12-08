@@ -132,6 +132,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// at parse time (ADR-18342 slice 4), and it reaches none of the unit's
     /// variables and none of the caller's.
     pub(crate) nested: bool,
+    /// The `BEGIN` is a value (`my $x = BEGIN f()`): its run hands back the
+    /// value its body ends with, which the parse puts in its place
+    /// (ADR-20414).
+    pub(crate) wants_value: bool,
     /// For a nested `BEGIN`: how each variable of the enclosing scopes is
     /// reached at its position, innermost declaration first (ADR-18342
     /// amendment 1). Empty at the top level.
