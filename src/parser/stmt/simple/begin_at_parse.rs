@@ -195,7 +195,6 @@ impl<'ast> crate::ast_visit::Visit<'ast> for ScopeDeclaredVars<'_> {
                 self.0.insert(name.clone());
             }
             Stmt::Block(_)
-            | Stmt::SyntheticBlock(_)
             | Stmt::If { .. }
             | Stmt::While { .. }
             | Stmt::Loop { .. }
