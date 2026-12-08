@@ -146,7 +146,7 @@ pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
     // (ADR-20166). A statement-form `BEGIN` is not counted: one that ran
     // left its replay here, and one the parser kept noted itself.
     if inner && super::prologue_effects::has_prologue_effect(stmt, true) {
-        super::begin_trace::trace_effect_reason("an effect in a nested scope");
+        super::begin_trace::trace_nested_effect(stmt);
         super::note_unit_prologue_effect();
     }
 }
