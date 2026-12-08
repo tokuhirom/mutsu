@@ -16152,18 +16152,20 @@ impl CompiledFunction {
             {
                 return false;
             }
-            matches!(
-                op,
-                OpCode::RegisterDecl(..)
-                        | OpCode::RegisterSubset { .. }
-                        // CallOnValue/CallOnCodeVar may invoke closures that do `return`
-                        // targeting an outer routine, requiring the routine stack.
-                        | OpCode::CallOnValue { .. }
-                        | OpCode::CallOnCodeVar { .. }
-            )
+            matches!(op, OpCode::RegisterDecl(..) | OpCode::RegisterSubset { .. })
         });
-        self.has_inner_subs = has_closures || has_other;
-        self.inner_subs_are_closures = has_closures && !has_other;
+        // A call on a code value (`CallOnValue` / `CallOnCodeVar`) runs a
+        // closure whose `return` targets the routine that created it: this
+        // one only if the closure is its own, and then the body creates
+        // closures and its light frame names the routine
+        // (`name_light_closure_frame`, ADR-20479).
+        let calls_code_values = self
+            .code
+            .ops
+            .iter()
+            .any(|op| matches!(op, OpCode::CallOnValue { .. } | OpCode::CallOnCodeVar { .. }));
+        self.has_inner_subs = has_closures || has_other || calls_code_values;
+        self.inner_subs_are_closures = !has_other;
         // A routine declared directly in this body (not inside a nested
         // BlockScope, which restores the registry itself) is lexical to the
         // body and must be unregistered on return unless it escapes.
