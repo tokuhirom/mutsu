@@ -681,9 +681,8 @@ say $rx.socket-port;
   the port, a UDP test has to hardcode one, which AGENTS.md forbids. mutsu
   reported an `Int` before its UDP sockets became real ones (#20571). The change
   that made them real kept that behaviour and recorded it here.
-- Decision: pending the maintainer's confirmation, raised on
-  [#20571](https://github.com/tokuhirom/mutsu/issues/20571). Remove this entry
-  if mutsu changes to match rakudo.
+- Decision: keep it, per the maintainer decision of 2026-12-09
+  ([#20571 comment](https://github.com/tokuhirom/mutsu/issues/20571#issuecomment-7534989234)).
 
 ## D. Implementation identity
 
