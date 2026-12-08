@@ -1168,7 +1168,9 @@ impl Compiler {
         // boundary carries that fact to the VM so a backtrace captured in the
         // body includes it.
         self.next_try_is_bare_block = true;
-        self.with_try_fatalize(body, |c| c.compile_try_region(body, catch, true, false, false));
+        self.with_try_fatalize(body, |c| {
+            c.compile_try_region(body, catch, true, false, false)
+        });
     }
 
     /// Compile the exception-catching form used by `nqp::handle`, whose
