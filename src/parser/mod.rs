@@ -257,6 +257,13 @@ pub(crate) fn unit_declares_name(name: &str) -> bool {
 
 pub(crate) use stmt::simple::begin_scope_vars::ScopeVarReach;
 
+/// A typed scalar's container in its static state, as a parse-time `BEGIN`
+/// sees it: a Scalar holding the type object `ty`, constrained to it.
+// Cost: O(1).
+pub(crate) fn typed_scalar_cell(name: &str, ty: &str) -> crate::value::Value {
+    stmt::simple::begin_at_parse::typed_scalar_cell(name, ty)
+}
+
 /// Whether the unit being parsed declares the variable `name` (the
 /// compiler's name: `x`, `@a`) in a top-level statement finished before the
 /// parse position, at any depth (ADR-18342 D2).
