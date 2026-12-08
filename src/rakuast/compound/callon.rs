@@ -7,8 +7,8 @@
 //! returns ([`crate::lvalue_call::assign_callable`]); a routine that returns
 //! no container dies with "Cannot modify an immutable value" there.
 
-use super::op::{CompoundAssignOp, compound_assigned_value_expr};
 use super::TMP_INDEX_COUNTER;
+use super::op::{CompoundAssignOp, compound_assigned_value_expr};
 use crate::ast::{Expr, Stmt};
 use std::sync::atomic::Ordering;
 
@@ -57,7 +57,13 @@ fn short_circuits(op: CompoundAssignOp) -> bool {
 /// The expansion of `callee(args) op= rhs`, where `callee` is evaluated as
 /// the first step and `reread` names it for the steps after.
 // Cost: O(a + r), a = size of the arguments, r = size of `rhs`.
-fn expand_with(first: Expr, reread: Expr, args: Vec<Expr>, op: CompoundAssignOp, rhs: Expr) -> Expr {
+fn expand_with(
+    first: Expr,
+    reread: Expr,
+    args: Vec<Expr>,
+    op: CompoundAssignOp,
+    rhs: Expr,
+) -> Expr {
     let call = |callee: Expr| Expr::CallOn {
         target: Box::new(callee),
         args: args.clone(),
@@ -67,7 +73,11 @@ fn expand_with(first: Expr, reread: Expr, args: Vec<Expr>, op: CompoundAssignOp,
         return Expr::Binary {
             left: Box::new(call(first)),
             op: op.token_kind(),
-            right: Box::new(crate::lvalue_call::assign_callable(reread, args.clone(), rhs)),
+            right: Box::new(crate::lvalue_call::assign_callable(
+                reread,
+                args.clone(),
+                rhs,
+            )),
             form: Default::default(),
         };
     }
