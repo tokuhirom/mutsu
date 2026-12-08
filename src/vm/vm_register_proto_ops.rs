@@ -144,7 +144,10 @@ impl Interpreter {
                 )
                 .bindings();
                 let result = self.with_trait_dynamics(&dynamics, |vm| {
-                    loan_env!(vm, call_trait_mod("trait_mod:<is>", vec![sub_val, named_arg]))
+                    loan_env!(
+                        vm,
+                        call_trait_mod("trait_mod:<is>", vec![sub_val, named_arg])
+                    )
                 })?;
                 // If the trait_mod returned a modified sub (e.g. with CALL-ME mixed in),
                 // store it in the env so function dispatch can find it.
