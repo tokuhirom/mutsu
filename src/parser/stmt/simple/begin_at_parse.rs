@@ -288,6 +288,36 @@ pub(super) fn plain_var_decl_name(stmt: &Stmt) -> Option<&String> {
     (plain_name && custom_traits.is_empty() && plain_marks).then_some(name)
 }
 
+/// The name of the plain dynamic variable `stmt` declares (`my $*d`,
+/// `my @*d`), if it is one: plain but for its `*` twigil
+/// ([`plain_var_decl_name`]). The unit pad holds it in its static state, which
+/// a parse-time `BEGIN` reaches by name, as rakudo's does (ADR-20414 B1).
+// Cost: O(1) besides the copy of the declaration.
+pub(super) fn plain_dynamic_var_decl_name(stmt: &Stmt) -> Option<&String> {
+    let Stmt::VarDecl {
+        name,
+        is_dynamic: true,
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    let bare = match name.as_bytes() {
+        [b'@' | b'%', b'*', ..] => format!("{}{}", &name[..1], &name[2..]),
+        [b'*', ..] => name[1..].to_string(),
+        _ => return None,
+    };
+    let mut undynamic = stmt.clone();
+    if let Stmt::VarDecl {
+        name, is_dynamic, ..
+    } = &mut undynamic
+    {
+        *name = bare;
+        *is_dynamic = false;
+    }
+    plain_var_decl_name(&undynamic).is_some().then_some(name)
+}
+
 /// Note `stmt`, a finished statement of the unit's top level, if it declares
 /// a plain `my` variable a parse-time `BEGIN` may reach
 /// ([`plain_var_decl_name`]).
@@ -328,7 +358,9 @@ fn note_unit_var(stmt: &Stmt) {
         }
         return;
     }
-    let (name, start) = if let Some(name) = plain_var_decl_name(stmt) {
+    let (name, start) = if let Some(name) =
+        plain_var_decl_name(stmt).or_else(|| plain_dynamic_var_decl_name(stmt))
+    {
         (name.clone(), None)
     } else if let Some((name, start)) = typed_scalar_pad_container(stmt) {
         (name, Some(start))

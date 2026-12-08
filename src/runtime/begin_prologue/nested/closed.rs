@@ -283,6 +283,11 @@ pub(crate) fn begin_body_core_names(
         // prologue, unless the unit declares it (a prologue effect, which
         // keeps this `BEGIN` in the prologue) or the compiler binds it.
         match crate::parser::dynamic_var_key(free.as_str()) {
+            // A dynamic variable the unit declared ahead of it: its unit-pad
+            // container, in its static state (ADR-20414 B1).
+            Some(_) if reach.unit_pad && (reach.unit_var)(free.as_str()) => {
+                unit_vars.push(free.resolve());
+            }
             Some(key) if key == "$*REPO" && reach.repo_unchanged => {}
             // The program's compunit and resolver: a parse-time `BEGIN` reads
             // the pending compunit the parse fills (#20242).
