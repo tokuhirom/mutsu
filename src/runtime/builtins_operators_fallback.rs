@@ -1322,6 +1322,15 @@ impl Interpreter {
             if let Some(real) = self.enclosing_qualified_routine_name(name) {
                 return self.call_function(&real, args.to_vec());
             }
+            // A short type name the running code imported (`Debug::debug` in
+            // a method of an anonymous class a module built, whose env does
+            // not bind `Debug`), read the way the bare word `Debug` is
+            // (#20519).
+            if let Some(real) = self.qualified_through_bareword_type(name)
+                && self.has_function(&real)
+            {
+                return self.call_function(&real, args.to_vec());
+            }
             // An `our sub` declared in a package by an `EVAL` unit: the unit's
             // routine table is rolled back, but the package stash it published
             // to is shared with the caller (`EVAL q[package P { our sub f {} }];

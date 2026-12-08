@@ -48,3 +48,23 @@ impl Interpreter {
         }
     }
 }
+
+impl Interpreter {
+    /// The qualified name `name` (`Debug::debug`) with its leading short
+    /// type name replaced by the type the bare word names here
+    /// (`My::U::Debug::debug`), or `None` when the head names no other type
+    /// (#20519).
+    // Cost: O(d + n), d = package depth, n = length of `name`.
+    pub(crate) fn qualified_through_bareword_type(&self, name: &str) -> Option<String> {
+        use crate::qualified::{package_ancestors, package_parent, qualified};
+        let name_sym = Symbol::intern(name);
+        let head = package_ancestors(package_parent(name_sym)?).last()?;
+        let rest = Symbol::intern(&name[head.as_str().len() + 2..]);
+        let real_head = self.resolve_bareword_type_name(head.as_str())?;
+        (real_head != head.as_str()).then(|| {
+            qualified(Symbol::intern(&real_head), rest)
+                .as_str()
+                .to_string()
+        })
+    }
+}
