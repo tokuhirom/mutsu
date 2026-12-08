@@ -1572,18 +1572,25 @@ impl Interpreter {
                 // Check required attributes BEFORE evaluating defaults
                 // (required attributes are checked before defaults run)
                 let provided_attr_names = crate::runtime::ProvidedNamed(&args);
+                // If a BUILD phase runs, BUILD may set the attribute, so the
+                // check waits until after it (below). A `submethod BUILD` that
+                // a parametric role composed in is not a method of the class
+                // (`class_has_method`), but the plan counts it (#20484).
+                let has_build = class_attrs_info.iter().any(|attr| attr.is_required.is_some())
+                    && (self.class_has_method(class_key, "BUILD") || {
+                        let plan = self.native_ctor_plan(Symbol::intern(class_key));
+                        plan.has_build && !plan.new_skips_phases
+                    });
                 for attr in &class_attrs_info {
-                    if let Some(reason) = &attr.is_required {
-                        let has_build = self.class_has_method(class_key, "BUILD");
-                        // If class has BUILD, BUILD handles attribute setting,
-                        // so we skip required check here (BUILD may set defaults)
-                        if !has_build && !provided_attr_names.contains(attr.name.as_str()) {
-                            let attr_full_name = format!("{}!{}", attr.sigil, attr.name);
-                            return Err(RuntimeError::attribute_required(
-                                &attr_full_name,
-                                reason.as_deref(),
-                            ));
-                        }
+                    if let Some(reason) = &attr.is_required
+                        && !has_build
+                        && !provided_attr_names.contains(attr.name.as_str())
+                    {
+                        let attr_full_name = format!("{}!{}", attr.sigil, attr.name);
+                        return Err(RuntimeError::attribute_required(
+                            &attr_full_name,
+                            reason.as_deref(),
+                        ));
                     }
                 }
                 // Build a sigil map for later coercion
