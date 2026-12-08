@@ -62,7 +62,7 @@ impl Interpreter {
             let topic = self.fetch_proxy_operand(topic_snapshot)?;
             match cond_val.view() {
                 ValueView::Sub(_) | ValueView::Routine { .. } => {
-                    let (_params, param_defs) = self.callable_signature(&cond_val);
+                    let (_params, param_defs) = self.callable_signature(cond_val);
                     if !param_defs.is_empty() {
                         let mut positional_required = 0usize;
                         let mut positional_total = 0usize;
@@ -94,10 +94,10 @@ impl Interpreter {
                     } else {
                         // Builtin/proto callables without explicit signature metadata:
                         // keep smartmatch behavior.
-                        self.vm_try_smart_match(&topic, &cond_val)?
+                        self.vm_try_smart_match(&topic, cond_val)?
                     }
                 }
-                _ => self.vm_try_smart_match(&topic, &cond_val)?,
+                _ => self.vm_try_smart_match(&topic, cond_val)?,
             }
         };
         Ok(matches)
