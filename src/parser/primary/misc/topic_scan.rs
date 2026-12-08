@@ -291,6 +291,11 @@ fn is_implicit_topic_call(bytes: &[u8], at: usize) -> bool {
             p.checked_sub(2).map(|q| bytes[q]),
             None | Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
         ),
+        // `@list».method` — the hyper prefix makes the call a postfix on the
+        // term before it (DOM::Tiny's `attr => Hash.new($<attr>».made)`); the
+        // last byte of the UTF-8 `»` is 0xBB. The ASCII `>>.` spelling ends in
+        // `>` and is handled above.
+        0xBB if bytes[..p].ends_with("\u{bb}".as_bytes()) => false,
         // `$¢.foo` — the last byte of the UTF-8 `¢` is 0xA2.
         0xA2 if bytes[..p].ends_with("$\u{a2}".as_bytes()) => false,
         c => !(c.is_ascii_alphanumeric() || c == b'_'),

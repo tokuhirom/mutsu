@@ -248,7 +248,14 @@ fn parse_arg_list(input: &str, call: bool, try_sequence: bool) -> PResult<'_, Ve
     // (integration/weird-errors.t 11 EVALs `say(;:[])`).
     let (input, first_group, leading_semicolon) = if let Some(after) = input.strip_prefix(';') {
         let (after, _) = ws(after)?;
-        (after, Vec::new(), true)
+        // The second slice starts with an ordinary argument unless it is empty
+        // or a colonpair run (which the loop below reads): `ArrayHash.new(;$m)`.
+        if after.starts_with([')', ';']) || (after.starts_with(':') && !after.starts_with("::")) {
+            (after, Vec::new(), true)
+        } else {
+            let (after, first) = parse_call_arg_expr(after, call)?;
+            (after, vec![first], true)
+        }
     } else {
         let (input, first) = parse_call_arg_expr(input, call)?;
         (input, vec![first], false)

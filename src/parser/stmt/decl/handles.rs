@@ -148,6 +148,13 @@ pub(in crate::parser) fn parse_handle_specs<'a>(
     } else if r.starts_with('<') {
         let (rest, ()) = parse_handle_word_list(r, specs)?;
         *rest_out = rest;
+    } else if let Some(after_stars) = r.strip_prefix("**") {
+        // HyperWhatever: `has $.obj handles **` (Inline::Lua, GPGME). Rakudo
+        // installs a fallback that forwards every otherwise-unknown method
+        // without first asking the delegate whether it `.can` it; mutsu's
+        // wildcard fallback never asks, so both spellings share it.
+        specs.push(HandleSpec::Wildcard);
+        *rest_out = after_stars;
     } else if let Some(after_star) = r.strip_prefix('*') {
         // Wildcard: *
         specs.push(HandleSpec::Wildcard);
@@ -214,7 +221,8 @@ pub(in crate::parser) fn parse_handle_specs<'a>(
 /// `qq{...}`, `Q<...>`): the quote word, then its opening delimiter.
 // Cost: O(1).
 fn quote_construct(input: &str) -> Option<()> {
-    let word = ["qq", "q", "Q"]
+    // Longest spelling first: `qw<a b>` (Do123) must not stop at `q`.
+    let word = ["qqww", "qqw", "qww", "qw", "qq", "q", "Q"]
         .into_iter()
         .find(|w| input.starts_with(w))?;
     let after = &input[word.len()..];
@@ -315,6 +323,19 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
         };
         match term {
             Expr::ArrayLiteral(_) => crate::ast_visit::walk_expr(self, term),
+            // A `qw<...>` / `qqw<...>` quote is a typed word-list node: its
+            // words name methods exactly like an `<...>` list (Do123's
+            // `has $.timeline handles qw<add edit ...>`).
+            Expr::Ast(node) if matches!(node.as_ref(), crate::ast::parsed::ParsedExpr::WordList(_)) => {
+                if let crate::ast::parsed::ParsedExpr::WordList(list) = node.as_ref() {
+                    for item in &list.items {
+                        match item {
+                            crate::ast::parsed::WordItem::Expr(word) => self.visit_expr(word),
+                            crate::ast::parsed::WordItem::Atom { .. } => self.valid = false,
+                        }
+                    }
+                }
+            }
             Expr::Whatever if self.depth == 1 => self.specs.push(HandleSpec::Wildcard),
             Expr::BareWord(name) => self.specs.push(HandleSpec::Name(name.clone())),
             Expr::Literal(value) => {
