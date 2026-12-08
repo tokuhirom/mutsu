@@ -605,7 +605,11 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
     // The unit-pad container of such a variable is that container, which the
     // unit adopts; one the pad does not hold keeps the `BEGIN` in the
     // prologue.
-    let tail_var = match body.iter().rev().find(|stmt| !matches!(stmt, Stmt::SetLine(..))) {
+    let tail_var = match body
+        .iter()
+        .rev()
+        .find(|stmt| !matches!(stmt, Stmt::SetLine(..)))
+    {
         Some(Stmt::Expr(Expr::Var(name))) => Some(name.clone()),
         Some(Stmt::Expr(Expr::ArrayVar(name))) => Some(format!("@{name}")),
         Some(Stmt::Expr(Expr::HashVar(name))) => Some(format!("%{name}")),
