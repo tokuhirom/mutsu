@@ -2568,6 +2568,7 @@ impl Compiler {
                         has_arg: trait_arg.is_some(),
                         slot: self.local_map.get(name.as_str()).copied(),
                         raw_init,
+                        scope: crate::opcode::VarDeclScope::of(*is_our, *is_state),
                     });
                 }
                 // Deferred type constraint registration after traits are applied

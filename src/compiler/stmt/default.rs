@@ -44,6 +44,8 @@ impl Compiler {
             has_arg: default_trait_expr.is_some(),
             slot: Some(slot),
             raw_init: false,
+            // A container-default seed: `$*SCOPE` is read by user traits only.
+            scope: crate::opcode::VarDeclScope::My,
         });
     }
 
@@ -168,6 +170,9 @@ impl Compiler {
                     has_arg: arg.is_some(),
                     slot,
                     raw_init: false,
+                    // Only a plain `my` declaration is lifted
+                    // (`begin_prologue::nested::var_traits::liftable_traits`).
+                    scope: crate::opcode::VarDeclScope::My,
                 });
                 return;
             }
