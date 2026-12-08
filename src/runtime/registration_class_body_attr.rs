@@ -70,7 +70,9 @@ impl Interpreter {
         self.validate_static_attribute_default(
             attr_name,
             decl.sigil,
-            decl.default.as_ref(),
+            // A seeded default (the type object an attribute with no
+            // initializer starts as) is not written, so not checked here.
+            decl.default.as_ref().filter(|_| !decl.default_is_seed),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
         )?;
@@ -128,10 +130,8 @@ impl Interpreter {
     /// Rakudo decides at *compile* time that an attribute initializer can never
     /// satisfy its constraint and reports X::TypeCheck::Attribute::Default
     /// ("Can never assign default value ..."). The decidable case is a *defined*
-    /// literal default: of the wrong type, or any defined value under `:U`. A
-    /// type-object default is NOT decidable here — `has Int:D $.n = Int` is a
-    /// construction-time X::TypeCheck::Assignment — so it is left to the
-    /// smiley check that runs when the instance is built.
+    /// literal default: of the wrong type, any defined value under `:U`, or a
+    /// type object under `:D` (`has Int:D $.n = Int`).
     fn validate_static_attribute_default(
         &mut self,
         attr_name: &str,
@@ -144,10 +144,30 @@ impl Interpreter {
         if sigil != '$' {
             return Ok(());
         }
-        let Some(val) = default.and_then(|d| d.literal()) else {
+        // A bare type name (`= Int`) is a compiled `GetBareWord` chunk; it is
+        // that type object when the name is a visible type.
+        let bare_type = match default {
+            Some(crate::opcode::DeclTraitArg::Compiled(chunk)) => chunk
+                .bare_word()
+                .filter(|name| name.resolve().as_str() != "Mu" && self.names_type(name.resolve().as_str()))
+                .map(Value::package),
+            Some(crate::opcode::DeclTraitArg::Ast(expr)) => match &**expr {
+                crate::ast::Expr::BareWord(name) if name != "Mu" && self.names_type(name) => {
+                    Some(Value::package(crate::symbol::Symbol::intern(name)))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(val) = bare_type.as_ref().or_else(|| default.and_then(|d| d.literal())) else {
             return Ok(());
         };
-        if !crate::runtime::types::value_is_defined(val) {
+        // A type-object default (`= Int`) is decidable too: it can never
+        // satisfy a `:D` constraint, nor a constraint its type does not match
+        // (`has Int $.a = Str`). Any other undefined default (`Nil`, which
+        // resets to the default) is checked when the instance is built.
+        let is_type_object = matches!(val.view(), ValueView::Package(_));
+        if !is_type_object && !crate::runtime::types::value_is_defined(val) {
             return Ok(());
         }
         let Some(base) = type_constraint.map(str::to_string) else {
@@ -160,7 +180,28 @@ impl Interpreter {
             return Ok(());
         }
         let smiley = type_smiley.unwrap_or("_");
-        if smiley != "U" && self.type_matches_value(&base, val) {
+        let smiley_ok = if is_type_object {
+            smiley != "D"
+        } else {
+            smiley != "U"
+        };
+        if smiley_ok && is_type_object {
+            // The default's own name is the constraint's (`has Pointer $.p =
+            // Pointer`), or a name that may be an alias of it (an imported
+            // short name of a qualified type): only two CORE names are
+            // compared here; the rest is checked when the instance is built.
+            let name = match val.view() {
+                ValueView::Package(p) => p.resolve().to_string(),
+                _ => String::new(),
+            };
+            if name == base
+                || !crate::known_types::is_known_type_constraint(&base)
+                || !crate::known_types::is_known_type_constraint(&name)
+                || self.type_matches_value(&base, val)
+            {
+                return Ok(());
+            }
+        } else if smiley_ok && self.type_matches_value(&base, val) {
             return Ok(());
         }
         let constraint = Self::join_constraint_smiley(&base, smiley);
@@ -169,6 +210,17 @@ impl Interpreter {
             &constraint,
             val,
         ))
+    }
+
+    /// Whether a bare word in a declaration names a type: a declared one or a
+    /// CORE one (`Int`, `Str`).
+    /// A parameterized name (`CArray[uint8]`) is left to construction time:
+    /// matching it needs the parameterization, which is not resolved here.
+    fn names_type(&self, name: &str) -> bool {
+        if name.contains(['[', '(']) {
+            return false;
+        }
+        crate::known_types::is_known_type_constraint(name) || self.has_type(name)
     }
 
     /// The `has` arm of the class-body walk: register the declared attribute
@@ -197,7 +249,9 @@ impl Interpreter {
         if let Err(err) = self.validate_static_attribute_default(
             &attr_name_str,
             decl.sigil,
-            decl.default.as_ref(),
+            // A seeded default (the type object an attribute with no
+            // initializer starts as) is not written, so not checked here.
+            decl.default.as_ref().filter(|_| !decl.default_is_seed),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
         ) {

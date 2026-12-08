@@ -161,7 +161,13 @@ pub fn render_doc(source: &str) -> String {
             if i < lines.len()
                 && let Some(sig) = extract_signature(lines[i])
             {
-                let leading = join_doc_lines(&leading_lines);
+                let leading = crate::decl_doc::leading_user_format(
+                    &leading_lines
+                        .iter()
+                        .map(|l| strip_doc_prefix(l))
+                        .collect::<Vec<_>>(),
+                )
+                .unwrap_or_else(|| join_doc_lines(&leading_lines));
                 i += 1;
 
                 // Collect trailing doc comments (#=)

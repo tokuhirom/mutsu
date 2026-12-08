@@ -25,7 +25,7 @@ plan 18;
     my $v = 2;
     $y.BIND-KEY('b', $v);
     $v = 3;
-    is $y.raku, '${:b(2)}', 'Any.BIND-KEY binds the value, not the variable';
+    is $y.raku, '${:b(3)}', 'Any.BIND-KEY binds the variable, as Hash.BIND-KEY does';
     my %h;
     my $w = 1;
     %h.BIND-KEY('x', $w);

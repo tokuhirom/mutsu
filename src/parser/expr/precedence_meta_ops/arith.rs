@@ -575,7 +575,24 @@ pub(crate) fn power_expr_tight(input: &str) -> PResult<'_, Expr> {
 }
 
 fn power_expr_inner(input: &str, base_parser: fn(&str) -> PResult<'_, Expr>) -> PResult<'_, Expr> {
-    let (mut rest, mut base) = autoincrement_expr(input, base_parser)?;
+    let (rest, base) = autoincrement_expr(input, base_parser)?;
+    power_expr_loop(input, rest, base)
+}
+
+/// Continue the exponentiation level after an already-parsed operand: a user
+/// prefix operator declared tighter than `**` (`sub prefix:<!> is
+/// tighter(&infix:<**>)`) is that operand, so `!1**2` is `(!1)**2`.
+pub(crate) fn power_expr_continue<'a>(
+    input: &'a str,
+    rest: &'a str,
+    base: Expr,
+) -> PResult<'a, Expr> {
+    power_expr_loop(input, rest, base)
+}
+
+fn power_expr_loop<'a>(input: &'a str, rest: &'a str, base: Expr) -> PResult<'a, Expr> {
+    let mut rest = rest;
+    let mut base = base;
     // Tracks whether `base`'s top-level `**` shape (if any) was built by this
     // loop's own "other" arm below, as opposed to e.g. a parenthesized `(a**b)`
     // group returned by `base_parser`. Only in the former case is it correct to

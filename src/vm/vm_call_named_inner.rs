@@ -559,7 +559,7 @@ impl Interpreter {
                 .cloned()
                 .unwrap_or_else(|| self.locals[*slot].clone());
             let scoped_key = self.scoped_state_key(*key);
-            loan_env!(self, set_state_var(scoped_key, val));
+            loan_env!(self, sync_state_var(scoped_key, val));
         }
         // Explicit drop (not left to fall out of scope) so `state_scope_id`
         // restores at exactly the point the old manual restore ran.

@@ -1024,7 +1024,7 @@ impl Interpreter {
                 && let Some(val) = self.env().get(name).cloned()
             {
                 let scoped_key = self.scoped_state_key(*key);
-                self.set_state_var(scoped_key, val);
+                self.sync_state_var(scoped_key, val);
             }
         }
         self.block_scope_depth = self.block_scope_depth.saturating_sub(1);
@@ -1271,7 +1271,7 @@ impl Interpreter {
                 && let Some(val) = self.env().get(name).cloned()
             {
                 let scoped_key = self.scoped_state_key(*key);
-                self.set_state_var(scoped_key, val);
+                self.sync_state_var(scoped_key, val);
             }
         }
         let value = self.env().get("_").cloned().unwrap_or(Value::NIL);

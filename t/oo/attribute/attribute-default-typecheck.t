@@ -18,19 +18,14 @@ throws-like 'class AD3 { has Int:U $.n = 5 }', X::TypeCheck::Attribute::Default,
     message => q{Can never assign default value Int (5) to attribute '$!n', it expects: Int:U},
     'a defined default can never satisfy :U';
 
-# A default that is a TYPE OBJECT is a runtime assignment failure instead:
-# rakudo cannot rule it out at declaration time, so `.new` raises
-# X::TypeCheck::Assignment.
+# A default that is a TYPE OBJECT the constraint can never accept is rejected
+# at declaration too (rakudo 2026.11 and later).
 
-class BD1 { has Int:D $.n = Int }
-throws-like { BD1.new }, X::TypeCheck::Assignment,
-    message => 'Type check failed in assignment to $!n; expected Int:D but got Int (Int) (perhaps Nil was assigned to a :D which had no default?)',
-    'a type-object default under :D fails at construction, with the "perhaps Nil" hint';
+throws-like 'class BD1 { has Int:D $.n = Int }', X::TypeCheck::Attribute::Default,
+    'a type-object default under :D is rejected at declaration';
 
-class BD2 { has Str:D $.n = Int }
-throws-like { BD2.new }, X::TypeCheck::Assignment,
-    message => 'Type check failed in assignment to $!n; expected Str:D but got Int (Int)',
-    'a type object of an unrelated type fails without the hint';
+throws-like 'class BD2 { has Str:D $.n = Int }', X::TypeCheck::Attribute::Default,
+    'a type object of an unrelated type is rejected at declaration';
 
 # `Nil` assigned to a typed attribute resets it to the type object, exactly as
 # it does for a typed variable — so the reported `got` is the declared type.

@@ -927,7 +927,7 @@ impl Interpreter {
                 self.locals[*slot].clone()
             };
             let scoped_key = self.scoped_state_key(*key);
-            self.set_state_var(scoped_key, val);
+            self.sync_state_var(scoped_key, val);
         }
     }
 
@@ -969,7 +969,7 @@ impl Interpreter {
                     .unwrap_or_else(|| self.locals[*slot].clone())
             };
             let scoped_key = self.scoped_state_key(*key);
-            self.set_state_var(scoped_key, val);
+            self.sync_state_var(scoped_key, val);
         });
     }
 

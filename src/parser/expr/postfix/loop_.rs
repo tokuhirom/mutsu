@@ -164,6 +164,14 @@ fn duplicated_prefix_run(input: &str) -> Option<&str> {
     (len >= 2).then(|| &input[..2])
 }
 
+/// Whether a user prefix operator at `level` binds tighter than `**` (declared
+/// `is tighter(&infix:<**>)`), so its operand is a single term. The default
+/// prefix level is a symbolic unary's, which is looser than `**`.
+fn binds_tighter_than_power(level: i32) -> bool {
+    level > crate::parser::stmt::simple::PREC_POWER
+        && level != crate::parser::stmt::simple::PREC_PREFIX
+}
+
 pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     // `^`, `~` and `?` are each both a prefix operator AND the first half of an
     // infix (`^^`/`~~`/`??`), so a doubled one in *term* position is ambiguous
@@ -313,6 +321,12 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
                         // Between multiplicative and power
                         crate::parser::expr::precedence::power_operand(rest)
                     }
+                    Some(level) if binds_tighter_than_power(level) => {
+                        // Tighter than `**`: the operand is a single term
+                        // (`!1**2` is `(!1)**2`); the `**` is applied to the
+                        // whole call below.
+                        postfix_expr_tight(rest)
+                    }
                     _ => prefix_expr(rest),
                 })?;
             let mut result = Expr::Call {
@@ -357,6 +371,11 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
                 } else {
                     break;
                 }
+            }
+            if prec_level.is_some_and(binds_tighter_than_power) {
+                return crate::parser::expr::precedence_meta_ops::power_expr_continue(
+                    input, rest, result,
+                );
             }
             return Ok((rest, result));
         } // end of !is_hyper else block

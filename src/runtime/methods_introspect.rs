@@ -1171,9 +1171,10 @@ impl Interpreter {
     /// Create a Pod::Block::Declarator instance documenting `wherefore`.
     pub(crate) fn make_pod_declarator(doc: &crate::decl_doc::DeclDoc, wherefore: Value) -> Value {
         let mut attrs = HashMap::new();
+        let leading = doc.leading_text();
         attrs.insert(
             "leading".to_string(),
-            if let Some(ref leading) = doc.leading {
+            if let Some(ref leading) = leading {
                 Value::str(leading.clone())
             } else {
                 Value::NIL
@@ -1190,7 +1191,11 @@ impl Interpreter {
         attrs.insert("WHEREFORE".to_string(), wherefore);
         attrs.insert("config".to_string(), Value::hash(ValueMap::default()));
         // contents is leading + trailing joined by newline
-        let contents = doc.contents();
+        let contents = match (leading, &doc.trailing) {
+            (Some(l), Some(t)) => format!("{l}\n{t}"),
+            (Some(l), None) => l,
+            (None, _) => doc.contents(),
+        };
         attrs.insert("contents".to_string(), Value::str(contents));
         Value::make_instance(Symbol::intern("Pod::Block::Declarator"), attrs)
     }

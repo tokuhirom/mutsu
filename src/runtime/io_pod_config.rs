@@ -83,8 +83,21 @@ impl Interpreter {
                             }
                         });
                     }
+                    // Quote-words semantics, as `:key<...>` has in code: one
+                    // word is that word, several are a List; each word is an
+                    // allomorph when it looks numeric (`:feist<1 2>` gives
+                    // IntStr values, `:name<x>` a Str).
                     let raw = &after_open[..close_idx];
-                    (Value::str(raw.to_string()), &after_open[close_idx + 1..])
+                    let mut words: Vec<Value> = raw
+                        .split_whitespace()
+                        .map(crate::parser::angle_word_value)
+                        .collect();
+                    let value = match words.len() {
+                        0 => Value::str(String::new()),
+                        1 => words.pop().unwrap_or_else(|| Value::str(String::new())),
+                        _ => Value::array(words),
+                    };
+                    (value, &after_open[close_idx + 1..])
                 } else {
                     break;
                 }
@@ -317,6 +330,19 @@ impl Interpreter {
                     return Value::bigint_arc(std::sync::Arc::new(n));
                 }
                 return Value::str(raw.to_string());
+            }
+            // A decimal without an exponent is a Rat, as the same spelling
+            // is in code (`:k(2.3)`); an exponent makes it a Num.
+            if Self::looks_like_num(num_str)
+                && !num_str.contains(['e', 'E'])
+                && let Some(rat) = crate::parser::decimal_literal_value(digits_str)
+            {
+                if digits_str.len() == num_str.len() {
+                    return rat;
+                }
+                if let Ok(negated) = crate::builtins::arith::arith_negate(rat) {
+                    return negated;
+                }
             }
             if Self::looks_like_num(num_str)
                 && let Ok(f) = num_str.parse::<f64>()

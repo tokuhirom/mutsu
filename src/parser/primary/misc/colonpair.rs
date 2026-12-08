@@ -270,8 +270,9 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             // :N[list] — radix list notation (equivalent to RADIX_LIST(N, list...))
             // The list form supports any base >= 2 (no 36 limit since digits are numeric values)
             if let Some(after_bracket) = after_digits.strip_prefix('[') {
-                let base: u64 = base_clean.parse().unwrap_or(0);
-                if base >= 2 {
+                // The base is any Int, beyond u64 too (`:18446744073709551616[1,1]`).
+                let base: num_bigint::BigInt = base_clean.parse().unwrap_or_default();
+                if base >= num_bigint::BigInt::from(2) {
                     let (r_items, _) = ws(after_bracket)?;
                     let mut items = Vec::new();
                     let mut r_items = r_items;
@@ -288,10 +289,10 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                         }
                     }
                     let (r_items, _) = parse_char(r_items, ']')?;
-                    let base_expr = if let Ok(b) = i64::try_from(base) {
+                    let base_expr = if let Ok(b) = i64::try_from(&base) {
                         Expr::Literal(Value::int(b))
                     } else {
-                        Expr::Literal(Value::bigint(num_bigint::BigInt::from(base)))
+                        Expr::Literal(Value::bigint(base))
                     };
                     let mut call_args = vec![base_expr];
                     call_args.extend(items);

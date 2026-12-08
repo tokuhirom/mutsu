@@ -432,9 +432,10 @@ fn any_bind_key(
             Ok(vivified) => vivified,
             Err(err) => return Some(Err(err)),
         };
-    // `Any.BIND-KEY(Any:U \SELF: $key, $BIND)` takes the value, not the
-    // caller's variable, so the hash binds what the argument holds now.
-    let mut hash = place.rebound(&vivified)?.with_arg_sources(&[]);
+    // The vivified hash binds the caller's variable itself, as `Hash`'s row
+    // does: a later write to it shows through the key (rakudo; roast
+    // S32-basics/xxKEY.t `$a.BIND-KEY("a", $b); $b = 65`).
+    let mut hash = place.rebound(&vivified)?;
     super::subscript_bind::hash_bind_key(interp, &mut hash, args, named)
 }
 

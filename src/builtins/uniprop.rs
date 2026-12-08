@@ -1,6 +1,7 @@
 mod age_table;
 mod binary_props;
 mod char_props;
+mod insc_table;
 mod lookup;
 mod prop_names;
 mod text_seg;

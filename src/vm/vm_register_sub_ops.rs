@@ -123,7 +123,10 @@ impl Interpreter {
             is_bare_block: is_pointy,
             return_type: return_type.as_deref(),
             callable_type: is_whatever_code.then_some("WhateverCode"),
-            capture_match_var: false,
+            // A pointy block or WhateverCode is a block, not a routine: its `$/`
+            // and `$!` are its lexical scope's (`-> $x { $x ~~ /o/ }` sets the
+            // creator's `$/`). `capture_block_match_var` skips a routine.
+            capture_match_var: true,
             // A pointy callback's captures are commonly mutated through method
             // calls the freeze cannot see; see `vm_closure_build`.
             freeze_readonly_captures: false,
