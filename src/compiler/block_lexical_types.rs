@@ -151,7 +151,7 @@ impl Compiler {
         } else {
             spelled.clone()
         };
-        if let Some(frame) = self.local_scopes.last_mut() {
+        if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
             frame.record_type(&spelled, registered);
         }
     }

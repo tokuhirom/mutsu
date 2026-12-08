@@ -1,0 +1,91 @@
+//! The local names visible in the compiled frames around a nested body
+//! (`Compiler::enclosing_local_names`).
+//!
+//! A nested body (a closure, a routine) needs to know every name the frames
+//! around it declare: a same-named local of its own shadows a captured binding
+//! even though the outer binding has no slot in its chunk. This set used to be
+//! copied into every nested compiler, so compiling a module of `c` closures
+//! under a mainline of `n` names cost O(n * c) string clones and hashes.
+//!
+//! [`EnclosingNames`] shares instead of copying. Each nesting level adds one
+//! layer holding the names its enclosing compiler's `local_map` holds, and
+//! points at the enclosing compiler's own layers. The scope frames of the
+//! enclosing chain are not copied either: the set holds the shared frames
+//! (`Rc<ScopeFrame>`) and asks them. A frame its compiler writes afterwards is
+//! copied then (`Rc::make_mut`), so the snapshot this set sees is the one it
+//! was built with, as when its names were copied.
+
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use crate::lex_scope::ScopeFrame;
+
+/// One nesting level's names, and the enclosing levels' layers.
+#[derive(Debug, Clone, Default)]
+struct Layer {
+    names: HashSet<String>,
+    outer: Option<Rc<Layer>>,
+}
+
+/// The names declared in the compiled frames around a nested body.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EnclosingNames {
+    /// This level's layer, then (through `outer`) every enclosing level's.
+    layer: Rc<Layer>,
+    /// The whole scope chain around the body, outermost first. Every frame
+    /// an enclosing level's set saw is in it, so only this level keeps them.
+    frames: Vec<Rc<ScopeFrame>>,
+}
+
+impl EnclosingNames {
+    /// The set of a body nested in a compiler whose set is `self`, whose
+    /// `local_map` holds `local_names`, and whose full scope chain is
+    /// `frames`. Names this body's set already holds stay in it.
+    // Cost: O(l + o), l = `local_names`, o = names already in `into`.
+    pub(crate) fn nested<'a>(
+        &self,
+        into: &mut EnclosingNames,
+        local_names: impl Iterator<Item = &'a String>,
+        frames: Vec<Rc<ScopeFrame>>,
+    ) {
+        let mut names: HashSet<String> = local_names.cloned().collect();
+        names.extend(into.iter_own().cloned());
+        into.layer = Rc::new(Layer {
+            names,
+            outer: Some(Rc::clone(&self.layer)),
+        });
+        into.frames = frames;
+    }
+
+    /// Whether a frame around the body declares `name`.
+    // Cost: O(d + f), d = nesting levels, f = scope frames around the body.
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        let mut layer = Some(&self.layer);
+        while let Some(l) = layer {
+            if l.names.contains(name) {
+                return true;
+            }
+            layer = l.outer.as_ref();
+        }
+        self.frames.iter().any(|f| f.declares(name))
+    }
+
+    /// Every name the set holds (a name may come more than once).
+    // Cost: O(1) to build the iterator; O(n) to drain, n = names held.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &String> {
+        std::iter::successors(Some(&self.layer), |l| l.outer.as_ref())
+            .flat_map(|l| l.names.iter())
+            .chain(self.frames.iter().flat_map(|f| f.all_declared_names()))
+    }
+
+    /// The names this level's own layer holds.
+    fn iter_own(&self) -> impl Iterator<Item = &String> {
+        self.layer.names.iter()
+    }
+
+    /// Add `names` to this level's own layer.
+    // Cost: O(k), k = names added (plus a copy of this layer if it is shared).
+    pub(crate) fn extend(&mut self, names: impl IntoIterator<Item = String>) {
+        Rc::make_mut(&mut self.layer).names.extend(names);
+    }
+}

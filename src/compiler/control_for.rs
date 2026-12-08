@@ -830,7 +830,7 @@ impl Compiler {
         }
         // Hand the declarations to the body's frame without restoring anything
         // yet: the bindings stay visible until the body's scope exits.
-        self.pending_scope_frame = self.local_scopes.pop();
+        self.pending_scope_frame = self.local_scopes.pop().map(std::rc::Rc::unwrap_or_clone);
         // A `&name` loop parameter (`for @its -> &it { it |%p }`) is a lexical
         // `&it` binding for the body: a bare `it(...)` call must reach it, not a
         // same-named routine (Test::Describe's exported `it`). The frame is
@@ -935,7 +935,7 @@ impl Compiler {
         // parked; close them here so they neither leak into the next scope
         // nor keep shadowing after the loop.
         if let Some(frame) = self.pending_scope_frame.take() {
-            self.local_scopes.push(frame);
+            self.local_scopes.push(std::rc::Rc::new(frame));
             self.pop_local_scope();
         }
         for s in &post_stmts {

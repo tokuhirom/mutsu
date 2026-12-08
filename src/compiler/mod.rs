@@ -1116,6 +1116,7 @@ mod dd_call;
 mod decl_plan;
 mod decl_reset;
 mod destructure_lane;
+mod enclosing_names;
 mod enter_phaser_exprs;
 mod expr;
 mod expr_andthen;
@@ -1326,7 +1327,7 @@ pub(crate) struct Compiler {
     /// coherence, and must be done as one campaign with §1.5 (remove name-based
     /// slot resolution) and §1.3 (collapse the dual store). See docs/archive/analysis-2026-09.md §1.4.
     /// Frame 0 is the compilation-unit / routine top level and is never popped.
-    local_scopes: Vec<lex_scope::ScopeFrame>,
+    local_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
     /// The `local_scopes` depths (frame index + 1) of the frames that hold a
     /// `use`/`import`/`no` statement of their own, ascending. Each such block
     /// runs inside a run-time `ImportScope`, which is where its imports are
@@ -1392,7 +1393,7 @@ pub(crate) struct Compiler {
     /// not — and `$::($name)::x` has to be answered against the whole thing, since
     /// it learns its target name too late to be answered any other way. Empty for a
     /// compilation unit's own compiler. See [`lex_scope::LexScopeChain`].
-    enclosing_scopes: Vec<lex_scope::ScopeFrame>,
+    enclosing_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
     /// Names the compilation unit writes through `OUTER::` (`$OUTER::x = 1`,
     /// `$OUTER::x := $y`, `$OUTER::x++`, any mention of `@OUTER::a` /
     /// `%OUTER::h`), each with whether one of those
@@ -2096,8 +2097,9 @@ pub(crate) struct Compiler {
     enclosing_type_captures: std::collections::HashSet<String>,
     /// Local names visible in enclosing compiled frames. A same-named local
     /// declaration in this compiler shadows a captured binding even though the
-    /// outer binding has no slot in this chunk.
-    enclosing_local_names: std::collections::HashSet<String>,
+    /// outer binding has no slot in this chunk. Shared with the enclosing
+    /// compilers, not copied (`enclosing_names`).
+    enclosing_local_names: enclosing_names::EnclosingNames,
     /// This code's `@_` is the implicit slurpy the parser synthesized for a
     /// block that reads it (a `block_param`), not a declared one.
     implicit_underscore: bool,
@@ -2378,7 +2380,7 @@ impl Compiler {
             trir_routines: HashMap::new(),
             trir_forward: Default::default(),
             // Frame 0 = compilation-unit / routine top level; never popped.
-            local_scopes: vec![lex_scope::ScopeFrame::new()],
+            local_scopes: vec![std::rc::Rc::new(lex_scope::ScopeFrame::new())],
             import_scope_levels: Vec::new(),
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
@@ -2517,7 +2519,7 @@ impl Compiler {
             enclosing_sigilless: std::collections::HashSet::new(),
             type_capture_locals: std::collections::HashSet::new(),
             enclosing_type_captures: std::collections::HashSet::new(),
-            enclosing_local_names: std::collections::HashSet::new(),
+            enclosing_local_names: enclosing_names::EnclosingNames::default(),
             implicit_underscore: false,
             enclosing_underscore_implicit: false,
             for_param_names: Vec::new(),
@@ -3199,8 +3201,12 @@ impl Compiler {
     }
 
     /// The full lexical scope chain visible right here, outermost first: the
-    /// enclosing compilation's scopes followed by this one's.
-    fn full_scope_chain(&self) -> Vec<lex_scope::ScopeFrame> {
+    /// enclosing compilation's scopes followed by this one's. The frames are
+    /// shared, not copied: a nested compiler holds them while it runs, and a
+    /// frame this compiler writes afterwards is copied then
+    /// (`Rc::make_mut`) only if one still does.
+    // Cost: O(s), s = scope frames (one reference count each).
+    fn full_scope_chain(&self) -> Vec<std::rc::Rc<lex_scope::ScopeFrame>> {
         self.enclosing_scopes
             .iter()
             .chain(self.local_scopes.iter())
@@ -3389,23 +3395,21 @@ impl Compiler {
                 .chain(self.enclosing_type_captures.iter())
                 .cloned(),
         );
-        sub.enclosing_local_names
-            .extend(self.local_map.keys().cloned());
+        // The names this frame's `local_map` holds, and those the scopes
+        // around the nested code declare -- also the ones they declare later:
+        // a routine hoisted to its scope's entry is compiled before the
+        // scope's own `my`s are (#13377), and a nested block's same-named
+        // `my` in the routine shadows them only for that block.
+        self.enclosing_local_names.nested(
+            &mut sub.enclosing_local_names,
+            self.local_map.keys(),
+            sub.enclosing_scopes.clone(),
+        );
         sub.enclosing_underscore_implicit = if self.local_map.contains_key("@_") {
             self.implicit_underscore
         } else {
             self.enclosing_underscore_implicit
         };
-        // A routine hoisted to its scope's entry is compiled before the
-        // scope's own `my`s are, so the names the enclosing scopes declare
-        // later count too (#13377): a nested block's same-named `my` in the
-        // routine shadows them only for that block.
-        for frame in self.enclosing_scopes.iter().chain(self.local_scopes.iter()) {
-            sub.enclosing_local_names
-                .extend(frame.all_declared_names().cloned());
-        }
-        sub.enclosing_local_names
-            .extend(self.enclosing_local_names.iter().cloned());
         // A routine around the nested code shadows a same-named class/package
         // `my`; see `CompiledCode::routine_scoped_free`. A unit's mainline
         // compiled under a loader routine's frame is no such routine (#18017).
@@ -3537,7 +3541,7 @@ impl Compiler {
     /// is a construct that appears a handful of times in a program at most.
     fn bake_lex_scope_chain(&mut self) -> u32 {
         let chain = lex_scope::LexScopeChain::new(
-            self.full_scope_chain(),
+            self.full_scope_chain().into_iter().map(std::rc::Rc::unwrap_or_clone).collect(),
             self.local_map.clone(),
             self.unit_root_index(),
             self.in_immediate_block(),
@@ -3607,7 +3611,7 @@ impl Compiler {
             // DEFAULT build: behavior-preserving. Resolve like `alloc_local`
             // (get-or-create by name); a nested `my $x` shares the outer slot.
             let slot = self.alloc_local(name);
-            if let Some(frame) = self.local_scopes.last_mut() {
+            if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
                 frame.entry(name.to_string()).or_insert(None);
             }
             return slot;
@@ -3656,7 +3660,7 @@ impl Compiler {
         if !is_ancestor_shadow && prev == Some(slot) {
             self.code.multi_scope_slots.insert(slot);
         }
-        if let Some(frame) = self.local_scopes.last_mut() {
+        if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
             // Only a genuine ancestor shadow needs the outer slot restored on exit.
             frame.insert(
                 name.to_string(),
@@ -3739,7 +3743,7 @@ impl Compiler {
 
     fn declare_param(&mut self, name: &str) -> u32 {
         let slot = self.alloc_local(name);
-        if let Some(frame) = self.local_scopes.last_mut() {
+        if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
             frame.entry(name.to_string()).or_insert(None);
         }
         // Record the name as a parameter of this code object: a binding the
@@ -3952,7 +3956,7 @@ impl Compiler {
     /// (`push_dynamic_scope_lexical`/`pop_dynamic_scope_lexical`).
     fn push_local_scope(&mut self) {
         let frame = self.pending_scope_frame.take().unwrap_or_default();
-        self.local_scopes.push(frame);
+        self.local_scopes.push(std::rc::Rc::new(frame));
     }
 
     /// Leave the innermost lexical scope. Behavior-preserving today: it only drops
@@ -3964,6 +3968,7 @@ impl Compiler {
         let Some(frame) = self.local_scopes.pop() else {
             return;
         };
+        let frame = std::rc::Rc::unwrap_or_clone(frame);
         let depth = self.local_scopes.len();
         // A nested block of the unit (the popped frame sat above its root).
         if !self.in_lexical_scope && depth > self.unit_root_scope {
