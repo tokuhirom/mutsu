@@ -117,12 +117,24 @@ impl Interpreter {
         }
         let close = crate::regex_qq_atoms::dq_atom_close(chars, at)?;
         let body: String = chars[at + 1..close].iter().collect();
-        if !crate::regex_qq_atoms::body_wants_thunk(&body)
+        let wants = crate::regex_qq_atoms::body_wants_thunk(&body);
+        if !(wants || crate::regex_qq_atoms::body_reads_match_state(&body))
             || super::regex_quote_scan::is_inside_regex_quote_literal(chars, at)
         {
             return None;
         }
         let key = MetaNs::RegexQq.key(Symbol::intern(&body));
+        // A body that reads the match in progress has a thunk only after a
+        // code block (`thunk_bodies`); without one it keeps the text scan's
+        // reading (the regex's own, still-Nil `$/`).
+        if !wants
+            && !self
+                .env
+                .get_sym(key)
+                .is_some_and(|v| !matches!(v.view(), ValueView::Str(_)))
+        {
+            return None;
+        }
         // A `<$re>`-interpolated regex being re-parsed under its own scope
         // (`RegexInterpClosureScopeGuard`) holds its thunk there, unevaluated;
         // a result in `env` under the same key belongs to the enclosing match.
@@ -273,7 +285,9 @@ pub(super) fn regex_qq_interp_body(
     let chars: Vec<char> = std::iter::once(opener).chain(rest.clone()).collect();
     let close = crate::regex_qq_atoms::dq_atom_close(&chars, 0)?;
     let body: String = chars[1..close].iter().collect();
-    crate::regex_qq_atoms::body_wants_thunk(&body).then_some((body, close))
+    (crate::regex_qq_atoms::body_wants_thunk(&body)
+        || crate::regex_qq_atoms::body_reads_match_state(&body))
+    .then_some((body, close))
 }
 
 impl Interpreter {

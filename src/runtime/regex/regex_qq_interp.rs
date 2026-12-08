@@ -40,6 +40,7 @@ impl Interpreter {
         chars: &[char],
         pos: usize,
         ignore_case: bool,
+        caps: Option<&RegexCaptures>,
     ) -> Option<Option<usize>> {
         let installed = self.env.get_sym(key)?.clone();
         let result = if installed.is_str_value() {
@@ -50,8 +51,26 @@ impl Interpreter {
             // as rakudo's `"{ $_ }"` reads it, not the topic the thunk's
             // defining scope had.
             let topic = self.env.get("_").cloned().unwrap_or(Value::NIL);
-            let r = self.call_sub_value(installed, vec![topic]).ok()?;
-            Value::str(r.to_string_value())
+            // ... and its `$/` is the match in progress, as a code block's
+            // is: `'</' "$<start>" '>'` closes the tag the same match opened
+            // (DOM::Tiny's rcdata/raw tokens, #20435).
+            let mut saved: Vec<(String, Option<Value>)> = Vec::new();
+            if let Some(caps) = caps {
+                // The captures as a code block at this point sees them
+                // (numbered captures settled).
+                for (key, value) in Self::regex_capture_env_entries(&caps.inline_capture_view()) {
+                    saved.push((key.clone(), self.env.get(&key).cloned()));
+                    self.env.insert(key, value);
+                }
+            }
+            let r = self.call_sub_value(installed, vec![topic]);
+            for (key, prior) in saved.into_iter().rev() {
+                match prior {
+                    Some(v) => self.env.insert(key, v),
+                    None => self.env.remove(&key),
+                };
+            }
+            Value::str(r.ok()?.to_string_value())
         };
         let ValueView::Str(text) = result.view() else {
             return None;
