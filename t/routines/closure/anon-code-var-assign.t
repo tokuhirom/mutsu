@@ -8,8 +8,8 @@ use Test;
 plan 4;
 
 sub want($key) { & = { .defined && .key eqv $key } }
-ok want('a')(a => 1), 'the returned block matches';
-nok want('a')(b => 1), 'and rejects';
+ok want('a')((a => 1)), 'the returned block matches';
+nok want('a')((b => 1)), 'and rejects';
 isa-ok want('x'), Block, 'the statement value is the block';
 
 my $n = 0;
