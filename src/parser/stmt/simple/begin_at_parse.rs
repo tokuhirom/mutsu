@@ -460,11 +460,20 @@ fn note_unit_var(stmt: &Stmt) {
 }
 
 /// The unit-pad container of `stmt`, a `my` scalar with a core type and
-/// nothing else (`my Channel $c`), in its static state: a Scalar cell holding
-/// the type object and constrained to the type, as rakudo's `BEGIN` sees it
-/// (ADR-20166 §2.1). `None` for any other declaration.
+/// nothing else (`my Channel $c`), in its static state (see
+/// [`typed_scalar_cell`]). `None` for any other declaration.
 // Cost: O(1).
 fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::value::Value)> {
+    let (name, ty) = typed_scalar_decl(stmt)?;
+    let cell = typed_scalar_cell(&name, ty);
+    Some((name, cell))
+}
+
+/// The name and type of `stmt` when it declares a `my` scalar plain but for
+/// a core type (`my Int $x`, `my Channel $c`). `None` for any other
+/// declaration.
+// Cost: O(t), t = length of the type name, besides the copy of `stmt`.
+pub(super) fn typed_scalar_decl(stmt: &Stmt) -> Option<(String, &str)> {
     let Stmt::VarDecl {
         type_constraint: Some(ty),
         ..
@@ -494,11 +503,19 @@ fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::value::Valu
     {
         return None;
     }
+    Some((name, ty.as_str()))
+}
+
+/// A typed scalar's container in its static state: a Scalar cell holding the
+/// type object `ty` and constrained to it, as rakudo's `BEGIN` sees it
+/// (ADR-20166 §2.1).
+// Cost: O(1).
+pub(super) fn typed_scalar_cell(name: &str, ty: &str) -> crate::value::Value {
     let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
         crate::value::Value::package(crate::symbol::Symbol::intern(ty)),
     ));
     crate::value::register_container_constraint_named(&cell, ty, &format!("${name}"));
-    Some((name, crate::value::Value::container_ref(cell)))
+    crate::value::Value::container_ref(cell)
 }
 
 /// Note `use_stmt`, a `use` the loader loaded at parse time and that imports
