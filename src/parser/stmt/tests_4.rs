@@ -185,8 +185,8 @@ fn expr_stmt_non_lvalue_assignment_is_not_silently_ignored() {
     let stmt = crate::parser::test_lower::stmt(stmt);
     assert_eq!(rest, "");
     match stmt {
-        Stmt::Expr(Expr::Call { name, .. }) => {
-            assert_eq!(name, crate::sym!(crate::lvalue_call::ASSIGN_CALLABLE));
+        Stmt::Expr(Expr::LvalueCall { form, .. }) => {
+            assert_eq!(form, crate::lvalue_call::LvalueCallForm::AssignCallable);
         }
         other => panic!("expected assignment call expression, got {other:?}"),
     }

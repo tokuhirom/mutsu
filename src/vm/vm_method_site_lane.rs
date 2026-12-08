@@ -70,6 +70,7 @@ pub(super) struct SiteLaneAnswer {
     /// Whether the handler is pure, so the debug cross-check may re-run the
     /// call through the full path. An interpreter row has effects and was
     /// answered once, here.
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pub(super) pure: bool,
 }
 

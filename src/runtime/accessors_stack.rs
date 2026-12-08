@@ -950,6 +950,9 @@ impl Interpreter {
     }
 
     pub(crate) fn pop_routine(&mut self) {
+        if let Some(frame) = self.routine_stack.last() {
+            self.lexicals.lexsub_call_cells.remove(&frame.invocation_id);
+        }
         self.routine_stack.pop();
     }
 
@@ -1187,6 +1190,11 @@ impl Interpreter {
     /// the bare-block callframe they pushed (and reclaim any frames a nested
     /// bare block leaked when its body threw past its own cleanup).
     pub(crate) fn truncate_routine_stack(&mut self, len: usize) {
+        if !self.lexicals.lexsub_call_cells.is_empty() && len < self.routine_stack.len() {
+            for frame in &self.routine_stack[len..] {
+                self.lexicals.lexsub_call_cells.remove(&frame.invocation_id);
+            }
+        }
         self.routine_stack.truncate(len);
     }
 

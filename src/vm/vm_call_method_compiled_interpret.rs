@@ -317,67 +317,9 @@ impl Interpreter {
         }
         if let ValueView::Instance { class_name, .. } = target.view() {
             let class = class_name.as_str();
-            // Interpreter-native pure-handle IO dispatch (PLAN.md ③ native IO PR-C/PR-D):
-            // resolve `IO::Handle`'s state-only methods (close/tell/eof/seek/
-            // opened/t and the Tier-1 setters/getters chomp/nl-out/out-buffer/
-            // encoding/native-descriptor) in the Interpreter through its own `io_handles`
-            // handle, *before* the generic native-method fallback below would
-            // otherwise pre-empt them. Returns `None` (falling through to that
-            // fallback unchanged) for any receiver/method/args it cannot handle
-            // natively, so this is behavior-invariant.
-            // User-subclassed IO::Handle (overrides WRITE/READ/EOF): route the
-            // high-level methods through the user methods before the native path.
-            if let Some(result) = self.try_user_io_handle_method(&target, method, &args) {
-                return result;
-            }
-            // `IO::Path.watch` and `IO::Notification::Change.IO`/`.gist` (#9586).
-            // Single impls shared with the interpreter's native-class dispatch.
-            if let Some(result) = self.try_io_notification_instance_method(&target, method) {
-                return result;
-            }
-            // Array-subclass instance delegation: when the class inherits from
-            // `Array` and the method isn't user-defined, delegate array methods
-            // (AT-POS/elems/List/...) to the backing `__mutsu_array_storage`.
-            // This mirrors the CallMethod-opcode delegation (vm_call_method_ops)
-            // so callers that route through this entry (e.g. index `$v[0]` →
-            // AT-POS) also reach the storage instead of returning Nil.
-            if !self.has_user_method(class, method)
-                && !Self::is_type_identity_method(method)
-                && let ValueView::Instance { attributes, .. } = target.view()
-                && attributes.contains_key(crate::symbol::wk::array_storage())
-                && self
-                    .mro_readonly(class)
-                    .iter()
-                    .any(|n| Self::is_positional_base(n))
+            if let Some(result) =
+                self.try_compiled_instance_special(&target, class, method_sym, &args)
             {
-                let storage = attributes
-                    .as_map()
-                    .get(crate::symbol::wk::array_storage())
-                    .cloned()
-                    .unwrap_or(Value::real_array(Vec::new()));
-                if let Some(native_result) = self.try_native_method(&storage, method_sym, &args) {
-                    self.dispatch.method_dispatch_pure = true;
-                    return native_result;
-                }
-            }
-            // Hash-subclass instance delegation: the Associative twin of the
-            // Array-subclass delegation just above — this is what makes a
-            // subscript read (`$h2<a>` → AT-KEY, see `vm_var_index_ops.rs`)
-            // on an `is Hash` Instance reach the backing
-            // `__mutsu_hash_storage` instead of returning Nil.
-            if let Some(result) = self.try_hash_storage_delegate(&target, method_sym, &args) {
-                self.dispatch.method_dispatch_pure = true;
-                return result;
-            }
-            // The QuantHash twin — see `vm_baggy_subclass_delegate.rs`.
-            if let Some(result) = self.try_baggy_storage_delegate(&target, method_sym, &args) {
-                self.dispatch.method_dispatch_pure = true;
-                return result;
-            }
-            // A `does Sequence` class with its own `iterator` — see
-            // `vm_sequence_role_delegate.rs`.
-            if let Some(result) = self.try_sequence_role_delegate(&target, method_sym, &args) {
-                self.dispatch.method_dispatch_pure = true;
                 return result;
             }
             // A user-defined subclass of a builtin type may override an inherited
@@ -385,6 +327,33 @@ impl Interpreter {
             // The user override must win, so do not take the native fork when the
             // class (via its MRO) provides its own method of this name.
             if self.is_native_method(class, method) && !self.has_user_method(class, method) {
+                // An internal method call can enter here without passing through
+                // CallMethod's native-row probe. Resolve a row for this built-in
+                // instance before entering the by-name interpreter carrier.
+                // A missing row (or one whose handler declines these arguments)
+                // still needs the class's native dispatcher below.
+                let positional_arity = args
+                    .iter()
+                    .filter(|arg| !arg.is_string_pair_value())
+                    .count();
+                if let Some(shape) = target.receiver_shape()
+                    && crate::builtins::method_table::resolve(
+                        crate::builtins::method_table::Receiver::instance(shape),
+                        method_sym,
+                        positional_arity,
+                    )
+                    .is_some()
+                    && let Some(native_result) = self.try_native_method(&target, method_sym, &args)
+                {
+                    self.dispatch.method_dispatch_pure = true;
+                    return native_result;
+                }
+                if let Some(native_result) =
+                    self.try_instance_native_owner_row(&target, class, method_sym, &args)
+                {
+                    self.dispatch.method_dispatch_pure = true;
+                    return native_result;
+                }
                 // TODO: compile to bytecode — Instance native-method fork (ledger §1).
                 crate::vm::vm_stats::record_method_fallback(method);
                 return loan_env!(self, call_method_with_values(target, method, args));
@@ -532,14 +501,13 @@ impl Interpreter {
             && !meta_method.is_empty()
             && meta_method != "name"
         {
-            // See `try_compiled_method_mut_or_interpret_sym_inner`: the HOW of
-            // the receiver is a reflection answer, not a method call.
-            let how = loan_env!(self, dispatch_how(&target, &[]))?;
-            let mut how_args = Vec::with_capacity(args.len() + 1);
-            let type_target =
-                crate::runtime::Interpreter::meta_call_type_target(&how, meta_method, &target);
-            how_args.push(type_target);
-            how_args.extend(args);
+            let (how, how_args) = self.prepare_compiled_caret_meta(&target, meta_method, args)?;
+            if let Some(result) = loan_env!(
+                self,
+                try_builtin_how_meta_lane(&how, meta_method, &how_args)
+            ) {
+                return result;
+            }
             // CARRIER: MOP dispatch through the receiver's HOW. See ledger §C.
             crate::vm::vm_stats::record_method_fallback(method);
             return loan_env!(self, call_method_with_values(how, meta_method, how_args));

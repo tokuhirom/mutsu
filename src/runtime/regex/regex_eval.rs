@@ -19,6 +19,35 @@ pub(super) struct InlineCodeOutcome {
 pub(super) const CODE_RAN_VAR: &str = "\u{0}code-ran";
 
 impl Interpreter {
+    /// Preserve a control signal or exception until the match entry point can
+    /// re-raise it after the regex engine unwinds.
+    // Cost: O(d) for a non-local return, d = live routine frames; O(1) otherwise.
+    pub(super) fn park_regex_code_error(&self, mut error: RuntimeError) {
+        if error.is_return()
+            && error.return_target_callable_id().is_none()
+            && self
+                .env()
+                .get_sym(Self::regex_routine_context_key())
+                .is_some_and(Value::truthy)
+        {
+            let target = self
+                .env()
+                .get_sym(Self::regex_return_target_key())
+                .and_then(|value| match value.view() {
+                    ValueView::Int(id) if id > 0 => Some(id as u64),
+                    _ => None,
+                });
+            if let Some(target) = target.filter(|id| self.return_target_is_live(*id)) {
+                error.set_return_target_callable_id(Some(target));
+            } else {
+                error = self.dead_return_error();
+            }
+        }
+        super::super::regex_parse::PENDING_REGEX_ERROR.with(|slot| {
+            slot.borrow_mut().get_or_insert(error);
+        });
+    }
+
     /// Parse a main-slang code string embedded in a regex (`{ … }` block,
     /// `<?{ … }>` assertion, `<{ … }>` interpolation, `** {code}` quantifier,
     /// `:my` declaration) through the thread-local `REGEX_CODE_PARSE_CACHE`.
@@ -99,7 +128,7 @@ impl Interpreter {
         // its parse-cache id.
         let val = if let Some(body) = parsed_body {
             self.run_regex_sub_eval(env, None, |interp| {
-                interp.eval_block_value_cached_for_site(body, None, None)
+                interp.eval_block_value_cached_for_site(body)
             })
         } else {
             let (stmts, id) = self.parse_regex_code_cached_with_id(code)?;
@@ -109,7 +138,10 @@ impl Interpreter {
         };
         let val = match val {
             Ok(v) => v,
-            Err(e) => e.return_value?,
+            Err(e) => {
+                self.park_regex_code_error(e);
+                return None;
+            }
         };
         match val.view() {
             ValueView::Regex(pat) => Some(pat.to_string()),
@@ -524,21 +556,12 @@ impl Interpreter {
                 None => self.env.remove_sym(k),
             };
         }
-        // A genuine exception (`die`) inside an embedded `{ … }` / `<?{ … }>`
-        // block propagates out of the whole match in Rakudo — it is not a
-        // mismatch. Park it in the pending slot; the match-entry points
-        // (smartmatch, Grammar.parse, m//) re-raise it after the engine unwinds.
+        // Exceptions and non-local returns leave the match. The regex engine
+        // unwinds first; its entry point then re-raises the parked signal.
         let value = match result {
             Ok(v) => Some(v),
             Err(e) => {
-                if e.return_value.is_none() {
-                    super::super::regex_parse::PENDING_REGEX_ERROR.with(|slot| {
-                        let mut slot = slot.borrow_mut();
-                        if slot.is_none() {
-                            *slot = Some(e);
-                        }
-                    });
-                }
+                self.park_regex_code_error(e);
                 None
             }
         };

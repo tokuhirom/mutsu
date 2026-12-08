@@ -352,8 +352,8 @@ impl Interpreter {
                 *ip += 1;
             }
             // -- Constants (`LoadConst` is answered by `exec_one_front`) --
-            // Cost: O(c), c = captured names (one scope-map insert, and a name copy, each);
-            // O(1) (one payload allocation) for a literal that captures nothing.
+            // Cost: O(c + p), c = captured names, p = declaring package length;
+            // O(1) for a literal with no embedded code or captures.
             // What the pattern text says is settled once per chunk
             // (`regex_literal_facts`).
             OpCode::LoadRegexClosure {
@@ -3082,22 +3082,50 @@ impl Interpreter {
                 self.stack.push(deitemized);
                 *ip += 1;
             }
-            // Cost: O(1) (one env probe; an Instance/Mixin operand adds a method-table probe).
-            OpCode::ItemizeVar(name_idx) => {
+            // Cost: O(1) (one slot-tag or env probe; an Instance/Mixin operand adds a method-table probe).
+            OpCode::ItemizeVar { name_idx, slot } => {
                 // Itemize a scalar variable's value for `@a = $var`, UNLESS the
                 // scalar was bound (`:=`) to a Positional. A bound scalar is not
                 // a Scalar container, so its value must flatten on `@`-assignment.
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                let is_bound_decont = if self.bound_decont_active().get() {
-                    let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
-                    let key = MetaNs::BoundDecont.key_for_str(var_name);
-                    matches!(
-                        self.env().get_sym(key).map(Value::view),
-                        Some(ValueView::Bool(true))
-                    )
-                } else {
-                    false
-                } || {
+                // A slot-only local already carries the answer on its value:
+                // `=` itemizes an Array/Hash, while `:=` keeps the aggregate
+                // unitemized. The tag travels with snapshots and cross-frame
+                // writes, so no second mutable cache can go stale. Other
+                // value kinds and names still use the env marker.
+                let is_bound_decont = (self.bound_decont_active().get() && {
+                    let slot_answer = (*slot)
+                        .filter(|slot| code.lean_bound_decont_slot(*slot as usize))
+                        .and_then(|slot| self.locals.get(slot as usize))
+                        .and_then(|holder| match holder.view() {
+                            ValueView::Array(_, kind) => Some(!kind.is_itemized()),
+                            ValueView::Hash(_) => Some(!holder.hash_is_itemized()),
+                            ValueView::ContainerRef(cell) => {
+                                let inner = cell.load();
+                                match inner.view() {
+                                    ValueView::Array(_, kind) => Some(
+                                        !holder.container_ref_is_itemized() && !kind.is_itemized(),
+                                    ),
+                                    ValueView::Hash(_) => Some(
+                                        !holder.container_ref_is_itemized()
+                                            && !inner.hash_is_itemized(),
+                                    ),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        });
+                    if let Some(active) = slot_answer {
+                        active
+                    } else {
+                        let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
+                        let key = MetaNs::BoundDecont.key_for_str(var_name);
+                        matches!(
+                            self.env().get_sym(key).map(Value::view),
+                            Some(ValueView::Bool(true))
+                        )
+                    }
+                }) || {
                     // A process-level dynamic bound with `PROCESS::<$X> := v`
                     // has no container, from whichever frame it is read.
                     let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
@@ -5835,6 +5863,26 @@ impl Interpreter {
             }
 
             // -- Given/When/Default --
+            // Cost: O(1) amortized, one topic scope record and a slot store.
+            OpCode::GivenEnter {
+                slot,
+                topic_readonly,
+                tagged_source,
+            } => {
+                self.sync_source_line(code, *ip);
+                if !*tagged_source {
+                    self.topic_state.container_ref_var = None;
+                }
+                let topic_readonly = *topic_readonly
+                    || (*tagged_source && self.topic_state.container_ref_var.is_none());
+                self.exec_inline_given_enter(code, *slot, topic_readonly);
+                *ip += 1;
+            }
+            // Cost: O(1) amortized, one topic scope record and a slot clear.
+            OpCode::GivenLeave => {
+                self.exec_inline_given_leave();
+                *ip += 1;
+            }
             // Cost: O(1) plus the body.
             OpCode::Given {
                 body_end,
@@ -5926,6 +5974,7 @@ impl Interpreter {
                 is_bare_block,
                 traps,
                 decay_failure,
+                ..
             } => {
                 self.sync_source_line(code, *ip);
                 self.exec_try_catch_op(
@@ -6526,7 +6575,7 @@ impl Interpreter {
             }
 
             // -- CHECK Phaser scope --
-            // Cost: O(1).
+            // Cost: O(1) expected.
             OpCode::CheckPhaserStart {
                 is_begin,
                 scope,
@@ -6544,6 +6593,8 @@ impl Interpreter {
                     return Ok(());
                 }
                 self.sync_source_line(code, *ip);
+                let saved_error = self.env_mut().begin_phaser_error_var();
+                self.control.check_phaser_error_values.push(saved_error);
                 self.control.check_phaser_depth += 1;
                 self.control
                     .check_phaser_kinds
@@ -6558,8 +6609,11 @@ impl Interpreter {
                 self.begin_time_enter();
                 *ip += 1;
             }
-            // Cost: O(1).
+            // Cost: O(1) expected.
             OpCode::CheckPhaserEnd => {
+                if let Some(saved) = self.control.check_phaser_error_values.pop() {
+                    self.env_mut().end_phaser_error_var(saved);
+                }
                 self.control.check_phaser_depth = self.control.check_phaser_depth.saturating_sub(1);
                 self.control.check_phaser_kinds.pop();
                 self.control.check_phaser_scopes.pop();

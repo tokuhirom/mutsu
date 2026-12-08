@@ -434,7 +434,7 @@ impl Interpreter {
         // `CompiledCode` falls back to sampling the stack.
         let lexically_in_routine = data.compiled_code.as_deref().map_or_else(
             || !self.routine_stack.is_empty(),
-            |origin| super::resolution_eval::BlockRoutineness::of_code(origin).lexically_in_routine,
+            |origin| origin.lexically_in_routine || origin.is_routine,
         );
         let key = data.compiled_code.as_ref().map(|cc| MapGrepCacheKey {
             origin: cc.clone(),

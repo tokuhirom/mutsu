@@ -389,7 +389,7 @@ impl Interpreter {
                 .collect();
             for def in self.resolve_token_defs_in_pkg(name, pkg) {
                 let mut positional_idx = 0usize;
-                for pd in &def.param_defs {
+                for pd in def.param_defs.iter() {
                     if !pd.named {
                         if pd.is_invocant || pd.slurpy {
                             continue;

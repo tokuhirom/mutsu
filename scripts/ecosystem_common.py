@@ -266,6 +266,7 @@ class Index:
 
     def __init__(self, targets: dict, dists: dict, provides: dict, snapshot: dict):
         self.targets = targets
+        self.rea_targets = {}
         self.dists = dists
         self.provides = provides
         self.snapshot = snapshot
@@ -330,7 +331,15 @@ def load_index(cache_dir: str = CACHE_DIR, *, refresh: bool = False,
         all_entries.extend(rea)
     provides = _provides_by_module(all_entries)
     snapshot["modules"] = len(provides)
-    return Index(targets, dists, provides, snapshot)
+    index = Index(targets, dists, provides, snapshot)
+    if with_rea:
+        rea_targets = _latest_by_name(rea)
+        index.rea_targets = {name: entry for name, entry in rea_targets.items()
+                             if name not in targets}
+        index.rea_members = set(rea_targets)
+    else:
+        index.rea_members = set()
+    return index
 
 
 # --- tarball cache -----------------------------------------------------------
@@ -407,6 +416,47 @@ def read_meta6(root: str) -> dict | None:
             return json.load(fh)
     except Exception:
         return None
+
+
+def provides_overlay(root: str, overlay: str) -> str | None:
+    """Expose META6 `provides` at ordinary module paths for a flat -I run.
+
+    The overlay is private to one sweep run. It never changes the extracted
+    distribution or the shared dependency cache, and both interpreters receive
+    its path at the same position in their -I lists.
+    """
+    meta = read_meta6(root) or {}
+    provides = meta.get("provides") or {}
+    if not isinstance(provides, dict):
+        raise ValueError("META6 provides must be an object")
+    root_real = os.path.realpath(root)
+    added = False
+    for module, relative in sorted(provides.items()):
+        if (not isinstance(module, str) or not module
+                or any(not part or part in (".", "..") or "/" in part or "\\" in part
+                       for part in module.split("::"))):
+            raise ValueError(f"invalid META6 provides module: {module!r}")
+        if not isinstance(relative, str) or os.path.isabs(relative):
+            raise ValueError(f"invalid META6 provides path: {relative!r}")
+        source = os.path.realpath(os.path.join(root, relative))
+        if os.path.commonpath((root_real, source)) != root_real:
+            raise ValueError(f"META6 provides path escapes distribution: {relative!r}")
+        if not os.path.isfile(source):
+            continue
+        suffix = os.path.splitext(source)[1]
+        if suffix not in (".rakumod", ".pm6", ".pm", ".raku"):
+            continue
+        # mutsu's -I loader searches .rakumod/.pm6/.pm; an installed repo can
+        # also register a .raku source through META6.
+        search_suffix = ".rakumod" if suffix == ".raku" else suffix
+        standard = os.path.join("lib", *module.split("::")) + search_suffix
+        if os.path.normpath(relative) == standard:
+            continue
+        destination = os.path.join(overlay, *module.split("::")) + search_suffix
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        os.symlink(source, destination)
+        added = True
+    return overlay if added else None
 
 
 def find_test_files(root: str, *, include_xt: bool = False) -> list[str]:

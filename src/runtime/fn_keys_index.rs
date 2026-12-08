@@ -29,7 +29,7 @@
 //! that looks up two or more names pays for one full pass instead of one scan
 //! per name.
 
-use super::dispatch_resolve::function_key_base_name;
+use super::dispatch_resolve::{function_key_base_name, function_key_base_sym};
 use super::*;
 
 /// Completeness bookkeeping for `Interpreter::fn_keys_by_base`.
@@ -99,12 +99,8 @@ impl Interpreter {
         // ordinary unqualified case, as in `fn_keys_for_base_sym`): interning
         // here would be one more intern per call, which
         // `tests/named_call_intern_budget.rs` budgets.
-        let base = function_key_base_name(name);
-        let base_sym = if base.len() == name.len() {
-            name_sym
-        } else {
-            Symbol::intern(base)
-        };
+        let base_sym = function_key_base_sym(name_sym);
+        let base = base_sym.as_str();
         // The version is read BEFORE the scan: a write racing in between
         // leaves a memo under the older version, which just audits again.
         let version = self.routines().functions_version();
@@ -137,10 +133,11 @@ impl Interpreter {
 
     /// Drop `key`'s base-name entry from the index; on a complete index, mark
     /// the base name dirty so its next lookup refills it.
-    // Cost: O(m), m = key bytes (base-name reduction, intern, two hash probes).
+    // Cost: O(1) on a memo hit (base symbol and two hash probes); O(m) on
+    // the first ask for this key, m = key bytes.
     pub(crate) fn evict_fn_keys_base(&mut self, key: Symbol) -> bool {
-        let base = function_key_base_name(key.as_str());
-        let base_sym = Symbol::intern(base);
+        let base_sym = function_key_base_sym(key);
+        let base = base_sym.as_str();
         self.dispatch.fn_family_gens.bump(base_sym);
         let evicted = self.dispatch.fn_keys_by_base.remove(&base_sym).is_some();
         if self.dispatch.fn_keys_index.complete {
@@ -327,7 +324,8 @@ impl Interpreter {
         let mut keys: Vec<Symbol> = crate::qualified_tail_index::names_ending_in(base)
             .into_iter()
             .filter(|key| {
-                registry.functions.contains_key(key) && function_key_base_name(key.as_str()) == base
+                registry.functions.contains_key(key)
+                    && function_key_base_sym(*key).as_str() == base
             })
             .collect();
         if let Some(unqualified) = self.dispatch.fn_keys_index.unqualified_by_base.get(base) {
@@ -346,36 +344,37 @@ impl Interpreter {
     /// complete. A base name in `only` with no keys gets an empty entry.
     // Cost: O(r), r = registered functions.
     fn build_fn_keys_index(&mut self, only: Option<&rustc_hash::FxHashSet<&'static str>>) {
-        let mut by_base: rustc_hash::FxHashMap<&'static str, Vec<Symbol>> = Default::default();
+        let mut by_base: rustc_hash::FxHashMap<Symbol, Vec<Symbol>> = Default::default();
         let mut unqualified: rustc_hash::FxHashMap<&'static str, rustc_hash::FxHashSet<Symbol>> =
             Default::default();
         if let Some(only) = only {
             for base in only {
-                by_base.insert(base, Vec::new());
+                by_base.insert(Symbol::intern(base), Vec::new());
             }
         }
         {
             let registry = self.routines();
             crate::vm::vm_stats::record_fn_keys_base_scan(registry.functions.len());
             for key in registry.functions.keys() {
-                let base = function_key_base_name(key.as_str());
+                let base_sym = function_key_base_sym(*key);
+                let base = base_sym.as_str();
                 if !crate::qualified::is_qualified(*key) {
                     unqualified.entry(base).or_default().insert(*key);
                 }
                 match only {
                     Some(_) => {
-                        if let Some(keys) = by_base.get_mut(base) {
+                        if let Some(keys) = by_base.get_mut(&base_sym) {
                             keys.push(*key);
                         }
                     }
-                    None => by_base.entry(base).or_default().push(*key),
+                    None => by_base.entry(base_sym).or_default().push(*key),
                 }
             }
         }
         for (base, keys) in by_base {
             self.dispatch
                 .fn_keys_by_base
-                .insert(Symbol::intern(base), Arc::from(keys));
+                .insert(base, Arc::from(keys));
         }
         // A partial pass (`only`) still visits every key, so it re-derives
         // the unqualified-key record for the whole map too.

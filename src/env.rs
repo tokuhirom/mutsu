@@ -32,7 +32,6 @@ mod routine_owned;
 pub(crate) use routine_owned::SavedMatchVar;
 mod seeded_overlay;
 pub(crate) mod static_link;
-use static_link::same_variable;
 pub(crate) use static_link::{
     OuterScope, lexically_scoped_name, with_static_links_honoured, with_static_links_suppressed,
 };
@@ -218,6 +217,24 @@ pub(crate) fn is_plain_user_lexical(name: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// User lexical names that a selected EVAL context may carry. An uppercase
+/// initial can name a scalar, array, hash or code lexical as well as a type;
+/// all of them belong to the selected static scope. Qualified names are
+/// package bindings and retain their ordinary package resolution.
+#[inline]
+pub(crate) fn is_eval_context_lexical(name: &str) -> bool {
+    if crate::qualified::is_qualified_str(name) {
+        return false;
+    }
+    if is_plain_user_lexical(name) {
+        return true;
+    }
+    name.trim_start_matches(['$', '@', '%', '&', '\\'])
+        .chars()
+        .next()
+        .is_some_and(char::is_uppercase)
 }
 
 /// [`is_plain_user_lexical`], also accepting an uppercase-initial term key
@@ -2829,107 +2846,6 @@ impl Env {
         self.walk_with_fallback(key, None)
     }
 
-    /// [`Self::get_sym_with_fallback`]'s walk. With `follow`, `key` is the
-    /// record of the variable `follow` and the walk ends at the running
-    /// routine's frame root (see `env::record_lookup`).
-    fn walk_with_fallback(&self, key: Symbol, follow: Option<Symbol>) -> Option<&Value> {
-        let mut cur = self;
-        // Tail-most wins, so keep overwriting: a closure created inside another
-        // closure's body chains over it, and the outer capture is the enclosing
-        // lexical scope of the inner one.
-        let mut found = None;
-        // Only the frame the lookup starts in has a say in where its lexicals
-        // continue: its root is the first one the walk meets. A caller
-        // frame's static link describes the caller's scope, not this one's, so
-        // a closure called from a linked routine still walks on past it.
-        let mut origin_root_seen = false;
-        loop {
-            if let Some(v) = cur.inner.get(&key) {
-                return Some(v);
-            }
-            if cur.is_tombstoned(key) {
-                return None;
-            }
-            if let Some(fb) = &cur.fallback {
-                // A layered capture's own system-name layers resolve above
-                // the base, as its flat copy did (`Layer::above_base`). Only
-                // a flat env -- the chain's tail -- carries them.
-                if fb.has_above_base()
-                    && cur.parent.is_none()
-                    && let Some(v) = fb.get_above_base(&key)
-                {
-                    return Some(v);
-                }
-                if let Some(v) = fb.get_below_base(&key) {
-                    found = Some(v);
-                }
-            }
-            if cur.frame_root && !origin_root_seen {
-                origin_root_seen = true;
-                if let Some(v) = cur.static_capture_hit(key) {
-                    return Some(v);
-                }
-                if cur.static_hides(key) {
-                    // A program-scope binding the running code cannot see:
-                    // the lookup ends with what a capture gave (#13604).
-                    return found;
-                }
-                if let Some(v) = cur.closure_outer_hit(key) {
-                    return Some(v);
-                }
-                if cur.closure_outer_ends(key) {
-                    return found;
-                }
-                // A closure whose capture holds the variable takes the
-                // variable's record from that capture too, never from the
-                // frames that happen to call it (ADR-13757).
-                if let Some(subject) = key.shadow_meta_subject()
-                    && cur
-                        .fallback
-                        .as_deref()
-                        .is_some_and(|fb| fb.get(&subject).is_some())
-                {
-                    return found;
-                }
-                // A variable's record follows the variable: it takes the link
-                // only when the program scope binds the variable and the frame
-                // either does not or holds that same container (an element
-                // store seeds a captured cell's container under its name). A
-                // record of a variable the frame binds to something else (a
-                // sigilless alias's mirror) or does not bind yet keeps the
-                // walk it had; the running code's own untyped locals no
-                // longer ask (`DeclaredConstraint::Untyped`, ADR-13757).
-                if let Some(outer) = cur.static_skip(key)
-                    && key.shadow_meta_subject().is_none_or(|subject| {
-                        outer.get_sym(subject).is_some_and(|theirs| {
-                            self.get_sym_in_frame(subject)
-                                .is_none_or(|mine| same_variable(mine, theirs))
-                        })
-                    })
-                {
-                    cur = outer;
-                    continue;
-                }
-                // A routine's record is the variable's own, and the variable is
-                // not reached through the frames that called it (ADR-13757
-                // step 4): a caller's `my Int @x` says nothing about this
-                // code's `@x`. A sigilless alias parameter carries its
-                // source's record under its own name (the binder writes it,
-                // `alias_param_declared_type`). A frame with no outer of its
-                // own is a block or closure running inside the frame below it,
-                // whose records are its scope, so those keep the walk.
-                if follow.is_some() && cur.has_static_outer() {
-                    return found;
-                }
-            }
-            match &cur.parent {
-                Some(parent) => cur = parent,
-                None => break,
-            }
-        }
-        cur.base_get(key).or(found)
-    }
-
     /// Whether this frame root has a lexical outer of its own (a static link
     /// or the program scope) that its caller frames are not part of. A frame
     /// without one is a closure or block whose lexical outer IS the frame that
@@ -3299,18 +3215,32 @@ impl Env {
         self.remove_sym(Symbol::intern(key))
     }
 
-    /// Drop this tier's own entry for `key` so that whatever the parent chain
-    /// or base tier holds shows through again. Unlike [`Self::remove_sym`]
-    /// there is no tombstone: the name stays visible, it just is no longer
-    /// shadowed by (and no longer a write of) this frame.
+    /// Drop this tier's own entry or tombstone for `key` so that whatever the
+    /// parent chain or base tier holds shows through again. Unlike
+    /// [`Self::remove_sym`] the name is no longer deleted in this scope.
     // Cost: O(1) expected.
     pub fn unshadow_sym(&mut self, key: Symbol) {
-        if !self.inner.contains_key(&key) {
+        if !self.inner.contains_key(&key) && !self.is_tombstoned(key) {
             return;
         }
         self.note_frame_write(key);
-        self.cow_mut().remove(&key);
+        if self.inner.contains_key(&key) {
+            self.cow_mut().remove(&key);
+        }
         self.untombstone(key);
+    }
+
+    /// Hide a lexical that belongs to a deeper source scope while a handler
+    /// executes with the environment captured at its installation site.
+    /// Unlike `remove_sym`, the mask is needed even when the captured parent
+    /// has no such key: a static fallback may otherwise find the later binding.
+    // Cost: O(1) expected.
+    pub(crate) fn mask_sym(&mut self, key: Symbol) {
+        crate::symbol::mark_tier_key(key);
+        self.cow_mut().remove(&key);
+        self.tombstones
+            .get_or_insert_with(Default::default)
+            .insert(key);
     }
 
     pub fn remove_sym(&mut self, key: Symbol) -> Option<Value> {
@@ -3836,6 +3766,18 @@ mod tests {
 
     fn s(name: &str) -> Symbol {
         Symbol::intern(name)
+    }
+
+    #[test]
+    fn unshadow_clears_a_tombstone_without_an_overlay_value() {
+        let key = s("inline_temporary_parent_key");
+        let mut parent = Env::new();
+        parent.insert_sym(key, Value::int(7));
+        let mut frame = Env::scoped_child(parent);
+        assert_eq!(frame.remove_sym(key), Some(Value::int(7)));
+        assert_eq!(frame.get_sym(key), None);
+        frame.unshadow_sym(key);
+        assert_eq!(frame.get_sym(key), Some(&Value::int(7)));
     }
 
     #[test]

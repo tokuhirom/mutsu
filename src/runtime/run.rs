@@ -599,7 +599,9 @@ impl Interpreter {
         // script itself.
         let saved_source_file = crate::parser::set_parser_source_file(Some(source_file));
         // The parse loads each `use`d module as it reaches it (ADR-17558).
-        let unit_parse = crate::unit_source_text::UnitParseGuard::enter();
+        let unit_parse = crate::unit_source_text::UnitParseGuard::enter(
+            self.module.preload_modules.is_empty(),
+        );
         let parse_result =
             self.parse_program_with_loader(|| {
                 crate::parse_dispatch::parse_compilation_unit_of(&preprocessed)
@@ -1218,7 +1220,9 @@ impl Interpreter {
         plan: Option<crate::runtime::begin_replay::Plan>,
     ) -> Result<(), RuntimeError> {
         let guard = crate::runtime::begin_replay::begin_mainline(code, plan);
+        let parent_twins = self.begin_multi_twin_mainline(code);
         let ran = self.run_compiled_block_raw(code, fns);
+        self.end_multi_twin_mainline(code, parent_twins);
         guard.finish(ran.is_ok());
         ran
     }

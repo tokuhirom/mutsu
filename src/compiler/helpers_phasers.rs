@@ -802,6 +802,13 @@ impl Compiler {
             loop_body.push(Stmt::Expr(Expr::Var(capture_var)));
         }
 
+        // Leave the original declarations visible to the tail-value lowering
+        // above. The capture does not change the value a loop collects.
+        let mut last_state_bindings = Vec::new();
+        if !last_ph.is_empty() {
+            self.capture_loop_last_state(&mut loop_body, &mut pre, &mut last_state_bindings);
+        }
+
         if !last_param_copies.is_empty() {
             let mut scoped = Vec::new();
             for (param, tmp) in &last_param_copies {
@@ -837,9 +844,13 @@ impl Compiler {
                 is_statement_modifier: false,
                 with_kind: None,
             };
+            // The branch owns the state aliases; the given only supplies the
+            // last topic. A bound aggregate at the head of a given body would
+            // be interpreted as its pointy parameter.
+            last_state_bindings.push(given_stmt);
             vec![Stmt::If {
                 cond: Expr::Var(ran_var),
-                then_branch: vec![given_stmt],
+                then_branch: last_state_bindings,
                 else_branch: Vec::new(),
                 binding_var: None,
                 is_statement_modifier: false,

@@ -262,3 +262,23 @@ tested by setting the limit. `MUTSU_USER_THREAD_LIMIT=N` injects it instead, the
 `EAGAIN` once `N` are alive. It can only refuse more than the OS would.
 
 Pinned by `t/concurrency/thread-lock/pool-helps-refused-thread.t`.
+
+## 8. Refinement (2026-12-07, #20383): optional growth leaves room for runnable tasks
+
+The D1 half-limit budget covers every user-thread stack and growable segment.
+It was too large as an allowance for *optional pool growth*. A debug worker
+under `ulimit -v 1500000` starts with a 16 MiB stack (ADR-17392), so the
+budget admitted about 46 worker stacks, more than the pool's soft cap on the
+measured box, while 3,000 parked `start` tasks resumed together.
+The tasks' saved frames and interpreter contexts still need heap space.
+The process reached the parked point at about 0.7 GB of virtual size with only
+6-7 threads, then aborted on a four-byte allocation during the resume burst.
+
+Optional growth now reserves against **half the D1 budget**, one quarter of
+the soft address-space limit by default. Required threads and stack segments
+still use D1's half-limit budget, and a user-supplied
+`MUTSU_STACK_BUDGET_MB` remains the budget for both paths. With the equivalent
+375 MiB optional limit, the same debug binary completed the 3,000 tasks at
+about 1.10 GB peak virtual size and 26 threads. The existing assertion 2 in
+`t/concurrency/parked-await-releases-worker.t` checks the whole park/resume
+cycle under the limit.

@@ -1558,11 +1558,9 @@ impl Interpreter {
         };
         // A different pattern from `parsed`: its derived analyses (the compiled
         // program among them, which bakes in the `$` anchor) are its own.
-        let probe = RegexPattern {
-            anchor_end: false,
-            derived: Default::default(),
-            ..(*parsed).clone()
-        };
+        let mut syntax = parsed.syntax.clone();
+        syntax.anchor_end = false;
+        let probe = RegexPattern::from_syntax(syntax);
         let chars: Vec<char> = text.chars().collect();
         let pkg = self.current_package_sym();
         self.regex_match_ends_from_caps_in_pkg(&probe, &chars, 0, pkg)

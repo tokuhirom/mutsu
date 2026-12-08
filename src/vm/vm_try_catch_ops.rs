@@ -161,7 +161,7 @@ impl Interpreter {
             let token = self.control.catch_handler_seq;
             self.push_control_handler(
                 code,
-                (control_begin, end),
+                (try_ip, control_begin, end),
                 resume_safe,
                 control_handles_take,
                 token,
@@ -185,6 +185,7 @@ impl Interpreter {
             let token = self.control.catch_handler_seq;
             self.push_catch_handler(
                 code,
+                try_ip,
                 token,
                 (has_catch && explicit_catch).then_some((catch_begin, control_begin)),
                 compiled_fns,
@@ -601,7 +602,7 @@ impl Interpreter {
                             if let Some(token) = control_token {
                                 self.push_control_handler(
                                     code,
-                                    (control_begin, end),
+                                    (try_ip, control_begin, end),
                                     resume_safe,
                                     control_handles_take,
                                     token,
@@ -614,6 +615,7 @@ impl Interpreter {
                             if let Some(token) = catch_token {
                                 self.push_catch_handler(
                                     code,
+                                    try_ip,
                                     token,
                                     (catch_begin < control_begin && explicit_catch)
                                         .then_some((catch_begin, control_begin)),
@@ -749,6 +751,7 @@ impl Interpreter {
     fn push_catch_handler(
         &mut self,
         code: &CompiledCode,
+        try_ip: usize,
         token: u64,
         catch_range: Option<(usize, usize)>,
         compiled_fns: &CompiledFns,
@@ -759,13 +762,28 @@ impl Interpreter {
             control_begin,
             compiled_fns: self.shared_fns_snapshot(compiled_fns),
         });
-        self.push_catch_handler_entry(token, handler);
+        let installing_scope = catch_range.and_then(|_| match &code.ops[try_ip] {
+            OpCode::TryCatch {
+                visible_locals,
+                reflective_catch: true,
+                ..
+            } => Some(crate::vm::HandlerInstallScope {
+                base: self.locals.base(),
+                depth: self.call_frames.len(),
+                env: self.env().clone(),
+                visible_locals: visible_locals.clone(),
+                reflective_names: true,
+            }),
+            _ => None,
+        });
+        self.push_catch_handler_entry(token, handler, installing_scope);
     }
 
     fn push_catch_handler_entry(
         &mut self,
         token: u64,
         handler: Option<crate::vm::CatchHandlerCode>,
+        installing_scope: Option<crate::vm::HandlerInstallScope>,
     ) {
         let return_target = handler
             .as_ref()
@@ -777,6 +795,7 @@ impl Interpreter {
                 installing_code: self.current_code,
                 installing_base: self.locals.base(),
                 installing_call_depth: self.call_frames.len(),
+                installing_scope,
                 installing_routine_depth: self.routine_stack_len(),
                 installing_method_depth: self.method_class_depth(),
                 return_target,
@@ -794,7 +813,7 @@ impl Interpreter {
     pub(crate) fn push_catch_marker(&mut self) {
         self.control.catch_handler_seq += 1;
         let token = self.control.catch_handler_seq;
-        self.push_catch_handler_entry(token, None);
+        self.push_catch_handler_entry(token, None, None);
     }
 
     /// Run `f` behind a catch marker ([`Self::push_catch_marker`]): for Rust

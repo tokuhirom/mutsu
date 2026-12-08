@@ -455,7 +455,7 @@ impl Interpreter {
                         // rakudo, rather than spliced (#18925). The parse-time
                         // validator already refuses it in a literal pattern;
                         // this covers a pattern built at run time.
-                        if let Some(err) = super::regex_dollar_brace::obsolete_braced_name(
+                        if let Some(err) = crate::regex_syntax::obsolete_braced_name(
                             &name,
                             quotes.inside_double(&chars, i),
                         ) {

@@ -132,3 +132,19 @@ Slices 1 and 2 are refinements of ADR-17558's own rules. Slices 3 to 5 are what 
 - Does adoption need anything new for a `state` variable, or a typed container whose type is a
   class declared later in the unit? Today both make the `BEGIN` refuse. The ADR keeps them refused
   until a measured case needs them.
+
+## 6. Declarative role composition slice (2026-12-06)
+
+A top-level, non-parametric role with a purely declarative body composes when
+the program parser closes it. A following `BEGIN` can inspect the role and its
+methods before the rest of the unit parses. The unit retains the role's identity
+and installs its own compiled method bodies, which capture the unit's lexical
+scope. Role group candidates are matched by declaration site and role identity,
+then restored to source order when the unit reaches the declaration.
+
+`t/oo/role/begin-composes-role-at-parse-time.t` pins visibility before a later
+syntax error, method captures, and role-group candidate separation. The role
+suite also verifies candidate ordering and composition. Roles with
+non-declarative bodies or parameter lists still follow the unit's existing
+registration path. The remaining parse-time `BEGIN` refusals stay tracked on
+[#20166](https://github.com/tokuhirom/mutsu/issues/20166).

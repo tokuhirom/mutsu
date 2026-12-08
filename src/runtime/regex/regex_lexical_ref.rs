@@ -126,7 +126,10 @@ impl Interpreter {
             interp.eval_block_value_cached(&stmts, id)
         }) {
             Ok(v) => v,
-            Err(e) => e.return_value?,
+            Err(e) => {
+                self.park_regex_code_error(e);
+                return None;
+            }
         }
         .into_deref();
         match value.view() {
@@ -192,7 +195,7 @@ impl Interpreter {
         let pattern = pattern?;
         let parsed = self.parse_candidate_in_pkg(&pattern, pkg)?;
         Some(std::sync::Arc::new(
-            super::regex_token_candidates::TokenCandidates::new(vec![(parsed, pkg, None)]),
+            super::regex_token_candidates::TokenCandidates::new(vec![(parsed, pkg, pkg, None)]),
         ))
     }
 

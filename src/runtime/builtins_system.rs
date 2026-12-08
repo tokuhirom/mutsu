@@ -79,7 +79,9 @@ where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
-    use crate::runtime::stack_budget::{initial_stack_bytes, reserve_over_budget, try_reserve};
+    use crate::runtime::stack_budget::{
+        initial_stack_bytes, reserve_over_budget, try_reserve, try_reserve_optional,
+    };
     // An injected `ulimit -u` refuses the thread before any stack is tried;
     // the slot lives as long as the thread's body.
     let thread_slot = crate::runtime::user_thread_limit::take_slot().map_err(SpawnError::Os)?;
@@ -97,7 +99,11 @@ where
     // when the address space is unlimited, and otherwise a small one that
     // grows in segments as deep as it recurses (ADR-17392).
     let size = initial_stack_bytes();
-    if let Some(reservation) = try_reserve(size) {
+    let reservation = match policy {
+        StackPolicy::Budgeted => try_reserve_optional(size),
+        StackPolicy::Required => try_reserve(size),
+    };
+    if let Some(reservation) = reservation {
         match spawn_registered_thread(name, Some(reservation), slot.clone()) {
             Ok(handle) => return Ok(handle),
             Err(e) => last_os_error = Some(e),

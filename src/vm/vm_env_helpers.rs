@@ -2,12 +2,12 @@ use super::*;
 use crate::meta_ns::MetaNs;
 
 impl Interpreter {
-    /// The compile-time `$*CU`: the unit's tree parsed from its source text
-    /// now, with the search paths its `use` lines were scanned with, so a class
+    /// The compile-time `$*CU`: the unit's retained parser tree converted
+    /// with the search paths its `use` lines were scanned with, so a class
     /// an earlier `use` imported is a type and not a call (`Sum.()`). While
     /// the program's parse runs, the pending compunit the parse fills.
-    // Cost: O(n), n = the unit's source text (parsed per call); O(1) while
-    // the program's parse runs.
+    // Cost: O(n * d) on first read, O(1) later; n = unit tree size,
+    // d = scope depth. A unit without a retained tree also pays parse cost.
     pub(crate) fn compile_time_cu_value(&self) -> Option<Value> {
         // A `BEGIN` the program's parse runs, in the program's unit (not a
         // module the parse loads): the unit's tree does not exist yet, and its
@@ -147,6 +147,7 @@ impl Interpreter {
             saved_locals_base: Some(self.locals.push_frame(0)),
             saved_spill: self.take_call_frame_spill(),
             saved_stack_depth: self.stack.len(),
+            saved_inline_given_depth: self.topic_state.inline_given_scopes.len(),
             saved_loop_local_vars: Some(self.topic_state.loop_local_vars.push_frame()),
             saved_loop_local_saved_env: Some(self.topic_state.loop_local_saved_env.push_frame()),
             saved_block_declared_vars: Some(self.lexicals.block_declared_vars.push_frame()),
@@ -178,6 +179,7 @@ impl Interpreter {
             saved_locals_base: Some(self.locals.push_frame(0)),
             saved_spill: self.take_call_frame_spill(),
             saved_stack_depth: self.stack.len(),
+            saved_inline_given_depth: self.topic_state.inline_given_scopes.len(),
             saved_loop_local_vars: Some(self.topic_state.loop_local_vars.push_frame()),
             saved_loop_local_saved_env: Some(self.topic_state.loop_local_saved_env.push_frame()),
             saved_block_declared_vars: Some(self.lexicals.block_declared_vars.push_frame()),
@@ -202,6 +204,7 @@ impl Interpreter {
             .call_frames
             .pop()
             .expect("pop_call_frame: no frame to pop");
+        self.unwind_inline_given_scopes(frame.saved_inline_given_depth);
         self.cur_source_line = frame.saved_cur_line;
         if let Some(caller) = frame.saved_locals_base.take() {
             self.locals.pop_frame(caller);
@@ -1086,6 +1089,20 @@ impl Interpreter {
     /// for it. Asking the symbol whether the name is qualified is a memoized
     /// flag read.
     pub(crate) fn unit_lexical_slot(&self, name: &str, name_sym: Option<Symbol>) -> Option<Value> {
+        // An EVAL mainline resolves a name from the lexical frame selected at
+        // its call site. A same-named file lexical belongs to an outer scope
+        // and must not intercept either the read or the matching write.
+        if self.routine_stack().len() <= self.module.eval_unit_routine_depth
+            && self
+                .module
+                .eval_context_lexicals
+                .as_ref()
+                .is_some_and(|names| {
+                    names.contains(&name_sym.unwrap_or_else(|| Symbol::intern(name)))
+                })
+        {
+            return None;
+        }
         // A sub called through the code object its declaring activation
         // made reads that activation's cells from its capture (#12692).
         if self.env().frame_capture_holds_name(name, name_sym) {
@@ -3470,8 +3487,10 @@ impl Interpreter {
     }
 
     /// Refresh the env mirror of a SCALAR-held container from its authoritative
-    /// local slot when the mirror is stale, so an env-centric subscript handler
-    /// (element assignment, `:delete`) operates on the live container.
+    /// local slot when the mirror is stale, so a `Named` subscript handler
+    /// (element assignment or `:delete`) operates on the live container.
+    /// A `StorePlace::Slot` handler reads its authoritative slot directly and
+    /// never needs this env seed (ADR-14632, #14701).
     ///
     /// A scalar-held container (`my $b = "hi".encode`, `my $m = %h.Map`,
     /// `my $h = {...}`) skips its env mirror, leaving it at the `my`-declaration
@@ -3560,56 +3579,6 @@ impl Interpreter {
                 .env()
                 .get_sym_in_frame(name_sym.unwrap_or_else(|| Symbol::intern(name)))
                 .is_some()
-    }
-
-    /// Run the name-keyed element store `store` with the running frame
-    /// binding its own `@`/`%` local `name_idx` (held in `slot`, the slot the
-    /// compiler resolved the name to) in its env, when the frame binds none,
-    /// and move the stored container back into the slot afterwards. The
-    /// store resolves its container by name, and without the binding a
-    /// same-named file-scope variable of the routine's compunit
-    /// (`unit_lexicals`) answered in place of the routine's own `my %seen`,
-    /// so the store went to the module's container, or nowhere. The twin of
-    /// `with_package_lexical_seeded`.
-    ///
-    /// Still needed for a `Named` shape: a module routine's key store into its
-    /// own `my %seen` resolves by name even though the routine declares the
-    /// local (`t/modules/module-routine-element-store-shadowed-file-lexical.t`).
-    // Cost: O(d) plus the store, d = the frame's env tiers; O(1) when no
-    // compunit has file-scope lexicals.
-    pub(super) fn with_own_container_seeded<T>(
-        &mut self,
-        code: &CompiledCode,
-        name_idx: u32,
-        slot: Option<u32>,
-        store: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        let seed = if self.lexicals.unit_lexicals.read().is_empty() {
-            None
-        } else {
-            let name = Self::const_str(code, name_idx);
-            slot.map(|s| s as usize)
-                .filter(|&s| {
-                    name.starts_with(['@', '%'])
-                        && code.locals.get(s).map(String::as_str) == Some(name)
-                })
-                .filter(|&s| self.env().get_sym_in_frame(code.locals_sym[s]).is_none())
-                .and_then(|s| {
-                    let container = self.locals.get(s)?;
-                    matches!(container.view(), ValueView::Array(..) | ValueView::Hash(_))
-                        .then(|| (s, container.clone()))
-                })
-        };
-        let Some((slot, container)) = seed else {
-            return store(self);
-        };
-        let sym = code.locals_sym[slot];
-        self.env_mut().insert_sym(sym, container);
-        let result = store(self);
-        if let Some(stored) = self.env_mut().remove_sym(sym) {
-            self.locals[slot] = stored;
-        }
-        result
     }
 
     pub(crate) fn locals_get_by_name(&self, code: &CompiledCode, name: &str) -> Option<Value> {

@@ -432,8 +432,8 @@ impl Interpreter {
                             is_cached: false,
                             package: Symbol::intern(name),
                             name: Symbol::intern(&resolved_method_name),
-                            params: our_params,
-                            param_defs: our_param_defs,
+                            params: our_params.into(),
+                            param_defs: our_param_defs.into(),
                             body: decl.body.clone(),
                             is_test_assertion: false,
                             is_hidden_from_backtrace: false,
@@ -470,8 +470,8 @@ impl Interpreter {
                             is_cached: false,
                             package: Symbol::intern(name),
                             name: Symbol::intern(&resolved_method_name),
-                            params: my_params,
-                            param_defs: my_param_defs,
+                            params: my_params.into(),
+                            param_defs: my_param_defs.into(),
                             body: decl.body.clone(),
                             is_test_assertion: false,
                             is_hidden_from_backtrace: false,
@@ -958,7 +958,7 @@ impl Interpreter {
         type_args: &[Value],
         from_defaults: bool,
     ) -> Result<Option<String>, RuntimeError> {
-        if type_args.is_empty() {
+        if type_args.is_empty() && !from_defaults {
             return Ok(None);
         }
         let (role_spelling, pun_name) = Self::parametric_role_pun_name(base_name, type_args);

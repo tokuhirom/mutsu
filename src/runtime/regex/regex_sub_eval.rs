@@ -26,6 +26,51 @@ use crate::env::Env;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// Stamp a named rule's declaration package on its match-time code while
+    /// retaining the outer regex literal's captured context for its own code.
+    /// The caller separately keeps the rule's dispatch package active; these
+    /// differ for an inherited rule. `None` keeps the current stamp.
+    ///
+    /// Cost: O(p), p = the package name length, plus `f`.
+    pub(in crate::runtime) fn with_regex_rule_package_context<R>(
+        &mut self,
+        pkg: Option<Symbol>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let Some(pkg) = pkg else {
+            return f(self);
+        };
+        let package_key = Self::regex_package_key();
+        let distribution_key = Self::regex_distribution_key();
+        let routine_context_key = Self::regex_routine_context_key();
+        let saved_package = self.env.get_sym(package_key).cloned();
+        let saved_distribution = self.env.get_sym(distribution_key).cloned();
+        let saved_routine_context = self.env.get_sym(routine_context_key).cloned();
+        let distribution = self
+            .resolve_package_distribution(pkg.as_str())
+            .unwrap_or(Value::NIL);
+        self.env.insert_sym(package_key, Value::str(pkg.resolve()));
+        self.env.insert_sym(distribution_key, distribution);
+        // Embedded code in a named regex belongs to that rule's declaration,
+        // not to an outer literal that happened to call it. A regex body is
+        // not a lexical Routine return boundary on Rakudo.
+        self.env.insert_sym(routine_context_key, Value::FALSE);
+        let result = f(self);
+        match saved_package {
+            Some(value) => self.env.insert_sym(package_key, value),
+            None => self.env.remove_sym(package_key),
+        };
+        match saved_distribution {
+            Some(value) => self.env.insert_sym(distribution_key, value),
+            None => self.env.remove_sym(distribution_key),
+        };
+        match saved_routine_context {
+            Some(value) => self.env.insert_sym(routine_context_key, value),
+            None => self.env.remove_sym(routine_context_key),
+        };
+        result
+    }
+
     /// Run `f` on this interpreter with `env` as its env and, when `pkg` is
     /// given, `pkg` as the current package; restore both afterwards.
     ///
@@ -41,14 +86,30 @@ impl Interpreter {
     /// left in place that mark made the caller's own same-named `$value`
     /// unassignable after the match.
     ///
-    /// Cost: O(1) (two `Env` Arc swaps, a readonly-set swap and a package
-    /// switch), plus `f`.
+    /// Cost: O(p), p = the captured package name length when one is present;
+    /// otherwise O(1), plus `f`.
     pub(in crate::runtime) fn run_regex_sub_eval<R>(
         &mut self,
-        env: Env,
+        mut env: Env,
         pkg: Option<Symbol>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
+        if let Some(package) = pkg
+            && env.get_sym(Self::regex_package_key()).is_some()
+        {
+            // A named rule owns its own package even when called from code
+            // embedded in a regex literal of another package.
+            env.insert_sym(Self::regex_package_key(), Value::str(package.resolve()));
+            env.insert_sym(
+                Self::regex_distribution_key(),
+                self.resolve_package_distribution(package.as_str())
+                    .unwrap_or(Value::NIL),
+            );
+        }
+        let pkg = pkg.or_else(|| {
+            env.get_sym(Self::regex_package_key())
+                .map(|value| Symbol::intern(&value.to_string_value()))
+        });
         let _pkg_guard = pkg.map(|p| self.enter_package_guarded_sym(p));
         let saved_env = std::mem::replace(&mut self.env, env);
         let saved_pending = std::mem::take(&mut self.pending_local_updates);

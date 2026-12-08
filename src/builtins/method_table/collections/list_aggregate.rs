@@ -490,7 +490,7 @@ pub(crate) fn permutations(target: &Value, args: &[Value]) -> Option<Result<Valu
         return None;
     }
     // A lazy or infinite receiver has no end to enumerate (`X::Cannot::Lazy`).
-    if let Some(err) = crate::runtime::Interpreter::lazy_guard_error("permutations", target) {
+    if let Some(err) = super::super::lazy_refusal_error("permutations", target) {
         return Some(Err(err));
     }
     let items = if crate::runtime::utils::is_shaped_array(target) {
@@ -541,7 +541,7 @@ pub(crate) fn combinations(target: &Value, args: &[Value]) -> Option<Result<Valu
         return None;
     }
     // A lazy or infinite receiver has no end to enumerate (`X::Cannot::Lazy`).
-    if let Some(err) = crate::runtime::Interpreter::lazy_guard_error("combinations", target) {
+    if let Some(err) = super::super::lazy_refusal_error("combinations", target) {
         return Some(Err(err));
     }
     let items = if crate::runtime::utils::is_shaped_array(target) {

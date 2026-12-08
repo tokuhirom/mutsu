@@ -8,4 +8,3 @@
 
 src/parser/primary/container/allomorph.rs   1
 src/parser/primary/regex/adverbs.rs         1
-src/parser/stmt/class/grammar_module.rs     1

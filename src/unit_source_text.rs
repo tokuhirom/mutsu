@@ -3,20 +3,26 @@
 //! Rakudo's `$*CU` is the `RakuAST::CompUnit` of the unit under compilation,
 //! visible to BEGIN blocks and to what `use` runs at compile time (an `EXPORT`
 //! sub reaches the *importing* unit through it); at run time it is a Failure.
-//! mutsu has no persistent AST of the in-flight unit, so the unit publishes its
-//! source text here for its compile phase and `$*CU` is built from it on first
-//! read, once per unit, with the same conversion `Str.AST` uses. Shaped like
+//! The parser publishes its original tree before frontend lowering, so `$*CU`
+//! can convert that tree without parsing the source again when its syntax is
+//! still representable. Other units use the source conversion. Shaped like
 //! [`crate::unit_source_file`]: a thread-local stack, a guard per unit.
 
 use crate::value::{Value, ValueView};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+mod cu_build;
 mod parse_time_cu;
+mod parsed;
+pub(crate) use cu_build::compile_time_cu;
 pub(crate) use parse_time_cu::{UnitParseGuard, parse_time_cu, refresh_cu_resolution};
+pub(crate) use parsed::{capturing_program_syntax, publish_parsed_unit};
 
 pub(crate) struct Unit {
     pub(crate) source: Rc<str>,
+    /// The original, unfinalized parser tree, retained for `$*CU` conversion.
+    parsed: Option<(Vec<crate::ast::Stmt>, Vec<crate::decl_doc::DocComment>)>,
     /// The tree of a unit that is an EVAL'd RakuAST (it has no source text):
     /// `$*CU` is this tree wrapped as a `CompUnit`.
     tree: Option<Value>,
@@ -28,6 +34,8 @@ pub(crate) struct Unit {
     cu_pending: bool,
     /// The unit's own parse is running (`UnitParseGuard`).
     parsing: bool,
+    /// This program parse has no `-M` preloads that could alter source syntax.
+    capture_allowed: bool,
     /// Closures `$*CU.add-check-code` queued, each with the `CompUnit` it was
     /// called on, for the unit's CHECK phase.
     check_code: Vec<(Value, Value)>,
@@ -60,8 +68,7 @@ pub(crate) struct Unit {
     module_file: bool,
     /// The rewritten tree the module's load restarts from (#17886).
     restart_tree: Option<Value>,
-    /// What the unit's slangs gave its parse, which the re-parse building
-    /// `$*CU` replays (`slang_replay`).
+    /// Slang answers for a source conversion when no original parse is held.
     slang_records: Rc<crate::slang_replay::Records>,
 }
 
@@ -81,11 +88,13 @@ impl UnitSourceTextGuard {
         UNITS.with(|units| {
             units.borrow_mut().push(Unit {
                 source: Rc::from(source),
+                parsed: None,
                 tree: None,
                 compiled: false,
                 cu: None,
                 cu_pending: false,
                 parsing: false,
+                capture_allowed: false,
                 check_code: Vec::new(),
                 check_phasers: None,
                 sorries: Vec::new(),
@@ -305,74 +314,6 @@ pub(crate) fn end_compile_phase() {
     });
 }
 
-/// `$*CU`: the innermost unit still in its compile phase as a
-/// `RakuAST::CompUnit`, built on first use. `None` outside a compile phase or
-/// when the source does not convert.
-// Cost: O(n) on the first read of a unit (parse + conversion), O(1) after;
-// n = source length.
-pub(crate) fn compile_time_cu(
-    imported: &dyn Fn(&str) -> bool,
-    imported_type: &dyn Fn(&str) -> bool,
-) -> Option<Value> {
-    enum Step {
-        Built(Value),
-        Build(Rc<str>, Rc<crate::slang_replay::Records>),
-        BuildTree(Value),
-    }
-    let mut pending = None;
-    let step = UNITS.with(|units| {
-        let units = units.borrow();
-        let unit = active_index(&units)
-            .and_then(|i| units.get(i))
-            .filter(|unit| !unit.compiled)?;
-        if unit.cu_pending {
-            pending = unit.cu.clone();
-        }
-        // A pending `$*CU` is built like none, then filled.
-        let built = unit.cu.as_ref().filter(|_| !unit.cu_pending);
-        Some(match (built, &unit.tree) {
-            (Some(cu), _) => Step::Built(cu.clone()),
-            (None, Some(tree)) => Step::BuildTree(tree.clone()),
-            (None, None) => Step::Build(unit.source.clone(), unit.slang_records.clone()),
-        })
-    })?;
-    match step {
-        Step::Built(cu) => Some(cu),
-        Step::BuildTree(tree) => {
-            let cu = parse_time_cu::fill(
-                pending,
-                crate::rakuast::compunit_of_tree(&tree, imported, imported_type),
-            );
-            let fingerprint = tree_fingerprint(&cu);
-            UNITS.with(|units| {
-                let mut units = units.borrow_mut();
-                if let Some(unit) = active_index(&units).and_then(|i| units.get_mut(i)) {
-                    unit.cu = Some(cu.clone());
-                    unit.cu_pending = false;
-                    unit.check_baseline = Some(fingerprint);
-                }
-            });
-            Some(cu)
-        }
-        Step::Build(source, records) => {
-            let cu = parse_time_cu::fill(
-                pending,
-                crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)?,
-            );
-            let fingerprint = tree_fingerprint(&cu);
-            UNITS.with(|units| {
-                let mut units = units.borrow_mut();
-                if let Some(unit) = active_index(&units).and_then(|i| units.get_mut(i)) {
-                    unit.cu = Some(cu.clone());
-                    unit.cu_pending = false;
-                    unit.check_baseline = Some(fingerprint);
-                }
-            });
-            Some(cu)
-        }
-    }
-}
-
 /// `f` applied to the active unit's `$*CU`, when it was built; never builds it.
 // Cost: O(1) plus `f`.
 pub(crate) fn with_active_cu<T>(f: impl FnOnce(&Value) -> Option<T>) -> Option<T> {
@@ -527,5 +468,21 @@ fn fingerprint_value(value: &Value, hasher: &mut impl std::hash::Hasher) {
         // Any other leaf (a compile-time value a rewrite embedded) counts by
         // its kind: the nodes around it say where it changed.
         other => std::mem::discriminant(&other).hash(hasher),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{UnitSourceTextGuard, compile_time_cu, publish_parsed_unit};
+
+    #[test]
+    fn original_parser_tree_supplies_cu_without_parsing_source_again() {
+        let (stmts, _) = crate::parse_dispatch::parse_source_unfinalized("say 42;").unwrap();
+        // This source cannot be parsed again. Its retained tree can still be
+        // converted, which pins the path used after an executing unit parses.
+        let source = "say 42;\nsay (";
+        let _unit = UnitSourceTextGuard::enter(source);
+        publish_parsed_unit(source, &stmts);
+        assert!(compile_time_cu(&|_| false, &|_| false).is_some());
     }
 }

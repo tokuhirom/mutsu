@@ -4,12 +4,17 @@ use Test;
 # IO::Special's methods are rows of the built-in method table, reached through
 # their owner (the class has no shape of its own).
 
-plan 24;
+plan 26;
 
 my $out = $*OUT.path;
 isa-ok $out, IO::Special, '$*OUT.path is an IO::Special';
 is $out.what, '<STDOUT>', 'what names the stream';
 is $out.Str, '<STDOUT>', 'Str is the same';
+my $str-method = IO::Special.^find_method('Str');
+my $wrapper = $str-method.wrap(-> $self { 'wrapped:' ~ callsame });
+is $out.Str, 'wrapped:<STDOUT>', 'a wrapper still takes precedence over the owner row';
+$str-method.unwrap($wrapper);
+is $out.Str, '<STDOUT>', 'the owner row answers again after unwrap';
 is $out.raku, 'IO::Special.new("<STDOUT>")', 'raku';
 is $out.gist, 'IO::Special.new("<STDOUT>")', 'gist is Mu.gist, the raku form';
 is $out.WHICH, 'IO::Special|<STDOUT>', 'WHICH';

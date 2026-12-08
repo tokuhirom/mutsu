@@ -8,7 +8,7 @@ The campaign replaces the 2026-07 "add `nqp::` ops on demand only" rule
 op set is a threshold function, so the whole documented set is closed category
 by category instead of one op per failing dist.
 
-**Measured 2026-10-21** with
+**Measured 2026-12-07** with
 
 ```sh
 scripts/nqp-op-coverage.py --mutsu target/debug/mutsu > table.md
@@ -17,7 +17,7 @@ scripts/nqp-op-coverage.py --mutsu target/debug/mutsu > table.md
 - **Universe**: NQP's op reference
   ([`docs/ops.markdown`](https://github.com/Raku/nqp/blob/main/docs/ops.markdown))
   plus the Rakudo-only ops registered in Rakudo's
-  [`src/vm/moar/Perl6/Ops.nqp`](https://github.com/rakudo/rakudo/blob/main/src/vm/moar/Perl6/Ops.nqp).
+  [`src/vm/moar/Raku/Ops.nqp`](https://github.com/rakudo/rakudo/blob/main/src/vm/moar/Raku/Ops.nqp).
 - **Implemented** means `use nqp; nqp::<op>(1, ...)` with some arity from 0 to
   5 does not die with `Unsupported nqp:: op`. This is a coverage probe, not a
   correctness test: an implemented op can still give a wrong answer.
@@ -52,7 +52,7 @@ recorded under "Not applicable" with its reason, never stubbed.
 | HLL-Specific | 13 / 13 | 0 | #11504 |
 | Input/Output | 14 / 14 | 0 | #11501 |
 | Relational / Logic | 40 / 40 | 0 | #11491 |
-| NativeCall | 6 / 7 | 1 | #11504 |
+| NativeCall | 7 / 7 | 0 | #11504 |
 | Numeric | 17 / 17 | 0 | #11490 |
 | Objects | 31 / 31 | 0 | #11499 |
 | Parametric Extensions | 5 / 5 | 0 | #11499 |
@@ -68,11 +68,10 @@ recorded under "Not applicable" with its reason, never stubbed.
 | Unicode Properties | 8 / 8 | 0 | #11495 |
 | Miscellaneous | 4 / 4 | 0 | #11499 |
 | Rakudo p6* (HLL) | 25 / 26 | 1 | #11505 |
-| **Total** | **570 / 575** | **5** | |
+| **Total** | **571 / 575** | **4** | |
 
 ## Missing ops by category
 
-- **NativeCall** (#11504): `nativecallinvoke`
 - **Profiling** (#11504): `mvmendprofile`, `mvmstartprofile`
 - **Serialization context** (#11504): `forceouterctx`
 - **Rakudo p6* (HLL)** (#11505): `p6staticouter`

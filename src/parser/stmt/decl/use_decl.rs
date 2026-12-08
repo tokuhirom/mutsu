@@ -389,13 +389,12 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             module: &spec,
             tags: &use_tags,
             has_arg: arg.is_some(),
-            // An empty import list loads like `need`, at run time for now.
-            // TODO: load it at parse time through the `need` path (ADR-17558
-            // §7.2: `use M ()` loads at compile time).
-            literal_args: arg
-                .as_ref()
-                .filter(|_| !empty_import)
-                .and_then(literal_use_args),
+            empty_import,
+            literal_args: if empty_import {
+                Some(Vec::new())
+            } else {
+                arg.as_ref().and_then(literal_use_args)
+            },
             has_condition: condition.is_some(),
             nested: super::super::simple::in_nested_scope(),
             activates_slang,
@@ -513,7 +512,7 @@ fn use_stmt_condition_free(use_stmt: &Stmt) -> bool {
     )
 }
 
-/// The positional arguments of a `use` whose elements are all literals, as
+/// The positional arguments of a `use` whose elements are known at parse time, as
 /// the values its `sub EXPORT` receives (an `ArrayLiteral` is the list the
 /// `use` flattens into positional arguments). `None` when one has to be
 /// evaluated.
@@ -526,6 +525,7 @@ fn literal_use_args(arg: &Expr) -> Option<Vec<crate::value::Value>> {
     let value_of = |item: &Expr| match item.peel_parens() {
         Expr::Literal(value) => Some(value.clone()),
         Expr::CodeVar(name) => super::super::simple::begin_scope_vars::code_arg_value(name),
+        Expr::Var(name) => super::super::simple::begin_at_parse::begin_time_value(name),
         _ => None,
     };
     match arg.peel_parens() {

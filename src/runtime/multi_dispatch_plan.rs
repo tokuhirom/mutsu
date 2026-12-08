@@ -116,7 +116,7 @@ impl Interpreter {
         // cache keyed may build one (an unkeyed plan is per call).
         let program = if plan.keyed && !plan.stage.is_empty() {
             plan.program
-                .get_or_init(|| self.build_stage_program(arg_values, &plan.stage, false))
+                .get_or_init(|| self.build_stage_program(arg_values, &plan.stage, true))
                 .as_ref()
         } else {
             None

@@ -1,5 +1,7 @@
 use super::*;
+pub(super) use crate::regex_diagnostics::*;
 use crate::symbol::Symbol;
+pub(crate) use crate::regex_syntax::RegexParseMode;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -422,189 +424,13 @@ pub(crate) const SUBPATTERN_PARSE_CACHE_MAX: usize = 4096;
 /// the cache without bound.
 pub(crate) const INTERPOLATED_PARSE_CACHE_MAX: usize = 4096;
 
-/// Parsing mode for the shared regex grammar parser (`parse_regex_uncached`).
-///
-/// The structural parser is the single source of truth for Raku regex grammar.
-/// It runs in two modes:
-///
-/// - `Match` — the runtime path. Interpolates `$`/`@`/`%` variables, resolves
-///   grammar tokens against the current package, and builds the `RegexPattern`
-///   that the matching engine executes.
-/// - `Validate` — a parse-time dry run used to syntax-check a pattern WITHOUT an
-///   interpreter. It skips interpolation and grammar-token resolution (variable
-///   values and grammar definitions are unavailable at parse time) and treats
-///   variable references as opaque, syntactically-valid atoms. Every structural
-///   and grammar syntax check still fires, so this replaces the former standalone
-///   `regex_validate` module.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum RegexParseMode {
-    Match,
-    Validate,
-}
-
-/// Parse-time syntax validation via the structural parser — the single grammar
-/// source of truth (replaces the former `regex_validate` module).
-///
-/// Returns `Ok(())` if the pattern is structurally valid, or the structural
-/// parser's `X::Syntax::Regex::*` / `X::*` error. A `None` parse with NO pending
-/// error means "not a recognized construct here" (the many `?`/`return None`
-/// paths inside the parser), which is NOT a syntax error — the legacy validator
-/// accepted those, so we treat them as `Ok(())`. We only surface an error when a
-/// check explicitly set `PENDING_REGEX_ERROR`.
-/// Reject a bare `<sym>` / `<.sym>` token used outside a proto regex. This is a
-/// flat scan over the raw pattern (skipping quoted strings) that, like the
-/// former validator, deliberately also looks inside embedded `{...}` code blocks
-/// — mutsu does not compile a code block's nested regexes at parse time, so this
-/// pre-scan is what surfaces e.g. `/grammar { token TOP { <sym> } }/` errors.
-pub(super) fn check_bare_sym_usage(source: &str) -> Result<(), RuntimeError> {
-    let mut chars = source.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' | '\'' => {
-                let quote = c;
-                while let Some(ch) = chars.next() {
-                    if ch == '\\' {
-                        chars.next();
-                    } else if ch == quote {
-                        break;
-                    }
-                }
-            }
-            '<' => {
-                let mut name = String::new();
-                let mut depth = 1usize;
-                for ch in chars.by_ref() {
-                    if ch == '<' {
-                        depth += 1;
-                        name.push(ch);
-                    } else if ch == '>' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                        name.push(ch);
-                    } else {
-                        name.push(ch);
-                    }
-                }
-                let trimmed = name.trim();
-                if trimmed == "sym" || trimmed == ".sym" {
-                    let msg = "Can only use \"<sym>\" token in a proto regex";
-                    let mut attrs = HashMap::new();
-                    attrs.insert("message".to_string(), Value::str(msg.to_string()));
-                    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::Proto"), attrs);
-                    let mut err = RuntimeError::new(msg);
-                    err.exception = Some(Box::new(ex));
-                    return Err(err);
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-/// Reject a `**`-quantifier bare range that has whitespace adjacent to the `..`
-/// (`m ** 1 ..2` / `m ** 1.. 2`): Raku requires the bare range to be written
-/// without spaces around `..` and otherwise raises X::Syntax::Regex::SpacesInBareRange.
-/// `pre`/`post` are reconstructed assuming `/.../` delimiters (the common case).
-pub(super) fn check_spaces_in_bare_range(pattern: &str) -> Result<(), RuntimeError> {
-    let bytes = pattern.as_bytes();
-    let mut i = 0usize;
-    while i + 1 < bytes.len() {
-        // Skip over quoted literals and `{...}` code blocks so a `**` (or a
-        // space-separated `..`) that lives *inside* one is not mistaken for a
-        // real quantifier — e.g. a `'/m ** 1 ..'` literal in `m!...!`.
-        match bytes[i] {
-            b'\\' => {
-                i += 2;
-                continue;
-            }
-            q @ (b'\'' | b'"') => {
-                i += 1;
-                while i < bytes.len() && bytes[i] != q {
-                    if bytes[i] == b'\\' {
-                        i += 1;
-                    }
-                    i += 1;
-                }
-                i += 1;
-                continue;
-            }
-            b'{' => {
-                let mut depth = 1usize;
-                i += 1;
-                while i < bytes.len() && depth > 0 {
-                    match bytes[i] {
-                        b'{' => depth += 1,
-                        b'}' => depth -= 1,
-                        _ => {}
-                    }
-                    i += 1;
-                }
-                continue;
-            }
-            _ => {}
-        }
-        if bytes[i] == b'*' && bytes[i + 1] == b'*' {
-            let mut j = i + 2;
-            // optional frugal `?`
-            if j < bytes.len() && bytes[j] == b'?' {
-                j += 1;
-            }
-            // whitespace after `**`
-            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                j += 1;
-            }
-            // leading digits (min count)
-            let digit_start = j;
-            while j < bytes.len() && bytes[j].is_ascii_digit() {
-                j += 1;
-            }
-            if j > digit_start {
-                // Whitespace adjacent to `..` on either side is illegal in a bare
-                // range: `1 ..2` (space before) or `1.. 2` (space after).
-                let mut k = j;
-                let space_before = bytes.get(k).is_some_and(|b| b.is_ascii_whitespace());
-                while k < bytes.len() && bytes[k].is_ascii_whitespace() {
-                    k += 1;
-                }
-                let at_dotdot = bytes.get(k) == Some(&b'.') && bytes.get(k + 1) == Some(&b'.');
-                let space_after =
-                    at_dotdot && bytes.get(k + 2).is_some_and(|b| b.is_ascii_whitespace());
-                if at_dotdot && (space_before || space_after) {
-                    // Eject right after the `..`.
-                    let eject = k + 2;
-                    let pre = format!("/{}", &pattern[..eject]);
-                    let post = format!("{}/", &pattern[eject..]);
-                    let mut attrs = std::collections::HashMap::new();
-                    attrs.insert("pre".to_string(), crate::value::Value::str(pre));
-                    attrs.insert("post".to_string(), crate::value::Value::str(post));
-                    let msg = "Spaces not allowed in bare range".to_string();
-                    attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-                    let ex = crate::value::Value::make_instance(
-                        crate::symbol::Symbol::intern("X::Syntax::Regex::SpacesInBareRange"),
-                        attrs,
-                    );
-                    let mut err = RuntimeError::new(msg);
-                    err.exception = Some(Box::new(ex));
-                    return Err(err);
-                }
-            }
-            i = j.max(i + 2);
-        } else {
-            i += 1;
-        }
-    }
-    Ok(())
-}
-
+/// Validate a pattern with the shared structural regex parser.
 pub(crate) fn validate_regex_structurally(pattern: &str) -> Result<(), RuntimeError> {
     // Flat pre-scan for bare `<sym>` (also inside code blocks), matching the
     // former validator's first check.
-    check_bare_sym_usage(pattern)?;
-    check_spaces_in_bare_range(pattern)?;
-    super::regex_dollar_brace::check_obsolete_dollar_brace(pattern)?;
+    crate::regex_syntax::check_bare_sym_usage(pattern)?;
+    crate::regex_syntax::check_spaces_in_bare_range(pattern)?;
+    crate::regex_syntax::check_obsolete_dollar_brace(pattern)?;
     PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = None);
     let _ = take_regex_sorrows();
     // A parse-time validation has no runtime to read (`RegexParser`): the
@@ -699,103 +525,21 @@ fn contains_bare_tilde(pattern: &RegexPattern, depth: usize) -> Result<bool, Run
     Ok(false)
 }
 
-/// Consume one opaque variable interpolation reference (`$name`, `${...}`,
-/// `$(...)`, `@name`, `@{...}`, `@(...)`, digit runs) from the char stream,
-/// after the leading sigil has already been consumed. Used in `Validate` mode
-/// where interpolation cannot be performed; mirrors the former validator's
-/// `skip_variable_ref`.
-pub(super) fn skip_opaque_var_ref(chars: &mut std::iter::Peekable<std::str::Chars>) {
-    match chars.peek().copied() {
-        Some('<') => {
-            chars.next();
-            skip_balanced(chars, '<', '>');
-        }
-        Some('{') => {
-            chars.next();
-            skip_balanced(chars, '{', '}');
-        }
-        Some('(') => {
-            chars.next();
-            skip_balanced(chars, '(', ')');
-        }
-        Some(c) if c.is_ascii_digit() => {
-            while chars.peek().is_some_and(|ch| ch.is_ascii_digit()) {
-                chars.next();
-            }
-        }
-        Some(c) if c == '*' || c == '?' || c == '^' || c == '.' => {
-            chars.next();
-            while chars
-                .peek()
-                .is_some_and(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
-            {
-                chars.next();
-            }
-        }
-        Some(c) if c.is_alphabetic() || c == '_' => loop {
-            while chars
-                .peek()
-                .is_some_and(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
-            {
-                chars.next();
-            }
-            // `$Pkg::var`: a package-qualified name continues past `::`.
-            let mut ahead = chars.clone();
-            if ahead.next() == Some(':')
-                && ahead.next() == Some(':')
-                && ahead.peek().is_some_and(|ch| ch.is_alphabetic() || *ch == '_')
-            {
-                chars.next();
-                chars.next();
-            } else {
-                break;
-            }
-        },
-        _ => {}
-    }
-    // After a variable ref, a trailing `=` is capture aliasing (e.g. `$<x>=(...)`).
-    if chars.peek() == Some(&'=') {
-        chars.next();
-    }
-}
-
-/// Skip a balanced bracketed region (`open`..`close`) on the char stream, after
-/// the opening bracket has already been consumed. Honors backslash escapes.
-pub(super) fn skip_balanced(
-    chars: &mut std::iter::Peekable<std::str::Chars>,
-    open: char,
-    close: char,
-) {
-    let mut depth = 1u32;
-    while let Some(ch) = chars.next() {
-        if ch == '\\' {
-            chars.next();
-            continue;
-        }
-        if ch == open {
-            depth += 1;
-        } else if ch == close {
-            depth -= 1;
-            if depth == 0 {
-                return;
-            }
-        }
-    }
-}
+pub(super) use crate::regex_syntax::skip_opaque_var_ref;
 
 pub(super) fn single_token_pattern(
     token: RegexToken,
     ignore_case: bool,
     ignore_mark: bool,
 ) -> RegexPattern {
-    RegexPattern {
+    RegexPattern::from_syntax(RegexPatternSyntax {
         tokens: vec![token],
         anchor_start: false,
         anchor_end: false,
         ignore_case,
         ignore_mark,
-        derived: Default::default(),
-    }
+        exact_mark: false,
+    })
 }
 
 pub(super) fn goal_text_for_token(token: &RegexToken) -> String {
@@ -805,48 +549,6 @@ pub(super) fn goal_text_for_token(token: &RegexToken) -> String {
         RegexAtom::Named(name) => format!("<{name}>"),
         _ => "goal".to_string(),
     }
-}
-
-pub(super) fn make_solitary_quantifier_error() -> RuntimeError {
-    let msg = "Quantifier quantifies nothing";
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.to_string()));
-    let ex = Value::make_instance(
-        Symbol::intern("X::Syntax::Regex::SolitaryQuantifier"),
-        attrs,
-    );
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
-}
-
-pub(super) fn make_solitary_tilde_quantifier_error() -> RuntimeError {
-    make_solitary_quantifier_error()
-}
-
-pub(super) fn make_non_quantifiable_error() -> RuntimeError {
-    let msg = "Can only quantify a construct that produces a match";
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::NonQuantifiable"), attrs);
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
-}
-
-/// `X::Syntax::Regex::NullRegex` — a regex (or one of its alternation /
-/// conjunction branches, or a group body) that matches nothing syntactically,
-/// e.g. `/ /`, `/ a | /`, `/ () /`, `s//b/`. Raku rejects these at parse time.
-/// A *single leading* empty alternation branch is allowed for alignment
-/// (`/ | a /`), so callers pass `allow_leading_empty` accordingly.
-pub(super) fn make_null_regex_error() -> RuntimeError {
-    let msg = "Null regex not allowed";
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::NullRegex"), attrs);
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
 }
 
 /// True if `s`, once regex comments (`#...` to end of line, and embedded
@@ -898,21 +600,6 @@ pub(super) fn null_regex_if_empty_branch(
     None
 }
 
-pub(super) fn make_unrecognized_metachar_error(metachar: char) -> RuntimeError {
-    let msg =
-        format!("Unrecognized regex metacharacter {metachar} (must be quoted to match literally)");
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    attrs.insert("metachar".to_string(), Value::str(metachar.to_string()));
-    let ex = Value::make_instance(
-        Symbol::intern("X::Syntax::Regex::UnrecognizedMetachar"),
-        attrs,
-    );
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
-}
-
 /// Push a non-fatal compile-time sorrow onto the regex accumulator.
 pub(super) fn push_regex_sorrow(ex: Value) {
     REGEX_SORROWS.with(|s| s.borrow_mut().push(ex));
@@ -923,237 +610,13 @@ pub(super) fn take_regex_sorrows() -> Vec<Value> {
     REGEX_SORROWS.with(|s| std::mem::take(&mut *s.borrow_mut()))
 }
 
-/// The `X::Syntax::Regex::UnrecognizedMetachar` exception *value* (not wrapped
-/// in a `RuntimeError`), for use as an accumulated sorrow.
-pub(super) fn unrecognized_metachar_exception(metachar: char) -> Value {
-    let msg =
-        format!("Unrecognized regex metacharacter {metachar} (must be quoted to match literally)");
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg));
-    attrs.insert("metachar".to_string(), Value::str(metachar.to_string()));
-    Value::make_instance(
-        Symbol::intern("X::Syntax::Regex::UnrecognizedMetachar"),
-        attrs,
-    )
-}
-
-/// The `X::Syntax::Regex::MalformedRange` exception value, recorded as a sorrow
-/// when a `** N..M` quantifier range has a malformed (e.g. negative) endpoint.
-pub(super) fn malformed_range_exception() -> Value {
-    let msg = "Malformed Range. If attempting to use variables for end points, \
-               wrap the entire range in curly braces."
-        .to_string();
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg));
-    Value::make_instance(Symbol::intern("X::Syntax::Regex::MalformedRange"), attrs)
-}
-
-/// The fatal "couldn't find final '/'" panic value. Once a sorrow has been
-/// accumulated, the parser bails out here rather than surfacing a later
-/// sub-diagnostic as the top-level error.
-pub(super) fn regex_unparseable_panic_value() -> Value {
-    let msg = "Unable to parse regex; couldn't find final '/'".to_string();
-    let mut attrs = HashMap::new();
-    attrs.insert("payload".to_string(), Value::str(msg.clone()));
-    attrs.insert("message".to_string(), Value::str(msg));
-    Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
-}
-
-pub(super) fn make_unrecognized_modifier_error(modifier: &str) -> RuntimeError {
-    let msg = format!("Unrecognized regex modifier :{modifier}");
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    attrs.insert("modifier".to_string(), Value::str(modifier.to_string()));
-    let ex = Value::make_instance(
-        Symbol::intern("X::Syntax::Regex::UnrecognizedModifier"),
-        attrs,
-    );
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
-}
-
-pub(super) fn make_solitary_backtrack_control_error() -> RuntimeError {
-    let msg = "Backtrack control ':' does not seem to have a preceding atom to control";
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.to_string()));
-    let ex = Value::make_instance(
-        Symbol::intern("X::Syntax::Regex::SolitaryBacktrackControl"),
-        attrs,
-    );
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
-}
-
-pub(super) fn make_backslash_unrecognized_error(esc: char) -> RuntimeError {
-    let msg = format!("Unrecognized backslash sequence: \\{esc}");
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Backslash::UnrecognizedSequence"), attrs);
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
-}
-
-/// A backslash directly followed by whitespace (`\ `, `\<tab>`, ...) is an
-/// "unspace" — a main-slang construct that is not allowed in a regex; Raku
-/// rejects it with X::Syntax::Regex::Unspace. `ch` is the offending whitespace
-/// character (exposed as the `.char` attribute).
-pub(super) fn make_unspace_error(ch: char) -> RuntimeError {
-    let msg = format!(
-        "No unspace allowed in regex; if you meant to match the literal character, please enclose in single quotes ('{}') or use a backslashed form like \\x{:02x}",
-        ch, ch as u32
-    );
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    attrs.insert("char".to_string(), Value::str(ch.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::Unspace"), attrs);
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
-}
-
-/// Detect a missing `+`/`-` operator between parts of a compound character
-/// class assertion (e.g. `<[abc] [def]>`, `<:Kata :Hira>`). Ported from the
-/// former validator; used only at parse time (`Validate` mode).
-pub(super) fn check_missing_class_operator(content: &str) -> Result<(), RuntimeError> {
-    let trimmed = content.trim();
-    let is_charclass = trimmed.starts_with('[')
-        || trimmed.starts_with('+')
-        || trimmed.starts_with('-')
-        || (trimmed.starts_with(':') && trimmed.chars().nth(1).is_some_and(|c| c.is_uppercase()));
-    if !is_charclass {
-        return Ok(());
-    }
-    // Simple bracket classes without multiple parts don't need operator checking.
-    if trimmed.starts_with('[') && !trimmed.contains("] ") && !trimmed.contains("]+") {
-        return Ok(());
-    }
-    let missing = || RuntimeError::new("Missing + or - in character class expression");
-    let mut remaining = trimmed;
-    let mut had_part = false;
-    while !remaining.is_empty() {
-        let first = remaining.chars().next().unwrap();
-        if first == '+' || first == '-' {
-            remaining = remaining[1..].trim_start();
-            had_part = false;
-        } else if first == '[' {
-            if had_part {
-                return Err(missing());
-            }
-            remaining = &remaining[1..];
-            let mut chars = remaining.chars();
-            while let Some(c) = chars.next() {
-                if c == '\\' {
-                    // `\x[2B]`, `\c[NAME]`, `\o[53]`: the bracket belongs to the escape.
-                    let escape = chars.next();
-                    if matches!(escape, Some('x' | 'X' | 'o' | 'O' | 'c' | 'C'))
-                        && chars.as_str().starts_with('[')
-                    {
-                        for inner in chars.by_ref() {
-                            if inner == ']' {
-                                break;
-                            }
-                        }
-                    }
-                } else if c == ']' {
-                    break;
-                }
-            }
-            remaining = chars.as_str().trim_start();
-            had_part = true;
-        } else if first == ':' && remaining.chars().nth(1).is_some_and(|c| c.is_uppercase()) {
-            if had_part {
-                return Err(missing());
-            }
-            // A `-` belongs to the property name only when a letter follows
-            // (an identifier hyphen); otherwise it is the difference operator,
-            // as in `<:Cs-[\n]>` or `<:L-:Lu>`.
-            let bytes = remaining.as_bytes();
-            let end = remaining
-                .char_indices()
-                .find(|&(i, c)| {
-                    !(c.is_alphanumeric()
-                        || c == ':'
-                        || c == '_'
-                        || (c == '-' && bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic)))
-                })
-                .map_or(remaining.len(), |(i, _)| i);
-            remaining = remaining[end..].trim_start();
-            had_part = true;
-        } else if first.is_alphanumeric() && had_part {
-            return Err(missing());
-        } else if first.is_alphanumeric() {
-            let mut end = 0;
-            let mut citer = remaining.chars();
-            while let Some(ch) = citer.next() {
-                if ch.is_alphanumeric() || ch == '_' {
-                    end += ch.len_utf8();
-                } else if ch == '-' {
-                    let after = citer.as_str().trim_start();
-                    if after.starts_with('[') || after.starts_with(':') || after.is_empty() {
-                        break;
-                    }
-                    end += 1;
-                } else {
-                    break;
-                }
-            }
-            remaining = remaining[end..].trim_start();
-            had_part = true;
-        } else {
-            break;
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn make_attribute_regex_error(symbol: &str) -> RuntimeError {
-    let msg = format!(
-        "Attribute '{symbol}' not available inside of a regex, since regexes are methods on the Cursor class. Consider storing the attribute in a lexical, and using that in the regex."
-    );
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    attrs.insert("symbol".to_string(), Value::str(symbol.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Attribute::Regex"), attrs);
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
-}
-
-pub(super) fn make_hash_reserved_error() -> RuntimeError {
-    let msg = "The use of hashes in regexes is reserved";
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Reserved"), attrs);
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
-}
-
 /// The first statement of the regex code block `code` that is nothing but an
 /// attribute variable (`$!name`, `@!name`, `%!name`), as its symbol. Rakudo
 /// rejects such a statement inside a regex (`X::Attribute::Regex`) but allows
 /// an attribute used within a larger expression (`{ say $!a }`, `<?{ $!a }>`).
 // Cost: O(n), n = the length of `code`.
 pub(super) fn find_bare_attribute_statement(code: &str) -> Option<String> {
-    code.split(';').map(str::trim).find_map(|stmt| {
-        let mut chars = stmt.chars();
-        let sigil = chars.next()?;
-        if !matches!(sigil, '$' | '@' | '%') || chars.next() != Some('!') {
-            return None;
-        }
-        let name = chars.as_str();
-        let is_name = name
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphabetic() || c == '_')
-            && name
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
-        is_name.then(|| stmt.to_string())
-    })
+    crate::regex_source_scan::bare_regex_code_attribute(code)
 }
 
 /// Whether `name` is a known regex inline adverb (`:i`, `:ignorecase`, ...).
@@ -1273,14 +736,14 @@ pub(super) fn rewrite_tilde_tokens(
                 inner_tokens.push(ws_tok.clone());
                 resume += 1;
             }
-            let inner_pattern = RegexPattern {
+            let inner_pattern = RegexPattern::from_syntax(RegexPatternSyntax {
                 tokens: inner_tokens,
                 anchor_start: false,
                 anchor_end: false,
                 ignore_case,
                 ignore_mark,
-                derived: Default::default(),
-            };
+                exact_mark: false,
+            });
             out.push(RegexToken {
                 atom: RegexAtom::GoalMatch {
                     goal: single_token_pattern(goal_token.clone(), ignore_case, ignore_mark),
@@ -1410,14 +873,14 @@ pub(super) fn regex_single_quote_atom(literal: String, ignore_case: bool) -> Reg
         // this token list is built here rather than by the tokenizer, so it
         // needs the same re-joining pass.
         let tokens = super::regex_parse_grapheme::merge_grapheme_literal_tokens(tokens, &[]);
-        RegexAtom::Group(RegexPattern {
+        RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
             tokens,
             anchor_start: false,
             anchor_end: false,
             ignore_case,
             ignore_mark: false,
-            derived: Default::default(),
-        })
+            exact_mark: false,
+        }))
     }
 }
 

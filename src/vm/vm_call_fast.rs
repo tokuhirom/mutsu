@@ -245,6 +245,7 @@ impl Interpreter {
             Arc::as_ptr(&cf.code) as usize,
             cf.code.outer_is_unit,
         );
+        self.bind_lexsub_call_cells(Arc::as_ptr(&cf.code) as usize, fn_name_sym, None);
         let routine_frame_index = self.routine_stack_len() - 1;
         let let_mark = self.let_saves_len();
         // Frame-less path: roll back the line the body's ops advanced to manually.
@@ -260,6 +261,7 @@ impl Interpreter {
         let mut fail_bypass = false;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(&cf.code);
         let frame_caller_code = self.current_code;
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         while ip < cf.code.ops.len() {
             // JIT entry (ADR-0004 J2): same hook as vm_call_light.rs — at body
             // start, run the whole body natively when the chunk is hot and
@@ -350,6 +352,7 @@ impl Interpreter {
         } else {
             Value::NIL
         };
+        self.unwind_inline_given_scopes(entry_given_depth);
 
         // Natural fall-through completion (no explicit return / fail / error
         // break arm): resolve the body's own `let`/`temp` saves against the

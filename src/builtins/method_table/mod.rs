@@ -63,6 +63,7 @@ mod io_concurrency;
 pub(crate) mod lazy_pull;
 mod lazy_pull_hyper;
 mod lazy_refusal;
+pub(crate) use lazy_refusal::error as lazy_refusal_error;
 pub(crate) mod lazy_stream;
 mod mutating;
 pub(crate) mod native_array_result;
@@ -84,7 +85,6 @@ pub(crate) use collections::any_interp::{ANY_VIA_ITERATOR, MAP_NAMED};
 pub(crate) use collections::composed_real::is_user_real_instance;
 pub(crate) use collections::composed_roles;
 pub(crate) use collections::list_transform::flat_defers_long_list;
-pub(crate) use collections::list_transform::flat_plain as flat_list;
 pub(crate) use collections::pair::{key as pair_key_row, value as pair_value_row};
 pub(crate) use collections::positional::is_native_array;
 pub(crate) use collections::sampling::callable_count as sampling_callable_count;
@@ -124,6 +124,7 @@ pub(crate) use scalars::{
 pub(crate) use table::mixin_role_owners_of;
 
 pub(crate) use collections::accepts_open::accepts_by_smartmatch;
+pub(crate) use collections::map::hash_element_pairs;
 pub(crate) use ctors_mop::{ENUM_HOW_OWNERS, MOP_OWNERS, mop_declares};
 #[cfg(test)]
 pub(crate) use dispatch::try_dispatch;
@@ -149,6 +150,7 @@ pub(crate) use table::{
     shape_has_row, some_row_binds_named,
 };
 pub(crate) use table::{class_method_named, class_method_owner};
+pub(crate) use table::{invoke_preemptive_any_row, preemptive_any_row, preemptive_mu_row};
 pub(crate) use unadmitted::invoke_unadmitted;
 
 /// The owners an instance or the type object of an opaque shape (`DispatchShape::is_opaque`: a

@@ -161,6 +161,7 @@ impl Interpreter {
                 frames,
                 code: 0,
                 stack_base,
+                given_base: self.topic_state.inline_given_scopes.len(),
                 barrier_base: 0,
                 caller: None,
             });
@@ -237,6 +238,7 @@ impl Interpreter {
             frames,
             code: code.ops.as_ptr() as usize,
             stack_base,
+            given_base: self.topic_state.inline_given_scopes.len(),
             barrier_base: park.ranges - park.capable,
             caller,
         });
@@ -287,6 +289,9 @@ impl Interpreter {
         *self.locals.verdicts_mut() = frame.verdicts;
         self.stack.truncate(saved_stack_depth);
         self.stack.extend(frame.stack);
+        self.topic_state
+            .inline_given_scopes
+            .extend(frame.inline_given_scopes);
         *self.env_mut() = frame.env;
         self.async_state.gather_for_loop_resume = frame.loop_resume;
         frame.ip

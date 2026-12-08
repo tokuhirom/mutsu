@@ -72,7 +72,7 @@ pub(crate) fn code_block_body_len(rest: &[char]) -> Option<usize> {
 }
 
 // Cost: O(n), n = comment length; O(1) auxiliary space.
-fn comment_end(source: &[char], start: usize) -> Option<usize> {
+pub(crate) fn comment_end(source: &[char], start: usize) -> Option<usize> {
     let marker = source.get(start + 1);
     let bracketed = marker == Some(&'\x60')
         || matches!(marker, Some('|' | '='))

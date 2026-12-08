@@ -1144,6 +1144,7 @@ impl Interpreter {
             Arc::as_ptr(&cf.code) as usize,
             cf.code.outer_is_unit,
         );
+        self.bind_lexsub_call_cells(Arc::as_ptr(&cf.code) as usize, func_name_sym, None);
         if value_only_result {
             self.mark_top_frame_value_only_result();
         }
@@ -1192,6 +1193,7 @@ impl Interpreter {
         if outer_is_unit && caller_env.is_some() {
             self.link_frame_to_code_unit(&cf.code);
         }
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let body_outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // ADR-19820 §5: a routine a parkable frame calls may join the chain
             // of parkable frames (`vm_task_park`); a resumed one continues where
@@ -1316,6 +1318,7 @@ impl Interpreter {
                 // restoration below (see this loop's doc comment above),
                 // before re-raising so `self` is coherent again by the time
                 // an enclosing `catch_unwind` boundary resumes the caller.
+                self.unwind_inline_given_scopes(entry_given_depth);
                 self.pop_routine();
                 if cf.code.is_routine {
                     self.set_when_matched(saved_when_matched);
@@ -1347,6 +1350,17 @@ impl Interpreter {
             }
         };
 
+        let ret_val = if result.is_ok() {
+            if self.stack.len() > saved_stack_depth {
+                self.stack.pop().unwrap_or(Value::NIL)
+            } else {
+                Value::NIL
+            }
+        } else {
+            Value::NIL
+        };
+        self.unwind_inline_given_scopes(entry_given_depth);
+
         // Pop the routine frame pushed above -- see its push site for the
         // rationale. Paired unconditionally with the push: every loop exit
         // above (explicit return / fail / error / natural fall-through)
@@ -1361,16 +1375,6 @@ impl Interpreter {
         }
         // Restore the caller's pragma state (fatal/strict/newline/monkey-typing).
         self.restore_pragma_state(saved_pragmas);
-
-        let ret_val = if result.is_ok() {
-            if self.stack.len() > saved_stack_depth {
-                self.stack.pop().unwrap_or(Value::NIL)
-            } else {
-                Value::NIL
-            }
-        } else {
-            Value::NIL
-        };
 
         // Natural fall-through completion (no explicit return / fail / error
         // break arm): resolve the body's own `let`/`temp` saves against the

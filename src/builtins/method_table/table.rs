@@ -12,6 +12,9 @@ use std::cell::RefCell;
 
 use super::{collections, ctors_mop, instances, io_concurrency, mutating, scalars};
 
+mod preemptive;
+pub(crate) use preemptive::{invoke_preemptive_any_row, preemptive_any_row, preemptive_mu_row};
+
 /// Every group's families. A group is one slice of ADR-11276 §10 and owns a
 /// directory of its own, so a slice adds its rows to its group's
 /// `FAMILIES` and never edits this list: the groups are listed here once, in
@@ -142,7 +145,7 @@ thread_local! {
 // Cost: O(1) after the first ask per thread; O(log u * len), u = distinct row
 // names, len = name length, on the first.
 #[inline]
-fn name_index(method: Symbol) -> Option<usize> {
+pub(super) fn name_index(method: Symbol) -> Option<usize> {
     let id = method.id() as usize;
     let cached = NAME_MEMO.try_with(|memo| memo.borrow().get(id).copied());
     match cached {

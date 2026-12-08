@@ -463,6 +463,7 @@ impl Interpreter {
         // Restore everything above on every exit, a Rust panic in the body
         // included (as the positional light call does).
         let frame_caller_code = self.current_code;
+        let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut ip = 0;
             let polls = crate::vm::vm_poll::DispatchPolls::enter(cc);
@@ -496,6 +497,7 @@ impl Interpreter {
                     saved_upvalues,
                     locals_base,
                     saved_line,
+                    entry_given_depth,
                 );
                 std::panic::resume_unwind(payload);
             }
@@ -506,6 +508,7 @@ impl Interpreter {
             saved_upvalues,
             locals_base,
             saved_line,
+            entry_given_depth,
         );
         result
     }
@@ -517,7 +520,9 @@ impl Interpreter {
         saved_upvalues: Option<Vec<Option<Value>>>,
         locals_base: crate::runtime::locals::CallerFrame,
         saved_line: i64,
+        entry_given_depth: usize,
     ) {
+        self.unwind_inline_given_scopes(entry_given_depth);
         self.stack.truncate(saved_stack_depth.min(self.stack.len()));
         self.truncate_routine_stack(routine_base);
         if let Some(upvalues) = saved_upvalues {

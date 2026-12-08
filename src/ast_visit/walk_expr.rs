@@ -294,6 +294,7 @@ pub(crate) fn walk_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, e: &'ast Expr)
             v.visit_name(name.as_str(), NameKind::Call);
             exprs(v, args);
         }
+        Expr::LvalueCall { args, .. } => exprs(v, args),
         Expr::Try { body, catch } => {
             v.visit_stmts(body);
             if let Some(c) = catch {

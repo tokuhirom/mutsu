@@ -170,7 +170,11 @@ impl Interpreter {
             }
         }
         if let Some(existing) = hash.get(&key) {
-            let new_val = match existing.view() {
+            // Hash elements are itemized in Scalar containers. If a prior read
+            // (for example `.values`) shared the stack Array, the in-place path
+            // above is skipped; inspect the contained value before deciding
+            // whether to copy that stack or start a new one.
+            let new_val = existing.with_deref(|existing| match existing.view() {
                 // For `push` only a real Array is a stack of earlier pushes; an
                 // immutable List value (`push('k' => ('a','b'))`) is one element
                 // to wrap. `append` flattens a List value into the stack.
@@ -206,7 +210,7 @@ impl Interpreter {
                         Value::real_array(items)
                     }
                 }
-            };
+            });
             hash.insert(key, new_val.itemize_for_hash_element());
         } else {
             hash.insert(key, value);

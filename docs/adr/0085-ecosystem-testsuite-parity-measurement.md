@@ -132,6 +132,14 @@ Rejected alternatives:
 A flat `-I` closure is deterministic, cacheable, identical for both
 interpreters, and needs no package manager at either end.
 
+**Amendment, 2026-12-06 (#20334):** For a distribution whose `META6.json`
+maps a provided module to a nonstandard path, the harness makes a temporary
+standard-layout symlink overlay and places it immediately before that
+distribution's `lib` in the same `-I` list passed to both interpreters. It
+does this for the subject and every dependency, without changing extracted
+sources or installing either interpreter's repository. Otherwise, Rakudo's
+load failure is a harness limitation mislabeled `no_baseline`.
+
 **The index must be fez + the [Raku Ecosystem Archive](https://github.com/Raku/REA),
 not fez alone.** Measured on 2026-09-10 snapshots of both, resolving the
 *transitive* closure over the 1623 fez distributions:

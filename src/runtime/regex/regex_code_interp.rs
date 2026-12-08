@@ -109,14 +109,14 @@ pub(in crate::runtime) fn dq_code_interp_atom(
         ));
     }
     push_literal(&mut tokens, tail);
-    RegexAtom::Group(RegexPattern {
+    RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
         tokens,
         anchor_start: false,
         anchor_end: false,
         ignore_case,
         ignore_mark: false,
-        derived: Default::default(),
-    })
+        exact_mark: false,
+    }))
 }
 
 /// The code and list-ness of an assertion `<$( code )>` / `<@( code )>`
@@ -207,15 +207,10 @@ impl Interpreter {
             interp.eval_block_value_cached(&stmts, id)
         }) {
             Ok(v) => v,
-            Err(e) => match e.return_value {
-                Some(v) => v,
-                None => {
-                    crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|slot| {
-                        *slot.borrow_mut() = Some(e);
-                    });
-                    return None;
-                }
-            },
+            Err(e) => {
+                self.park_regex_code_error(e);
+                return None;
+            }
         };
         let mut pattern = String::from(if ignore_case { ":i " } else { "" });
         if list {
@@ -265,7 +260,8 @@ impl Interpreter {
     /// run once, where the cursor reaches it ([`Self::regex_code_interp_pattern`]),
     /// and the result parsed. `None` when the code
     /// throws (the error is parked for the match entry point) or the result
-    /// does not parse.
+    /// does not parse. `context` carries the case flag and the active named
+    /// rule package, if this interpolation runs inside a subrule frame.
     ///
     /// Cost: O(n + r) plus the code's run, n = the subject's length, r = the
     /// result's rendered length (the parse is cached by source).
@@ -276,17 +272,20 @@ impl Interpreter {
         as_regex: bool,
         chars: &[char],
         current_caps: &RegexCaptures,
-        ignore_case: bool,
+        context: (bool, Option<Symbol>),
     ) -> Option<std::sync::Arc<RegexPattern>> {
-        let source = self.regex_code_interp_pattern(
-            code,
-            list,
-            as_regex,
-            current_caps,
-            chars,
-            ignore_case,
-        )?;
-        self.parse_regex(&source)
+        let (ignore_case, rule_pkg) = context;
+        self.with_regex_rule_package_context(rule_pkg, |interp| {
+            let source = interp.regex_code_interp_pattern(
+                code,
+                list,
+                as_regex,
+                current_caps,
+                chars,
+                ignore_case,
+            )?;
+            interp.parse_regex(&source)
+        })
     }
 
     /// Every end of an interpolated pattern `parsed` at `pos`, lowest priority

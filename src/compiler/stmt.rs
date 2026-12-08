@@ -323,7 +323,8 @@ impl Compiler {
             && !self.decont_scalar_params.contains(var_name)
         {
             let name_idx = self.code.add_constant(Value::str(var_name.clone()));
-            self.code.emit(OpCode::ItemizeVar(name_idx));
+            let slot = self.local_map.get(var_name).copied();
+            self.code.emit(OpCode::ItemizeVar { name_idx, slot });
         }
     }
 
@@ -938,9 +939,9 @@ impl Compiler {
     fn is_list_assign_call(expr: &Expr) -> bool {
         matches!(
             expr,
-            Expr::Call { name, args, .. }
+            Expr::LvalueCall { form, args }
                 if matches!(
-                    crate::lvalue_call::classify(name.resolve().as_str(), args),
+                    crate::lvalue_call::classify(form.name(), args),
                     Some(crate::lvalue_call::LvalueCall::AssignCallable(call))
                         if matches!(call.callable, Expr::ArrayLiteral(targets) if targets.iter().all(|t| {
                         matches!(
@@ -1150,6 +1151,8 @@ impl Compiler {
                     // A routine call's value: whether its `sink` runs depends on
                     // whether the callee hands back a container (#11537).
                     self.emit_sink_pop_call(*name);
+                } else if let Expr::LvalueCall { form, .. } = expr {
+                    self.emit_sink_pop_call(Symbol::intern(form.name()));
                 } else if matches!(expr, Expr::CallOn { target, .. }
                     if matches!(target.as_ref(), Expr::Var(name) if name == "_"))
                 {
@@ -3470,7 +3473,7 @@ impl Compiler {
                 if self.return_is_routine() {
                     // ADR-20111: `return f(...)` forwards what `f` owes; the
                     // Return settles it (`Interpreter::settle_owed_return`).
-                    if matches!(expr, Expr::Call { .. })
+                    if matches!(expr, Expr::Call { .. } | Expr::LvalueCall { .. })
                         && let Some(ip) = self.last_call_func_ip()
                     {
                         self.mark_owed_return_site(ip);
@@ -3801,15 +3804,29 @@ impl Compiler {
                 } else {
                     self.alloc_topic_slot(body, topic_readonly)
                 };
-                let given_idx = self.code.emit(OpCode::Given {
-                    body_end: 0,
-                    topic_readonly,
-                    pointy_param_idx,
-                    restore_outer_topic,
-                    has_pointy_topic_binding,
-                    tagged_source,
-                    topic_slot,
-                });
+                let inline_given = topic_slot.is_some()
+                    && (*is_statement_modifier || !Self::branch_declares_block_local(body))
+                    && (*is_statement_modifier || !Self::has_let_deep(body))
+                    && !Self::has_block_leave_worthy_phasers(body)
+                    && !Self::has_catch_or_control(body)
+                    && !super::body_scans::declares_dynamic_local(body);
+                let given_idx = if inline_given {
+                    self.code.emit(OpCode::GivenEnter {
+                        slot: topic_slot.unwrap(),
+                        topic_readonly,
+                        tagged_source,
+                    })
+                } else {
+                    self.code.emit(OpCode::Given {
+                        body_end: 0,
+                        topic_readonly,
+                        pointy_param_idx,
+                        restore_outer_topic,
+                        has_pointy_topic_binding,
+                        tagged_source,
+                        topic_slot,
+                    })
+                };
                 let topic_scope = self.enter_topic_slot_scope(
                     topic_slot,
                     topic_readonly,
@@ -3906,7 +3923,11 @@ impl Compiler {
                     self.code.patch_block_local_body_end(idx);
                 }
                 self.leave_topic_slot_scope(topic_scope);
-                self.code.patch_body_end(given_idx);
+                if inline_given {
+                    self.code.emit(OpCode::GivenLeave);
+                } else {
+                    self.code.patch_body_end(given_idx);
+                }
             }
             Stmt::When {
                 cond,

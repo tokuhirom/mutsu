@@ -36,7 +36,10 @@ impl Interpreter {
             interp.eval_block_value_cached(&stmts, id)
         }) {
             Ok(v) => v,
-            Err(_) => return None,
+            Err(e) => {
+                self.park_regex_code_error(e);
+                return None;
+            }
         };
 
         /// Helper: check if a Value is a non-numeric type (Str/Bool/etc.) for range endpoints.
@@ -291,11 +294,9 @@ impl Interpreter {
                 self.pending_local_updates.push((name, v.clone()));
             }
         }
-        // A `return`-carrying error is block control flow, not an exception.
-        match eval_result {
-            Err(e) if e.return_value.is_none() => Err(e),
-            _ => Ok(()),
-        }
+        // The match entry point handles both exceptions and non-local returns
+        // after the regex engine has unwound.
+        eval_result.map(|_| ())
     }
 
     /// Reduce-time bottom-up walk over the winning capture tree, children first.

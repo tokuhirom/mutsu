@@ -437,9 +437,13 @@ impl Interpreter {
         // on return. The parameter itself shares the caller's array, so store
         // into it (#16988).
         let sigilless_alias_target = sigilless_alias_target.filter(|target| {
-            self.env().get(target).is_some()
-                || self.find_local_slot(code, target).is_some()
-                || self.module_scope_lexical(target).is_some()
+            // A bound attribute already holds its container on the invocant.
+            // Its bind source belonged to the binding frame; a lexical with
+            // the same name in this frame can be a different array or hash.
+            !crate::value::is_attr_twigil_sym(original_var_sym)
+                && (self.env().get(target).is_some()
+                    || self.find_local_slot(code, target).is_some()
+                    || self.module_scope_lexical(target).is_some())
         });
         let var_name = sigilless_alias_target
             .as_deref()
@@ -477,7 +481,17 @@ impl Interpreter {
         // name), which diverges on chained slice-lvalue assignment
         // (`(@b[*-3,…] = @a) = …`, `roast/S02-types/array.t` #62). Only the shadow
         // build needs the baked slot (to disambiguate duplicate `code.locals` names).
-        let shadow_active = crate::compiler::shadow_slots_active();
+        let place = self.store_place(
+            code,
+            target_slot,
+            sigilless_alias_target.is_some(),
+            &var_name,
+        );
+        // The shadow-build slot gate applies only to a Named place. A Slot
+        // place already addresses its declaring slot directly through every
+        // place helper; it has no by-name slot search to disambiguate.
+        let named = matches!(place, StorePlace::Named);
+        let shadow_active = named && crate::compiler::shadow_slots_active();
         let eff_slot = if shadow_active && sigilless_alias_target.is_none() {
             target_slot
         } else {
@@ -490,22 +504,11 @@ impl Interpreter {
         // (ADR-13757): its constraint comes from that slot's record, never
         // from a by-name walk. An aliased or undeclared target asks by name.
         let decl = self.store_decl(code, target_slot, sigilless_alias_target.is_some());
-        // (B) per-store env-write: a scalar-held container
-        // (`my $b = "hi".encode; $b[0] = 200`, `my $m = %h.Map; $m<c> = 9`) skips
-        // its env mirror, so the env reads throughout this env-centric handler
-        // would see the stale `my`-decl seed (Any) instead of the live Blob/Map —
-        // and an immutable-container element assignment would silently NOT throw.
-        // Seed env from the authoritative slot before the handler runs.
-        let place = self.store_place(
-            code,
-            target_slot,
-            sigilless_alias_target.is_some(),
-            &var_name,
-        );
         // A `Slot` store reads and writes the slot itself (ADR-14632), so only
         // a `Named` store (an aliased, undeclared or cross-thread target) has an
-        // env mirror to refresh.
-        if matches!(place, StorePlace::Named) {
+        // env mirror to refresh. A scalar-held container in that Named shape
+        // can have a stale declaration-time seed in the env.
+        if named {
             self.seed_env_from_scalar_slot(code, eff_slot, &var_name);
         }
         self.check_store_place(place, &var_name);
@@ -3920,18 +3923,11 @@ impl Interpreter {
         }
     }
 
-    /// Both nested-store ops invalidate the target's local slot to `Nil` before
-    /// walking (so the env root's `Gc` refcount is 1 and the in-place mutation
-    /// does not COW-detach), and refresh it from `env` when they finish. A
-    /// REFUSED store — `my %h = :x(:y(1)); %h<x><y> = 2` now dies, as rakudo
-    /// does — returned before that refresh, leaving the caller's `%h` reading
-    /// `Nil`: the failed assignment destroyed the variable. Restore the slot on
-    /// the error path too, so a refusal changes nothing.
-    ///
-    /// Kept for the nested-store ops, which resolve their root by name and
-    /// invalidate its slot (a `Named` shape; the single-subscript store takes
-    /// its container from the slot and needs no such repair).
-    fn restore_nested_store_local(&mut self, code: &CompiledCode, name_idx: u32) {
+    /// A `Named` nested store can invalidate a local copy while mutating the
+    /// env root. Restore that copy after a refused store; a `Slot` store never
+    /// invalidates its own slot and must not read a by-name env mirror here.
+    // Cost: O(1) expected for the local lookup and env read.
+    fn restore_named_nested_store_local(&mut self, code: &CompiledCode, name_idx: u32) {
         let var_name = Self::const_str(code, name_idx).to_string();
         if let Some(slot) = self.find_local_slot(code, &var_name)
             && matches!(self.locals[slot].view(), ValueView::Nil)
@@ -3971,8 +3967,13 @@ impl Interpreter {
             inner_positional,
             target_slot,
         );
-        if result.is_err() {
-            self.restore_nested_store_local(code, name_idx);
+        if result.is_err()
+            && matches!(
+                self.store_place(code, target_slot, false, Self::const_str(code, name_idx)),
+                StorePlace::Named
+            )
+        {
+            self.restore_named_nested_store_local(code, name_idx);
         }
         result
     }
@@ -5774,9 +5775,13 @@ impl Interpreter {
             positional_flags_idx,
             target_slot,
         );
-        if result.is_err() {
-            // See `restore_nested_store_local`.
-            self.restore_nested_store_local(code, name_idx);
+        if result.is_err()
+            && matches!(
+                self.store_place(code, target_slot, false, Self::const_str(code, name_idx)),
+                StorePlace::Named
+            )
+        {
+            self.restore_named_nested_store_local(code, name_idx);
         }
         result
     }

@@ -3,6 +3,7 @@ mod borrow_call_sites;
 mod owed_arg_sites;
 pub(crate) use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 mod class_body_free_vars;
+mod control_reflection;
 mod env_free_decl_slots;
 pub(crate) use env_free_decl_slots::{
     ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_LEAN_BOUND,
@@ -1818,8 +1819,9 @@ pub(crate) enum OpCode {
     /// Like `Itemize`, but skips itemization when the named scalar variable is
     /// bound (`:=`) to a Positional value. A bound scalar is NOT a Scalar
     /// container, so `@a = $bound` must flatten (matching Raku). The argument is
-    /// the constant-pool index of the variable name. Emitted for `@a = $var`.
-    ItemizeVar(u32),
+    /// `name_idx` is the constant-pool index of the variable name; `slot` is
+    /// its compiler-resolved local, when one exists. Emitted for `@a = $var`.
+    ItemizeVar { name_idx: u32, slot: Option<u32> },
     /// Wrap the top-of-stack value in a Scalar container.
     /// Used for `my $ = expr` (anonymous scalar) in argument position,
     /// so the anonymous container is preserved in immutable List contexts.
@@ -4127,7 +4129,16 @@ pub(crate) enum OpCode {
         collect: bool,
     },
 
-    // -- Given/When/Default (compound opcodes) --
+    // -- Given/When/Default --
+    /// Enter a slot-closed, when-free given/with body in the enclosing range.
+    /// Stack: `[topic] -> []`. `GivenLeave` closes it and pushes one result.
+    GivenEnter {
+        slot: u32,
+        topic_readonly: bool,
+        tagged_source: bool,
+    },
+    /// Close `GivenEnter`, leaving the body's last value or `Nil` on the stack.
+    GivenLeave,
     /// `given EXPR { ... }` (and the `with`/`without` topicalizers) as one
     /// compound op. Stack: `[topic] → [result]`.
     ///
@@ -4768,6 +4779,15 @@ pub(crate) enum OpCode {
         catch_start: u32,
         control_start: u32,
         body_end: u32,
+        /// Source-scope name view for CATCH/CONTROL: `Some(slot)` is visible at
+        /// installation, `None` masks a name declared only in a nested body.
+        /// Scalar names have both bare and `$` spellings in this table.
+        visible_locals: Arc<[(Symbol, Option<u32>)]>,
+        /// Whether this CONTROL body can read lexical names reflectively.
+        /// A direct-slot handler keeps the existing writeback path.
+        reflective_control: bool,
+        /// Whether this CATCH body can read lexical names reflectively.
+        reflective_catch: bool,
         /// True when CATCH { } is explicitly present — unhandled exceptions
         /// (no `when`/`default` match) must be re-thrown.
         explicit_catch: bool,
@@ -5768,9 +5788,9 @@ pub(crate) struct CompiledSubDeclPlan {
     /// The compiled chunk producing a runtime-resolved routine name, for
     /// `sub ::($name) {...}`. `None` for the ordinary literal-name declaration.
     pub(crate) name_chunk: Option<CompiledDeclExpr>,
-    pub(crate) params: Vec<String>,
+    pub(crate) params: Arc<Vec<String>>,
     #[bincode(with_serde)]
-    pub(crate) param_defs: Vec<ParamDef>,
+    pub(crate) param_defs: Arc<Vec<ParamDef>>,
     pub(crate) return_type: Option<String>,
     pub(crate) associativity: Option<String>,
     #[bincode(with_serde)]
@@ -7573,10 +7593,9 @@ pub(crate) struct CompiledCode {
     pub(crate) is_routine: bool,
     /// Whether a Routine lexically encloses this code's definition site (the
     /// code itself counts when it is one) — the `Compiler::lexically_in_routine`
-    /// its body was compiled under. With [`Self::is_routine`] it is the block's
-    /// definition-site classification that decides where a `return` goes, and
-    /// a carrier that recompiles the body reads it instead of re-deriving it
-    /// from whatever is on the call stack (ADR-0050).
+    /// its body was compiled under. With [`Self::is_routine`] it records the
+    /// block's definition-site classification for compilers that inline its
+    /// body, such as the map/grep callback compiler (ADR-0050).
     pub(crate) lexically_in_routine: bool,
     /// Whether `use fatal` was lexically active where this METHOD body was
     /// declared (`Compiler::fatal_pragma_active`, set by
@@ -10316,6 +10335,22 @@ impl CompiledCode {
         self.binding_descs
             .get(idx)
             .is_some_and(|d| !d.flags.named_by_stashed_body())
+            && !self.dup_named_locals.get(idx).copied().unwrap_or(true)
+            && !self.needs_env_sync.get(idx).copied().unwrap_or(true)
+            && !self.needs_reflective_capture
+    }
+
+    /// This slot's binding is authoritative in the current frame. Its
+    /// aggregate value's itemization tag can answer `ItemizeVar` without a
+    /// name-keyed env marker; captured and by-name bindings keep that marker.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn lean_bound_decont_slot(&self, idx: usize) -> bool {
+        self.is_fresh_local(idx)
+            && self
+                .binding_descs
+                .get(idx)
+                .is_some_and(|d| !d.flags.named_by_stashed_body())
             && !self.dup_named_locals.get(idx).copied().unwrap_or(true)
             && !self.needs_env_sync.get(idx).copied().unwrap_or(true)
             && !self.needs_reflective_capture
@@ -14420,8 +14455,8 @@ impl CompiledCode {
         self.sub_decl_plans.push(CompiledSubDeclPlan {
             name: *name,
             name_chunk,
-            params: params.clone(),
-            param_defs: param_defs.clone(),
+            params: Arc::new(params.clone()),
+            param_defs: Arc::new(param_defs.clone()),
             return_type: return_type.clone(),
             associativity: associativity.clone(),
             signature_alternates: signature_alternates.clone(),
@@ -15510,8 +15545,8 @@ pub(crate) struct CompiledFunction {
     /// Source file the routine was declared in (None = main script); flows
     /// from `FunctionDef::source_file` for backtrace frame attribution.
     pub(crate) source_file: Option<String>,
-    pub(crate) params: Vec<String>,
-    pub(crate) param_defs: Vec<ParamDef>,
+    pub(crate) params: Arc<Vec<String>>,
+    pub(crate) param_defs: Arc<Vec<ParamDef>>,
     pub(crate) return_type: Option<String>,
     pub(crate) fingerprint: u64,
     /// Whether this routine's frame is omitted from backtraces.
@@ -15859,7 +15894,7 @@ impl CompiledFunction {
         }
         let mut slots = Vec::new();
         if !self.param_defs.is_empty() {
-            for pd in &self.param_defs {
+            for pd in self.param_defs.iter() {
                 if pd.named {
                     continue;
                 }
@@ -15868,7 +15903,7 @@ impl CompiledFunction {
                 }
             }
         } else {
-            for param in &self.params {
+            for param in self.params.iter() {
                 if let Some(slot) = self.code.locals.iter().position(|n| n == param) {
                     slots.push(slot);
                 }
@@ -15914,7 +15949,7 @@ impl CompiledFunction {
         };
         let mut params = Vec::with_capacity(self.param_defs.len());
         let mut positional_count = 0usize;
-        for pd in &self.param_defs {
+        for pd in self.param_defs.iter() {
             if !pd.named {
                 positional_count += 1;
                 let slot = slot_of(&pd.name);
@@ -16054,7 +16089,7 @@ impl CompiledFunction {
         let mut declared: std::collections::HashSet<String> = std::collections::HashSet::new();
         // Parameters are always function-local (including sub-signature params)
         Self::collect_param_names(&self.param_defs, &mut declared);
-        for p in &self.params {
+        for p in self.params.iter() {
             // A sigilless parameter is spelled bare here but declares its term
             // key (ADR-12441), which `collect_param_names` already added.
             let sigilless_only = self
@@ -16341,8 +16376,8 @@ mod compiled_fns_identity {
         CompiledFunction {
             code: Arc::new(CompiledCode::new()),
             source_file: None,
-            params: Vec::new(),
-            param_defs: Vec::new(),
+            params: Default::default(),
+            param_defs: Default::default(),
             return_type: None,
             fingerprint: 1,
             is_hidden_from_backtrace: false,

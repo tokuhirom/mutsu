@@ -141,6 +141,7 @@ impl Interpreter {
             Arc::as_ptr(&cf.code) as usize,
             cf.code.outer_is_unit,
         );
+        self.bind_lexsub_call_cells(Arc::as_ptr(&cf.code) as usize, routine_push_name, None);
         let routine_frame_index = self.routine_stack_len() - 1;
         let mut callable_id: Option<u64> = None;
         if !fn_name.is_empty() {
@@ -605,7 +606,7 @@ impl Interpreter {
         // the parameter (`sub rts(\x) {...}; my $x = 1; rts($x)`).
         let mut sigilless_writebacks: Vec<(String, Value)> = Vec::new();
         if crate::env::closure_meta_keys_possible() {
-            for pd in &cf.param_defs {
+            for pd in cf.param_defs.iter() {
                 if !pd.sigilless || pd.slurpy || pd.name.is_empty() {
                     continue;
                 }

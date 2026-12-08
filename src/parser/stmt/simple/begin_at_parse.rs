@@ -53,6 +53,17 @@ thread_local! {
     /// A `BEGIN` nested in the top-level statement being parsed ran at parse
     /// time, leaving its replay inside the statement (ADR-20166).
     static NESTED_REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A `DOC BEGIN` is parsed as a phaser before its `DOC` wrapper is built;
+    /// it must not run through the ordinary parse-time loader.
+    static DOC_PHASER_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+// Cost: O(1) besides `parse`.
+pub(super) fn with_doc_phaser_parse<T>(parse: impl FnOnce() -> T) -> T {
+    let saved = DOC_PHASER_PARSE.with(|flag| flag.replace(true));
+    let result = parse();
+    DOC_PHASER_PARSE.with(|flag| flag.set(saved));
+    result
 }
 
 /// See [`UNIT_VARS`].
@@ -315,6 +326,9 @@ pub(in crate::parser) enum UnitBegin {
 /// unit) one nested in a block, a routine or a package body.
 // Cost: O(n) besides the loader's run, n = size of `body`.
 pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin {
+    if DOC_PHASER_PARSE.with(std::cell::Cell::get) {
+        return UnitBegin::Kept;
+    }
     // A `BEGIN` in a block, a routine or a package body is a candidate too:
     // the loader runs one only in a `Str.AST` unit (ADR-18342 slice 4).
     let nested = super::in_nested_scope() || super::statement_package().is_some();

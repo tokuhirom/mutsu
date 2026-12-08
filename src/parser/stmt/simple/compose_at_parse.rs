@@ -24,21 +24,33 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
     if super::begin_at_parse::UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get) {
         return false;
     }
-    let Stmt::ClassDecl {
-        name_expr: None,
-        is_lexical: false,
-        is_unit: false,
-        is_native: false,
-        repr: None,
-        custom_traits,
-        export_tags: None,
-        body,
-        ..
-    } = decl
-    else {
-        return false;
+    let body = match decl {
+        Stmt::ClassDecl {
+            name_expr: None,
+            is_lexical: false,
+            is_unit: false,
+            is_native: false,
+            repr: None,
+            custom_traits,
+            export_tags: None,
+            body,
+            ..
+        } if custom_traits.is_empty() => body,
+        Stmt::RoleDecl {
+            type_params,
+            type_param_defs,
+            is_export: false,
+            is_rw: false,
+            is_lexical: false,
+            custom_traits,
+            body,
+            ..
+        } if type_params.is_empty() && type_param_defs.is_empty() && custom_traits.is_empty() => {
+            body
+        }
+        _ => return false,
     };
-    custom_traits.is_empty() && body.iter().all(is_declarative)
+    body.iter().all(is_declarative)
 }
 
 /// Whether `stmt`, a statement of a package body, only declares: the unit's

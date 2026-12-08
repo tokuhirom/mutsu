@@ -18,6 +18,7 @@ pub(crate) struct InstallingFrame {
     /// slots seeded the run, so the flush writes the handler's changes
     /// straight back into them.
     live_base: Option<usize>,
+    own_base: Option<usize>,
     saved_locals_base: crate::runtime::locals::CallerFrame,
     saved_upvalues: Vec<Option<Value>>,
     /// The reconstructed locals as seeded, so the flush writes back only slots
@@ -46,6 +47,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         installing: Option<(usize, usize)>,
+        visible_slots: Option<&[(crate::symbol::Symbol, Option<u32>)]>,
     ) -> InstallingFrame {
         let installing_base = installing.map(|(base, _)| base);
         // The installing activation's upvalue array, saved by the call frame
@@ -97,7 +99,17 @@ impl Interpreter {
         // locals only as of its last by-name write: its slots are the
         // variables. Show the handler's by-name reads (a `$x++` on an
         // env-synced local) the slot values, as the frame itself sees them.
-        if live_base.is_some() {
+        if let Some(visible_slots) = visible_slots {
+            if live_base.or(own_base).is_some() {
+                for &(name, slot) in visible_slots {
+                    let Some(slot) = slot else { continue };
+                    let v = &handler_locals[slot as usize];
+                    if !v.is_nil() && !name.is_dynamic_var_env_key() && !name.is_frame_fixture() {
+                        self.env_mut().insert_sym(name, v.clone());
+                    }
+                }
+            }
+        } else if live_base.is_some() {
             for (name, v) in code.locals_sym.iter().zip(&handler_locals) {
                 // A dynamic resolves in the dynamic scope of the throw, which
                 // the handler env already carries.
@@ -115,6 +127,7 @@ impl Interpreter {
             std::mem::replace(&mut self.upvalues, installing_upvalues.unwrap_or_default());
         InstallingFrame {
             live_base,
+            own_base,
             saved_locals_base,
             saved_upvalues,
             seeded,
@@ -141,9 +154,11 @@ impl Interpreter {
         code: &CompiledCode,
         st: InstallingFrame,
         on_installing_env: bool,
+        visible_slots: Option<&[(crate::symbol::Symbol, Option<u32>)]>,
     ) {
         let InstallingFrame {
             live_base,
+            own_base,
             saved_locals_base,
             saved_upvalues,
             seeded,
@@ -157,9 +172,18 @@ impl Interpreter {
             if name.is_empty() {
                 continue;
             }
+            if visible_slots.is_some_and(|slots| {
+                !slots.iter().any(|(_, slot)| *slot == Some(i as u32))
+            }) {
+                continue;
+            }
             if handler_locals[i] != seeded[i] {
-                if let Some(b) = live_base {
+                if let Some(b) = live_base.or(own_base) {
                     *self.locals.absolute_slot_mut(b + i) = handler_locals[i].clone();
+                    self.control.inline_slot_write_gen += 1;
+                    self.control
+                        .inline_slot_writes
+                        .insert(b + i, self.control.inline_slot_write_gen);
                     if on_installing_env {
                         self.env_mut()
                             .insert(name.clone(), handler_locals[i].clone());
@@ -298,6 +322,41 @@ impl Interpreter {
         })
     }
 
+    /// A reflective CATCH or CONTROL handler keeps the lexical env it had when
+    /// installed. A throw or warn raised in a nested block of the same
+    /// activation has no intervening call-frame record, and the raise site's
+    /// env may hold shadowing names.
+    /// The handler's live slots are published into the private overlay by
+    /// `enter_installing_frame` using its compile-time visible-slot map.
+    // Cost: O(d + l), d = dynamic entries at the raise site, l = lexical names in the handler view.
+    pub(crate) fn enter_reflective_handler_env(
+        &mut self,
+        code: &CompiledCode,
+        scope: &crate::vm::HandlerInstallScope,
+    ) -> Option<HandlerEnv> {
+        let live_slots = Self::installing_slots_live(code, scope.base, self.locals.base());
+        if let Some(st) = self.enter_installing_env(scope.base, scope.depth, live_slots) {
+            return Some(st);
+        }
+        let dynamics = self.env().tier_dynamic_entries();
+        let mut env = crate::env::Env::scoped_child(scope.env.clone());
+        for &(name, slot) in scope.visible_locals.iter() {
+            if slot.is_none() && scope.env.get_sym(name).is_none() {
+                env.mask_sym(name);
+            }
+        }
+        for (key, value) in &dynamics {
+            env.insert_sym(*key, value.clone());
+        }
+        let throw_env = std::mem::replace(self.env_mut(), env);
+        Some(HandlerEnv {
+            throw_env,
+            dynamics,
+            on_installing: false,
+            live_slots,
+        })
+    }
+
     /// Undo [`Self::enter_installing_env`] and route the handler's writes. A
     /// write to a lexical the throw site sees as the same variable also goes
     /// to the throw site's env (the by-name store the frames in between hand
@@ -309,6 +368,7 @@ impl Interpreter {
         code: &CompiledCode,
         depth: usize,
         st: HandlerEnv,
+        visible_slots: Option<&[(crate::symbol::Symbol, Option<u32>)]>,
     ) {
         let HandlerEnv {
             throw_env,
@@ -328,7 +388,11 @@ impl Interpreter {
             // else (a dynamic, a lexical it captured from further out) goes
             // to the throw site, which hands it back up on return as before.
             if !on_installing {
-                if !code.locals_sym.contains(k) {
+                if !code.locals_sym.contains(k)
+                    && !visible_slots.is_some_and(|slots| {
+                        slots.iter().any(|(name, slot)| name == k && slot.is_some())
+                    })
+                {
                     self.write_throw_env(*k, v.clone());
                 }
                 continue;

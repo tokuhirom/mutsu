@@ -718,6 +718,7 @@ mod serde_support;
 pub(crate) use serde_support::PortableValue;
 pub(crate) mod attribute_class;
 pub(crate) mod failure_class;
+mod inline_given;
 pub(crate) mod param_trait_meta;
 pub(crate) mod sig_elem_flags;
 pub(crate) mod signature;
@@ -739,6 +740,7 @@ pub(crate) mod types;
 pub(crate) mod types_eqv;
 pub(crate) mod types_isa;
 pub(crate) mod types_truthy;
+pub(crate) use inline_given::InlineGivenScope;
 mod value_async;
 pub(crate) use value_async::{UnhandledBreak, unhandled_promise_text};
 mod value_channel_taps;
@@ -4409,6 +4411,9 @@ pub(crate) struct GatherCoroutineState {
     pub(crate) ip: usize,
     pub(crate) locals: Vec<Value>,
     pub(crate) stack: Vec<Value>,
+    /// Given scopes opened by the suspended body, relative to the puller's
+    /// scope stack. They are reinstalled after restoring the body locals.
+    pub(crate) inline_given_scopes: Vec<InlineGivenScope>,
     pub(crate) env: Env,
     pub(crate) finished: bool,
     /// True once the body has run and suspended at least once. The resume

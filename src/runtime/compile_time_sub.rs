@@ -78,7 +78,7 @@ impl Interpreter {
         let names = [name];
         let registered = self.snapshot_routine_names(&names);
         let suspended = crate::parser::unit_state::suspend();
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true, &[]);
         let result = if kind == ParseKind::Program {
             self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns))
         } else {
@@ -173,7 +173,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return Ok(());
         };
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[]);
         let before: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
         let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
@@ -203,9 +203,15 @@ impl Interpreter {
         &self,
         stmts: &[Stmt],
         begin_value: bool,
+        unit_lexicals: &[String],
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
         let mut compiler = crate::compiler::Compiler::new();
         compiler.set_current_package(self.current_package());
+        // A BEGIN compiled before its unit exists still reads and writes the
+        // unit's lexical pad by its bare name, even inside a package. Without
+        // this, the compiler would qualify `$x` as `Package::x` and miss the
+        // parse-time container handed to the unit's prologue.
+        compiler.package_body_lexicals.extend(unit_lexicals.iter().cloned());
         compiler.is_mainline = true;
         compiler.parse_time_begin_unit = begin_value;
         compiler.unit_tail_on_stack = begin_value;
@@ -274,6 +280,7 @@ impl Interpreter {
         decl: &Stmt,
         uses: &[Stmt],
         declarative: bool,
+        role_index: usize,
     ) -> bool {
         use crate::runtime::compile_time_begin::ParseKind;
         let Some(kind) = crate::runtime::compile_time_begin::parse_kind() else {
@@ -282,14 +289,19 @@ impl Interpreter {
         if declarative && kind != ParseKind::Program {
             return false;
         }
-        let Stmt::ClassDecl {
-            name,
-            is_lexical: false,
-            name_expr: None,
-            ..
-        } = decl
-        else {
-            return false;
+        let name = match decl {
+            Stmt::ClassDecl {
+                name,
+                is_lexical: false,
+                name_expr: None,
+                ..
+            } => name,
+            Stmt::RoleDecl {
+                name,
+                is_lexical: false,
+                ..
+            } if declarative && kind == ParseKind::Program => name,
+            _ => return false,
         };
         // A module's compile runs in its importer's interpreter state: the
         // declaration registers in the module's package (ADR-19959 slice 4).
@@ -329,7 +341,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return false;
         };
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[]);
         // The program's parse runs before its frame exists; a module's compile
         // or an `EVAL`'s may run inside a running frame (a `require`, an
         // `EVAL` call), which the declaration's run must leave as it was.
@@ -360,6 +372,13 @@ impl Interpreter {
         }
         // `fq` is the name `RegisterDecl` registers it under: bare in `GLOBAL`.
         self.dispatch.parse_composed_packages.insert(fq);
+        if let Stmt::RoleDecl { decl_id, .. } = decl
+            && let Some(role) = self.get_role_def(fq.as_str())
+        {
+            self.dispatch
+                .parse_composed_role_decls
+                .insert(*decl_id, (role.role_id, role_index));
+        }
         if matches!(kind, ParseKind::Eval | ParseKind::AstUnit) {
             self.dispatch.eval_unit_composed.push(fq);
         }

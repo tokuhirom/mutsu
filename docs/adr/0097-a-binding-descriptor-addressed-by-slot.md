@@ -1096,3 +1096,33 @@ Named method sites carry their compiler-selected receiver slot. This lets
 a same-named immutable binding, including dynamically named method calls.
 List-like bare bindings still use the readonly registry where adding a cell
 would change iteration semantics; this does not retire that registry.
+
+## 18. `bound_decont` is a runtime slot fact (#8087, 2026-12-07)
+
+§13.3's proposed compile-time bit for `bound_decont` was too broad. The same
+compiled `$value` slot can hold an aggregate bind on one call and a scalar
+assignment on the next (`sub f($bind) { my $value; if $bind { $value := @a }
+else { $value = @a }; my @out = $value; @out.elems }` returns 2, then 1).
+Rebinding within one frame can change it too. A declaration site alone cannot
+answer `ItemizeVar` correctly.
+
+The first runtime-half step uses the binding value itself where it already
+encodes the answer. A local `Array`/`List` is itemized on `=` and remains
+unitemized on `:=`; a `Hash` carries the same distinction in its itemized tag.
+`ItemizeVar` now has the compiler-resolved source slot and reads that tag for
+a slot-authoritative local. If the slot holds an alias cell, it reads the
+cell's current aggregate and the holder's itemization tag. The value travels
+through frame snapshots and cross-frame writes, so no separately-maintained
+cache can go stale. A by-name reader, capture, reflective lookup or value
+kind without such a tag continues to use the existing env marker.
+
+The env-free `my $x := EXPR` declaration lane must leave Set/Bag/Mix bare,
+as it already does for Range and Seq. Wrapping one in a readonly binding cell
+itemizes its value and bypasses the marker writer. A fresh process exposes
+this: `my $x := set(1, 2); my @a = $x; say @a.elems` must print `2`.
+
+The `BoundDecont` namespace is **not retired** by this step; Set/Bag/Mix,
+Range, iterable instances, captured bindings and package-scope names still
+need a binding-owned runtime descriptor or a value tag. Those are the next
+remaining cases. The same dynamic-value caveat applies to `bound` in §13.3
+and should be checked before folding it into a compile-time flag.

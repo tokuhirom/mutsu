@@ -59,20 +59,9 @@ impl FamilyGens {
 
     /// The generation of the family a memo for `name` describes. `name` is the
     /// callsite spelling a memo is keyed by (bare or package-qualified).
-    // Cost: O(n) in the length of `name` for a qualified one (the base-name
-    // scan), O(1) expected for a bare one.
+    // Cost: O(1) on a memo hit; O(n) once per name, n = name bytes.
     pub(crate) fn of_name(&self, name: Symbol) -> u64 {
-        let text = name.as_str();
-        let base = super::dispatch_resolve::function_key_base_name(text);
-        let base_sym = if base.len() == text.len() {
-            name
-        } else {
-            match Symbol::lookup(base) {
-                Some(sym) => sym,
-                // A base name never interned was never bumped either.
-                None => return 0,
-            }
-        };
+        let base_sym = super::dispatch_resolve::function_key_base_sym(name);
         self.gens.get(&base_sym).copied().unwrap_or(0)
     }
 }

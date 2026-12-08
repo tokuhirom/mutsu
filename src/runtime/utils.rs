@@ -200,7 +200,7 @@ pub(crate) fn strip_utf8_bom(s: String) -> String {
 /// not just the chomping routines: `"f".IO.slurp` on `"a\r\nb"` yields
 /// `"a\nb"`, while `:bin` and `Blob.decode` keep the bytes verbatim. A lone
 /// `\r` is NOT a line ending and stays as it is.
-pub(crate) fn translate_nl_in(s: String) -> String {
+pub fn translate_nl_in(s: String) -> String {
     if s.contains('\r') {
         s.replace("\r\n", "\n")
     } else {

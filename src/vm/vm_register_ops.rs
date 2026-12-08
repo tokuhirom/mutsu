@@ -103,6 +103,34 @@ impl Interpreter {
     /// defining compunit ([`Self::regex_literal_facts_of`]).
     pub(crate) const REGEX_UNIT_KEY: &'static str = "regex-unit";
 
+    /// The lexical package of code embedded in a regex literal. The carrier
+    /// compiler reads this when the regex is matched from another package.
+    // Cost: O(1).
+    pub(crate) fn regex_package_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-package"))
+    }
+
+    // Cost: O(1).
+    pub(crate) fn regex_distribution_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-distribution"))
+    }
+
+    /// Whether a routine lexically encloses a regex literal's code blocks.
+    // Cost: O(1).
+    pub(crate) fn regex_routine_context_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-routine-context"))
+    }
+
+    /// The invocation that owns a stored regex literal's non-local returns.
+    // Cost: O(1).
+    pub(crate) fn regex_return_target_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-return-target"))
+    }
+
     pub(super) fn capture_regex_closure(
         &mut self,
         code: &CompiledCode,
@@ -185,6 +213,7 @@ impl Interpreter {
         // wherever the regex is matched, but the routines it names are those
         // of the compunit it was written in: carry that unit along (#16512).
         if facts.has_code {
+            let package = code.package.unwrap_or(self.current_package_sym());
             scope.insert(
                 crate::meta_ns::MetaNs::Pragma
                     .key_for_str(Self::REGEX_UNIT_KEY)
@@ -192,6 +221,27 @@ impl Interpreter {
                     .to_string(),
                 Value::str(self.current_unit.resolve().to_string()),
             );
+            scope.insert(
+                Self::regex_package_key().resolve(),
+                Value::str(package.resolve()),
+            );
+            scope.insert(
+                Self::regex_distribution_key().resolve(),
+                self.resolve_package_distribution(package.as_str())
+                    .unwrap_or(Value::NIL),
+            );
+            scope.insert(
+                Self::regex_routine_context_key().resolve(),
+                Value::truth(code.lexically_in_routine || code.is_routine),
+            );
+            if (code.lexically_in_routine || code.is_routine)
+                && let Some(target) = self.catch_handler_return_target()
+            {
+                scope.insert(
+                    Self::regex_return_target_key().resolve(),
+                    Value::int(target as i64),
+                );
+            }
         }
         // The defining frame's `$_` (see `RegexClosure::topic`): a set local
         // slot by value, otherwise the env `$_`'s container cell.
@@ -377,6 +427,7 @@ impl Interpreter {
                     ip: 0,
                     locals: Vec::new(),
                     stack: Vec::new(),
+                    inline_given_scopes: Vec::new(),
                     env: crate::env::Env::new(),
                     finished: false,
                     started: false,
@@ -618,6 +669,7 @@ impl Interpreter {
         role: &str,
         outer_lexical_slots: &[(Symbol, u32)],
         type_param_defs: &[crate::ast::ParamDef],
+        only_role_id: Option<u64>,
     ) {
         // A role's TYPE PARAMETERS are bound per composition, not captured:
         // `my role R[Str:D $s] { method tag { $s } }` reads `$s` from the
@@ -641,7 +693,23 @@ impl Interpreter {
         let outer_lexical_slots = &outer_lexical_slots[..];
         let method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)> = {
             let registry = self.registry();
-            let Some(role_def) = registry.roles.get(role) else {
+            let Some(role_def) = registry
+                .roles
+                .get(role)
+                .filter(|def| only_role_id.is_none_or(|role_id| def.role_id == role_id))
+                .map(|def| &**def)
+                .or_else(|| {
+                    registry
+                        .role_candidates
+                        .get(role)?
+                        .iter()
+                        .find(|candidate| {
+                            only_role_id
+                                .is_some_and(|role_id| candidate.role_def.role_id == role_id)
+                        })
+                        .map(|candidate| &candidate.role_def)
+                })
+            else {
                 return;
             };
             role_def
@@ -694,12 +762,16 @@ impl Interpreter {
             }
         };
         let mut registry = self.registry_mut();
-        if let Some(role_def) = registry.roles.get_mut(role) {
+        if let Some(role_def) = registry.roles.get_mut(role)
+            && only_role_id.is_none_or(|role_id| role_def.role_id == role_id)
+        {
             apply(role_def);
         }
         if let Some(candidates) = registry.role_candidates.get_mut(role) {
             for candidate in candidates.iter_mut() {
-                apply(&mut candidate.role_def);
+                if only_role_id.is_none_or(|role_id| candidate.role_def.role_id == role_id) {
+                    apply(&mut candidate.role_def);
+                }
             }
         }
     }

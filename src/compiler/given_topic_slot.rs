@@ -308,6 +308,38 @@ pub(super) struct TopicSlotScope(Option<Option<u32>>, Option<u32>, bool);
 #[cfg(test)]
 mod tests {
     use crate::compiler::Compiler;
+    use crate::opcode::OpCode;
+
+    #[test]
+    fn when_free_slot_body_uses_inline_ops() {
+        let src = "sub f($x) { given $x { $_ + 1 } }; sub g($x) { given $x { when Int { 1 } } }";
+        let (stmts, _) = crate::parse_dispatch::parse_source(src).expect("source parses");
+        let (code, fns) = Compiler::new().compile(&stmts);
+        let function = |name: &str| {
+            let plan = code
+                .sub_decl_plans
+                .iter()
+                .find(|plan| plan.name.as_str() == name)
+                .expect("sub declaration");
+            fns.get(&plan.compiled_routine_keys[0])
+                .expect("sub compiled")
+        };
+        let f = function("f");
+        assert!(
+            f.code
+                .ops
+                .iter()
+                .any(|op| matches!(op, OpCode::GivenEnter { .. }))
+        );
+        assert!(f.code.ops.iter().any(|op| matches!(op, OpCode::GivenLeave)));
+        let g = function("g");
+        assert!(
+            g.code
+                .ops
+                .iter()
+                .any(|op| matches!(op, OpCode::Given { .. }))
+        );
+    }
 
     /// A `with` condition temp and a slot-closed topicalizer's topic slot are
     /// fresh locals: a call opens them empty instead of looking each one up

@@ -13,6 +13,9 @@ use crate::parser::method_lvalue_target_name;
 pub(crate) fn unwrap_grouped_lvalue(target: Expr) -> Expr {
     match target {
         Expr::Grouped(inner) => unwrap_grouped_lvalue(*inner),
+        // Source-origin wrappers do not change whether a term is bindable.
+        // The target form is rebuilt from the bind node for RakuAST.
+        Expr::Spelled(spelled) => unwrap_grouped_lvalue(spelled.expr),
         // A source-preserving literal is an immutable lvalue exactly like the
         // plain literal it wraps; the sink-warn source text is irrelevant here.
         Expr::LiteralSrc(v, _) => Expr::Literal(v),
@@ -112,6 +115,9 @@ pub(crate) fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
             )
         }
         Expr::Call { name, args, .. } => named_sub_lvalue_assign_expr(name.resolve(), args, value),
+        Expr::LvalueCall { form, args } => {
+            named_sub_lvalue_assign_expr(form.name().to_string(), args, value)
+        }
         Expr::CallOn { target, args } => crate::lvalue_call::assign_callable(*target, args, value),
         // A compound assignment is transparent to the execution AST marker.
         // When its result is itself used as an lvalue (for example the RHS of

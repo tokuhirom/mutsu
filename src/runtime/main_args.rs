@@ -243,7 +243,7 @@ impl Interpreter {
                 }
             }
         }
-        for pd in &candidate.param_defs {
+        for pd in candidate.param_defs.iter() {
             if pd.named && pd.required && pd.default.is_none() && !pd.optional_marker {
                 let param_names = Self::param_all_names(pd);
                 if !parsed.named.iter().any(|(n, _)| param_names.contains(n)) {
@@ -328,7 +328,7 @@ impl Interpreter {
 
     fn candidate_specificity(def: &FunctionDef) -> i32 {
         let mut score = 0i32;
-        for pd in &def.param_defs {
+        for pd in def.param_defs.iter() {
             if let Some(tc) = &pd.type_constraint {
                 match tc.as_str() {
                     "Any" | "Mu" => score += 1,

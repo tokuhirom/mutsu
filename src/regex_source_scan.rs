@@ -7,6 +7,112 @@
 //! `opcode.rs` may call them. The regex engine (`runtime::regex_parse*`) and
 //! the `~~` publish analysis (`vm::vm_smartmatch_sync`) re-export them.
 
+/// Read an attribute variable at `start` in a regex source character stream.
+/// The returned symbol includes its sigil and twigil.
+// Cost: O(n), n = the attribute name's length.
+pub(crate) fn regex_attribute_symbol(chars: &[char], start: usize) -> Option<String> {
+    let sigil = *chars.get(start)?;
+    if !matches!(sigil, '$' | '@' | '%') || chars.get(start + 1) != Some(&'!') {
+        return None;
+    }
+    let mut end = start + 2;
+    while chars
+        .get(end)
+        .is_some_and(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
+    {
+        end += 1;
+    }
+    (end > start + 2).then(|| chars[start..end].iter().collect())
+}
+
+/// The diagnostic shared by parse-time declaration checks and regex literals.
+// Cost: O(n), n = the attribute symbol's length.
+pub(crate) fn regex_attribute_error_message(symbol: &str) -> String {
+    format!(
+        "Attribute '{symbol}' not available inside of a regex, since regexes are methods on the Cursor class. Consider storing the attribute in a lexical, and using that in the regex."
+    )
+}
+
+/// The first bare attribute statement of a regex code block. An attribute
+/// inside a larger expression remains available to code running on the cursor.
+// Cost: O(n), n = the code block's length.
+pub(crate) fn bare_regex_code_attribute(code: &str) -> Option<String> {
+    code.split(';').map(str::trim).find_map(|stmt| {
+        let chars: Vec<char> = stmt.chars().collect();
+        let symbol = regex_attribute_symbol(&chars, 0)?;
+        (symbol.chars().count() == chars.len()
+            && chars
+                .get(2)
+                .is_some_and(|ch| ch.is_alphabetic() || *ch == '_'))
+        .then_some(symbol)
+    })
+}
+
+/// Find an attribute interpolation in a regex declaration without entering the
+/// runtime parser. Quoted atoms, enumerated classes and code blocks have their
+/// own syntax; a code block rejects only a bare attribute statement.
+// Cost: O(n), n = the pattern's length.
+pub(crate) fn regex_declaration_attribute(pattern: &str) -> Option<String> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => i += 2,
+            ch if crate::regex_qq_atoms::quote_closer(ch).is_some() => {
+                i = crate::regex_qq_atoms::quote_end(&chars, i)? + 1;
+            }
+            '<' if chars.get(i + 1) == Some(&'{')
+                || matches!(chars.get(i + 1), Some('?' | '!'))
+                    && chars.get(i + 2) == Some(&'{') =>
+            {
+                // `<{ ... }>`, `<?{ ... }>`, and `<!{ ... }>` are code
+                // assertions. Their bodies run on a cursor and may read its
+                // attributes even when the whole expression is `$!name`.
+                let open = if chars[i + 1] == '{' { i + 1 } else { i + 2 };
+                let end = crate::regex_code_nested::code_block_body_len(&chars[open + 1..])?;
+                i = open + end + 2;
+            }
+            '<' if chars.get(i + 1) == Some(&'[')
+                || matches!(chars.get(i + 1), Some('+' | '-' | '?' | '!'))
+                    && chars.get(i + 2) == Some(&'[') =>
+            {
+                let open = if chars[i + 1] == '[' { i + 1 } else { i + 2 };
+                let mut end = open + 1;
+                while end < chars.len() {
+                    if chars[end] == '\\' {
+                        end += 2;
+                    } else if chars[end] == ']' {
+                        break;
+                    } else {
+                        end += 1;
+                    }
+                }
+                i = end.saturating_add(1);
+            }
+            '{' => {
+                let body = &chars[i + 1..];
+                let end = crate::regex_code_nested::code_block_body_len(body)?;
+                let code: String = body[..end].iter().collect();
+                if let Some(symbol) = bare_regex_code_attribute(&code) {
+                    return Some(symbol);
+                }
+                i += end + 2;
+            }
+            '#' => {
+                i = crate::regex_code_nested::comment_end(&chars, i)?;
+            }
+            '$' | '@' if chars.get(i + 1) == Some(&'!') => {
+                if let Some(symbol) = regex_attribute_symbol(&chars, i) {
+                    return Some(symbol);
+                }
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
 /// A pattern is cacheable iff parsing it does not depend on runtime variable
 /// state, i.e. it contains no `$`/`@`/`%` variable interpolation.
 ///

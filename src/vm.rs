@@ -163,6 +163,7 @@ mod vm_lex_import_call;
 mod vm_lex_import_light_call;
 mod vm_lexical_role;
 mod vm_lexsub_aliases;
+mod vm_lexsub_call_cells;
 mod vm_lexsub_capture;
 mod vm_lexsub_free_cache;
 mod vm_lexsub_free_slot;
@@ -179,6 +180,7 @@ pub(crate) use vm_frame_lexical::{FrameLexicalClosureBodies, FrameLexicalTarget}
 pub(crate) use vm_helpers_lazy_adaptor::{is_infinite_operand, is_unbounded_operand};
 pub(crate) use vm_hoist_capture_cells::HoistPendingCell;
 pub(crate) use vm_lexsub_aliases::{LexSubAliasTable, LexSubLatestCells};
+pub(crate) use vm_lexsub_call_cells::{LexSubActivation, LexSubCodeCapture};
 pub(crate) use vm_lexsub_free_cache::LexSubFreeCache;
 pub(crate) use vm_method_return_spec::MethodReturnSpecMemo;
 pub(crate) use vm_method_role_bindings::MethodRoleBindingsMemo;
@@ -187,11 +189,12 @@ mod vm_call_light_typed;
 mod vm_call_light_uint;
 mod vm_call_method_compiled;
 mod vm_call_method_compiled_cache;
-mod vm_call_method_compiled_coerce;
 mod vm_call_method_compiled_direct;
+mod vm_call_method_compiled_instance;
 mod vm_call_method_compiled_interpret;
 mod vm_call_method_compiled_io;
 mod vm_call_token_args;
+mod vm_caret_meta_dispatch;
 mod vm_native_user_override;
 pub(crate) use vm_call_method_compiled_io::note_io_handle_user_method_declared;
 mod vm_attr_aggregate_slot;
@@ -326,7 +329,6 @@ mod vm_given_topic_slot;
 mod vm_given_when_ops;
 pub(crate) mod vm_handler_snapshot;
 mod vm_hash_key_bind_assign;
-mod vm_hash_list_producer;
 mod vm_hash_subclass_delegate;
 mod vm_helpers;
 mod vm_helpers_junction;
@@ -464,6 +466,7 @@ mod vm_borrowed_call;
 mod vm_closed_shape_sort;
 mod vm_data_push_by_value;
 pub(crate) mod vm_indirect_symbol_bind;
+mod vm_instance_native_owner_rows;
 mod vm_lazy_pipe_stage;
 mod vm_map_grep_pure;
 pub(crate) mod vm_meta_ops;
@@ -715,12 +718,9 @@ pub(crate) struct ControlHandlerEntry {
     /// decide whether a `take` inside a `gather` must raise the control
     /// exception instead of appending to the gather buffer directly.
     pub handles_take: bool,
-    /// `self.locals.base()` and `call_frames.len()` of the installing
-    /// activation, as on `CatchHandlerEntry`: an inline run at a deeper raise
-    /// site seeds the handler's slots from that activation's live slots and
-    /// writes its changes straight back into them (`enter_installing_frame`).
-    pub installing_base: usize,
-    pub installing_call_depth: usize,
+    /// The lexical scope that installed this handler, including its live slot
+    /// coordinates and the bindings visible there.
+    pub installing_scope: HandlerInstallScope,
     /// The installing frame's fixture record (`self`, `?CLASS`, `?ROLE`): an
     /// inline run at a deeper raise site pushes it, so the handler body reads
     /// its own frame's invocant, not the raise site's (ADR-14843).
@@ -732,6 +732,16 @@ pub(crate) struct ControlHandlerEntry {
     /// The package the installing activation ran in (its `$?PACKAGE`), for
     /// the same reason: an `our sub` of the module resolves by package.
     pub installing_package: crate::symbol::Symbol,
+}
+
+#[derive(Clone)]
+pub(crate) struct HandlerInstallScope {
+    pub base: usize,
+    pub depth: usize,
+    pub env: crate::env::Env,
+    /// `Some(slot)` is visible at install; `None` masks a later nested name.
+    pub visible_locals: Arc<[(Symbol, Option<u32>)]>,
+    pub reflective_names: bool,
 }
 
 /// Self-contained bytecode for running a CONTROL handler inline. The `code` is
@@ -780,6 +790,9 @@ pub(crate) struct CatchHandlerEntry {
     /// pushed by the installing activation holds its saved upvalue array,
     /// which the handler's upvalue reads address.
     pub installing_call_depth: usize,
+    /// The installing lexical view for a CATCH with reflective name access.
+    /// Direct-slot handlers keep their ordinary inline path.
+    pub installing_scope: Option<HandlerInstallScope>,
     /// `routine_stack` and `method_class_stack` depths when the region was
     /// entered. A cross-frame handler runs with the installing activation's
     /// routine frame on top and no method frame above its own, so its

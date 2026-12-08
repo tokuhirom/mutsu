@@ -6,10 +6,11 @@
 //! keeps that text (`QuotedString(processors => <words val>, segments =>
 //! ("a b  c",))`), so the parser wraps the term in [`Expr::Spelled`].
 //!
-//! Only a parse whose tree is read as RakuAST spells (`Str.AST`, a slang
-//! production, the analysis views): [`KeepSpellings`] is set around it. An
-//! executing parse builds the expression alone (ADR-15760 §2.4), so the tree the
-//! finalization lowers and the compiler sees carries no wrapper. The wrapper
+//! A parse whose tree is read as RakuAST spells (`Str.AST`, a slang
+//! production, the analysis views, and retained main-program source syntax):
+//! [`KeepSpellings`] is set around it. The executable copy drops its wrappers
+//! before finalization (ADR-17558 §7.21), so the compiler sees the expression
+//! alone. The wrapper
 //! holds only what RakuAST needs and the `Expr` does not have; the value stays
 //! in `expr`, so the two cannot disagree. A parse-time consumer that matches a
 //! shape looks through it with [`Expr::peel_parens`].

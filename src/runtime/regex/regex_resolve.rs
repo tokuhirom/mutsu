@@ -3,14 +3,6 @@ use super::regex_helpers::{NamedRegexLookupSpec, PENDING_REGEX_GOAL_FAILURE};
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
-thread_local! {
-    /// Atom text -> its parsed [`NamedRegexLookupSpec`]. See
-    /// [`Interpreter::parse_named_regex_lookup_spec`].
-    static NAMED_LOOKUP_SPEC_CACHE: std::cell::RefCell<
-        rustc_hash::FxHashMap<String, std::sync::Arc<NamedRegexLookupSpec>>,
-    > = std::cell::RefCell::new(rustc_hash::FxHashMap::default());
-}
-
 impl Interpreter {
     /// A qualified subrule names the grammar's public binding, while its
     /// token definitions belong to the grammar's logical type identity.
@@ -267,7 +259,7 @@ impl Interpreter {
         &self,
         scope: &str,
         name: &str,
-        out: &mut Vec<(String, Symbol, Option<String>)>,
+        out: &mut Vec<(String, Symbol, Symbol, Option<String>)>,
         seen: &mut std::collections::HashSet<Option<String>>,
     ) {
         // Dedupe against ancestors only: multi candidates within ONE scope
@@ -277,28 +269,28 @@ impl Interpreter {
         self.collect_token_patterns_for_scope(scope, name, out);
         let mut idx = before;
         while idx < out.len() {
-            if seen_before.contains(&out[idx].2) {
+            if seen_before.contains(&out[idx].3) {
                 out.remove(idx);
             } else {
-                seen.insert(out[idx].2.clone());
+                seen.insert(out[idx].3.clone());
                 idx += 1;
             }
         }
     }
 
     /// Collect static token patterns for a given scope.
-    /// Returns (pattern, package, sym_key) tuples. sym_key is Some for :sym<> variants.
+    /// Returns (pattern, dispatch package, declaration package, sym_key).
     pub(super) fn collect_token_patterns_for_scope(
         &self,
         scope: &str,
         name: &str,
-        out: &mut Vec<(String, Symbol, Option<String>)>,
+        out: &mut Vec<(String, Symbol, Symbol, Option<String>)>,
     ) {
         let exact_key = crate::qualified::qualified(Symbol::intern(scope), Symbol::intern(name));
         if let Some(defs) = self.routines().token_defs.get(&exact_key) {
             for def in defs {
                 if let Some(p) = Self::token_pattern_from_def(def) {
-                    out.push((p, def.package, None));
+                    out.push((p, def.package, def.package, None));
                 }
             }
         }
@@ -307,7 +299,7 @@ impl Interpreter {
             if let Some(defs) = self.routines().token_defs.get(&key) {
                 for def in defs {
                     if let Some(p) = Self::token_pattern_from_def(def) {
-                        out.push((p, def.package, sym_val.clone()));
+                        out.push((p, def.package, def.package, sym_val.clone()));
                     }
                 }
             }
@@ -338,7 +330,7 @@ impl Interpreter {
         &self,
         name: &str,
         pkg: Symbol,
-    ) -> Vec<(String, Symbol, Option<String>)> {
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         let name_sym = Symbol::intern(name);
         if crate::qualified::is_qualified(name_sym) {
             let mut out = self.collect_qualified_token_patterns(name_sym);
@@ -391,7 +383,7 @@ impl Interpreter {
     fn collect_qualified_token_patterns(
         &self,
         name: Symbol,
-    ) -> Vec<(String, Symbol, Option<String>)> {
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         let name = self.qualified_token_identity(name);
         let mut out = Vec::new();
         // Callers pass a qualified name, so the split always succeeds.
@@ -401,7 +393,7 @@ impl Interpreter {
             // Walk the MRO for qualified names, merging proto candidates from
             // every ancestor (dedup by sym identity, derived-first).
             let mut seen: std::collections::HashSet<Option<String>> =
-                out.iter().map(|e| e.2.clone()).collect();
+                out.iter().map(|e| e.3.clone()).collect();
             let own = out.len();
             for ancestor in self.mro_readonly(qual_pkg) {
                 if ancestor == qual_pkg {
@@ -411,9 +403,8 @@ impl Interpreter {
                     &ancestor, token_name, &mut out, &mut seen,
                 );
             }
-            // Rewrite ancestor entries' dispatch package to the original
-            // qualified package so nested subrule lookups dispatch
-            // virtually through the receiver's MRO (Liskov substitution).
+            // Ancestors dispatch nested calls through the receiver's MRO;
+            // their declaration package remains unchanged for embedded code.
             for entry in out.iter_mut().skip(own) {
                 entry.1 = qual_pkg_sym;
             }
@@ -425,7 +416,7 @@ impl Interpreter {
         &self,
         name: &str,
         pkg: Symbol,
-    ) -> Vec<(String, Symbol, Option<String>)> {
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         let mut out = Vec::new();
         if !pkg.is_empty() {
             // Walk the MRO of pkg, merging proto candidates from every class:
@@ -440,7 +431,7 @@ impl Interpreter {
                 }
                 self.collect_token_patterns_for_scope_dedup(&scope, name, &mut out, &mut seen);
             }
-            // Ancestor entries dispatch virtually through the receiver package.
+            // Ancestors dispatch virtually; their declaration package stays put.
             let own = own.unwrap_or(out.len());
             for entry in out.iter_mut().skip(own) {
                 entry.1 = pkg;
@@ -463,321 +454,17 @@ impl Interpreter {
         out
     }
 
-    pub(super) fn split_regex_arg_list(args: &str) -> Vec<String> {
-        let mut parts = Vec::new();
-        let mut start = 0usize;
-        let mut paren_depth = 0usize;
-        let mut bracket_depth = 0usize;
-        let mut brace_depth = 0usize;
-        let mut quote: Option<char> = None;
-        let mut escaped = false;
-        for (i, ch) in args.char_indices() {
-            if let Some(q) = quote {
-                if escaped {
-                    escaped = false;
-                } else if ch == '\\' {
-                    escaped = true;
-                } else if ch == q {
-                    quote = None;
-                }
-                continue;
-            }
-            match ch {
-                '\'' | '"' => quote = Some(ch),
-                '(' => paren_depth += 1,
-                ')' => paren_depth = paren_depth.saturating_sub(1),
-                '[' => bracket_depth += 1,
-                ']' => bracket_depth = bracket_depth.saturating_sub(1),
-                '{' => brace_depth += 1,
-                '}' => brace_depth = brace_depth.saturating_sub(1),
-                ',' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
-                    let part = args[start..i].trim();
-                    if !part.is_empty() {
-                        parts.push(part.to_string());
-                    }
-                    start = i + 1;
-                }
-                _ => {}
-            }
-        }
-        let tail = args[start..].trim();
-        if !tail.is_empty() {
-            parts.push(tail.to_string());
-        }
-        parts
-    }
-
-    pub(super) fn find_top_level_call_colon(text: &str) -> Option<usize> {
-        let mut paren_depth = 0usize;
-        let mut bracket_depth = 0usize;
-        let mut brace_depth = 0usize;
-        let mut quote: Option<char> = None;
-        let mut escaped = false;
-        for (i, ch) in text.char_indices() {
-            if let Some(q) = quote {
-                if escaped {
-                    escaped = false;
-                } else if ch == '\\' {
-                    escaped = true;
-                } else if ch == q {
-                    quote = None;
-                }
-                continue;
-            }
-            match ch {
-                '\'' | '"' => quote = Some(ch),
-                '(' => paren_depth += 1,
-                ')' => paren_depth = paren_depth.saturating_sub(1),
-                '[' => bracket_depth += 1,
-                ']' => bracket_depth = bracket_depth.saturating_sub(1),
-                '{' => brace_depth += 1,
-                '}' => brace_depth = brace_depth.saturating_sub(1),
-                ':' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
-                    let prev_is_colon = i > 0 && text[..i].ends_with(':');
-                    let next_is_colon = text[i + 1..].starts_with(':');
-                    if !prev_is_colon && !next_is_colon {
-                        return Some(i);
-                    }
-                }
-                _ => {}
-            }
-        }
-        None
-    }
-
-    pub(super) fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
-        let trimmed = text.trim();
-        if let Some(open) = trimmed.find('(')
-            && trimmed.ends_with(')')
-            && open < trimmed.len() - 1
-        {
-            let name = trimmed[..open].trim().to_string();
-            let args = Self::split_regex_arg_list(&trimmed[open + 1..trimmed.len() - 1]);
-            return (name, args);
-        }
-        // `<value:sym<number>>` names one candidate of a proto rule: the
-        // `:sym<…>` is part of the rule's long name, not a `<name: args>`
-        // argument colon.
-        if Self::is_sym_long_name(trimmed) {
-            return (trimmed.to_string(), Vec::new());
-        }
-        if let Some(colon_idx) = Self::find_top_level_call_colon(trimmed) {
-            // Don't split on colon that's part of a Unicode property prefix
-            // (e.g., ":Letter", ":!Letter", "-:Letter"), not a method call colon.
-            let is_unicode_prop_colon = colon_idx == 0
-                || (colon_idx == 1 && trimmed.starts_with('-'))
-                || (colon_idx == 1 && trimmed.starts_with('!'));
-            if !is_unicode_prop_colon {
-                let name = trimmed[..colon_idx].trim().to_string();
-                let arg_src = trimmed[colon_idx + 1..].trim();
-                let args = Self::split_regex_arg_list(arg_src);
-                return (name, args);
-            }
-        }
-        (trimmed.to_string(), Vec::new())
-    }
-
-    /// The parsed shape of a `<…>` subrule atom's text, memoized.
-    ///
-    /// [`Self::parse_named_regex_lookup_spec_uncached`] is a pure function of
-    /// the atom text, but it is called once per *match attempt* of the atom —
-    /// so on a grammar parse it re-splits, re-trims and re-allocates the same
-    /// `lookup_name`/`capture_name`/`arg_exprs` thousands of times for a
-    /// handful of distinct strings. A callgrind profile of a YAML parse put it
-    /// (with its callees) at ~2.6% of the whole program, 232k allocations
-    /// ([#7576](https://github.com/tokuhirom/mutsu/issues/7576)).
-    ///
-    /// The answer depends on nothing but the string, so — unlike
-    /// [`crate::runtime::regex_parse::REGEX_PARSE_CACHE`] — this memo needs no
-    /// generation key: a rule (re)definition cannot change how its *reference*
-    /// spells itself.
-    pub(crate) fn parse_named_regex_lookup_spec(
-        name: &str,
-    ) -> std::sync::Arc<NamedRegexLookupSpec> {
-        if let Some(hit) = NAMED_LOOKUP_SPEC_CACHE.with(|c| c.borrow().get(name).cloned()) {
-            return hit;
-        }
-        let spec = std::sync::Arc::new(Self::parse_named_regex_lookup_spec_uncached(name));
-        NAMED_LOOKUP_SPEC_CACHE.with(|c| {
-            c.borrow_mut().insert(name.to_owned(), spec.clone());
-        });
-        spec
+    /// The parsed shape of a named atom, shared with the structural parser.
+    // Cost: O(n) on the first spelling, n = atom text length; O(1) expected on a hit.
+    pub(crate) fn parse_named_regex_lookup_spec(name: &str) -> std::sync::Arc<NamedRegexLookupSpec> {
+        crate::regex_named_lookup::parse_named_regex_lookup_spec(name)
     }
 
     /// Is the right-hand side of a `<name=…>` alias an interpolation — a
     /// scalar (`$var`, `$*dyn`) or a `{ … }` code block — rather than a rule
     /// name? Such a target names no rule, so the alias is its only capture.
     pub(crate) fn is_interpolated_alias_target(rhs: &str) -> bool {
-        (rhs.starts_with('{') && rhs.ends_with('}'))
-            || rhs.strip_prefix('$').is_some_and(|rest| {
-                rest.strip_prefix(['*', '?'])
-                    .unwrap_or(rest)
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_alphabetic() || c == '_')
-                    && !rest.contains(['(', ':', ' '])
-            })
-    }
-
-    /// The code-block spelling of a `<name=$(EXPR)>` / `<name=@(EXPR)>`
-    /// alias target: the contextualizer's expression, run at match time like
-    /// `<name={ EXPR }>`.
-    // Cost: O(n), n = target length.
-    pub(crate) fn contextualizer_alias_code(rhs: &str) -> Option<String> {
-        let inner = rhs
-            .strip_prefix(['$', '@'])?
-            .strip_prefix('(')?
-            .strip_suffix(')')?;
-        // The `@` form reads the value as a list, so a lazy `.grep` / `.map`
-        // result is an alternation of its elements, not an unreified Seq.
-        Some(if rhs.starts_with('@') {
-            format!("{{(do {{ {inner} }}).list}}")
-        } else {
-            format!("{{{inner}}}")
-        })
-    }
-
-    /// Whether `text` is a proto candidate's long name, `ident:sym<…>` (or
-    /// `ident:sym«…»`), as written in a `<value:sym<number>>` subrule call.
-    // Cost: O(n), n = text length.
-    pub(super) fn is_sym_long_name(text: &str) -> bool {
-        let Some((head, adverb)) = text.split_once(':') else {
-            return false;
-        };
-        !head.is_empty()
-            && head
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
-            && ((adverb.starts_with("sym<") && adverb.ends_with('>'))
-                || (adverb.starts_with("sym«") && adverb.ends_with('»')))
-    }
-
-    fn parse_named_regex_lookup_spec_uncached(name: &str) -> NamedRegexLookupSpec {
-        // An aliased match-time `$var` (`regex_alias_var_call`): a silent call
-        // of the variable's value, renamed by the alias on its token.
-        if let Some((case, var)) = super::regex_alias_var_call::parse_interp_call_text(name) {
-            let lookup_name = var.to_string();
-            let lookup_sym = crate::symbol::Symbol::intern(&lookup_name);
-            return NamedRegexLookupSpec {
-                silent: true,
-                token_lookup: true,
-                silent_marker_sym: crate::symbol::Symbol::intern(&format!(
-                    "{}{}",
-                    crate::runtime::SILENT_ACTION_MARKER_PREFIX,
-                    lookup_name
-                )),
-                action_sym: lookup_sym,
-                lookup_sym,
-                lookup_name,
-                capture_sym: None,
-                capture_name: None,
-                arg_exprs: Vec::new(),
-                alias_replaces_original: false,
-                interp_call: Some(case),
-            };
-        }
-        let mut raw = name.trim();
-        let mut silent = false;
-        if let Some(stripped) = raw.strip_prefix('.') {
-            silent = true;
-            raw = stripped.trim();
-        }
-        let mut token_lookup = false;
-        let mut capture_name = None;
-        let mut alias_replaces_original = false;
-
-        // Look for alias syntax <name=.subrule>, <name=&subrule>, <name=subrule>.
-        // Only match `=` that is NOT part of `=>` (fat-arrow pair syntax in args)
-        // and where the LHS is a simple identifier (no parens, which would indicate
-        // we're inside an argument list like `<.foo(a => 1)>`).
-        if let Some(eq_pos) = raw.find('=')
-            && !raw[eq_pos + 1..].starts_with('>')
-        {
-            let lhs = raw[..eq_pos].trim();
-            let rhs = raw[eq_pos + 1..].trim();
-            // LHS must be a simple identifier (no parens, commas, colons, etc.)
-            if !lhs.is_empty() && !lhs.contains('(') && !lhs.contains(',') && !lhs.contains(':') {
-                if let Some(stripped) = rhs.strip_prefix('&') {
-                    // <name=&subrule> — call &subrule, capture under name
-                    capture_name = Some(lhs.to_string());
-                    raw = stripped.trim();
-                    token_lookup = true;
-                    silent = false;
-                    alias_replaces_original = true;
-                } else if let Some(lookup_name) = Some(rhs)
-                    .filter(|r| Self::is_interpolated_alias_target(r))
-                    .map(str::to_string)
-                    .or_else(|| Self::contextualizer_alias_code(rhs))
-                    && lhs
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'')
-                {
-                    // <name=$var> / <name={ code }> / <name=$(code)> /
-                    // <name=@(code)> — match the Regex the variable holds (or
-                    // the code returns) as an anonymous subrule and file it
-                    // under `name` only: there is no rule name for a second
-                    // slot. The target is kept whole (a code block may
-                    // contain `(`/`:`), so it bypasses
-                    // `parse_regex_lookup_target` below.
-                    let lookup_sym = crate::symbol::Symbol::intern(&lookup_name);
-                    return NamedRegexLookupSpec {
-                        silent: false,
-                        token_lookup: false,
-                        silent_marker_sym: crate::symbol::Symbol::intern(&format!(
-                            "{}{}",
-                            crate::runtime::SILENT_ACTION_MARKER_PREFIX,
-                            lookup_name
-                        )),
-                        lookup_name,
-                        action_sym: lookup_sym,
-                        lookup_sym,
-                        capture_sym: Some(crate::symbol::Symbol::intern(lhs)),
-                        capture_name: Some(lhs.to_string()),
-                        arg_exprs: Vec::new(),
-                        alias_replaces_original: true,
-                        interp_call: None,
-                    };
-                } else if let Some(stripped) = rhs.strip_prefix('.') {
-                    // <name=.subrule> — call .subrule (non-capturing), capture under name
-                    capture_name = Some(lhs.to_string());
-                    raw = stripped.trim();
-                    silent = false;
-                    alias_replaces_original = true;
-                } else {
-                    // <name=subrule> — call subrule, capture under name AND original
-                    capture_name = Some(lhs.to_string());
-                    raw = rhs;
-                    silent = false;
-                    alias_replaces_original = false;
-                }
-            }
-        }
-        if !token_lookup && let Some(stripped) = raw.strip_prefix('&') {
-            raw = stripped.trim();
-            token_lookup = true;
-            silent = true;
-        }
-
-        let (lookup_name, arg_exprs) = Self::parse_regex_lookup_target(raw);
-        let lookup_sym = crate::symbol::Symbol::intern(&lookup_name);
-        let silent_marker_sym = crate::symbol::Symbol::intern(&format!(
-            "{}{}",
-            crate::runtime::SILENT_ACTION_MARKER_PREFIX,
-            lookup_name
-        ));
-        NamedRegexLookupSpec {
-            silent,
-            token_lookup,
-            action_sym: super::regex_helpers::action_rule_symbol(&lookup_name),
-            lookup_name,
-            lookup_sym,
-            silent_marker_sym,
-            capture_sym: capture_name.as_deref().map(crate::symbol::Symbol::intern),
-            capture_name,
-            arg_exprs,
-            alias_replaces_original,
-            interp_call: None,
-        }
+        crate::regex_named_lookup::is_interpolated_alias_target(rhs)
     }
 
     pub(super) fn make_regex_eval_env(&self, caps: &RegexCaptures) -> Env {
@@ -979,15 +666,10 @@ impl Interpreter {
         self.writeback_assertion_free_var_writes(&names, &[]);
         match result {
             Ok(v) => Some(v),
-            Err(e) if e.return_value.is_some() => e.return_value,
             Err(e) => {
-                // An exception while evaluating a subrule's argument list
-                // (`<.panic: "dup $<name>">`) propagates out of the match, as
-                // one in an embedded `{ ... }` does; it is not a silent
-                // non-match.
-                crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|slot| {
-                    slot.borrow_mut().get_or_insert(e);
-                });
+                // An exception or non-local return from a subrule argument
+                // leaves the match, as one in embedded code does.
+                self.park_regex_code_error(e);
                 None
             }
         }

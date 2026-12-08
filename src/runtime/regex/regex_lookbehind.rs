@@ -144,7 +144,7 @@ impl Interpreter {
             return None;
         }
         let mut worst = 0;
-        for (parsed, sub_pkg, _) in candidates.iter() {
+        for (parsed, sub_pkg, _, _) in candidates.iter() {
             let sub_pkg = *sub_pkg;
             let bound = pattern_max_graphemes(parsed, &mut |inner| {
                 self.rule_call_max_graphemes(inner, sub_pkg, depth - 1)
@@ -303,14 +303,14 @@ mod tests {
     use crate::runtime::regex_types::{CharClass, ClassItem, RegexToken};
 
     fn pattern(tokens: Vec<RegexToken>) -> RegexPattern {
-        RegexPattern {
+        RegexPattern::from_syntax(RegexPatternSyntax {
             tokens,
             anchor_start: false,
             anchor_end: false,
             ignore_case: false,
             ignore_mark: false,
-            derived: Default::default(),
-        }
+            exact_mark: false,
+        })
     }
 
     fn token(atom: RegexAtom, quant: RegexQuant) -> RegexToken {

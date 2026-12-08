@@ -1683,8 +1683,9 @@ regresses one of those rows is fixed on its branch, not landed with a note.
      a nested named sub a call reaches);
    - `remove_sym` tombstoning a caller's `?ROLE`, `__mutsu_type::*` or
      sigilless-alias record from the callee frame;
-   - the CATCH handler's `leave_installing_env` and the inline map/grep
-     loop's topic probe (`enter_inline_loop_env`).
+   - the CATCH handler's `leave_installing_env` (settled in slice 61) and the
+     inline map/grep loop's topic probe (`enter_inline_loop_env`, settled in
+     slice 62).
    A tier that a deep chain's flattening copied past a frame root also
    counts as a caller frame here (`@mat` in
    `roast/integration/deep-recursion-initing-native-array.t` is the
@@ -1861,6 +1862,96 @@ regresses one of those rows is fixed on its branch, not landed with a note.
    method names collide with a calling block's loop variables (the case the
    constant rule excludes) -0.03%, which a first cut that matched every
    constant had at +3.6% (+25% allocations).
+
+   **Slice 58** (`refactor/12529-static-link`): a compiled routine-nested
+   sub's free-variable read takes its cell from the declaring activation at
+   call entry. Registration records the compiled body's identity and the
+   alias cells bound by that activation. The named, fast, positional-light,
+   typed-light and code-value entry paths select the live declaring frame's
+   cells; an escaped call uses the latest cells registered for that body.
+   A code value carrying a captured hidden alias uses that alias instead of
+   a newer registration's cell. A closure calling a named sub likewise passes
+   the hidden alias it captured, and identical compiled bodies remain distinct
+   through that alias even when one belongs to the program unit.
+   `GetLexFree` then fills its local from this call's binding, without an
+   alias-name walk through the caller env. A code value's own activation
+   capture still takes precedence when one exists. The recursion, sibling
+   and caller-shadow cases are pinned by
+   `t/routines/lexical-sub-static-link-activation.t`.
+
+   **Slice 59** (`refactor/12529-control-install-scope`): a CONTROL handler
+   carries the lexical names visible at its installation site, with their
+   compiled slot identities. A nested warning block may have another binding
+   of the same name, or a name absent at installation; reflective reads in the
+   handler now use the saved installation env and mask the later binding.
+   Both the internal scalar name and its `$` spelling refer to the same
+   visible slot. The compiler derives this view from active lexical scope
+   frames, since its monotonic local table retains names from closed blocks.
+   Only handlers that contain reflective lexical operations enter the saved
+   installation env; handlers that use direct slot operations keep their
+   existing env and writeback path.
+   `t/exceptions/catch-control-inline-handler-writes.t` pins EVAL and symbolic
+   reads, later writes to a visible binding, and an invisible nested binding.
+
+   **Slice 60** (`fix/12529-control-reflective-writeback`): a reflective write
+   from `EVAL` inside a CONTROL handler is flushed to the handler's exact
+   installing slot, including when the warning occurs in that same frame.
+   The block-exit restore checks whether an inline handler wrote that slot
+   after block entry; if so it preserves the value while discarding the
+   warning block's same-named shadow. A generation per absolute slot also
+   carries the write through multiple nested shadowing blocks without a
+   name-based broadcast. This also preserves a direct handler slot write across
+   the same block exit. `t/vm/scope/control-handler-eval-write-lexical-scope.t`
+   covers same-frame, nested-block, deeper-call and repeated writes.
+
+   **Slice 61** (`fix/12529-catch-installing-lexicals`): an inline CATCH
+   handler with reflective lexical access now carries the same installation
+   name/slot view as CONTROL. Its `EVAL` reads and writes the installing
+   binding, even when an exception is raised inside a block or routine with
+   a same-named lexical. A handler in the installing frame runs on a private
+   slot view, so the carrier cannot broadcast a by-name write to shadow
+   slots. Direct CATCH slot writes also use slot-specific writeback when the
+   compiled frame has shadow slots. The block-exit generation from slice 60
+   preserves those writes across the shadowing block's exit.
+   `t/exceptions/catch-handler-eval-installing-lexical-scope.t` pins these
+   cases and repeated writes.
+
+   **Slice 62** (`fix/12529-inline-map-topic-frame`): the inline
+   map/grep/first callback saves only temporary and overwritten capture
+   bindings owned by its consuming frame. Previously `enter_inline_loop_env`
+   used the general name lookup, so a missing binding could be read through a
+   caller or answered as the routine-owned synthetic `Any` topic, then
+   installed as a real binding by the restore. Restoring an absent binding
+   now unshadows the frame, including a tombstone left by the callback,
+   rather than tombstoning the parent; a tombstone present before the callback
+   is preserved. Dynamic captures still give the caller
+   priority when the callback does not own that name. Sampled Raku programs
+   already had Rakudo-compatible results; this slice removes a redundant
+   caller-chain probe and frame write, not a demonstrated visible bug.
+   `inline_loop_saves_only_the_consuming_frames_bindings` and
+   `unshadow_clears_a_tombstone_without_an_overlay_value` pin the internal
+   boundary; `t/control/inline-map-grep-consumer-frame-topic.t` pins the
+   corresponding map, grep, first, nested-topic, and dynamic-capture behavior.
+
+   **Slice 63** (`fix/12529-callee-tombstone-frame-root`): clearing a
+   variable's type or hash-key record now checks the running frame's tiers
+   before removing it. An untyped parameter or declaration with no record
+   of its own no longer probes through a caller's same-named record and
+   leaves a tombstone in the callee. A record owned by this frame, or one
+   supplied by its lexical capture, still follows the ordinary removal
+   path. `removing_missing_record_does_not_tombstone_caller_record` and
+   `removing_owned_record_still_hides_lower_record` pin the boundary;
+   `t/types/coercion/typed-lexical-constraint-frame-scoped.t` pins the
+   untyped-parameter and caller-constraint behavior against Rakudo.
+   Full-suite coverage exposed two reads that still crossed the boundary:
+   the declared type used by a `:=` bind, and a record lookup from a nested
+   `my sub` through an untyped local in its enclosing frame. Both now use
+   the variable's record lookup and apply the boundary at each enclosing
+   frame. `t/types/coercion/typed-whole-container-assign-own-slot.t` and
+   `t/routines/signature/store-ignores-caller-type-of-same-name-param.t`
+   cover those paths.
+   Other `remove_sym` callers that clear sigilless aliases or `?ROLE` remain
+   in phase 3, alongside `__mutsu_callable_id::*` reads.
 
 4. **Retire the dynamic-chain machinery.** Delete `layered_capture`,
    `CaptureView`, the capture fallback, `flatten_scoped_env`,

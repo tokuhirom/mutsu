@@ -597,6 +597,9 @@ pub(crate) struct ModuleState {
     /// owner): code of any other compunit it calls reads its own top-level
     /// `use`s, not the chain (#14481).
     pub(crate) eval_import_unit: Option<Symbol>,
+    /// Names bound by the frame selected for an explicit EVAL context. The
+    /// EVAL helper's own compiled scope must not contribute to strict checks.
+    pub(crate) eval_context_lexicals: Option<HashSet<Symbol>>,
     /// The routine table as the running `EVAL` unit found it: an `END` the unit
     /// installs carries the routines the unit declared on top of it (see
     /// `EndPhaser::unit_routines`).
@@ -645,8 +648,8 @@ pub(crate) struct ModuleState {
     /// Whether a hook run now records its map in `eval_hook_results`.
     pub(crate) eval_hook_recording: bool,
     /// What each `sub EXPORT` hook returned when its `use` loaded the module
-    /// at parse time (ADR-17558 slice 2b), by module and `use` arguments
-    /// (`hook_replay_key`), one entry per parse-time run in source order. The
+    /// at parse time (ADR-17558 slice 2b), by parse site when one exists,
+    /// otherwise by module and `use` arguments. The
     /// `use`'s import in position installs the oldest entry instead of
     /// running the hook a second time (`rerun_module_export`).
     pub(crate) parse_time_hook_results:
@@ -882,6 +885,7 @@ impl ModuleState {
             builtin_op_fallback_depth: 0,
             eval_import_chain: None,
             eval_import_unit: None,
+            eval_context_lexicals: None,
             eval_unit_functions_base: None,
             eval_unit_region: None,
             eval_unit_block_depth: 0,
@@ -972,6 +976,7 @@ impl ModuleState {
             // (`registry_gen`).
             eval_import_chain: self.eval_import_chain.clone(),
             eval_import_unit: self.eval_import_unit,
+            eval_context_lexicals: self.eval_context_lexicals.clone(),
             eval_unit_functions_base: self.eval_unit_functions_base.clone(),
             eval_unit_region: self.eval_unit_region,
             eval_unit_block_depth: self.eval_unit_block_depth,

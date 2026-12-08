@@ -120,10 +120,10 @@ impl Interpreter {
                 def.params
                     .iter()
                     .map(|p| super::methods_format::positional_param(p))
-                    .collect(),
+                    .collect::<Vec<_>>(),
                 def.return_type.clone(),
             ),
-            Some(def) => (def.param_defs.clone(), def.return_type.clone()),
+            Some(def) => (def.param_defs.as_ref().clone(), def.return_type.clone()),
             None => {
                 let mut capture = super::methods_format::positional_param("_capture");
                 capture.slurpy = true;

@@ -75,9 +75,13 @@ pub(crate) mod profile;
 pub(crate) mod qualified;
 pub(crate) mod qualified_tail_index;
 mod rakuast;
+pub(crate) mod regex_assertion_scan;
 pub(crate) mod regex_code_nested;
+pub(crate) mod regex_diagnostics;
+pub(crate) mod regex_named_lookup;
 pub(crate) mod regex_qq_atoms;
 pub(crate) mod regex_source_scan;
+pub(crate) mod regex_syntax;
 pub(crate) mod regex_tree;
 #[cfg(feature = "native")]
 pub mod repl;
@@ -123,6 +127,8 @@ pub(crate) mod with_desugar;
 pub(crate) mod word_wrap;
 
 pub use interpreter::{Entry, Interpreter};
+#[doc(hidden)]
+pub use runtime::utils::translate_nl_in;
 pub use value::{HashKey, RuntimeError, RuntimeErrorCode, Value};
 
 /// Arm the deep-recursion guard (ADR-0100) for the calling thread, which must

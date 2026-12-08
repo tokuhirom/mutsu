@@ -1,0 +1,107 @@
+name: REA-only ecosystem sweep
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Parallel distribution workers
+        type: number
+        default: 4
+      attempts:
+        description: Attempts per test file
+        type: number
+        default: 3
+      file_timeout:
+        description: Timeout per test file in seconds
+        type: number
+        default: 120
+      prefix:
+        description: Optional single-letter target prefix
+        type: string
+        default: ''
+      only:
+        description: Optional comma- or space-separated exact target names
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Plan REA-only targets
+        env:
+          PREFIX: ${{ inputs.prefix }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "$PREFIX" ]; then args+=(--prefix "$PREFIX"); fi
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          python3 scripts/ecosystem-rea-plan.py "${args[@]}" | tee rea-plan.json
+      - name: Upload target plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rea-only-plan-${{ github.run_id }}
+          path: rea-plan.json
+          retention-days: 30
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+      - name: Build mutsu
+        run: cargo build --release
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: "false"
+      - name: Install bubblewrap
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          probe() {
+            bwrap --unshare-all --ro-bind / / --dev /dev --proc /proc \
+              --die-with-parent true
+          }
+          if ! probe; then
+            echo "bwrap probe failed; relaxing kernel.apparmor_restrict_unprivileged_userns"
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+            probe || {
+              echo "::error::bwrap does not work on this runner; refusing to measure unsandboxed"
+              exit 1
+            }
+          fi
+      - name: Install Rakudo
+        run: |
+          .agents/skills/install-raku/install-raku.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Measure REA-only distributions
+        env:
+          JOBS: ${{ inputs.jobs }}
+          ATTEMPTS: ${{ inputs.attempts }}
+          FILE_TIMEOUT: ${{ inputs.file_timeout }}
+          PREFIX: ${{ inputs.prefix }}
+          ONLY: ${{ inputs.only }}
+          MUTSU_BIN: target/release/mutsu
+        run: |
+          set -euo pipefail
+          export MUTSU_ECO_HOST="gha-${ImageOS:-ubuntu}-$(nproc)c"
+          args=(--rea-only --output-dir rea-results)
+          if [ -n "$PREFIX" ]; then args+=(--prefix "$PREFIX"); fi
+          if [ -n "$ONLY" ]; then
+            while IFS= read -r name; do args+=(--only "$name"); done < <(printf '%s' "$ONLY" | tr ',' ' ' | xargs -n1)
+          else
+            args+=(--all)
+          fi
+          scripts/ecosystem-sweep.py "${args[@]}" \
+            --jobs "$JOBS" --attempts "$ATTEMPTS" --timeout "$FILE_TIMEOUT"
+          cp -a "$HOME/.cache/mutsu-ecosystem/index" rea-results/index
+          git rev-parse HEAD > rea-results/mutsu-commit.txt
+          raku --version > rea-results/rakudo-version.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rea-only-ecosystem-results-${{ github.run_id }}
+          path: rea-results
+          retention-days: 30
+          if-no-files-found: warn

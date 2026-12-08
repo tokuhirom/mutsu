@@ -11,6 +11,8 @@
 //! some names themselves, every other class answers as `Exception`).
 
 use super::{Handler, MethodRow, RowFlags};
+use crate::builtins::method_table::Named;
+use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! row {
@@ -36,6 +38,58 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("CX::Warn", "message", message),
     row!("X::TypeCheck::Assignment", "message", message),
 ];
+
+/// An `X::AdHoc` subclass inherits these methods, but their answer depends on
+/// its own declarations and attributes. Keep the receiver-state path in rows
+/// so both native and by-name dispatch use the same entry.
+macro_rules! inherited_row {
+    ($name:literal) => {
+        MethodRow {
+            owner: "X::AdHoc",
+            name: $name,
+            arity: 0,
+            handler: Handler::Interp({
+                fn handler(
+                    interp: &mut Interpreter,
+                    target: &Value,
+                    args: &[Value],
+                    _named: Named<'_>,
+                ) -> Option<Result<Value, RuntimeError>> {
+                    interp.inherited_adhoc_method(target, $name, args).map(Ok)
+                }
+                handler
+            }),
+            flags: RowFlags::OWNER_ONLY.or(RowFlags::PREEMPTS_PURE),
+            named: &[],
+        }
+    };
+}
+
+static INHERITED_ROWS: &[MethodRow] = &[
+    inherited_row!("payload"),
+    inherited_row!("message"),
+    inherited_row!("gist"),
+    inherited_row!("Str"),
+    inherited_row!("Stringy"),
+];
+
+/// Ask the inherited receiver-state row before a pure exception row answers.
+// Cost: O(m + r), m = receiver MRO length, r = five inherited rows.
+pub(crate) fn inherited_answer(
+    interp: &mut Interpreter,
+    target: &Value,
+    method: &str,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    if !args.is_empty() {
+        return None;
+    }
+    let row = INHERITED_ROWS.iter().find(|row| row.name == method)?;
+    let Handler::Interp(handler) = row.handler else {
+        return None;
+    };
+    handler(interp, target, args, Named::NONE)
+}
 
 /// The answer of the row for `method` on an exception instance, or `None` when
 /// `target` is not one or no row of its owner chain declares the method.

@@ -842,6 +842,11 @@ impl Interpreter {
                 cc as *const CompiledCode as usize,
                 false,
             );
+            self.bind_lexsub_call_cells(
+                cc as *const CompiledCode as usize,
+                data.name,
+                Some(&data.env),
+            );
             // An anonymous `sub` has no registry entry to resolve its id
             // from, so stamp it on the frame: `return_target_is_live` must be
             // able to tell that a `return` aimed at it (e.g. from an inline

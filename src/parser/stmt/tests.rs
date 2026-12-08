@@ -352,8 +352,8 @@ fn parse_parenthesized_assign_lvalue_stmt() {
     assert_eq!(stmts.len(), 1);
     // The callable-lvalue assignment: the inner assignment and the stored value.
     match &stmts[0] {
-        Stmt::Expr(Expr::Call { name, args, .. })
-            if name.resolve().as_str() == crate::lvalue_call::ASSIGN_CALLABLE =>
+        Stmt::Expr(Expr::LvalueCall { form, args })
+            if *form == crate::lvalue_call::LvalueCallForm::AssignCallable =>
         {
             assert!(matches!(
                 &args[0],

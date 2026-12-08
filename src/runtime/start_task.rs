@@ -94,6 +94,8 @@ pub(crate) struct ActiveFrame {
     pub(crate) code: usize,
     /// Where the frame's operand stack starts.
     pub(crate) stack_base: usize,
+    /// Depth of the caller's inline given scopes on frame entry.
+    pub(crate) given_base: usize,
     pub(crate) barrier_base: i64,
     pub(crate) caller: Option<ArmedAwait>,
 }
@@ -143,6 +145,8 @@ pub(crate) struct ParkedFrame {
     pub(crate) locals: Vec<Value>,
     pub(crate) verdicts: crate::runtime::locals::SlotVerdicts,
     pub(crate) stack: Vec<Value>,
+    /// Given scopes owned by this frame at the suspension point.
+    pub(crate) inline_given_scopes: Vec<crate::value::InlineGivenScope>,
     pub(crate) env: crate::env::Env,
     /// The resume records of the loops and `try` regions the park unwound
     /// through (the records a lazy `gather` suspends with, ADR-19820 §2).

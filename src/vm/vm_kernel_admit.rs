@@ -34,7 +34,7 @@ pub(super) fn admit_signature(cf: &CompiledFunction) -> Option<Vec<usize>> {
     {
         return None;
     }
-    for pd in &cf.param_defs {
+    for pd in cf.param_defs.iter() {
         // `required` marks an explicit `!` and `multi_invocant` is the default;
         // neither changes how a positional scalar binds. A scalar's name is
         // stored without its `$`; an aggregate or code parameter keeps its sigil.

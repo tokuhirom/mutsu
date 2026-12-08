@@ -288,12 +288,19 @@ impl Interpreter {
             return;
         };
         let loop_resume = self.async_state.gather_for_loop_resume.take();
+        let given_base = self
+            .async_state
+            .task_park
+            .active
+            .last()
+            .map_or(0, |frame| frame.given_base);
         let frame = ParkedFrame {
             key,
             ip,
             locals: self.locals.to_vec(),
             verdicts: *self.locals.verdicts(),
             stack,
+            inline_given_scopes: self.topic_state.inline_given_scopes[given_base..].to_vec(),
             env: self.env().clone(),
             loop_resume,
         };

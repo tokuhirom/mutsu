@@ -58,7 +58,7 @@ EXCLUDE_LIST = os.path.join(DATA_DIR, "exclude.txt")
 ACCEPTED_LIST = os.path.join(DATA_DIR, "accepted-divergences.toml")
 OVERRIDE_LIST = os.path.join(DATA_DIR, "file-overrides.txt")
 SCHEMA = 1
-HARNESS = 3
+HARNESS = 4
 
 # How much more time the one retry after a timeout gets. See measure().
 TIMEOUT_RETRY_FACTOR = 2
@@ -79,11 +79,24 @@ _tally_lock = threading.Lock()
 # Every interpreter run takes this gate: shared, so `--jobs N` runs overlap, or
 # alone for a file `ecosystem/file-overrides.txt` marks `alone`.
 _run_gate = eco.RunGate()
+_active_args = None
 
 
 def log(msg):
     with _print_lock:
         print(msg, file=sys.stderr, flush=True)
+
+
+def include_paths(roots: list[str], workdir: str) -> list[str]:
+    """Build one -I list for both interpreters, including META6 provides."""
+    libs = []
+    for pos, lib_root in enumerate(roots):
+        overlay = eco.provides_overlay(
+            lib_root, os.path.join(workdir, "provides", str(pos)))
+        if overlay:
+            libs += ["-I", overlay]
+        libs += ["-I", os.path.join(lib_root, "lib")]
+    return libs
 
 
 # --- running -----------------------------------------------------------------
@@ -210,6 +223,7 @@ def sweep_dist(name, index, opts, bundled) -> dict:
     """Measure one distribution and return its record."""
     record = {
         "schema": SCHEMA, "dist": name,
+        **({"dataset": "rea-only-v1"} if opts.rea_only else {}),
         "version": (index.dists[name].get("version") or "?"),
         "source": {"index": source_index(index, name), "url": index.url(name)},
         "measured": {
@@ -251,11 +265,12 @@ def sweep_dist(name, index, opts, bundled) -> dict:
         record["version"] = meta.get("version", record["version"])
         record["axis"] = eco.source_axis(root)
 
-        libs = ["-I", os.path.join(root, "lib")]
+        roots = [root]
         for dep in resolved:
             dep_root = opts.dep_roots.get(dep)
             if dep_root:
-                libs += ["-I", os.path.join(dep_root, "lib")]
+                roots.append(dep_root)
+        libs = include_paths(roots, workdir)
 
         sbx_home = os.path.join(workdir, "sbxhome")
         os.makedirs(sbx_home, exist_ok=True)
@@ -415,7 +430,8 @@ def record_path(name):
     # The filename mapping lives in ecosystem_common (with its own self-test):
     # a name that reaches the filesystem unescaped can fail an artifact upload
     # and take a whole shard's measurements with it.
-    return os.path.join(DISTS_DIR, shard_of(name), eco.record_filename(name))
+    root = getattr(_active_args, "output_dir", DISTS_DIR)
+    return os.path.join(root, shard_of(name), eco.record_filename(name))
 
 
 def write_record(record):
@@ -778,6 +794,9 @@ def main():
     ap.add_argument("--only", action="append", default=[], help="measure these distributions")
     ap.add_argument("--prefix", help="measure one shard, e.g. A")
     ap.add_argument("--all", action="store_true", help="measure the whole corpus")
+    ap.add_argument("--rea-only", action="store_true",
+                    help="measure REA distributions absent from fez into --output-dir")
+    ap.add_argument("--output-dir", help="record directory for --rea-only runs")
     ap.add_argument("--status", help="only distributions whose current record has this status")
     ap.add_argument("--stale", action="store_true",
                     help="only records measured at another mutsu commit or rakudo version")
@@ -805,7 +824,10 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="resolve and print the plan only")
     args = ap.parse_args()
 
-    eco.require_ledger(DISTS_DIR)
+    if args.rea_only and not args.output_dir:
+        ap.error("--rea-only requires --output-dir")
+    if not args.rea_only:
+        eco.require_ledger(DISTS_DIR)
     if args.regrade:
         regrade()
     if args.rollup or args.regrade:
@@ -818,6 +840,13 @@ def main():
     args = preflight(args)
     args.file_overrides = eco.load_file_overrides(OVERRIDE_LIST)
     index = eco.load_index(refresh=args.refresh_index)
+    global _active_args
+    _active_args = args
+    if args.rea_only:
+        index.targets = index.rea_targets
+        if not (args.only or args.prefix or args.all):
+            args.all = True
+        args.no_index_snapshot = True
     os.makedirs(DATA_DIR, exist_ok=True)
     write_index_snapshot(index, args)
 
@@ -846,7 +875,16 @@ def main():
             # surprise from any of 1624 unaudited archives is a fact about that
             # distribution, so it is recorded as one.
             record = harness_error_record(name, index, args, exc)
-        changed = write_record(record)
+        if args.rea_only:
+            os.makedirs(args.output_dir, exist_ok=True)
+            path = os.path.join(args.output_dir, shard_of(name), eco.record_filename(name))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(record, fh, indent=2, sort_keys=True, ensure_ascii=False)
+                fh.write("\n")
+            changed = True
+        else:
+            changed = write_record(record)
         with _tally_lock:
             done[record["status"]] += 1
             seen = sum(done.values())
@@ -880,6 +918,7 @@ def harness_error_record(name, index, opts, exc) -> dict:
     """
     return {
         "schema": SCHEMA, "dist": name,
+        **({"dataset": "rea-only-v1"} if opts.rea_only else {}),
         "version": (index.dists.get(name, {}).get("version") or "?"),
         "source": {"index": source_index(index, name), "url": index.url(name)},
         "measured": {
@@ -984,6 +1023,74 @@ def _self_test() -> int:
     side, flaky = measure(["x"], ".", 120, None, None, (), 1)
     check("attempts=1 does not escalate", calls == [120] and side["verdict"] == "timeout")
 
+    # A module reachable only through META6 provides must become visible to
+    # both interpreters without changing either extracted distribution.
+    with tempfile.TemporaryDirectory() as tmp:
+        dist = os.path.join(tmp, "dist")
+        dep = os.path.join(tmp, "dep")
+        for root, name, module in ((dist, "Main", "Main::Module"),
+                                   (dep, "Dependency", "Dep::Module")):
+            source = os.path.join(root, "lib", name, "Nested", "Module.rakumod")
+            os.makedirs(os.path.dirname(source))
+            with open(source, "w", encoding="utf-8") as fh:
+                fh.write(f"unit module {module};\n")
+            with open(os.path.join(root, "META6.json"), "w", encoding="utf-8") as fh:
+                json.dump({"provides": {module: f"lib/{name}/Nested/Module.rakumod"}}, fh)
+        libs = include_paths([dist, dep], tmp)
+        check("provides overlays stay beside their distribution's lib path",
+              libs == ["-I", os.path.join(tmp, "provides", "0"),
+                       "-I", os.path.join(dist, "lib"),
+                       "-I", os.path.join(tmp, "provides", "1"),
+                       "-I", os.path.join(dep, "lib")])
+        check("nonstandard main and dependency modules resolve through links",
+              all(os.path.islink(os.path.join(libs[pos], *module.split("::"))
+                                 + ".rakumod")
+                  for pos, module in ((1, "Main::Module"), (5, "Dep::Module"))))
+        check("the extracted modules remain ordinary files",
+              all(not os.path.islink(os.path.join(root, "lib", name, "Nested",
+                                                  "Module.rakumod"))
+                  for root, name in ((dist, "Main"), (dep, "Dependency"))))
+        standard = os.path.join(tmp, "standard")
+        os.makedirs(os.path.join(standard, "lib"))
+        with open(os.path.join(standard, "lib", "Normal.rakumod"), "w",
+                  encoding="utf-8") as fh:
+            fh.write("unit module Normal;\n")
+        with open(os.path.join(standard, "META6.json"), "w", encoding="utf-8") as fh:
+            json.dump({"provides": {"Normal": "lib/Normal.rakumod"}}, fh)
+        check("a standard provides path needs no overlay",
+              include_paths([standard], os.path.join(tmp, "standard-run"))
+              == ["-I", os.path.join(standard, "lib")])
+        raku_source = os.path.join(standard, "lib", "Other.raku")
+        with open(raku_source, "w", encoding="utf-8") as fh:
+            fh.write("unit module Other;\n")
+        with open(os.path.join(standard, "META6.json"), "w", encoding="utf-8") as fh:
+            json.dump({"provides": {"Other": "lib/Other.raku"}}, fh)
+        raku_libs = include_paths([standard], os.path.join(tmp, "raku-run"))
+        check("a .raku source receives a loader-visible .rakumod link",
+              os.path.realpath(os.path.join(raku_libs[1], "Other.rakumod"))
+              == raku_source)
+        with open(os.path.join(dist, "META6.json"), "w", encoding="utf-8") as fh:
+            json.dump({"provides": {"Escape": "../outside.rakumod"}}, fh)
+        try:
+            include_paths([dist], os.path.join(tmp, "unsafe"))
+            refused = False
+        except ValueError:
+            refused = True
+        check("a provides path outside its extracted distribution is refused", refused)
+        outside = os.path.join(tmp, "outside.rakumod")
+        with open(outside, "w", encoding="utf-8") as fh:
+            fh.write("unit module Escape;\n")
+        link = os.path.join(dist, "lib", "escape.rakumod")
+        os.symlink(outside, link)
+        with open(os.path.join(dist, "META6.json"), "w", encoding="utf-8") as fh:
+            json.dump({"provides": {"Escape": "lib/escape.rakumod"}}, fh)
+        try:
+            include_paths([dist], os.path.join(tmp, "unsafe-link"))
+            refused = False
+        except ValueError:
+            refused = True
+        check("a provides symlink outside the distribution is refused", refused)
+
     # select(): a bulk selection subtracts ecosystem/exclude.txt, but --only
     # still measures a listed distribution on request -- an exclusion narrows
     # the automatic draw, it does not forbid a deliberate re-check.
@@ -1010,6 +1117,11 @@ def _self_test() -> int:
         got = select(index, argparse.Namespace(**{**base_args, "only": ["Legacy::Dist"]}))
         check("--only measures a named REA-only distribution",
               got == ["Legacy::Dist"] and source_index(index, "Legacy::Dist") == "rea")
+        index.targets = {"Legacy::Dist": {}, "Other::Legacy": {}}
+        rea_only_args = argparse.Namespace(**{**base_args, "only": ["Legacy::Dist"],
+                                                "all": False})
+        check("REA-only --only selection does not expand to the full target set",
+              select(index, rea_only_args) == ["Legacy::Dist"])
     EXCLUDE_LIST = real_exclude_list
 
     # grade_file(): only a partial/regression file in exactly an accepted

@@ -214,7 +214,11 @@ wins; REA is not optional (see the coverage table below).
    (`Test`, `NativeCall`, `nqp`, …) and `:from<native>` / `:from<bin>` entries
    are not dependencies.
 3. Recurse to a fixed point; download and extract each member (cached under
-   `~/.cache/mutsu-ecosystem/`); build one `-I <dep>/lib` list.
+   `~/.cache/mutsu-ecosystem/`); build one `-I` list. For each distribution,
+   a temporary standard-layout symlink tree exposes nonstandard paths in its
+   META6 `provides` map. Its overlay appears immediately before its `lib` path
+   in the list. The tree is removed after the run and neither the source nor
+   the shared dependency cache is changed.
 4. Hand that identical list to **both** interpreters.
 
 **If the closure cannot be completed, the dist is `blocked_dep` and runs on
@@ -307,7 +311,7 @@ never hand-edited — a conflict in them is resolved by regenerating, not mergin
     "date": "2026-09-10",
     "mutsu_commit": "66a1e4e", "mutsu_version": "0.23.0",
     "raku_version": "2026.07", "raku_backend": "moar 2026.07",
-    "host": "linux-x86_64", "sandbox": "bwrap", "harness": 3
+    "host": "linux-x86_64", "sandbox": "bwrap", "harness": 4
   },
   "deps": { "mode": "flat-closure", "digest": "sha256:…",
             "resolved": ["Foo::Bar"], "unresolved": [], "bundled_would_supply": [] },

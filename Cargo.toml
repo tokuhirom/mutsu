@@ -146,7 +146,7 @@ crossbeam-epoch = "=0.9.21"
 # KEEP (c): fast seeded hasher for maps keyed by user data (`value/user_key_map.rs`).
 foldhash = "0.2"
 # KEEP (a): AST/value serialization for precomp and the scan cache.
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 # KEEP (a) for real JSON I/O (META6.json, profiler report, wasm output).
 # Its use for walking a JSON copy of the AST in compile-time analyses is a
 # design hack tracked in #10441, not a reason to keep it.

@@ -282,6 +282,15 @@ pub(crate) fn begin_body_core_names(
         {
             continue;
         }
+        // Bare `f()` and explicit `&f()` read the unit pad's `&f` cell;
+        // the callee scan names it without the sigil.
+        let code_var = format!("&{}", callee.as_str());
+        if reach.unit_pad && (reach.unit_var)(&code_var) {
+            if !unit_vars.contains(&code_var) {
+                unit_vars.push(code_var);
+            }
+            continue;
+        }
         // A core operator taken as a value (`&[==]`, `&infix:<cmp>`) is the
         // same routine at parse time as in the prologue, unless the unit
         // declares or imports one of that name, which the caller refuses
@@ -427,7 +436,10 @@ fn without_closures(body: &[Stmt]) -> Vec<Stmt> {
     struct Strip;
     impl VisitMut for Strip {
         fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
-            if matches!(stmt, Stmt::SubDecl { .. }) {
+            // A `CATCH`/`CONTROL` handler's topic is the exception it
+            // handles, its own, like a closure's: its `$_` is no read of the
+            // unit's.
+            if matches!(stmt, Stmt::SubDecl { .. } | Stmt::Catch(_) | Stmt::Control(_)) {
                 *stmt = Stmt::Expr(Expr::Literal(crate::value::Value::NIL));
             } else {
                 walk_stmt_mut(self, stmt);

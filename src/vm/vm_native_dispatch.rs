@@ -1,6 +1,41 @@
 use super::*;
 
 impl Interpreter {
+    /// Whether the receiver has a built-in Iterator protocol row at this
+    /// arity. Both method opcodes use this to enter the common native dispatch
+    /// before their slower general paths.
+    // Cost: O(o + a), o = Iterator owners (at most two), a = arguments.
+    pub(super) fn native_iterator_row_available(
+        target: &Value,
+        method: crate::symbol::Symbol,
+        args: &[Value],
+    ) -> bool {
+        if !matches!(
+            target.receiver_shape(),
+            Some(
+                crate::value::DispatchShape::Iterator
+                    | crate::value::DispatchShape::PredictiveIterator
+            )
+        ) {
+            return false;
+        }
+        let Some(owners) = crate::builtins::method_table::opaque_owners_of(target) else {
+            return false;
+        };
+        let arity = args
+            .iter()
+            .filter(|arg| !arg.is_string_pair_value())
+            .count();
+        owners.iter().any(|owner| {
+            crate::builtins::method_table::owner_row(
+                crate::symbol::Symbol::intern(owner),
+                method,
+                arity,
+            )
+            .is_some()
+        })
+    }
+
     /// Dispatch a pure native method, then settle any resumable warning it
     /// raised *at the raise site*.
     ///
@@ -25,6 +60,43 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let _region = crate::profile::enter(crate::profile::Region::NativeBuiltin);
+        // Some interpreter rows inspect receiver state before a pure row of
+        // the same owner can answer. A declined row leaves the ordinary table
+        // lookup untouched; a user declaration still takes precedence.
+        if let Some(id) = crate::builtins::method_table::preemptive_mu_row(method_sym, args.len()) {
+            match self.user_shadows_builtin(target, method_sym, args, false) {
+                Ok(true) => return None,
+                Ok(false) => {}
+                Err(e) => return Some(Err(e)),
+            }
+            if let Some(answer) = crate::builtins::method_table::invoke_in(id, self, target, args) {
+                return Some(self.settle_native_warning(answer));
+            }
+        }
+        // A built-in iterator's protocol rows are owner-only. Resolve them at
+        // this common native entry so both method opcodes take the same path.
+        // A user augment or wrapper still takes precedence; the Iterator
+        // role's own defaults do not shadow a built-in iterator's rows.
+        if matches!(
+            target.receiver_shape(),
+            Some(
+                crate::value::DispatchShape::Iterator
+                    | crate::value::DispatchShape::PredictiveIterator
+            )
+        ) && !self.native_lever_a_user_override_sym(target, method_sym)
+            && let Some(owners) = crate::builtins::method_table::opaque_owners_of(target)
+            && let Some(answer) = crate::builtins::method_table::invoke_owner(
+                self,
+                owners,
+                method_sym.as_str(),
+                args,
+                || target.clone(),
+            )
+        {
+            #[cfg(debug_assertions)]
+            super::vm_iterator_site_lane::note_native_iterator_answer();
+            return Some(self.settle_native_warning(answer));
+        }
         // The receiver step (ADR-11276 §2.4, `method_table::receiver_step`):
         // a container is transparent, a hash-like receiver and a `Match`
         // answer `Any`'s `self.list.METHOD` methods on their list, an enum
@@ -99,8 +171,14 @@ impl Interpreter {
         ) {
             return None;
         }
-        if let Some(result) = self.try_hash_list_element_producer(target, method_sym, args) {
-            return Some(Ok(result));
+        // `Any` rows may need to inspect a user list or an Iterable element
+        // before a pure row can answer. Their handlers decline ordinary
+        // receivers; the name index keeps unrelated calls off the row.
+        if let Some(row) = crate::builtins::method_table::preemptive_any_row(method_sym, args.len())
+            && let Some(answer) =
+                crate::builtins::method_table::invoke_preemptive_any_row(row, self, target, args)
+        {
+            return Some(self.settle_native_warning(answer));
         }
         // The built-in method table (ADR-11276, #8888). For a plain receiver
         // of a shape it covers, a row is the method's implementation, and no
@@ -206,41 +284,6 @@ impl Interpreter {
         method_sym: crate::symbol::Symbol,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        // `(C.new, 9).flat` reads the `iterator` of an `Iterable` element
-        // (#15322); the pure flattener cannot, so expand those elements first.
-        // A `List`'s `.flat` defers that to its pull instead (#15962).
-        if method_sym == crate::sym!("flat")
-            && args.is_empty()
-            && !matches!(
-                target.view(),
-                ValueView::Array(
-                    _,
-                    crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
-                )
-            )
-            && Self::flat_may_hold_iterable_instance(target)
-            && !match self.user_shadows_builtin(target, method_sym, args, false) {
-                Ok(shadows) => shadows,
-                Err(e) => return Some(Err(e)),
-            }
-        {
-            // The pure flattener answers what is left: the expanded list
-            // holds no instance any more, and one that holds an instance with
-            // no elements of its own (or a `Mixin`) flattens as a plain item.
-            return match self.expand_iterable_instances(target) {
-                Ok(Some(expanded)) => crate::builtins::method_table::flat_list(&expanded, &[]),
-                Ok(None) => crate::builtins::method_table::flat_list(target, &[]),
-                Err(err) => Some(Err(err)),
-            };
-        }
-        // `Any.kv`/`.pairs`/... are `self.list.<method>`: an object that
-        // overrides `list` answers from that list, not as one item.
-        if let Some(view) = self
-            .try_any_list_view_method(target, method_sym.as_str(), args)
-            .transpose()
-        {
-            return Some(view);
-        }
         // `as_str`, not `resolve`: see `native_method_0arg`. An owned copy of
         // an already-`&'static str` per native method call.
         let method_name: &str = method_sym.as_str();
@@ -267,19 +310,10 @@ impl Interpreter {
         {
             return Some(Ok(v));
         }
-        // `.Capture` that must call user methods / drain a live source (Channel/
-        // Supply, or a non-Str Pair key needing `.Str`) is interpreter-aware; other
-        // targets fall through to the pure native `value_to_capture` below.
-        if method_name == "Capture"
-            && args.is_empty()
-            && let Some(r) = self.try_interpreter_capture(target)
-        {
-            return Some(r);
-        }
         // Eager list operations cannot run on a lazy/infinite source: throw
         // X::Cannot::Lazy instead of hanging while the native impl materializes
         // it (matches raku).
-        if let Some(err) = crate::runtime::Interpreter::lazy_guard_error(method_name, target) {
+        if let Some(err) = crate::builtins::method_table::lazy_refusal_error(method_name, target) {
             return Some(Err(err));
         }
         // A declaration of the program takes the call from the built-in row:
@@ -291,21 +325,19 @@ impl Interpreter {
             Ok(false) => {}
             Err(e) => return Some(Err(e)),
         }
-        if let Some(value) = self.inherited_adhoc_method(target, method_name, args) {
-            return Some(Ok(value));
+        if let Some(answer) = crate::builtins::method_table::exception::inherited_answer(
+            self,
+            target,
+            method_name,
+            args,
+        ) {
+            return Some(answer);
         }
         // The receiver guard the interpreter's entry runs too: an
         // interpreter-side handler, a computed exception message, a `Cool`
         // name the receiver lacks.
         if self.native_receiver_guard(target, method_name) {
             return None;
-        }
-        // `Range.int-bounds($from is rw, $to is rw --> Bool)`: writes the bounds
-        // into the caller's containers, so it needs `&mut self` and the call
-        // site's arg-source names (see `vm/vm_range_int_bounds.rs`). The
-        // zero-argument candidate stays in the pure arity cascade below.
-        if Self::is_range_int_bounds_rw(target, method_name, args) {
-            return Some(self.range_int_bounds_rw(target));
         }
         // A named argument the method does not accept must not be counted as a
         // positional: the cascade below picks its arm by `args.len()` and then

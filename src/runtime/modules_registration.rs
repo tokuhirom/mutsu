@@ -39,6 +39,7 @@ mod registration_role_method;
 mod registration_role_parent;
 mod registration_role_same_name;
 pub(crate) mod registration_sub;
+mod registration_twins;
 mod registration_subset;
 mod registry;
 pub(crate) mod routine_context;

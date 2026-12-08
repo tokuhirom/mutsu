@@ -30,6 +30,7 @@ pub(crate) fn is_expression_target(target: &Expr) -> bool {
         | Expr::HashVar(_)
         | Expr::Index { .. }
         | Expr::Call { .. }
+        | Expr::LvalueCall { .. }
         | Expr::MultiDimIndex { .. }
         | Expr::SymbolicDeref { .. }
         | Expr::IndirectTypeLookup(_)

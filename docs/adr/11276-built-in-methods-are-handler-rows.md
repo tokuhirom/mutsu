@@ -6034,3 +6034,134 @@ Only the VM's structural check had kept it lazy. `Any.Seq` now has a pull
 `hyper`/`race` pulls moved to `lazy_pull_hyper.rs`, so `lazy_pull.rs` shrinks
 rather than grows. `t/collections/lazy-seq/seq-iterator-row-shapes.t` pins
 the shapes.
+
+### 9.209 Slice 5: the Iterator protocol's common native entry (2026-12-06)
+
+`refactor/11276-next-row-slice` removes the VM-only
+`try_native_iterator` probe from both method opcodes. The built-in
+`Iterator` and `PredictiveIterator` protocol rows are `OWNER_ONLY`, so the
+shape lookup in `try_native_method` cannot reach them. The common native
+entry now asks those owners for a row before the general receiver step, with
+the augment/wrap veto. The opcode paths still check user declarations before
+that entry; their shadow query now distinguishes a built-in iterator's own
+owner row from the `Iterator` role's registered defaults. The defaults do not
+override the native row. Both opcodes enter the common native dispatch early
+only when an Iterator owner has a row for the call, so `pull-one` does not pay
+for the general method path. The `CallMethodMut`
+iterator site lane's debug cross-check counts that common entry's answers.
+
+`t/collections/lazy-seq/iterator-protocol-common-entry.t` pins named and
+temporary iterators, predictive counts and the iterator identity rows.
+
+### 9.210 Slice 5: receiver-state interpreter rows precede pure rows (2026-12-06)
+
+`refactor/11276-next-resolver-slice` removes the `.Capture` name check in
+`try_native_method_raw`. A bare deletion exposed why it survived: the pure
+`Mu.Capture` row captures an object's raw attribute store, a `Channel` as one
+item, or a `Supply`'s internal fields before the later interpreter twin can
+read public accessors or drain a live source.
+
+`RowFlags::PREEMPTS_PURE` marks an interpreter row whose handler inspects the
+receiver before a pure row of the same owner can answer. The native entry
+tests a compile-time per-name arity mask, looks up such `Mu` rows by owner and
+method, checks user declarations, and
+invokes the row. A handler that declines leaves the ordinary shape lookup
+unchanged. `Mu.Capture`'s existing interpreter twin is the first such row;
+the pure row remains the answer for receivers that need no interpreter. No
+method-name check or duplicate Capture implementation remains in the VM.
+The quoted-arm inventory remains 236 total, 121 naming built-in methods;
+this slice removes a dedicated native dispatch gate rather than a quoted arm.
+
+`t/routines/call/capture-fmt-interpreter-twins.t` pins public accessor and
+user override precedence, while
+`t/concurrency/supply/capture-channel-supply-amp-invocant.t` pins the live
+sources. The two files failed on a bare gate deletion and pass through the
+row-declared entry.
+
+### 9.211 Slice 5: Any receiver-state rows share the preemptive resolver (2026-12-06)
+
+`refactor/11276-list-view-row-probes` extends the preemptive row resolver to
+`Any`. Two native dispatch gates had inspected method names before the row
+table: `.flat` expanded `Iterable` elements, and twelve list-derived defaults
+could delegate through a user-defined `.list`. These gates are now `Any`
+interpreter rows in a preemptive catalog. They use a one-time name index,
+because several names already have a pure row and a late interpreter twin in
+the ordinary owner walk. The `.flat` row combines the two decisions in their
+prior order. Each handler declines when the receiver does not need the
+interpreter; the ordinary pure row then answers.
+
+The row handlers reuse the existing list-view delegation and Iterable
+expansion. No second implementation of either operation was added. The VM's
+two method-name gates are removed, and
+`t/types/any-list-view-preemptive-rows.t` pins user overrides, delegation,
+Iterable expansion, and ordinary receiver answers.
+
+### 9.212 Slice 5: Hash list element cells are owner rows (2026-12-07)
+
+`refactor/11276-receiver-gate-rows` removes the VM's `list`/`List` name
+interceptor for a mutable Hash. The existing `Map` owner rows now expose
+Hash element cells in Pairs, so assigning through a Pair's value updates the
+Hash. Immutable Maps and bare-valued hashes retain their bare values. The
+element-cell producer is shared with the Hash `pairs` VM lane. This preserves
+the declaring owner Rakudo reports for both methods.
+`t/collections/hash/hash-list-element-rows.t` pins cell aliasing, dynamic
+method names, Map inheritance, and subclass method precedence.
+
+### 9.213 Slice 5: Range rw bounds use an interpreter row (2026-12-07)
+
+`refactor/11276-receiver-state-rows` registers the two-argument
+`Range.int-bounds($from is rw, $to is rw)` candidate as an interpreter row.
+It uses the call site's argument-source record to write the integer bounds
+through the caller's containers, alongside the existing pure zero-argument
+row. The VM's separate method-name interceptor and its receiver/arity probe
+are gone. This establishes an argument-source-aware row for a built-in rw
+candidate; the normal row veto still preserves a subclass override.
+
+The quoted-arm inventory remains 236 total, 121 naming built-in methods;
+this slice removes a dedicated native dispatch gate rather than a quoted
+arm. `t/collections/range-pair/range-int-bounds-handler-row.t` pins dynamic
+method names, rw aliases, failure without writes, and subclass precedence.
+
+### 9.214 Slice 5: inherited `X::AdHoc` receiver-state rows (2026-12-07)
+
+`refactor/11276-next-cascade-rows` moves the native and by-name entries for
+inherited `X::AdHoc` methods to one interpreter-row catalog. A subclass's
+`payload`, `message`, `gist`, `Str`, and `Stringy` answers depend on its own
+method declarations and attributes, so the pure `X::AdHoc` rows cannot answer
+them. Each row calls the existing inheritance-aware implementation; a declined
+row leaves ordinary method resolution intact. The catalog is separate from the
+pure exception rows because it runs before those rows for an inherited
+receiver. Both dispatch entries now ask the same catalog instead of calling
+the implementation directly. Quoted method names and user overrides remain
+covered by `t/exceptions/exception-adhoc-subclass-payload.t`.
+
+### 9.215 Slice 5: positional late rows carry the selected operation (2026-12-07)
+
+`refactor/11276-residual-owner-rows` removes a second name dispatch inside
+`array_pos_late`. The five `Any` positional late rows already select
+`AT-POS`, `EXISTS-POS`, `ASSIGN-POS`, `BIND-POS`, and `DELETE-POS`; their
+handlers now pass an `ArrayPosMethod` value to the shared implementation.
+The `is Array` base candidate of `BIND-POS` passes the same operation directly.
+This deletes seven quoted method-name arms while retaining the one
+implementation of multidimensional bounds, holes, native-array refusals, and
+in-place element writes. Dynamic method names still select the correct row,
+as pinned in `t/collections/array/array-pos-methods-store-in-place.t`.
+
+The quoted-arm report also counts date format labels, encoding names, and
+argument keys as method names. Their totals are not a migration target;
+inspect each remaining arm before selecting a deletion unit.
+
+### 9.216 Slice 6: lazy receiver refusals use one indexed row catalog (2026-12-07)
+
+`refactor/11276-lazy-refusal-rows` moves the eager-method refusal for `sort`,
+`combinations`, `permutations`, `classify`, and `categorize` out of the
+interpreter's string match. The receiver-state rows live beside the lazy pull
+rows and index the method table's name catalog. VM native dispatch, ordinary
+method dispatch, sub-form dispatch, and the combinator handlers all ask this
+one catalog. The refusal still runs before the user-method shadow check where
+it did before this slice, so the behavior of a lazy receiver does not depend
+on which entry called the method. Dynamic method names are covered by
+`t/collections/lazy-seq/eager-ops-cannot-lazy.t`. The quoted-arm inventory
+falls from 229 to 227 total arms, and from 114 to 112 arms naming a built-in
+method. This is a guard consolidation; the catalog carries the five rejection
+actions while ordinary method rows continue to own their implementations.

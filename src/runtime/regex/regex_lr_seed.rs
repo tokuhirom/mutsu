@@ -116,7 +116,7 @@ impl Interpreter {
         // best_raw: raw inner matches for the best iteration, HIGHEST FIRST.
         let mut best_raw: Vec<(usize, RegexCaptures)> = Vec::new();
 
-        let has_proto = candidates.iter().any(|(_, _, sym)| sym.is_some());
+        let has_proto = candidates.iter().any(|(_, _, _, sym)| sym.is_some());
         // Left-recursion escape hatch for the rank-then-match path — see
         // the `seed_was_consulted` handling below.
         let mut lr_match_all = false;
@@ -133,7 +133,7 @@ impl Interpreter {
         // (`regex_left_call_graph`, #9579): the seed is then never
         // consulted by a rule call, whether or not the walk stops early.
         let mut first_only = subrule_first_only
-            && (candidates.iter().all(|(parsed, _, _)| {
+            && (candidates.iter().all(|(parsed, _, _, _)| {
                 super::regex_subrule_lazy::pattern_is_rule_call_free(parsed)
             }) || (arg_values.is_empty()
                 && !custom_how
@@ -162,7 +162,7 @@ impl Interpreter {
                 // without backtracking into a later fate when what FOLLOWS
                 // the subrule call fails (verified against `raku`).
                 for idx in ranked {
-                    let (parsed, sub_pkg, sym_key) = &candidates[idx];
+                    let (parsed, sub_pkg, owner_pkg, sym_key) = &candidates[idx];
                     let sym_key = sym_key.clone();
                     let all_matches = if let Some(wrapped) = sym_key.as_deref().and_then(|k| {
                         self.run_wrapped_proto_candidate(
@@ -181,7 +181,7 @@ impl Interpreter {
                             parsed,
                             chars,
                             pos,
-                            (*sub_pkg, pkg),
+                            (*sub_pkg, *owner_pkg, pkg),
                             SubruleMatchOptions {
                                 first_only,
                                 ignore_case,
@@ -207,7 +207,7 @@ impl Interpreter {
                     break;
                 }
             } else {
-                for (parsed, sub_pkg, sym_key) in candidates.iter() {
+                for (parsed, sub_pkg, owner_pkg, sym_key) in candidates.iter() {
                     let all_matches = if let Some(wrapped) = sym_key.as_deref().and_then(|k| {
                         self.run_wrapped_proto_candidate(
                             &spec.lookup_name,
@@ -225,7 +225,7 @@ impl Interpreter {
                             parsed,
                             chars,
                             pos,
-                            (*sub_pkg, pkg),
+                            (*sub_pkg, *owner_pkg, pkg),
                             SubruleMatchOptions {
                                 first_only,
                                 ignore_case,
@@ -359,34 +359,42 @@ impl Interpreter {
         chars: &[char],
         pos: usize,
         sub_pkg: Symbol,
-        first_only: bool,
-        ignore_case: bool,
+        owner_pkg: Symbol,
+        options: SubruleMatchOptions,
     ) -> Vec<(usize, RegexCaptures)> {
+        let SubruleMatchOptions {
+            first_only,
+            ignore_case,
+        } = options;
         // An inline `:i<subrule>` scopes the modifier over the subrule body,
         // not just over the named-call atom.  The parsed body normally carries
         // its own modifier state, so add the inherited flag at this boundary
         // before walking it.  Keep the original pattern when no inheritance is
         // needed; this is the hot path for ordinary named calls.
         let scoped = if ignore_case && !parsed.ignore_case {
-            Some(RegexPattern {
+            Some(RegexPattern::from_syntax(RegexPatternSyntax {
                 tokens: parsed.tokens.clone(),
                 anchor_start: parsed.anchor_start,
                 anchor_end: parsed.anchor_end,
                 ignore_case: true,
                 ignore_mark: parsed.ignore_mark,
-                derived: Default::default(),
-            })
+                exact_mark: false,
+            }))
         } else {
             None
         };
         let parsed = scoped.as_ref().map_or(parsed, |pattern| pattern);
-        if first_only {
-            self.regex_match_end_from_caps_in_pkg(parsed, chars, pos, sub_pkg)
-                .into_iter()
-                .collect()
-        } else {
-            self.regex_match_ends_from_caps_in_pkg(parsed, chars, pos, sub_pkg)
-        }
+        let _dispatch_guard = self.enter_package_guarded_sym(sub_pkg);
+        self.with_regex_rule_package_context(Some(owner_pkg), |interp| {
+            if first_only {
+                interp
+                    .regex_match_end_from_caps_in_pkg(parsed, chars, pos, sub_pkg)
+                    .into_iter()
+                    .collect()
+            } else {
+                interp.regex_match_ends_from_caps_in_pkg(parsed, chars, pos, sub_pkg)
+            }
+        })
     }
 
     /// Keep named grammar-rule frames visible while a rule's pattern is
@@ -399,10 +407,10 @@ impl Interpreter {
         parsed: &RegexPattern,
         chars: &[char],
         pos: usize,
-        packages: (Symbol, Symbol),
+        packages: (Symbol, Symbol, Symbol),
         options: SubruleMatchOptions,
     ) -> Vec<(usize, RegexCaptures)> {
-        let (sub_pkg, frame_pkg) = packages;
+        let (sub_pkg, owner_pkg, frame_pkg) = packages;
         // The frame is only read by a wrapped token recording its caller, and
         // pushing it costs a routine-stack frame per subrule call (~5% of
         // bench-grammar-parse-big). With no method wrap installed there is no
@@ -416,8 +424,8 @@ impl Interpreter {
                 chars,
                 pos,
                 sub_pkg,
-                options.first_only,
-                options.ignore_case,
+                owner_pkg,
+                options,
             );
         }
         self.push_routine_with_location(
@@ -432,8 +440,8 @@ impl Interpreter {
             chars,
             pos,
             sub_pkg,
-            options.first_only,
-            options.ignore_case,
+            owner_pkg,
+            options,
         );
         self.routine_stack.pop();
         result

@@ -106,7 +106,7 @@ impl Interpreter {
             let mut required_named = Vec::new();
             let mut optional_named = Vec::new();
             let mut positional = Vec::new();
-            for pd in &candidate.def.param_defs {
+            for pd in candidate.def.param_defs.iter() {
                 let sp = param_def_to_sig_param(pd);
                 if sp.is_capture || sp.is_invocant {
                     continue;

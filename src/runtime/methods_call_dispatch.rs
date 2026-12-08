@@ -746,7 +746,7 @@ impl Interpreter {
         // Operations that need the full (finite) list cannot run on a lazy or
         // infinite source: throw X::Cannot::Lazy instead of hanging while
         // materializing it, matching raku.
-        if let Some(err) = Self::lazy_guard_error(method, &target) {
+        if let Some(err) = crate::builtins::method_table::lazy_refusal_error(method, &target) {
             return Err(err);
         }
         // Seq reification/consumption (ADR-0034 §2.3): reify (in place) or
@@ -1379,10 +1379,14 @@ impl Interpreter {
         let cascade_stripped = crate::builtins::strip_undeclared_nameds_sym(method_sym, &args);
         let cascade_args: &[Value] = cascade_stripped.as_deref().unwrap_or(&args);
         let inherited_adhoc = (!bypass_native_fastpath)
-            .then(|| self.inherited_adhoc_method(&target, method, cascade_args))
+            .then(|| {
+                crate::builtins::method_table::exception::inherited_answer(
+                    self, &target, method, cascade_args,
+                )
+            })
             .flatten();
-        let native_result = if let Some(value) = inherited_adhoc {
-            Some(Ok(value))
+        let native_result = if let Some(answer) = inherited_adhoc {
+            Some(answer)
         } else if bypass_native_fastpath {
             None
         } else {

@@ -98,6 +98,41 @@ macro_rules! twin {
     };
 }
 
+/// An `Any` row whose receiver-dependent answer must precede a pure row.
+/// The existing list-view implementation remains the single implementation
+/// of the `self.list` delegation.
+macro_rules! list_view_preempt {
+    ($name:literal) => {
+        MethodRow {
+            owner: "Any",
+            name: $name,
+            arity: 0,
+            handler: Handler::Interp({
+                fn handler(
+                    interp: &mut Interpreter,
+                    target: &Value,
+                    args: &[Value],
+                    named: Named<'_>,
+                ) -> Option<Result<Value, RuntimeError>> {
+                    if !named.pairs().is_empty() {
+                        return None;
+                    }
+                    interp
+                        .try_any_list_view_method(target, $name, args)
+                        .transpose()
+                }
+                handler
+            }),
+            flags: LIST_VIEW_PREEMPT,
+            named: &[],
+        }
+    };
+}
+
+const LIST_VIEW_PREEMPT: RowFlags = RowFlags::OWNER_ONLY
+    .or(RowFlags::PREEMPTS_PURE)
+    .or(RowFlags::ANY_NAMED);
+
 pub(super) static ROWS: &[MethodRow] = &[
     twin!("min", TWIN, |interp, target, args| Some(
         interp.dispatch_min_max_method(target, "min", args)
@@ -233,9 +268,12 @@ pub(super) static ROWS: &[MethodRow] = &[
     // public attributes read through their accessor methods), a `Channel` or
     // `Supply` (drained), a list with a non-`Str` `Pair` key (stringified
     // through its `.Str`), a cat handle's lines (§9.187).
-    twin!("Mu", "Capture", TWIN_NULLARY, |interp, target, _args| {
-        interp.try_interpreter_capture(&target)
-    }),
+    twin!(
+        "Mu",
+        "Capture",
+        TWIN_NULLARY.or(RowFlags::PREEMPTS_PURE),
+        |interp, target, _args| interp.try_interpreter_capture(&target)
+    ),
     // `gist` of a collection holding a value whose rendering is user code,
     // which the pure rows decline (§9.188).
     twin!("List", "gist", TWIN_NULLARY, |interp, target, _args| interp
@@ -261,6 +299,69 @@ pub(super) static ROWS: &[MethodRow] = &[
     raku_twin!("Mix"),
     raku_twin!("MixHash"),
 ];
+
+// These checks precede the ordinary `Any` rows. Several names already have
+// a pure row and a late interpreter twin, so a separate catalog preserves
+// the ordinary owner's fallback order.
+pub(crate) static PREEMPTIVE_ROWS: &[MethodRow] = &[
+    // User `list` methods change `Any`'s list-derived defaults.
+    list_view_preempt!("kv"),
+    list_view_preempt!("pairs"),
+    list_view_preempt!("antipairs"),
+    list_view_preempt!("keys"),
+    list_view_preempt!("values"),
+    list_view_preempt!("elems"),
+    list_view_preempt!("Slip"),
+    list_view_preempt!("Seq"),
+    list_view_preempt!("Array"),
+    list_view_preempt!("List"),
+    list_view_preempt!("hash"),
+    MethodRow {
+        owner: "Any",
+        name: "flat",
+        arity: 0,
+        handler: Handler::Interp(preempt_flat),
+        flags: LIST_VIEW_PREEMPT,
+        named: &[],
+    },
+];
+
+/// Expand an Iterable element before the pure `flat` row sees it; otherwise
+/// delegate through a user `list` when this is an instance. Both decisions
+/// previously preceded the native table as method-name checks.
+// Cost: O(1) to decline; otherwise O(n), n = elements expanded or listed.
+fn preempt_flat(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    if !args.is_empty() || !named.pairs().is_empty() {
+        return None;
+    }
+    if !matches!(
+        target.view(),
+        ValueView::Array(
+            _,
+            crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
+        )
+    ) && Interpreter::flat_may_hold_iterable_instance(target)
+    {
+        match interp.user_shadows_builtin(target, crate::sym!("flat"), args, false) {
+            Ok(true) => return None,
+            Ok(false) => {}
+            Err(err) => return Some(Err(err)),
+        }
+        return match interp.expand_iterable_instances(target) {
+            Ok(Some(expanded)) => super::list_transform::flat_plain(&expanded, &[]),
+            Ok(None) => super::list_transform::flat_plain(target, &[]),
+            Err(err) => Some(Err(err)),
+        };
+    }
+    interp
+        .try_any_list_view_method(target, "flat", args)
+        .transpose()
+}
 
 /// `self.list.METHOD` for an instance: its `list` (a user one, or `Any`'s
 /// one-element list of itself), then `method` on that. `None` when the

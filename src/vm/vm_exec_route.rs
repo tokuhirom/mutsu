@@ -61,7 +61,7 @@ impl Interpreter {
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg
             | OpCode::Itemize
-            | OpCode::ItemizeVar(..)
+            | OpCode::ItemizeVar { .. }
             | OpCode::LoadEnterResult
             | OpCode::LoadOutputResult
             | OpCode::MakeSlip
@@ -313,6 +313,8 @@ impl Interpreter {
             | OpCode::GetCodeVar(..)
             | OpCode::GetCodeVarLocal { .. }
             | OpCode::Given { .. }
+            | OpCode::GivenEnter { .. }
+            | OpCode::GivenLeave
             | OpCode::RepeatLoop { .. }
             | OpCode::RestoreForParam
             | OpCode::RuntimeHasDecl(..)

@@ -13,6 +13,7 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
 use crate::runtime::Interpreter;
+use crate::runtime::methods_array_pos_rows::ArrayPosMethod;
 use crate::value::{RuntimeError, Value};
 
 type Answer = Option<Result<Value, RuntimeError>>;
@@ -65,24 +66,24 @@ fn indices(args: &[Value], named: Named<'_>) -> Vec<Value> {
 }
 
 macro_rules! handler {
-    ($fn:ident, $name:literal) => {
+    ($fn:ident, $method:expr) => {
         // Cost: O(d), d = indices of the call or dimensions of a shaped invocant.
         fn $fn(_: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-            Interpreter::array_pos_late(t, $name, &indices(args, named))
+            Interpreter::array_pos_late(t, $method, &indices(args, named))
         }
     };
 }
 
-handler!(at_pos, "AT-POS");
+handler!(at_pos, ArrayPosMethod::At);
 // Cost: O(d), d = indices of the call or dimensions of a shaped invocant.
 fn exists_pos(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
     let all = indices(args, named);
-    Interpreter::array_pos_late(t, "EXISTS-POS", &all).or_else(|| match all.as_slice() {
+    Interpreter::array_pos_late(t, ArrayPosMethod::Exists, &all).or_else(|| match all.as_slice() {
         // A `Match`'s positional capture (`dispatch_method_by_name_3`, §9.139).
         [_] => i.dispatch_match_exists_pos(t, &all),
         _ => None,
     })
 }
-handler!(assign_pos, "ASSIGN-POS");
-handler!(bind_pos, "BIND-POS");
-handler!(delete_pos, "DELETE-POS");
+handler!(assign_pos, ArrayPosMethod::Assign);
+handler!(bind_pos, ArrayPosMethod::Bind);
+handler!(delete_pos, ArrayPosMethod::Delete);

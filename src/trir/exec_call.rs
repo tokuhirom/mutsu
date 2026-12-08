@@ -453,7 +453,7 @@ impl Interpreter {
     fn rw_positional_mask(def: &crate::ast::FunctionDef) -> u64 {
         let mut mask = 0u64;
         let mut positional = 0usize;
-        for pd in &def.param_defs {
+        for pd in def.param_defs.iter() {
             if pd.named {
                 continue;
             }

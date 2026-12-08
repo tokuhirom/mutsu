@@ -156,6 +156,28 @@ impl Env {
         self.assign_routine_owned(crate::symbol::wk::error_var(), value);
     }
 
+    /// Give an inlined BEGIN/CHECK phaser its own `$!` binding. Inserting a
+    /// plain value shadows a captured outer cell, so a closure from outside
+    /// the phaser still reads its original exception while the phaser runs.
+    // Cost: O(1) expected.
+    pub(crate) fn begin_phaser_error_var(&mut self) -> Option<Value> {
+        let key = crate::symbol::wk::error_var();
+        let previous = self.inner.get(&key).cloned();
+        self.insert_sym(key, Value::NIL);
+        previous
+    }
+
+    /// Restore the binding shadowed by [`Self::begin_phaser_error_var`].
+    // Cost: O(1) expected.
+    pub(crate) fn end_phaser_error_var(&mut self, previous: Option<Value>) {
+        let key = crate::symbol::wk::error_var();
+        if let Some(previous) = previous {
+            self.insert_sym(key, previous);
+        } else {
+            self.unshadow_sym(key);
+        }
+    }
+
     // Cost: O(d), d = tiers between the write and the owning frame root.
     fn assign_routine_owned(&mut self, key: Symbol, value: Value) {
         // The common case, a frame setting it again: its own tier already

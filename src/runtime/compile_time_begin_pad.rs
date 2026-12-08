@@ -18,7 +18,7 @@ impl Interpreter {
     // Cost: O(r + p), r = registered routines, p = registered protos.
     pub(super) fn snapshot_routine_names(&self, names: &[String]) -> RoutineNamesSnapshot {
         let wanted = |key: &Symbol| {
-            let base = crate::runtime::dispatch_resolve::function_key_base_name(key.as_str());
+            let base = crate::runtime::dispatch_resolve::function_key_base_sym(*key).as_str();
             names.iter().any(|name| name == base)
         };
         let registry = self.routines();
@@ -44,7 +44,7 @@ impl Interpreter {
     // Cost: O(r + p), r = registered routines, p = registered protos.
     pub(super) fn restore_routine_names(&mut self, names: &[String], snapshot: RoutineNamesSnapshot) {
         let wanted = |key: &Symbol| {
-            let base = crate::runtime::dispatch_resolve::function_key_base_name(key.as_str());
+            let base = crate::runtime::dispatch_resolve::function_key_base_sym(*key).as_str();
             names.iter().any(|name| name == base)
         };
         let stale_functions: Vec<Symbol> =

@@ -54,7 +54,6 @@ impl Interpreter {
         if matches!(left.view(), ValueView::Package(_))
             && self.is_role_application(&right)
             && let Some((role_name, ..)) = self.extract_role_application(&right)
-            && self.role_has_attribute_trait_hooks(&role_name)
         {
             if let ValueView::Package(base) = left.view()
                 && !self.registry().classes.contains_key(base.as_str())
@@ -63,9 +62,15 @@ impl Interpreter {
                 // A native type (`Metamodel::ClassHOW`) has no registered
                 // class to specialize the role onto: the role HOW's
                 // `specialize` still sees the type object.
-                self.apply_pending_role_attribute_traits_standalone(&role_name)?;
-                self.call_role_how_specialize(&role_name, &role_name, left.clone())?;
+                if self.role_has_attribute_trait_hooks(&role_name) {
+                    self.apply_pending_role_attribute_traits_standalone(&role_name)?;
+                    self.call_role_how_specialize(&role_name, &role_name, left.clone())?;
+                }
             } else {
+                // A `but` on a class type object creates its mixin class at
+                // composition time, just as `.^mixin` does. Grammar parsing
+                // needs that class's role methods
+                // even when the role has no attribute trait hooks.
                 self.ensure_type_object_mixin_class(&left, std::slice::from_ref(&right))?;
             }
         }

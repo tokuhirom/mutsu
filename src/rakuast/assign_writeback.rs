@@ -1,7 +1,7 @@
 //! The writeback constructors of an assignment (ADR-15334 slice 1): the
 //! rw-accessor writeback for a method-call target, the named-routine and
-//! callable writebacks, and the subscript-adverb target. The spelling the
-//! compiler dispatches on (`__mutsu_assign_*_lvalue`) exists here only.
+//! callable writebacks, and the subscript-adverb target. Constructors in
+//! `lvalue_call` attach the typed form consumed by the compiler.
 
 use super::assign_target::assign_to_target_expr;
 use crate::ast::Expr;
@@ -115,11 +115,11 @@ pub(crate) fn method_lvalue_call(
 /// restores through the same accessor, so it reads the call back apart.
 // Cost: O(1).
 pub(crate) fn method_lvalue_call_parts(expr: &Expr) -> Option<MethodLvalueParts<'_>> {
-    let Expr::Call { name, args, .. } = expr else {
+    let Expr::LvalueCall { form, args } = expr else {
         return None;
     };
     let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
-        crate::lvalue_call::classify(name.as_str(), args)
+        crate::lvalue_call::classify(form.name(), args)
     else {
         return None;
     };

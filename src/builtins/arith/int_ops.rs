@@ -13,7 +13,7 @@
 //! `nqp::*_i` contract, which lives in `runtime::nqp_pure`).
 
 use num_bigint::BigInt;
-use num_traits::{FromPrimitive, Zero};
+use num_traits::{FromPrimitive, ToPrimitive, Zero};
 
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -268,14 +268,51 @@ pub(crate) fn int_abs_value(v: &Value) -> Value {
 /// `Int` coercions (`0 gcd 0` is 0); a non-numeric Str operand makes it an
 /// X::Str::Numeric `Failure`.
 ///
-/// Cost: O(n^2) in the operand digits (Euclid on BigInts).
+/// Cost: O(b) for operands fitting u128, b = operand bits; O(n^2) for
+/// larger operands, n = operand digits.
 pub(crate) fn int_gcd(left: &Value, right: &Value) -> Value {
     if let Some(failure) = str_operand_failure(left, right) {
         return failure;
     }
+    if let (Some(a), Some(b)) = (integer_magnitude_u128(left), integer_magnitude_u128(right)) {
+        let gcd = gcd_u128(a, b);
+        return match i64::try_from(gcd) {
+            Ok(small) => Value::int(small),
+            Err(_) => Value::from_bigint(BigInt::from(gcd)),
+        };
+    }
     let a = int_operand(left).to_bigint();
     let b = int_operand(right).to_bigint();
     Value::from_bigint(num_integer::Integer::gcd(&a, &b))
+}
+
+fn integer_magnitude_u128(value: &Value) -> Option<u128> {
+    match value.view() {
+        ValueView::Int(i) => Some(u128::from(i.unsigned_abs())),
+        ValueView::BigInt(n) => n.magnitude().to_u128(),
+        _ => None,
+    }
+}
+
+fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
+    if a == 0 {
+        return b;
+    }
+    if b == 0 {
+        return a;
+    }
+    let common_shift = (a | b).trailing_zeros();
+    a >>= a.trailing_zeros();
+    loop {
+        b >>= b.trailing_zeros();
+        if a > b {
+            std::mem::swap(&mut a, &mut b);
+        }
+        b -= a;
+        if b == 0 {
+            return a << common_shift;
+        }
+    }
 }
 
 /// `$a lcm $b`: the non-negative least common multiple of the operands'

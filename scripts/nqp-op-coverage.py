@@ -7,7 +7,7 @@ Builds the op inventory the `nqp::` coverage campaign is tracked against
   1. The universe is NQP's own op reference, `docs/ops.markdown` (one
      `# <a id=...></a> Category` heading per op family, one `* \\`op(...)\\``
      line per op variant), plus the Rakudo-only `p6*` ops registered in
-     Rakudo's `src/vm/moar/Perl6/Ops.nqp`. Both are fetched from GitHub
+     Rakudo's `src/vm/moar/Raku/Ops.nqp`. Both are fetched from GitHub
      unless a local copy is given.
   2. Each op is probed as `use nqp; nqp::<op>(1, 1, ...)` with 0..5
      arguments. mutsu dies with "Unsupported nqp:: op" for a name no
@@ -38,7 +38,7 @@ import urllib.request
 
 OPS_URL = "https://raw.githubusercontent.com/Raku/nqp/main/docs/ops.markdown"
 RAKUDO_OPS_URL = ("https://raw.githubusercontent.com/rakudo/rakudo/main/"
-                  "src/vm/moar/Perl6/Ops.nqp")
+                  "src/vm/moar/Raku/Ops.nqp")
 RAKUDO_CATEGORY = "Rakudo p6* (HLL)"
 
 # Ops a Raku program can name but never actually run, with the reason; they

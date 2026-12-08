@@ -874,7 +874,7 @@ impl RegexParser<'_> {
         let saved_err = PENDING_REGEX_ERROR.with(|e| e.borrow_mut().take());
         let result = (|| {
             let mut parsed: Vec<RegexPattern> = Vec::new();
-            for (pat, _pkg, _sym) in &candidates {
+            for (pat, _pkg, _owner, _sym) in &candidates {
                 match self.parse_regex_uncached(pat, RegexParseMode::Match) {
                     Some(p) if Self::regex_pattern_is_closed(&p) => parsed.push(p),
                     _ => return None,
@@ -1249,7 +1249,7 @@ impl RegexParser<'_> {
             None
         } else {
             Some(RegexAtom::Lookaround {
-                pattern: RegexPattern {
+                pattern: RegexPattern::from_syntax(RegexPatternSyntax {
                     tokens: vec![RegexToken {
                         atom: RegexAtom::CompositeClass {
                             positive: negative_items.clone(),
@@ -1270,8 +1270,8 @@ impl RegexParser<'_> {
                     anchor_end: false,
                     ignore_case: false,
                     ignore_mark: false,
-                    derived: Default::default(),
-                },
+                    exact_mark: false,
+                }),
                 negated: true,
                 is_behind: false,
             })
@@ -1288,7 +1288,7 @@ impl RegexParser<'_> {
         // Desugar an enumerated class carrying positive user-subrules into an
         // LTM alternation: `<-restricted +name-sep>` -> `[ <name-sep> | <-restricted> ]`.
         // The subrule branches are non-capturing (char classes never capture).
-        let make_pattern = |atom: RegexAtom| RegexPattern {
+        let make_pattern = |atom: RegexAtom| RegexPattern::from_syntax(RegexPatternSyntax {
             tokens: vec![RegexToken {
                 atom,
                 quant: RegexQuant::One,
@@ -1306,8 +1306,8 @@ impl RegexParser<'_> {
             anchor_end: false,
             ignore_case: false,
             ignore_mark: false,
-            derived: Default::default(),
-        };
+            exact_mark: false,
+        });
         // Prepend the subtraction guard (if any) to a branch pattern.
         let guard_pattern = |mut p: RegexPattern| {
             if let Some(guard) = &neg_guard {

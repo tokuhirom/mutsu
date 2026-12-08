@@ -476,11 +476,15 @@ impl Interpreter {
         pattern: &str,
         text: &str,
         pkg: Symbol,
+        owner_pkg: Symbol,
     ) -> Option<usize> {
-        // Matched in `pkg` over an isolated copy of the env, so a code block
-        // the no-capture matcher runs cannot leave its writes behind.
-        self.run_regex_sub_eval_here(Some(pkg), |interp| {
-            interp.regex_match_len_at_start(pattern, text)
+        // Match in the dispatch package, compile embedded code in the rule's
+        // declaration package, and isolate writes from the no-capture matcher.
+        self.with_regex_rule_package_context(Some(owner_pkg), |interp| {
+            interp.run_regex_sub_eval_here(None, |interp| {
+                let _dispatch_guard = interp.enter_package_guarded_sym(pkg);
+                interp.regex_match_len_at_start(pattern, text)
+            })
         })
     }
 }
