@@ -75,16 +75,25 @@ impl Interpreter {
         // local slots it may have to revert rather than the whole frame (#9170).
         let lexical = isolation == crate::opcode::DoBlockIsolation::Lexical;
         let saved_env = if isolation != crate::opcode::DoBlockIsolation::None {
-            let isolate_set = Self::isolate_decl_names(code, isolate_decls_idx, lexical);
-            let revert_slots: Vec<(usize, Value)> = if lexical {
-                Self::lexical_revert_slots(code, &isolate_set)
-            } else {
-                Self::isolate_revert_slots(code, &isolate_set)
-            }
-            .into_iter()
-            .filter_map(|idx| self.locals.get(idx).map(|v| (idx, v.clone())))
-            .collect();
-            Some((self.open_block_env_tier(), isolate_set, revert_slots))
+            // A pure function of the chunk: built once per block (#19680).
+            let decls = code.do_block_decls(isolate_decls_idx, lexical, || {
+                let names = Self::isolate_decl_names(code, isolate_decls_idx, lexical);
+                let revert_slots = if lexical {
+                    Self::lexical_revert_slots(code, &names)
+                } else {
+                    Self::isolate_revert_slots(code, &names)
+                };
+                crate::opcode::DoBlockDecls {
+                    names,
+                    revert_slots: revert_slots.into_boxed_slice(),
+                }
+            });
+            let revert_slots: Vec<(usize, Value)> = decls
+                .revert_slots
+                .iter()
+                .filter_map(|&idx| self.locals.get(idx).map(|v| (idx, v.clone())))
+                .collect();
+            Some((self.open_block_env_tier(), decls, revert_slots))
         } else {
             None
         };
@@ -187,12 +196,12 @@ impl Interpreter {
                 // A source block reverts exactly its own declarations: every
                 // other write it made is to a binding that outlives it.
                 if lexical {
-                    if !Self::lexical_block_owns(&nm, &isolate_set) {
+                    if !Self::lexical_block_owns(&nm, &isolate_set.names) {
                         new_vars.push((*name, value.clone()));
                     }
                     continue;
                 }
-                if isolate_set.contains(Self::strip_isolate_sigil(&nm)) {
+                if isolate_set.names.contains(Self::strip_isolate_sigil(&nm)) {
                     continue;
                 }
                 let keep = match restored_env.get_sym(*name) {
@@ -210,7 +219,7 @@ impl Interpreter {
             // A source block's removal of an outer binding outlives it too.
             if lexical {
                 for name in closed.removed.iter().flatten() {
-                    if !name.with_str(|nm| Self::lexical_block_owns(nm, &isolate_set)) {
+                    if !name.with_str(|nm| Self::lexical_block_owns(nm, &isolate_set.names)) {
                         restored_env.remove_sym(*name);
                     }
                 }
