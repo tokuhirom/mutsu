@@ -161,9 +161,7 @@ impl Interpreter {
                 bind: None,
                 constant: None,
                 ..
-            }] if *has_initializer || (marks.is_plain() && name.starts_with(['@', '%'])) => {
-                vec![name.clone()]
-            }
+            }] if *has_initializer || marks.is_plain() => vec![name.clone()],
             [Stmt::Ast(node)] => match node.as_ref() {
                 crate::ast::parsed::ParsedStmt::SignatureDecl(decl)
                     if Self::plain_assigned_group(decl) =>

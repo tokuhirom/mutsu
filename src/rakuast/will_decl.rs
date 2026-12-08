@@ -23,6 +23,21 @@ pub(super) fn wrap(stmt: Stmt, var_name: &str, will_phasers: Vec<(PhaserKind, Ve
     };
     let mut stmts = vec![stmt];
     for (kind, body) in will_phasers {
+        // A `will begin` that ran at parse time left only the bindings its
+        // run reached, which the declaration adopts as a statement-form
+        // `BEGIN`'s replay is adopted (ADR-20414): no topic to bind.
+        if kind == PhaserKind::Begin && Stmt::is_begin_bind_replay(&body) {
+            stmts.push(Stmt::Phaser {
+                spans: Default::default(),
+                kind,
+                body,
+                condition: None,
+                end_index: None,
+                bare: false,
+                scope: 0,
+            });
+            continue;
+        }
         // For compile-time phasers, bind $_ to the initial value/container so
         // it has the correct type (e.g. Array for @a, Hash for %h).
         // For runtime phasers, bind $_ to the variable itself so the body

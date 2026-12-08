@@ -58,10 +58,14 @@ impl<'ast> Visit<'ast> for Finder {
             // (#20243), and a `BEGIN` after it would not see it.
             Stmt::AugmentClass { .. } => true,
             // `will begin` (the parser keeps the phasers beside the declaration).
+            // One that ran at parse time left only the bindings of its
+            // replay (`begin_at_parse::run_unit_will_begins`).
             Stmt::Ast(node) => matches!(
                 node.as_ref(),
                 crate::ast::parsed::ParsedStmt::WillDecl { phasers, .. }
-                    if phasers.iter().any(|(kind, _)| *kind == PhaserKind::Begin)
+                    if phasers.iter().any(|(kind, body)| {
+                        *kind == PhaserKind::Begin && !Stmt::is_begin_bind_replay(body)
+                    })
             ),
             // A dynamic variable the unit declares is in its frame, where a
             // prologue `BEGIN` finds it in its static state, as on rakudo. A

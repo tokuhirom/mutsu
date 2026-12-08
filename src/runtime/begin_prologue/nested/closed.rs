@@ -635,6 +635,12 @@ fn without_closures(body: &[Stmt]) -> Vec<Stmt> {
             // unit's.
             if matches!(stmt, Stmt::SubDecl { .. } | Stmt::Catch(_) | Stmt::Control(_)) {
                 *stmt = Stmt::Expr(Expr::Literal(crate::value::Value::NIL));
+            } else if let Stmt::Given { topic, body, .. } = stmt {
+                // A `given` binds its own topic: its body's `$_` is that one
+                // (`will begin { $_ = 3 }`), but its topic expression is read
+                // where it stands.
+                body.clear();
+                walk_expr_mut(self, topic);
             } else {
                 walk_stmt_mut(self, stmt);
             }

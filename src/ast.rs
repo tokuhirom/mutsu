@@ -3659,6 +3659,25 @@ impl Stmt {
     /// `EXPR` gave, so the expression does not run again. Any other `BEGIN`
     /// becomes [`Stmt::begin_replay`].
     // Cost: O(l), l = the values left.
+    /// Whether `body` is only bindings of variables to literal containers:
+    /// the replay a `BEGIN` that ran at parse time leaves, which the unit's
+    /// declarations adopt (ADR-20414). No source spells a literal container,
+    /// so no `BEGIN` the program wrote has this shape.
+    // Cost: O(s), s = statements of `body`.
+    pub(crate) fn is_begin_bind_replay(body: &[Stmt]) -> bool {
+        !body.is_empty()
+            && body.iter().all(|stmt| {
+                matches!(
+                    stmt,
+                    Stmt::Assign {
+                        expr: Expr::Literal(_),
+                        op: AssignOp::Bind,
+                        ..
+                    }
+                )
+            })
+    }
+
     pub(crate) fn ran_begin_replay(
         begin: &Stmt,
         left: &[(String, crate::value::Value)],
@@ -3671,8 +3690,16 @@ impl Stmt {
             && let Some((_, value)) = left.iter().find(|(var, _)| var == name)
         {
             let mut decl = body[0].clone();
-            if let Stmt::VarDecl { expr, .. } = &mut decl {
+            if let Stmt::VarDecl {
+                expr,
+                has_initializer,
+                ..
+            } = &mut decl
+            {
                 *expr = Expr::Literal(value.clone());
+                // It holds what the `BEGIN` left, even without an initializer
+                // of its own (`BEGIN my @log`).
+                *has_initializer = true;
             }
             let mut phaser = begin.clone();
             if let Stmt::Phaser { body, .. } = &mut phaser {

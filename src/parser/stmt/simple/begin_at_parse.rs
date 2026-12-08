@@ -579,6 +579,68 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     run_unit_begin_as(body, bare, false)
 }
 
+/// Run the `will begin` phasers of `decl`, a declaration of the variable
+/// `var_name` (the compiler's name) at the program's top level, now, in
+/// order, when the loader takes each: its body with `$_` bound to the
+/// variable's unit-pad container (ADR-20414). Each one that ran leaves, in
+/// its place, only the bindings of the unit's variables it reached, which the
+/// unit's declaration adopts; the first one the loader refuses keeps itself
+/// and every later one for the prologue. `Err` carries the message of one
+/// that died: the unit's compile fails at it.
+// Cost: O(n) besides the loader's runs, n = size of the phasers.
+pub(in crate::parser) fn run_unit_will_begins(
+    decl: &Stmt,
+    var_name: &str,
+    phasers: Vec<(PhaserKind, Vec<Stmt>)>,
+) -> Result<Vec<(PhaserKind, Vec<Stmt>)>, String> {
+    use crate::ast::Expr;
+    let plain = plain_var_decl_name(decl).is_some_and(|name| name == var_name);
+    if !plain
+        || super::in_nested_scope()
+        || super::statement_package().is_some()
+        || crate::parser::in_fragment_parse()
+        || !crate::compile_time_loader::installs_at_parse()
+        || !phasers.iter().any(|(kind, _)| *kind == PhaserKind::Begin)
+    {
+        return Ok(phasers);
+    }
+    // The variable is in the unit pad from here on.
+    note_unit_var(decl);
+    let topic = match var_name.as_bytes().first() {
+        Some(b'@') => Expr::ArrayVar(var_name[1..].to_string()),
+        Some(b'%') => Expr::HashVar(var_name[1..].to_string()),
+        _ => Expr::Var(var_name.to_string()),
+    };
+    let mut kept = false;
+    let mut out = Vec::with_capacity(phasers.len());
+    for (kind, body) in phasers {
+        if kind != PhaserKind::Begin || kept {
+            out.push((kind, body));
+            continue;
+        }
+        let given = vec![Stmt::Given {
+            topic: topic.clone(),
+            body: body.clone(),
+            is_statement_modifier: false,
+            with_kind: None,
+        }];
+        match run_unit_begin(&given, false) {
+            UnitBegin::Ran(replay) => {
+                REPLAY_RETURNED.with(|flag| flag.set(false));
+                if !replay.is_empty() {
+                    out.push((kind, replay));
+                }
+            }
+            UnitBegin::Failed(message) => return Err(message),
+            UnitBegin::Kept | UnitBegin::Declared(_) | UnitBegin::RanKept(..) => {
+                kept = true;
+                out.push((kind, body));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// What became of a value-form `BEGIN` (`my $x = BEGIN f()`) the parser
 /// finished at the program's top level.
 pub(in crate::parser) enum UnitBeginValue {
@@ -760,6 +822,23 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
             note_left_values(&left);
             // `BEGIN my $x = EXPR` declares `$x` in the unit: the prologue
             // declares it with the value `EXPR` gave (ADR-18342 D5).
+            // A scalar it declares with no initializer holds its default,
+            // which the run left nowhere (`BEGIN my $x`).
+            let mut left = left;
+            if bare
+                && let [Stmt::VarDecl {
+                    name,
+                    has_initializer: false,
+                    ..
+                }] = body
+                && !name.starts_with(['@', '%', '&'])
+                && !left.iter().any(|(var, _)| var == name)
+            {
+                left.push((
+                    name.clone(),
+                    crate::value::Value::package(crate::symbol::Symbol::intern("Any")),
+                ));
+            }
             if !as_value && super::begin_declares::note_declared_var(body, bare, &left) {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
                 return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left, None)));

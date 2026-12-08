@@ -68,21 +68,26 @@ fn parse_decl_type_constraint(input: &str) -> Option<(&str, String)> {
 
 /// The statement for a declaration with `will` traits: kept as a
 /// [`crate::ast::parsed::ParsedStmt::WillDecl`] (lowered where it is built, or
-/// kept for a `.AST` parse).
+/// kept for a `.AST` parse). `Err` carries the message of a `will begin`
+/// that died at parse time.
 // Cost: O(n), n = size of the declaration and the phaser bodies.
 pub(crate) fn will_decl(
     stmt: Stmt,
     var_name: &str,
     will_phasers: Vec<(PhaserKind, Vec<Stmt>)>,
-) -> Stmt {
+) -> Result<Stmt, String> {
     if will_phasers.is_empty() {
-        return stmt;
+        return Ok(stmt);
     }
-    super::control::parsed_block::finish_total(crate::ast::parsed::ParsedStmt::WillDecl {
+    // A `will begin` of the program's top level runs now, as on rakudo,
+    // when the loader takes it (ADR-20414); one that dies fails the
+    // compile with this message.
+    let will_phasers = super::simple::run_unit_will_begins(&stmt, var_name, will_phasers)?;
+    Ok(super::control::parsed_block::finish_total(crate::ast::parsed::ParsedStmt::WillDecl {
         decl: Box::new(stmt),
         name: var_name.to_string(),
         phasers: will_phasers,
-    })
+    }))
 }
 
 pub(super) fn strip_type_smiley_suffix(type_name: &str) -> &str {
