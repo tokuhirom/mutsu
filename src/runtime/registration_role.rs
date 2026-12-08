@@ -363,6 +363,22 @@ impl Interpreter {
                 } else {
                     false
                 };
+                // A type-only parameter naming an enum value (`role
+                // Event[ASSIGN]`) is a value constraint, as in multi dispatch:
+                // the nominal binding above accepts any value of the enum
+                // (#20468).
+                let ok = ok
+                    && candidate
+                        .type_param_defs
+                        .iter()
+                        .filter(|pd| !pd.named)
+                        .zip(arg_values.iter().filter(|a| !a.is_string_pair_value()))
+                        .all(|(pd, arg)| match pd.type_constraint.as_deref() {
+                            Some(c) if self.type_only_enum_value_shadows_alias(pd, c) => {
+                                self.type_only_param_value_matches(c, arg)
+                            }
+                            _ => true,
+                        });
                 if ok {
                     Some((
                         candidate.clone(),

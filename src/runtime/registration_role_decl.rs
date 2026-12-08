@@ -70,6 +70,9 @@ impl Interpreter {
                 && let Some(type_name) = param_def.type_constraint.as_deref()
                 && !crate::qualified::is_type_capture(type_name)
                 && !self.is_resolvable_type(type_name)
+                // An enum value selects a value-dispatched candidate
+                // (`role Event[ASSIGN]`, #20468).
+                && self.enum_bare_value(type_name).is_none()
             {
                 let mut attrs = ValueMap::default();
                 attrs.insert("type".to_string(), Value::str(type_name.to_string()));
