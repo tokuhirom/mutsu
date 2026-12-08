@@ -526,8 +526,8 @@ pub(in crate::parser) fn inline_subset_term(input: &str) -> PResult<'_, Expr> {
 /// (whose container the constant binds) and an initializer the loader does
 /// not take stay as they are, for the BEGIN-time prologue.
 // Cost: O(n) besides the run, n = size of `expr`.
-fn constant_value_at_parse<'a>(
-    input: &'a str,
+fn constant_value_at_parse(
+    input: &str,
     name: &str,
     constant: crate::ast::ConstantSigil,
     anonymous: bool,
