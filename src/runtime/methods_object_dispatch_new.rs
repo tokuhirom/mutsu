@@ -1582,14 +1582,15 @@ impl Interpreter {
                         plan.has_build && !plan.new_skips_phases
                     });
                 for attr in &class_attrs_info {
-                    if let Some(reason) = &attr.is_required {
-                        if !has_build && !provided_attr_names.contains(attr.name.as_str()) {
-                            let attr_full_name = format!("{}!{}", attr.sigil, attr.name);
-                            return Err(RuntimeError::attribute_required(
-                                &attr_full_name,
-                                reason.as_deref(),
-                            ));
-                        }
+                    if let Some(reason) = &attr.is_required
+                        && !has_build
+                        && !provided_attr_names.contains(attr.name.as_str())
+                    {
+                        let attr_full_name = format!("{}!{}", attr.sigil, attr.name);
+                        return Err(RuntimeError::attribute_required(
+                            &attr_full_name,
+                            reason.as_deref(),
+                        ));
                     }
                 }
                 // Build a sigil map for later coercion
