@@ -166,8 +166,17 @@ pub(crate) fn begin_body_core_names(
     };
     let changes_other_type = changes_type
         && (changes_unnamed_type || !changed_types.iter().all(|ty| (reach.unit_type)(ty)));
-    if (mentions.symbolic && !reach.dynamic_reach_ok) || mentions.has_begin || changes_other_type {
-        return refused("a symbolic lookup, a BEGIN of its own, or a change to a type the parse did not compose");
+    if mentions.symbolic && !reach.dynamic_reach_ok {
+        return refused("a symbolic lookup");
+    }
+    if mentions.has_begin {
+        return refused("a BEGIN of its own");
+    }
+    if changes_other_type {
+        return refused(format!(
+            "it changes a type the parse did not compose ({})",
+            changed_types.join(", ")
+        ));
     }
     let mut names = Vec::new();
     let mut imported_names: Vec<String> = Vec::new();

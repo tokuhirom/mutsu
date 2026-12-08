@@ -195,7 +195,9 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
             &rest[1..]
         };
         let (rest, _) = ws(rest)?;
+        let expr_input = rest;
         let (rest, expr) = parse_comma_or_expr(rest)?;
+        let expr = constant_value_at_parse(expr_input, &name, constant, anonymous, expr)?;
         // Track compile-time string constants for operator name resolution
         if let crate::ast::Expr::Literal(v) = &expr
             && let crate::value::ValueView::Str(s) = v.view()
@@ -514,4 +516,58 @@ pub(in crate::parser) fn inline_subset_term(input: &str) -> PResult<'_, Expr> {
         decl_id: crate::ast::next_class_decl_id(),
     };
     Ok((rest, crate::ast::inline_subset_term::expand(decl)))
+}
+
+/// The initializer `expr` of the term constant `name`, computed now when the
+/// loader takes it, as rakudo computes a constant when its parser reaches the
+/// declaration (ADR-20414): the value it gave, or the replay of the unit
+/// variables it reached followed by that value. A literal, a type alias (a
+/// bare type name, which the compiler resolves as an alias), a variable
+/// (whose container the constant binds) and an initializer the loader does
+/// not take stay as they are, for the BEGIN-time prologue.
+// Cost: O(n) besides the run, n = size of `expr`.
+fn constant_value_at_parse<'a>(
+    input: &'a str,
+    name: &str,
+    constant: crate::ast::ConstantSigil,
+    anonymous: bool,
+    expr: Expr,
+) -> Result<Expr, PError> {
+    // Only one of the program's top level: a nested value-form `BEGIN`
+    // replays what it left in the unit's variables where it stood, which a
+    // role body never runs into the unit (#20555).
+    // TODO: a nested constant too, once that replay reaches the unit from a
+    // role body.
+    if anonymous
+        || name.is_empty()
+        || crate::parser::stmt::simple::in_nested_scope()
+        || crate::parser::stmt::simple::statement_package().is_some()
+        || constant != crate::ast::ConstantSigil::Term
+        || matches!(
+            expr,
+            Expr::Literal(_)
+                | Expr::BareWord(_)
+                | Expr::Var(_)
+                | Expr::ArrayVar(_)
+                | Expr::HashVar(_)
+        )
+    {
+        return Ok(expr);
+    }
+    use crate::parser::stmt::simple::{
+        UnitBeginValue, restore_unit_effects_seen, take_unit_effects_seen,
+    };
+    // A constant the loader does not take is a prologue effect of its own
+    // (`prologue_effects`), which holds back later `BEGIN`s, never later
+    // `use`s: what the declined run noted goes.
+    let seen = take_unit_effects_seen();
+    restore_unit_effects_seen(seen);
+    match crate::parser::stmt::simple::run_unit_begin_value(&[Stmt::Expr(expr.clone())], true) {
+        UnitBeginValue::Ran(value) => Ok(value),
+        UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),
+        UnitBeginValue::Kept => {
+            restore_unit_effects_seen(seen);
+            Ok(expr)
+        }
+    }
 }
