@@ -61,7 +61,10 @@ impl Interpreter {
         let head = package_ancestors(package_parent(name_sym)?).last()?;
         let rest = Symbol::intern(&name[head.as_str().len() + 2..]);
         let real_head = self.resolve_bareword_type_name(head.as_str())?;
-        (real_head != head.as_str())
-            .then(|| qualified(Symbol::intern(&real_head), rest).as_str().to_string())
+        (real_head != head.as_str()).then(|| {
+            qualified(Symbol::intern(&real_head), rest)
+                .as_str()
+                .to_string()
+        })
     }
 }
