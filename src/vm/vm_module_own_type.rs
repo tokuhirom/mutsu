@@ -48,7 +48,11 @@ impl Interpreter {
         if class.as_str() != name || !self.has_class(class.as_str()) {
             return None;
         }
-        let routine = self.routine_stack().iter().rev().find(|frame| !frame.is_block)?;
+        let routine = self
+            .routine_stack()
+            .iter()
+            .rev()
+            .find(|frame| !frame.is_block)?;
         (routine.package == class).then(|| Value::package(class))
     }
 }
