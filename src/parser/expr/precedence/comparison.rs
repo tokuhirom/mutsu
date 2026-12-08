@@ -81,6 +81,11 @@ fn shadowed_comparison_call(expr: Expr, shadowed: Option<(TokenKind, String)>) -
 
 fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_, Expr> {
     fn regex_rhs_needs_more_parsing(rest: &str) -> bool {
+        // A method call glued to the literal is a postfix on it too:
+        // `$x ~~ / \w /.Bool` (JS::Minify).
+        if rest.starts_with('.') && !rest.starts_with("..") {
+            return true;
+        }
         let Ok((rest, _)) = ws(rest) else {
             return false;
         };

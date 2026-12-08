@@ -108,7 +108,7 @@ pub(in crate::parser) fn parse_symbolic_deref_segments(
     loop {
         if let Some(after_sep) = rest.strip_prefix("::(") {
             combined = concat_exprs(combined, Expr::Literal(Value::str("::".to_string())));
-            let (after_expr, seg_expr) = crate::parser::expr::expression(after_sep)?;
+            let (after_expr, seg_expr) = crate::parser::expr::expression(ws(after_sep)?.0)?;
             let (after_expr, _) = ws(after_expr)?;
             let (r, _) = parse_char(after_expr, ')')?;
             combined = concat_exprs(combined, seg_expr);
@@ -315,7 +315,7 @@ pub(crate) fn scalar_var(input: &str) -> PResult<'_, Expr> {
     }
     // Symbolic variable dereference: $::("name"), $::("pkg")::name::($dyn)
     if let Some(after_colons) = input.strip_prefix("::(") {
-        let (after_expr, first_expr) = crate::parser::expr::expression(after_colons)?;
+        let (after_expr, first_expr) = crate::parser::expr::expression(ws(after_colons)?.0)?;
         let (after_expr, _) = ws(after_expr)?;
         let (rest, _) = parse_char(after_expr, ')')?;
         let tail = static_tail(rest);
