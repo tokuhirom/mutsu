@@ -341,6 +341,28 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Register `paths`, the folded paths of the program's top-level `use
+    /// lib` its parse just reached, in `$*REPO` now (ADR-20414 A2), and note
+    /// them for the unit's own run of the statement. Whether it did: only the
+    /// program's parse registers one.
+    // Cost: O(p), p = `paths`, plus each registration.
+    pub(crate) fn apply_parse_time_use_lib(&mut self, paths: &[String]) -> bool {
+        if !crate::runtime::compile_time_begin::is_program_parse() {
+            return false;
+        }
+        // An empty spec fails the unit's own run of the statement
+        // (X::LibEmpty), which this leaves to it.
+        if paths.iter().any(String::is_empty) {
+            return false;
+        }
+        for path in paths {
+            let spec = self.absolute_lib_spec(Self::strip_file_repo_spec(path.clone()));
+            self.register_lib_spec(spec.clone());
+            self.module.parse_time_lib_specs.push_back(spec);
+        }
+        true
+    }
+
     /// Register a single `use lib` repository spec.
     fn add_one_lib_path(&mut self, path: String) -> Result<(), RuntimeError> {
         if path.is_empty() {
@@ -357,14 +379,27 @@ impl Interpreter {
         // deeper in the chain is still promoted — `use lib` outranks `-I` and
         // `MUTSULIB`.
         let path = self.absolute_lib_spec(Self::strip_file_repo_spec(path));
-        if self.lib_path_is_front(&path) {
+        // The program's parse registered this spec already, when it reached
+        // the `use lib` (ADR-20414 A2): this is the unit's own run of it.
+        if self.module.parse_time_lib_specs.front() == Some(&path) {
+            self.module.parse_time_lib_specs.pop_front();
             return Ok(());
+        }
+        self.register_lib_spec(path);
+        Ok(())
+    }
+
+    /// Put the absolute repository spec `path` at the front of the search
+    /// chain and `$*REPO`, unless it is there already.
+    // Cost: O(c), c = the chain's length.
+    fn register_lib_spec(&mut self, path: String) {
+        if self.lib_path_is_front(&path) {
+            return;
         }
         self.chain_repo_in_front(&path);
         // Prepended, mirroring the `$*REPO` chaining just above: a `use lib` path
         // takes precedence over `-I`, `MUTSULIB` and the installed repositories.
         self.prepend_lib_path(path);
-        Ok(())
     }
 
     /// A relative `use lib` directory, made absolute against `$*CWD` as

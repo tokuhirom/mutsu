@@ -1473,6 +1473,19 @@ fn postfix_expr_loop_from<'a>(
                 } else {
                     (r, Symbol::intern(&method_name))
                 };
+                // An extended method name (`.b:<x>`, the accessor of `has
+                // $.b:<x>`): a key-less colonpair glued to the name is part of
+                // it, not a colon argument list (#20465).
+                let (r, name) = match r
+                    .strip_prefix(':')
+                    .and_then(crate::parser::primary::var::parse_anon_adverb_value)
+                {
+                    Some((canonical, after)) => (
+                        after,
+                        Symbol::intern(&format!("{}:{canonical}", name.resolve())),
+                    ),
+                    None => (r, name),
+                };
                 // Detect illegal space between method name and parens
                 let mut r = r;
                 if (r.starts_with(' ') || r.starts_with('\t')) && !r.starts_with('\\') {

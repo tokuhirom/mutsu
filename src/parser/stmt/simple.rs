@@ -48,9 +48,11 @@ mod slang_use;
 mod slang_wrapper_block;
 mod user_ops;
 pub(in crate::parser) use begin_at_parse::{
-    import_unit_use, install_unit_sub_for, note_parse_time_use, note_unit_prologue_effects_of,
-    note_unit_sub, restore_parse_time_uses, restore_unit_effects_seen, take_parse_time_uses,
-    take_unit_effects_seen, unit_declares_nothing, unit_declares_var, unit_parse_time_uses,
+    UnitBeginValue, import_unit_use, install_unit_sub_for, note_parse_time_use,
+    note_unit_prologue_effects_of, note_unit_sub, restore_parse_time_uses,
+    restore_unit_effects_seen, run_unit_begin_value, take_parse_time_uses, take_unit_effects_seen,
+    unit_constant, unit_declares_nothing, unit_declares_var, unit_our_var,
+    unit_pad_models_declarations, unit_parse_time_uses, unit_require_stubs,
 };
 pub(in crate::parser) use outer_vars::note_scope_var_decl;
 pub(crate) use outer_vars::visible_scope_vars;
@@ -62,8 +64,8 @@ pub use lib_paths::{
     set_parser_source_file,
 };
 pub(crate) use lib_paths::{
-    fold_use_lib_path, parser_lib_paths_unchanged, parser_module_unit, parser_source_file,
-    try_add_parse_time_lib_path, use_lib_args,
+    fold_use_lib_path, note_unapplied_parse_time_lib_path, parser_lib_paths_unchanged,
+    parser_module_unit, parser_source_file, try_add_parse_time_lib_path, use_lib_args,
 };
 
 // `pub(crate)` re-exports.

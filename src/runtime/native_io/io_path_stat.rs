@@ -63,18 +63,19 @@ impl Interpreter {
             };
             Ok(Value::str(Self::canonpath_cygwin(&abs, false)))
         } else {
+            // `IO::Spec::Unix.rel2abs` runs the joined path through `canonpath`:
+            // `.` segments and repeated slashes go, `..` stays (#20476).
             let base = Self::positional_value(args, 0).map(|v| v.to_string_value());
-            if let Some(base) = base {
+            let absolute = if let Some(base) = base {
                 if original.is_absolute() {
-                    Ok(Value::str(p.clone()))
+                    p.clone()
                 } else {
-                    let joined = PathBuf::from(&base).join(&p);
-                    Ok(Value::str(Self::stringify_path(&joined)))
+                    Self::stringify_path(&PathBuf::from(&base).join(&p))
                 }
             } else {
-                let absolute = Self::stringify_path(&path_buf);
-                Ok(Value::str(absolute))
-            }
+                Self::stringify_path(&path_buf)
+            };
+            Ok(Value::str(Self::canonpath_unix(&absolute, false)))
         }
     }
 

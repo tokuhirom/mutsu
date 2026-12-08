@@ -132,6 +132,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// at parse time (ADR-18342 slice 4), and it reaches none of the unit's
     /// variables and none of the caller's.
     pub(crate) nested: bool,
+    /// The `BEGIN` is a value (`my $x = BEGIN f()`): its run hands back the
+    /// value its body ends with, which the parse puts in its place
+    /// (ADR-20414).
+    pub(crate) wants_value: bool,
     /// For a nested `BEGIN`: how each variable of the enclosing scopes is
     /// reached at its position, innermost declaration first (ADR-18342
     /// amendment 1). Empty at the top level.
@@ -203,6 +207,12 @@ pub(crate) trait CompileTimeLoader {
     /// unit's frame is unobservable (ADR-17558 slice 5), given what of the
     /// unit it may reach (`unit`).
     fn run_begin(&mut self, begin: &crate::ast::Stmt, unit: &UnitAtParse<'_>) -> BeginOutcome;
+
+    /// Register `paths`, the folded paths of a top-level `use lib` of the
+    /// program the parser just finished, in the interpreter's `$*REPO` now, as
+    /// rakudo does at BEGIN time (ADR-20414 A2). Whether it did: only the
+    /// program's own parse applies one.
+    fn apply_use_lib(&mut self, paths: &[String]) -> bool;
 
     /// Run one production of a slang this loader hosts (ADR-17558 slice 4b):
     /// the slang's token, or its action over `request.node`, with
@@ -361,6 +371,14 @@ pub(crate) fn slang_activation(
 // Cost: O(1) when there is no loader; the phaser's analysis and run otherwise.
 pub(crate) fn run_begin(begin: &crate::ast::Stmt, unit: &UnitAtParse<'_>) -> BeginOutcome {
     with_loader(|loader| loader.run_begin(begin, unit)).unwrap_or(BeginOutcome::NotTaken)
+}
+
+/// Ask this thread's current loader to register a top-level `use lib`'s
+/// folded paths in `$*REPO` now (see [`CompileTimeLoader::apply_use_lib`]).
+/// No loader, nothing registered: a parse-only path executes nothing (§2.5).
+// Cost: O(1) when there is no loader; O(p) otherwise, p = `paths`.
+pub(crate) fn apply_use_lib(paths: &[String]) -> bool {
+    with_loader(|loader| loader.apply_use_lib(paths)).unwrap_or(false)
 }
 
 /// Ask this thread's current loader to install a `sub` declaration of the

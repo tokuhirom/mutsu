@@ -47,6 +47,33 @@ thread_local! {
     /// core names, as it would in the prologue (ADR-20166).
     pub(super) static UNIT_DECLARED_SYMBOLS: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
+    /// Whether the unit's finished top-level statements declare a name the
+    /// unit pad does not model at parse time (ADR-20414 A2): a variable that
+    /// is not in [`UNIT_VARS`], a routine that is not one plain declaration
+    /// in [`UNIT_SUB_NAMES`], or a symbol that is neither a routine nor a
+    /// package. A `BEGIN` that reaches names dynamically (an `EVAL`, a
+    /// `require`, a symbolic lookup) can then not find them at parse time.
+    static UNIT_PAD_UNMODELLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The packages the unit's finished top-level statements declare: a
+    /// `BEGIN` that reaches names dynamically finds them at parse time once
+    /// the parse composed them (ADR-19959 §2.1).
+    static UNIT_DECLARED_TYPES: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// The packages the unit's finished top-level statements `require` by a
+    /// static name: each is a stub package in the unit pad from then on, as
+    /// rakudo declares it while it parses the `require` (ADR-20414 A2).
+    static UNIT_REQUIRE_STUBS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// The unit's top-level `our` variables in [`UNIT_VARS`]: their pad
+    /// container is the `GLOBAL` stash entry, which stays published once a
+    /// parse-time `BEGIN` reached it (ADR-20414 B1).
+    static UNIT_OUR_VARS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// The unit's top-level term constants of a literal value
+    /// (`constant PK = 3`) in [`UNIT_VARS`]: a parse-time `BEGIN` reads the
+    /// value, and the unit declares the constant itself (ADR-20414 B1).
+    static UNIT_CONSTANTS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -102,6 +129,137 @@ pub(in crate::parser) fn unit_declares_nothing() -> bool {
         && UNIT_DECLARED_VARS.with(|vars| vars.borrow().is_empty())
 }
 
+/// Whether every name the unit's top-level statements finished so far declare
+/// exists at parse time, in the unit pad (ADR-20166 §2.1, ADR-20414 A2): each
+/// variable is a pad container, each routine a plain declaration the loader
+/// can install, and each package one `composed` says the parse composed.
+// Cost: O(t), t = the packages the unit declared, plus a `composed` call each.
+pub(in crate::parser) fn unit_pad_models_declarations(composed: &dyn Fn(&str) -> bool) -> bool {
+    !UNIT_PAD_UNMODELLED.with(std::cell::Cell::get)
+        && UNIT_DECLARED_TYPES.with(|types| types.borrow().iter().all(|ty| composed(ty)))
+}
+
+/// Whether `name` is a term constant of a literal value the unit declared at
+/// its top level (see [`UNIT_CONSTANTS`]).
+// Cost: O(c), c = the unit's such constants.
+pub(in crate::parser) fn unit_constant(name: &str) -> bool {
+    UNIT_CONSTANTS.with(|consts| consts.borrow().iter().any(|c| c == name))
+}
+
+/// Whether the unit's top-level variable `name` (the compiler's name) is an
+/// `our` variable of `GLOBAL` (see [`UNIT_OUR_VARS`]).
+// Cost: O(o), o = the unit's `our` variables.
+pub(in crate::parser) fn unit_our_var(name: &str) -> bool {
+    UNIT_OUR_VARS.with(|ours| ours.borrow().iter().any(|var| var == name))
+}
+
+/// The stub packages of the unit's statically named top-level `require`s so
+/// far (see [`UNIT_REQUIRE_STUBS`]).
+// Cost: O(r), r = those packages.
+pub(in crate::parser) fn unit_require_stubs() -> Vec<String> {
+    UNIT_REQUIRE_STUBS.with(|stubs| stubs.borrow().clone())
+}
+
+/// Note what `stmt`, a finished statement of the unit's top level, declares
+/// that the unit pad does not model (see [`UNIT_PAD_UNMODELLED`]). Called
+/// after [`note_unit_var`] has noted the variables the pad models.
+// Cost: O(n), n = size of `stmt` outside its inner scopes.
+fn note_unit_pad_declarations(stmt: &Stmt) {
+    let mut scope_vars = UnitDeclaredVars::default();
+    crate::ast_visit::Visit::visit_stmt(&mut ScopeDeclaredVars(&mut scope_vars), stmt);
+    let unmodelled_var = UNIT_VARS.with(|vars| {
+        let vars = vars.borrow();
+        scope_vars
+            .iter()
+            .any(|name| !vars.iter().any(|(var, _)| var == name))
+    });
+    let unmodelled_symbol = match stmt {
+        Stmt::SubDecl {
+            multi, name_expr, ..
+        } => *multi || name_expr.is_some(),
+        Stmt::ClassDecl { name, .. }
+        | Stmt::RoleDecl { name, .. }
+        | Stmt::Package { name, .. }
+        | Stmt::EnumDecl { name, .. }
+        | Stmt::SubsetDecl { name, .. } => {
+            UNIT_DECLARED_TYPES.with(|types| types.borrow_mut().push(name.resolve()));
+            false
+        }
+        Stmt::ProtoDecl { .. }
+        | Stmt::TokenDecl { .. }
+        | Stmt::RuleDecl { .. }
+        | Stmt::ProtoToken { .. } => true,
+        _ => false,
+    };
+    let stubs =
+        crate::ast_visit::require_targets::static_require_targets(std::slice::from_ref(stmt));
+    if !stubs.is_empty() {
+        UNIT_REQUIRE_STUBS.with(|known| {
+            let mut known = known.borrow_mut();
+            for stub in stubs {
+                if !known.contains(&stub) {
+                    known.push(stub);
+                }
+            }
+        });
+    }
+    if unmodelled_var || unmodelled_symbol {
+        UNIT_PAD_UNMODELLED.with(|flag| flag.set(true));
+    }
+}
+
+/// Collects the variables a statement declares into the scope it stands in:
+/// not those of a block, a routine or a package body in it, nor a closure's.
+struct ScopeDeclaredVars<'a>(&'a mut UnitDeclaredVars);
+
+impl<'ast> crate::ast_visit::Visit<'ast> for ScopeDeclaredVars<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::VarDecl { name, .. } => {
+                self.0.insert(name.clone());
+            }
+            Stmt::Block(_)
+            | Stmt::If { .. }
+            | Stmt::While { .. }
+            | Stmt::Loop { .. }
+            | Stmt::For { .. }
+            | Stmt::Given { .. }
+            | Stmt::When { .. }
+            | Stmt::Default(_)
+            | Stmt::Catch(_)
+            | Stmt::Control(_)
+            | Stmt::React { .. }
+            | Stmt::Whenever { .. }
+            | Stmt::Phaser { .. }
+            | Stmt::SubDecl { .. }
+            | Stmt::MethodDecl { .. }
+            | Stmt::TokenDecl { .. }
+            | Stmt::RuleDecl { .. }
+            | Stmt::ProtoDecl { .. }
+            | Stmt::Package { .. }
+            | Stmt::ClassDecl { .. }
+            | Stmt::RoleDecl { .. }
+            | Stmt::AugmentClass { .. } => return,
+            _ => {}
+        }
+        crate::ast_visit::walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast crate::ast::Expr) {
+        use crate::ast::Expr;
+        if !matches!(
+            expr,
+            Expr::Block(_)
+                | Expr::AnonSub { .. }
+                | Expr::AnonSubParams { .. }
+                | Expr::Lambda { .. }
+                | Expr::WhateverCurry(..)
+        ) {
+            crate::ast_visit::walk_expr(self, expr);
+        }
+    }
+}
+
 /// Whether the unit's top-level statements finished so far declare the
 /// variable `name` (the compiler's name), at any depth.
 // Cost: O(1).
@@ -154,11 +312,93 @@ pub(super) fn plain_var_decl_name(stmt: &Stmt) -> Option<&String> {
     (plain_name && custom_traits.is_empty() && plain_marks).then_some(name)
 }
 
+/// The name of the plain dynamic variable `stmt` declares (`my $*d`,
+/// `my @*d`), if it is one: plain but for its `*` twigil
+/// ([`plain_var_decl_name`]). The unit pad holds it in its static state, which
+/// a parse-time `BEGIN` reaches by name, as rakudo's does (ADR-20414 B1).
+// Cost: O(1) besides the copy of the declaration.
+pub(super) fn plain_dynamic_var_decl_name(stmt: &Stmt) -> Option<&String> {
+    let Stmt::VarDecl {
+        name,
+        is_dynamic: true,
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    let bare = match name.as_bytes() {
+        [b'@' | b'%', b'*', ..] => format!("{}{}", &name[..1], &name[2..]),
+        [b'*', ..] => name[1..].to_string(),
+        _ => return None,
+    };
+    let mut undynamic = stmt.clone();
+    if let Stmt::VarDecl {
+        name, is_dynamic, ..
+    } = &mut undynamic
+    {
+        *name = bare;
+        *is_dynamic = false;
+    }
+    plain_var_decl_name(&undynamic).is_some().then_some(name)
+}
+
+/// The name of the plain `our` variable `stmt` declares in `GLOBAL` (`our $x`
+/// at the top level of a unit outside any package), if it is one: plain but
+/// for its scope ([`plain_var_decl_name`]). The unit pad holds its stash
+/// container in its static state, which the unit's declaration adopts
+/// (ADR-20414 B1).
+// Cost: O(1) besides the copy of the declaration.
+fn plain_our_var_decl_name(stmt: &Stmt) -> Option<&String> {
+    let Stmt::VarDecl {
+        name, is_our: true, ..
+    } = stmt
+    else {
+        return None;
+    };
+    // TODO: an `our %h` too, once a hash element store through a routine the
+    // loader installed reaches the pad's hash rather than a copy of it (the
+    // same store on a `my %h` loses its write today, #20485).
+    if super::statement_package().is_some() || name.starts_with('%') {
+        return None;
+    }
+    let mut mine = stmt.clone();
+    if let Stmt::VarDecl { is_our, .. } = &mut mine {
+        *is_our = false;
+    }
+    plain_var_decl_name(&mine).is_some().then_some(name)
+}
+
 /// Note `stmt`, a finished statement of the unit's top level, if it declares
 /// a plain `my` variable a parse-time `BEGIN` may reach
 /// ([`plain_var_decl_name`]).
 // Cost: O(1).
 fn note_unit_var(stmt: &Stmt) {
+    if let Stmt::VarDecl {
+        name,
+        constant: Some(crate::ast::ConstantSigil::Term),
+        expr: crate::ast::Expr::Literal(value),
+        type_constraint: None,
+        is_export: false,
+        custom_traits,
+        where_constraint: None,
+        ..
+    } = stmt
+        && custom_traits.is_empty()
+        && super::statement_package().is_none()
+    {
+        UNIT_CONSTANTS.with(|consts| {
+            let mut consts = consts.borrow_mut();
+            if !consts.contains(name) {
+                consts.push(name.clone());
+            }
+        });
+        UNIT_VARS.with(|vars| {
+            let mut vars = vars.borrow_mut();
+            vars.retain(|(var, _)| var != name);
+            vars.push((name.clone(), Some(value.clone())));
+        });
+        return;
+    }
     // A grouped declaration (`my ($a, @b)`) declares each of its elements;
     // the parser keeps it as a signature declaration.
     if let Stmt::Ast(node) = stmt
@@ -194,13 +434,23 @@ fn note_unit_var(stmt: &Stmt) {
         }
         return;
     }
-    let (name, start) = if let Some(name) = plain_var_decl_name(stmt) {
+    let (name, start) = if let Some(name) = plain_var_decl_name(stmt)
+        .or_else(|| plain_dynamic_var_decl_name(stmt))
+        .or_else(|| plain_our_var_decl_name(stmt))
+    {
         (name.clone(), None)
     } else if let Some((name, start)) = typed_scalar_pad_container(stmt) {
         (name, Some(start))
     } else {
         return;
     };
+    UNIT_OUR_VARS.with(|ours| {
+        let mut ours = ours.borrow_mut();
+        ours.retain(|var| *var != name);
+        if plain_our_var_decl_name(stmt).is_some() {
+            ours.push(name.clone());
+        }
+    });
     UNIT_VARS.with(|vars| {
         let mut vars = vars.borrow_mut();
         // A redeclaration is a new variable.
@@ -326,6 +576,89 @@ pub(in crate::parser) enum UnitBegin {
 /// unit) one nested in a block, a routine or a package body.
 // Cost: O(n) besides the loader's run, n = size of `body`.
 pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin {
+    run_unit_begin_as(body, bare, false)
+}
+
+/// What became of a value-form `BEGIN` (`my $x = BEGIN f()`) the parser
+/// finished at the program's top level.
+pub(in crate::parser) enum UnitBeginValue {
+    /// It ran now: the parse puts this expression in its place, the value it
+    /// gave, after the bindings of the unit's variables it reached
+    /// (ADR-20414).
+    Ran(crate::ast::Expr),
+    /// It died: the unit's compile fails at the `BEGIN` with this message.
+    Failed(String),
+    /// It stays in the parsed tree, for the prologue.
+    Kept,
+}
+
+/// Run the value-form `BEGIN` with `body` (`bare`: written without braces)
+/// now, if it stands at the program's top level and the loader takes it, as
+/// rakudo runs it when its parser reaches it (ADR-20414). Its value is a
+/// compile-time constant in the expression's place.
+// Cost: O(n) besides the loader's run, n = size of `body`.
+pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> UnitBeginValue {
+    use crate::ast::Expr;
+    // Only the program's own parse runs one now; a body that ends with one of
+    // the unit's variables hands out its container (ADR-19885), and a bare
+    // declaration declares into the unit, which the statement form handles.
+    let hands_out_var = matches!(
+        body.iter()
+            .rev()
+            .find(|stmt| !matches!(stmt, Stmt::SetLine(..))),
+        Some(Stmt::Expr(
+            Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+        ))
+    );
+    let declares = bare && body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }));
+    if super::in_nested_scope()
+        || super::statement_package().is_some()
+        || !crate::compile_time_loader::installs_at_parse()
+        || hands_out_var
+        || declares
+    {
+        trace_kept(body, false, "a BEGIN value the loader does not run");
+        super::note_unit_compile_time_effect();
+        return UnitBeginValue::Kept;
+    }
+    match run_unit_begin_as(body, bare, true) {
+        UnitBegin::Ran(mut replay) => {
+            let value = match replay.last() {
+                Some(Stmt::Expr(Expr::Literal(_))) => match replay.pop() {
+                    Some(Stmt::Expr(value)) => value,
+                    _ => unreachable!("matched a literal statement"),
+                },
+                _ => Expr::Literal(crate::value::Value::NIL),
+            };
+            // A routine it gives is the object it made, which the RakuAST
+            // conversion carries as it is.
+            if let Expr::Literal(value) = &value {
+                crate::rakuast::begin_left::record(value);
+            }
+            if replay.is_empty() {
+                return UnitBeginValue::Ran(value);
+            }
+            // The bindings run where it stood, then hand out the value: a
+            // `BEGIN` of bindings and a literal, which is no prologue effect
+            // (`prologue_effects::is_replay`).
+            replay.push(Stmt::Expr(value));
+            UnitBeginValue::Ran(Expr::PhaserExpr {
+                kind: PhaserKind::Begin,
+                body: replay,
+            })
+        }
+        UnitBegin::Failed(message) => UnitBeginValue::Failed(message),
+        UnitBegin::Kept => UnitBeginValue::Kept,
+        // Neither is produced for a value: it declares nothing, and only the
+        // program's parse runs one.
+        UnitBegin::Declared(_) | UnitBegin::RanKept(..) => {
+            unreachable!("a value-form BEGIN neither declares nor runs in a Str.AST unit")
+        }
+    }
+}
+
+// Cost: O(n) besides the loader's run, n = size of `body`.
+fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
     if DOC_PHASER_PARSE.with(std::cell::Cell::get) {
         return UnitBegin::Kept;
     }
@@ -380,6 +713,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
         uses: &uses,
         vars: &vars,
         nested,
+        wants_value: as_value,
         scope_vars: &scope_vars,
         subs: &subs,
         inner_names: &inner_names,
@@ -389,7 +723,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             note_left_values(&left);
             // `BEGIN my $x = EXPR` declares `$x` in the unit: the prologue
             // declares it with the value `EXPR` gave (ADR-18342 D5).
-            if super::begin_declares::note_declared_var(body, bare, &left) {
+            if !as_value && super::begin_declares::note_declared_var(body, bare, &left) {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
                 return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left, None)));
             }
@@ -409,7 +743,7 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
             if let Some(value) = value {
                 replay.push(Stmt::Expr(crate::ast::Expr::Literal(value)));
             }
-            if !replay.is_empty() {
+            if !replay.is_empty() && !as_value {
                 if nested {
                     NESTED_REPLAY_RETURNED.with(|flag| flag.set(true));
                 } else {
@@ -482,7 +816,13 @@ pub(in crate::parser) fn note_unit_sub(stmt: &Stmt) {
             // after a backtrack): keep it.
             Some((_, Some(decl)))
                 if spans_of(decl).is_some() && spans_of(decl) == spans_of(stmt) => {}
-            Some((_, decl)) => *decl = None,
+            // A second declaration (a forward stub and its completion) is not
+            // one the loader installs (ADR-20414 A2).
+            Some((_, decl)) => {
+                if decl.take().is_some() {
+                    UNIT_PAD_UNMODELLED.with(|flag| flag.set(true));
+                }
+            }
             None => subs.push((*name, Some(Box::new(stmt.clone())))),
         }
     });
@@ -538,6 +878,7 @@ fn note_left_values(left: &[(String, crate::value::Value)]) {
 pub(in crate::parser) fn note_unit_prologue_effects_of(stmt: &Stmt) {
     note_unit_var(stmt);
     note_unit_declared_vars(stmt);
+    note_unit_pad_declarations(stmt);
     if matches!(
         stmt,
         Stmt::SubDecl { .. }
@@ -603,18 +944,38 @@ pub(in crate::parser) fn take_parse_time_uses() -> ParseTimeUnitState {
         UNIT_SUB_NAMES.with(|names| std::mem::take(&mut *names.borrow_mut())),
         UNIT_DECLARED_VARS.with(|vars| std::mem::take(&mut *vars.borrow_mut())),
         UNIT_DECLARED_SYMBOLS.with(|declared| declared.replace(false)),
+        UNIT_PAD_UNMODELLED.with(|flag| flag.replace(false)),
+        UNIT_DECLARED_TYPES.with(|types| std::mem::take(&mut *types.borrow_mut())),
+        UNIT_REQUIRE_STUBS.with(|stubs| std::mem::take(&mut *stubs.borrow_mut())),
+        UNIT_OUR_VARS.with(|ours| std::mem::take(&mut *ours.borrow_mut())),
+        UNIT_CONSTANTS.with(|consts| std::mem::take(&mut *consts.borrow_mut())),
     )
 }
 
 /// What [`take_parse_time_uses`] saves.
-pub(in crate::parser) type ParseTimeUnitState =
-    (Vec<Stmt>, UnitVars, UnitSubs, UnitDeclaredVars, bool);
+pub(in crate::parser) type ParseTimeUnitState = (
+    Vec<Stmt>,
+    UnitVars,
+    UnitSubs,
+    UnitDeclaredVars,
+    bool,
+    bool,
+    Vec<String>,
+    Vec<String>,
+    Vec<String>,
+    Vec<String>,
+);
 
 /// Put back what [`take_parse_time_uses`] returned.
 // Cost: O(1).
 pub(in crate::parser) fn restore_parse_time_uses(
-    (uses, vars, sub_names, declared, declared_symbols): ParseTimeUnitState,
+    (uses, vars, sub_names, declared, declared_symbols, unmodelled, types, stubs, ours, consts): ParseTimeUnitState,
 ) {
+    UNIT_CONSTANTS.with(|saved| *saved.borrow_mut() = consts);
+    UNIT_OUR_VARS.with(|saved| *saved.borrow_mut() = ours);
+    UNIT_REQUIRE_STUBS.with(|saved| *saved.borrow_mut() = stubs);
+    UNIT_PAD_UNMODELLED.with(|saved| saved.set(unmodelled));
+    UNIT_DECLARED_TYPES.with(|saved| *saved.borrow_mut() = types);
     UNIT_DECLARED_SYMBOLS.with(|saved| saved.set(declared_symbols));
     UNIT_PARSE_TIME_USES.with(|saved| *saved.borrow_mut() = uses);
     UNIT_VARS.with(|saved| *saved.borrow_mut() = vars);

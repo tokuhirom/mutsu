@@ -3,6 +3,13 @@ use super::*;
 impl Interpreter {
     pub(super) fn exec_num_coerce_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap().hllize_operand();
+        // The container an `is raw` routine returns numifies as its value
+        // (#20497).
+        let val = if val.is_container_ref() {
+            val.deref_container()
+        } else {
+            val
+        };
         // ADR-0058: numifying a Seq counts its elements, so a still-deferred
         // `.map` has to run its callback first.
         self.reify_map_grep_seq(&val)?;

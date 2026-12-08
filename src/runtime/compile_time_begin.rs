@@ -207,13 +207,21 @@ impl Interpreter {
         };
         // A package the program's parse composed ahead of it, which the unit
         // adopts (ADR-19959 §2.1, #20243).
+        // So is the stub package of a statically named `require` the unit
+        // made ahead of it, which the run binds (ADR-20414 A2).
+        let require_stubs = if !nested && is_program_parse() {
+            crate::parser::unit_require_stubs()
+        } else {
+            Vec::new()
+        };
         let unit_type = |name: &str| {
             !nested
                 && is_program_parse()
-                && self
+                && (self
                     .dispatch
                     .parse_composed_packages
                     .contains(&crate::symbol::Symbol::intern(name))
+                    || require_stubs.iter().any(|stub| stub == name))
         };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
@@ -224,9 +232,13 @@ impl Interpreter {
             caller_var: &caller_var,
             unit_pad: is_program_parse(),
             unit_sub: &unit_sub,
+            // A name it reaches only at run time finds what the unit has
+            // declared so far in the unit pad, when the pad models all of it
+            // (ADR-20414 A2).
             dynamic_reach_ok: !nested
                 && is_program_parse()
-                && crate::parser::unit_declares_nothing(),
+                && (crate::parser::unit_declares_nothing()
+                    || crate::parser::unit_pad_models_declarations(&unit_type)),
             repo_unchanged: !nested
                 && crate::runtime::compile_time_begin::is_program_parse()
                 && crate::parser::parser_lib_paths_unchanged(),
@@ -270,6 +282,17 @@ impl Interpreter {
         let mut pad_vars: Vec<String> = closed.unit_vars.clone();
         let mut routines: Vec<(Stmt, Vec<Stmt>)> = Vec::new();
         let mut pending: Vec<String> = closed.unit_subs.clone();
+        // One that reaches names only at run time (an `EVAL`, a `require`)
+        // sees the whole unit pad so far: every variable and routine the
+        // unit declared ahead of it (ADR-20414 A2).
+        if closed.dynamic && !nested {
+            for (var, _) in unit.vars {
+                if !pad_vars.contains(var) {
+                    pad_vars.push(var.clone());
+                }
+            }
+            pending.extend(unit.subs.iter().map(|(name, _)| name.resolve()));
+        }
         let mut seen: Vec<String> = Vec::new();
         while let Some(name) = pending.pop() {
             if seen.contains(&name) {
@@ -320,17 +343,9 @@ impl Interpreter {
         fragment_lexicals.extend(closed.caller.iter().cloned());
         let (code, compiled_fns) = self.compile_program_fragment(
             &program,
-            caller_unit || program_nested,
+            caller_unit || program_nested || unit.wants_value,
             &fragment_lexicals,
         );
-        // Installed in dependency order is not needed: a routine finds another
-        // by name when it is called, and all of them are installed by then.
-        for (decl, lowered) in &routines {
-            if !self.install_lowered_parse_time_sub(ParseKind::Program, decl, lowered) {
-                drop(suspended);
-                return BeginOutcome::NotTaken;
-            }
-        }
         // The unit's variables it reaches are its free variables, which the
         // run resolves by name: bind each to its parse-time copy, starting
         // from what an earlier parse-time `BEGIN` left in it.
@@ -366,9 +381,38 @@ impl Interpreter {
                     // captures is the variable the program writes.
                     left.unwrap_or_else(|| Self::unit_pad_container(name))
                 };
+                // An `our` scalar's container is its stash entry too, which
+                // the run reaches as `$GLOBAL::x` (ADR-20414 B1).
+                if !nested
+                    && is_program_parse()
+                    && !name.starts_with(['@', '%'])
+                    && crate::parser::unit_our_var(name)
+                {
+                    self.env.insert(format!("GLOBAL::{name}"), start.clone());
+                }
                 (name.clone(), self.env.insert(name.clone(), start))
             })
             .collect();
+        // The routines are installed over the bound variables, so a closure
+        // they make, and their own frames, see the pad containers. Installed
+        // in dependency order is not needed: a routine finds another by name
+        // when it is called, and all of them are installed by then.
+        for (decl, lowered) in &routines {
+            if !self.install_lowered_parse_time_sub(ParseKind::Program, decl, lowered) {
+                for (name, previous) in saved {
+                    match previous {
+                        Some(previous) => {
+                            self.env.insert(name, previous);
+                        }
+                        None => {
+                            self.env.remove(&name);
+                        }
+                    }
+                }
+                drop(suspended);
+                return BeginOutcome::NotTaken;
+            }
+        }
         // A `Str.AST` unit's parse runs inside the caller's frame, which this
         // run must leave as it was: a nested run (ADR-18342 D1). The program's
         // parse has no frame yet.
@@ -398,11 +442,31 @@ impl Interpreter {
             .into_iter()
             .map(|name| (name, self.env.get(name).cloned()))
             .collect();
+        // The unit's `require` stubs are lexicals of its pad: bound for the
+        // run where no package of that name resolves, taken away after it.
+        let mut stub_bindings: Vec<(String, Option<Value>)> = Vec::new();
+        for stub in &require_stubs {
+            if self.env.get(stub.as_str()).is_none() {
+                let package = Value::package(crate::symbol::Symbol::intern(stub));
+                let previous = self.env.insert(stub.clone(), package);
+                stub_bindings.push((stub.clone(), previous));
+            }
+        }
         let result = if caller_unit {
             self.run_nested(&code, &compiled_fns)
         } else {
             self.run_top(&code, &compiled_fns)
         };
+        for (stub, previous) in stub_bindings {
+            match previous {
+                Some(previous) => {
+                    self.env.insert(stub, previous);
+                }
+                None => {
+                    self.env.remove(&stub);
+                }
+            }
+        }
         if let Some(snapshot) = own_routines {
             self.restore_routine_names(&closed.own_subs, snapshot);
         }
@@ -428,6 +492,33 @@ impl Interpreter {
         }
         let mut left = Vec::with_capacity(saved.len());
         for (name, previous) in saved {
+            // An `our` variable's pad container is its `GLOBAL` stash entry,
+            // which stays published: the unit's declaration adopts it, and
+            // `GLOBAL::<$x>` names it (ADR-20414 B1).
+            // (An `our @a` or `%h` publishes the container the unit adopts
+            // when its declaration runs.)
+            // A constant is the unit's to declare: nothing is left for it.
+            if !nested && is_program_parse() && crate::parser::unit_constant(&name) {
+                match previous {
+                    Some(previous) => {
+                        self.env.insert(name, previous);
+                    }
+                    None => {
+                        self.env.remove(&name);
+                    }
+                }
+                continue;
+            }
+            if !nested
+                && is_program_parse()
+                && !name.starts_with(['@', '%'])
+                && crate::parser::unit_our_var(&name)
+            {
+                let value = self.env.get(&name).cloned().unwrap_or(Value::NIL);
+                self.publish_parse_time_our_var(&name, &value);
+                left.push((name, value));
+                continue;
+            }
             let value = match previous {
                 Some(previous) => self.env.insert(name.clone(), previous),
                 None => self.env.remove(&name),
@@ -460,7 +551,7 @@ impl Interpreter {
             Ok(value) => BeginOutcome::Ran(
                 left,
                 value
-                    .filter(|_| program_nested || is_eval_parse())
+                    .filter(|_| program_nested || is_eval_parse() || unit.wants_value)
                     .filter(|value| !value.is_nil()),
             ),
             Err(err) => BeginOutcome::Failed(err),

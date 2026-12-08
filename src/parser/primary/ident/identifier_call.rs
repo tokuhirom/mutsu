@@ -2135,13 +2135,12 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         && let Ok((r2, block_body)) = parse_block_body(r)
     {
         if name == "BEGIN" {
-            return Ok((
-                r2,
+            return super::term_literals::begin_value(input, r2, block_body, false, |body| {
                 Expr::PhaserExpr {
                     kind: crate::ast::PhaserKind::Begin,
-                    body: block_body,
-                },
-            ));
+                    body,
+                }
+            });
         }
         let (r3, _) = ws(r2)?;
         // Also consume unspace before separator: `{ block }\ : args`
@@ -2219,16 +2218,19 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         && !r.starts_with('{')
     {
         let (r2, expr) = expression(r)?;
-        return Ok((
-            r2,
-            Expr::spelled(
-                Expr::PhaserExpr {
-                    kind,
-                    body: vec![Stmt::Expr(expr)],
-                },
-                || Spelling::BareStatement,
-            ),
-        ));
+        let is_begin = kind == crate::ast::PhaserKind::Begin;
+        let phaser =
+            |body| Expr::spelled(Expr::PhaserExpr { kind, body }, || Spelling::BareStatement);
+        if is_begin {
+            return super::term_literals::begin_value(
+                input,
+                r2,
+                vec![Stmt::Expr(expr)],
+                true,
+                phaser,
+            );
+        }
+        return Ok((r2, phaser(vec![Stmt::Expr(expr)])));
     }
 
     // `supply whenever EXPR { ... }` shorthand for `supply { whenever EXPR { ... } }`
@@ -3034,7 +3036,21 @@ pub(crate) fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PErr
     if crate::parser::stmt::parse_sub_name_pub(r).is_ok()
         && let Ok((r_decl, stmt)) = crate::parser::stmt::sub_decl_body_pub(r)
     {
-        return Ok(Some((r_decl, Expr::DoStmt(Box::new(stmt)))));
+        // `sub foo { ... }(args)` as a term: declare `foo` in the enclosing
+        // scope (the `DoStmt` of the declaration evaluates to `&foo`) and
+        // call that value, so `foo` stays visible after the expression
+        // (#20493).
+        let expr = match stmt {
+            Stmt::Ast(node) => match *node {
+                crate::ast::parsed::ParsedStmt::ImmediateCall { decl, args } => Expr::CallOn {
+                    target: Box::new(Expr::DoStmt(decl)),
+                    args,
+                },
+                other => Expr::DoStmt(Box::new(Stmt::Ast(Box::new(other)))),
+            },
+            stmt => Expr::DoStmt(Box::new(stmt)),
+        };
+        return Ok(Some((r_decl, expr)));
     }
     if r.starts_with("is ") || r.starts_with("returns ") || r.starts_with("of ") {
         let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(r)?;

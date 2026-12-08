@@ -686,7 +686,7 @@ impl Interpreter {
             proto_body,
             false,
             false,
-            true,
+            super::trait_dynamics::RoutineTraitDynamics::new("", "proto"),
             return_type.as_deref(),
             trait_args,
             &proto_cell,

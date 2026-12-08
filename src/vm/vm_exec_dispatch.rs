@@ -7584,6 +7584,7 @@ impl Interpreter {
                 has_arg,
                 slot,
                 raw_init,
+                scope,
             } => {
                 // The initializer as written sits just below the trait
                 // argument (`StashVarDeclInit { keep_raw: true }`).
@@ -7591,14 +7592,16 @@ impl Interpreter {
                     let at = self.stack.len().saturating_sub(1 + usize::from(*has_arg));
                     self.stack.remove(at)
                 });
-                self.exec_apply_var_trait_op(
-                    code,
-                    *name_idx,
-                    *trait_name_idx,
-                    *has_arg,
-                    *slot,
-                    raw_init,
-                )?;
+                self.with_trait_dynamics(&[("*SCOPE", scope.as_str())], |vm| {
+                    vm.exec_apply_var_trait_op(
+                        code,
+                        *name_idx,
+                        *trait_name_idx,
+                        *has_arg,
+                        *slot,
+                        raw_init,
+                    )
+                })?;
                 *ip += 1;
             }
             // Cost: O(1) for the site and the seed steps; a replay runs the phasers filed under its site (O(p), p = phasers filed).
