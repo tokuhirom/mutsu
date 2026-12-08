@@ -275,6 +275,14 @@ impl Interpreter {
                     arg.clone()
                 }
                 _ if Self::is_gather_seq(arg) => self.read_gather_arg(arg.clone(), read)?,
+                // A builtin that iterates or caches its argument gets the
+                // pipe's elements, pulled to its end (#20564).
+                ValueView::LazyList(list)
+                    if Self::is_finite_pipe(arg)
+                        && matches!(read, GatherRead::Consume | GatherRead::Cache) =>
+                {
+                    Value::seq(self.force_lazy_list_vm(&list)?)
+                }
                 _ => arg.clone(),
             };
             out.push(arg);
@@ -319,8 +327,18 @@ impl Interpreter {
     /// plain gather, or a Seq an earlier read consumed.
     // Cost: O(n), n = arguments.
     pub(crate) fn has_builtin_seq_read(args: &[Value]) -> bool {
-        args.iter()
-            .any(|a| Self::is_gather_arg(a) || Self::is_consumed_seq(a))
+        args.iter().any(|a| {
+            Self::is_gather_arg(a) || Self::is_consumed_seq(a) || Self::is_finite_pipe(a)
+        })
+    }
+
+    /// Whether `value` is a not-lazy `LazyList` pipe: the `.map` / `.grep`
+    /// stage a plain gather streams into (`(gather {...}).map(&f)`), which a
+    /// builtin reading its elements through pure code cannot pull itself
+    /// (#20564). An infinite one (`(1..*).map(&f)`) is lazy and left alone.
+    // Cost: O(1).
+    fn is_finite_pipe(value: &Value) -> bool {
+        matches!(value.view(), ValueView::LazyList(list) if !list.is_lazy_now())
     }
 
     /// Whether `value` is a `Seq` whose source an earlier read already took.
