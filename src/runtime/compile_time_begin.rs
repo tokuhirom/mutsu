@@ -138,7 +138,7 @@ impl Interpreter {
         // leaves is that variable's value. So does `BEGIN my ($a, @b) = EXPR`
         // for each of its variables.
         // (A nested one would declare into its own scope, not the unit's.)
-        let declares = if nested { Vec::new() } else { Self::begin_declared_vars(begin) };
+        let declares = if nested { Vec::new() } else { Self::begin_declared_vars(begin, is_program_parse()) };
         // A `Str.AST` unit lowers its declaration through RakuAST, whose
         // shape the code element's alias does not reach: such a `BEGIN`
         // waits for that unit's own prologue.
