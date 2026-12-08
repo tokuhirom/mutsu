@@ -843,6 +843,19 @@ impl Interpreter {
         }
     }
 
+    /// Frame-exit writeback of a `state` local: persist `value` only when the
+    /// variable's declaration has run (its `StateVarInit` created the store
+    /// entry). A frame that left before reaching the declaration
+    /// (`return if $x; state $y = 5;`) must not mark the variable initialized
+    /// with the slot's default, or the next call would skip the initializer
+    /// (roast S04-declarations/state.t, rakudo#2548).
+    // Cost: O(1).
+    pub(crate) fn sync_state_var(&mut self, key: crate::state_scope::StateKey, value: Value) {
+        if self.lexicals.state_vars.contains_key(&key) {
+            self.set_state_var(key, value);
+        }
+    }
+
     /// Record a key newly inserted into `state_vars` for the next spawn's
     /// migration pass. The list is bounded by the store it indexes: once it
     /// outgrows `state_vars` (a long spawn-free stretch that also removed

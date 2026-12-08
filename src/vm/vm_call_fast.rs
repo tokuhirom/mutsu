@@ -378,7 +378,7 @@ impl Interpreter {
                 .cloned()
                 .unwrap_or_else(|| self.locals[*slot].clone());
             let scoped_key = self.scoped_state_key(*key);
-            loan_env!(self, set_state_var(scoped_key, val));
+            loan_env!(self, sync_state_var(scoped_key, val));
         }
         self.leave_routine_state_scope(saved_state_scope);
 
