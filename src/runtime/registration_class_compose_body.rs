@@ -1356,6 +1356,9 @@ impl Interpreter {
                 self.registry_mut()
                     .classes
                     .insert(base_role.to_string(), punned_class.into());
+                self.registry_mut()
+                    .role_pun_stand_ins
+                    .insert(base_role.to_string());
                 if !punned_composed_roles.is_empty() {
                     self.registry_mut()
                         .class_composed_roles

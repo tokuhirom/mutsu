@@ -460,6 +460,10 @@ pub(crate) struct Registry {
     pub(crate) vmhash_classes: CowTable<HashSet<String>>,
     /// Classes marked `is hidden` (excluded from `.^mro` etc.).
     pub(crate) hidden_classes: CowTable<HashSet<String>>,
+    /// Roles an `is R` class header punned: `install_role_puns` registered
+    /// an attribute-less stand-in class under the role's own name, which a
+    /// later `R.new` must not construct through (#20516).
+    pub(crate) role_pun_stand_ins: CowTable<HashSet<String>>,
     /// Classes registered from a `my class`/`my role` declaration, keyed by
     /// the same registry key as [`classes`](Self::classes) (their storage
     /// name, which is normally the bare/qualified name but may be mangled —
