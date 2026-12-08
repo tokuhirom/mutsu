@@ -641,7 +641,20 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
                 if matches!(replay.last(), Some(Stmt::Expr(Expr::Literal(_)))) {
                     replay.pop();
                 }
-                replay.push(Stmt::Expr(Expr::Literal(container)));
+                // After the bindings the variable is that container, which
+                // the replay hands out as a BEGIN ending with it does
+                // (ADR-19885).
+                let _ = container;
+                let tail = match name.as_bytes().first() {
+                    Some(b'@') => Expr::ArrayVar(name[1..].to_string()),
+                    Some(b'%') => Expr::HashVar(name[1..].to_string()),
+                    _ => Expr::Var(name.clone()),
+                };
+                replay.push(Stmt::Expr(tail));
+                return UnitBeginValue::Ran(Expr::PhaserExpr {
+                    kind: PhaserKind::Begin,
+                    body: replay,
+                });
             }
             let value = match replay.last() {
                 Some(Stmt::Expr(Expr::Literal(_))) => match replay.pop() {

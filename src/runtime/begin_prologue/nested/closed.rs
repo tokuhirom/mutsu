@@ -101,6 +101,11 @@ pub(crate) struct UnitReach<'a> {
     /// in the prologue: the program's unit has declared nothing yet, so such
     /// a name can only be an import or a core one (ADR-20166).
     pub(crate) dynamic_reach_ok: bool,
+    /// Whether an `EVAL` of literal text may run, its text compiled against
+    /// the unit pad as the parse has reached it: the program's top level. A
+    /// name the text mentions that the unit declared but the pad does not
+    /// model still refuses (ADR-20414 A2).
+    pub(crate) literal_eval_ok: bool,
     /// Whether this is a package of the program that its parse composed
     /// ahead of the `BEGIN` (ADR-19959 §2.1, #20243), which the unit adopts.
     pub(crate) unit_type: &'a dyn Fn(&str) -> bool,
@@ -145,7 +150,8 @@ pub(crate) fn begin_body_core_names(
     // An `EVAL` that may run at parse time compiles its text against the
     // unit pad as the parse has reached it (ADR-20414 A2): what the text
     // names or changes is what it finds then, as on rakudo.
-    let (changes_type, changes_unnamed_type, changed_types) = if reach.dynamic_reach_ok {
+    let eval_reach = reach.dynamic_reach_ok || reach.literal_eval_ok;
+    let (changes_type, changes_unnamed_type, changed_types) = if eval_reach {
         (
             mentions.direct_changes_type,
             mentions.direct_changes_unnamed_type,
@@ -203,7 +209,7 @@ pub(crate) fn begin_body_core_names(
         // that text compiles, against the unit pad (ADR-20414 A2): the pad
         // entry it names, if the unit declared one ahead of the `BEGIN`;
         // anything else is what the `EVAL` finds then, or fails to.
-        if reach.dynamic_reach_ok && !mentions.direct.contains(name) {
+        if eval_reach && !mentions.direct.contains(name) {
             let var = match kind {
                 NameKind::Var => Some(name.clone()),
                 NameKind::ArrayVar => Some(format!("@{name}")),
@@ -216,6 +222,10 @@ pub(crate) fn begin_body_core_names(
                     if !eval_vars.contains(&var) {
                         eval_vars.push(var);
                     }
+                }
+                // One the unit declared that the pad does not hold.
+                Some(var) if !reach.dynamic_reach_ok && crate::parser::unit_declares_var(&var) => {
+                    return None;
                 }
                 Some(_) => {}
                 None if matches!(kind, NameKind::Call | NameKind::Term) && (reach.unit_sub)(name) => {
@@ -231,6 +241,11 @@ pub(crate) fn begin_body_core_names(
                     if !unit_consts.contains(name) {
                         unit_consts.push(name.clone());
                     }
+                }
+                None if matches!(kind, NameKind::Type | NameKind::Term)
+                    && (reach.unit_type)(name) => {}
+                None if !reach.dynamic_reach_ok && crate::parser::unit_declares_name(name) => {
+                    return None;
                 }
                 None => {}
             }
@@ -250,7 +265,7 @@ pub(crate) fn begin_body_core_names(
                     || crate::runtime::Interpreter::is_builtin_function(name)
                     || matches!(name.as_str(), "True" | "False" | "Nil" | "Empty" | "Inf" | "NaN")
                     // `EVAL` is compiled specially, not a builtin routine.
-                    || (name == "EVAL" && reach.dynamic_reach_ok)
+                    || (name == "EVAL" && eval_reach)
             }
             _ => continue,
         };
@@ -296,7 +311,13 @@ pub(crate) fn begin_body_core_names(
         names.push(name.clone());
     }
     let scan = Scan::of(body);
-    if scan.reflective && !reach.dynamic_reach_ok {
+    // A literal `EVAL` makes the body reflective; what its text reaches is
+    // checked by name above, so only the rest of the body must not be.
+    let literal_evals_only = reach.literal_eval_ok && !mentions.unreadable_eval && !mentions.symbolic;
+    if scan.reflective
+        && !reach.dynamic_reach_ok
+        && !(literal_evals_only && !Scan::of(&without_evals(body)).reflective)
+    {
         return None;
     }
     // An `EVAL` of literal text reaches the pad entries that text names
@@ -327,7 +348,7 @@ pub(crate) fn begin_body_core_names(
         // sets: while the unit has declared nothing, nothing of it has run
         // that could have set them, the same at parse time as in the
         // prologue.
-        if reach.dynamic_reach_ok && matches!(free.as_str(), "!" | "/") {
+        if eval_reach && matches!(free.as_str(), "!" | "/") {
             continue;
         }
         // A dynamic variable is looked up at run time, along the callers and
@@ -380,7 +401,11 @@ pub(crate) fn begin_body_core_names(
         // A `require` loads through the parse-time loader, and an `EVAL`
         // compiles against the unit pad (ADR-20414 A2).
         if crate::sym_in!(*callee, "require" | "EVALFILE" | "EVAL") {
-            if !reach.dynamic_reach_ok {
+            let literal_eval = crate::sym_in!(*callee, "EVAL")
+                && reach.literal_eval_ok
+                && !mentions.unreadable_eval
+                && !mentions.symbolic;
+            if !reach.dynamic_reach_ok && !literal_eval {
                 return None;
             }
             // `EVALFILE`'s file is unreadable here.
@@ -575,6 +600,27 @@ fn closure_captures_any(body: &[Stmt], unit_vars: &[String]) -> bool {
             .iter()
             .any(|free| unit_vars.iter().any(|var| free.as_str() == var))
     })
+}
+
+/// `body` with each `EVAL` call replaced by `Nil`: what the body reaches
+/// apart from the text its `EVAL`s compile.
+// Cost: O(n), n = size of `body`.
+fn without_evals(body: &[Stmt]) -> Vec<Stmt> {
+    struct Strip;
+    impl VisitMut for Strip {
+        fn visit_expr_mut(&mut self, expr: &mut Expr) {
+            if matches!(expr, Expr::Call { name, .. } if crate::sym_in!(*name, "EVAL")) {
+                *expr = Expr::Literal(crate::value::Value::NIL);
+            } else {
+                walk_expr_mut(self, expr);
+            }
+        }
+    }
+    let mut stripped = body.to_vec();
+    for stmt in &mut stripped {
+        Strip.visit_stmt_mut(stmt);
+    }
+    stripped
 }
 
 /// `body` with each of its outermost closures replaced by `Nil`: what the body

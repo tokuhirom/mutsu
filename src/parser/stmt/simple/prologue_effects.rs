@@ -152,7 +152,23 @@ impl<'ast> Visit<'ast> for Finder {
 /// container, so no `BEGIN` the program wrote has this shape.
 // Cost: O(s), s = statements of `body`.
 fn is_replay(body: &[Stmt]) -> bool {
-    matches!(body.last(), Some(Stmt::Expr(Expr::Literal(_))))
+    let Some(Stmt::Expr(tail)) = body.last() else {
+        return false;
+    };
+    let binds = |name: &str| {
+        body.iter().any(|stmt| {
+            matches!(stmt, Stmt::Assign { name: bound, expr: Expr::Literal(_), op: crate::ast::AssignOp::Bind, .. } if bound == name)
+        })
+    };
+    // The value, or a variable the replay binds, whose container it hands out.
+    let tail_ok = match tail {
+        Expr::Literal(_) => true,
+        Expr::Var(name) => binds(name),
+        Expr::ArrayVar(name) => binds(&format!("@{name}")),
+        Expr::HashVar(name) => binds(&format!("%{name}")),
+        _ => false,
+    };
+    tail_ok
         && body[..body.len() - 1].iter().all(|stmt| {
             matches!(
                 stmt,

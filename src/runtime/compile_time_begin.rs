@@ -239,6 +239,7 @@ impl Interpreter {
                 && is_program_parse()
                 && (crate::parser::unit_declares_nothing()
                     || crate::parser::unit_pad_models_declarations(&unit_type)),
+            literal_eval_ok: !nested && is_program_parse(),
             repo_unchanged: !nested
                 && crate::runtime::compile_time_begin::is_program_parse()
                 && crate::parser::parser_lib_paths_unchanged(),
