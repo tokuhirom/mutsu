@@ -275,7 +275,9 @@ pub(crate) fn unicode_property_value(ch: char, prop: &str) -> Value {
             // Simplified: return NA for most, specific values for known chars
             Value::str_from("NA")
         }
-        "Indic_Syllabic_Category" | "InSC" => Value::str_from("Other"),
+        "Indic_Syllabic_Category" | "InSC" => {
+            Value::str_from(super::insc_table::unicode_indic_syllabic_category(ch as u32))
+        }
         // ISO_Comment - always empty since Unicode 5.2.0
         "ISO_Comment" | "isc" => Value::str_from(""),
         // Jamo_Short_Name
