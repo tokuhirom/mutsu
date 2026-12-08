@@ -8,7 +8,7 @@ use Test;
 # A name declared after it is undeclared, as on rakudo. Every expectation is
 # what rakudo prints.
 
-plan 13;
+plan 12;
 
 sub run-code(Str $code) {
     my $proc = run $*EXECUTABLE, '-I', 't/lib', '-e', $code, :out, :err;
