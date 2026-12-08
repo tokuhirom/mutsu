@@ -15,8 +15,11 @@ impl Interpreter {
         let head = package_ancestors(package_parent(name_sym)?).last()?;
         let rest = Symbol::intern(&name[head.as_str().len() + 2..]);
         let real_head = self.resolve_type_in_current_package(head.as_str())?;
-        (real_head != head.as_str())
-            .then(|| qualified(Symbol::intern(&real_head), rest).as_str().to_string())
+        (real_head != head.as_str()).then(|| {
+            qualified(Symbol::intern(&real_head), rest)
+                .as_str()
+                .to_string()
+        })
     }
 
     /// The value of the bareword `real` (the qualified name a short package
@@ -30,8 +33,13 @@ impl Interpreter {
         route: &mut super::vm_bareword_site::BarewordRoute,
     ) -> Option<Value> {
         let depth = self.stack.len();
-        match self.push_bare_word_value_routed(Symbol::intern(real), compiled_fns, false, false, route)
-        {
+        match self.push_bare_word_value_routed(
+            Symbol::intern(real),
+            compiled_fns,
+            false,
+            false,
+            route,
+        ) {
             Ok(()) if self.stack.len() > depth => self.stack.pop(),
             _ => {
                 self.stack.truncate(depth);
