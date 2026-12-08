@@ -16,23 +16,18 @@ use std::sync::atomic::Ordering;
 /// variable, possibly parenthesized.
 // Cost: O(d), d = parenthesization depth.
 fn callee_is_reevaluable(callee: &Expr) -> bool {
-    match callee {
-        Expr::Var(_) | Expr::CodeVar(_) => true,
-        Expr::Grouped(inner) => callee_is_reevaluable(inner),
-        _ => false,
-    }
+    matches!(callee.peel_parens(), Expr::Var(_) | Expr::CodeVar(_))
 }
 
 /// The name an immediately called declaration (`DoStmt(SubDecl)`) installs,
 /// which later reads call instead of declaring the routine again.
 // Cost: O(d), d = parenthesization depth.
 fn declared_routine_name(callee: &Expr) -> Option<crate::symbol::Symbol> {
-    match callee {
+    match callee.peel_parens() {
         Expr::DoStmt(stmt) => match stmt.as_ref() {
             Stmt::SubDecl { name, .. } => Some(*name),
             _ => None,
         },
-        Expr::Grouped(inner) => declared_routine_name(inner),
         _ => None,
     }
 }
