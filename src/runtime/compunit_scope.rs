@@ -100,23 +100,24 @@ impl Interpreter {
     }
 
     /// [`Self::enter_source_file`] for a caller that holds the path as a
-    /// `Symbol` (a `gather`'s defining unit, pulled once per element). The
-    /// `?FILE` value is rebuilt only when it names another file: a pull from
-    /// the gather's own file finds it in place.
-    // Cost: O(1) when `?FILE` already names `file`, else O(|file|) for its
-    // `Str` value.
+    /// `Symbol` (a `gather`'s defining unit, pulled once per element).
+    /// `?FILE` is left alone when the running code is already in that
+    /// compunit (a nested `gather` pulled by its own module's code), or
+    /// already names `file`: the env write is the costly part of a pull.
+    // Cost: O(1) when `?FILE` stays, else O(|file|) for its `Str` value.
     pub(crate) fn enter_source_file_sym(&mut self, file: Symbol) -> (Option<Value>, Symbol) {
         let key = crate::symbol::wk::file();
         let saved = self.env.get_sym(key).cloned();
-        let in_place = saved
-            .as_ref()
-            .and_then(Value::as_str)
-            .is_some_and(|cur| file.with_str(|f| f == cur));
+        let unit = self.unit_of_source_sym(Some(file));
+        let in_place = unit == self.current_unit
+            || saved
+                .as_ref()
+                .and_then(Value::as_str)
+                .is_some_and(|cur| file.with_str(|f| f == cur));
         if !in_place {
             self.env
                 .insert_sym(key, Value::str(file.with_str(str::to_string)));
         }
-        let unit = self.unit_of_source_sym(Some(file));
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let depth = self.routine_stack.len();
         self.module.module_loading_unit_stack.push((unit, depth));
