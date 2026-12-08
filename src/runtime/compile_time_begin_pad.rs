@@ -163,9 +163,7 @@ impl Interpreter {
                 bind: None,
                 constant: None,
                 ..
-            }] if *has_initializer
-                || (uninitialized_ok && marks.is_plain() && name.starts_with(['@', '%'])) =>
-            {
+            }] if *has_initializer || (uninitialized_ok && marks.is_plain()) => {
                 vec![name.clone()]
             }
             [Stmt::Ast(node)] => match node.as_ref() {
