@@ -684,10 +684,20 @@ impl Interpreter {
         let is_type_object = matches!(self.locals[idx].view(), ValueView::Package(_));
         // At BEGIN time a unit-mainline scalar has not been initialized yet,
         // so it still holds its type object; its container is boxed all the
-        // same, for the declaration to adopt (ADR-19885).
-        let begin_capture = code.unit_mainline && self.in_begin_time();
+        // same, for the declaration to adopt (ADR-19885). A package or class
+        // body's own lexical is not the mainline's: the body's run gets a
+        // fresh container, as on rakudo (#20022).
+        let mainline_begin = code.unit_mainline && self.in_begin_time();
+        let package_body_slot = mainline_begin && code.is_package_body_own_slot(idx);
+        let begin_capture = mainline_begin && !package_body_slot;
         if is_reference || (is_type_object && !box_type_objects && !begin_capture) {
             return (self.locals[idx].clone(), true);
+        }
+        // The compile-time container of a package body's scalar is not the
+        // one the body's run uses: the capture is a cell of its own, holding
+        // the value it has now, and the slot is left to the body (#20022).
+        if package_body_slot {
+            return (self.locals[idx].clone().into_container_ref(), true);
         }
         let cell = self.locals[idx].clone().into_container_ref();
         // A fresh cell made from this frame's own slot of `name` (the alias
