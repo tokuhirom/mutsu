@@ -467,6 +467,7 @@ pub(crate) mod vm_begin_replay;
 mod vm_borrowed_call;
 mod vm_closed_shape_sort;
 mod vm_compound_head;
+mod vm_nested_stub;
 mod vm_data_push_by_value;
 pub(crate) mod vm_indirect_symbol_bind;
 mod vm_instance_native_owner_rows;
