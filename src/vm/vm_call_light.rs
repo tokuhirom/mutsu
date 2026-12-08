@@ -527,7 +527,7 @@ impl Interpreter {
         // A closure the body creates captures up to its frame root, so a body
         // with closures always gets a root of its own (#17497).
         let caller_env = if self.env().overlay_is_shared_empty()
-            && !Self::light_body_creates_closures(cf)
+            && !Self::light_body_needs_own_frame(cf)
             && (!outer_is_unit
                 || (self.env().is_empty_unit_frame()
                     && cf.code.unit_hidden_lexicals.is_none()

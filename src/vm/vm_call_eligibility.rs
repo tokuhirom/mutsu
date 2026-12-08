@@ -547,10 +547,10 @@ impl Interpreter {
             && !cf.is_rw
             && !cf.empty_sig
             && cf.param_local_slots.is_some()
-            // Exclude functions with inner routines, `for` loops or code-value
-            // calls (phasers, the routine registry snapshot, ...). A body whose
-            // only inner code is closures is served in a frame of its own
-            // (`call_compiled_function_positional_light_at`, #17497).
+            // Exclude functions that declare inner routines (the routine
+            // registry snapshot). A body whose inner code is closures, or that
+            // calls a code value, is served in a frame of its own
+            // (`name_light_closure_frame`, #17497, ADR-20479).
             && (!cf.has_inner_subs || cf.inner_subs_are_closures)
             // A `once` needs the clone-id setup only the full call path performs.
             && !cf.code.has_once
@@ -600,6 +600,10 @@ impl Interpreter {
                     && pd.sub_signature.is_none()
                     // Only allow basic type constraints that fast_type_check handles.
                     // Excludes subset types, parametric roles, etc.
+                    // A typed `&` parameter (`Int &x`) constrains the passed
+                    // routine's RETURN type, which only the general binder
+                    // checks; the fast check would test the routine itself.
+                    && !(pd.name.starts_with('&') && pd.type_constraint.is_some())
                     && pd.type_constraint.as_deref().is_none_or(|tc| {
                         Self::is_fast_type_name(tc)
                             // A plain type name a keyed stage program has
