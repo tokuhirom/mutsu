@@ -464,16 +464,19 @@ fn note_unit_var(stmt: &Stmt) {
 /// [`typed_scalar_cell`]). `None` for any other declaration.
 // Cost: O(1).
 fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::value::Value)> {
-    let (name, ty) = typed_scalar_decl(stmt)?;
+    let (name, ty) = typed_var_decl(stmt)?;
+    if name.starts_with(['@', '%']) {
+        return None;
+    }
     let cell = typed_scalar_cell(&name, ty);
     Some((name, cell))
 }
 
-/// The name and type of `stmt` when it declares a `my` scalar plain but for
-/// a core type (`my Int $x`, `my Channel $c`). `None` for any other
-/// declaration.
+/// The name and type of `stmt` when it declares a `my` variable plain but
+/// for a core type (`my Int $x`, `my Channel $c`, `my Str @a`, `my Int %h`;
+/// not a native element type of an array). `None` for any other declaration.
 // Cost: O(t), t = length of the type name, besides the copy of `stmt`.
-pub(super) fn typed_scalar_decl(stmt: &Stmt) -> Option<(String, &str)> {
+pub(super) fn typed_var_decl(stmt: &Stmt) -> Option<(String, &str)> {
     let Stmt::VarDecl {
         type_constraint: Some(ty),
         ..
@@ -497,8 +500,9 @@ pub(super) fn typed_scalar_decl(stmt: &Stmt) -> Option<(String, &str)> {
         && !ty.contains(":D")
         && !ty.contains(":U")
         && !ty.ends_with(':');
-    if name.starts_with(['@', '%'])
-        || !simple_type
+    let native = ty.starts_with(|c: char| c.is_ascii_lowercase());
+    if !simple_type
+        || (native && name.starts_with(['@', '%']))
         || !crate::known_types::is_known_type_constraint(ty)
     {
         return None;
@@ -510,7 +514,7 @@ pub(super) fn typed_scalar_decl(stmt: &Stmt) -> Option<(String, &str)> {
 /// type object `ty` and constrained to it, as rakudo's `BEGIN` sees it
 /// (ADR-20166 §2.1).
 // Cost: O(1).
-pub(super) fn typed_scalar_cell(name: &str, ty: &str) -> crate::value::Value {
+pub(crate) fn typed_scalar_cell(name: &str, ty: &str) -> crate::value::Value {
     let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
         crate::value::Value::package(crate::symbol::Symbol::intern(ty)),
     ));

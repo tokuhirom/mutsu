@@ -176,7 +176,13 @@ impl Interpreter {
             // (ADR-20414; ADR-18342 amendment 1 for a `Str.AST` unit).
             if program_nested {
                 if unit.inner_names.iter().any(|inner| inner == name) {
-                    return matches!(scope_var(name), Some(crate::parser::ScopeVarReach::Plain(_)));
+                    return matches!(
+                        scope_var(name),
+                        Some(
+                            crate::parser::ScopeVarReach::Plain(_)
+                                | crate::parser::ScopeVarReach::Typed(..)
+                        )
+                    );
                 }
                 return unit.vars.iter().any(|(var, _)| var == name);
             }
@@ -185,6 +191,7 @@ impl Interpreter {
                     scope_var(name),
                     Some(
                         crate::parser::ScopeVarReach::Plain(_)
+                            | crate::parser::ScopeVarReach::Typed(..)
                             | crate::parser::ScopeVarReach::Param(_)
                     )
                 );
@@ -420,6 +427,11 @@ impl Interpreter {
                 let left = if (nested && !program_nested) || scope_copy(name) {
                     match scope_var(name) {
                         Some(crate::parser::ScopeVarReach::Plain(left)) => left.clone(),
+                        // A typed one starts from its typed container, which
+                        // what a `BEGIN` leaves in it keeps.
+                        Some(crate::parser::ScopeVarReach::Typed(ty, left)) => {
+                            Some(left.clone().unwrap_or_else(|| self.typed_begin_start(name, ty)))
+                        }
                         // A parameter holds its type object at BEGIN time.
                         Some(crate::parser::ScopeVarReach::Param(type_constraint)) => {
                             Some(Self::param_begin_time_value(type_constraint.as_deref()))

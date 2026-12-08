@@ -116,6 +116,21 @@ impl Interpreter {
         self.set_our_var(name.to_string(), value.clone());
     }
 
+    /// The container of `name` (the compiler's name), a `my` variable plain
+    /// but for its core type `ty`, in its static state, as rakudo's `BEGIN`
+    /// sees it: a Scalar holding the type object and constrained to it, or
+    /// an empty `Array[ty]` / `Hash[ty]` (ADR-20414).
+    // Cost: O(1).
+    pub(super) fn typed_begin_start(&mut self, name: &str, ty: &str) -> Value {
+        match name.as_bytes().first() {
+            Some(b'@' | b'%') => {
+                let info = Self::parse_container_constraint(name, ty);
+                self.tag_container_metadata(Self::parse_time_var_start(name), info)
+            }
+            _ => crate::parser::typed_scalar_cell(name, ty),
+        }
+    }
+
     /// What a parameter declared with `type_constraint` holds at BEGIN time:
     /// its nominal type object, `Any` for an untyped one.
     // Cost: O(len(type_constraint)).

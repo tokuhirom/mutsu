@@ -47,9 +47,9 @@ pub(in crate::parser) struct BeginScopeVars {
 enum DeclReach {
     /// A plain `my` variable: it starts from its default.
     Plain,
-    /// A `my` scalar plain but for its core type (`my Int $x`): it starts
-    /// from a Scalar holding the type object and constrained to it, as
-    /// rakudo's `BEGIN` sees it (ADR-20414).
+    /// A `my` variable plain but for its core type (`my Int $x`, `my Str
+    /// @a`): it starts from its typed container, as rakudo's `BEGIN` sees it
+    /// (ADR-20414).
     Typed(String),
     /// Anything else: the `BEGIN` waits.
     Blocked,
@@ -62,6 +62,11 @@ pub(crate) enum ScopeVarReach {
     /// A plain `my` variable of an enclosing scope, with what an earlier
     /// parse-time `BEGIN` left in it.
     Plain(Option<Value>),
+    /// A `my` variable plain but for its core type (`my Int $x`, `my Str
+    /// @a`), with that type and what an earlier parse-time `BEGIN` left in
+    /// it: it starts from its typed container (a Scalar holding the type
+    /// object, an `Array[Str]`), which the run builds.
+    Typed(String, Option<Value>),
     /// A parameter of an enclosing routine or block, with its declared
     /// type: at BEGIN time it holds that type object (rakudo: `sub f(Int $p)
     /// { BEGIN say $p.raku }` says `Int`), and what a `BEGIN` writes to it is
@@ -119,7 +124,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
             Stmt::VarDecl { name, .. } => {
                 let reach = if super::begin_at_parse::plain_var_decl_name(stmt).is_some() {
                     DeclReach::Plain
-                } else if let Some((_, ty)) = super::begin_at_parse::typed_scalar_decl(stmt) {
+                } else if let Some((_, ty)) = super::begin_at_parse::typed_var_decl(stmt) {
                     DeclReach::Typed(ty.to_string())
                 } else {
                     DeclReach::Blocked
@@ -207,15 +212,10 @@ pub(in crate::parser) fn scope_vars_snapshot(
                         .iter()
                         .find(|(var, _)| var == name)
                         .map(|(_, value)| value.clone());
-                    // A typed one starts from its own constrained Scalar,
-                    // which what a `BEGIN` leaves in it keeps.
-                    let left = match decl {
-                        DeclReach::Typed(ty) if left.is_none() => {
-                            Some(super::begin_at_parse::typed_scalar_cell(name, ty))
-                        }
-                        _ => left,
-                    };
-                    ScopeVarReach::Plain(left)
+                    match decl {
+                        DeclReach::Typed(ty) => ScopeVarReach::Typed(ty.clone(), left),
+                        _ => ScopeVarReach::Plain(left),
+                    }
                 };
                 out.push((name.clone(), reach));
             }
