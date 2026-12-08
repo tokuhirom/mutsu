@@ -684,11 +684,14 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         {
             let r = &input[kw_len..];
             let (r, _) = ws(r)?;
-            if phaser_kind == crate::ast::PhaserKind::Begin {
-                crate::parser::stmt::simple::note_unit_compile_time_effect();
-            }
             if r.starts_with('{') {
                 let (r, body) = parse_block_body(r)?;
+                if phaser_kind == crate::ast::PhaserKind::Begin {
+                    return begin_value(input, r, body, false, |body| Expr::PhaserExpr {
+                        kind: phaser_kind,
+                        body,
+                    });
+                }
                 return Ok((
                     r,
                     Expr::PhaserExpr {
@@ -698,16 +701,20 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
                 ));
             } else {
                 let (r, expr) = expression_no_sequence(r)?;
-                return Ok((
-                    r,
+                let is_begin = phaser_kind == crate::ast::PhaserKind::Begin;
+                let phaser = |body| {
                     Expr::spelled(
                         Expr::PhaserExpr {
                             kind: phaser_kind,
-                            body: vec![Stmt::Expr(expr)],
+                            body,
                         },
                         || Spelling::BareStatement,
-                    ),
-                ));
+                    )
+                };
+                if is_begin {
+                    return begin_value(input, r, vec![Stmt::Expr(expr)], true, phaser);
+                }
+                return Ok((r, phaser(vec![Stmt::Expr(expr)])));
             }
         }
     }
@@ -785,4 +792,24 @@ fn indirect_parts(mut rest: &str, head: Expr) -> PResult<'_, Expr> {
         rest = r;
     }
     Ok((rest, crate::ast::spelled::indirect_parts_lookup(parts)))
+}
+
+/// A value-form `BEGIN` with `body` (`bare`: written without braces), parsed
+/// up to `rest`: run now when the loader takes it, as rakudo runs it when its
+/// parser reaches it, leaving its value in its place (ADR-20414); otherwise
+/// `phaser(body)`, which the BEGIN-time prologue runs.
+// Cost: O(n) besides the run, n = size of `body`.
+pub(in crate::parser) fn begin_value<'a>(
+    input: &'a str,
+    rest: &'a str,
+    body: Vec<Stmt>,
+    bare: bool,
+    phaser: impl FnOnce(Vec<Stmt>) -> Expr,
+) -> PResult<'a, Expr> {
+    use crate::parser::stmt::simple::UnitBeginValue;
+    match crate::parser::stmt::simple::run_unit_begin_value(&body, bare) {
+        UnitBeginValue::Ran(value) => Ok((rest, value)),
+        UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),
+        UnitBeginValue::Kept => Ok((rest, phaser(body))),
+    }
 }

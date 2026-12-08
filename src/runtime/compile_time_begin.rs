@@ -343,7 +343,7 @@ impl Interpreter {
         fragment_lexicals.extend(closed.caller.iter().cloned());
         let (code, compiled_fns) = self.compile_program_fragment(
             &program,
-            caller_unit || program_nested,
+            caller_unit || program_nested || unit.wants_value,
             &fragment_lexicals,
         );
         // The unit's variables it reaches are its free variables, which the
@@ -551,7 +551,7 @@ impl Interpreter {
             Ok(value) => BeginOutcome::Ran(
                 left,
                 value
-                    .filter(|_| program_nested || is_eval_parse())
+                    .filter(|_| program_nested || is_eval_parse() || unit.wants_value)
                     .filter(|value| !value.is_nil()),
             ),
             Err(err) => BeginOutcome::Failed(err),
