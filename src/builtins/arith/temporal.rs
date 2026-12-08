@@ -275,3 +275,26 @@ pub(crate) fn value_add(a: Value, b: Value) -> Value {
             + crate::runtime::to_float_value(&r).unwrap_or(0.0),
     )
 }
+
+/// The operands of `+` / `-` with the one beside an Instant or a Duration
+/// numified first when it is not a number (`Instant + "0.5"`, `$d + True`):
+/// rakudo numifies it and keeps the temporal type, where the plain numeric
+/// fallback would have answered a Rat (#20562). Any other pair is returned
+/// unchanged.
+// Cost: O(n), n = length of a Str operand to numify; O(1) otherwise.
+pub(super) fn numify_beside_temporal(left: Value, right: Value) -> (Value, Value) {
+    let temporal =
+        |v: &Value| instance_instant_raw(v).is_some() || instance_duration_raw_value(v).is_some();
+    let plain = |v: &Value| {
+        matches!(v.view(), ValueView::Str(_) | ValueView::Bool(_))
+    };
+    if temporal(&left) && plain(&right) {
+        let right = crate::runtime::coerce_to_numeric(right);
+        return (left, right);
+    }
+    if temporal(&right) && plain(&left) {
+        let left = crate::runtime::coerce_to_numeric(left);
+        return (left, right);
+    }
+    (left, right)
+}

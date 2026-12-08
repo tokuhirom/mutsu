@@ -8,7 +8,7 @@ use super::rat::{
 use super::temporal::{
     instance_datetime_parts, instance_days, instance_duration_raw_value, instance_duration_value,
     instance_instant_raw, instance_instant_value, make_duration, make_duration_real,
-    rebuild_date_like, rebuild_datetime_like, value_add, value_sub,
+    numify_beside_temporal, rebuild_date_like, rebuild_datetime_like, value_add, value_sub,
 };
 use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat, make_big_rat_arith};
@@ -51,6 +51,7 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
     // (`[+] $b, $c`, `$b Z+ $c`) calls this directly with 2+ elements.
     crate::runtime::require_numeric_candidate(&left)?;
     crate::runtime::require_numeric_candidate(&right)?;
+    let (left, right) = numify_beside_temporal(left, right);
     // Mixin-wrapped Range + Real (or Real + Mixin Range): perform Range arithmetic and re-wrap
     if let Some(result) = mixin_range_arith(left.clone(), right.clone(), arith_add)
         .or_else(|| mixin_range_arith(right.clone(), left.clone(), arith_add))
@@ -239,6 +240,7 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
     if let Some(diff) = big_int_sub(&left, &right) {
         return diff;
     }
+    let (left, right) = numify_beside_temporal(left, right);
     if let (Some(a), Some(b)) = (instance_instant_raw(&left), instance_instant_raw(&right)) {
         return make_duration_real(&value_sub(a, b));
     }
