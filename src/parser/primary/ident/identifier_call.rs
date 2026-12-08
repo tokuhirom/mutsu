@@ -1613,7 +1613,10 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 },
             ));
         }
-        "start" => {
+        // `start(...)` with no space is a call of a routine named `start`, not
+        // the statement prefix (rakudo: the prefix is a keyword, which `(`
+        // may not follow directly).
+        "start" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
                 let (r, body) = parse_block_body(r)?;
