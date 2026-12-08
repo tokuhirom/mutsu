@@ -355,8 +355,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             is_our,
             is_binding,
             group_shape,
-            (type_constraint, group_default_expr),
-            group_traits,
+            (type_constraint, group_default_expr, group_traits),
         );
     }
     // A sigilless term in a grouped declaration (`my (\a)`, `my (\a, \b)`)
@@ -426,8 +425,11 @@ fn parse_destructuring_with_rhs(
     is_our: bool,
     is_binding: bool,
     group_shape: Option<Vec<SignatureGroup>>,
-    (type_constraint, group_default): (Option<String>, Option<Expr>),
-    group_traits: crate::ast::GroupTraits,
+    (type_constraint, group_default, group_traits): (
+        Option<String>,
+        Option<Expr>,
+        crate::ast::GroupTraits,
+    ),
 ) -> PResult<'_, Stmt> {
     let rest = if let Some(stripped) = input.strip_prefix("::=") {
         stripped
