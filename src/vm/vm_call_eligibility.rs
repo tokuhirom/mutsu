@@ -210,7 +210,10 @@ impl Interpreter {
             // the light path skips that entirely, which otherwise
             // permanently leaks the inner routine's registration into the
             // enclosing scope after the very first call (issue #9080).
-            && !cf.has_inner_subs
+            // A body whose only inner code is closures gets a light frame
+            // of its own (`name_light_closure_frame`, ADR-20479 D1), as on
+            // the positional-light path (#17497).
+            && (!cf.has_inner_subs || cf.inner_subs_are_closures)
             && !cf.param_defs.is_empty()
             && cf.param_defs.iter().any(|pd| pd.named)
             // A `$self` parameter binds the reserved `LEX_SELF` lexical, which
@@ -230,7 +233,12 @@ impl Interpreter {
                     && !pd.slurpy
                     && !pd.double_slurpy
                     && (pd.default.is_none()
-                        || named_fast.as_ref().is_some_and(|fill| fill.is_some()))
+                        || named_fast.as_ref().is_some_and(|fill| fill.is_some())
+                        // A default that is an earlier positional (`:$t = $n`)
+                        // binds that slot's value, checked like a passed one.
+                        || (named_fast.is_some()
+                            && crate::ast::default_reads_earlier_positional(&cf.param_defs, pd)
+                                .is_some()))
                     && pd.code_signature.is_none()
                     && !pd.sigilless
                     && !pd.is_invocant
