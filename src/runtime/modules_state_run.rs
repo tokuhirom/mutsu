@@ -9,6 +9,7 @@ pub(crate) mod lexical_import_hooks;
 pub(crate) mod lexical_imports;
 pub(crate) mod block_operator_sets;
 pub(crate) mod lexical_operator_import_flag;
+pub(crate) mod begin_fragment_imports;
 mod decl_arg_constant;
 pub(crate) mod lexical_import_family_merge;
 pub(crate) mod lexical_import_replay;
