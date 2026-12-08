@@ -1,6 +1,33 @@
 use super::*;
 use crate::parser::primary::misc::colonpair_expr;
 
+thread_local! {
+    /// Depth of `??` then-branches being parsed: rakudo's `$*GOAL` of `'!!'`.
+    /// Its `infixstopper` ends the branch at `!!`, so a user `infix:<!!>` in
+    /// scope never claims the `!!` that closes the conditional (#20455).
+    static TERNARY_GOAL_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether a `??` then-branch is being parsed, where `!!` ends the branch.
+// Cost: O(1).
+pub(crate) fn in_ternary_then_branch() -> bool {
+    TERNARY_GOAL_DEPTH.with(|d| d.get() > 0)
+}
+
+/// Run `parse` as the then-branch of a conditional (see
+/// [`in_ternary_then_branch`]).
+// Cost: O(1) besides `parse`.
+pub(crate) fn as_ternary_then_branch<T>(parse: impl FnOnce() -> T) -> T {
+    struct Restore(u32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TERNARY_GOAL_DEPTH.with(|d| d.set(self.0));
+        }
+    }
+    let _restore = Restore(TERNARY_GOAL_DEPTH.with(|d| d.replace(d.get() + 1)));
+    parse()
+}
+
 pub(crate) fn is_assignment_expr(expr: &Expr) -> bool {
     match expr {
         Expr::AssignExpr { .. }
@@ -311,7 +338,7 @@ pub(crate) fn call_arg_ternary_expr(input: &str) -> PResult<'_, Expr> {
         return Ok((rest, cond));
     };
     let (r, _) = ws(r)?;
-    let (r, then_expr) = call_arg_ternary_expr(r).map_err(|err| {
+    let (r, then_expr) = as_ternary_then_branch(|| call_arg_ternary_expr(r)).map_err(|err| {
         enrich_expected_error(err, "expected then-expression after '??'", r.len())
     })?;
     let (r, _) = ws(r)?;
@@ -430,11 +457,11 @@ pub(crate) fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         let then_src = input;
         // Parse then-expr at ternary precedence (stops before `!!`)
         let (input, then_expr) = if mode == ExprMode::Full {
-            ternary_mode(input, mode).map_err(|err| {
+            as_ternary_then_branch(|| ternary_mode(input, mode)).map_err(|err| {
                 enrich_expected_error(err, "expected then-expression after '??'", input.len())
             })?
         } else {
-            ternary_mode(input, mode)?
+            as_ternary_then_branch(|| ternary_mode(input, mode))?
         };
         if mode == ExprMode::Full
             && let Expr::BareWord(name) = &then_expr

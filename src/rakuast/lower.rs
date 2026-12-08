@@ -3628,6 +3628,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
                     where_constraint: None,
                     method: crate::symbol::Symbol::intern(&method),
                     callee: callee.map(Box::new),
+                    quoted: false,
                     args,
                     chain: None,
                     // The parser keeps a shaped `.=` declaration's dimensions for

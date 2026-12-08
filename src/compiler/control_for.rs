@@ -97,6 +97,18 @@ impl Compiler {
         // callable value. Build it up-front and stash it in a fresh local;
         // `ForLoopSpec::block_callable_local` hands it to the VM.
         let block_callable_local = if uses_block_magic {
+            // A loop in sink context sinks its body's last statement, also
+            // when the body runs again through `&?BLOCK` (`.map(&?BLOCK)`
+            // walks a tree; rakudo sinks the tail statically, #20450): a
+            // trailing `Nil` makes the tail an ordinary, sunk statement.
+            let closure_body: Vec<Stmt> = if collect {
+                body.to_vec()
+            } else {
+                let mut stmts = body.to_vec();
+                stmts.push(Stmt::Expr(Expr::Literal(Value::NIL)));
+                stmts
+            };
+            let body = closure_body.as_slice();
             let closure = if param.is_none() && params.is_empty() && !explicit_zero_params {
                 Expr::AnonSub {
                     body: body.to_vec(),
@@ -861,6 +873,13 @@ impl Compiler {
         if is_statement_modifier {
             self.note_construct_body_block_stmts(&loop_body);
         }
+        // `&?BLOCK` in the inline body is the loop's own block: read it from
+        // the slot holding the materialized block, so neither an enclosing
+        // closure's `&?BLOCK` (a loop inside `start { }` or a block) nor a
+        // `CATCH` region in the body changes what it names (#20449). Nested
+        // closures compile with their own compiler and keep their own.
+        let block_magic_shadowed =
+            block_callable_local.map(|slot| self.local_map.insert("&?BLOCK".to_string(), slot));
         if collect {
             // The `ForLoop` opcode brackets this body with
             // `push_loop_local_scope`/`pop_loop_local_scope` just like the
@@ -887,6 +906,15 @@ impl Compiler {
             }
         } else {
             self.compile_scope_restored_loop_body(&loop_body, body, is_statement_modifier);
+        }
+        match block_magic_shadowed {
+            Some(Some(previous)) => {
+                self.local_map.insert("&?BLOCK".to_string(), previous);
+            }
+            Some(None) => {
+                self.local_map.remove("&?BLOCK");
+            }
+            None => {}
         }
         if let Some(p) = &readonly_loop_param {
             self.readonly_scalar_params.remove(p.as_str());

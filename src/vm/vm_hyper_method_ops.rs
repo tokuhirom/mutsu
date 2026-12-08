@@ -738,6 +738,8 @@ impl Interpreter {
             self.reify_map_grep_seq(item)?;
             // Special case: CALL-ME on callable items (from >>.(args) syntax).
             // Instead of method dispatch, invoke the item directly as a callable.
+            // A Junction of callables is called as `$j(args)` is: the call
+            // autothreads over it (#20447).
             if method == "CALL-ME"
                 && matches!(
                     item.view(),
@@ -745,6 +747,7 @@ impl Interpreter {
                         | ValueView::WeakSub(..)
                         | ValueView::Routine { .. }
                         | ValueView::Mixin(..)
+                        | ValueView::Junction { .. }
                 )
             {
                 crate::vm::vm_stats::record_dispatch_entry_intercept("hypermethodcall", "call-me");

@@ -61,7 +61,9 @@ pub(crate) fn parse_custom_infix_word(input: &str) -> Option<(String, usize)> {
     }
 
     // Try user-declared symbol/mixed operators (e.g. ©, ×, _<_)
-    let symbol_match = crate::parser::stmt::simple::match_user_declared_infix_symbol_op(input);
+    let symbol_match = crate::parser::stmt::simple::match_user_declared_infix_symbol_op(input)
+        // `!!` closes a `??` then-branch, whatever user operator it also names.
+        .filter(|(name, _)| !(name == "!!" && super::ternary::in_ternary_then_branch()));
 
     // Prefer the longer match
     match (word_match, symbol_match) {

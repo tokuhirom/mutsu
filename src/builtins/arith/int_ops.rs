@@ -319,10 +319,24 @@ fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
 /// `Int` coercions; 0 when either operand is 0. A non-numeric Str operand
 /// makes it an X::Str::Numeric `Failure`.
 ///
-/// Cost: O(n^2) in the operand digits.
+/// Cost: O(b) for operands fitting u128 whose product does too, b = operand
+/// bits; O(n^2) in the operand digits otherwise.
 pub(crate) fn int_lcm(left: &Value, right: &Value) -> Value {
     if let Some(failure) = str_operand_failure(left, right) {
         return failure;
+    }
+    // Machine-width operands take the binary gcd `int_gcd` uses, with no
+    // BigInt allocated (Math::Sequences' `[lcm]` over partitions, #19680).
+    if let (Some(a), Some(b)) = (integer_magnitude_u128(left), integer_magnitude_u128(right)) {
+        if a == 0 || b == 0 {
+            return Value::int(0);
+        }
+        if let Some(lcm) = (a / gcd_u128(a, b)).checked_mul(b) {
+            return match i64::try_from(lcm) {
+                Ok(small) => Value::int(small),
+                Err(_) => Value::from_bigint(BigInt::from(lcm)),
+            };
+        }
     }
     let a = num_traits::Signed::abs(&int_operand(left).to_bigint());
     let b = num_traits::Signed::abs(&int_operand(right).to_bigint());

@@ -28,6 +28,9 @@ pub(crate) struct MethodAssignDecl {
     /// A term as the method (`my $x .= &f`, `my $x .= $m`): the call's
     /// `name_expr`. `method` is then empty.
     pub(crate) callee: Option<Box<Expr>>,
+    /// The method name was written quoted (`.= "name"(...)`, `.= "$m"(...)`):
+    /// `callee` is then the name string, not a callable.
+    pub(crate) quoted: bool,
     pub(crate) args: Vec<Expr>,
     /// A postfix chain after the call (`my $o .= $m.uc`), over the declared
     /// variable: it applies to the new value and is sunk, as in Rakudo.
@@ -218,14 +221,14 @@ fn method_call(form: &MethodAssignDecl, target: Expr) -> Expr {
             name_expr: callee.clone(),
             args: form.args.clone(),
             modifier: None,
-            quoted: false,
+            quoted: form.quoted,
         },
         None => Expr::MethodCall {
             target: Box::new(target),
             name: form.method,
             args: form.args.clone(),
             modifier: None,
-            quoted: false,
+            quoted: form.quoted,
             sugar: false,
         },
     }

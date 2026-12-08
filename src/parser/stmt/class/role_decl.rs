@@ -26,6 +26,10 @@ pub(crate) fn role_type_param_constraint_is_known(type_name: &str) -> bool {
         .unwrap_or(stripped);
     crate::known_types::is_known_type_constraint(base)
         || super::super::simple::is_user_declared_type(base)
+        // An enum value selects a value-dispatched role candidate
+        // (`role Event[ASSIGN] does Event`), as `sub f(ASSIGN)` does (#20468).
+        || super::super::simple::is_user_declared_enum_value(base)
+        || crate::builtin_enum_consts::is_variant(base)
 }
 
 pub(crate) fn split_role_param_parts(input: &str) -> Vec<&str> {
