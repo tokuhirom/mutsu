@@ -655,7 +655,14 @@ impl Interpreter {
         };
 
         if matches {
-            return self.exec_when_body(code, body_start, end, statement_modifier, ip, compiled_fns);
+            return self.exec_when_body(
+                code,
+                body_start,
+                end,
+                statement_modifier,
+                ip,
+                compiled_fns,
+            );
         } else {
             // A failed `when` evaluates to the falsy result of its test
             // (control.rakudoc: "the block is not abandoned since the
