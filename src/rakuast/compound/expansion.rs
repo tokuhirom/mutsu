@@ -553,6 +553,11 @@ pub(crate) fn build_compound_assign_expr(
                 assign_through(compound_assigned_value_expr(read_back, op, rhs))
             }
         }
+        // `$c() op= rhs`, `(&e)() op= rhs`: a call through an expression
+        // writes through the container its routine returns (#20494).
+        Expr::CallOn { target, args } => {
+            super::callon::compound_callon_assign_expr(*target, args, op, rhs)
+        }
         Expr::BracketArray(items, tc) => Expr::Binary {
             left: Box::new(Expr::BracketArray(items, tc)),
             op: op.token_kind(),
