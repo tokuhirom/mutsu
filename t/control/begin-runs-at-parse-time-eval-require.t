@@ -8,7 +8,7 @@ use Test;
 # A name declared after it is undeclared, as on rakudo. Every expectation is
 # what rakudo prints.
 
-plan 12;
+plan 13;
 
 sub run-code(Str $code) {
     my $proc = run $*EXECUTABLE, '-I', 't/lib', '-e', $code, :out, :err;
@@ -40,7 +40,9 @@ for (
 # What the BEGIN does through the EVAL is the unit's.
 {
     my $x = 5;
-    BEGIN { $x = 3; is EVAL(q[$x]), 3, 'an EVAL writes and reads the pad container' }
+    my $seen;
+    BEGIN { $x = 3; $seen = EVAL(q[$x]) }
+    is $seen, 3, 'an EVAL reads what the BEGIN wrote to the pad container';
     is $x, 5, '... which the unit initializes at run time';
 }
 
