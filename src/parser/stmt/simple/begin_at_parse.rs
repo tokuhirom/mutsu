@@ -167,7 +167,8 @@ fn note_unit_pad_declarations(stmt: &Stmt) {
         | Stmt::ProtoToken { .. } => true,
         _ => false,
     };
-    let stubs = crate::ast_visit::require_targets::static_require_targets(std::slice::from_ref(stmt));
+    let stubs =
+        crate::ast_visit::require_targets::static_require_targets(std::slice::from_ref(stmt));
     if !stubs.is_empty() {
         UNIT_REQUIRE_STUBS.with(|known| {
             let mut known = known.borrow_mut();
