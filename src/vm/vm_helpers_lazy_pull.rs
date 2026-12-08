@@ -234,7 +234,7 @@ impl Interpreter {
                 // accumulate across takes without forking `list.env`.
                 ip = 0;
                 let puller = self.env().clone();
-                *self.env_mut() = crate::env::Env::scoped_child(list.env.clone());
+                *self.env_mut() = crate::env::Env::scoped_child(list.env.flattened());
                 self.inherit_puller_dynamics(&puller);
                 self.locals.refill_slots(cc.locals.len());
                 for (i, name) in cc.locals.iter().enumerate() {
@@ -249,7 +249,7 @@ impl Interpreter {
             // Fresh start (no coroutine slot yet)
             ip = 0;
             let puller = self.env().clone();
-            *self.env_mut() = crate::env::Env::scoped_child(list.env.clone());
+            *self.env_mut() = crate::env::Env::scoped_child(list.env.flattened());
             self.inherit_puller_dynamics(&puller);
             self.locals.refill_slots(cc.locals.len());
             for (i, name) in cc.locals.iter().enumerate() {

@@ -3557,14 +3557,18 @@ impl Env {
     /// shared base of built-in dynamics — with its visible value. ADR-0072: an
     /// inline `CATCH` handler reads lexicals through the installing frame's env
     /// but must still see the dynamics the throw site declared.
-    // Cost: O(e), e = entries in this env's tiers.
+    // Cost: O(t + d), t = tiers in the chain, d = their dynamic keys (each
+    // tier caches its key list, built once in O(e), e = its entries).
     pub(crate) fn tier_dynamic_entries(&self) -> Vec<(Symbol, Value)> {
         let mut keys: HashSet<Symbol> = HashSet::new();
         let mut cur = self;
         loop {
             keys.extend(cur.inner.dynamic_keys().iter().copied());
+            // The capture's merged tier caches its dynamic keys, as an
+            // overlay tier does: a pull no longer scans every captured name
+            // for the few `$*` ones (#19680).
             if let Some(fb) = &cur.fallback {
-                keys.extend(fb.keys().filter(|k| k.is_dynamic_var_env_key()));
+                keys.extend(fb.merged().dynamic_keys().iter().copied());
             }
             match &cur.parent {
                 Some(parent) => cur = parent,

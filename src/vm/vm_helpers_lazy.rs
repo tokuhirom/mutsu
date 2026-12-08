@@ -1721,7 +1721,7 @@ impl Interpreter {
         // The merge below iterates the overlay (overlay-only) = the body's writes.
         // See docs/vm-dual-store.md (Slice 6).
         let puller = self.env().clone();
-        *self.env_mut() = crate::env::Env::scoped_child(list.env.clone());
+        *self.env_mut() = crate::env::Env::scoped_child(list.env.flattened());
         self.inherit_puller_dynamics(&puller);
 
         // Push gather items collector
