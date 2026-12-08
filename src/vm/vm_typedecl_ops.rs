@@ -308,6 +308,17 @@ impl Interpreter {
                 return Ok(());
             }
             let resolved_is_qualified = crate::qualified::is_qualified(resolved_sym);
+            let nested_compound =
+                !*is_lexical && resolved_is_qualified && qualified_name != resolved_name;
+            // A nested stub of a name that already denotes a type declares
+            // nothing: it must not take that name over either (#20524).
+            if *is_stub
+                && nested_compound
+                && self.nested_compound_stub_is_forward_decl(&resolved_name)
+            {
+                self.types.last_registered_class_key = Some(resolved_name);
+                return Ok(());
+            }
             // `unit class Foo::Bar; class Foo::Bar { }`: the written name
             // already denotes a class, and the nested one takes it over.
             if !*is_lexical
