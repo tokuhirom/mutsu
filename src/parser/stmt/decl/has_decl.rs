@@ -1512,4 +1512,3 @@ fn take_nested_modifiers(stmts: &mut [Stmt]) -> Option<MovedModifiers> {
     }
     None
 }
-
