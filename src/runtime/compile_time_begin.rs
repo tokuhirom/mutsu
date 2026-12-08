@@ -212,25 +212,39 @@ impl Interpreter {
             (!nested || (scope_var(name).is_none() && Self::ordinary_var_name(name)))
                 && (self.env.get(name).is_some() || self.caller_local_slot(name).is_some())
         };
+        // A routine, package or term a scope around a program's nested one
+        // binds is that scope's, not the unit's top-level one (ADR-20414).
+        let inner_symbol = |name: &str| unit.inner_symbols.iter().any(|inner| inner == name);
         // A routine the program's top level declared ahead of the `BEGIN`,
         // which the loader installs before running it (ADR-20166 slice 4).
         let unit_sub = |name: &str| {
-            !nested
+            (!nested || program_nested)
                 && is_program_parse()
+                && !inner_symbol(name)
                 && unit.subs.iter().any(|(known, _)| known.resolve() == name)
+        };
+        // What a unit routine it calls reaches: the unit's top-level
+        // variables, never those of the scopes around a nested `BEGIN`.
+        let sub_unit_var = |name: &str| {
+            if program_nested {
+                unit.vars.iter().any(|(var, _)| var == name)
+            } else {
+                unit_var(name)
+            }
         };
         // A package the program's parse composed ahead of it, which the unit
         // adopts (ADR-19959 §2.1, #20243).
         // So is the stub package of a statically named `require` the unit
         // made ahead of it, which the run binds (ADR-20414 A2).
-        let require_stubs = if !nested && is_program_parse() {
+        let require_stubs = if (!nested || program_nested) && is_program_parse() {
             crate::parser::unit_require_stubs()
         } else {
             Vec::new()
         };
         let unit_type = |name: &str| {
-            !nested
+            (!nested || program_nested)
                 && is_program_parse()
+                && !inner_symbol(name)
                 && (self
                     .dispatch
                     .parse_composed_packages
@@ -334,11 +348,19 @@ impl Interpreter {
             else {
                 return not_taken(format!("it calls the unit routine {name}, which is not one plain declaration"));
             };
-            let Some((lowered, reached)) = Self::analyze_parse_time_sub(decl, &unit_var, &unit_sub)
+            let Some((lowered, reached)) = Self::analyze_parse_time_sub(decl, &sub_unit_var, &unit_sub)
             else {
                 return not_taken(format!("the unit routine {name} it calls reaches more than the pad"));
             };
             for var in reached.unit_vars {
+                // The run binds one variable per name: a unit variable the
+                // routine reaches that a scope around a nested `BEGIN`
+                // shadows would be that scope's copy.
+                if program_nested && unit.inner_names.iter().any(|inner| *inner == var) {
+                    return not_taken(format!(
+                        "the unit routine {name} reaches {var}, which a scope around it shadows"
+                    ));
+                }
                 if !pad_vars.contains(&var) {
                     pad_vars.push(var);
                 }

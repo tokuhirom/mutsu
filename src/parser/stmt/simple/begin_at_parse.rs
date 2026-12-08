@@ -792,21 +792,21 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         Vec::new()
     };
     // The unit's top-level routines a parse-time install can take: one the
-    // `BEGIN` calls is installed ahead of it (ADR-20166 slice 4).
-    let subs: Vec<(crate::symbol::Symbol, Stmt)> = if nested {
-        Vec::new()
+    // `BEGIN` calls is installed ahead of it (ADR-20166 slice 4), a nested
+    // one's too, unless a scope around it binds the name (ADR-20414).
+    let subs: Vec<(crate::symbol::Symbol, Stmt)> = UNIT_SUB_NAMES.with(|subs| {
+        subs.borrow()
+            .iter()
+            .filter_map(|(name, decl)| decl.as_ref().map(|decl| (*name, (**decl).clone())))
+            .collect()
+    });
+    let (inner_names, inner_symbols) = if nested {
+        (
+            super::begin_scope_vars::inner_scope_names(),
+            super::inner_scope_symbols(),
+        )
     } else {
-        UNIT_SUB_NAMES.with(|subs| {
-            subs.borrow()
-                .iter()
-                .filter_map(|(name, decl)| decl.as_ref().map(|decl| (*name, (**decl).clone())))
-                .collect()
-        })
-    };
-    let inner_names = if nested {
-        super::begin_scope_vars::inner_scope_names()
-    } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     let unit = crate::compile_time_loader::UnitAtParse {
         uses: &uses,
@@ -816,6 +816,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         scope_vars: &scope_vars,
         subs: &subs,
         inner_names: &inner_names,
+        inner_symbols: &inner_symbols,
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
         crate::compile_time_loader::BeginOutcome::Ran(left, value) => {
