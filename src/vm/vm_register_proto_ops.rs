@@ -138,10 +138,14 @@ impl Interpreter {
                     None => Value::TRUE,
                 };
                 let named_arg = Value::pair(trait_name.clone(), argument);
-                let result = loan_env!(
-                    self,
-                    call_trait_mod("trait_mod:<is>", vec![sub_val, named_arg])
-                )?;
+                let dynamics = crate::runtime::RoutineTraitDynamics::new(
+                    if *is_our { "our" } else { "" },
+                    "proto",
+                )
+                .bindings();
+                let result = self.with_trait_dynamics(&dynamics, |vm| {
+                    loan_env!(vm, call_trait_mod("trait_mod:<is>", vec![sub_val, named_arg]))
+                })?;
                 // If the trait_mod returned a modified sub (e.g. with CALL-ME mixed in),
                 // store it in the env so function dispatch can find it.
                 if matches!(result.view(), ValueView::Mixin(..)) {

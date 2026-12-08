@@ -351,7 +351,7 @@ impl Interpreter {
             &decl.body,
             decl.is_rw,
             decl.is_raw,
-            false,
+            super::trait_dynamics::RoutineTraitDynamics::new(if decl.is_our { "our" } else { "" }, if decl.multi { "multi" } else { "" }),
             decl.return_type.as_deref(),
             &decl.custom_traits,
             &def.routine_cell,

@@ -28,11 +28,23 @@ fn return_type_redeclaration(name: &Symbol, previous: &str) -> PError {
 
 use super::super::sub::parse_type_constraint_expr;
 
+/// The scope of a routine declared after `my` / `our` / `state`: a written
+/// `my` is kept apart from a bare `sub f` for `$*SCOPE` (#20471).
+fn written_scope(is_our: bool, is_state: bool) -> crate::ast::SubScope {
+    if is_our {
+        crate::ast::SubScope::Our
+    } else if is_state {
+        crate::ast::SubScope::My
+    } else {
+        crate::ast::SubScope::WrittenMy
+    }
+}
+
 /// Try to dispatch to keyword-based declarations (typed routines, multi, sub, method, etc.)
 /// Returns `None` if no keyword matched (fall through to variable parsing).
 pub(super) fn try_keyword_dispatch(
     rest: &str,
-    _is_state: bool,
+    is_state: bool,
     is_our: bool,
     apply_modifier: bool,
 ) -> Result<Option<(&str, Stmt)>, PError> {
@@ -61,9 +73,7 @@ pub(super) fn try_keyword_dispatch(
                     Some(existing) => return Err(return_type_redeclaration(name, existing)),
                     None => *return_type = Some(routine_type),
                 }
-                if is_our {
-                    *scope = crate::ast::SubScope::Our;
-                }
+                *scope = written_scope(is_our, is_state);
             }
             return Ok(Some((r, stmt)));
         }
@@ -81,9 +91,7 @@ pub(super) fn try_keyword_dispatch(
                     Some(existing) => return Err(return_type_redeclaration(name, existing)),
                     None => *return_type = Some(routine_type),
                 }
-                if is_our {
-                    *scope = crate::ast::SubScope::Our;
-                }
+                *scope = written_scope(is_our, is_state);
             }
             return Ok(Some((r, stmt)));
         }
@@ -170,8 +178,8 @@ pub(super) fn try_keyword_dispatch(
             .map(|r2| ws(r2).map(|(r3, _)| r3).unwrap_or(r2))
             .unwrap_or(r);
         let (r, mut stmt) = sub_decl_body(r, true, false, false)?;
-        if is_our && let Stmt::SubDecl { scope, .. } = &mut stmt {
-            *scope = crate::ast::SubScope::Our;
+        if let Stmt::SubDecl { scope, .. } = &mut stmt {
+            *scope = written_scope(is_our, is_state);
         }
         return Ok(Some((r, stmt)));
     }
@@ -188,8 +196,8 @@ pub(super) fn try_keyword_dispatch(
             .unwrap_or(r);
         let (r, mut stmt) = sub_decl_body(r, false, false, false)?;
         crate::parser::stmt::sub::mark_only(&mut stmt);
-        if is_our && let Stmt::SubDecl { scope, .. } = &mut stmt {
-            *scope = crate::ast::SubScope::Our;
+        if let Stmt::SubDecl { scope, .. } = &mut stmt {
+            *scope = written_scope(is_our, is_state);
         }
         return Ok(Some((r, stmt)));
     }
@@ -206,8 +214,8 @@ pub(super) fn try_keyword_dispatch(
         }
         let (r, _) = ws1(after_sub)?;
         let (r, mut stmt) = sub_decl_body(r, false, false, false)?;
-        if is_our && let Stmt::SubDecl { scope, .. } = &mut stmt {
-            *scope = crate::ast::SubScope::Our;
+        if let Stmt::SubDecl { scope, .. } = &mut stmt {
+            *scope = written_scope(is_our, is_state);
         }
         return Ok(Some((r, stmt)));
     }
@@ -356,7 +364,7 @@ pub(super) fn try_keyword_dispatch(
         } = &mut stmt
         {
             *tok_is_our = is_our;
-            *tok_is_my = !_is_state && !is_our;
+            *tok_is_my = !is_state && !is_our;
         }
         if apply_modifier {
             return parse_statement_modifier(rest, stmt).map(Some);

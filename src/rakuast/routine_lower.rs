@@ -19,7 +19,7 @@ pub(super) fn lower_sub(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
         Some(_) => match leaf_str(node, "scope")?.as_str() {
             "our" => SubScope::Our,
             "anon" => SubScope::Anon,
-            "my" => SubScope::My,
+            "my" => SubScope::WrittenMy,
             _ => return Err(unsupported(node)),
         },
     };
