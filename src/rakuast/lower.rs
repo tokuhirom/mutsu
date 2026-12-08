@@ -5609,6 +5609,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 return Ok(super::negated_set::threaded_negation(left, relation, right));
             }
             let op = infix_token(infix)?;
+            let right = super::mixin_value::lower_right(names, node, infix, right)?;
             let binary = Expr::Binary {
                 left: Box::new(left),
                 op,

@@ -22,6 +22,20 @@ impl Compiler {
     ///
     /// Any other operand compiles as an ordinary expression.
     pub(super) fn compile_mixin_rhs(&mut self, rhs: &Expr) {
+        // `X does R :value(V)`: the role (any expression yielding one) and
+        // its initial value (#20550).
+        if let Expr::Binary {
+            left: role,
+            right: value,
+            form: crate::ast::BinaryForm::MixinValue,
+            ..
+        } = rhs
+        {
+            self.compile_expr(role);
+            self.compile_expr(value);
+            self.code.emit(OpCode::MakeRoleInit);
+            return;
+        }
         let Expr::Call { name, args, .. } = rhs else {
             self.compile_expr(rhs);
             return;

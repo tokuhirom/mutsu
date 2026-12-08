@@ -1494,6 +1494,11 @@ pub(crate) enum BinaryForm {
     /// initializer assignment follows, so the role's `STORE` receives it with
     /// `:INITIALIZE`. Spelled like [`BinaryForm::Infix`] everywhere else.
     DoesDeclInit,
+    /// The right operand of `X does R :value(V)` / `X but R :value(V)`, as
+    /// `R => V`: the role and the value its one attribute starts with, the
+    /// `:value` adverb rakudo's `infix:<does>` / `infix:<but>` take (#20550).
+    /// Only ever the right operand of a `does`/`but` binary.
+    MixinValue,
 }
 
 /// The brackets of an associative [`Expr::Index`] (see its `spelling` field).

@@ -253,6 +253,7 @@ pub(crate) fn structural_expr(input: &str) -> PResult<'_, Expr> {
             let (r, right) = concat_expr(r).map_err(|err| {
                 enrich_expected_error(err, "expected expression after 'but'", r.len())
             })?;
+            let (r, right) = mixin_value_adverb(r, right)?;
             left = Expr::Binary {
                 left: Box::new(left),
                 op: TokenKind::Ident("but".to_string()),
@@ -273,6 +274,7 @@ pub(crate) fn structural_expr(input: &str) -> PResult<'_, Expr> {
             let (r, right) = concat_expr(r).map_err(|err| {
                 enrich_expected_error(err, "expected expression after 'does'", r.len())
             })?;
+            let (r, right) = mixin_value_adverb(r, right)?;
             left = Expr::Binary {
                 left: Box::new(left),
                 op: TokenKind::Ident("does".to_string()),
@@ -415,4 +417,41 @@ pub(crate) fn set_relation_tail<'a>(
         form: Default::default(),
     });
     Ok(Some(r))
+}
+
+/// The `:value(V)` adverb after the right operand of `does` / `but`
+/// (`$obj does R :value($x)`, Trait::Traced's `Tracer::Default`): the value
+/// the role's one attribute starts with, as in `R(V)`. The right operand
+/// becomes `R => V` marked [`crate::ast::BinaryForm::MixinValue`] (#20550).
+/// Any other adverb is left alone: rakudo's `infix:<does>` takes only
+/// `:value`.
+fn mixin_value_adverb(input: &str, role: Expr) -> PResult<'_, Expr> {
+    let (r, _) = ws(input)?;
+    if !r.starts_with(":value") {
+        return Ok((input, role));
+    }
+    let Ok((rest, pair)) = crate::parser::primary::colonpair_expr(r) else {
+        return Ok((input, role));
+    };
+    let Expr::Binary {
+        left: key,
+        op: TokenKind::FatArrow,
+        right: value,
+        ..
+    } = pair
+    else {
+        return Ok((input, role));
+    };
+    if !matches!(key.as_ref(), Expr::Literal(v) if v.to_string_value() == "value") {
+        return Ok((input, role));
+    }
+    Ok((
+        rest,
+        Expr::Binary {
+            left: Box::new(role),
+            op: TokenKind::FatArrow,
+            right: value,
+            form: crate::ast::BinaryForm::MixinValue,
+        },
+    ))
 }

@@ -3427,7 +3427,12 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
         Expr::Binary {
             left, op, right, ..
         } => {
-            Ok(RakuAstNode {
+            // `X does R :value(V)`: the adverb is the infix's (#20550).
+            let (right_node, colonpairs) = match super::mixin_value::view_right(names, right) {
+                Some(parts) => parts?,
+                None => (view_expr(names, right)?, Vec::new()),
+            };
+            let mut node = RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::ApplyInfix,
                 fields: vec![
@@ -3445,9 +3450,16 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
                             op,
                         ),
                     ),
-                    node_field(Some("right"), view_expr(names, right)?),
+                    node_field(Some("right"), right_node),
                 ],
-            })
+            };
+            if !colonpairs.is_empty() {
+                node.fields.push(RakuAstField {
+                    name: Some("colonpairs"),
+                    value: RakuAstFieldValue::List(colonpairs),
+                });
+            }
+            Ok(node)
         }
         // A hyper infix `@a >>+<< @b` -> ApplyInfix(left, MetaInfix::Hyper(
         // [dwim-left,] infix, [dwim-right]), right). mutsu keeps the operator
@@ -6025,7 +6037,7 @@ pub(super) fn colonpair_spelling(
         BinaryForm::ColonPairBracketed => colonpair_value_node(names, expr, false),
         BinaryForm::ColonPairNumber => colonpair_number_expr(names, expr),
         BinaryForm::Infix | BinaryForm::QuotedKey | BinaryForm::CaretPrefix => return None,
-        BinaryForm::DoesDeclInit => return None,
+        BinaryForm::DoesDeclInit | BinaryForm::MixinValue => return None,
     }
     .ok()
 }
