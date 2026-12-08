@@ -57,9 +57,10 @@ fn item_expr_inner(input: &str, mode: ExprMode, allow_assign: bool) -> PResult<'
     };
     let cond = left;
     let (after_q, _) = ws(after_q)?;
-    let (after_then, then_expr) = item_expr(after_q, mode).map_err(|err| {
-        enrich_expected_error(err, "expected then-expression after '??'", after_q.len())
-    })?;
+    let (after_then, then_expr) =
+        super::ternary::as_ternary_then_branch(|| item_expr(after_q, mode)).map_err(|err| {
+            enrich_expected_error(err, "expected then-expression after '??'", after_q.len())
+        })?;
     // A bare identifier in then-position is usually the head of a listop call
     // whose comma args (and possibly the `!!`) were not consumed yet — mirror the
     // top-level `ternary_mode` guard so the caller can retry/report.
