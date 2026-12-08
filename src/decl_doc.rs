@@ -45,7 +45,36 @@ pub(crate) fn normalize_doc_text(raw: &str) -> String {
         .join(" ")
 }
 
+/// rakudo's `RAKUDO_POD_DECL_BLOCK_USER_FORMAT`: when that environment
+/// variable is true, the leading text keeps each `#|` comment's own
+/// formatting -- the comments chomped and the non-empty ones joined by a
+/// newline -- instead of the normalized single line (rakudo's
+/// `LegacyPodify`, `$ast.leading>>.chomp.grep(?*).join("\n")`). `None` when
+/// the variable is not set, or false as Raku reads it (`""`, `"0"`).
+// Cost: O(n), n = total length of `comments`.
+pub(crate) fn leading_user_format<S: AsRef<str>>(comments: &[S]) -> Option<String> {
+    let flag = std::env::var_os("RAKUDO_POD_DECL_BLOCK_USER_FORMAT")?;
+    if flag.is_empty() || flag == "0" {
+        return None;
+    }
+    Some(
+        comments
+            .iter()
+            .map(|c| c.as_ref().trim_end_matches(['\n', '\r']))
+            .filter(|c| !c.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
 impl DeclDoc {
+    /// The leading text `Pod::Block::Declarator` carries: [`Self::leading`],
+    /// or the comments as written under [`leading_user_format`].
+    pub(crate) fn leading_text(&self) -> Option<String> {
+        let leading = self.leading.as_ref()?;
+        Some(leading_user_format(&self.leading_lines).unwrap_or_else(|| leading.clone()))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.leading.is_none() && self.trailing.is_none()
     }
