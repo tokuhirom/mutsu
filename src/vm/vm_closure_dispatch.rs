@@ -2186,10 +2186,16 @@ impl Interpreter {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {
                 // For closures, absorb `return` — don't re-propagate as error.
-                let base_val = explicit_return.unwrap_or(ret_val);
+                // It still reaches the finalizer as a `return`: a definite
+                // return value (`sub (--> False) { if $x { return True } }`)
+                // replaces only a body that falls off its end (#20536).
+                let result = match explicit_return {
+                    Some(value) => Err(RuntimeError::return_signal(value)),
+                    None => Ok(ret_val),
+                };
                 loan_env!(
                     self,
-                    finalize_return_with_spec(Ok(base_val), effective_return_spec.as_deref())
+                    finalize_return_with_spec(result, effective_return_spec.as_deref())
                 )
             }
             Err(e) => Err(e),
