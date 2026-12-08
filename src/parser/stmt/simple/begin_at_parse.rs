@@ -819,7 +819,19 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
         crate::compile_time_loader::BeginOutcome::Ran(left, value) => {
-            note_left_values(&left);
+            // A nested one wrote into copies of the variables of the scopes
+            // around it, which a later `BEGIN` there starts from; the rest
+            // are the unit's.
+            if nested {
+                let (inner, unit_left): (Vec<_>, Vec<_>) = left
+                    .iter()
+                    .cloned()
+                    .partition(|(name, _)| inner_names.iter().any(|inner| inner == name));
+                super::begin_scope_vars::note_scope_left_values(&inner);
+                note_left_values(&unit_left);
+            } else {
+                note_left_values(&left);
+            }
             // `BEGIN my $x = EXPR` declares `$x` in the unit: the prologue
             // declares it with the value `EXPR` gave (ADR-18342 D5).
             // A scalar it declares with no initializer holds its default,
