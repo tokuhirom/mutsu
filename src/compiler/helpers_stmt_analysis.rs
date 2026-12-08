@@ -165,17 +165,8 @@ impl Compiler {
     /// names it apart and the import keeps the registry path for it.
     // Cost: O(s log s), s = statements of the block.
     pub(crate) fn block_multi_names(stmts: &[Stmt]) -> Vec<String> {
-        let mut names: Vec<String> = stmts
-            .iter()
-            .filter_map(|stmt| match stmt {
-                Stmt::SubDecl {
-                    name, multi: true, ..
-                }
-                | Stmt::ProtoDecl { name, .. } => Some(name.resolve()),
-                _ => None,
-            })
-            .filter(|name| !name.contains(":<") || Self::is_user_only_operator(name))
-            .collect();
+        let mut names: Vec<String> = Vec::new();
+        Self::collect_block_multi_names(stmts, &mut names);
         names.sort();
         names.dedup();
         names
@@ -225,7 +216,7 @@ impl Compiler {
     /// Whether the operator routine `name` is a user operator that is no
     /// built-in one, whose imported multi family binds in a block's set.
     // Cost: O(m), m = bytes of `name`.
-    fn is_user_only_operator(name: &str) -> bool {
+    pub(super) fn is_user_only_operator(name: &str) -> bool {
         !crate::lexical_builtin_op::binds_lexically(name)
             && crate::runtime::Interpreter::lexically_bindable_operator(name)
     }
