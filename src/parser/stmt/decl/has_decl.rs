@@ -525,6 +525,16 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
         rest
     };
 
+    // A parenthesized suffix right after the name (`has Code %.behaviors(Str)`,
+    // Test::Lab): rakudo accepts it on an attribute of any sigil and
+    // discards it (`%.b(Int)` keeps the `Str(Any)` key type). It is still
+    // parsed as an expression list, so its brackets and quotes balance
+    // (#20552).
+    let rest = match rest.strip_prefix('(') {
+        Some(inner) => super::attr_paren_suffix::end(inner)?,
+        None => rest,
+    };
+
     let (mut rest, _) = ws(rest)?;
 
     // `of` type constraint can appear before `is` traits: `has $.a of Int is rw`
