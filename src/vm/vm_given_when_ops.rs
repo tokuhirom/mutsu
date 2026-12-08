@@ -609,10 +609,17 @@ impl Interpreter {
         let body_start = *ip + 1;
         let end = body_end as usize;
         // A condition that is already a Bool (`when $n < 0`) decides the
-        // clause by itself: `Bool.ACCEPTS` answers the Bool and never reads the
-        // topic, so neither the topic lookup nor the smartmatch runs.
+        // clause by itself: `Bool.ACCEPTS` answers the Bool, so no smartmatch
+        // runs. The topic is still read, as rakudo reads it once per clause: a
+        // `Proxy` topic's FETCH runs.
         let matches = match cond_val.view() {
-            ValueView::Bool(b) => b,
+            ValueView::Bool(b) => {
+                let topic = self.when_topic(code);
+                if topic.is_proxy_value() {
+                    self.fetch_proxy_operand(topic)?;
+                }
+                b
+            }
             _ => self.when_condition_matches(code, &cond_val, matcher_kind)?,
         };
 

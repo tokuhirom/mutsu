@@ -5,27 +5,36 @@ use crate::opcode::WhenMatcherKind;
 // (which runs the clause around it), which is over the 500-line guideline.
 
 impl Interpreter {
+    /// The topic a `when` clause matches: the compiled topic slot when the
+    /// chunk has one (a `for` loop keeps its element there while the env's
+    /// `_` may still hold the caller's topic), else the env's `$_`, read
+    /// through a `given $x` cell (#19585).
+    // Cost: O(l), l = the chunk's local names (the `_` slot lookup).
+    pub(super) fn when_topic(&self, code: &CompiledCode) -> Value {
+        let topic = self
+            .find_local_slot(code, "_")
+            .map(|slot| self.locals[slot].clone())
+            .or_else(|| self.env().get_sym(crate::symbol::wk::topic()).cloned())
+            .unwrap_or(Value::NIL);
+        if topic.is_container_ref() {
+            topic.deref_container()
+        } else {
+            topic
+        }
+    }
+
     /// Whether the topic matches a `when` clause's (non-Bool) condition
     /// `cond_val`: a Whatever, a callable called with the topic, or a
     /// smartmatch. A Bool condition never gets here (`exec_when_op`).
-    // Cost: O(1) plus the smartmatch or the callable's call.
+    // Cost: O(l) for the topic (`when_topic`), plus the smartmatch or the
+    // callable's call.
     pub(super) fn when_condition_matches(
         &mut self,
         code: &CompiledCode,
         cond_val: &Value,
         matcher_kind: WhenMatcherKind,
     ) -> Result<bool, RuntimeError> {
-        let topic_snapshot = self
-            .find_local_slot(code, "_")
-            .map(|slot| self.locals[slot].clone())
-            .or_else(|| self.env().get_sym(crate::symbol::wk::topic()).cloned())
-            .unwrap_or(Value::NIL);
-        // A `given $x` topic is `$x`'s cell (#19585); `when` matches the value.
-        let topic_snapshot = if topic_snapshot.is_container_ref() {
-            topic_snapshot.deref_container()
-        } else {
-            topic_snapshot
-        };
+        let topic_snapshot = self.when_topic(code);
 
         // `when 2` numifies the topic as `~~ 2` does (#16750); `when *` arrives
         // as `Num(Inf)` and is not a literal number.

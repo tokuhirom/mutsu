@@ -1,9 +1,9 @@
 use Test;
 
 # A `when` whose condition is already a Bool (`when $n < 0`) is decided by
-# that Bool: `Bool.ACCEPTS` answers itself and never reads the topic (#19680).
+# that Bool: `Bool.ACCEPTS` answers itself, so no smartmatch runs (#19680).
 
-plan 9;
+plan 10;
 
 sub classify($n) {
     given $n {
@@ -30,3 +30,9 @@ ok $seq ~~ True, 'a lazy map smartmatched against True is True';
 is $calls, 0, 'smartmatching against a Bool runs no map callback';
 nok any(1, 2) ~~ False, 'a junction against False does not autothread';
 ok Any ~~ True, 'a type object against True is True';
+
+# The topic is still read once per clause: a Proxy topic is FETCHed (rakudo).
+my $fetches = 0;
+my $p := Proxy.new(FETCH => { $fetches++; 3 }, STORE => -> $, $ { });
+given $p { when False { }; when False { } }
+is $fetches, 2, 'each Bool when clause reads a Proxy topic once';
