@@ -64,6 +64,11 @@ thread_local! {
     /// rakudo declares it while it parses the `require` (ADR-20414 A2).
     static UNIT_REQUIRE_STUBS: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// The unit's top-level `our` variables in [`UNIT_VARS`]: their pad
+    /// container is the `GLOBAL` stash entry, which stays published once a
+    /// parse-time `BEGIN` reached it (ADR-20414 B1).
+    static UNIT_OUR_VARS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -127,6 +132,13 @@ pub(in crate::parser) fn unit_declares_nothing() -> bool {
 pub(in crate::parser) fn unit_pad_models_declarations(composed: &dyn Fn(&str) -> bool) -> bool {
     !UNIT_PAD_UNMODELLED.with(std::cell::Cell::get)
         && UNIT_DECLARED_TYPES.with(|types| types.borrow().iter().all(|ty| composed(ty)))
+}
+
+/// Whether the unit's top-level variable `name` (the compiler's name) is an
+/// `our` variable of `GLOBAL` (see [`UNIT_OUR_VARS`]).
+// Cost: O(o), o = the unit's `our` variables.
+pub(in crate::parser) fn unit_our_var(name: &str) -> bool {
+    UNIT_OUR_VARS.with(|ours| ours.borrow().iter().any(|var| var == name))
 }
 
 /// The stub packages of the unit's statically named top-level `require`s so
@@ -318,6 +330,32 @@ pub(super) fn plain_dynamic_var_decl_name(stmt: &Stmt) -> Option<&String> {
     plain_var_decl_name(&undynamic).is_some().then_some(name)
 }
 
+/// The name of the plain `our` variable `stmt` declares in `GLOBAL` (`our $x`
+/// at the top level of a unit outside any package), if it is one: plain but
+/// for its scope ([`plain_var_decl_name`]). The unit pad holds its stash
+/// container in its static state, which the unit's declaration adopts
+/// (ADR-20414 B1).
+// Cost: O(1) besides the copy of the declaration.
+fn plain_our_var_decl_name(stmt: &Stmt) -> Option<&String> {
+    let Stmt::VarDecl {
+        name, is_our: true, ..
+    } = stmt
+    else {
+        return None;
+    };
+    // TODO: an `our %h` too, once a hash element store through a routine the
+    // loader installed reaches the pad's hash rather than a copy of it (the
+    // same store on a `my %h` loses its write today, #20485).
+    if super::statement_package().is_some() || name.starts_with('%') {
+        return None;
+    }
+    let mut mine = stmt.clone();
+    if let Stmt::VarDecl { is_our, .. } = &mut mine {
+        *is_our = false;
+    }
+    plain_var_decl_name(&mine).is_some().then_some(name)
+}
+
 /// Note `stmt`, a finished statement of the unit's top level, if it declares
 /// a plain `my` variable a parse-time `BEGIN` may reach
 /// ([`plain_var_decl_name`]).
@@ -358,8 +396,9 @@ fn note_unit_var(stmt: &Stmt) {
         }
         return;
     }
-    let (name, start) = if let Some(name) =
-        plain_var_decl_name(stmt).or_else(|| plain_dynamic_var_decl_name(stmt))
+    let (name, start) = if let Some(name) = plain_var_decl_name(stmt)
+        .or_else(|| plain_dynamic_var_decl_name(stmt))
+        .or_else(|| plain_our_var_decl_name(stmt))
     {
         (name.clone(), None)
     } else if let Some((name, start)) = typed_scalar_pad_container(stmt) {
@@ -367,6 +406,13 @@ fn note_unit_var(stmt: &Stmt) {
     } else {
         return;
     };
+    UNIT_OUR_VARS.with(|ours| {
+        let mut ours = ours.borrow_mut();
+        ours.retain(|var| *var != name);
+        if plain_our_var_decl_name(stmt).is_some() {
+            ours.push(name.clone());
+        }
+    });
     UNIT_VARS.with(|vars| {
         let mut vars = vars.borrow_mut();
         // A redeclaration is a new variable.
@@ -779,6 +825,7 @@ pub(in crate::parser) fn take_parse_time_uses() -> ParseTimeUnitState {
         UNIT_PAD_UNMODELLED.with(|flag| flag.replace(false)),
         UNIT_DECLARED_TYPES.with(|types| std::mem::take(&mut *types.borrow_mut())),
         UNIT_REQUIRE_STUBS.with(|stubs| std::mem::take(&mut *stubs.borrow_mut())),
+        UNIT_OUR_VARS.with(|ours| std::mem::take(&mut *ours.borrow_mut())),
     )
 }
 
@@ -792,13 +839,15 @@ pub(in crate::parser) type ParseTimeUnitState = (
     bool,
     Vec<String>,
     Vec<String>,
+    Vec<String>,
 );
 
 /// Put back what [`take_parse_time_uses`] returned.
 // Cost: O(1).
 pub(in crate::parser) fn restore_parse_time_uses(
-    (uses, vars, sub_names, declared, declared_symbols, unmodelled, types, stubs): ParseTimeUnitState,
+    (uses, vars, sub_names, declared, declared_symbols, unmodelled, types, stubs, ours): ParseTimeUnitState,
 ) {
+    UNIT_OUR_VARS.with(|saved| *saved.borrow_mut() = ours);
     UNIT_REQUIRE_STUBS.with(|saved| *saved.borrow_mut() = stubs);
     UNIT_PAD_UNMODELLED.with(|saved| saved.set(unmodelled));
     UNIT_DECLARED_TYPES.with(|saved| *saved.borrow_mut() = types);
