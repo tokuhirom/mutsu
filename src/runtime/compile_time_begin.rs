@@ -274,6 +274,22 @@ impl Interpreter {
         {
             return BeginOutcome::NotTaken;
         }
+        // A `use` ahead of it that imports an operator changes what the
+        // body's operators mean, which a parse-time run does not apply yet
+        // (a `proto` shadowing the core operator still falls back to it).
+        // TODO: apply the operator scope the import opens to the parse-time
+        // fragment too (#20510); until then such a `BEGIN` waits for the
+        // prologue, which gives rakudo's answer.
+        let imports_operator = |use_stmt: &Stmt| {
+            matches!(use_stmt, Stmt::Use { imports, .. } if imports.iter().any(|name| {
+                ["infix:", "prefix:", "postfix:", "circumfix:", "postcircumfix:"]
+                    .iter()
+                    .any(|category| name.starts_with(category))
+            }))
+        };
+        if !nested && is_program_parse() && uses.iter().any(imports_operator) {
+            return BeginOutcome::NotTaken;
+        }
         // The program's own routines it calls, and the ones those call, are
         // installed first, as rakudo has installed each by the time its parser
         // goes on (ADR-20166 slice 4); the unit adopts them
