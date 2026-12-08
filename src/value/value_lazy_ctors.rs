@@ -12,6 +12,7 @@ impl LazyList {
     pub(crate) fn new_cached(items: Vec<Value>) -> Self {
         Self {
             fixtures: None,
+            origin: None,
             body: Vec::new(),
             env: crate::env::Env::new(),
             cache: Mutex::new(Some(items)),
@@ -51,6 +52,7 @@ impl LazyList {
     pub(crate) fn new_sequence(seeds: Vec<Value>, spec: SequenceSpec) -> Self {
         Self {
             fixtures: None,
+            origin: None,
             body: Vec::new(),
             env: crate::env::Env::new(),
             cache: Mutex::new(Some(seeds.clone())),
@@ -79,6 +81,7 @@ impl LazyList {
     pub(crate) fn new_scan(spec: ScanSpec) -> Self {
         Self {
             fixtures: None,
+            origin: None,
             body: Vec::new(),
             env: crate::env::Env::new(),
             cache: Mutex::new(Some(Vec::new())),
@@ -111,6 +114,7 @@ impl LazyList {
     pub(crate) fn new_closure_sequence(seeds: Vec<Value>, state: ClosureSeqState) -> Self {
         Self {
             fixtures: None,
+            origin: None,
             body: Vec::new(),
             env: crate::env::Env::new(),
             cache: Mutex::new(Some(seeds.clone())),
@@ -142,6 +146,7 @@ impl LazyList {
     pub(crate) fn new_cat_pull(cat: Value, mode: crate::value::CatPullMode) -> Self {
         Self {
             fixtures: None,
+            origin: None,
             body: Vec::new(),
             env: crate::env::Env::new(),
             cache: Mutex::new(Some(Vec::new())),

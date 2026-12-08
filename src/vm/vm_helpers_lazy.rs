@@ -1463,15 +1463,8 @@ impl Interpreter {
         // Private compunit routines are resolved from the executing unit, not
         // the consuming caller's unit.
         let saved_unit = list
-            .env
-            .get("__mutsu_gather_unit")
-            .and_then(|value| match value.view() {
-                ValueView::Str(unit) => Some(std::mem::replace(
-                    &mut self.current_unit,
-                    crate::symbol::Symbol::intern(unit.as_str()),
-                )),
-                _ => None,
-            });
+            .origin
+            .map(|origin| std::mem::replace(&mut self.current_unit, origin.unit));
         // A bare (unqualified) call in the body resolves against
         // `current_package` at run time — restore it to the package the
         // gather was WRITTEN in, not the consuming caller's (see

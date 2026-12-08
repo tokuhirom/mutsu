@@ -505,6 +505,7 @@ pub(crate) fn permutations(target: &Value, args: &[Value]) -> Option<Result<Valu
         let factorial = crate::builtins::functions::factorial_bigint(items.len() as u64);
         let ll = crate::value::LazyList {
             fixtures: None,
+            origin: None,
             body: Vec::new(),
             env: crate::env::Env::new(),
             cache: std::sync::Mutex::new(None),

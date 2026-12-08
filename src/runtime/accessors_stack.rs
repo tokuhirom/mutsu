@@ -1500,18 +1500,18 @@ impl Interpreter {
     }
 
     /// Switch `current_package` to the package a gather body was WRITTEN in
-    /// (`__mutsu_gather_package`, captured by `exec_make_gather_op`), and hand
-    /// back the caller's own package to restore once the pull is done.
-    /// `None` when the env carries no such marker (an `EVAL`-built gather, or
-    /// one predating this capture) — the caller then leaves `current_package`
-    /// untouched, exactly as it did before this existed.
-    pub(crate) fn enter_gather_package(&mut self, list_env: &crate::env::Env) -> Option<String> {
-        let pkg = match list_env.get("__mutsu_gather_package")?.view() {
-            ValueView::Str(pkg) => pkg.as_str().to_string(),
-            _ => return None,
-        };
-        let saved = self.current_package();
-        self.set_current_package(pkg);
+    /// ([`crate::value::GatherOrigin::package`]), and hand back the caller's
+    /// own package to restore once the pull is done. A bare call in the body
+    /// resolves against `current_package` at run time, but the body is pulled
+    /// lazily, possibly from another package: a `gather { helper() }` written
+    /// in a class method whose `sub helper` is lexical to the class body must
+    /// still find it (Concurrent::Trie's `entries` gather). `None` for a list
+    /// with no origin (an `EVAL`-built gather): `current_package` stays.
+    // Cost: O(1).
+    pub(crate) fn enter_gather_package(&mut self, list: &crate::value::LazyList) -> Option<Symbol> {
+        let origin = list.origin?;
+        let saved = self.current_package_sym();
+        self.set_current_package_sym(origin.package);
         Some(saved)
     }
 
@@ -1520,7 +1520,7 @@ impl Interpreter {
     // Cost: O(1) amortized.
     pub(crate) fn enter_gather_scope(&mut self, list: &crate::value::LazyList) -> GatherScope {
         GatherScope {
-            package: self.enter_gather_package(&list.env),
+            package: self.enter_gather_package(list),
             fixtures_mark: list
                 .fixtures
                 .clone()
@@ -1536,7 +1536,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn leave_gather_scope(&mut self, scope: GatherScope) {
         if let Some(pkg) = scope.package {
-            self.set_current_package(pkg);
+            self.set_current_package_sym(pkg);
         }
         if let Some(mark) = scope.fixtures_mark {
             self.routine_stack.truncate_fixtures(mark);
@@ -1855,7 +1855,7 @@ impl Drop for CurrentPackageGuard {
 /// What [`Interpreter::enter_gather_scope`] changed, for
 /// [`Interpreter::leave_gather_scope`] to put back.
 pub(crate) struct GatherScope {
-    package: Option<String>,
+    package: Option<Symbol>,
     fixtures_mark: Option<usize>,
 }
 

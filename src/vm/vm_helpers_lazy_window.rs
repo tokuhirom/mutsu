@@ -30,15 +30,8 @@ impl Interpreter {
         // See `force_lazy_list_vm`: the body's `samewith` is lexical.
         let pushed_samewith = self.push_captured_samewith_context(&list.env);
         let saved_unit = list
-            .env
-            .get("__mutsu_gather_unit")
-            .and_then(|value| match value.view() {
-                ValueView::Str(unit) => Some(std::mem::replace(
-                    &mut self.current_unit,
-                    crate::symbol::Symbol::intern(unit.as_str()),
-                )),
-                _ => None,
-            });
+            .origin
+            .map(|origin| std::mem::replace(&mut self.current_unit, origin.unit));
         // See `force_lazy_list_vm`: restore the package the gather was
         // WRITTEN in for the duration of this (possibly resumed) pull.
         let gather_scope = self.enter_gather_scope(list);

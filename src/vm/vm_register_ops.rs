@@ -343,25 +343,6 @@ impl Interpreter {
                 }
             }
             env.insert("__mutsu_lazylist_from_gather".to_string(), Value::TRUE);
-            env.insert(
-                "__mutsu_gather_unit".to_string(),
-                Value::str(self.current_unit.as_str().to_string()),
-            );
-            // A bare (unqualified) call inside the body resolves against
-            // `current_package` at RUN time, but the body is pulled lazily —
-            // possibly long after this frame (and its package) has returned
-            // control to a caller in a different package. Capture it here and
-            // restore it for the duration of every pull (`force_lazy_list_vm`/
-            // `force_lazy_list_vm_n`), the same way `__mutsu_gather_unit`
-            // already does for compunit-private routine lookup. Without this,
-            // a `gather { helper() }` written inside a class method whose
-            // `sub helper` is lexical to that class body died with "Unknown
-            // function: helper" as soon as it was pulled from outside the
-            // class (Concurrent::Trie's `entries` gather, ecosystem sweep).
-            env.insert(
-                "__mutsu_gather_package".to_string(),
-                Value::str(self.current_package()),
-            );
             // A `samewith` in the body redispatches the routine the gather was
             // WRITTEN in, but the body runs after that routine has returned and
             // its dynamic dispatch frame has been popped. Capture the context
@@ -407,13 +388,15 @@ impl Interpreter {
             let (compiled_code, compiled_fns) = self.compile_gather_body_cached(&analysis_cc, body);
             // Record the compunit the `gather` is written in: pulled later by a
             // caller of another unit, its body must still see what this one imports.
-            let mut env = env;
-            env.insert_sym(
-                crate::meta_ns::MetaNs::GatherUnit.key(crate::symbol::Symbol::intern("unit")),
-                Value::str(self.executing_unit_sym().resolve()),
-            );
             let list = LazyList {
                 fixtures: self.capture_fixtures(),
+                // Where the body was written; every pull restores it
+                // (`enter_gather_scope`, `enter_gather_defining_unit`).
+                origin: Some(crate::value::GatherOrigin {
+                    unit: self.current_unit,
+                    defining_unit: self.executing_unit_sym(),
+                    package: self.current_package_sym(),
+                }),
                 body: body.clone(),
                 env,
                 cache: std::sync::Mutex::new(None),

@@ -15,6 +15,7 @@ impl Clone for LazyList {
     fn clone(&self) -> Self {
         Self {
             fixtures: None,
+            origin: self.origin,
             body: self.body.clone(),
             env: self.env.clone(),
             cache: Mutex::new(self.cache.lock().unwrap().clone()),

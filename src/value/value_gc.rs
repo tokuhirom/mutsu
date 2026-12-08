@@ -1013,6 +1013,7 @@ mod tests {
     fn sub_capturing(env: crate::env::Env, id: u64) -> SubData {
         SubData {
             fixtures: None,
+            origin: None,
             package: crate::symbol::Symbol::intern("GLOBAL"),
             name: crate::symbol::Symbol::intern("__gc_test__"),
             params: crate::value::empty_params(),
