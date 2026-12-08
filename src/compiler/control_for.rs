@@ -866,8 +866,8 @@ impl Compiler {
         // closure's `&?BLOCK` (a loop inside `start { }` or a block) nor a
         // `CATCH` region in the body changes what it names (#20449). Nested
         // closures compile with their own compiler and keep their own.
-        let block_magic_shadowed = block_callable_local
-            .map(|slot| self.local_map.insert("&?BLOCK".to_string(), slot));
+        let block_magic_shadowed =
+            block_callable_local.map(|slot| self.local_map.insert("&?BLOCK".to_string(), slot));
         if collect {
             // The `ForLoop` opcode brackets this body with
             // `push_loop_local_scope`/`pop_loop_local_scope` just like the
