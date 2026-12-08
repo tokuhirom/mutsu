@@ -526,6 +526,7 @@ pub(crate) mod vm_package_body_lexicals;
 mod vm_package_containers;
 mod vm_package_namespaces;
 pub(crate) mod vm_package_scope;
+mod vm_bareword_alias;
 mod vm_package_traits;
 mod vm_pair_ops;
 mod vm_param_values;
