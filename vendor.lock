@@ -18,7 +18,7 @@
 #
 # Format: tab-separated. Columns:
 #   name              dir               url                                          branch   commit                                     date
-roast	roast	https://github.com/Raku/roast.git	master	3821e5926ebd94687a8cd1a9b3c555fee1411f4a	2026-11-25
+roast	roast	https://github.com/Raku/roast.git	master	9d4a9873ce59181809ab05b9b60995bbcb9d1430	2026-12-06
 raku-doc	raku-doc	https://github.com/Raku/doc.git	main	3c05575017ee2e531b933ee8cf0e42cd64210d8c	2026-12-01
 old-design-docs	old-design-docs	https://github.com/Raku/old-design-docs.git	master	1c4e6039a116421c7dbd36c56c34d3f774dcaf8f	2025-06-08
 rakudo	vendor/rakudo	https://github.com/rakudo/rakudo.git	main	ac36b306d81cd398fe9c3e117c3b5ba8d1361439	2026-12-07	src/core.c/RakuAST/Deparse.rakumod,lib/RakuAST/Deparse/Highlight.rakumod,lib/RakuAST/Deparse/Highlight/CORE.rakumod

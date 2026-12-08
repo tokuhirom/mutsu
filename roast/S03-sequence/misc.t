@@ -1,5 +1,5 @@
 use Test;
-plan 32;
+plan 33;
 
 is ("fom" ... /foo/), "fom fon foo", "can use regex for endpoint without it being confused for closure";
 
@@ -133,6 +133,11 @@ is-deeply (<a b c>, *.reverse ... *)[5], <c b a>.Seq,
 # https://github.com/rakudo/rakudo/issues/2920
 {
     lives-ok { (0, { $_ == 1 ?? die ‘ouch!’ !! $_ + 1 } ... 99999).is-lazy }, 'A sequence with a block and an end value does not iterate the whole sequence to recognize it as non-lazy';
+}
+
+# https://github.com/rakudo/rakudo/issues/6972
+{
+    is "foo".comb.rotate(0).join, "foo", 'rotate(0) does not consume a Seq';
 }
 
 # vim: expandtab shiftwidth=4
