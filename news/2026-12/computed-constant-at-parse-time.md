@@ -11,6 +11,5 @@ rakudo.
 
 A constant bound to a variable, a type alias, and a constant in a nested scope
 or a package body still take the prologue path (a role body's value-form
-`BEGIN` is #20555). A regex value a parse-time `BEGIN` or `constant` computes
-now also round-trips through the RakuAST frontend (`my $r = BEGIN rx/a/` used to
-fail the compile).
+`BEGIN` is #20555), as does one whose initializer writes a regex, whose value
+the RakuAST frontend cannot spell as a literal yet (#20558).
