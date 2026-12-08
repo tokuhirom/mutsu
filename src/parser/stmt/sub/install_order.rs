@@ -53,9 +53,15 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
 /// Whether `name` is an operator's categorical routine name (`infix:<+>`).
 // Cost: O(1).
 fn is_operator_routine_name(name: &str) -> bool {
-    ["infix:", "prefix:", "postfix:", "circumfix:", "postcircumfix:"]
-        .iter()
-        .any(|category| name.starts_with(category))
+    [
+        "infix:",
+        "prefix:",
+        "postfix:",
+        "circumfix:",
+        "postcircumfix:",
+    ]
+    .iter()
+    .any(|category| name.starts_with(category))
 }
 
 /// Note a `proto` declaration the parser has reached (see the module docs);
