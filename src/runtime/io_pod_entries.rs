@@ -99,8 +99,9 @@ impl Interpreter {
                 break;
             }
             if trimmed.is_empty() {
-                // Blank line: include it if the next non-blank line has the same
-                // base indentation. Peek ahead.
+                // Blank line: include it if the next non-blank line is at the
+                // base indentation or deeper (rakudo keeps collecting code then).
+                // Peek ahead.
                 let mut peek = idx + 1;
                 while peek < lines.len() && lines[peek].trim().is_empty() {
                     peek += 1;
@@ -109,7 +110,7 @@ impl Interpreter {
                     let next_trimmed = lines[peek].trim_start();
                     if !next_trimmed.is_empty() {
                         let next_indent = lines[peek].len() - next_trimmed.len();
-                        if next_indent == base_indent {
+                        if next_indent >= base_indent {
                             // Include the blank line(s) and continue
                             code_lines.push("");
                             idx += 1;
@@ -247,39 +248,70 @@ impl Interpreter {
         line.len() - line.trim_start().len()
     }
 
-    /// Whether a directive moves the enclosing block's *virtual margin* -- the
-    /// indentation an implicit code block must exceed (rakudo's `$*VMARGIN`).
-    ///
-    /// rakudo resets it to the directive's own indentation for every block
-    /// whose body is ordinary Pod text: `=head1`, `=item`, `=defn`, an
-    /// arbitrary named block, and the `=for` form of each. The verbatim and
-    /// structural directives leave it alone: `=begin`/`=end` (a delimited
-    /// block keeps its own margin), `=comment`, `=config`, `=code` and
-    /// `=table`, abbreviated or `=for`. So after an indented `    =head1 X`,
-    /// a following paragraph at that same indentation is a `Para`, not a
-    /// `Code` block.
-    // Cost: O(1).
-    fn pod_directive_sets_vmargin(directive: &str, rest: &str) -> bool {
-        let block = if directive == "for" {
+    /// The *current whitespace* after a directive's block: rakudo's
+    /// `interpret-implicit-code-blocks` (RakuAST) sets it to the sub-block's
+    /// `leading-whitespace`, the indentation of its first paragraph once the
+    /// block's own margin is stripped, added here to `block_margin` (the
+    /// enclosing block's margin) to stay in absolute columns. An abbreviated
+    /// block whose text follows on the same line (`=head1 X`), a block whose
+    /// body is itself read for implicit code (`=item`, `=pod`, ...)
+    /// and a block with no body start a fresh margin (`=defn` does not: its
+    /// first line is the verbatim term); `=for head1` followed
+    /// by a line indented 4 deeper sets it 4 deeper. `=end` and `=config`
+    /// leave it as it is (`None`).
+    // Cost: O(k + n), k = lines scanned to the block's first body line,
+    // n = length of `rest`.
+    fn pod_directive_current_ws(
+        lines: &[&str],
+        idx: usize,
+        directive: &str,
+        rest: &str,
+        block_margin: usize,
+    ) -> Option<usize> {
+        if matches!(directive, "end" | "config" | "") {
+            return None;
+        }
+        let delimited = matches!(directive, "begin" | "for");
+        let block = if delimited {
             rest.split_whitespace().next().unwrap_or_default()
         } else {
             directive
         };
-        !matches!(
-            block,
-            "begin" | "end" | "comment" | "config" | "code" | "table" | ""
-        )
+        if !delimited && !rest.trim().is_empty() {
+            return Some(block_margin);
+        }
+        if Self::parse_item_level(block).is_some()
+            || matches!(
+                block,
+                "pod" | "rakudoc" | "nested" | "section" | "cell"
+            )
+        {
+            return Some(block_margin);
+        }
+        let directive_indent = Self::pod_line_indent(lines[idx]);
+        let mut first = idx + 1;
+        if directive == "begin" {
+            while first < lines.len() && lines[first].trim().is_empty() {
+                first += 1;
+            }
+        }
+        let Some(line) = lines.get(first).filter(|l| !l.trim().is_empty()) else {
+            return Some(block_margin);
+        };
+        let relative = Self::pod_line_indent(line).saturating_sub(directive_indent);
+        Some(block_margin + relative)
     }
 
-    /// `vmargin` is the indentation of the delimited block's `=begin` line: an
-    /// indented line in its body is an implicit code block only when it is
-    /// indented further than that (or than the last margin-setting directive).
+    /// `vmargin` is the indentation of the delimited block's `=begin` line, the
+    /// block's margin; the loop reuses it as the *current whitespace* an
+    /// implicit code block is told apart by (see `pod_directive_current_ws`).
     pub(crate) fn collect_pod_entries(
         lines: &[&str],
         mut idx: usize,
         end_target: Option<&str>,
         mut vmargin: usize,
     ) -> (Vec<Value>, usize) {
+        let block_margin = vmargin;
         let mut entries = Vec::new();
         while idx < lines.len() {
             let trimmed = lines[idx].trim_start();
@@ -288,8 +320,10 @@ impl Interpreter {
                 continue;
             }
             if let Some((directive, rest)) = Self::active_pod_directive(lines[idx], end_target) {
-                if Self::pod_directive_sets_vmargin(directive, rest) {
-                    vmargin = Self::pod_line_indent(lines[idx]);
+                if let Some(ws) =
+                    Self::pod_directive_current_ws(lines, idx, directive, rest, block_margin)
+                {
+                    vmargin = ws;
                 }
                 if directive == "end" {
                     let target = rest.split_whitespace().next().unwrap_or_default();
@@ -595,7 +629,15 @@ impl Interpreter {
             let indent = lines[idx].len() - lines[idx].trim_start().len();
             let allows_code_blocks = matches!(end_target, Some("pod"))
                 || end_target.is_some_and(|t| Self::parse_item_level(t).is_some());
-            if indent > vmargin && allows_code_blocks {
+            // rakudo's `interpret-implicit-code-blocks`: a paragraph at the
+            // current whitespace is text; any other indented one is code and
+            // becomes the current whitespace; one at the block's margin (or
+            // less) is text and resets it.
+            let is_code = allows_code_blocks && indent != vmargin && indent > block_margin;
+            if allows_code_blocks && indent != vmargin {
+                vmargin = indent.max(block_margin);
+            }
+            if is_code {
                 let (code, next_idx) = Self::collect_pod_code_block(lines, idx, end_target);
                 entries.push(code);
                 idx = next_idx.max(idx + 1);

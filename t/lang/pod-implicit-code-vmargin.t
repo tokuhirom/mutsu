@@ -1,11 +1,15 @@
 use Test;
 
-# An indented paragraph inside `=begin pod` is an implicit code block only
-# when it is indented further than the *virtual margin* -- the indentation
-# of the last text-bearing directive (rakudo's `$*VMARGIN`). Found through
-# Pod::To::HTML's t/020-code.t.
+# An indented paragraph inside `=begin pod` is an implicit code block unless
+# it sits at the *current whitespace*: rakudo's (RakuAST)
+# `interpret-implicit-code-blocks` sets that to a nested block's
+# `leading-whitespace` -- the indentation of the block's first paragraph once
+# its own margin is stripped -- and to each paragraph's own indentation as it
+# goes. So an abbreviated `    =head1 X` (text on the same line) starts afresh
+# and a following indented paragraph is code, while `    =for head1` with
+# its text indented further moves it (roast S26-documentation/04-code.t).
 
-plan 8;
+plan 10;
 
 sub shape($block) {
     $block.contents.map({ .^name.subst('Pod::Block::', '') ~ ':' ~ .contents.join('|') }).List
@@ -20,9 +24,9 @@ A
 
         C deeper
 =end pod
-is-deeply shape($=pod[0])[2, 3],
-    ("Para:B at the heading's indentation", "Code:C deeper"),
-    'an indented =head1 moves the margin';
+is-deeply shape($=pod[0])[2..*],
+    ("Code:B at the heading's indentation\n\n    C deeper",),
+    'an abbreviated =head1 with inline text does not move the margin; deeper lines continue the code';
 
 =begin pod
     =head1 H
@@ -31,7 +35,7 @@ B zero
 
     C four
 =end pod
-is shape($=pod[1])[2], 'Para:C four', 'the margin persists after an unindented paragraph';
+is shape($=pod[1])[2], 'Code:C four', 'an indented paragraph after a flush one is code';
 
 =begin pod
     =begin code
@@ -64,7 +68,7 @@ is shape($=pod[4])[2], 'Code:C two', 'an unindented directive resets the margin 
 
   D two
 =end pod
-is shape($=pod[5])[1], 'Para:D two', 'the =for form of a text block moves the margin too';
+is shape($=pod[5])[1], 'Code:D two', '=for with its text at the directive indentation';
 
 =begin pod
 A
@@ -80,7 +84,7 @@ This is an ordinary paragraph
 
     =head1 Mumble: "mumble"
 
-    Suprisingly, this is not a code block
+    Unsurprisingly, this is also a code block
         (with fancy indentation too)
 
 But this is just a text. Again
@@ -88,6 +92,23 @@ But this is just a text. Again
 is-deeply shape($=pod[7])[0, 1, 3, 4], (
     'Para:This is an ordinary paragraph',
     "Code:While this is not\nThis is a code block",
-    'Para:Suprisingly, this is not a code block (with fancy indentation too)',
+    "Code:Unsurprisingly, this is also a code block\n    (with fancy indentation too)",
     'Para:But this is just a text. Again',
-), 'Pod::To::HTML t/020-code.t fixture';
+), 'roast 04-code.t fixture';
+
+=begin pod
+    =for head1
+        Heading
+
+    after for head
+=end pod
+is shape($=pod[8])[1], 'Para:after for head',
+    '=for with its text indented further moves the margin';
+
+=begin pod
+    =for item
+        item
+
+    after for item
+=end pod
+is shape($=pod[9])[1], 'Code:after for item', 'an item does not move the margin';
