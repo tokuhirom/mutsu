@@ -89,3 +89,59 @@ impl EnclosingNames {
         Rc::make_mut(&mut self.layer).names.extend(names);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(names: &[&str]) -> Rc<ScopeFrame> {
+        let mut f = ScopeFrame::new();
+        for n in names {
+            f.insert((*n).to_string(), None);
+        }
+        Rc::new(f)
+    }
+
+    #[test]
+    fn nested_levels_see_every_enclosing_name() {
+        let unit_frame = frame(&["$unit"]);
+        let root = EnclosingNames::default();
+        let mut sub = EnclosingNames::default();
+        let locals = ["$a".to_string()];
+        root.nested(&mut sub, locals.iter(), vec![Rc::clone(&unit_frame)]);
+        let mut inner = EnclosingNames::default();
+        let locals = ["$b".to_string()];
+        sub.nested(&mut inner, locals.iter(), vec![unit_frame, frame(&["$blk"])]);
+        for name in ["$unit", "$a", "$b", "$blk"] {
+            assert!(inner.contains(name), "{name}");
+        }
+        assert!(!inner.contains("$nope"));
+        assert!(!sub.contains("$b"), "an inner level's names stay its own");
+        let mut all: Vec<&str> = inner.iter().map(String::as_str).collect();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all, ["$a", "$b", "$blk", "$unit"]);
+    }
+
+    #[test]
+    fn nested_keeps_names_already_seeded() {
+        let root = EnclosingNames::default();
+        let mut sub = EnclosingNames::default();
+        sub.extend(["&k".to_string()]);
+        root.nested(&mut sub, std::iter::empty(), Vec::new());
+        assert!(sub.contains("&k"));
+    }
+
+    #[test]
+    fn extend_does_not_reach_a_shared_outer_layer() {
+        let mut root = EnclosingNames::default();
+        root.extend(["$r".to_string()]);
+        let mut sub = EnclosingNames::default();
+        root.nested(&mut sub, std::iter::empty(), Vec::new());
+        let mut sibling = sub.clone();
+        sibling.extend(["$s".to_string()]);
+        assert!(sibling.contains("$s") && sibling.contains("$r"));
+        assert!(!sub.contains("$s"));
+        assert!(!root.contains("$s"));
+    }
+}
