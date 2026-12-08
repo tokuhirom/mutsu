@@ -62,6 +62,10 @@ pub(crate) struct ClosedBegin {
     /// The routines the body declares itself, lexical to its block: the
     /// loader takes what they registered out again after the run.
     pub(crate) own_subs: Vec<String>,
+    /// Whether it reaches names only at run time (an `EVAL` of source text, a
+    /// `require`, a symbolic or `CALLER::` lookup): the run must see every
+    /// name the unit declared so far, as its unit pad (ADR-20414 A2).
+    pub(crate) dynamic: bool,
 }
 
 /// What the unit provides that a parse-time `BEGIN` may still reach.
@@ -130,7 +134,8 @@ pub(crate) fn begin_body_core_names(
     }
     // Source text a `Test` routine `EVAL`s in the caller reaches names the
     // scan cannot list, as an `EVAL` does.
-    if !reach.dynamic_reach_ok && super::string_eval::evals_string_argument(body) {
+    let evals_text = super::string_eval::evals_string_argument(body);
+    if !reach.dynamic_reach_ok && evals_text {
         return None;
     }
     let mentions = Mentions::of(body);
@@ -220,6 +225,13 @@ pub(crate) fn begin_body_core_names(
     if scan.reflective && !reach.dynamic_reach_ok {
         return None;
     }
+    let mut dynamic = evals_text
+        || mentions.symbolic
+        || scan.reflective
+        || mentions
+            .names
+            .iter()
+            .any(|(name, kind)| matches!(kind, NameKind::Term) && name == "EVAL");
     let mut unit_vars = Vec::new();
     // A closure's own topic falls back to the outer `$_` (a block called
     // with no argument), so compiled on its own the body lists `$_` as free
@@ -272,10 +284,16 @@ pub(crate) fn begin_body_core_names(
         return None;
     }
     for callee in &scan.callees {
-        if crate::sym_in!(*callee, "require" | "EVALFILE")
-            || (crate::sym_in!(*callee, "EVAL") && !reach.dynamic_reach_ok)
-        {
-            return None;
+        // A `require` loads through the parse-time loader, and an `EVAL`
+        // compiles against the unit pad (ADR-20414 A2).
+        if crate::sym_in!(*callee, "require" | "EVALFILE" | "EVAL") {
+            if !reach.dynamic_reach_ok {
+                return None;
+            }
+            dynamic = true;
+            if !crate::sym_in!(*callee, "EVAL") {
+                continue;
+            }
         }
         if own_subs.iter().any(|own| own == callee.as_str())
             || body_imports.names.iter().any(|name| name == callee.as_str())
@@ -326,6 +344,7 @@ pub(crate) fn begin_body_core_names(
         caller: caller_names,
         unit_subs,
         own_subs,
+        dynamic,
     })
 }
 

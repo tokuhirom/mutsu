@@ -224,9 +224,13 @@ impl Interpreter {
             caller_var: &caller_var,
             unit_pad: is_program_parse(),
             unit_sub: &unit_sub,
+            // A name it reaches only at run time finds what the unit has
+            // declared so far in the unit pad, when the pad models all of it
+            // (ADR-20414 A2).
             dynamic_reach_ok: !nested
                 && is_program_parse()
-                && crate::parser::unit_declares_nothing(),
+                && (crate::parser::unit_declares_nothing()
+                    || crate::parser::unit_pad_models_declarations(&unit_type)),
             repo_unchanged: !nested
                 && crate::runtime::compile_time_begin::is_program_parse()
                 && crate::parser::parser_lib_paths_unchanged(),
@@ -270,6 +274,17 @@ impl Interpreter {
         let mut pad_vars: Vec<String> = closed.unit_vars.clone();
         let mut routines: Vec<(Stmt, Vec<Stmt>)> = Vec::new();
         let mut pending: Vec<String> = closed.unit_subs.clone();
+        // One that reaches names only at run time (an `EVAL`, a `require`)
+        // sees the whole unit pad so far: every variable and routine the
+        // unit declared ahead of it (ADR-20414 A2).
+        if closed.dynamic && !nested {
+            for (var, _) in unit.vars {
+                if !pad_vars.contains(var) {
+                    pad_vars.push(var.clone());
+                }
+            }
+            pending.extend(unit.subs.iter().map(|(name, _)| name.resolve()));
+        }
         let mut seen: Vec<String> = Vec::new();
         while let Some(name) = pending.pop() {
             if seen.contains(&name) {
