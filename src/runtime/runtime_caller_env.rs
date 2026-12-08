@@ -498,8 +498,9 @@ impl Interpreter {
     /// the write happens inside a nested callee/closure (e.g. a Proxy STORE whose
     /// referent lexical is owned by the caller of the `$proxy = v` assignment).
     pub(crate) fn record_caller_var_writeback(&mut self, name: &str) {
-        if !self.pending_caller_var_writeback.contains(name) {
-            self.pending_caller_var_writeback.insert(name.to_string());
+        let sym = Symbol::intern(name);
+        if !self.pending_caller_var_writeback.contains(&sym) {
+            self.pending_caller_var_writeback.insert(sym);
         }
     }
 
