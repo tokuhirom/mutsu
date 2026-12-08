@@ -91,34 +91,57 @@ impl Interpreter {
     /// role's file, not the innermost frame's (#12895: a role composed from an
     /// `EVAL` inside a sub registered its `sub det` as declared in the
     /// caller's file, so `det` could not see the role module's imports).
+    // Cost: O(|file|) (one intern), plus [`Self::enter_source_file_sym`].
     pub(crate) fn enter_source_file(
         &mut self,
         file: Option<&str>,
     ) -> Option<(Option<Value>, Symbol)> {
-        let file = file?;
-        let saved = self.env.get("?FILE").cloned();
-        self.env
-            .insert("?FILE".to_string(), Value::str(file.to_string()));
-        let unit = self.unit_of_source(Some(file));
+        Some(self.enter_source_file_sym(Symbol::intern(file?)))
+    }
+
+    /// [`Self::enter_source_file`] for a caller that holds the path as a
+    /// `Symbol` (a `gather`'s defining unit, pulled once per element). The
+    /// `?FILE` value is rebuilt only when it names another file: a pull from
+    /// the gather's own file finds it in place.
+    // Cost: O(1) when `?FILE` already names `file`, else O(|file|) for its
+    // `Str` value.
+    pub(crate) fn enter_source_file_sym(&mut self, file: Symbol) -> (Option<Value>, Symbol) {
+        let key = crate::symbol::wk::file();
+        let saved = self.env.get_sym(key).cloned();
+        let in_place = saved
+            .as_ref()
+            .and_then(Value::as_str)
+            .is_some_and(|cur| file.with_str(|f| f == cur));
+        if !in_place {
+            self.env
+                .insert_sym(key, Value::str(file.with_str(str::to_string)));
+        }
+        let unit = self.unit_of_source_sym(Some(file));
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let depth = self.routine_stack.len();
         self.module.module_loading_unit_stack.push((unit, depth));
-        Some((saved, saved_unit))
+        (saved, saved_unit)
     }
 
     /// Undo an [`Self::enter_source_file`].
+    // Cost: O(1).
     pub(crate) fn leave_source_file(&mut self, saved: Option<(Option<Value>, Symbol)>) {
         let Some((saved, saved_unit)) = saved else {
             return;
         };
         self.module.module_loading_unit_stack.pop();
         self.current_unit = saved_unit;
+        let key = crate::symbol::wk::file();
         match saved {
+            // Still in place unless the body moved it (an `enter` from the
+            // same file left it alone).
             Some(prev) => {
-                self.env.insert("?FILE".to_string(), prev);
+                if self.env.get_sym(key) != Some(&prev) {
+                    self.env.insert_sym(key, prev);
+                }
             }
             None => {
-                self.env.remove("?FILE");
+                self.env.remove_sym(key);
             }
         }
     }
