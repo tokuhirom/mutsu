@@ -826,11 +826,13 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
             // which the run left nowhere (`BEGIN my $x`).
             let mut left = left;
             if bare
-                && let [Stmt::VarDecl {
-                    name,
-                    has_initializer: false,
-                    ..
-                }] = body
+                && let [
+                    Stmt::VarDecl {
+                        name,
+                        has_initializer: false,
+                        ..
+                    },
+                ] = body
                 && !name.starts_with(['@', '%', '&'])
                 && !left.iter().any(|(var, _)| var == name)
             {

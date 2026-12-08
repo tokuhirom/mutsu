@@ -292,7 +292,7 @@ pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<
                     }
                 };
                 let stmt = will_decl(stmt, &s.name, s.will_phasers)
-            .map_err(|message| PError::fatal_at(message, input))?;
+                    .map_err(|message| PError::fatal_at(message, input))?;
                 // Assign the initializer BEFORE mixing the role in: the `does`
                 // desugar mixes the role into the value currently held by the
                 // variable and writes it back, so a later assignment would drop
@@ -329,7 +329,7 @@ pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<
         }
     }
     let stmt = will_decl(stmt, &s.name, s.will_phasers)
-            .map_err(|message| PError::fatal_at(message, input))?;
+        .map_err(|message| PError::fatal_at(message, input))?;
     if s.apply_modifier {
         // A bare declaration followed by a loose word-logical (`my %h andthen
         // do { ... }`, `my $x orelse fail`): the word-logicals are looser than
@@ -525,7 +525,7 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
                 right,
             });
             let stmt = will_decl(stmt, &var_name_for_leave, s.will_phasers)
-            .map_err(|message| PError::fatal_at(message, input))?;
+                .map_err(|message| PError::fatal_at(message, input))?;
             let (rest, stmt) = parse_comma_chained_decls(rest, stmt)?;
             let (rest, stmt) = if s.apply_modifier {
                 consume_scalar_decl_trailing_comma(rest, stmt)?
@@ -582,7 +582,7 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
             &var_name_for_leave,
             s.will_phasers.clone(),
         )
-            .map_err(|message| PError::fatal_at(message, input))?;
+        .map_err(|message| PError::fatal_at(message, input))?;
         if s.apply_modifier {
             return parse_statement_modifier(rest, stmt);
         }
@@ -660,7 +660,7 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
         where_constraint: s.where_constraint.clone(),
     };
     let stmt = will_decl(stmt, &var_name_for_leave, s.will_phasers.clone())
-            .map_err(|message| PError::fatal_at(message, input))?;
+        .map_err(|message| PError::fatal_at(message, input))?;
     let (rest, stmt) = parse_comma_chained_decls(rest, stmt)?;
     // For scalar declarations, consume trailing sink expressions (e.g. `my $c = 1, 2, 3;`)
     // Only in statement context (apply_modifier=true). In expression context (e.g.,

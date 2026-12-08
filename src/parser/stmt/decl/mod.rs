@@ -83,11 +83,13 @@ pub(crate) fn will_decl(
     // when the loader takes it (ADR-20414); one that dies fails the
     // compile with this message.
     let will_phasers = super::simple::run_unit_will_begins(&stmt, var_name, will_phasers)?;
-    Ok(super::control::parsed_block::finish_total(crate::ast::parsed::ParsedStmt::WillDecl {
-        decl: Box::new(stmt),
-        name: var_name.to_string(),
-        phasers: will_phasers,
-    }))
+    Ok(super::control::parsed_block::finish_total(
+        crate::ast::parsed::ParsedStmt::WillDecl {
+            decl: Box::new(stmt),
+            name: var_name.to_string(),
+            phasers: will_phasers,
+        },
+    ))
 }
 
 pub(super) fn strip_type_smiley_suffix(type_name: &str) -> &str {
