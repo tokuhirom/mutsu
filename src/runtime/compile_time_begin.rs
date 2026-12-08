@@ -455,10 +455,15 @@ impl Interpreter {
         // they register is taken out again after the run (ADR-20166).
         let own_routines = (!closed.own_subs.is_empty())
             .then(|| self.snapshot_routine_names(&closed.own_subs));
-        let saved_specials: Vec<(&str, Option<Value>)> = ["!", "/"]
+        let saved_specials: Vec<(&str, Option<Value>)> = ["!", "/", "_"]
             .into_iter()
             .map(|name| (name, self.env.get(name).cloned()))
             .collect();
+        // The program's top-level one also has its own `$_`, in its static
+        // state: a fresh container (ADR-20414).
+        if !nested && is_program_parse() {
+            self.env.insert("_".to_string(), Self::unit_pad_container("_"));
+        }
         // The unit's `require` stubs are lexicals of its pad: bound for the
         // run where no package of that name resolves, taken away after it.
         let mut stub_bindings: Vec<(String, Option<Value>)> = Vec::new();

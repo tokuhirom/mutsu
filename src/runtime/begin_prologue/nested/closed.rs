@@ -348,6 +348,12 @@ pub(crate) fn begin_body_core_names(
         // sets: while the unit has declared nothing, nothing of it has run
         // that could have set them, the same at parse time as in the
         // prologue.
+        // A top-level `BEGIN` of the program has its own `$_`, a fresh one
+        // the run binds (ADR-20414): what it writes never reaches the unit's
+        // run-time `$_`, as on rakudo.
+        if reach.literal_eval_ok && free.as_str() == "_" {
+            continue;
+        }
         if eval_reach && matches!(free.as_str(), "!" | "/") {
             continue;
         }
