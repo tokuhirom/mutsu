@@ -204,6 +204,12 @@ pub(crate) trait CompileTimeLoader {
     /// unit it may reach (`unit`).
     fn run_begin(&mut self, begin: &crate::ast::Stmt, unit: &UnitAtParse<'_>) -> BeginOutcome;
 
+    /// Register `paths`, the folded paths of a top-level `use lib` of the
+    /// program the parser just finished, in the interpreter's `$*REPO` now, as
+    /// rakudo does at BEGIN time (ADR-20414 A2). Whether it did: only the
+    /// program's own parse applies one.
+    fn apply_use_lib(&mut self, paths: &[String]) -> bool;
+
     /// Run one production of a slang this loader hosts (ADR-17558 slice 4b):
     /// the slang's token, or its action over `request.node`, with
     /// `back_call` answering the core productions the token reaches back for.
@@ -361,6 +367,14 @@ pub(crate) fn slang_activation(
 // Cost: O(1) when there is no loader; the phaser's analysis and run otherwise.
 pub(crate) fn run_begin(begin: &crate::ast::Stmt, unit: &UnitAtParse<'_>) -> BeginOutcome {
     with_loader(|loader| loader.run_begin(begin, unit)).unwrap_or(BeginOutcome::NotTaken)
+}
+
+/// Ask this thread's current loader to register a top-level `use lib`'s
+/// folded paths in `$*REPO` now (see [`CompileTimeLoader::apply_use_lib`]).
+/// No loader, nothing registered: a parse-only path executes nothing (§2.5).
+// Cost: O(1) when there is no loader; O(p) otherwise, p = `paths`.
+pub(crate) fn apply_use_lib(paths: &[String]) -> bool {
+    with_loader(|loader| loader.apply_use_lib(paths)).unwrap_or(false)
 }
 
 /// Ask this thread's current loader to install a `sub` declaration of the

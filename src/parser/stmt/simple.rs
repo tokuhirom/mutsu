@@ -63,7 +63,7 @@ pub use lib_paths::{
     set_parser_source_file,
 };
 pub(crate) use lib_paths::{
-    fold_use_lib_path, parser_lib_paths_unchanged, parser_module_unit, parser_source_file,
+    fold_use_lib_path, note_unapplied_parse_time_lib_path, parser_lib_paths_unchanged, parser_module_unit, parser_source_file,
     try_add_parse_time_lib_path, use_lib_args,
 };
 

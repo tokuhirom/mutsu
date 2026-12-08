@@ -9,6 +9,11 @@ pub(crate) struct ParserLibPaths {
     runtime: Vec<String>,
     bundle: bool,
     added: Vec<String>,
+    /// Whether a `use lib` the parse applied to its own search path was not
+    /// also applied to the running interpreter's `$*REPO` (one in a nested
+    /// scope, or with no compile-time loader): `$*REPO` at parse time then
+    /// differs from what the unit's run will read (ADR-20414 A2).
+    unapplied: bool,
 }
 
 impl ParserLibPaths {
@@ -18,6 +23,7 @@ impl ParserLibPaths {
             runtime: Vec::new(),
             bundle: false,
             added: Vec::new(),
+            unapplied: false,
         }
     }
 
@@ -43,6 +49,7 @@ pub fn set_parser_lib_paths(paths: Vec<String>) {
             runtime: paths,
             bundle: false,
             added: Vec::new(),
+            unapplied: false,
         };
     });
 }
@@ -55,15 +62,25 @@ pub fn set_parser_lib_paths_with_bundle(paths: Vec<String>) {
             runtime: paths,
             bundle: true,
             added: Vec::new(),
+            unapplied: false,
         };
     });
 }
 
-/// Whether the parse has added no `use lib` path of its own: the module search
-/// chain is still the one the unit's parse started with (ADR-20166 slice 1).
+/// Whether the interpreter's `$*REPO` is the chain the parse has reached: every
+/// `use lib` the parse applied was registered there too, at parse time
+/// (ADR-20166 slice 1, ADR-20414 A2).
 // Cost: O(1).
 pub(crate) fn parser_lib_paths_unchanged() -> bool {
-    LIB_PATHS.with(|p| p.borrow().added.is_empty())
+    LIB_PATHS.with(|p| !p.borrow().unapplied)
+}
+
+/// Note that a `use lib` the parse applied to its own search path was not
+/// applied to the interpreter's `$*REPO` at parse time (see
+/// `ParserLibPaths::unapplied`).
+// Cost: O(1).
+pub(crate) fn note_unapplied_parse_time_lib_path() {
+    LIB_PATHS.with(|p| p.borrow_mut().unapplied = true);
 }
 
 /// The parser's current module search paths (runtime lib paths + bundled
@@ -168,15 +185,16 @@ pub(crate) fn use_lib_args(expr: &Expr) -> impl Iterator<Item = &Expr> {
 
 /// Try to extract a library path from a `use lib` expression at parse time.
 /// Handles string literals and `$*PROGRAM.parent(N).add("path")` patterns.
-pub(crate) fn try_add_parse_time_lib_path(expr: &Expr) {
-    if let Some(path) = extract_lib_path(expr).map(absolute_parse_time_lib_path) {
-        LIB_PATHS.with(|p| {
-            let known = p.borrow().expanded().contains(&path);
-            if !known {
-                p.borrow_mut().added.push(path);
-            }
-        });
-    }
+/// The path it adds, when the parse folds the argument.
+pub(crate) fn try_add_parse_time_lib_path(expr: &Expr) -> Option<String> {
+    let path = extract_lib_path(expr).map(absolute_parse_time_lib_path)?;
+    LIB_PATHS.with(|p| {
+        let known = p.borrow().expanded().contains(&path);
+        if !known {
+            p.borrow_mut().added.push(path.clone());
+        }
+    });
+    Some(path)
 }
 
 /// A relative `use lib` directory, made absolute against the process's

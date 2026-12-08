@@ -331,8 +331,20 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     if module == "lib"
         && let Some(ref expr) = arg
     {
-        for path in crate::parser::use_lib_args(expr) {
-            super::super::simple::try_add_parse_time_lib_path(path);
+        let folded: Option<Vec<String>> = crate::parser::use_lib_args(expr)
+            .map(super::super::simple::try_add_parse_time_lib_path)
+            .collect();
+        // The program's top-level `use lib` of folded paths registers them in
+        // `$*REPO` now too, as rakudo's does at BEGIN time, so a parse-time
+        // `BEGIN` after it reads the chain the unit will (ADR-20414 A2).
+        let applied = folded.is_some_and(|paths| {
+            !super::super::simple::in_nested_scope()
+                && !crate::parser::in_fragment_parse()
+                && crate::parser::statement_package_name().is_none()
+                && crate::compile_time_loader::apply_use_lib(&paths)
+        });
+        if !applied {
+            super::super::simple::note_unapplied_parse_time_lib_path();
         }
     }
     // `use Module Empty` and `use Module ()` load the module without importing
