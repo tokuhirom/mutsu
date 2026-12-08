@@ -948,7 +948,11 @@ impl Interpreter {
                             val.deref_container(),
                             None,
                         );
-                        if cell.is_container_ref() { cell } else { val_arg }
+                        if cell.is_container_ref() {
+                            cell
+                        } else {
+                            val_arg
+                        }
                     }
                     _ => val_arg,
                 };
