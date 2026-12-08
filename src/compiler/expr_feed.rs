@@ -202,7 +202,14 @@ pub(crate) fn build_pipe_feed_expr(source: Expr, sink: Expr) -> Expr {
             is_positional,
         },
         Expr::Call { name, mut args, .. } => {
-            args.push(source);
+            // The parser stamps its internal call-site markers
+            // (`__mutsu_test_callsite_line => LINE`, ...) LAST, and the call
+            // machinery relies on that: a marker left in front of the fed
+            // value made the second run of `sub g { $n ==> f() }` pass it as
+            // a positional (CUID's `$maximum.rand.Int ==> to-base36()`). The
+            // fed value goes before them.
+            let at = args.len() - trailing_call_site_markers(&args);
+            args.insert(at, source);
             Expr::Call {
                 name,
                 args,
@@ -228,6 +235,19 @@ pub(crate) fn build_pipe_feed_expr(source: Expr, sink: Expr) -> Expr {
             args: vec![source],
         },
     }
+}
+
+/// How many of `args`' last elements are parser-stamped call-site markers.
+// Cost: O(k), k = trailing markers.
+fn trailing_call_site_markers(args: &[Expr]) -> usize {
+    args.iter()
+        .rev()
+        .take_while(|arg| {
+            matches!(arg, Expr::Binary { left, op: crate::token_kind::TokenKind::FatArrow, .. }
+                if matches!(left.as_ref(), Expr::Literal(v)
+                    if v.as_str().is_some_and(|k| k == crate::parser::TEST_CALLSITE_LINE_KEY)))
+        })
+        .count()
 }
 
 pub(crate) fn build_append_feed_expr(source: Expr, sink: Expr) -> Expr {

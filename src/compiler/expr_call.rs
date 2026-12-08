@@ -184,6 +184,26 @@ impl Compiler {
         }
     }
 
+    /// Whether argument `i` of the call `name(args)` is the list literal
+    /// carrying the real callee's arguments in a parser-rewritten lvalue call
+    /// (`__mutsu_assign_method_lvalue`, `__mutsu_assign_named_sub_lvalue`,
+    /// `__mutsu_incdec_named_sub_lvalue`).
+    // Cost: O(1).
+    fn is_lvalue_call_arg_list(name: Symbol, args: &[Expr], i: usize) -> bool {
+        if !matches!(args.get(i), Some(Expr::ArrayLiteral(_))) {
+            return false;
+        }
+        let carrier = match crate::lvalue_call::classify(name.resolve().as_str(), args) {
+            Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) => call.method_args,
+            Some(
+                crate::lvalue_call::LvalueCall::AssignNamedSub(call)
+                | crate::lvalue_call::LvalueCall::IncDecNamedSub(call),
+            ) => call.call_args,
+            _ => return false,
+        };
+        matches!(carrier, Expr::ArrayLiteral(_)) && std::ptr::eq(carrier, &args[i])
+    }
+
     pub(super) fn emit_wrap_var_ref(&mut self, name: &str) {
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
@@ -2393,6 +2413,7 @@ impl Compiler {
                         // list literal at argument 1.
                         self.pending_rw_arg_list_callee =
                             Self::relayed_rw_arg_callee(*name, args, i);
+                        self.pending_named_arg_list = Self::is_lvalue_call_arg_list(*name, args, i);
                         self.suppress_multidim_bind_ref_arg = is_list_assign_rhs_helper;
                         // The shape test is repeated here so the common
                         // argument pays no `Symbol::resolve` allocation.
@@ -2412,6 +2433,7 @@ impl Compiler {
                             call_result_args.push((i, ip));
                         }
                         self.pending_rw_arg_list_callee = None;
+                        self.pending_named_arg_list = false;
                         self.pending_immutable_topic_block = false;
                         if i == 0
                             && let Some(outer_method) = accessor_ref_invocant.as_ref()

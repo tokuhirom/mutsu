@@ -134,6 +134,10 @@ struct Survey<'ast> {
     /// is one declaration, counted once. Cleared at every statement and
     /// expression, so a name is only ever matched within its declaration.
     flat: Vec<String>,
+    /// The sink calls of the feeds the walk has entered (`$n ==> f()`):
+    /// a feed appends its source to that call's arguments at run time, so
+    /// the written argument list proves nothing about its arity (CUID).
+    feed_sinks: Vec<*const Expr>,
 }
 
 impl<'ast> Visit<'ast> for Survey<'ast> {
@@ -186,7 +190,11 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         self.flat.clear();
+        if let Expr::Feed { sink, .. } = expr {
+            self.feed_sinks.push(sink.as_ref() as *const Expr);
+        }
         if let Expr::Call { name, args, .. } = expr
+            && !self.feed_sinks.contains(&(expr as *const Expr))
             && let Some(args) = static_expr_args(args)
         {
             self.push_site(name.as_str(), args);
