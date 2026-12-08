@@ -135,6 +135,24 @@ impl Interpreter {
         self.callframe_stack.len()
     }
 
+    /// Record the frame a light call (`vm_call_light*`) is made from, as the
+    /// full call path does, when some code in the program reads caller frames
+    /// (`caller_frame_read_possible`). Without it a `$CALLER::CALLER::x` or
+    /// `callframe(2)` in code this routine calls skipped this call's frame and
+    /// read one frame too far out. Called after the callee's slot window is
+    /// opened (`caller_base` is the caller's) and before its env is, while
+    /// the executing state is still the caller's. Returns whether it pushed;
+    /// pair a `true` with [`Self::pop_caller_env`] on every exit.
+    // Cost: O(k), k = the calling frame's slot-only locals; O(1) when no code
+    // reads caller frames.
+    pub(crate) fn push_light_call_caller_frame(&mut self, caller_base: usize) -> bool {
+        if !crate::opcode::caller_frame_read_possible() {
+            return false;
+        }
+        self.push_caller_env_of_frame(self.current_code, caller_base);
+        true
+    }
+
     pub(crate) fn pop_caller_env(&mut self) {
         self.caller_env_stack.pop();
         // Restore the caller's current line (recorded at push time). The

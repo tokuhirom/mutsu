@@ -526,6 +526,9 @@ impl Interpreter {
         let owns_state = cf.code.uses_routine_state || (cf.code.reads_topic && cf.code.is_routine);
         // A closure the body creates captures up to its frame root, so a body
         // with closures always gets a root of its own (#17497).
+        // A caller-frame reader (`CALLER::CALLER::`) in code this routine
+        // calls counts this call as a frame (`push_light_call_caller_frame`).
+        let pushed_caller_frame = self.push_light_call_caller_frame(saved_locals_base.base());
         let caller_env = if self.env().overlay_is_shared_empty()
             && !Self::light_body_needs_own_frame(cf)
             && (!outer_is_unit
@@ -848,6 +851,9 @@ impl Interpreter {
                 None => self.positional_light_type_error(cf, func_name, args_base, param_idx, tc),
             };
             self.stack.truncate(args_base);
+            if pushed_caller_frame {
+                self.pop_caller_env();
+            }
             return Err(err);
         }
         // Whether the site reads the result only for its value, kept for
@@ -1311,6 +1317,9 @@ impl Interpreter {
                 // an enclosing `catch_unwind` boundary resumes the caller.
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.pop_routine();
+                if pushed_caller_frame {
+                    self.pop_caller_env();
+                }
                 if cf.code.is_routine {
                     self.set_when_matched(saved_when_matched);
                 }
@@ -1358,6 +1367,9 @@ impl Interpreter {
         // reaches this point, there is no early `return` between push and
         // here.
         self.pop_routine();
+        if pushed_caller_frame {
+            self.pop_caller_env();
+        }
 
         // Restore the caller's `when_matched` — a bare `when` inside this
         // routine body must not leak its match state to an enclosing given/with.
