@@ -1,0 +1,40 @@
+//! `MUTSU_TRACE=begin` reports of the unit-level `BEGIN`s the parse leaves in
+//! the BEGIN-time prologue, and why: the measurement ADR-20166 §2.4's close
+//! condition reads.
+
+use crate::ast::Stmt;
+
+/// Report, under `MUTSU_TRACE=begin`, a unit-level `BEGIN` the parse leaves in
+/// the BEGIN-time prologue, and why: the measurement ADR-20166 §2.4's close
+/// condition reads.
+// Cost: O(1) unless tracing; O(n) then, n = size of `body`.
+pub(super) fn trace_kept(body: &[Stmt], nested: bool, why: &str) {
+    if !crate::trace::is_enabled("begin") {
+        return;
+    }
+    let mut shown = format!("{body:?}");
+    shown.truncate(shown.floor_char_boundary(160));
+    crate::trace::trace_log!(
+        "begin",
+        "kept in the prologue ({why}{}): {} {shown}",
+        if nested { ", nested" } else { "" },
+        super::parser_source_file().unwrap_or_default()
+    );
+}
+
+/// Report, under `MUTSU_TRACE=begin`, the statement that first holds every
+/// later `BEGIN` of the unit in the prologue ("a prologue effect precedes
+/// it"): what ADR-20166 §2.4's measurement attributes those BEGINs to.
+// Cost: O(1) unless tracing; O(n) then, n = size of `stmt`.
+pub(super) fn trace_prologue_effect(stmt: &Stmt) {
+    if !crate::trace::is_enabled("begin") {
+        return;
+    }
+    let mut shown = format!("{stmt:?}");
+    shown.truncate(shown.floor_char_boundary(160));
+    crate::trace::trace_log!(
+        "begin",
+        "prologue effect: {} {shown}",
+        super::parser_source_file().unwrap_or_default()
+    );
+}
