@@ -81,7 +81,9 @@ impl Interpreter {
                 is_bare_block: is_pointy,
                 return_type: return_type.as_deref(),
                 callable_type,
-                capture_match_var: false,
+                // A pointy block or WhateverCode shares its lexical scope's
+                // `$/`; a `sub`/`method` literal has its own.
+                capture_match_var: is_pointy || is_whatever_code,
                 freeze_readonly_captures: true,
             };
             let mut val = self.build_closure(code, idx, cc_idx, spec);
