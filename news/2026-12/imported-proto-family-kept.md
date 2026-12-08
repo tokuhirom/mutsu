@@ -10,7 +10,8 @@ defaults its distance function to `&euclidean-distance` from
 `Math::DistanceFunctions::Native`, and mutsu called the native routine
 instead (#20433).
 
-A dispatcher's captured family now takes the by-name proto path only when the
-proto the name reaches was declared in the package of one of its candidates
-(`live_proto_declared_with`). A family that merely grew since the capture
-(#15925) keeps that path.
+A family that a module's `use` bound lexically is its captured candidates
+alone (#19950). Calling its dispatcher no longer takes the by-name proto
+path, which resolves the proto from the caller's scope. A nontrivial proto
+still runs first, because it travels with the dispatcher. A family that only
+grew since its capture (#15925) keeps the by-name path.

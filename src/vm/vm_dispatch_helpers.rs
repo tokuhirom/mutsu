@@ -959,13 +959,11 @@ impl Interpreter {
                 .get_sym(crate::symbol::well_known::multi_dispatch_name())
                 .map(Value::view)
             {
-                // The proto the name reaches here may be another module's
-                // same-named family (the program's `use Y` beside a module's
-                // `use X`, #20433): only the captured family's own proto may
-                // take the call.
-                let own_proto = self.has_proto_cached(&name)
-                    && Self::captured_dispatch_candidates(&data)
-                        .is_some_and(|captured| self.live_proto_declared_with(&name, &captured));
+                // A lexically imported family is its captured candidates: the
+                // proto the name reaches here may be another module's (the
+                // program's `use Y` beside a module's `use X`, #20433).
+                let own_proto =
+                    !Self::is_lexical_family_dispatcher(&data) && self.has_proto_cached(&name);
                 if own_proto
                     && let Some(result) = self.vm_try_run_nontrivial_proto_body(
                         &name,
