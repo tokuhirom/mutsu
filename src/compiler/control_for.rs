@@ -97,6 +97,18 @@ impl Compiler {
         // callable value. Build it up-front and stash it in a fresh local;
         // `ForLoopSpec::block_callable_local` hands it to the VM.
         let block_callable_local = if uses_block_magic {
+            // A loop in sink context sinks its body's last statement, also
+            // when the body runs again through `&?BLOCK` (`.map(&?BLOCK)`
+            // walks a tree; rakudo sinks the tail statically, #20450): a
+            // trailing `Nil` makes the tail an ordinary, sunk statement.
+            let closure_body: Vec<Stmt> = if collect {
+                body.to_vec()
+            } else {
+                let mut stmts = body.to_vec();
+                stmts.push(Stmt::Expr(Expr::Literal(Value::NIL)));
+                stmts
+            };
+            let body = closure_body.as_slice();
             let closure = if param.is_none() && params.is_empty() && !explicit_zero_params {
                 Expr::AnonSub {
                     body: body.to_vec(),

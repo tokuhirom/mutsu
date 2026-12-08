@@ -1118,10 +1118,13 @@ impl Compiler {
         // CATCH/CONTROL arm below re-enters through `compile_block_inline`,
         // which hoists on its own, so hoist only in the plain arm.
         if Self::has_catch_or_control(stmts) {
-            self.compile_implicit_try(stmts);
             // The implicit-try region leaves the body's value on the stack; a
-            // caller that asked for that value keeps it instead of popping.
-            if !tail_as_value {
+            // caller that asked for that value keeps it, and otherwise the
+            // tail is sunk inside the region and its `Nil` popped.
+            if tail_as_value {
+                self.compile_implicit_try(stmts);
+            } else {
+                self.compile_implicit_try_sunk(stmts);
                 self.code.emit(OpCode::Pop);
             }
         } else {
@@ -1165,7 +1168,9 @@ impl Compiler {
         // boundary carries that fact to the VM so a backtrace captured in the
         // body includes it.
         self.next_try_is_bare_block = true;
-        self.with_try_fatalize(body, |c| c.compile_try_region(body, catch, true, false));
+        self.with_try_fatalize(body, |c| {
+            c.compile_try_region(body, catch, true, false, false)
+        });
     }
 
     /// Compile the exception-catching form used by `nqp::handle`, whose
@@ -1177,7 +1182,7 @@ impl Compiler {
         catch: &Option<Vec<Stmt>>,
     ) {
         self.next_try_is_bare_block = true;
-        self.compile_try_region(body, catch, true, true);
+        self.compile_try_region(body, catch, true, true, false);
     }
 
     /// Compile the implicit TryCatch wrapper the compiler puts around any block
@@ -1186,7 +1191,16 @@ impl Compiler {
     /// exception no handler matched propagates out of it instead of being
     /// swallowed (`{ die "x"; CONTROL { } }` dies).
     pub(super) fn compile_implicit_try(&mut self, body: &[Stmt]) {
-        self.compile_try_region(body, &None, false, false);
+        self.compile_try_region(body, &None, false, false, false);
+    }
+
+    /// [`Self::compile_implicit_try`] for a body whose value nobody takes (a
+    /// loop body or a branch in sink context): the tail statement is compiled
+    /// as an ordinary statement, so it is sunk as it would be without the
+    /// `CATCH`/`CONTROL` (a lazy `.map` there runs, #20450), and the region
+    /// leaves `Nil`.
+    pub(super) fn compile_implicit_try_sunk(&mut self, body: &[Stmt]) {
+        self.compile_try_region(body, &None, false, false, true);
     }
 
     pub(super) fn compile_try_region(
@@ -1195,6 +1209,7 @@ impl Compiler {
         catch: &Option<Vec<Stmt>>,
         traps: bool,
         catch_value: bool,
+        sink_tail: bool,
     ) {
         // A body that also has ENTER/LEAVE-family phasers is a phaser scope
         // with this region inside it (`helpers_phaser_try`).
@@ -1210,6 +1225,7 @@ impl Compiler {
                 catch: catch.clone(),
                 traps,
                 catch_value,
+                sink_tail,
                 decay_failure: std::mem::take(&mut self.next_try_decays_failure),
                 is_bare_block: std::mem::take(&mut self.next_try_is_bare_block),
             };
@@ -1349,7 +1365,7 @@ impl Compiler {
             //   sub f { 42; CATCH { default { } } }; say f();   # Nil (phaser after)
             //   sub f { CATCH { default { } }; 42 }; say f();   # 42  (phaser before)
             // So the sink applies only when `phaser_is_last_in_body` is true.
-            let discards_tail_value = phaser_is_last_in_body;
+            let discards_tail_value = phaser_is_last_in_body || sink_tail;
             // A braced `try { ... }` is a scope, but it only owns the lexical
             // type names it binds if something takes them away on exit: the
             // stub package of a `require` (declared at the head of the body, as
