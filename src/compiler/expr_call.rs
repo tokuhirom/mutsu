@@ -2377,6 +2377,15 @@ impl Compiler {
                         } else {
                             self.take_named_value_tail(before, right)
                         };
+                        // ADR-0067's argument producer for a named argument
+                        // (`f(:$!a)` into `:$a! is rw`, #20421).
+                        if accessor_ref_invocant.is_none() && Self::is_accessor_shaped_arg(right) {
+                            self.mark_arg_as_rw_container_candidate(
+                                &name.resolve(),
+                                crate::opcode::RWARG_NAMED,
+                                right,
+                            );
+                        }
                         named_entries.push(crate::opcode::NamedArgEntry {
                             pos: i as u32,
                             sym: Symbol::intern(&key),

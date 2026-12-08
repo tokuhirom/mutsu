@@ -112,13 +112,18 @@ impl Interpreter {
         if keys.is_empty() {
             return false;
         }
+        let named = positional == crate::opcode::RWARG_NAMED as usize;
         let registry = self.routines();
         keys.iter().any(|k| {
             registry.functions.get(k).is_some_and(|def| {
-                positional_binds_container_at(
-                    def.param_defs.iter().filter(|p| !p.named),
-                    positional,
-                )
+                (if named {
+                    named_binds_container(&def.param_defs)
+                } else {
+                    positional_binds_container_at(
+                        def.param_defs.iter().filter(|p| !p.named),
+                        positional,
+                    )
+                })
                 // A body that reads its call capture sees every argument's
                 // container (`runtime::call_capture`, #12839).
                 || def
@@ -145,4 +150,14 @@ pub(crate) fn positional_binds_container_at<'a>(
     params
         .nth(positional)
         .is_some_and(|p| p.binds_caller_container() || p.is_does_target())
+}
+
+/// Whether a signature takes a named argument by the caller's container: a
+/// named `is rw`/`is raw` parameter, or a bare `|c` capture that forwards it
+/// (#20421). The gate for [`crate::opcode::RWARG_NAMED`].
+// Cost: O(q), q = the signature's parameters.
+pub(crate) fn named_binds_container(params: &[crate::ast::ParamDef]) -> bool {
+    params
+        .iter()
+        .any(|p| (p.named && p.binds_caller_container()) || p.is_plain_capture())
 }
