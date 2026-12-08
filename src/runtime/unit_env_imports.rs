@@ -67,11 +67,17 @@ impl Interpreter {
             .push(unit);
     }
 
-    /// Whether env key `key` holds an import of some other unit only: a
-    /// unit recorded importing it, and none of them is the running code's.
+    /// Whether env key `key`, read while a module loads, holds an import of
+    /// the code that loads it rather than one of the module's: a unit
+    /// recorded importing it, and none of them is the running code's. Only a
+    /// module load asks this: the record does not list every import (one a
+    /// precompiled or parse-time import served, an `EVAL` unit's), so outside
+    /// a load an unrecorded import of the running code would read as foreign.
     // Cost: as `env_key_imported_here`.
-    pub(crate) fn env_key_imported_elsewhere(&self, key: Symbol) -> bool {
-        self.module.unit_env_imports.contains_key(&key) && !self.env_key_imported_here(key)
+    pub(crate) fn env_key_imported_by_loader(&self, key: Symbol) -> bool {
+        !self.module.module_load_stack.is_empty()
+            && self.module.unit_env_imports.contains_key(&key)
+            && !self.env_key_imported_here(key)
     }
 
     /// Whether the running code's unit, or a unit it is nested in, imported
