@@ -3426,10 +3426,19 @@ impl Interpreter {
                             vivified_root = Some(container.clone());
                         } else {
                             let mut hash = ValueMap::default();
-                            hash.insert(
-                                key.clone(),
-                                Self::itemize_value_for_element_store(val.clone()),
-                            );
+                            // A `:=` installs the bound cell, as the store into
+                            // an existing Hash does (#20500).
+                            let element = match (bind_mode, &bind_cell) {
+                                (true, Some((source_install, cell))) => {
+                                    if let Some(source_name) = source_install {
+                                        pending_source_cell =
+                                            Some((source_name.clone(), cell.clone()));
+                                    }
+                                    Value::container_ref(cell.clone())
+                                }
+                                _ => Self::itemize_value_for_element_store(val.clone()),
+                            };
+                            hash.insert(key.clone(), element);
                             let mut hash_val = Value::hash(hash);
                             if use_which {
                                 let mut orig = ValueMap::default();
