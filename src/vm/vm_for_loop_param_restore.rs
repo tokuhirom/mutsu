@@ -18,15 +18,28 @@ impl Interpreter {
         name: &str,
         colliding_slot: Option<u32>,
     ) -> crate::runtime::topic_state::ForParamRestore {
-        let alias = crate::runtime::topic_state::placeholder_alias(name).map(|alias| {
-            let saved = self.env().get(&alias).cloned();
-            let in_overlay = self.env().overlay_get_sym(Symbol::intern(&alias)).is_some();
+        self.save_for_param_sym(Symbol::intern(name), colliding_slot)
+    }
+
+    /// [`Self::save_for_param`] for a name already interned (a compiled loop's
+    /// parameter, `CompiledCode::const_sym`): no per-entry interning or
+    /// `String` copy, which a lazy loop over a `gather` pays on every pull.
+    // Cost: O(d), d = env tiers searched for the names.
+    pub(super) fn save_for_param_sym(
+        &self,
+        name: Symbol,
+        colliding_slot: Option<u32>,
+    ) -> crate::runtime::topic_state::ForParamRestore {
+        let alias = crate::runtime::topic_state::placeholder_alias(name.as_str()).map(|alias| {
+            let alias = Symbol::intern(&alias);
+            let saved = self.env().get_sym(alias).cloned();
+            let in_overlay = self.env().overlay_get_sym(alias).is_some();
             (alias, saved, in_overlay)
         });
         crate::runtime::topic_state::ForParamRestore {
-            name: name.to_string(),
-            saved: self.env().get(name).cloned(),
-            saved_in_overlay: self.env().overlay_get_sym(Symbol::intern(name)).is_some(),
+            name,
+            saved: self.env().get_sym(name).cloned(),
+            saved_in_overlay: self.env().overlay_get_sym(name).is_some(),
             colliding_slot,
             alias,
         }
@@ -55,13 +68,13 @@ impl Interpreter {
         {
             match saved {
                 Some(v) if in_overlay => {
-                    self.env_mut().insert(name, v);
+                    self.env_mut().insert_sym_noting(name, v);
                 }
                 // The binding the loop shadowed belongs to an enclosing frame:
                 // let it show through again rather than copying it into this one.
-                Some(_) => self.env_mut().unshadow_sym(Symbol::intern(&name)),
+                Some(_) => self.env_mut().unshadow_sym(name),
                 None => {
-                    self.env_mut().remove(&name);
+                    self.env_mut().remove_sym(name);
                 }
             }
         }
