@@ -327,9 +327,8 @@ impl Interpreter {
     /// plain gather, or a Seq an earlier read consumed.
     // Cost: O(n), n = arguments.
     pub(crate) fn has_builtin_seq_read(args: &[Value]) -> bool {
-        args.iter().any(|a| {
-            Self::is_gather_arg(a) || Self::is_consumed_seq(a) || Self::is_finite_pipe(a)
-        })
+        args.iter()
+            .any(|a| Self::is_gather_arg(a) || Self::is_consumed_seq(a) || Self::is_finite_pipe(a))
     }
 
     /// Whether `value` is a not-lazy `LazyList` pipe: the `.map` / `.grep`
