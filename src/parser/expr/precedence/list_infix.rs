@@ -115,7 +115,8 @@ fn flatten_junction_chain(
 /// limited to a `Binary` whose token is an operator with a spelling
 /// (rewritten to `InfixFunc`, a routine call that a core operator then rejects:
 /// it declares no named parameter) and to an existing `InfixFunc`; anything
-/// else leaves the colonpair unconsumed.
+/// else leaves the colonpair unconsumed. The adverb may follow the last term
+/// directly (`1 + 2:foo`), as under rakudo.
 pub(crate) fn attach_trailing_adverbs<'a>(
     input: &'a str,
     left: &mut Expr,
@@ -124,8 +125,8 @@ pub(crate) fn attach_trailing_adverbs<'a>(
     loop {
         let (r_ws, _) = ws(rest)?;
         let ws_between = &rest[..rest.len() - r_ws.len()];
-        if ws_between.is_empty()
-            || ws_between.contains('\n')
+        // No space is needed: `*+42:foo` adverbs `+` as `*+42 :foo` does.
+        if ws_between.contains('\n')
             || !r_ws.starts_with(':')
             || r_ws.starts_with("::")
         {
