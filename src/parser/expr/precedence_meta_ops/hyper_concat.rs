@@ -44,7 +44,10 @@ pub(crate) fn hyper_assignment_after(input: &str, target: Expr) -> Option<PResul
         let (r, value) = parse_hyper_rhs(r, hyper_op_prec(&op)).map_err(|err| {
             enrich_expected_error(err, "expected expression after hyper operator", r.len())
         })?;
-        Ok((r, written_hyper_assignment(target, value, dwim_left, dwim_right)))
+        Ok((
+            r,
+            written_hyper_assignment(target, value, dwim_left, dwim_right),
+        ))
     })())
 }
 
