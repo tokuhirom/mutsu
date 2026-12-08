@@ -950,6 +950,39 @@ pub(crate) struct WheneverPhaser {
     pub(crate) cc_idx: u32,
 }
 
+/// The declarator of a variable whose trait [`OpCode::ApplyVarTrait`]
+/// applies: a `trait_mod:<is>` handler reads it as `$*SCOPE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub(crate) enum VarDeclScope {
+    My,
+    Our,
+    State,
+}
+
+impl VarDeclScope {
+    /// The declarator for a declaration's `is_our` / `is_state` flags.
+    // Cost: O(1).
+    pub(crate) fn of(is_our: bool, is_state: bool) -> Self {
+        if is_our {
+            Self::Our
+        } else if is_state {
+            Self::State
+        } else {
+            Self::My
+        }
+    }
+
+    /// The declarator as written (`my`, `our`, `state`).
+    // Cost: O(1).
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::My => "my",
+            Self::Our => "our",
+            Self::State => "state",
+        }
+    }
+}
+
 /// The control step a [`OpCode::VarTraitCtl`] performs around a lifted
 /// variable-trait application (ADR-12131); the typed twin of
 /// [`crate::ast::VarTraitOp`] with its strings in the constant pool.
@@ -5300,6 +5333,8 @@ pub(crate) enum OpCode {
         has_arg: bool,
         slot: Option<u32>,
         raw_init: bool,
+        /// The declarator, which a handler reads as `$*SCOPE`.
+        scope: VarDeclScope,
     },
 
     /// A control step around a lifted variable-trait application (ADR-12131):

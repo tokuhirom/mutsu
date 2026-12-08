@@ -97,13 +97,36 @@ pub(crate) mod decl_id_serde {
     bincode::Decode,
 )]
 pub(crate) enum SubScope {
-    /// `sub f` / `my sub f`: lexical.
+    /// `sub f`: lexical.
     #[default]
     My,
+    /// `my sub f`: lexical, as [`SubScope::My`], with the declarator written
+    /// (a trait handler reads it as `$*SCOPE`, #20471).
+    WrittenMy,
     /// `our sub f`: also installed in the package.
     Our,
     /// `anon sub f`: built but never installed.
     Anon,
+}
+
+impl SubScope {
+    /// Lexically scoped (`sub f` / `my sub f`).
+    // Cost: O(1).
+    pub(crate) fn is_lexical(self) -> bool {
+        matches!(self, SubScope::My | SubScope::WrittenMy)
+    }
+
+    /// The declarator as written, which a routine trait handler reads as
+    /// `$*SCOPE`: empty for a bare `sub f`.
+    // Cost: O(1).
+    pub(crate) fn written(self) -> &'static str {
+        match self {
+            SubScope::My => "",
+            SubScope::WrittenMy => "my",
+            SubScope::Our => "our",
+            SubScope::Anon => "anon",
+        }
+    }
 }
 
 /// The sigil a `constant` declaration was written with (ADR-10723 Stage 2:

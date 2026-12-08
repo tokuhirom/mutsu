@@ -774,6 +774,7 @@ impl Compiler {
                             has_arg: trait_arg.is_some(),
                             slot: decl_slot,
                             raw_init: false,
+                            scope: crate::opcode::VarDeclScope::of(*is_our, *is_state),
                         });
                     }
                     // Every OTHER named trait, for the same reason: a CONTAINER
@@ -803,6 +804,7 @@ impl Compiler {
                             has_arg: false,
                             slot: decl_slot,
                             raw_init,
+                            scope: crate::opcode::VarDeclScope::of(*is_our, *is_state),
                         });
                     }
                     // Tag the container's element-type metadata so `.of` survives
@@ -1232,6 +1234,7 @@ impl Compiler {
                         has_arg: trait_arg.is_some(),
                         slot: self.local_map.get(name.as_str()).copied(),
                         raw_init: false,
+                        scope: crate::opcode::VarDeclScope::of(*is_our, *is_state),
                     });
                 }
                 // A scalar with `is default(V)` used as an expression must

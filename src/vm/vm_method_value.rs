@@ -43,9 +43,17 @@ impl Interpreter {
             return_type,
             is_rw,
             is_raw,
+            scope,
+            multi,
             ..
         } = stmt
         {
+            // What a trait handler reads as `$*SCOPE` / `$*MULTINESS` (#20471).
+            let trait_dynamics = crate::runtime::RoutineTraitDynamics::new(
+                scope.written(),
+                if *multi { "multi" } else { "" },
+            )
+            .bindings();
             self.check_param_custom_traits(param_defs)?;
             let signature = code.closure_signature(idx as usize);
             // A `method`/`submethod` literal compiles down this same routine
@@ -156,10 +164,12 @@ impl Interpreter {
                     ));
                 }
                 let saved_writeback_key = self.trait_mod_writeback_key.take();
-                let call_result = match self.try_imported_trait_mod("trait_mod:<is>", &args) {
-                    Some(result) => result,
-                    None => self.vm_call_function("trait_mod:<is>", args),
-                };
+                let call_result = self.with_trait_dynamics(&trait_dynamics, |vm| {
+                    match vm.try_imported_trait_mod("trait_mod:<is>", &args) {
+                        Some(result) => result,
+                        None => vm.vm_call_function("trait_mod:<is>", args),
+                    }
+                });
                 self.trait_mod_writeback_key = saved_writeback_key;
                 let mixin_writeback = self.trait_mod_writeback_value.take();
                 match call_result {

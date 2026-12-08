@@ -635,7 +635,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             // `scope => "our"` / `"anon"` leads the node; `my` is the default
             // scope and renders no field.
             let written_scope = match scope {
-                crate::ast::SubScope::My => None,
+                crate::ast::SubScope::My | crate::ast::SubScope::WrittenMy => None,
                 crate::ast::SubScope::Our => Some("our"),
                 crate::ast::SubScope::Anon => Some("anon"),
             };
