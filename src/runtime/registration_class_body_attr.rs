@@ -183,7 +183,23 @@ impl Interpreter {
         } else {
             smiley != "U"
         };
-        if smiley_ok && self.type_matches_value(&base, val) {
+        if smiley_ok && is_type_object {
+            // The default's own name is the constraint's (`has Pointer $.p =
+            // Pointer`), or a name that may be an alias of it (an imported
+            // short name of a qualified type): only two CORE names are
+            // compared here; the rest is checked when the instance is built.
+            let name = match val.view() {
+                ValueView::Package(p) => p.resolve().to_string(),
+                _ => String::new(),
+            };
+            if name == base
+                || !crate::known_types::is_known_type_constraint(&base)
+                || !crate::known_types::is_known_type_constraint(&name)
+                || self.type_matches_value(&base, val)
+            {
+                return Ok(());
+            }
+        } else if smiley_ok && self.type_matches_value(&base, val) {
             return Ok(());
         }
         let constraint = Self::join_constraint_smiley(&base, smiley);
@@ -196,7 +212,12 @@ impl Interpreter {
 
     /// Whether a bare word in a declaration names a type: a declared one or a
     /// CORE one (`Int`, `Str`).
+    /// A parameterized name (`CArray[uint8]`) is left to construction time:
+    /// matching it needs the parameterization, which is not resolved here.
     fn names_type(&self, name: &str) -> bool {
+        if name.contains(['[', '(']) {
+            return false;
+        }
         crate::known_types::is_known_type_constraint(name) || self.has_type(name)
     }
 
