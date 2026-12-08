@@ -287,7 +287,11 @@ impl Interpreter {
                             .is_none_or(Self::is_fast_type_name)
                         && !pd.name.starts_with('@')
                         && !pd.name.starts_with('%')
-                        && !pd.name.starts_with('&')
+                        // A plain `&c` binds its Callable into the sigiled
+                        // slot, checked as `ImplicitCallable`; a typed one
+                        // (`Int &x`) constrains the routine's return type,
+                        // which only the general binder checks.
+                        && !(pd.name.starts_with('&') && pd.type_constraint.is_some())
                         && !pd.name.starts_with("__")
                         && !pd.name.starts_with('*')
                         && pd.name != "_"

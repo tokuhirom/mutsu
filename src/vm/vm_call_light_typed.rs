@@ -250,6 +250,15 @@ impl Interpreter {
                         // routine parameter or an `Any $x` requires (#10878).
                         let failed = match cf.param_defs[i].type_constraint.as_deref() {
                             Some(tc) if !self.light_type_check_by_name(&val, tc) => Some(tc),
+                            // An untyped `&c` requires a `Callable`, as on the
+                            // positional-light path.
+                            _ if matches!(
+                                cf.param_fast_types.get(i),
+                                Some(crate::opcode::FastParamCheck::ImplicitCallable)
+                            ) && !self.type_matches_value("Callable", &val) =>
+                            {
+                                Some("Callable")
+                            }
                             _ if matches!(
                                 cf.param_fast_types.get(i),
                                 Some(crate::opcode::FastParamCheck::RequiresAny)
