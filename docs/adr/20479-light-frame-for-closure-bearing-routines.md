@@ -1,6 +1,7 @@
 # ADR-20479: A routine that contains a closure still takes a light frame
 
-- **Status**: Proposed (2026-12-08)
+- **Status**: Accepted (2026-12-08; maintainer decision given in the orchestrator session, recorded
+  on [#20480](https://github.com/tokuhirom/mutsu/pull/20480))
 - **Issue**: [#20479](https://github.com/tokuhirom/mutsu/issues/20479); campaign context
   [#9170](https://github.com/tokuhirom/mutsu/issues/9170),
   [#15737](https://github.com/tokuhirom/mutsu/issues/15737) /
@@ -48,7 +49,7 @@ MoarVM has no such gate. A frame's layout is static, a closure (`takeclosure`) k
 outer frame, and a frame a closure captured is promoted to the heap when it is captured. A call costs
 the same whether or not the body contains a closure, and capture is O(1).
 
-## Decision (proposed)
+## Decision
 
 **D1. Promote a light frame on demand.** A routine whose only gate reasons are 1 and 2 (closures,
 `CallOnValue` / `CallOnCodeVar`; no `RegisterDecl`, `samewith`, `callframe`, capture or `once`, which
