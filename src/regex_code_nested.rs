@@ -135,7 +135,7 @@ fn enumerated_class_end(source: &[char], start: usize) -> Option<usize> {
 /// term next (`make /x/`, `return /x/`)? `prev_sig` only sees the word's last
 /// letter, which reads as a division (`$x / 2`), so the word itself is checked.
 // Cost: O(w), w = the preceding word and whitespace length.
-fn follows_term_listop(rest: &[char], slash: usize) -> bool {
+pub(crate) fn follows_term_listop(rest: &[char], slash: usize) -> bool {
     let mut end = slash;
     while end > 0 && rest[end - 1].is_whitespace() {
         end -= 1;
@@ -192,7 +192,7 @@ fn follows_term_listop(rest: &[char], slash: usize) -> bool {
 /// an operator character (`rx/a?/`, `m/.*?/`) is taken for an opener and the
 /// scan never finds the end of the code block.
 // Cost: O(w), w = the preceding word length.
-fn follows_regex_quote_word(rest: &[char], slash: usize) -> bool {
+pub(crate) fn follows_regex_quote_word(rest: &[char], slash: usize) -> bool {
     let mut start = slash;
     while start > 0 && rest[start - 1].is_alphabetic() {
         start -= 1;

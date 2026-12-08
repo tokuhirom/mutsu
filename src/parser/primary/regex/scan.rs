@@ -237,9 +237,17 @@ fn skip_interp_block(chars: &mut std::str::CharIndices<'_>) -> Option<()> {
     // division or the `$/` variable.
     let mut prev_sig: Option<char> = Some('{');
     let mut prev: Option<char> = None;
+    // The block's code so far, for the word-before-`/` tests that
+    // `regex_code_nested::code_block_body_len` also applies: `make rx/.*?/`,
+    // `return /x/` (IO::Glob). O(block length).
+    let mut seen: Vec<char> = Vec::new();
     while let Some((_, ch)) = chars.next() {
         let before = prev.replace(ch);
-        if ch == '/' && prev_sig.is_some_and(crate::regex_code_nested::slash_opens_regex_after) {
+        if ch == '/'
+            && (prev_sig.is_some_and(crate::regex_code_nested::slash_opens_regex_after)
+                || crate::regex_code_nested::follows_term_listop(&seen, seen.len())
+                || crate::regex_code_nested::follows_regex_quote_word(&seen, seen.len()))
+        {
             // A nested regex literal (`<!{ $s ~~ / <["']> $/ }>`): its quote
             // characters are regex text, not string openers. Skip it with the
             // regex-aware scanner.
@@ -248,8 +256,10 @@ fn skip_interp_block(chars: &mut std::str::CharIndices<'_>) -> Option<()> {
             let target = chars.offset() + (rest.len() - after.len());
             while chars.offset() < target && chars.next().is_some() {}
             prev_sig = Some('/');
+            seen.push('/');
             continue;
         }
+        seen.push(ch);
         if !ch.is_whitespace() {
             prev_sig = Some(ch);
         }
