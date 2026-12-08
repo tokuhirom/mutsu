@@ -126,10 +126,7 @@ pub(crate) fn attach_trailing_adverbs<'a>(
         let (r_ws, _) = ws(rest)?;
         let ws_between = &rest[..rest.len() - r_ws.len()];
         // No space is needed: `*+42:foo` adverbs `+` as `*+42 :foo` does.
-        if ws_between.contains('\n')
-            || !r_ws.starts_with(':')
-            || r_ws.starts_with("::")
-        {
+        if ws_between.contains('\n') || !r_ws.starts_with(':') || r_ws.starts_with("::") {
             break;
         }
         let attachable = match &*left {

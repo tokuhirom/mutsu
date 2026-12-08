@@ -17,7 +17,9 @@ mod reverse_assoc;
 mod set_ops;
 
 // Re-exports preserving original pub(super) visibility
-pub(super) use arith::{additive_expr, multiplicative_expr, power_expr, power_expr_continue, power_expr_tight};
+pub(super) use arith::{
+    additive_expr, multiplicative_expr, power_expr, power_expr_continue, power_expr_tight,
+};
 pub(super) use hyper_concat::concat_expr;
 pub(super) use infix_term::{InfixTermOp, infix_term_call, parse_infix_term_op};
 pub(super) use meta_bracket::{
