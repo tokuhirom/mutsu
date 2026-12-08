@@ -92,12 +92,10 @@ impl Interpreter {
                         .split_whitespace()
                         .map(crate::parser::angle_word_value)
                         .collect();
-                    let value = if words.len() == 1 {
-                        words.pop().unwrap()
-                    } else if words.is_empty() {
-                        Value::str(String::new())
-                    } else {
-                        Value::array(words)
+                    let value = match words.len() {
+                        0 => Value::str(String::new()),
+                        1 => words.pop().unwrap_or_else(|| Value::str(String::new())),
+                        _ => Value::array(words),
                     };
                     (value, &after_open[close_idx + 1..])
                 } else {
