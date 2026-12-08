@@ -21,9 +21,7 @@ mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
-mod do_block_decls;
 mod role_body_outer_refs;
-pub(crate) use do_block_decls::DoBlockDecls;
 mod stmt_pool_closures;
 mod upvalue_index_fuse;
 
@@ -8632,8 +8630,6 @@ pub(crate) struct CompiledCode {
     /// pulled gather body asks on every pull (#19680).
     pub(crate) self_declared_names_memo:
         std::sync::OnceLock<std::sync::Arc<rustc_hash::FxHashSet<Symbol>>>,
-    /// [`CompiledCode::do_block_decls`]: per `(decls constant, lexical)`.
-    pub(crate) do_block_decls_memo: do_block_decls::DoBlockDeclsMemo,
     /// Lazily-built borrowable method-call shapes, sorted by the `GetLocal`
     /// each starts at (see [`CompiledCode::borrow_call_site`], ADR-19599 D1).
     pub(crate) borrow_call_sites: std::sync::OnceLock<borrow_call_sites::BorrowCallSites>,
@@ -9451,7 +9447,6 @@ impl CompiledCode {
             env_free_decl_slots: std::sync::OnceLock::new(),
             stmt_pool_closure_len: std::sync::OnceLock::new(),
             self_declared_names_memo: std::sync::OnceLock::new(),
-            do_block_decls_memo: Default::default(),
             borrow_call_sites: std::sync::OnceLock::new(),
             rebound_slots: Vec::new(),
             rebound_free_names: Vec::new(),
