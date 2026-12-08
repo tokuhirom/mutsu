@@ -909,6 +909,11 @@ impl Interpreter {
                     self.env_mut().insert(alias, value);
                 }
             }
+            match source_compound_name.as_deref() {
+                Some(written) => self.publish_compound_name_head(written),
+                None if resolved_is_qualified => self.publish_compound_name_head(&resolved_name),
+                None => {}
+            }
             // When a nested class is registered inside another class (e.g. class B inside class A
             // becomes A::B), suppress the short name (B) so it cannot be used outside.
             // Only suppress when the parent package is itself a class, not a module.
