@@ -168,6 +168,7 @@ pub(crate) fn begin_body_core_names(
     let mut caller_names: Vec<String> = Vec::new();
     let mut unit_subs: Vec<String> = Vec::new();
     let mut unit_consts: Vec<String> = Vec::new();
+    let mut eval_vars: Vec<String> = Vec::new();
     let mut note_caller = |name: String| {
         if !caller_names.contains(&name) {
             caller_names.push(name);
@@ -195,8 +196,44 @@ pub(crate) fn begin_body_core_names(
         if own_subs.contains(name)
             || body_imports.names.contains(name)
             || body_imports.required.contains(name)
-            || (reach.dynamic_reach_ok && !mentions.direct.contains(name))
         {
+            continue;
+        }
+        // A name only the literal text of an `EVAL` mentions is looked up when
+        // that text compiles, against the unit pad (ADR-20414 A2): the pad
+        // entry it names, if the unit declared one ahead of the `BEGIN`;
+        // anything else is what the `EVAL` finds then, or fails to.
+        if reach.dynamic_reach_ok && !mentions.direct.contains(name) {
+            let var = match kind {
+                NameKind::Var => Some(name.clone()),
+                NameKind::ArrayVar => Some(format!("@{name}")),
+                NameKind::HashVar => Some(format!("%{name}")),
+                NameKind::CodeVar => Some(format!("&{name}")),
+                _ => None,
+            };
+            match var {
+                Some(var) if reach.unit_pad && (reach.unit_var)(&var) => {
+                    if !eval_vars.contains(&var) {
+                        eval_vars.push(var);
+                    }
+                }
+                Some(_) => {}
+                None if matches!(kind, NameKind::Call | NameKind::Term) && (reach.unit_sub)(name) => {
+                    if !unit_subs.contains(name) {
+                        unit_subs.push(name.clone());
+                    }
+                }
+                None if matches!(kind, NameKind::Term)
+                    && reach.unit_pad
+                    && (reach.unit_var)(name)
+                    && crate::parser::unit_constant(name) =>
+                {
+                    if !unit_consts.contains(name) {
+                        unit_consts.push(name.clone());
+                    }
+                }
+                None => {}
+            }
             continue;
         }
         let core = match kind {
@@ -262,14 +299,16 @@ pub(crate) fn begin_body_core_names(
     if scan.reflective && !reach.dynamic_reach_ok {
         return None;
     }
-    let mut dynamic = evals_text
-        || mentions.symbolic
-        || scan.reflective
-        || mentions
-            .names
-            .iter()
-            .any(|(name, kind)| matches!(kind, NameKind::Term) && name == "EVAL");
+    // An `EVAL` of literal text reaches the pad entries that text names
+    // (above); one whose text the scan cannot read, a symbolic lookup or a
+    // `Test` routine's source text may reach any of them.
+    let mut dynamic = evals_text || mentions.symbolic || mentions.unreadable_eval || scan.reflective;
     let mut unit_vars = unit_consts;
+    for var in eval_vars {
+        if !unit_vars.contains(&var) {
+            unit_vars.push(var);
+        }
+    }
     // A closure's own topic falls back to the outer `$_` (a block called
     // with no argument), so compiled on its own the body lists `$_` as free
     // when only a closure reads it. That reach is the unit's `$_` in its
@@ -344,7 +383,8 @@ pub(crate) fn begin_body_core_names(
             if !reach.dynamic_reach_ok {
                 return None;
             }
-            dynamic = true;
+            // `EVALFILE`'s file is unreadable here.
+            dynamic |= crate::sym_in!(*callee, "EVALFILE");
             if !crate::sym_in!(*callee, "EVAL") {
                 continue;
             }

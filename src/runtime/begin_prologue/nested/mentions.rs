@@ -34,6 +34,9 @@ pub(super) struct Mentions {
     pub(super) direct_changes_unnamed_type: bool,
     /// [`Mentions::changed_types`] outside an `EVAL`'s text.
     pub(super) direct_changed_types: Vec<String>,
+    /// It runs an `EVAL` whose text the scan cannot read (not a literal, or
+    /// one that does not parse alone): that text may name anything.
+    pub(super) unreadable_eval: bool,
 }
 
 /// The metamethods that only read a type. Any other may change it.
@@ -161,6 +164,7 @@ impl Mentions {
                 let inner = Mentions::of(&stmts);
                 self.names.extend(inner.names);
                 self.symbolic |= inner.symbolic;
+                self.unreadable_eval |= inner.unreadable_eval;
                 self.has_begin |= inner.has_begin;
                 self.changes_type |= inner.changes_type;
                 self.changes_unnamed_type |= inner.changes_unnamed_type;
@@ -172,6 +176,7 @@ impl Mentions {
             }
             None => {
                 self.symbolic = true;
+                self.unreadable_eval = true;
                 self.changes_type = true;
                 self.changes_unnamed_type = true;
             }
