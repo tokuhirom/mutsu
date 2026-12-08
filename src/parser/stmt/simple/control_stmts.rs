@@ -392,9 +392,11 @@ pub(crate) fn take_stmt(input: &str) -> PResult<'_, Stmt> {
     // `take for LIST` / `take while COND`: an argument-less `take` under a
     // statement modifier, which rakudo compiles (and dies on at run time,
     // "take without parameters doesn't make sense", as the call does here) (#20457).
-    if ["for", "while", "until", "given", "when", "with", "without", "if", "unless"]
-        .iter()
-        .any(|kw| keyword(kw, rest).is_some())
+    if [
+        "for", "while", "until", "given", "when", "with", "without", "if", "unless",
+    ]
+    .iter()
+    .any(|kw| keyword(kw, rest).is_some())
     {
         let call = Expr::Call {
             name: Symbol::intern("take"),
