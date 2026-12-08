@@ -1093,7 +1093,8 @@ impl Interpreter {
                     let grown_live = !exactly_live
                         && self.has_proto(&name)
                         && !self.dispatch.grown_family_dispatch.contains(&data.id)
-                        && self.captured_candidates_are_live_subset(&name, &candidates);
+                        && self.captured_candidates_are_live_subset(&name, &candidates)
+                        && self.live_proto_declared_with(&name, &candidates);
                     let captured_match = exactly_live || grown_live;
                     // A live single routine of that name is the same family
                     // only when it is one of the captured candidates: a

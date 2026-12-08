@@ -959,7 +959,14 @@ impl Interpreter {
                 .get_sym(crate::symbol::well_known::multi_dispatch_name())
                 .map(Value::view)
             {
-                if self.has_proto_cached(&name)
+                // The proto the name reaches here may be another module's
+                // same-named family (the program's `use Y` beside a module's
+                // `use X`, #20433): only the captured family's own proto may
+                // take the call.
+                let own_proto = self.has_proto_cached(&name)
+                    && Self::captured_dispatch_candidates(&data)
+                        .is_some_and(|captured| self.live_proto_declared_with(&name, &captured));
+                if own_proto
                     && let Some(result) = self.vm_try_run_nontrivial_proto_body(
                         &name,
                         args.clone(),
@@ -969,7 +976,7 @@ impl Interpreter {
                     return result;
                 }
                 let mut proto_failed: Option<RuntimeError> = None;
-                if self.has_proto_cached(&name)
+                if own_proto
                     && let Some(def) =
                         self.vm_resolve_trivial_proto_candidate(&name, &args, &mut proto_failed)
                 {

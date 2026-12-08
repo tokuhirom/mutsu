@@ -59,6 +59,7 @@ pub(crate) mod resolution_caches;
 mod resolution_call_by_name;
 mod resolution_call_sub;
 mod assumed_args;
+mod live_proto_owner;
 mod proto_arity_refusal;
 mod resolution_deferral;
 mod resolution_eval;
