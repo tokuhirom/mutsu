@@ -4,6 +4,7 @@
 //! shape lives here, so the parser, the `.AST` view and `EVAL` of a
 //! hand-built tree share it.
 
+mod callon;
 pub(crate) mod expansion;
 pub(crate) mod lower;
 pub(crate) mod op;
