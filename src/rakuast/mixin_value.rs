@@ -23,6 +23,8 @@ pub(super) fn apply_infix(
     op: &TokenKind,
     right: &Expr,
 ) -> Result<RakuAstNode, RuntimeError> {
+    // Left first: viewing declares placeholders in source order.
+    let left_node = view_expr(names, left)?;
     let (right_node, colonpairs) = match view_right(names, right) {
         Some(parts) => parts?,
         None => (view_expr(names, right)?, Vec::new()),
@@ -37,7 +39,7 @@ pub(super) fn apply_infix(
         origin: Default::default(),
         class: RakuAstClass::ApplyInfix,
         fields: vec![
-            node_field(Some("left"), view_expr(names, left)?),
+            node_field(Some("left"), left_node),
             node_field(Some("infix"), operator_node(class, op)),
             node_field(Some("right"), right_node),
         ],
