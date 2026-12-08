@@ -6165,3 +6165,19 @@ on which entry called the method. Dynamic method names are covered by
 falls from 229 to 227 total arms, and from 114 to 112 arms naming a built-in
 method. This is a guard consolidation; the catalog carries the five rejection
 actions while ordinary method rows continue to own their implementations.
+
+### 9.217 Slice 6: a payload subclass's own iteration is a receiver-state rule (2026-12-08)
+
+`refactor/11276-payload-own-iteration-rows` folds two receiver-state gates
+at the head of `try_native_method_raw` into `receiver_step::general_entry_owns`,
+the rule every native entry asks before the table and the cascades:
+- `payload_instance_lists_own_iterator`: an `is Range`/`is Seq` subclass
+  that declares its own `iterator` lists through it (#15361);
+- `payload_instance_reads_own_list`: one that declares its own `list` reads
+  `join`/`Array`/... from it (#16022).
+
+The VM copy applied only to a call with no arguments. The rule now applies
+at any arity, as the table's own copy in `dispatch` (kept for the by-name
+entry, which calls `try_dispatch_in` without the receiver step) always did.
+So `$r.join(",")` takes the same path as `$r.join`. The answers are
+unchanged and pinned by `t/collections/lazy-seq/payload-subclass-own-iteration-entries.t`.
