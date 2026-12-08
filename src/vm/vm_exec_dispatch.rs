@@ -4527,6 +4527,22 @@ impl Interpreter {
                 self.pop_warn_suppression();
                 *ip += 1;
             }
+            // Cost: O(l), l = locals synced into env for the block to capture,
+            // plus the Promise creation (the block runs on another thread).
+            OpCode::StartPrefix => {
+                let block = self.stack.pop().unwrap_or(Value::NIL);
+                // The block captures the current scope: publish the frame's
+                // locals to env before it is handed to another thread.
+                self.sync_env_from_locals_needed(code);
+                // Catch this thread's routine memos up with the `.wrap`
+                // tables before the worker shares them, as every named call
+                // op does on entry: a first sync after the share would
+                // copy the shared routine tables (ADR-17216 §2.3).
+                self.sync_world_wraps();
+                let promise = self.builtin_start(vec![block])?;
+                self.stack.push(promise);
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::MarkPromiseSink => {
                 // A promise its worker already broke is fatal right here: it

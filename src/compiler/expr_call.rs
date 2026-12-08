@@ -532,6 +532,22 @@ impl Compiler {
         if *name == crate::sym!("dd") && self.try_compile_dd_call(name, args) {
             return;
         }
+        // The `start` statement prefix (the parser hands its block over as
+        // the one closure argument): a dedicated op, ahead of the lexical
+        // `&name` and routine lookups below, so neither a `my &start` nor a
+        // user `sub start` takes it over -- no declaration shadows a
+        // statement prefix in rakudo (#20441). The closure escapes to another
+        // thread, so its captured-and-mutated locals become shared cells. The
+        // prefix's block is always a plain `AnonSub` (`make_anon_sub`); a
+        // pointy block or `sub` passed as `start(...)` is a routine call.
+        if *name == crate::sym!("start")
+            && args.len() == 1
+            && matches!(&args[0], Expr::AnonSub { .. })
+        {
+            self.compile_call_arg_with_escape(&args[0], true);
+            self.code.emit(OpCode::StartPrefix);
+            return;
+        }
         // A `my &f` binding visible right here SHADOWS any package/registry
         // routine of the same name, so the bare-name call must reach the
         // binding — exactly as `&f(...)` does. Without this, `my &f = ...; f(1)`
