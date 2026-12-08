@@ -6,17 +6,55 @@
 //! [`crate::ast::BinaryForm::MixinValue`]; these two functions map between the
 //! two shapes.
 
-use super::view::view_expr;
-use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use super::view::{node_field, operator_node, view_expr};
+use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::{BinaryForm, Expr};
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
 use crate::value::{RuntimeError, Value};
 
+/// An ordinary binary `left OP right` as its `ApplyInfix`: `but` and `does`
+/// are `Mixin` infixes in raku, and their `:value` adverb is the infix's
+/// `colonpairs`.
+// Cost: O(n), n = size of the operands.
+pub(super) fn apply_infix(
+    names: &NameScope,
+    left: &Expr,
+    op: &TokenKind,
+    right: &Expr,
+) -> Result<RakuAstNode, RuntimeError> {
+    let (right_node, colonpairs) = match view_right(names, right) {
+        Some(parts) => parts?,
+        None => (view_expr(names, right)?, Vec::new()),
+    };
+    let mixin = matches!(op, TokenKind::Ident(name) if name == "but" || name == "does");
+    let class = if mixin {
+        RakuAstClass::Mixin
+    } else {
+        RakuAstClass::Infix
+    };
+    let mut node = RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::ApplyInfix,
+        fields: vec![
+            node_field(Some("left"), view_expr(names, left)?),
+            node_field(Some("infix"), operator_node(class, op)),
+            node_field(Some("right"), right_node),
+        ],
+    };
+    if !colonpairs.is_empty() {
+        node.fields.push(RakuAstField {
+            name: Some("colonpairs"),
+            value: RakuAstFieldValue::List(colonpairs),
+        });
+    }
+    Ok(node)
+}
+
 /// The right operand node and the `colonpairs` of a `does`/`but` whose right
 /// operand carries a `:value` adverb, or `None` for any other right operand.
 // Cost: O(n), n = size of the operand.
-pub(super) fn view_right(
+fn view_right(
     names: &NameScope,
     right: &Expr,
 ) -> Option<Result<(RakuAstNode, Vec<Value>), RuntimeError>> {
