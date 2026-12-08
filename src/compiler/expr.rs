@@ -684,6 +684,7 @@ impl Compiler {
                 // argument. Read-and-clear before compiling anything, so a
                 // nested list inside an element is not marked as well.
                 let rw_arg_callee = self.pending_rw_arg_list_callee.take();
+                let named_arg_list = std::mem::take(&mut self.pending_named_arg_list);
                 let is_root_list = self.expr_depth <= 1;
                 // Elements are stored into the list -> a closure element escapes.
                 let deferred_slips = Self::deferred_slips(elems);
@@ -722,6 +723,11 @@ impl Compiler {
                         // sinks each of its elements: an `nqp::while` there runs eagerly
                         // (Math::Combinatorics' `(my $j := $!k), nqp::while(...), ...`)
                         // instead of building a lazy Seq nobody pulls.
+                        if named_arg_list
+                            && matches!(elem, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
+                        {
+                            c.mint_named_pair = true;
+                        }
                         if is_root_list && Self::is_nqp_loop_call(elem) {
                             c.with_stmt_root(|c| c.compile_expr(elem));
                         } else {

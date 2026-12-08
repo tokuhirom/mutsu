@@ -1856,6 +1856,13 @@ pub(crate) struct Compiler {
     /// a nested list inside one of those arguments is not mistaken for the
     /// argument list.
     pending_rw_arg_list_callee: Option<String>,
+    /// When true, the next `Expr::ArrayLiteral` compiled is the argument list
+    /// of a parser-rewritten lvalue call (`$o.m($k, :d(0)) = v`,
+    /// `f($k, :d(0)) = v`): a fat-arrow / colonpair element is a NAMED
+    /// argument of the real callee, so it mints the named flavour (ADR-0021)
+    /// as a call's own argument list would. Read and cleared at entry, like
+    /// `pending_rw_arg_list_callee`.
+    pending_named_arg_list: bool,
     /// When true, the *immediate* upcoming `compile_call_arg` call compiles a
     /// `:=` bind/rebind target (`my $x := @a[$i]`), not a genuine function-call
     /// argument. `compile_call_arg` reads this once at entry and clears it
@@ -2469,6 +2476,7 @@ impl Compiler {
             readonly_return_param_types: std::collections::HashMap::new(),
             rw_tail_branch: false,
             pending_rw_arg_list_callee: None,
+            pending_named_arg_list: false,
             bind_target_direct: false,
             call_arg_direct: false,
             next_sub_decl_pass: crate::ast::DeclPass::default(),
