@@ -2174,7 +2174,10 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 }
                 let r4 = &r4[1..];
                 let (r4, _) = ws(r4)?;
-                if r4.starts_with(';') || r4.is_empty() || r4.starts_with('}') {
+                // A trailing comma ends the list at any terminator, `)` and
+                // `]` included (`(map { ... }, 1, 2, )`, #20548), as it does
+                // right after the block above.
+                if r4.is_empty() || r4.starts_with([';', '}', ')', ']']) {
                     r3 = r4;
                     break;
                 }
