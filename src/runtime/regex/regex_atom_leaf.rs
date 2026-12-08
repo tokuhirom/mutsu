@@ -75,7 +75,7 @@ impl Interpreter {
                 .map(|end| (end, RegexCaptures::default()))
             }
             RegexAtom::QqInterp { key, fallback } => {
-                match self.match_qq_interp_result(*key, chars, pos, ignore_case) {
+                match self.match_qq_interp_result(*key, chars, pos, ignore_case, Some(caps)) {
                     Some(end) => end.map(|end| (end, RegexCaptures::default())),
                     None => self
                         .regex_match_end_from_caps_in_pkg(fallback, chars, pos, pkg)

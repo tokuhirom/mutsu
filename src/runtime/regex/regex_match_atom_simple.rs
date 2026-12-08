@@ -318,7 +318,7 @@ impl Interpreter {
                 return None;
             }
             RegexAtom::QqInterp { key, fallback } => {
-                return match self.match_qq_interp_result(*key, chars, pos, ignore_case) {
+                return match self.match_qq_interp_result(*key, chars, pos, ignore_case, None) {
                     Some(end) => end,
                     None => self.regex_match_end_from_in_pkg(fallback, chars, pos, pkg),
                 };

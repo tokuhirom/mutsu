@@ -146,6 +146,39 @@ fn dot_continues_interpolation(chars: &[char], open: usize, dot: usize) -> bool 
     }
 }
 
+/// Whether a double-quoted atom's body reads the match in progress through
+/// a `$<name>` capture -- and nothing else
+/// [`body_wants_thunk`] would refuse. Such a body gets a thunk only when a code
+/// block precedes it in the pattern ([`thunk_bodies`]); the thunk then runs
+/// at the atom with the captures made so far (`match_qq_interp_result`).
+// Cost: O(n), n = the body's length.
+pub(crate) fn body_reads_match_state(body: &str) -> bool {
+    let chars: Vec<char> = body.chars().collect();
+    let mut reads = false;
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => {
+                i += 2;
+                continue;
+            }
+            // Only a named capture: `$/` and `$0` compile to a read of the
+            // thunk's lexical `$/`, which the atom's capture bindings do not
+            // reach, so they keep the text scan's reading.
+            '$' => match chars.get(i + 1) {
+                Some('<') => reads = true,
+                Some('/' | '\u{00A2}') => return false,
+                Some(d) if d.is_ascii_digit() => return false,
+                _ => {}
+            },
+            '@' | '%' if matches!(chars.get(i + 1), Some('/' | '<' | '\u{00A2}')) => return false,
+            _ => {}
+        }
+        i += 1;
+    }
+    reads
+}
+
 /// Whether a double-quoted atom's body can interpolate anything a compiled
 /// thunk should evaluate. A body that reads match state (`$/`, `$0`, `$<x>`,
 /// `$¢`, the topic `$_`) is excluded: that state belongs to the match in
@@ -232,6 +265,10 @@ pub(crate) fn thunk_bodies(pattern: &str) -> Vec<String> {
     }
     let chars: Vec<char> = pattern.chars().collect();
     let mut bodies: Vec<String> = Vec::new();
+    // A body that reads the match in progress (`"$<start>"`) is thunked only
+    // after a code block: rakudo's `$/` inside a regex is the match as of the
+    // last code block, and Nil before any (#20435).
+    let mut seen_code_block = false;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -242,7 +279,10 @@ pub(crate) fn thunk_bodies(pattern: &str) -> Vec<String> {
                     i += 1;
                 }
             }
-            '{' => i = skip_balanced(&chars, i, '{', '}'),
+            '{' => {
+                seen_code_block = true;
+                i = skip_balanced(&chars, i, '{', '}');
+            }
             '<' if matches!(chars.get(i + 1), Some('['))
                 || (matches!(chars.get(i + 1), Some('-' | '+' | '?' | '!'))
                     && matches!(chars.get(i + 2), Some('['))) =>
@@ -258,7 +298,9 @@ pub(crate) fn thunk_bodies(pattern: &str) -> Vec<String> {
                     break;
                 };
                 let body: String = chars[i + 1..close].iter().collect();
-                if body_wants_thunk(&body) && !bodies.contains(&body) {
+                if (body_wants_thunk(&body) || (seen_code_block && body_reads_match_state(&body)))
+                    && !bodies.contains(&body)
+                {
                     bodies.push(body);
                 }
                 i = close + 1;
@@ -308,6 +350,10 @@ mod tests {
     #[test]
     fn match_state_bodies_are_left_to_the_match() {
         assert!(!body_wants_thunk("$0"));
+        assert!(!body_reads_match_state("$0"));
+        assert!(body_reads_match_state("</$<start>>"));
+        assert!(!body_reads_match_state("x $_"));
+        assert!(!body_reads_match_state("@<a>"));
         assert!(!body_wants_thunk("x $<a>"));
         assert!(!body_wants_thunk("x $/"));
         // `$_` is the topic the regex runs under, which the thunk is called

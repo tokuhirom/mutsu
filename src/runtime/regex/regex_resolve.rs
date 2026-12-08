@@ -469,41 +469,8 @@ impl Interpreter {
 
     pub(super) fn make_regex_eval_env(&self, caps: &RegexCaptures) -> Env {
         let mut env = self.env.clone();
-        // Mid-match capture texts derive from the engine-scope subject
-        // (ADR-0016 P4); the live accumulator's own `target` is unset.
-        let live_target = super::regex_helpers::current_match_target();
-        let slot_text = |slot: &crate::runtime::PosSlot| -> String {
-            live_target
-                .as_ref()
-                .map(|t| t.span_str(slot.from, slot.to))
-                .unwrap_or_default()
-        };
-        for (i, slot) in caps.positional.iter().enumerate() {
-            env.insert(i.to_string(), Value::str(slot_text(slot)));
-        }
-        let match_list: Vec<Value> = caps
-            .positional
-            .iter()
-            .map(|s| Value::str(slot_text(s)))
-            .collect();
-        env.insert("/".to_string(), Value::array(match_list));
-        for (k, v) in &caps.named {
-            let texts: Vec<String> = v
-                .nodes
-                .iter()
-                .map(|n| {
-                    live_target
-                        .as_ref()
-                        .map(|t| t.span_str(n.from, n.to))
-                        .unwrap_or_default()
-                })
-                .collect();
-            let value = if texts.len() == 1 {
-                Value::str(texts.into_iter().next().unwrap())
-            } else {
-                Value::array(texts.into_iter().map(Value::str).collect())
-            };
-            env.insert(format!("<{}>", k), value);
+        for (key, value) in Self::regex_capture_env_entries(caps) {
+            env.insert(key, value);
         }
         // In-regex `:my`/`:let` lexicals, so an expression evaluated mid-match —
         // a subrule argument `<sequence($new-indent)>`, a `<{ … }>` interpolation,
@@ -513,6 +480,43 @@ impl Interpreter {
             env.insert(k.clone(), v.clone());
         }
         env
+    }
+
+    /// The name-keyed view of the captures made so far that code run
+    /// mid-match reads: each positional capture's text under its index
+    /// (`$0`), the list of them under `/`, and each named capture's text (or
+    /// texts) under `<name>` (`$<name>`).
+    // Cost: O(c + t), c = captures, t = their total text length.
+    pub(super) fn regex_capture_env_entries(caps: &RegexCaptures) -> Vec<(String, Value)> {
+        // Mid-match capture texts derive from the engine-scope subject
+        // (ADR-0016 P4); the live accumulator's own `target` is unset.
+        let live_target = super::regex_helpers::current_match_target();
+        let slot_text = |from: usize, to: usize| -> String {
+            live_target
+                .as_ref()
+                .map(|t| t.span_str(from, to))
+                .unwrap_or_default()
+        };
+        let mut entries = Vec::with_capacity(caps.positional.len() + caps.named.len() + 1);
+        for (i, slot) in caps.positional.iter().enumerate() {
+            entries.push((i.to_string(), Value::str(slot_text(slot.from, slot.to))));
+        }
+        let match_list: Vec<Value> = caps
+            .positional
+            .iter()
+            .map(|s| Value::str(slot_text(s.from, s.to)))
+            .collect();
+        entries.push(("/".to_string(), Value::array(match_list)));
+        for (k, v) in &caps.named {
+            let mut texts: Vec<String> = v.nodes.iter().map(|n| slot_text(n.from, n.to)).collect();
+            let value = if texts.len() == 1 {
+                Value::str(texts.pop().unwrap_or_default())
+            } else {
+                Value::array(texts.into_iter().map(Value::str).collect())
+            };
+            entries.push((format!("<{}>", k), value));
+        }
+        entries
     }
 
     /// Evaluate a list of regex argument expressions, flattening any Slip
