@@ -16159,11 +16159,12 @@ impl CompiledFunction {
         // give it a frame of its own named after the routine, through which
         // a control exception the called code raises unwinds as through a
         // full-path frame (`name_light_closure_frame`, ADR-20479).
-        let calls_code_values = self
-            .code
-            .ops
-            .iter()
-            .any(|op| matches!(op, OpCode::CallOnValue { .. } | OpCode::CallOnCodeVar { .. }));
+        let calls_code_values = self.code.ops.iter().any(|op| {
+            matches!(
+                op,
+                OpCode::CallOnValue { .. } | OpCode::CallOnCodeVar { .. }
+            )
+        });
         self.has_inner_subs = has_closures || has_other || calls_code_values;
         self.inner_subs_are_closures = !has_other;
         // A routine declared directly in this body (not inside a nested
