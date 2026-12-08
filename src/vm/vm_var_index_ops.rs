@@ -1173,6 +1173,9 @@ impl Interpreter {
         if target.descalarize().is_range() {
             target = target.descalarize().clone();
         }
+        if is_positional && let Some(list) = Self::capture_positional_receiver(&target) {
+            target = list;
+        }
         // A `WhateverCode` subscript (`*-1`, `0..*-2`) is called with the
         // target's `.elems`, which a lazy list or an infinite Range cannot
         // report: rakudo dies with X::Cannot::Lazy before reifying anything,
