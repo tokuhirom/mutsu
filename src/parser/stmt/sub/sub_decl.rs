@@ -1,5 +1,5 @@
-use super::*;
 use super::immediate_call::continues_expression;
+use super::*;
 
 /// `::(EXPR)` glued (no whitespace between `::` and `(`) — the indirect
 /// declarator name form (`sub ::(name) (...) {...}`, `method ::(name) {...}`).
