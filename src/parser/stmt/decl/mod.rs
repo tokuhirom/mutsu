@@ -86,11 +86,7 @@ pub(crate) fn will_decl(
 }
 
 pub(super) fn strip_type_smiley_suffix(type_name: &str) -> &str {
-    type_name
-        .strip_suffix(":U")
-        .or_else(|| type_name.strip_suffix(":D"))
-        .or_else(|| type_name.strip_suffix(":_"))
-        .unwrap_or(type_name)
+    crate::type_smiley::strip_type_smiley(type_name)
 }
 
 pub(crate) fn typed_default_expr(type_name: &str) -> Expr {

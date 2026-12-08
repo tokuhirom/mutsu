@@ -242,11 +242,7 @@ pub(super) fn check_invalid_type_smiley(type_constraint: &Option<String>) -> Res
 /// its definiteness smiley (`my Int:D \b .= new: 42` calls `Int.new`).
 // Cost: O(|type|).
 fn constructed_type_name(type_constraint: &str) -> &str {
-    type_constraint
-        .strip_suffix(":D")
-        .or_else(|| type_constraint.strip_suffix(":U"))
-        .or_else(|| type_constraint.strip_suffix(":_"))
-        .unwrap_or(type_constraint)
+    crate::type_smiley::strip_type_smiley(type_constraint)
 }
 
 pub(super) fn parse_typed_constant(

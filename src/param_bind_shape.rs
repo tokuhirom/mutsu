@@ -79,10 +79,7 @@ pub(crate) fn name_is_itemize_exempt(name: &str) -> bool {
 // Cost: O(len(tc)).
 pub(crate) fn nominal_base(tc: &str) -> &str {
     let base = tc.split(['(', '[']).next().unwrap_or(tc);
-    base.strip_suffix(":D")
-        .or_else(|| base.strip_suffix(":U"))
-        .or_else(|| base.strip_suffix(":_"))
-        .unwrap_or(base)
+    crate::type_smiley::strip_type_smiley(base)
 }
 
 /// Does a `$` parameter whose nominal type is `tc` bind WITHOUT the read-only

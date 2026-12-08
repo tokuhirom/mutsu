@@ -2928,11 +2928,7 @@ fn captured_name_reachable(
 // Cost: O(p), p = parameters.
 fn signature_reads_only_builtins(method_def: &crate::runtime::MethodDef) -> bool {
     let builtin = |tc: &str| {
-        let base = tc
-            .strip_suffix(":D")
-            .or_else(|| tc.strip_suffix(":U"))
-            .or_else(|| tc.strip_suffix(":_"))
-            .unwrap_or(tc);
+        let base = crate::type_smiley::strip_type_smiley(tc);
         crate::runtime::utils::is_known_type_constraint(base)
     };
     method_def.return_type.as_deref().is_none_or(builtin)

@@ -109,10 +109,7 @@ impl Interpreter {
         let base = type_constraint
             .map(|tc| tc.split(['(', '[']).next().unwrap_or(tc))
             .map(|tc| {
-                tc.strip_suffix(":D")
-                    .or_else(|| tc.strip_suffix(":U"))
-                    .or_else(|| tc.strip_suffix(":_"))
-                    .unwrap_or(tc)
+                crate::type_smiley::strip_type_smiley(tc)
             })
             .filter(|tc| !tc.is_empty())
             .unwrap_or("Any");

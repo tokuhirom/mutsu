@@ -53,10 +53,7 @@ pub(crate) fn invocant(name: &str, type_constraint: Option<&str>, is_v6c: bool) 
             let target = if is_v6c {
                 c
             } else {
-                c.strip_suffix(":U")
-                    .or_else(|| c.strip_suffix(":D"))
-                    .or_else(|| c.strip_suffix(":_"))
-                    .unwrap_or(c)
+                crate::type_smiley::strip_type_smiley(c)
             };
             Expr::BareWord(target.to_string())
         }

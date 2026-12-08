@@ -47,11 +47,7 @@ pub(super) fn optional_param_default(tc: &Option<String>) -> Expr {
     // A definiteness smiley does not change the type object (`Int:D $y?`
     // still defaults to `Int`); anything that is not a plain (qualified)
     // type name, such as a parameterization, falls back to `Mu`.
-    let base = t
-        .strip_suffix(":D")
-        .or_else(|| t.strip_suffix(":U"))
-        .or_else(|| t.strip_suffix(":_"))
-        .unwrap_or(t);
+    let base = crate::type_smiley::strip_type_smiley(t);
     if !base.is_empty()
         && base
             .chars()

@@ -142,10 +142,7 @@ impl Interpreter {
                     pd.is_invocant
                         || (pd.type_capture.is_none()
                             && pd.type_constraint.as_deref().is_none_or(|tc| {
-                                let base = tc
-                                    .strip_suffix(":D")
-                                    .or_else(|| tc.strip_suffix(":U"))
-                                    .unwrap_or(tc);
+                                let base = crate::type_smiley::strip_type_smiley(tc);
                                 crate::runtime::utils::is_known_type_constraint(base)
                             }))
                 });

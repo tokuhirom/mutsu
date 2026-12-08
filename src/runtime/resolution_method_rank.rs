@@ -466,7 +466,7 @@ impl Interpreter {
             !p.is_invocant
                 && !p.named
                 && p.type_constraint.as_deref().is_some_and(|tc| {
-                    let base = tc.strip_suffix(":D").or_else(|| tc.strip_suffix(":U")).unwrap_or(tc);
+                    let base = crate::type_smiley::strip_type_smiley(tc);
                     crate::native_types::native_family(base).is_some()
                 })
         })

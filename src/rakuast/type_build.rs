@@ -11,11 +11,7 @@ pub(super) const MAX_TYPE_DEPTH: usize = 128;
 
 /// `::?CLASS`, `::?ROLE`, `::?PACKAGE`, with an optional smiley.
 pub(super) fn is_pseudo_type(t: &str) -> bool {
-    let base = t
-        .strip_suffix(":D")
-        .or_else(|| t.strip_suffix(":U"))
-        .or_else(|| t.strip_suffix(":_"))
-        .unwrap_or(t);
+    let base = crate::type_smiley::strip_type_smiley(t);
     matches!(base, "::?CLASS" | "::?ROLE" | "::?PACKAGE")
 }
 

@@ -391,10 +391,7 @@ impl Interpreter {
             }
             Some("Mu") => true,
             Some(tc) => {
-                let base = tc
-                    .strip_suffix(":D")
-                    .or_else(|| tc.strip_suffix(":U"))
-                    .unwrap_or(tc);
+                let base = crate::type_smiley::strip_type_smiley(tc);
                 crate::runtime::utils::is_known_type_constraint(base)
                     && self.type_matches_value(tc, value)
             }

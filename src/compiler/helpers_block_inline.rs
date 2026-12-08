@@ -794,10 +794,7 @@ impl Compiler {
 
         // Look up the variable's type constraint
         let constraint = self.local_types.get(var_name)?;
-        let base = constraint
-            .strip_suffix(":D")
-            .or_else(|| constraint.strip_suffix(":U"))
-            .unwrap_or(constraint);
+        let base = crate::type_smiley::strip_type_smiley(constraint);
 
         // All numeric types (boxed and native) for cross-checking
         let is_numeric_constraint =

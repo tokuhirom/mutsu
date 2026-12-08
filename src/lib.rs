@@ -113,6 +113,7 @@ pub(crate) mod trir;
 pub(crate) mod trir_ir;
 pub(crate) mod type_captures;
 pub(crate) mod type_id;
+pub(crate) mod type_smiley;
 mod ucd;
 pub(crate) mod unit_diagnostics;
 pub(crate) mod unit_source_file;
