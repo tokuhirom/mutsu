@@ -420,6 +420,13 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         {
             return Err(PError::expected("word boundary"));
         }
+        // `Any::Grepper`: a package name whose first component is the
+        // keyword, not the keyword followed by a stray `::Grepper` (#20459).
+        if let Some(after) = rest.strip_prefix("::")
+            && after.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        {
+            return Err(PError::expected("not a package name component"));
+        }
         // Reject if followed by `(` - that's a function call, not a constant
         if rest.starts_with('(') {
             return Err(PError::expected("not a function call"));
