@@ -5751,6 +5751,19 @@ impl CompiledDeclExpr {
             _ => None,
         }
     }
+
+    /// The bare word this chunk is, when the whole chunk is that one
+    /// `OpCode::GetBareWord` (and the statement tail's `SetTopic`) (`has Int:D $.a = Int` compiles its default to
+    /// it). Whether the word names a type is the caller's question.
+    // Cost: O(1).
+    pub(crate) fn bare_word(&self) -> Option<crate::symbol::Symbol> {
+        match self.code.ops.as_slice() {
+            [OpCode::GetBareWord(idx)] | [OpCode::GetBareWord(idx), OpCode::SetTopic] => {
+                Some(self.code.const_sym(*idx))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The argument of a declaration trait.
