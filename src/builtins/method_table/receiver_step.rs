@@ -238,6 +238,8 @@ fn self_list_overridden(interp: &mut Interpreter, target: &Value, method: &str) 
 /// - a receiver whose elements live behind an iterator the rows cannot pull:
 ///   an `IterationBuffer`, a user instance or a role mixin with its own
 ///   `iterator` (and no method of this name), for the iteration methods;
+/// - an `is Range`/`is Seq` subclass instance with its own `iterator` or
+///   `list`, for the list methods those answer;
 /// - a lazy source a `map`/`grep` turns into a pipeline stage;
 /// - `pick`/`roll` of an enum type object (or its name), whose values only the
 ///   enum registry knows;
@@ -258,6 +260,14 @@ pub(crate) fn general_entry_owns(
         );
     }
     if interp.buf_own_list_reads(target, method) {
+        return true;
+    }
+    // An `is Range`/`is Seq` subclass with its own `iterator` lists through
+    // it (#15361), and one with its own `list` reads `join`/`Array`/... from
+    // it (#16022): the instance dispatch (`own_iteration_view`) answers.
+    if interp.payload_instance_lists_own_iterator(target, method)
+        || interp.payload_instance_reads_own_list(target, method)
+    {
         return true;
     }
     if matches!(
