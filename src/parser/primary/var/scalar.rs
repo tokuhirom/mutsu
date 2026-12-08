@@ -391,7 +391,11 @@ pub(crate) fn scalar_var(input: &str) -> PResult<'_, Expr> {
         let first_char = input.chars().next().unwrap();
         is_raku_identifier_start(first_char)
             || first_char.is_numeric()
-            || first_char == '*'
+            // `$*` is a dynamic variable only with a name after it; otherwise it
+            // is the anonymous `$` followed by an infix `*` (`$*.c` is
+            // `$ * .c`, as rakudo parses it, #20464).
+            || (first_char == '*'
+                && input[1..].starts_with(|c: char| is_raku_identifier_start(c)))
             || first_char == '?'
             || first_char == '!'
             || first_char == '^'
