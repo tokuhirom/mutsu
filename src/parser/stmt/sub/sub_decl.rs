@@ -1,3 +1,4 @@
+use super::immediate_call::continues_expression;
 use super::*;
 
 /// `::(EXPR)` glued (no whitespace between `::` and `(`) — the indirect
@@ -123,6 +124,14 @@ pub(crate) fn sub_decl_with_semicolon_mode(
     allow_main_semicolon_decl: bool,
 ) -> PResult<'_, Stmt> {
     let (rest, mut stmt) = sub_decl_head(input, allow_main_semicolon_decl)?;
+    // More expression after an immediate call (`sub g() { ... }() ~= "b"`,
+    // `sub g() { ... }().say`): the declaration is a term of an expression
+    // statement, which parses the rest (#20493).
+    if matches!(&stmt, Stmt::Ast(node) if matches!(**node, crate::ast::parsed::ParsedStmt::ImmediateCall { .. }))
+        && continues_expression(rest)
+    {
+        return Err(PError::expected("statement end after an immediate call"));
+    }
     if keyword("only", input).is_some() {
         super::mark_only(&mut stmt);
     }

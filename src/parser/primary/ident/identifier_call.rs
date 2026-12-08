@@ -3034,7 +3034,21 @@ pub(crate) fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PErr
     if crate::parser::stmt::parse_sub_name_pub(r).is_ok()
         && let Ok((r_decl, stmt)) = crate::parser::stmt::sub_decl_body_pub(r)
     {
-        return Ok(Some((r_decl, Expr::DoStmt(Box::new(stmt)))));
+        // `sub foo { ... }(args)` as a term: declare `foo` in the enclosing
+        // scope (the `DoStmt` of the declaration evaluates to `&foo`) and
+        // call that value, so `foo` stays visible after the expression
+        // (#20493).
+        let expr = match stmt {
+            Stmt::Ast(node) => match *node {
+                crate::ast::parsed::ParsedStmt::ImmediateCall { decl, args } => Expr::CallOn {
+                    target: Box::new(Expr::DoStmt(decl)),
+                    args,
+                },
+                other => Expr::DoStmt(Box::new(Stmt::Ast(Box::new(other)))),
+            },
+            stmt => Expr::DoStmt(Box::new(stmt)),
+        };
+        return Ok(Some((r_decl, expr)));
     }
     if r.starts_with("is ") || r.starts_with("returns ") || r.starts_with("of ") {
         let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(r)?;
