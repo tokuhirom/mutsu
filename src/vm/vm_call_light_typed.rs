@@ -399,6 +399,15 @@ impl Interpreter {
                     }
                 }
             }
+            // A default that reads an earlier positional (`:$target = $n`)
+            // stands in for a passed value: the same checks then apply.
+            let from_earlier: Option<Value> = if found_val.is_none() {
+                npb.fill_from_slot
+                    .and_then(|slot| self.locals.get(slot).cloned())
+            } else {
+                None
+            };
+            let found_val = found_val.or(from_earlier.as_ref());
             let Some(v) = found_val else {
                 if npb.required {
                     // Missing required named param => runtime X::AdHoc.
