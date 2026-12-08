@@ -410,12 +410,24 @@ impl Interpreter {
         // lexical env before comparing against the instance's MRO, or a
         // qualified call to a lexical ancestor/role wrongly reports
         // "not inherited or done by" even though it plainly is.
-        let qualifier_owned = self.lexical_env_remap_name(qualifier);
-        let qualifier: &str = &qualifier_owned;
+        let mut qualifier_owned = self.lexical_env_remap_name(qualifier);
 
         // Check that the qualifier class/role is in the instance's MRO or composed roles
         let inst_cn_str = inst_class.resolve();
         let inst_mro = self.class_mro(&inst_cn_str);
+        let qualifier_found = |interp: &Self, q: &str| {
+            inst_mro.iter().any(|c| c.as_str() == q)
+                || interp.qualifier_in_composed_roles(inst_mro.iter().map(|c| c.as_str()), q)
+        };
+        // A short name the running package resolves (`self.Opt::m` in a
+        // method of `unit module M`, the role `M::Opt`, #20509).
+        if !qualifier_found(self, &qualifier_owned)
+            && let Some(resolved) = self.resolve_type_in_current_package(&qualifier_owned)
+            && qualifier_found(self, &resolved)
+        {
+            qualifier_owned = resolved;
+        }
+        let qualifier: &str = &qualifier_owned;
         let in_mro = inst_mro.iter().any(|c| c.as_str() == qualifier);
         let in_composed_roles = if !in_mro {
             self.qualifier_in_composed_roles(inst_mro.iter().map(|c| c.as_str()), qualifier)
