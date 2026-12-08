@@ -1307,6 +1307,17 @@ impl Interpreter {
                 // The pun is withdrawn afterwards unless the name was already a
                 // class, so the role stays a role -- the same bookkeeping the
                 // `new`-declaring branch above performs.
+                // The attribute-less stand-in an `is R` header left under the
+                // role's name is set aside while the role's real pun builds
+                // the object, and put back afterwards (#20516).
+                let stand_in = self.registry().role_pun_stand_ins.contains(&cn_resolved)
+                    && self.registry().classes.contains_key(&cn_resolved);
+                let stand_in_snapshot = stand_in.then(|| {
+                    let snapshot =
+                        super::registration_class_validate::ClassRegSnapshot::capture(self, &cn_resolved);
+                    self.withdraw_role_pun(&cn_resolved);
+                    snapshot
+                });
                 let pre_existing_class = self.registry().classes.contains_key(&cn_resolved);
                 self.ensure_role_punned_to_class(&cn_resolved)?;
                 self.types.role_pun_construction.push(cn_resolved.clone());
@@ -1314,6 +1325,11 @@ impl Interpreter {
                 self.types.role_pun_construction.pop();
                 if !pre_existing_class {
                     self.withdraw_role_pun(&cn_resolved);
+                }
+                if let Some(snapshot) = stand_in_snapshot {
+                    snapshot.restore(self, &cn_resolved);
+                    self.caches.native_ctor_plan_cache.clear();
+                    self.caches.native_ctor_plan_builtin.clear();
                 }
                 return Ok(self.mark_punned_role_instance(
                     *class_name,

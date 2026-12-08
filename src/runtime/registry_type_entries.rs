@@ -366,6 +366,7 @@ impl Registry {
             async_repr_classes,
             vmhash_classes: _,
             hidden_classes,
+            role_pun_stand_ins,
             lexical_classes,
             // The re-entry stamp of a static declaration site.
             class_site_stamps: _,
@@ -515,6 +516,7 @@ impl Registry {
         copy(role_array_type_args, &mut dst.role_array_type_args, names);
         copy(async_repr_classes, &mut dst.async_repr_classes, names);
         copy(hidden_classes, &mut dst.hidden_classes, names);
+        copy(role_pun_stand_ins, &mut dst.role_pun_stand_ins, names);
         copy(lexical_classes, &mut dst.lexical_classes, names);
         copy(namespaced_lexical_types, &mut dst.namespaced_lexical_types, names);
         copy(
