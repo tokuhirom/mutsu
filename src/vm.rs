@@ -462,6 +462,7 @@ mod vm_topic_read_gate;
 mod vm_var_delete_lean;
 mod vm_var_incdec_lean;
 pub(crate) use vm_map_grep_pull::callback_positionals;
+mod vm_bareword_alias;
 pub(crate) mod vm_begin_replay;
 mod vm_borrowed_call;
 mod vm_closed_shape_sort;
