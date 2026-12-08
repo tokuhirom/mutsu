@@ -27,6 +27,27 @@ fn written_hyper_assignment(target: Expr, value: Expr, dwim_left: bool, dwim_rig
     crate::rakuast::hyper_assign::lower_hyper_assignment(target, value, dwim_left, dwim_right)
 }
 
+/// A hyper assignment (`>>=<<`, `»=«`, ...) at `input` whose target is
+/// `target` -- the variables a list declaration just declared
+/// (`my ($a, $b) >>=<< $tuple`, BlkMeV, #20551) -- or `None` when no hyper
+/// assignment starts there.
+// Cost: O(n), n = size of the value expression.
+pub(crate) fn hyper_assignment_after(input: &str, target: Expr) -> Option<PResult<'_, Expr>> {
+    let (r, _) = ws(input).ok()?;
+    let (op, dwim_left, dwim_right, len) = parse_hyper_op(r)?;
+    if op != "=" {
+        return None;
+    }
+    let r = &r[len..];
+    Some((|| {
+        let (r, _) = ws(r)?;
+        let (r, value) = parse_hyper_rhs(r, hyper_op_prec(&op)).map_err(|err| {
+            enrich_expected_error(err, "expected expression after hyper operator", r.len())
+        })?;
+        Ok((r, written_hyper_assignment(target, value, dwim_left, dwim_right)))
+    })())
+}
+
 /// Numeric precedence ordering for a hyper operator's base op.
 /// Hyper operators inherit the precedence of the operator they are based on,
 /// so `(1,2,3) »+« (10,20,30) »*« (2,3,4)` multiplies before adding.

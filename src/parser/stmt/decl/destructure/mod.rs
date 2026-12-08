@@ -388,7 +388,15 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             .collect(),
     );
     let has_tail = crate::parser::expr::starts_with_loose_word_logical(rest);
-    let (rest, tail) = if has_tail {
+    let hyper = (!has_tail)
+        .then(|| crate::parser::expr::hyper_assignment_after(rest, seed.clone()))
+        .flatten();
+    let (rest, tail) = if let Some(hyper) = hyper {
+        // `my ($a, $b) >>=<< $tuple`: a hyper assignment to the variables
+        // just declared (#20551).
+        let (r, tail) = hyper?;
+        (r, Some(tail))
+    } else if has_tail {
         let (r, tail) = crate::parser::expr::word_logical_tail_pub(rest, seed)?;
         (r, Some(tail))
     } else {
