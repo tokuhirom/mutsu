@@ -485,6 +485,11 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Result<(Value, Value), Value>, RuntimeError> {
+        // An operand still in a container (the one an `is raw` / `is rw`
+        // routine returns) is its value here, as a variable's is: a
+        // non-numeric string in it fails instead of reading as 0 (#20497).
+        let left = if left.is_container_ref() { left.deref_container() } else { left };
+        let right = if right.is_container_ref() { right.deref_container() } else { right };
         // A bare concrete-numeric type object has no infix candidate in rakudo,
         // for the arithmetic ops just as for the comparisons: `Int + 1` throws
         // X::Numeric::Uninitialized. The assignment metaop (`my Int $a; $a += 1`)
