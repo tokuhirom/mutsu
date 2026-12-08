@@ -111,7 +111,11 @@ mod tests {
         root.nested(&mut sub, locals.iter(), vec![Rc::clone(&unit_frame)]);
         let mut inner = EnclosingNames::default();
         let locals = ["$b".to_string()];
-        sub.nested(&mut inner, locals.iter(), vec![unit_frame, frame(&["$blk"])]);
+        sub.nested(
+            &mut inner,
+            locals.iter(),
+            vec![unit_frame, frame(&["$blk"])],
+        );
         for name in ["$unit", "$a", "$b", "$blk"] {
             assert!(inner.contains(name), "{name}");
         }

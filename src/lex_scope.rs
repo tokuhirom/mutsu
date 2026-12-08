@@ -264,7 +264,11 @@ pub(crate) fn resolve_outer(
 /// cascade -- so it qualifies whenever no in-chain scope shadows the name.
 /// The topic `$_` never qualifies: every block declares its own.
 // Cost: O(d), d = the number of scopes between the emit point and the target.
-pub(crate) fn outer_is_visible_binding(scopes: &[impl Borrow<ScopeFrame>], bare: &str, depth: usize) -> bool {
+pub(crate) fn outer_is_visible_binding(
+    scopes: &[impl Borrow<ScopeFrame>],
+    bare: &str,
+    depth: usize,
+) -> bool {
     if depth == 0 || bare == "_" {
         return false;
     }
@@ -286,7 +290,11 @@ pub(crate) fn outer_is_visible_binding(scopes: &[impl Borrow<ScopeFrame>], bare:
 /// crosses the chain's outermost scope, and for a scope that does not declare
 /// the name (the read side answers that one with a constant Nil).
 // Cost: O(1).
-pub(crate) fn outer_target_index(scopes: &[impl Borrow<ScopeFrame>], bare: &str, depth: usize) -> Option<usize> {
+pub(crate) fn outer_target_index(
+    scopes: &[impl Borrow<ScopeFrame>],
+    bare: &str,
+    depth: usize,
+) -> Option<usize> {
     let n = scopes.len();
     if depth == 0 || depth >= n || bare == "_" {
         return None;

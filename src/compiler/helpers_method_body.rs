@@ -218,7 +218,9 @@ impl Compiler {
         // shadow a file-scope lexical that `$OUTERS::x` names (#17003).
         method_compiler.enclosing_scopes = self.full_scope_chain();
         if let Some(frame) = &self.role_param_scope {
-            method_compiler.enclosing_scopes.push(std::rc::Rc::new(frame.clone()));
+            method_compiler
+                .enclosing_scopes
+                .push(std::rc::Rc::new(frame.clone()));
         }
         method_compiler.role_type_param_names = self.role_type_param_names.clone();
         let mut method_params: Vec<String> = vec![

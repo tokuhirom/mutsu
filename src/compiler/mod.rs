@@ -3541,7 +3541,10 @@ impl Compiler {
     /// is a construct that appears a handful of times in a program at most.
     fn bake_lex_scope_chain(&mut self) -> u32 {
         let chain = lex_scope::LexScopeChain::new(
-            self.full_scope_chain().into_iter().map(std::rc::Rc::unwrap_or_clone).collect(),
+            self.full_scope_chain()
+                .into_iter()
+                .map(std::rc::Rc::unwrap_or_clone)
+                .collect(),
             self.local_map.clone(),
             self.unit_root_index(),
             self.in_immediate_block(),
