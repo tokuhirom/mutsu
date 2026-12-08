@@ -1282,6 +1282,23 @@ impl Interpreter {
         // hole semantics and `is default(...)` are preserved.
         let save_var_name = Self::const_str(code, name_idx);
         let save_var_sym = code.const_sym(name_idx);
+        // The slow path below resolves the target by name. For a local the
+        // slot is the authority: a typed `:=` bind (`my CArray[uint8] $a :=
+        // ...`) stores the instance in the slot while this frame's env entry
+        // still holds the declaration's type object, which the store then
+        // dispatched on, and the write-back below copied into the slot (#20426).
+        if let Some(slot) = target_slot
+            && let Some(local) = self.locals.get(slot as usize)
+            && let Some(bound) = self.env().get_sym_in_frame(save_var_sym)
+            && matches!(
+                local.view(),
+                ValueView::Instance { .. } | ValueView::Mixin(..)
+            )
+            && !local.same_binding(bound)
+        {
+            let local = local.clone();
+            self.env_mut().insert_sym(save_var_sym, local);
+        }
         // Hash type metadata (including the object-hash key constraint) is now
         // embedded in `HashData` and travels with the hash across copy-on-write,
         // so the old name-based reconcile healing is no longer needed.
