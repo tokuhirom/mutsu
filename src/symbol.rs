@@ -1300,6 +1300,11 @@ pub(crate) mod wk {
         /// family in that scope, so `.candidates` lists them and not the
         /// registry's candidates of the name, an outer family included (#19950).
         multi_dispatch_lexical_family => "__mutsu_multi_dispatch_lexical_family";
+        /// The routine a lazy `gather` body's `samewith` redispatches, captured
+        /// into the gather's env (`capture_samewith_context_into`).
+        samewith_lexical_name => "__mutsu_samewith_lexical_name";
+        /// Companion of `samewith_lexical_name`: that routine's invocant.
+        samewith_lexical_invocant => "__mutsu_samewith_lexical_invocant";
         /// The `Method` object a `.assuming`-primed method callable invokes
         /// (`$type.^lookup('m').assuming($obj)`), so the call binds its
         /// invocant the way the object's own `CALL-ME` does.

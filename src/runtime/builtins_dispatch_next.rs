@@ -247,33 +247,23 @@ impl Interpreter {
         ))
     }
 
-    /// Env key holding the routine name a lazy `gather` was created inside, so
-    /// `samewith` still resolves once the gather body is forced. By then the
-    /// declaring routine's dynamic `samewith_context_stack` frame is gone — and
-    /// worse, the frame on top belongs to whichever routine happened to force
-    /// the gather, so consulting the dynamic stack silently redispatched the
-    /// WRONG routine rather than failing.
-    ///
-    /// `samewith` is *lexical* in Rakudo — it re-dispatches `&?ROUTINE` — so
-    /// capturing it with the gather's env snapshot is the right shape, not a
-    /// workaround: the body keeps referring to the routine it was written in.
-    pub(crate) const SAMEWITH_LEXICAL_NAME_KEY: &str = "__mutsu_samewith_lexical_name";
-    /// Companion of [`Self::SAMEWITH_LEXICAL_NAME_KEY`] holding the invocant for
-    /// a method (absent for a plain sub).
-    pub(crate) const SAMEWITH_LEXICAL_INVOCANT_KEY: &str = "__mutsu_samewith_lexical_invocant";
-
     /// Record the innermost dynamic samewith context into `env` so a closure
     /// captured from it (today: a lazy `gather` body) can still redispatch.
+    /// By the time the body is forced, the declaring routine's dynamic frame
+    /// is gone, and the frame on top belongs to whichever routine forces it.
+    /// `samewith` is lexical in Rakudo (it re-dispatches `&?ROUTINE`), so the
+    /// gather's env carries it (`wk::samewith_lexical_name` and
+    /// `wk::samewith_lexical_invocant`, the latter absent for a plain sub).
     pub(crate) fn capture_samewith_context_into(&self, env: &mut crate::env::Env) {
         let Some(ctx) = self.dispatch.samewith_context_stack.last() else {
             return;
         };
-        env.insert(
-            Self::SAMEWITH_LEXICAL_NAME_KEY.to_string(),
+        env.insert_sym(
+            crate::symbol::wk::samewith_lexical_name(),
             Value::str(ctx.name.to_string()),
         );
         if let Some(inv) = &ctx.invocant {
-            env.insert(Self::SAMEWITH_LEXICAL_INVOCANT_KEY.to_string(), inv.clone());
+            env.insert_sym(crate::symbol::wk::samewith_lexical_invocant(), inv.clone());
         }
     }
 
@@ -287,11 +277,14 @@ impl Interpreter {
     /// ordinary stack semantics: a routine *called from* the body pushes its
     /// own frame on top and its `samewith` still means itself.
     pub(crate) fn push_captured_samewith_context(&mut self, env: &crate::env::Env) -> bool {
-        let Some(name) = env.get(Self::SAMEWITH_LEXICAL_NAME_KEY) else {
+        // Pre-interned keys: this runs on every gather pull (#19680).
+        let Some(name) = env.get_sym(crate::symbol::wk::samewith_lexical_name()) else {
             return false;
         };
         let name = name.to_string_value();
-        let invocant = env.get(Self::SAMEWITH_LEXICAL_INVOCANT_KEY).cloned();
+        let invocant = env
+            .get_sym(crate::symbol::wk::samewith_lexical_invocant())
+            .cloned();
         self.push_samewith_context(&name, invocant, None);
         true
     }
