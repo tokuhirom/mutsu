@@ -1340,12 +1340,19 @@ impl Interpreter {
                         }
                     }
                 }
+                // The class stands in for the role whenever the role is punned
+                // later (`R.new` constructs through it), so it carries the
+                // attributes the role and its parent roles declare: without
+                // them `R.new(a => (1, 2))` stored `$(1, 2)` in `has @.a`
+                // (#20512).
+                let (punned_attributes, punned_built) =
+                    self.punned_role_attributes(base_role, &punned_composed_roles);
                 let punned_class = ClassDef {
                     parents: punned_class_parents,
-                    attributes: Default::default(),
+                    attributes: punned_attributes,
                     attribute_types: HashMap::new(),
                     attribute_smileys: HashMap::new(),
-                    attribute_built: HashMap::new(),
+                    attribute_built: punned_built,
                     embedded_attributes: HashSet::new(),
                     native_methods: HashSet::new(),
                     mro: [].into(),

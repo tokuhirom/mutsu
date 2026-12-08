@@ -7,7 +7,9 @@ names. The parent list carried the imported role's resolved name `P3::CP`,
 while the `does` list kept the spelling `CP`. So the composition was taken for
 an `is CP` pun, and an attribute-less class was left under the role's own
 name, which the role's real pun then reused. The two lists are now matched by
-what each name resolves to (#20512).
+what each name resolves to (#20512). A genuine `is CP` pun leaves that
+class under the role's name too, so it now carries the role's attributes:
+`role CP { has @.c }; class S is CP { }; CP.new(c => (1, 2)).c` is `[1, 2]`.
 
 Getopt::Advance builds its messages as `ContextProcessor.new(contexts => [...])`
 while it declares `class SaveContextProcessor is ContextProcessor`. Its
