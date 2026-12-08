@@ -258,6 +258,10 @@ pub(crate) fn is_listop(name: &str) -> bool {
             | "unshift"
             | "push"
             | "pop"
+            // `append`/`prepend` take a comma list like `push`/`unshift`:
+            // `$x ?? append @a, $y !! ...` (MinG) appends `$y`.
+            | "append"
+            | "prepend"
             | "grep"
             | "map"
             | "sort"
