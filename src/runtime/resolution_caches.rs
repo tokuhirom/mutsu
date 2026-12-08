@@ -35,7 +35,15 @@ pub(crate) struct MultiPlanLight {
 }
 
 /// A candidate's shared parameter list (`MethodDef::param_defs`).
-pub(crate) type SharedParams = std::sync::Arc<Vec<crate::ast::ParamDef>>;
+/// A compiled `gather` body: its bytecode, its functions, and its statements
+/// shared by every `LazyList` the literal creates (`gather_compile_cache`).
+pub(crate) type GatherCompiled = (
+    std::sync::Arc<CompiledCode>,
+    std::sync::Arc<CompiledFns>,
+    std::sync::Arc<Vec<crate::ast::Stmt>>,
+);
+
+pub(crate) type SharedParams =std::sync::Arc<Vec<crate::ast::ParamDef>>;
 
 /// Which check a memo entry answers: `~~` (`type_object_accepts`) or a
 /// declared-type check (`type_matches_value`), which differ on the edges
@@ -145,9 +153,9 @@ pub(crate) struct ResolutionCaches {
     /// because the compile target differs (a body that declares routines is
     /// wrapped in a `Stmt::Block` first), so the two must never share a slot for
     /// the same origin chunk. Starts empty per thread (a pure recomputable
-    /// optimization).
-    pub(super) gather_compile_cache:
-        HashMap<MapGrepCacheKey, (std::sync::Arc<CompiledCode>, std::sync::Arc<CompiledFns>)>,
+    /// optimization). The third element is the body's statements, shared by
+    /// every `LazyList` the literal creates instead of deep-copied into each.
+    pub(super) gather_compile_cache: HashMap<MapGrepCacheKey, GatherCompiled>,
     pub(super) private_zeroarg_method_cache: HashMap<(String, String), Option<(String, MethodDef)>>,
     /// The routine name whose call the native arm of
     /// `dispatch_func_call_inner` answered last, read and cleared by the

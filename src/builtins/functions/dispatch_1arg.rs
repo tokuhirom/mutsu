@@ -148,7 +148,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                         let ll = crate::value::LazyList {
                             fixtures: None,
                             origin: None,
-                            body: Vec::new(),
+                            body: crate::value::LazyList::no_body(),
                             env: crate::env::Env::new(),
                             cache: std::sync::Mutex::new(None),
                             generation_state: std::sync::Mutex::new(None),
@@ -185,7 +185,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                 let ll = crate::value::LazyList {
                     fixtures: None,
                     origin: None,
-                    body: Vec::new(),
+                    body: crate::value::LazyList::no_body(),
                     env: crate::env::Env::new(),
                     cache: std::sync::Mutex::new(None),
                     generation_state: std::sync::Mutex::new(None),

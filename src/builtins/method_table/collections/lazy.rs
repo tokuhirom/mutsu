@@ -163,7 +163,7 @@ pub(crate) fn lazy(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
         crate::value::LazyList {
             fixtures: None,
             origin: None,
-            body: vec![],
+            body: crate::value::LazyList::no_body(),
             env,
             cache: std::sync::Mutex::new(Some(items)),
             generation_state: std::sync::Mutex::new(None),

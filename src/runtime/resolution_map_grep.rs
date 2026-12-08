@@ -587,18 +587,15 @@ impl Interpreter {
         &mut self,
         analysis_cc: &Option<std::sync::Arc<crate::opcode::CompiledCode>>,
         body: &[crate::ast::Stmt],
-    ) -> (
-        std::sync::Arc<crate::opcode::CompiledCode>,
-        std::sync::Arc<crate::opcode::CompiledFns>,
-    ) {
+    ) -> super::resolution_caches::GatherCompiled {
         let key = analysis_cc.as_ref().map(|cc| MapGrepCacheKey {
             origin: cc.clone(),
             lexically_in_routine: false,
         });
         if let Some(key) = &key
-            && let Some((code, fns)) = self.caches.gather_compile_cache.get(key)
+            && let Some(hit) = self.caches.gather_compile_cache.get(key)
         {
-            return (code.clone(), fns.clone());
+            return hit.clone();
         }
         // A trailing map/grep expression is a lazy producer. In a gather body
         // its returned Seq is otherwise left on the VM stack without being
@@ -646,14 +643,17 @@ impl Interpreter {
             // (`compile_block_raw_under`) can hand them on as well.
             code.authoritative_free_vars = origin.authoritative_free_vars.clone();
         }
-        let code = std::sync::Arc::new(code);
-        let fns = std::sync::Arc::new(fns);
+        let compiled = (
+            std::sync::Arc::new(code),
+            std::sync::Arc::new(fns),
+            std::sync::Arc::new(body.to_vec()),
+        );
         if let Some(key) = key {
             self.caches
                 .gather_compile_cache
-                .insert(key, (code.clone(), fns.clone()));
+                .insert(key, compiled.clone());
         }
-        (code, fns)
+        compiled
     }
 
     pub(crate) fn eval_map_over_items(

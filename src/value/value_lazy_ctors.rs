@@ -8,12 +8,20 @@ use super::*;
 // through `runtime::unbounded_range`) in `runtime::lazy_pipe_ctors` (#10779).
 
 impl LazyList {
+    /// The `body` of a lazy list that is not a `gather`: one shared empty
+    /// statement list, so building such a list allocates no body.
+    // Cost: O(1) (an atomic reference-count increment).
+    pub(crate) fn no_body() -> Arc<Vec<Stmt>> {
+        static EMPTY: OnceLock<Arc<Vec<Stmt>>> = OnceLock::new();
+        EMPTY.get_or_init(|| Arc::new(Vec::new())).clone()
+    }
+
     /// Create a pre-cached lazy list (no body to evaluate).
     pub(crate) fn new_cached(items: Vec<Value>) -> Self {
         Self {
             fixtures: None,
             origin: None,
-            body: Vec::new(),
+            body: Self::no_body(),
             env: crate::env::Env::new(),
             cache: Mutex::new(Some(items)),
             generation_state: Mutex::new(None),
@@ -53,7 +61,7 @@ impl LazyList {
         Self {
             fixtures: None,
             origin: None,
-            body: Vec::new(),
+            body: Self::no_body(),
             env: crate::env::Env::new(),
             cache: Mutex::new(Some(seeds.clone())),
             generation_state: Mutex::new(Some(seeds)),
@@ -82,7 +90,7 @@ impl LazyList {
         Self {
             fixtures: None,
             origin: None,
-            body: Vec::new(),
+            body: Self::no_body(),
             env: crate::env::Env::new(),
             cache: Mutex::new(Some(Vec::new())),
             generation_state: Mutex::new(None),
@@ -115,7 +123,7 @@ impl LazyList {
         Self {
             fixtures: None,
             origin: None,
-            body: Vec::new(),
+            body: Self::no_body(),
             env: crate::env::Env::new(),
             cache: Mutex::new(Some(seeds.clone())),
             generation_state: Mutex::new(Some(seeds)),
@@ -147,7 +155,7 @@ impl LazyList {
         Self {
             fixtures: None,
             origin: None,
-            body: Vec::new(),
+            body: Self::no_body(),
             env: crate::env::Env::new(),
             cache: Mutex::new(Some(Vec::new())),
             generation_state: Mutex::new(None),
