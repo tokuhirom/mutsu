@@ -107,6 +107,23 @@ struct SeparatorParse {
     ws_after_quant: bool,
 }
 
+
+/// A `<...>` whose body starts with one of these holds a nested REGEX, where a
+/// quote is a string delimiter (`<!before '>' | '~'>`). Every other non-class
+/// `<...>` treats it as an ordinary character.
+pub(super) const LOOKAROUND_PREFIXES: [&str; 10] = [
+    "before ",
+    "?before ",
+    "!before ",
+    "?!before ",
+    ".before ",
+    "after ",
+    "?after ",
+    "!after ",
+    "?!after ",
+    ".after ",
+];
+
 impl RegexParser<'_> {
     /// Whether a sequence term under `:sigspace` is followed by significant
     /// whitespace (and not by a `%` separator), which leaves it backtrackable
@@ -1005,21 +1022,6 @@ impl RegexParser<'_> {
             class_bracket_depth: u32,
             body_start: usize,
         }
-        /// A `<...>` whose body starts with one of these holds a nested REGEX,
-        /// where a quote is a string delimiter. Every other non-class `<...>`
-        /// treats it as an ordinary character.
-        const LOOKAROUND_PREFIXES: [&str; 10] = [
-            "before ",
-            "?before ",
-            "!before ",
-            "?!before ",
-            ".before ",
-            "after ",
-            "?after ",
-            "!after ",
-            "?!after ",
-            ".after ",
-        ];
 
         let mut body = String::new();
         let mut depth = 1u32;
