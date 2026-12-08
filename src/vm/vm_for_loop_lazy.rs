@@ -40,29 +40,27 @@ impl Interpreter {
         // this reconstructed an `Arc<LazyList>` from a `&LazyList` via
         // `Arc::from_raw` — unsound now that the value lives inside a `GcBox`.)
         let ll_arc = ll.clone();
-        let param_name = spec
-            .param_idx
-            .map(|idx| match code.constants[idx as usize].view() {
-                ValueView::Str(s) => s.to_string(),
-                _ => unreachable!("ForLoop param must be a string constant"),
-            });
+        // The parameter's name, pre-interned with the chunk's constants: a
+        // suspended loop re-enters here on every pull of its `gather`, so the
+        // per-entry setup below works by `Symbol`, not by a fresh `String`.
+        let param_sym = spec.param_idx.map(|idx| code.const_sym(idx));
+        let param_name = param_sym.map(|sym| sym.as_str());
         // The loop parameter's prior binding, restored when the loop is done
         // (`RestoreForParam`, or at once on an abnormal exit), exactly as the
         // eager path does (`exec_for_loop_body_from`). Left bound, the last
         // item leaked out through the frame merge into a CALLER that has a
         // same-named binding (`for self.children -> $child` over a `gather`
         // clobbered the calling method's `$child`; Selkie, #15208).
-        let saved_param = param_name
-            .as_ref()
-            .map(|name| self.save_for_param(name, spec.param_local));
-        let saved_topic = self.env().get("_").cloned();
+        let saved_param = param_sym.map(|sym| self.save_for_param_sym(sym, spec.param_local));
+        let topic_sym = crate::symbol::wk::topic();
+        let saved_topic = self.env().get_sym(topic_sym).cloned();
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
         let saved_topic_local = self.save_loop_topic_local(spec);
         let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
         let chunk_mode = LoopItemSink::of(spec);
         let saved_topic_source = self.topic_state.topic_source_var.take();
-        let saved_topic_readonly = self.readonly_kind("_");
+        let saved_topic_readonly = self.readonly_kind_sym(topic_sym);
 
         // A multi-param loop binds through `$_`; the body's bind statements
         // must stay writable, so `$_` is not the read-only topic there.
@@ -75,11 +73,11 @@ impl Interpreter {
         let topic_readonly_per_item =
             !spec.is_rw && param_name.is_none() && spec.multi_param_names.is_empty();
         if !spec.is_rw
-            && let Some(ref name) = param_name
+            && let (Some(sym), Some(name)) = (param_sym, param_name)
             && !name.starts_with('@')
             && !name.starts_with('%')
         {
-            self.mark_readonly(name);
+            self.mark_readonly_sym(sym);
         }
 
         // `for $lazy -> $a, $b, $c` consumes `arity` elements per iteration and binds
@@ -162,7 +160,7 @@ impl Interpreter {
 
             // Item binding for a plain `$` loop param — see the matching
             // itemization in `vm_for_loop_body.rs` (the eager loop).
-            let item = match param_name.as_deref() {
+            let item = match param_name {
                 Some(name) if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback => {
                     Self::itemize_scalar_store(name, item)
                 }
@@ -174,13 +172,13 @@ impl Interpreter {
             }
             if topic_readonly_per_item {
                 if item.is_container_ref() {
-                    self.unmark_readonly("_");
+                    self.unmark_readonly_sym(topic_sym);
                 } else {
-                    self.mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
+                    self.mark_readonly_sym_with(topic_sym, crate::ast::ReadonlyKind::Immutable);
                 }
             }
-            if let Some(ref name) = param_name {
-                self.env_mut().insert(name.clone(), item.clone());
+            if let Some(sym) = param_sym {
+                self.env_mut().insert_sym_noting(sym, item.clone());
             }
             if let Some(slot) = spec.param_local {
                 self.locals[slot as usize] = item.clone();
@@ -231,8 +229,8 @@ impl Interpreter {
                         if param_name.is_none() {
                             self.set_loop_topic(topic_local, chunk_mode, item.clone());
                         }
-                        if let Some(ref name) = param_name {
-                            self.env_mut().insert(name.clone(), item.clone());
+                        if let Some(sym) = param_sym {
+                            self.env_mut().insert_sym_noting(sym, item.clone());
                         }
                         if let Some(slot) = spec.param_local {
                             self.locals[slot as usize] = item.clone();
@@ -311,9 +309,9 @@ impl Interpreter {
                                 inner: nested.map(Box::new),
                             });
                         if !spec.is_rw
-                            && let Some(ref name) = param_name
+                            && let Some(sym) = param_sym
                         {
-                            self.unmark_readonly(name);
+                            self.unmark_readonly_sym(sym);
                         }
                         self.restore_topic_readonly(saved_topic_readonly);
                         self.topic_state.topic_source_var = saved_topic_source;
@@ -325,9 +323,9 @@ impl Interpreter {
                     }
                     Err(e) => {
                         if !spec.is_rw
-                            && let Some(ref name) = param_name
+                            && let Some(sym) = param_sym
                         {
-                            self.unmark_readonly(name);
+                            self.unmark_readonly_sym(sym);
                         }
                         self.restore_topic_readonly(saved_topic_readonly);
                         self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
@@ -344,9 +342,9 @@ impl Interpreter {
         }
 
         if !spec.is_rw
-            && let Some(ref name) = param_name
+            && let Some(sym) = param_sym
         {
-            self.unmark_readonly(name);
+            self.unmark_readonly_sym(sym);
         }
         self.restore_topic_readonly(saved_topic_readonly);
         self.topic_state.topic_source_var = saved_topic_source;

@@ -214,7 +214,7 @@ impl TopicState {
 /// exit).
 #[derive(Debug)]
 pub(crate) struct ForParamRestore {
-    pub(crate) name: String,
+    pub(crate) name: Symbol,
     pub(crate) saved: Option<Value>,
     /// Whether `saved` came from this frame's own env tier. A value only the
     /// parent chain supplied (the caller's `$p`) is not this frame's to write
@@ -231,7 +231,7 @@ pub(crate) struct ForParamRestore {
     /// the body: the alias's prior binding, restored with the parameter's.
     /// Left bound, it replaced a captured outer `$b` for the rest of the
     /// enclosing closure, and a frame merge carried it into the caller (#13377).
-    pub(crate) alias: Option<(String, Option<Value>, bool)>,
+    pub(crate) alias: Option<(Symbol, Option<Value>, bool)>,
 }
 
 /// The bare alias a placeholder loop parameter binds next to itself (`^b` →
