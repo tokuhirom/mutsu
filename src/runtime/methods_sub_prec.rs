@@ -5,15 +5,38 @@ use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
+/// Which of `Code`'s precedence rows a row selected (ADR-11276 §9.218): the
+/// row passes it, so the bodies for a `&name` handle and a `Sub` do not read
+/// the method name again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PrecQuery {
+    /// `.prec`: the precedence hash.
+    Prec,
+    /// `.precedence`: the hash's `prec` entry as a `Str`.
+    Precedence,
+    /// `.associative`: the hash's `assoc` entry as a `Str`.
+    Associative,
+    /// `.is-implementation-detail`.
+    ImplementationDetail,
+}
+
+impl PrecQuery {
+    /// The method's name, for the code-object kinds that re-dispatch by name.
+    // Cost: O(1).
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Prec => "prec",
+            Self::Precedence => "precedence",
+            Self::Associative => "associative",
+            Self::ImplementationDetail => "is-implementation-detail",
+        }
+    }
+}
+
 impl Interpreter {
     /// `&infix:<+>.prec`: the hash a trait on the routine `package::name`
     /// declared, else the built-in operator's, else its category's default.
     /// A routine that is not an operator answers an empty hash, as in Rakudo.
-    // TODO: compile to bytecode — `Routine` receivers have no
-    // `DispatchShape` in the built-in method table yet (ADR-11276), so this
-    // is answered next to its `Routine` introspection siblings
-    // (`is-implementation-detail`, `line`, `file`); it becomes a row when
-    // the `Code` family migrates.
     // Cost: O(c + k), c = candidates registered under the name, k = entries.
     pub(super) fn routine_prec(
         &mut self,
@@ -40,7 +63,6 @@ impl Interpreter {
     /// `&infix:<+>.precedence` / `.associative`: the `prec` / `assoc` entry of
     /// [`Self::routine_prec`] as a `Str`, the empty string when the routine
     /// is not an operator (as in Rakudo).
-    // TODO: compile to bytecode -- see `routine_prec`.
     // Cost: O(c + k), c = candidates registered under the name, k = entries.
     pub(super) fn routine_prec_field(
         &mut self,

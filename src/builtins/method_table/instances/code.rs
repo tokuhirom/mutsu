@@ -201,7 +201,7 @@ fn arity(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    interp.code_arity_count(target, "arity")
+    interp.code_arity_count(target, crate::runtime::ArityCount::Arity)
 }
 
 /// `Code.count`: the number of positional parameters (the largest over a multi
@@ -214,7 +214,7 @@ fn count(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    interp.code_arity_count(target, "count")
+    interp.code_arity_count(target, crate::runtime::ArityCount::Count)
 }
 
 /// `Code.signature`: the routine's `Signature` (a multi dispatcher answers its

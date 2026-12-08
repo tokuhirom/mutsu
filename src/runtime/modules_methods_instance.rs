@@ -21,6 +21,8 @@ mod methods_mut_method_lvalue;
 mod methods_mut_proxy;
 mod methods_mut_rw_attr;
 mod methods_mut_substr_buf;
+mod methods_buf_op;
+pub(crate) use methods_buf_op::BufOp;
 mod methods_mut_wildcard_delegate;
 mod methods_lazy_step;
 mod methods_native_bypass;

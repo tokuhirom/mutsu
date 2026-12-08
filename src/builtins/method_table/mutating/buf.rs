@@ -16,8 +16,8 @@
 //! answer, as the by-value cascade arms always did.
 
 use crate::builtins::method_table::{Handler, MethodRow, Named, ReceiverPlace, RowFlags};
-use crate::runtime::Interpreter;
-use crate::value::value_buf::{BufEnd, buf_attrs_extended, buf_elems_or_empty, make_buf};
+use crate::runtime::{BufOp, Interpreter};
+use crate::value::value_buf::{buf_attrs_extended, buf_elems_or_empty, make_buf};
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! row {
@@ -94,8 +94,10 @@ blob_handler!(blob_append_row, "append");
 blob_handler!(blob_unshift_row, "unshift");
 blob_handler!(blob_prepend_row, "prepend");
 
+/// Each row passes its own [`BufOp`], so nothing below reads the method name
+/// (ADR-11276 §9.218).
 macro_rules! handler {
-    ($fn:ident, $method:literal) => {
+    ($fn:ident, $op:ident) => {
         // Cost: see `run`.
         fn $fn(
             interp: &mut Interpreter,
@@ -103,28 +105,28 @@ macro_rules! handler {
             args: &[Value],
             _named: Named<'_>,
         ) -> Option<Result<Value, RuntimeError>> {
-            run(interp, place, $method, args)
+            run(interp, place, BufOp::$op, args)
         }
     };
 }
 
-handler!(push_row, "push");
-handler!(append_row, "append");
-handler!(unshift_row, "unshift");
-handler!(prepend_row, "prepend");
-handler!(pop_row, "pop");
-handler!(shift_row, "shift");
-handler!(splice_row, "splice");
-handler!(reallocate_row, "reallocate");
+handler!(push_row, Push);
+handler!(append_row, Append);
+handler!(unshift_row, Unshift);
+handler!(prepend_row, Prepend);
+handler!(pop_row, Pop);
+handler!(shift_row, Shift);
+handler!(splice_row, Splice);
+handler!(reallocate_row, Reallocate);
 
-/// Apply `method` to the `Buf` the place holds.
+/// Apply `op` to the `Buf` the place holds.
 // Cost: O(k) for a push, append, unshift or prepend of k elements, O(e) for a
 // pop, shift, splice or reallocate of an e-element buffer (the elements are
 // decoded once).
 fn run(
     interp: &mut Interpreter,
     place: &mut ReceiverPlace<'_>,
-    method: &str,
+    op: BufOp,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
     let target = place.value().descalarize().clone();
@@ -135,7 +137,7 @@ fn run(
     // reference, `UIntPosRef`) contributes its integer value, as rakudo's
     // `append` coerces each element.
     let coerced;
-    let args = if matches!(method, "push" | "append" | "unshift" | "prepend") {
+    let args = if op.growing_end().is_some() {
         match interp.coerce_buf_element_objects(args) {
             Ok(items) => {
                 coerced = items;
@@ -147,14 +149,16 @@ fn run(
         args
     };
     let Some(name) = place.name().map(str::to_string) else {
-        return by_value(&target, method, args);
+        return by_value(&target, op, args);
     };
-    Some(match method {
-        "reallocate" => interp.buf_reallocate(&name, target, args),
-        "pop" | "shift" | "splice" => {
-            interp.buf_pop_shift_splice(&name, target, method, args.to_vec())
+    Some(match op {
+        BufOp::Reallocate => interp.buf_reallocate(&name, target, args),
+        BufOp::Pop | BufOp::Shift | BufOp::Splice => {
+            interp.buf_pop_shift_splice(&name, target, op, args.to_vec())
         }
-        _ => interp.buf_mutate_method(&name, target, method, args.to_vec()),
+        BufOp::Push | BufOp::Append | BufOp::Unshift | BufOp::Prepend => {
+            interp.buf_mutate_method(&name, target, op, args.to_vec())
+        }
     })
 }
 
@@ -162,7 +166,7 @@ fn run(
 /// answer. `pop` and `shift` answer the element they would remove and leave the
 /// buffer alone.
 // Cost: O(e + k), e = elements, k = arguments' elements.
-fn by_value(target: &Value, method: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+fn by_value(target: &Value, op: BufOp, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ValueView::Instance {
         class_name,
         attributes,
@@ -172,51 +176,46 @@ fn by_value(target: &Value, method: &str, args: &[Value]) -> Option<Result<Value
     else {
         return None;
     };
-    Some(match method {
-        "push" | "append" | "unshift" | "prepend" => {
-            // A `Str` element is a type error, as it is for a named buffer.
-            if let Some(bad) = args.iter().find(|a| matches!(a.view(), ValueView::Str(_))) {
-                return Some(Err(Interpreter::buf_element_type_error(bad)));
-            }
-            let new_items = Interpreter::flatten_buf_args(args.to_vec());
-            let end = if matches!(method, "append" | "push") {
-                BufEnd::Back
-            } else {
-                BufEnd::Front
-            };
-            // Only the new elements are encoded; the existing ones are carried
-            // across without being decoded to boxed `Value`s (#7680).
-            //
-            // A receiver that is a stored object -- an accessor's result
-            // (`$obj.buffer.append(..)`), a hash or array element -- is the
-            // very `Buf` its container holds, and rakudo mutates that object.
-            // The buffer's storage is shared by every alias of it (the named
-            // path above extends the same cell), so grow it in place. A
-            // `Blob` is immutable and keeps the copy.
-            if !crate::runtime::utils::is_blob_like_class(&class_name.resolve()) {
-                crate::value::value_buf::extend_buf_elems(&attributes, class_name, &new_items, end);
-                return Some(Ok(Value::instance_sharing_cell(
-                    &attributes,
-                    class_name,
-                    id,
-                )));
-            }
-            let attrs = buf_attrs_extended(&attributes, class_name, &new_items, end);
-            Ok(Value::make_instance(class_name, attrs))
+    if let Some(end) = op.growing_end() {
+        // A `Str` element is a type error, as it is for a named buffer.
+        if let Some(bad) = args.iter().find(|a| matches!(a.view(), ValueView::Str(_))) {
+            return Some(Err(Interpreter::buf_element_type_error(bad)));
         }
-        "pop" | "shift" => {
+        let new_items = Interpreter::flatten_buf_args(args.to_vec());
+        // Only the new elements are encoded; the existing ones are carried
+        // across without being decoded to boxed `Value`s (#7680).
+        //
+        // A receiver that is a stored object -- an accessor's result
+        // (`$obj.buffer.append(..)`), a hash or array element -- is the very
+        // `Buf` its container holds, and rakudo mutates that object. The
+        // buffer's storage is shared by every alias of it (the named path above
+        // extends the same cell), so grow it in place. A `Blob` is immutable and
+        // keeps the copy.
+        if !crate::runtime::utils::is_blob_like_class(&class_name.resolve()) {
+            crate::value::value_buf::extend_buf_elems(&attributes, class_name, &new_items, end);
+            return Some(Ok(Value::instance_sharing_cell(
+                &attributes,
+                class_name,
+                id,
+            )));
+        }
+        let attrs = buf_attrs_extended(&attributes, class_name, &new_items, end);
+        return Some(Ok(Value::make_instance(class_name, attrs)));
+    }
+    Some(match op {
+        BufOp::Pop | BufOp::Shift => {
             let bytes = buf_elems_or_empty(&attributes);
-            let element = if method == "pop" {
+            let element = if op == BufOp::Pop {
                 bytes.last()
             } else {
                 bytes.first()
             };
             match element {
                 Some(element) => Ok(element.clone()),
-                None => Err(Interpreter::buf_empty_error(method)),
+                None => Err(Interpreter::buf_empty_error(op.name())),
             }
         }
-        "reallocate" => {
+        BufOp::Reallocate => {
             let new_size = args.first().map_or(0, crate::runtime::to_int) as usize;
             let mut bytes = buf_elems_or_empty(&attributes);
             if let Err(e) = Interpreter::autoviv_resize(&mut bytes, new_size, Value::int(0)) {
@@ -229,7 +228,7 @@ fn by_value(target: &Value, method: &str, args: &[Value]) -> Option<Result<Value
         // an accessor's `Buf`): the removed elements are the answer, and a mutable
         // `Buf` loses them through its shared storage, as `append` above does. A
         // `Blob` is immutable and has no `splice`.
-        "splice" if !crate::runtime::utils::is_blob_like_class(&class_name.resolve()) => {
+        BufOp::Splice if !crate::runtime::utils::is_blob_like_class(&class_name.resolve()) => {
             let mut bytes = buf_elems_or_empty(&attributes);
             let removed = Interpreter::splice_buf_bytes(&mut bytes, args);
             Value::write_back_sharing(
@@ -240,6 +239,8 @@ fn by_value(target: &Value, method: &str, args: &[Value]) -> Option<Result<Value
             );
             Ok(make_buf(class_name, removed))
         }
-        _ => return None,
+        BufOp::Splice | BufOp::Push | BufOp::Append | BufOp::Unshift | BufOp::Prepend => {
+            return None;
+        }
     })
 }

@@ -1,8 +1,6 @@
 use super::*;
 use crate::symbol::Symbol;
-use crate::value::value_buf::{
-    BufEnd, buf_attrs, buf_elems, buf_elems_or_empty, extend_buf_elems, make_buf,
-};
+use crate::value::value_buf::{buf_attrs, buf_elems, buf_elems_or_empty, extend_buf_elems, make_buf};
 
 impl Interpreter {
     // Cost: O(n + r), n = chars of the target, r = chars of the replacement (the
@@ -405,9 +403,12 @@ impl Interpreter {
         &mut self,
         target_var: &str,
         target: Value,
-        method: &str,
+        op: BufOp,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        let Some(end) = op.growing_end() else {
+            unreachable!("buf_mutate_method takes push/append/unshift/prepend")
+        };
         let (class_name_sym, orig_id, attrs_cell) = if let ValueView::Instance {
             class_name,
             attributes,
@@ -422,7 +423,8 @@ impl Interpreter {
             if crate::runtime::utils::is_blob_like_class(&cn) {
                 return Err(RuntimeError::new(format!(
                     "Cannot modify immutable {} with {}",
-                    cn, method
+                    cn,
+                    op.name()
                 )));
             }
             (class_name, id, attributes.clone())
@@ -436,12 +438,6 @@ impl Interpreter {
             return Err(Self::buf_element_type_error(bad));
         }
         let new_items: Vec<Value> = Self::flatten_buf_args(args);
-
-        let end = match method {
-            "append" | "push" => BufEnd::Back,
-            "prepend" | "unshift" => BufEnd::Front,
-            _ => unreachable!(),
-        };
         // Encode and append only the *new* elements. Rebuilding the whole
         // attribute map here (decode every existing byte to a boxed `Value`,
         // extend, re-encode) made filling a buffer quadratic — see #7680.
@@ -527,7 +523,7 @@ impl Interpreter {
         &mut self,
         target_var: &str,
         target: Value,
-        method: &str,
+        op: BufOp,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let (class_name_sym, mut bytes, orig_id, attrs_cell) = if let ValueView::Instance {
@@ -542,7 +538,8 @@ impl Interpreter {
             if crate::runtime::utils::is_blob_like_class(&cn) {
                 return Err(RuntimeError::new(format!(
                     "Cannot modify immutable {} with {}",
-                    cn, method
+                    cn,
+                    op.name()
                 )));
             }
             (
@@ -555,8 +552,8 @@ impl Interpreter {
             return Err(RuntimeError::new("Not a Buf".to_string()));
         };
 
-        match method {
-            "pop" => {
+        match op {
+            BufOp::Pop => {
                 if bytes.is_empty() {
                     return Err(Self::buf_empty_error("pop"));
                 }
@@ -570,7 +567,7 @@ impl Interpreter {
                 self.env.insert_through(target_var.to_string(), updated);
                 Ok(popped)
             }
-            "shift" => {
+            BufOp::Shift => {
                 if bytes.is_empty() {
                     return Err(Self::buf_empty_error("shift"));
                 }
@@ -584,7 +581,7 @@ impl Interpreter {
                 self.env.insert_through(target_var.to_string(), updated);
                 Ok(shifted)
             }
-            "splice" => {
+            BufOp::Splice => {
                 let removed = Self::splice_buf_bytes(&mut bytes, &args);
                 let updated = Value::write_back_sharing(
                     &attrs_cell,
@@ -595,7 +592,13 @@ impl Interpreter {
                 self.env.insert_through(target_var.to_string(), updated);
                 Ok(make_buf(class_name_sym, removed))
             }
-            _ => unreachable!(),
+            BufOp::Push
+            | BufOp::Append
+            | BufOp::Unshift
+            | BufOp::Prepend
+            | BufOp::Reallocate => {
+                unreachable!("buf_pop_shift_splice takes pop/shift/splice")
+            }
         }
     }
 }

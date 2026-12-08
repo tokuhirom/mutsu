@@ -9,7 +9,7 @@
 //! The implementations are `Interpreter` methods in `runtime/methods_promise.rs`.
 
 use super::super::{Handler, MethodRow, Named, RowFlags};
-use crate::runtime::Interpreter;
+use crate::runtime::{Interpreter, PromiseChain};
 use crate::value::{RuntimeError, SharedChannel, SharedPromise, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
@@ -170,28 +170,28 @@ fn promise_scheduler(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) 
 
 /// `Promise.then` / `.andthen` / `.orelse` (`Interpreter::promise_chain`).
 // Cost: O(1) excluding the callback, which runs user code.
-fn chain(i: &mut Interpreter, t: &Value, method: &str, args: &[Value]) -> Answer {
+fn chain(i: &mut Interpreter, t: &Value, how: PromiseChain, args: &[Value]) -> Answer {
     let shared = promise(t)?;
     let block = args.first().cloned().unwrap_or(Value::NIL);
-    Some(i.promise_chain(&shared, method, block))
+    Some(i.promise_chain(&shared, how, block))
 }
 
 /// `Promise.then(&code)`: runs the block whatever the status.
 // Cost: O(1) excluding the callback, which runs user code.
 fn promise_then(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    chain(i, t, "then", args)
+    chain(i, t, PromiseChain::Then, args)
 }
 
 /// `Promise.andthen(&code)`: runs the block on a kept promise.
 // Cost: O(1) excluding the callback, which runs user code.
 fn promise_andthen(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    chain(i, t, "andthen", args)
+    chain(i, t, PromiseChain::AndThen, args)
 }
 
 /// `Promise.orelse(&code)`: runs the block on a broken promise.
 // Cost: O(1) excluding the callback, which runs user code.
 fn promise_orelse(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    chain(i, t, "orelse", args)
+    chain(i, t, PromiseChain::OrElse, args)
 }
 
 /// `Promise.keep($value?)`.

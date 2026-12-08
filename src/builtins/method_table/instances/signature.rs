@@ -86,7 +86,8 @@ fn raku(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
 // Cost: O(p), p = parameters of the signature.
 fn arity(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     Some(Ok(crate::runtime::Interpreter::signature_arity_or_count(
-        target, "arity",
+        target,
+        crate::runtime::ArityCount::Arity,
     )))
 }
 
@@ -94,7 +95,8 @@ fn arity(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>>
 // Cost: O(p), p = parameters of the signature.
 fn count(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     Some(Ok(crate::runtime::Interpreter::signature_arity_or_count(
-        target, "count",
+        target,
+        crate::runtime::ArityCount::Count,
     )))
 }
 
