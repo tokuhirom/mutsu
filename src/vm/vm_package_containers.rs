@@ -44,6 +44,20 @@ impl Interpreter {
         name.to_string()
     }
 
+    /// The name a plain assignment to the scalar `name` stores under:
+    /// `$GLOBAL::x = ...` of a top-level `our $x` writes its one stash entry,
+    /// whose store key is the bare spelling, as `@`/`%` do above (#20416). A
+    /// bind keeps the qualified spelling, which rebinds the stash entry.
+    // Cost: O(n) for a pseudo-package-qualified name, n = its length (the
+    // prefix test interns nothing); O(1) otherwise.
+    pub(crate) fn pseudo_package_scalar_store_name(&self, name: &str) -> Option<String> {
+        let bare = Self::pseudo_package_unqualified_name(name)?;
+        (!bare.starts_with(['*', '@', '%', '&'])
+            && !self.has_our_var(name)
+            && self.has_our_var(&bare))
+        .then_some(bare)
+    }
+
     /// Whether `val` is the plain container a declared `our @a` / `our %h`
     /// holds, as opposed to the content of an auto-created Scalar slot.
     fn is_declared_package_container(val: &Value, positional: bool) -> bool {
