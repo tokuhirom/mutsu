@@ -81,6 +81,23 @@ impl Env {
         self.owns_routine_state
     }
 
+    /// Whether the running call frame is a routine's own -- its frame root is
+    /// marked by [`Self::mark_owns_routine_state`] -- rather than a block's,
+    /// whose `$/` and `$!` are its lexical scope's.
+    // Cost: O(d), d = tiers between this env and the running frame root.
+    pub(crate) fn running_frame_owns_routine_state(&self) -> bool {
+        let mut cur = self;
+        loop {
+            if cur.frame_root {
+                return cur.owns_routine_state;
+            }
+            match cur.parent.as_deref() {
+                Some(parent) => cur = parent,
+                None => return false,
+            }
+        }
+    }
+
     /// Look up a routine-owned name (`/`, `0`, `<name>`, `!`) as the running
     /// code sees it: the innermost tier that binds it, but never past the
     /// frame root of the routine that owns it; and `$/` or `$!` never past a

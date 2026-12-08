@@ -3740,11 +3740,16 @@ impl Interpreter {
                 // action-method idiom `method term($/) { ... when $s ~~ /.../
                 // ... make ... }` -- keeps that `$/` across a regex
                 // smartmatch: rakudo answers the match but leaves `$/`, and so
-                // `$0` / `$<name>`, alone.
-                let saved_slash = self
-                    .is_readonly("/")
-                    .then(|| self.env().get("/").cloned())
-                    .flatten();
+                // `$0` / `$<name>`, alone. The readonly registry is keyed by
+                // name and follows the dynamic call stack, so a caller's `$/`
+                // parameter is still marked in a routine it calls; that
+                // routine owns a `$/` of its own, a parameter only when its
+                // code has a `$/` slot (#20431). A block's `$/` is its scope's.
+                let saved_slash = (self.is_readonly("/")
+                    && (!self.env().running_frame_owns_routine_state()
+                        || self.find_local_slot(code, "/").is_some()))
+                .then(|| self.env().get("/").cloned())
+                .flatten();
                 let result = self.exec_smart_match_expr_op(
                     code,
                     ip,
