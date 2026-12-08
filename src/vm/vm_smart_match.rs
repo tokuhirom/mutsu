@@ -758,6 +758,12 @@ impl Interpreter {
         right: &Value,
         err: &mut Option<crate::value::RuntimeError>,
     ) -> bool {
+        // `Bool.ACCEPTS(Mu \topic)` answers the Bool itself and never reads its
+        // topic: `@xs.map({ ... }) ~~ True` runs no callback, and a junction
+        // topic does not autothread (rakudo).
+        if let ValueView::Bool(b) = right.view() {
+            return b;
+        }
         // ADR-0058: list matching reads a Seq's elements through pure code, so
         // a still-deferred `.map`/`.grep` operand has to run its callback
         // first. Smartmatch answers a Bool, so a callback that throws here is

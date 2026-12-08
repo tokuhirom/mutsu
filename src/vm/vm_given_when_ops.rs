@@ -608,82 +608,21 @@ impl Interpreter {
         let cond_val = self.stack.pop().unwrap();
         let body_start = *ip + 1;
         let end = body_end as usize;
-        let topic_snapshot = self
-            .find_local_slot(code, "_")
-            .map(|slot| self.locals[slot].clone())
-            .or_else(|| self.env().get_sym(crate::symbol::wk::topic()).cloned())
-            .unwrap_or(Value::NIL);
-        // A `given $x` topic is `$x`'s cell (#19585); `when` matches the value.
-        let topic_snapshot = if topic_snapshot.is_container_ref() {
-            topic_snapshot.deref_container()
-        } else {
-            topic_snapshot
+        // A condition that is already a Bool (`when $n < 0`) decides the
+        // clause by itself: `Bool.ACCEPTS` answers the Bool, so no smartmatch
+        // runs. The topic is still read, as rakudo reads it once per clause: a
+        // `Proxy` topic's FETCH runs.
+        let matches = match cond_val.view() {
+            ValueView::Bool(b) => {
+                let topic = self.when_topic(code);
+                if topic.is_proxy_value() {
+                    self.fetch_proxy_operand(topic)?;
+                }
+                b
+            }
+            _ => self.when_condition_matches(code, &cond_val, matcher_kind)?,
         };
 
-        // `when 2` numifies the topic as `~~ 2` does (#16750); `when *` arrives
-        // as `Num(Inf)` and is not a literal number.
-        if matcher_kind == WhenMatcherKind::Literal
-            && match cond_val.view() {
-                ValueView::Int(_) | ValueView::BigInt(_) => true,
-                ValueView::Num(n) => n.is_finite(),
-                _ => false,
-            }
-        {
-            self.numeric_literal_topic_check(&topic_snapshot)?;
-        }
-        // Num(Inf) represents Whatever (*) which always matches in `when *`
-        let matches = if matches!(cond_val.view(), ValueView::Num(v) if v.is_infinite() && v.is_sign_positive())
-        {
-            true
-        } else {
-            // A `for` loop keeps its topic in a local slot on the optimized
-            // path, while the shared env's `_` may still contain the caller's
-            // topic. Postfix `when` must match the current loop element (for
-            // example `$_ = lookup($_) when Str`), so prefer the compiled
-            // topic slot when one is present.
-            // A `Proxy` topic (a block parameter bound to an `is rw` result) is
-            // read by value, as the plain `~~` operator reads it.
-            let topic = self.fetch_proxy_operand(topic_snapshot)?;
-            match cond_val.view() {
-                ValueView::Sub(_) | ValueView::Routine { .. } => {
-                    let (_params, param_defs) = self.callable_signature(&cond_val);
-                    if !param_defs.is_empty() {
-                        let mut positional_required = 0usize;
-                        let mut positional_total = 0usize;
-                        for pd in &param_defs {
-                            if pd.named || pd.is_invocant {
-                                continue;
-                            }
-                            if pd.slurpy || pd.double_slurpy || pd.onearg {
-                                positional_total = positional_total.max(1);
-                                continue;
-                            }
-                            positional_total += 1;
-                            if pd.required || (!pd.optional_marker && pd.default.is_none()) {
-                                positional_required += 1;
-                            }
-                        }
-                        if positional_required > 1 {
-                            return Err(RuntimeError::new(
-                                "when condition Callable with arity > 1 is not allowed",
-                            ));
-                        }
-                        let call_args = if positional_total == 0 {
-                            vec![]
-                        } else {
-                            vec![topic.clone()]
-                        };
-                        self.vm_call_sub_value(cond_val.clone(), call_args)
-                            .map(|v| v.truthy())?
-                    } else {
-                        // Builtin/proto callables without explicit signature metadata:
-                        // keep smartmatch behavior.
-                        self.vm_try_smart_match(&topic, &cond_val)?
-                    }
-                }
-                _ => self.vm_try_smart_match(&topic, &cond_val)?,
-            }
-        };
         if matches {
             let mut did_proceed = false;
             // ADR-0052 §2.1: the clause's value lives in exactly one place. The
