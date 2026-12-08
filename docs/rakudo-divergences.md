@@ -665,6 +665,26 @@ use EnvSlang;
   [#20167](https://github.com/tokuhirom/mutsu/pull/20167)). Remove this entry
   when [#20166](https://github.com/tokuhirom/mutsu/issues/20166) lands.
 
+### C20. A bound UDP socket reports its port
+
+```raku
+my $rx = IO::Socket::Async.bind-udp('127.0.0.1', 0);
+say $rx.socket-port;
+```
+
+- raku (rakudo 2026.11, MoarVM): `(Port-Number)`, an undefined type object. A UDP
+  socket bound to port 0 cannot say which port the OS picked.
+- mutsu: the bound port as an `Int` (`34567`, say), read with `getsockname`.
+
+- Reason: rakudo leaves `socket-port` unset for UDP sockets, which is a gap
+  rather than a specification. Neither roast nor raku-doc specifies it. Without
+  the port, a UDP test has to hardcode one, which AGENTS.md forbids. mutsu
+  reported an `Int` before its UDP sockets became real ones (#20571). The change
+  that made them real kept that behaviour and recorded it here.
+- Decision: pending the maintainer's confirmation, raised on
+  [#20571](https://github.com/tokuhirom/mutsu/issues/20571). Remove this entry
+  if mutsu changes to match rakudo.
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

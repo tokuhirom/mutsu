@@ -310,7 +310,9 @@ impl Interpreter {
         crate::runtime::tcp_core::connect_tcp(host, port)
     }
 
-    /// IO::Socket::Async.bind-udp($host, $port)
+    /// IO::Socket::Async.bind-udp($host, $port): a real bound UDP socket
+    /// (`native_methods::udp_socket`).
+    // Cost: O(a), a = addresses `$host` resolves to.
     pub(crate) fn dispatch_socket_async_bind_udp(
         &mut self,
         args: &[Value],
@@ -328,23 +330,8 @@ impl Interpreter {
             })
             .unwrap_or(0);
 
-        if super::super::native_methods::udp_port_in_use(&host, port) {
-            return Err(RuntimeError::new(format!(
-                "Address already in use: {}:{}",
-                host, port
-            )));
-        }
-
         let socket_id = super::super::native_methods::next_async_socket_id();
-        super::super::native_methods::register_udp_bound_socket(
-            socket_id,
-            super::super::native_methods::UdpBoundSocketState {
-                host: host.clone(),
-                port,
-                closed: false,
-                supply_ids: Vec::new(),
-            },
-        );
+        let port = super::super::native_methods::udp_socket::bind(socket_id, &host, port)?;
 
         let mut attrs = HashMap::new();
         attrs.insert("udp-socket-id".to_string(), Value::int(socket_id as i64));
@@ -363,6 +350,7 @@ impl Interpreter {
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let socket_id = super::super::native_methods::next_async_socket_id();
+        super::super::native_methods::udp_socket::register_unbound(socket_id);
         let mut attrs = HashMap::new();
         attrs.insert("udp-socket-id".to_string(), Value::int(socket_id as i64));
         attrs.insert("is-udp".to_string(), Value::TRUE);

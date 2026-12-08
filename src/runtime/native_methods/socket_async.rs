@@ -4,7 +4,6 @@ use crate::symbol::Symbol;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::state::*;
-use super::state_supplier::*;
 use crate::value::AttrMap;
 
 impl Interpreter {
@@ -22,31 +21,6 @@ impl Interpreter {
 
     pub(super) fn async_socket_broken(cause: Value) -> Value {
         Self::async_socket_status_result("Broken", Value::NIL, cause)
-    }
-
-    pub(super) fn async_supplier_emit_value(
-        &mut self,
-        supplier_id: u64,
-        value: Value,
-    ) -> Result<(), RuntimeError> {
-        // Same shared driver the Supplier `emit` lanes use, so a combinator
-        // chain hanging off an async socket's Supply is driven to its end.
-        supplier_emit(supplier_id, value.clone());
-        let actions = supplier_emit_callbacks(supplier_id, &value);
-        self.drive_supplier_emit_actions(supplier_id, actions)
-    }
-
-    pub(super) fn async_supplier_done_value(&mut self, supplier_id: u64) {
-        supplier_done(supplier_id);
-        for (dsid, emitted) in flush_supplier_line_taps(supplier_id) {
-            let _ = self.handle_supply_forward(dsid, emitted);
-        }
-        for (dsid, emitted) in flush_supplier_words_taps(supplier_id) {
-            let _ = self.handle_supply_forward(dsid, emitted);
-        }
-        for done_cb in take_supplier_done_callbacks(supplier_id) {
-            let _ = self.invoke_done_callback(done_cb);
-        }
     }
 
     pub(in crate::runtime) fn native_socket_async_listener(
@@ -317,39 +291,44 @@ impl Interpreter {
             })
     }
 
-    /// `close` on a UDP socket: done every supply it feeds.
-    // Cost: O(s), s = the socket's supplies.
+    /// `close` on a UDP socket: its receivers end their supplies.
+    // Cost: O(r), r = the socket's receivers.
     pub(super) fn udp_socket_close(&mut self, attributes: &AttrMap) {
-        if let Some(id) = Self::udp_socket_id(attributes)
-            && let Some(state) = get_udp_bound_socket(id)
-        {
-            update_udp_bound_socket(id, |s| s.closed = true);
-            for sid in &state.supply_ids {
-                self.async_supplier_done_value(*sid);
-            }
+        if let Some(id) = Self::udp_socket_id(attributes) {
+            super::udp_socket::close(id);
         }
     }
 
-    /// `Supply` on a UDP socket: a live supply of the datagrams it receives.
-    // Cost: O(1).
-    pub(super) fn udp_socket_supply(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+    /// `Supply(:bin, :enc)` on a UDP socket: a live supply of the datagrams
+    /// it receives, one value per datagram.
+    // Cost: O(1) to set up; the receives run on a worker.
+    pub(super) fn udp_socket_supply(
+        &mut self,
+        attributes: &AttrMap,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
         let id = Self::udp_socket_id(attributes)
             .ok_or_else(|| RuntimeError::new("Missing UDP socket id for Supply"))?;
-        // Stamped as `supplier_id` below, so it must come from the
-        // SUPPLIER counter: every downstream registration
-        // (register_supplier_tap / supplier_done / emit) keys the
-        // supplier registry with it, and `next_supply_id()` is a
-        // separate counter that also starts at 1 -- drawing from it
-        // cross-delivered a same-numbered `Supplier.new`'s emissions
-        // to this socket's tap.
-        let supply_id = next_supplier_id();
-        update_udp_bound_socket(id, |s| s.supply_ids.push(supply_id));
-
+        let is_bin = Self::named_bool(args, "bin");
+        let enc = Self::named_value(args, "enc")
+            .map(|v| v.to_string_value().to_lowercase())
+            .unwrap_or_else(|| "utf-8".to_string());
+        let supply_id = next_supply_id();
+        let (tx, rx) = super::supply_channel::supply_event_channel();
+        // Like a TCP connection's read Supply, each datagram goes to one tap.
+        rx.mark_exclusive();
+        if let Ok(mut map) = supply_channel_map().lock() {
+            map.insert(supply_id, rx);
+        }
+        if let Err(e) = super::udp_socket::start_receiver(id, tx, is_bin, &enc) {
+            discard_supply_channel(supply_id);
+            return Err(e);
+        }
         let mut attrs = HashMap::new();
         attrs.insert("values".to_string(), Value::array(Vec::new()));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::TRUE);
-        attrs.insert("supplier_id".to_string(), Value::int(supply_id as i64));
+        attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
         Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
     }
 
@@ -396,7 +375,9 @@ impl Interpreter {
             })
         };
 
-        self.udp_deliver_data(&host, port, &bytes)?;
+        let id = Self::udp_socket_id(attributes)
+            .ok_or_else(|| RuntimeError::new("Missing UDP socket id"))?;
+        super::udp_socket::send_to(id, &host, port, &bytes)?;
 
         let promise = SharedPromise::new();
         promise.keep(
@@ -405,22 +386,6 @@ impl Interpreter {
             String::new(),
         );
         Ok(Value::promise(promise))
-    }
-
-    /// Deliver UDP data to a bound socket listening on host:port.
-    fn udp_deliver_data(
-        &mut self,
-        host: &str,
-        port: u16,
-        bytes: &[u8],
-    ) -> Result<(), RuntimeError> {
-        if let Some((_id, state)) = lookup_udp_bound_socket(host, port) {
-            let text = String::from_utf8_lossy(bytes).to_string();
-            for sid in &state.supply_ids {
-                let _ = self.async_supplier_emit_value(*sid, Value::str(text.clone()));
-            }
-        }
-        Ok(())
     }
 }
 

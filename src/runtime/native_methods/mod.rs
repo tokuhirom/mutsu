@@ -41,6 +41,7 @@ pub(in crate::runtime) mod supply_derive_step;
 mod supply_derive_multi;
 mod supply_quit_forwarder;
 mod system;
+pub(crate) mod udp_socket;
 pub(crate) mod thread_lock_count;
 
 // Re-export public items from state submodules so that
@@ -67,18 +68,18 @@ pub(in crate::runtime) use supply_derive_buffer::batch_stage_params;
 // (`crate::vm::vm_react_loop`): the supplier registry accessors it polls.
 pub(in crate::runtime) use state::{
     supplier_mark_block_terminated,
-    UdpBoundSocketState, discard_supply_channel, get_supply_collected_output, get_supply_enc,
+    discard_supply_channel, get_supply_collected_output, get_supply_enc,
     get_tcp_stream, register_tcp_stream, remove_tcp_stream,
     get_supply_done_taps, get_supply_quit_taps, get_supply_taps, is_supply_live_tapped,
     mark_proc_async_merged_supply_started, mark_supply_live_tapped, mark_supply_replayed,
     next_async_socket_id, next_supply_id, proc_async_merged_supply_started, proc_stdin_map,
     ProcStdinSink,
     register_promise_combinator_sources, register_supply_done_tap, register_supply_quit_tap, register_supply_tap, note_whenever_source_registered, register_supply_tap_with_lines, get_supply_tap_line_modes,
-    register_udp_bound_socket, set_supply_collected_bytes, set_supply_collected_output, 
+    set_supply_collected_bytes, set_supply_collected_output, 
     set_supply_enc, supplier_done_deferred, supplier_emit, supplier_id_from_attrs,
     supplier_mark_terminal_delivered, supplier_reset,
     supplier_reset_keep_quit, supplier_take_preserved_backlog, supplier_take_preserved_terminal,
-    supply_channel_map, supply_channel_map_pub, take_supply_collected_bytes, udp_port_in_use,
+    supply_channel_map, supply_channel_map_pub, take_supply_collected_bytes,
 };
 // Supplier registry accessors driven by the VM-side react/supply loop.
 pub(crate) use state::{

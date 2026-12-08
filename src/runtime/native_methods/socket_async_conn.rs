@@ -62,7 +62,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         if Self::async_socket_is_udp(attributes) {
-            return self.udp_socket_supply(attributes);
+            return self.udp_socket_supply(attributes, args);
         }
         self.async_socket_supply_real_tcp(Self::async_conn_id(attributes), args, attributes)
     }
