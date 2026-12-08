@@ -194,10 +194,14 @@ impl Interpreter {
                 // by what each names, or the role is taken for an `is CP` pun
                 // and a class of the role's own name shadows its real pun
                 // (#20512).
+                // Arguments are compared through the base role: their spelling
+                // differs between the two lists (`R[Int, :cmp(...)]`).
                 let is_punned = !does_parents.contains(parent)
                     && !does_parents.iter().any(|d| {
-                        self.resolve_class_header_parent_name(cx.name, d, does_parents)
-                            == resolved_parent_name
+                        let resolved = self.resolve_class_header_parent_name(cx.name, d, does_parents);
+                        resolved == resolved_parent_name
+                            || resolved.split_once('[').map_or(resolved.as_str(), |(b, _)| b)
+                                == base_role_name
                     });
                 self.compose_role_into_class(
                     cx,
