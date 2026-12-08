@@ -42,9 +42,15 @@ mod tests {
 
     #[test]
     fn a_name_segment_is_not_a_smiley() {
-        assert_eq!(split_type_smiley("Pod::FormattingCode::U"), ("Pod::FormattingCode::U", None));
+        assert_eq!(
+            split_type_smiley("Pod::FormattingCode::U"),
+            ("Pod::FormattingCode::U", None)
+        );
         assert_eq!(split_type_smiley("Pod::D"), ("Pod::D", None));
-        assert_eq!(split_type_smiley("Pod::FormattingCode::U:D"), ("Pod::FormattingCode::U", Some('D')));
+        assert_eq!(
+            split_type_smiley("Pod::FormattingCode::U:D"),
+            ("Pod::FormattingCode::U", Some('D'))
+        );
         assert_eq!(split_type_smiley(":D"), (":D", None));
     }
 }
