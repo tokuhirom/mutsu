@@ -94,11 +94,13 @@ impl Interpreter {
         };
 
         let attr_key = attr_name.clone();
-        let current = attributes
-            .as_map()
-            .get(&attr_key)
-            .cloned()
-            .unwrap_or(Value::NIL);
+        // A method that is not an attribute's accessor (`$/.made`, a computed
+        // method) names no slot to write back: push into what it returns, as
+        // `push($obj.meth, ...)` means (#20445).
+        let Some(current) = attributes.as_map().get(&attr_key).cloned() else {
+            let accessor_val = self.call_method_with_values(target, &attr_name, vec![])?;
+            return self.call_method_with_values(accessor_val, &method, push_args);
+        };
         let old_array_arc = match current.view() {
             ValueView::Array(arc, ..) => Some(arc.clone()),
             _ => None,
