@@ -15201,6 +15201,12 @@ pub(crate) enum RwArgCallee {
 /// positional parameter binds the caller's container.
 pub(crate) const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 
+/// [`OpCode::MarkRwArgRefContext`]'s `positional` for a *named* argument
+/// (`f(:$!a)`, `f(a => $c.v)`): the gate asks whether any named parameter
+/// binds the caller's container (#20421). Over-approximating across the
+/// names, as across a `multi`'s candidates.
+pub(crate) const RWARG_NAMED: u32 = u32::MAX - 1;
+
 /// Out-of-band named-argument spec for a `CallFuncNamed` site: which of the
 /// call's stack values are named-arg values, and under which keys.
 #[derive(Clone, Debug, bincode::Encode, bincode::Decode)]
