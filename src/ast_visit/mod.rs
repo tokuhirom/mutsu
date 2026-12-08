@@ -19,6 +19,7 @@
 //!   `tr///` tables, version strings, messages) is not a name and is never
 //!   reported, so a string literal `"return"` cannot look like a `return`.
 
+pub(crate) mod require_targets;
 mod legacy_args;
 mod visit_mut;
 mod walk_decl;

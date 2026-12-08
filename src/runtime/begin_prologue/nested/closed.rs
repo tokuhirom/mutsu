@@ -142,9 +142,24 @@ pub(crate) fn begin_body_core_names(
     // A metamethod may change a package the program's parse composed
     // (`K.^add_method(...)`): the unit adopts that package (ADR-19959 §2.2),
     // so the change is the one the prologue would have made (#20243).
-    let changes_other_type = mentions.changes_type
-        && (mentions.changes_unnamed_type
-            || !mentions.changed_types.iter().all(|ty| (reach.unit_type)(ty)));
+    // An `EVAL` that may run at parse time compiles its text against the
+    // unit pad as the parse has reached it (ADR-20414 A2): what the text
+    // names or changes is what it finds then, as on rakudo.
+    let (changes_type, changes_unnamed_type, changed_types) = if reach.dynamic_reach_ok {
+        (
+            mentions.direct_changes_type,
+            mentions.direct_changes_unnamed_type,
+            &mentions.direct_changed_types,
+        )
+    } else {
+        (
+            mentions.changes_type,
+            mentions.changes_unnamed_type,
+            &mentions.changed_types,
+        )
+    };
+    let changes_other_type = changes_type
+        && (changes_unnamed_type || !changed_types.iter().all(|ty| (reach.unit_type)(ty)));
     if (mentions.symbolic && !reach.dynamic_reach_ok) || mentions.has_begin || changes_other_type {
         return None;
     }
@@ -157,10 +172,15 @@ pub(crate) fn begin_body_core_names(
             caller_names.push(name);
         }
     };
-    // What a `use` in the body imports is the body's own, as its `sub`s are.
+    // What a `use` in the body imports is the body's own, as its `sub`s are;
+    // so are the package a `require` loads and the symbols it imports, when
+    // the loader may run it (ADR-20414 A2).
     let mut body_imports = BodyImports::default();
     for stmt in body {
         body_imports.visit_stmt(stmt);
+    }
+    if !reach.dynamic_reach_ok && !body_imports.required.is_empty() {
+        return None;
     }
     // A `sub` the body declares is its own lexical: its calls are the body's
     // (the loader takes it out of the registry after the run).
@@ -171,7 +191,11 @@ pub(crate) fn begin_body_core_names(
         .map(|(name, _)| name.clone())
         .collect();
     for (name, kind) in &mentions.names {
-        if own_subs.contains(name) || body_imports.names.contains(name) {
+        if own_subs.contains(name)
+            || body_imports.names.contains(name)
+            || body_imports.required.contains(name)
+            || (reach.dynamic_reach_ok && !mentions.direct.contains(name))
+        {
             continue;
         }
         let core = match kind {
@@ -297,6 +321,7 @@ pub(crate) fn begin_body_core_names(
         }
         if own_subs.iter().any(|own| own == callee.as_str())
             || body_imports.names.iter().any(|name| name == callee.as_str())
+            || body_imports.required.iter().any(|name| name == callee.as_str())
         {
             continue;
         }
@@ -373,10 +398,14 @@ const COMPILE_TIME_DYNAMICS: &[&str] = &[
     "$*R", "$*CU", "$*W", "$*LANG", "%*LANG", "$*REPO", "$*PACKAGE",
 ];
 
-/// The routine names the `use` statements of a `BEGIN` body import.
+/// The routine names the `use` statements of a `BEGIN` body import, and the
+/// packages its `require`s load.
 #[derive(Default)]
 struct BodyImports {
     names: Vec<String>,
+    /// The packages a `require` of the body names literally, and the routines
+    /// it imports (`require M <&f>`), by name without the sigil.
+    required: Vec<String>,
 }
 
 impl<'ast> Visit<'ast> for BodyImports {
@@ -385,6 +414,27 @@ impl<'ast> Visit<'ast> for BodyImports {
             self.names.extend(imports.iter().cloned());
         }
         walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if let Expr::Call { name, args, .. } = expr
+            && crate::sym_in!(*name, "require")
+        {
+            for arg in args {
+                let Expr::Literal(value) = arg else { continue };
+                match value.view() {
+                    crate::value::ValueView::Package(module) => {
+                        self.required.push(module.resolve());
+                    }
+                    crate::value::ValueView::Str(symbol) => {
+                        let name = symbol.strip_prefix('&').unwrap_or(&symbol);
+                        self.required.push(name.to_string());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        walk_expr(self, expr);
     }
 }
 

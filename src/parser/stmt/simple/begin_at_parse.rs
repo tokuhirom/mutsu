@@ -59,6 +59,11 @@ thread_local! {
     /// the parse composed them (ADR-19959 §2.1).
     static UNIT_DECLARED_TYPES: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// The packages the unit's finished top-level statements `require` by a
+    /// static name: each is a stub package in the unit pad from then on, as
+    /// rakudo declares it while it parses the `require` (ADR-20414 A2).
+    static UNIT_REQUIRE_STUBS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -124,13 +129,20 @@ pub(in crate::parser) fn unit_pad_models_declarations(composed: &dyn Fn(&str) ->
         && UNIT_DECLARED_TYPES.with(|types| types.borrow().iter().all(|ty| composed(ty)))
 }
 
+/// The stub packages of the unit's statically named top-level `require`s so
+/// far (see [`UNIT_REQUIRE_STUBS`]).
+// Cost: O(r), r = those packages.
+pub(in crate::parser) fn unit_require_stubs() -> Vec<String> {
+    UNIT_REQUIRE_STUBS.with(|stubs| stubs.borrow().clone())
+}
+
 /// Note what `stmt`, a finished statement of the unit's top level, declares
 /// that the unit pad does not model (see [`UNIT_PAD_UNMODELLED`]). Called
 /// after [`note_unit_var`] has noted the variables the pad models.
 // Cost: O(n), n = size of `stmt` outside its inner scopes.
 fn note_unit_pad_declarations(stmt: &Stmt) {
     let mut scope_vars = UnitDeclaredVars::default();
-    ScopeDeclaredVars(&mut scope_vars).visit_stmt(stmt);
+    crate::ast_visit::Visit::visit_stmt(&mut ScopeDeclaredVars(&mut scope_vars), stmt);
     let unmodelled_var = UNIT_VARS.with(|vars| {
         let vars = vars.borrow();
         scope_vars
@@ -155,6 +167,17 @@ fn note_unit_pad_declarations(stmt: &Stmt) {
         | Stmt::ProtoToken { .. } => true,
         _ => false,
     };
+    let stubs = crate::ast_visit::require_targets::static_require_targets(std::slice::from_ref(stmt));
+    if !stubs.is_empty() {
+        UNIT_REQUIRE_STUBS.with(|known| {
+            let mut known = known.borrow_mut();
+            for stub in stubs {
+                if !known.contains(&stub) {
+                    known.push(stub);
+                }
+            }
+        });
+    }
     if unmodelled_var || unmodelled_symbol {
         UNIT_PAD_UNMODELLED.with(|flag| flag.set(true));
     }
@@ -723,6 +746,7 @@ pub(in crate::parser) fn take_parse_time_uses() -> ParseTimeUnitState {
         UNIT_DECLARED_SYMBOLS.with(|declared| declared.replace(false)),
         UNIT_PAD_UNMODELLED.with(|flag| flag.replace(false)),
         UNIT_DECLARED_TYPES.with(|types| std::mem::take(&mut *types.borrow_mut())),
+        UNIT_REQUIRE_STUBS.with(|stubs| std::mem::take(&mut *stubs.borrow_mut())),
     )
 }
 
@@ -735,13 +759,15 @@ pub(in crate::parser) type ParseTimeUnitState = (
     bool,
     bool,
     Vec<String>,
+    Vec<String>,
 );
 
 /// Put back what [`take_parse_time_uses`] returned.
 // Cost: O(1).
 pub(in crate::parser) fn restore_parse_time_uses(
-    (uses, vars, sub_names, declared, declared_symbols, unmodelled, types): ParseTimeUnitState,
+    (uses, vars, sub_names, declared, declared_symbols, unmodelled, types, stubs): ParseTimeUnitState,
 ) {
+    UNIT_REQUIRE_STUBS.with(|saved| *saved.borrow_mut() = stubs);
     UNIT_PAD_UNMODELLED.with(|saved| saved.set(unmodelled));
     UNIT_DECLARED_TYPES.with(|saved| *saved.borrow_mut() = types);
     UNIT_DECLARED_SYMBOLS.with(|saved| saved.set(declared_symbols));
