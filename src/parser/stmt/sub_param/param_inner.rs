@@ -870,6 +870,23 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
 
     // Handle literal value parameters: multi sub foo(0), foo(-١), foo(Inf), foo("x")
     if let Some((after_lit, v)) = super::helpers::parse_literal_param_value(rest) {
+        // A literal written before a parameter is that parameter's value
+        // constraint (`'multi' :$multiness!`, `42 $n`): rakudo makes it a
+        // post-constraint the argument is smartmatched against (#20466).
+        // (`parse_literal_param_value` leaves `after_lit` past the whitespace.)
+        if super::helpers::literal_constrains_param(after_lit) {
+            let (r, mut p) = parse_single_param_inner(after_lit)?;
+            let literal = crate::ast::Expr::Literal(v);
+            p.where_constraint = Some(Box::new(match p.where_constraint.take() {
+                None => literal,
+                Some(existing) => crate::ast::Expr::Call {
+                    name: crate::symbol::Symbol::intern("all"),
+                    args: vec![literal, *existing],
+                    listop: false,
+                },
+            }));
+            return Ok((r, p));
+        }
         let mut p = super::helpers::make_param(crate::ast::LITERAL_PARAM.to_string());
         // If no explicit type constraint, infer from the literal value type
         p.type_constraint = type_constraint.or_else(|| {

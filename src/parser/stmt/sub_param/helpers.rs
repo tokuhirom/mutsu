@@ -290,13 +290,26 @@ pub(crate) fn type_only_param(
 /// [`literal_value_from_expr`](crate::parser::stmt::sub::literal_value_from_expr)
 /// accepts. It structurally cannot reach an infix or postfix operator, so the `-->`
 /// survives for the caller to read.
+/// Whether `rest` starts a parameter a literal value written before it
+/// constrains: a named (`:$m`) or positional (`$x`, `@a`) variable.
+// Cost: O(1).
+pub(crate) fn literal_constrains_param(rest: &str) -> bool {
+    let r = rest.strip_prefix(':').unwrap_or(rest);
+    let mut chars = r.chars();
+    matches!(chars.next(), Some('$' | '@' | '%' | '&'))
+        && chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+}
+
 pub(crate) fn parse_literal_param_value(input: &str) -> Option<(&str, Value)> {
     fn finish<'a>(lit_rest: &'a str, expr: &Expr) -> Option<(&'a str, Value)> {
         let v = crate::parser::stmt::sub::literal_value_from_expr(expr)?;
         let (after_lit, _) = crate::parser::helpers::ws(lit_rest).ok()?;
         let at_param_end = after_lit.starts_with([')', ',', ';', ']', '{'])
             || after_lit.starts_with("-->")
-            || after_lit.is_empty();
+            || after_lit.is_empty()
+            // The literal constrains the parameter that follows it
+            // (`'multi' :$multiness!`, #20466).
+            || (after_lit.len() < lit_rest.len() && literal_constrains_param(after_lit));
         at_param_end.then_some((after_lit, v))
     }
     if let Ok((lit_rest, lit_expr)) = crate::parser::expr::expression(input)
