@@ -389,6 +389,22 @@ pub(crate) fn take_stmt(input: &str) -> PResult<'_, Stmt> {
     }
     let rest = keyword("take", input).ok_or_else(|| PError::expected("take statement"))?;
     let (rest, _) = ws1(rest)?;
+    // `take for LIST` / `take while COND`: an argument-less `take` under a
+    // statement modifier, which rakudo compiles (and dies on at run time,
+    // "take without parameters doesn't make sense", as the call does here) (#20457).
+    if [
+        "for", "while", "until", "given", "when", "with", "without", "if", "unless",
+    ]
+    .iter()
+    .any(|kw| keyword(kw, rest).is_some())
+    {
+        let call = Expr::Call {
+            name: Symbol::intern("take"),
+            args: Vec::new(),
+            listop: true,
+        };
+        return parse_statement_modifier(rest, Stmt::Expr(call));
+    }
     // `take` is value-producing and binds tighter than the loose word-logicals:
     // `take X and Y` is `(take X) and Y`. Capture X once because it may have
     // side effects, then use that same taken value to drive the short-circuit.
