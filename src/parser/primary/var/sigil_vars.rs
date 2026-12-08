@@ -853,8 +853,9 @@ pub(crate) fn code_var(input: &str) -> PResult<'_, Expr> {
             loop {
                 if let Ok((_, ident)) = parse_ident_with_hyphens(&input[pos..]) {
                     let after_ident = &input[pos + ident.len()..];
-                    if after_ident.starts_with("::") && is_pseudo_package(ident) {
-                        // This is a pseudo-package, consume it and the ::
+                    if after_ident.starts_with("::") {
+                        // A pseudo-package, or a package below one
+                        // (`&GLOBAL::Pkg::name`): consume it and the ::
                         qualified.push_str(ident);
                         qualified.push_str("::");
                         pos += ident.len() + 2;
