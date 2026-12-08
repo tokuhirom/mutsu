@@ -102,6 +102,20 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// Publish `value`, the unit-pad container of the program's top-level
+    /// `our` variable `name` (the compiler's name), as its `GLOBAL` stash
+    /// entry, as the declaration of an `our` scalar does when it runs
+    /// (`OpCode::DeclareOurScalar`): under its bare
+    /// name, `GLOBAL::name` and the package-variable table. The declaration
+    /// then finds and adopts it (ADR-20414 B1).
+    // Cost: O(1) hashed inserts.
+    pub(super) fn publish_parse_time_our_var(&mut self, name: &str, value: &Value) {
+        crate::value::name_container_cell(value, name);
+        self.env.insert(name.to_string(), value.clone());
+        self.env.insert(format!("GLOBAL::{name}"), value.clone());
+        self.set_our_var(name.to_string(), value.clone());
+    }
+
     /// What a parameter declared with `type_constraint` holds at BEGIN time:
     /// its nominal type object, `Any` for an untyped one.
     // Cost: O(len(type_constraint)).

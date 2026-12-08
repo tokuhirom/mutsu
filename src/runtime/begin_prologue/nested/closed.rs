@@ -283,6 +283,11 @@ pub(crate) fn begin_body_core_names(
         // prologue, unless the unit declares it (a prologue effect, which
         // keeps this `BEGIN` in the prologue) or the compiler binds it.
         match crate::parser::dynamic_var_key(free.as_str()) {
+            // A dynamic variable the unit declared ahead of it: its unit-pad
+            // container, in its static state (ADR-20414 B1).
+            Some(_) if reach.unit_pad && (reach.unit_var)(free.as_str()) => {
+                unit_vars.push(free.resolve());
+            }
             Some(key) if key == "$*REPO" && reach.repo_unchanged => {}
             // The program's compunit and resolver: a parse-time `BEGIN` reads
             // the pending compunit the parse fills (#20242).
@@ -290,6 +295,18 @@ pub(crate) fn begin_body_core_names(
             Some(key) if !COMPILE_TIME_DYNAMICS.contains(&key.as_str()) => {}
             Some(_) => return None,
             None if (reach.unit_var)(free.as_str()) => unit_vars.push(free.resolve()),
+            // `$GLOBAL::y` (`GLOBAL::<$y>`) of an `our $y` the unit declared
+            // ahead of it is that variable's stash entry, which the unit pad
+            // holds (ADR-20414 B1).
+            None if reach.unit_pad
+                && let Some(bare) = global_stash_var(free.as_str())
+                && (reach.unit_var)(bare)
+                && crate::parser::unit_our_var(bare) =>
+            {
+                if !unit_vars.iter().any(|var| var == bare) {
+                    unit_vars.push(bare.to_string());
+                }
+            }
             // A variable of the scope that called `Str.AST`: the run reads
             // and writes it there, by name.
             None if (reach.caller_var)(free.as_str()) => note_caller(free.resolve()),
@@ -371,6 +388,15 @@ pub(crate) fn begin_body_core_names(
         own_subs,
         dynamic,
     })
+}
+
+/// The unqualified name of `name`, a variable of `GLOBAL` spelled with its
+/// package (`GLOBAL::y`, `OUR::y` at the unit's top level).
+// Cost: O(1).
+fn global_stash_var(name: &str) -> Option<&str> {
+    name.strip_prefix("GLOBAL::")
+        .or_else(|| name.strip_prefix("OUR::"))
+        .filter(|bare| !bare.is_empty() && !crate::qualified::is_qualified_str(bare))
 }
 
 /// Whether `name` is an operator's categorical name (`infix:<==>`,

@@ -23,6 +23,7 @@ pub(super) fn has_prologue_effect(stmt: &Stmt, skip_begins: bool) -> bool {
     let mut finder = Finder {
         found: false,
         skip_begins,
+        depth: 0,
     };
     finder.visit_stmt(stmt);
     finder.found
@@ -31,6 +32,9 @@ pub(super) fn has_prologue_effect(stmt: &Stmt, skip_begins: bool) -> bool {
 struct Finder {
     found: bool,
     skip_begins: bool,
+    /// How many statements enclose the one being visited: 0 for the unit's
+    /// top-level statement itself.
+    depth: usize,
 }
 
 impl<'ast> Visit<'ast> for Finder {
@@ -60,8 +64,9 @@ impl<'ast> Visit<'ast> for Finder {
                     if phasers.iter().any(|(kind, _)| *kind == PhaserKind::Begin)
             ),
             // A dynamic variable the unit declares is in its frame, where a
-            // prologue `BEGIN` finds it (in its static state, as on rakudo),
-            // and a parse-time one would not.
+            // prologue `BEGIN` finds it in its static state, as on rakudo. A
+            // plain one is in the unit pad, where a parse-time `BEGIN` finds
+            // it the same way (ADR-20414 B1).
             Stmt::VarDecl {
                 name,
                 constant,
@@ -71,7 +76,9 @@ impl<'ast> Visit<'ast> for Finder {
             } => {
                 (constant.is_some() && !matches!(expr, Expr::Literal(_)))
                     || !custom_traits.is_empty()
-                    || crate::parser::dynamic_var_key(name).is_some()
+                    || (crate::parser::dynamic_var_key(name).is_some()
+                        && (self.depth > 0
+                            || super::begin_at_parse::plain_dynamic_var_decl_name(stmt).is_none()))
             }
             Stmt::EnumDecl { variants, .. } => variants.iter().any(|(_, value)| {
                 value
@@ -105,7 +112,9 @@ impl<'ast> Visit<'ast> for Finder {
             _ => false,
         };
         if !self.found {
+            self.depth += 1;
             walk_stmt(self, stmt);
+            self.depth -= 1;
         }
     }
 

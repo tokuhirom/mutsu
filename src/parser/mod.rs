@@ -287,6 +287,13 @@ pub(crate) fn unit_require_stubs() -> Vec<String> {
     stmt::simple::unit_require_stubs()
 }
 
+/// Whether the unit being parsed declared `name` (the compiler's name) as a
+/// top-level `our` variable of `GLOBAL` (ADR-20414 B1).
+// Cost: O(o), o = the unit's `our` variables.
+pub(crate) fn unit_our_var(name: &str) -> bool {
+    stmt::simple::unit_our_var(name)
+}
+
 /// Whether the unit being parsed provides `name` at the parse position: it
 /// declares it (a routine, a type, an enum value, a term) or a `use` before it
 /// imports it. A parse-time `BEGIN` that names one is left to the prologue
