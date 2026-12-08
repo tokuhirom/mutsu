@@ -285,9 +285,7 @@ pub(crate) fn value_add(a: Value, b: Value) -> Value {
 pub(super) fn numify_beside_temporal(left: Value, right: Value) -> (Value, Value) {
     let temporal =
         |v: &Value| instance_instant_raw(v).is_some() || instance_duration_raw_value(v).is_some();
-    let plain = |v: &Value| {
-        matches!(v.view(), ValueView::Str(_) | ValueView::Bool(_))
-    };
+    let plain = |v: &Value| matches!(v.view(), ValueView::Str(_) | ValueView::Bool(_));
     if temporal(&left) && plain(&right) {
         let right = crate::runtime::coerce_to_numeric(right);
         return (left, right);
