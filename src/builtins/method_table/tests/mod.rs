@@ -492,6 +492,10 @@ fn rows_are_declared_by_rakudo() {
         // (over its own `list`); the shape is closed to `Any`'s rows
         // (ADR-11276 §9.15), so `Uni` carries them itself (#17371).
         .filter(|row| !(row.owner == "Uni" && matches!(row.name, "List" | "values" | "Array")))
+        // Roast calls `&f.callwith(...)` and `&f.nextwith(...)`
+        // (`S06-advanced/wrap.t`, `S04-statements/goto.t`), which Rakudo does
+        // not declare as methods (ADR-11276 §9.234).
+        .filter(|row| !(row.owner == "Code" && matches!(row.name, "callwith" | "nextwith")))
         // Roast pins `VM.properties` (`S02-magicals/VM.t`), which Rakudo does
         // not declare (RT #124624, ADR-11276 §9.155).
         .filter(|row| !(row.owner == "VM" && row.name == "properties"))

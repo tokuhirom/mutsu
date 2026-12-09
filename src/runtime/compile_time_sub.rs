@@ -369,6 +369,13 @@ impl Interpreter {
             return false;
         };
         let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[]);
+        // The run's topic, match and error are its own: the declaration's
+        // value must not become the unit's `$_` (`{ say $_ }` after a block
+        // whose lexical class composed here said the class).
+        let saved_specials: Vec<(&str, Option<Value>)> = ["_", "/", "!"]
+            .into_iter()
+            .map(|name| (name, self.env.get(name).cloned()))
+            .collect();
         // The program's parse runs before its frame exists; a module's compile
         // or an `EVAL`'s may run inside a running frame (a `require`, an
         // `EVAL` call), which the declaration's run must leave as it was.
@@ -381,6 +388,16 @@ impl Interpreter {
             }
         };
         drop(suspended);
+        for (name, previous) in saved_specials {
+            match previous {
+                Some(previous) => {
+                    self.env.insert(name.to_string(), previous);
+                }
+                None => {
+                    self.env.remove(name);
+                }
+            }
+        }
         for (bound, previous) in lexical_binding {
             match previous {
                 Some(previous) => {

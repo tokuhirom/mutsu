@@ -30,6 +30,7 @@ pub(crate) mod code_accepts;
 pub(crate) mod code_class;
 pub(crate) mod code_methods;
 pub(crate) mod code_regex;
+mod code_render_rows;
 pub(crate) mod collation;
 pub(crate) mod compunit;
 pub(crate) mod compunit_repo;
@@ -134,6 +135,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
     code::BLOCK_ROWS,
     code_accepts::ROWS,
     code_methods::ROWS,
+    code_render_rows::ROWS,
     routine::ROWS,
     failure::ROWS,
     signature::ROWS,
