@@ -6741,3 +6741,24 @@ What stays by name in the lvalue path: `AT-POS`/`AT-KEY` (they are the
 raw-invocant `substr-rw` branch (it takes the boxed container, before the
 chokepoint), and `hash`/`list`/`array` (the aggregate store of a raw
 parameter).
+
+### 9.243 Slice 6: `.squish` on an `@` variable is `Any.squish`'s row (2026-12-09)
+
+`refactor/11276-array-squish-row` deletes the `squish` arm of the mutating
+method dispatch (`call_method_mut_with_values`). The arm answered `@a.squish`
+on an `@` variable by hand and wrote the result back into the variable when
+it ran inside an lvalue assignment (`@a .= squish`). Neither half is the
+method's: `Any.squish` is a row (with its `:as`/`:with` named arguments) and
+answers every receiver, and `.=` already stores the method's result through
+the ordinary assignment path, which keeps a typed array's element type. The
+arm's reason for existing, reading an array shared through a `ContainerRef`
+cell, is covered by the row's receiver decode.
+
+Behaviour is unchanged, checked against Rakudo and pinned in
+`t/collections/array/array-squish-variable-row.t` (a plain, shared, bound,
+raw-parameter, typed and attribute array; `:as`/`:with`; the dynamic-name
+spelling). The `of` arm next to it stays: it answers a composed container
+role's value type, which no row reads yet.
+
+Finding filed: #20676 (`.raku` of a typed array nested in another aggregate
+loses its `Array[T]` type).
