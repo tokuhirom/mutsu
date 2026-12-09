@@ -385,6 +385,22 @@ pub(crate) fn owner_rows_at(
     fixed.chain(slurpy).map(RowId)
 }
 
+/// Whether `owner` declares a late row for `method` at any arity: an
+/// [`RowFlags::OWNER_ONLY`] row whose handler needs the interpreter, the kind
+/// [`invoke_mro_late`](super::invoke_mro_late) answers. A receiver family whose
+/// late rows are reached by their own entry (`Match`'s, ADR-11276 §9.227)
+/// asks this before the receiver's MRO.
+// Cost: O(1) to find the owner's rows of `method`, plus O(m) over them,
+// m = that owner's rows of the name.
+pub(crate) fn owner_declares_late(owner: Symbol, method: Symbol) -> bool {
+    name_index(method).is_some_and(|name| {
+        owner_rows_named(owner, name).any(|id| {
+            let row = ALL[usize::from(id)];
+            row.flags.contains(RowFlags::OWNER_ONLY) && row.handler.needs_interp()
+        })
+    })
+}
+
 /// Whether `owner` declares a row for `method` at any arity: what `.can` asks
 /// of an owner a shapeless receiver's rows are found under.
 // Cost: O(|owner|) to find its symbol, plus O(m), m = the owner's rows of the name.
