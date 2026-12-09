@@ -1845,15 +1845,6 @@ impl Interpreter {
             method == "VAR" || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
         // Tag-probed from here on where a lazy Match receiver would otherwise
         // reach a `view()` that materializes it (#12917).
-        let is_junction_target = !target.is_lazy_match_value()
-            && match target.view() {
-                ValueView::Junction { .. } => true,
-                ValueView::Scalar(inner) => matches!(inner.view(), ValueView::Junction { .. }),
-                _ => false,
-            };
-        if matches!(method, "gist" | "raku") && is_junction_target {
-            skip_native = true;
-        }
         if !skip_native
             && matches!(method, "AT-KEY" | "keys" | "values")
             && !target.is_lazy_match_value()
