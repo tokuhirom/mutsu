@@ -851,9 +851,26 @@ impl Interpreter {
     /// (roast S04-declarations/state.t, rakudo#2548).
     // Cost: O(1).
     pub(crate) fn sync_state_var(&mut self, key: crate::state_scope::StateKey, value: Value) {
-        if self.lexicals.state_vars.contains_key(&key) {
-            self.set_state_var(key, value);
+        match self.lexicals.state_vars.get(&key) {
+            None => {}
+            // The store already holds this very binding (the cell every
+            // `StateVarInit` boxes the variable into): replacing it with
+            // itself cost a clone, a release and a re-insert (#7573).
+            Some(stored) if stored.same_binding(&value) => {}
+            Some(_) => self.set_state_var(key, value),
         }
+    }
+
+    /// Whether the state store holds exactly `value`'s binding under `key`
+    /// (the steady state of a loop body's `state` cell), so a writeback has
+    /// nothing to do. Lets a caller skip cloning the value it would hand to
+    /// [`Self::sync_state_var`].
+    // Cost: O(1).
+    pub(crate) fn state_var_holds(&self, key: crate::state_scope::StateKey, value: &Value) -> bool {
+        self.lexicals
+            .state_vars
+            .get(&key)
+            .is_some_and(|stored| stored.same_binding(value))
     }
 
     /// Record a key newly inserted into `state_vars` for the next spawn's
