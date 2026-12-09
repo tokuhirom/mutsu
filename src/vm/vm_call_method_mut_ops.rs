@@ -1574,14 +1574,6 @@ impl Interpreter {
         // (#13055). A quoted `VAR` always skips.
         let mut skip_native = (quoted && method == "VAR")
             || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
-        let is_junction_target = match target.view() {
-            ValueView::Junction { .. } => true,
-            ValueView::Scalar(inner) => matches!(inner.view(), ValueView::Junction { .. }),
-            _ => false,
-        };
-        if matches!(method, "gist" | "raku") && is_junction_target {
-            skip_native = true;
-        }
         // A callback that binds `$_` rw writes back into the named array
         // (`@a.map({ $_++ })`): the interpreter's rw-writeback dispatch must
         // see the call, not the `Any` rows (ADR-11276 §9.60).
