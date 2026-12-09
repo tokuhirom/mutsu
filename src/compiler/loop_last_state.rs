@@ -1,11 +1,15 @@
-//! Carry loop-local state bindings through the loop's scope exit to LAST.
+//! Carry loop-local `my`/`state` bindings through the loop's scope exit to
+//! LAST, which rakudo runs in the last iteration's lexical scope.
 
 use super::*;
 
 impl Compiler {
     /// The loop restores shadowed bindings before the lowered LAST body
-    /// runs. Capture each state container as soon as it is initialized so
-    /// an explicit `last` also leaves that container available to the phaser.
+    /// runs. Capture each container a body-level `my` or `state` declares as
+    /// soon as it is initialized, so the phaser sees the last iteration's
+    /// variable (not an outer one of the same name) and an explicit `last`
+    /// also leaves that container available to it.
+    // Cost: O(s), s = the body's top-level statements.
     pub(super) fn capture_loop_last_state(
         &mut self,
         body: &mut [Stmt],
@@ -15,8 +19,10 @@ impl Compiler {
         for stmt in body {
             let Stmt::VarDecl {
                 name,
-                is_state: true,
                 is_dynamic: false,
+                is_our: false,
+                anonymous: false,
+                constant: None,
                 ..
             } = stmt
             else {
