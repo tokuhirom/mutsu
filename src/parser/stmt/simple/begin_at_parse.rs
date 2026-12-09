@@ -914,9 +914,17 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
             // A nested one wrote into copies of the variables of the scopes
             // around it, which a later `BEGIN` there starts from; the rest
             // are the unit's.
+            // A nested `BEGIN my $x = EXPR` declares `$x` in its own scope:
+            // that variable is neither an enclosing scope's nor the unit's.
+            let declared = if nested && bare {
+                super::begin_declares::declared_names(body)
+            } else {
+                Vec::new()
+            };
             if nested {
                 let (inner, unit_left): (Vec<_>, Vec<_>) = left
                     .iter()
+                    .filter(|(name, _)| !declared.contains(name))
                     .cloned()
                     .partition(|(name, _)| inner_names.iter().any(|inner| inner == name));
                 super::begin_scope_vars::note_scope_left_values(&inner);
@@ -945,7 +953,15 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                     crate::value::Value::package(crate::symbol::Symbol::intern("Any")),
                 ));
             }
-            if !as_value && super::begin_declares::note_declared_var(body, bare, &left) {
+            if !as_value
+                && nested
+                && !declared.is_empty()
+                && super::begin_declares::note_scope_declared_var(body, &left)
+            {
+                NESTED_REPLAY_RETURNED.with(|flag| flag.set(true));
+                return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left, None)));
+            }
+            if !as_value && !nested && super::begin_declares::note_declared_var(body, bare, &left) {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
                 return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left, None)));
             }
