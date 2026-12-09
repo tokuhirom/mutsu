@@ -575,10 +575,10 @@ fn typed_var_decl_of(stmt: &Stmt, native_arrays: bool) -> Option<(String, String
     if crate::known_types::is_known_type_constraint(ty) {
         return Some((name, ty.clone()));
     }
-    // A scalar typed by a class the parse composed: a lexical one of an
+    // A variable typed by a class the parse composed: a lexical one of an
     // open scope, by its declaration-site key (ADR-0047 D1), or a package
     // of the unit no open scope's lexical class of that name hides.
-    if name.starts_with(['@', '%']) || ty.contains("::") {
+    if ty.contains("::") {
         return None;
     }
     let lexical = super::begin_scope_vars::scope_lexical_types();
