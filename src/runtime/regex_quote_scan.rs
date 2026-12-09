@@ -24,7 +24,7 @@ fn open_regex_quote_at(chars: &[char], pos: usize) -> Option<char> {
 /// asks at every `<` and `$` of a pattern is linear in its length, not
 /// quadratic (the interpolation pre-pass re-ran on every match attempt of a
 /// parameterized grammar rule, ADR-12917).
-pub(super) struct RegexQuoteCursor {
+pub(in crate::runtime) struct RegexQuoteCursor {
     pos: usize,
     open: Option<char>,
     escaped: bool,
@@ -105,6 +105,29 @@ impl RegexQuoteCursor {
         self.open
     }
 
+    /// The end (one past the closing quote) of the single-quoted regex literal
+    /// (`'…'`, `‘…’`, `‚…’`, `｢…｣`) that opens at `start`, for a text pass that
+    /// walks pattern text outside every quote and must copy such a literal
+    /// through verbatim: a quoted `'{'` is not a code block, nor `'<'` a
+    /// subrule call, nor `'$x'` a variable (#20744). `None` when no such
+    /// literal opens there or it is unterminated. A double-quoted literal is
+    /// left to the caller, since it interpolates.
+    // Cost: O(l), l = the literal's length.
+    pub(in crate::runtime) fn single_quote_literal_end(chars: &[char], start: usize) -> Option<usize> {
+        if !matches!(
+            chars.get(start),
+            Some('\'' | '\u{2018}' | '\u{201A}' | '\u{FF62}')
+        ) {
+            return None;
+        }
+        let mut cursor = Self {
+            pos: start,
+            ..Self::new()
+        };
+        cursor.open_at(chars, start + 1)?;
+        (start + 2..=chars.len()).find(|&end| cursor.open_at(chars, end).is_none())
+    }
+
     /// Whether `pos` sits inside any regex quote literal.
     // Cost: as [`Self::open_at`].
     pub(super) fn inside_any(&mut self, chars: &[char], pos: usize) -> bool {
@@ -175,5 +198,17 @@ mod tests {
         assert!(cursor.inside_double(&chars, 7));
         assert!(!cursor.inside_single(&chars, 7));
         assert!(!cursor.inside_any(&chars, 10));
+    }
+
+    #[test]
+    fn single_quote_literal_end_spans_one_literal() {
+        let chars: Vec<char> = r#"'{' x 'a\'b' ｢c\｣ "d" 'open"#.chars().collect();
+        let end = |at| RegexQuoteCursor::single_quote_literal_end(&chars, at);
+        assert_eq!(end(0), Some(3));
+        assert_eq!(end(1), None);
+        assert_eq!(end(6), Some(12));
+        assert_eq!(end(13), Some(17));
+        assert_eq!(end(18), None);
+        assert_eq!(end(22), None);
     }
 }
