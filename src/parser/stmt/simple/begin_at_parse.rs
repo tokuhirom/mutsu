@@ -468,7 +468,7 @@ fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::value::Valu
     if name.starts_with(['@', '%']) {
         return None;
     }
-    let cell = typed_scalar_cell(&name, ty);
+    let cell = typed_scalar_cell(&name, &ty);
     Some((name, cell))
 }
 
@@ -476,7 +476,7 @@ fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::value::Valu
 /// for a core type (`my Int $x`, `my Channel $c`, `my Str @a`, `my Int %h`;
 /// not a native element type of an array). `None` for any other declaration.
 // Cost: O(t), t = length of the type name, besides the copy of `stmt`.
-pub(super) fn typed_var_decl(stmt: &Stmt) -> Option<(String, &str)> {
+pub(super) fn typed_var_decl(stmt: &Stmt) -> Option<(String, String)> {
     let Stmt::VarDecl {
         type_constraint: Some(ty),
         ..
@@ -501,13 +501,25 @@ pub(super) fn typed_var_decl(stmt: &Stmt) -> Option<(String, &str)> {
         && !ty.contains(":U")
         && !ty.ends_with(':');
     let native = ty.starts_with(|c: char| c.is_ascii_lowercase());
-    if !simple_type
-        || (native && name.starts_with(['@', '%']))
-        || !crate::known_types::is_known_type_constraint(ty)
-    {
+    if !simple_type || (native && name.starts_with(['@', '%'])) {
         return None;
     }
-    Some((name, ty.as_str()))
+    if crate::known_types::is_known_type_constraint(ty) {
+        return Some((name, ty.clone()));
+    }
+    // A scalar typed by a class the parse composed: a lexical one of an
+    // open scope, by its declaration-site key (ADR-0047 D1), or a package
+    // of the unit no open scope's lexical class of that name hides.
+    if name.starts_with(['@', '%']) || ty.contains("::") {
+        return None;
+    }
+    let lexical = super::begin_scope_vars::scope_lexical_types();
+    if let Some((_, key)) = lexical.iter().find(|(known, _)| known == ty) {
+        return Some((name, key.clone()));
+    }
+    (!super::begin_scope_vars::scope_binds_name(ty)
+        && crate::compile_time_loader::composed_package(ty))
+    .then(|| (name, ty.clone()))
 }
 
 /// A typed scalar's container in its static state: a Scalar cell holding the
@@ -519,6 +531,10 @@ pub(crate) fn typed_scalar_cell(name: &str, ty: &str) -> crate::value::Value {
         crate::value::Value::package(crate::symbol::Symbol::intern(ty)),
     ));
     crate::value::register_container_constraint_named(&cell, ty, &format!("${name}"));
+    // `Nil` resets it to its type object (rakudo: `.VAR.default` is the type).
+    cell.set_default(crate::value::Value::package(crate::symbol::Symbol::intern(
+        ty,
+    )));
     crate::value::Value::container_ref(cell)
 }
 
