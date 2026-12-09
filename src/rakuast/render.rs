@@ -304,7 +304,7 @@ fn simple_part_identifier(part: &Value) -> Option<String> {
 /// but omits that implementation-detail field from the constructor-form gist.
 /// Keep the field in the model so lowering and reflection retain the source
 /// sigil while matching Rakudo's renderer.
-fn rendered_fields(node: &RakuAstNode) -> Vec<&RakuAstField> {
+pub(super) fn rendered_fields(node: &RakuAstNode) -> Vec<&RakuAstField> {
     node.fields
         .iter()
         .filter(|field| {
@@ -503,6 +503,11 @@ fn render_node_value(value: &Value, indent: usize) -> Option<String> {
     }
 }
 
+/// The `.raku` spelling of a leaf value, as the constructor form shows it.
+pub(super) fn leaf_literal(v: &Value) -> String {
+    render_leaf(v)
+}
+
 fn render_leaf(v: &Value) -> String {
     match v.view() {
         ValueView::Str(s) => render_str_literal(&s),
@@ -554,7 +559,7 @@ pub(super) fn render_str_literal(s: &str) -> String {
 /// `None` when they already are. The parameter's parts are converted from
 /// several places, and a hand-built one takes its arguments in any order.
 // Cost: O(f log f), f = fields of the parameter.
-fn parameter_in_raku_order(node: &RakuAstNode) -> Option<RakuAstNode> {
+pub(super) fn parameter_in_raku_order(node: &RakuAstNode) -> Option<RakuAstNode> {
     const ORDER: &[&str] = &[
         "type",
         "names",

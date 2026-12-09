@@ -205,6 +205,16 @@ fn label_name(label: &str) -> &'static str {
 
 /// The `.declarator-docs(...)` call printed after a node rendered at `indent`.
 // Cost: O(f + l), f = fields of the node, l = lines of its documentation.
+/// The declarator docs `.raku` shows after `node`: `("leading", lines)` and
+/// `("trailing", lines)`, each only when it has lines.
+pub(super) fn shown(node: &RakuAstNode) -> Vec<(&'static str, Vec<String>)> {
+    [("leading", LEADING), ("trailing", TRAILING)]
+        .into_iter()
+        .map(|(label, key)| (label, lines_of(node, label, key)))
+        .filter(|(_, lines)| !lines.is_empty())
+        .collect()
+}
+
 pub(super) fn suffix(node: &RakuAstNode, indent: usize) -> String {
     let parts: Vec<(&str, Vec<String>)> = [("leading", LEADING), ("trailing", TRAILING)]
         .into_iter()
