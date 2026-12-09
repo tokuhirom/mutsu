@@ -41,7 +41,7 @@ pub(in crate::parser) struct BeginScopeVars {
     /// name, for a `use M &name` that hands one to the module (#20289).
     pub(super) subs: Vec<(String, Stmt)>,
     /// The `multi` candidates and `proto`s of routines the scope's finished
-    /// statements declare, lexical to it, by name in source order: the
+    /// statements declare, by name in source order: the
     /// family a nested `BEGIN` that calls the name installs for its run
     /// (`begin_scope_multis`).
     pub(super) multis: Vec<(String, Stmt)>,
@@ -265,7 +265,7 @@ pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
                     .subs
                     .push((name.resolve().to_string(), stmt.clone()));
             }
-            if inner && let Some(name) = super::begin_scope_multis::lexical_family_member(stmt) {
+            if let Some(name) = super::begin_scope_multis::family_member_name(stmt) {
                 scope.begin_scope_vars.multis.push((name, stmt.clone()));
             }
         }

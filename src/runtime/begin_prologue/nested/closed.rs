@@ -525,6 +525,12 @@ pub(crate) fn begin_body_core_names(
             if !unit_subs.contains(&name) {
                 unit_subs.push(name);
             }
+        } else if scan.operator_callees.contains(callee)
+            && !crate::runtime::Interpreter::is_builtin_function(callee.as_str())
+            && !imported(callee.as_str())
+        {
+            // A word operator the unit declares: its routine is not core.
+            return refused(format!("it uses the operator {callee}, which is neither core nor reachable"));
         } else if is_core_routine(*callee)
             || is_operator_name(callee.as_str())
             || callee.as_str().starts_with("__mutsu_")

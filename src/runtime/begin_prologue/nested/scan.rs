@@ -19,6 +19,10 @@ pub(super) struct Scan {
     /// The code can reach a name dynamically (`EVAL`, `CALLER::`, symbolic
     /// lookup), which neither of the sets above can bound.
     pub(super) reflective: bool,
+    /// The routines among `callees` an operator names through its syntax
+    /// (`1 plus 2` calls `infix:<plus>`): a word operator's routine, which is
+    /// core only if the setting has one of that name.
+    pub(super) operator_callees: HashSet<crate::symbol::Symbol>,
 }
 
 impl Scan {
@@ -40,6 +44,7 @@ impl Scan {
             code_reads: HashSet::new(),
             code_uses: super::code_uses::CodeUses::of(stmts),
             reflective: false,
+            operator_callees: HashSet::new(),
         };
         scan.absorb_code(&code);
         scan.absorb(&fns);
@@ -88,6 +93,15 @@ impl Scan {
                 // routine in a scope the called-name scan does not look at.
                 self.reflective |= is_pseudo_qualified(name);
                 self.callees.insert(name);
+            }
+            // A word operator (`1 plus 2`) calls its `infix:<...>` routine,
+            // which the op names without the category.
+            if let crate::opcode::OpCode::InfixFunc { name_idx, .. } = op
+                && let Some(name) = const_str(*name_idx)
+            {
+                let routine = crate::symbol::Symbol::intern(&format!("infix:<{}>", name.as_str()));
+                self.callees.insert(routine);
+                self.operator_callees.insert(routine);
             }
             // `::($name)` finds a routine as readily as a type, which no scan
             // of the names in the code can list.

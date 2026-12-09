@@ -1,42 +1,60 @@
-//! The `multi` families a parse-time `BEGIN` nested in a block or a routine
-//! of the program reaches by name (ADR-20414, #20166).
+//! The `multi` families a parse-time `BEGIN` of the program reaches by name
+//! (ADR-20414, #20166).
 //!
-//! A `multi` candidate or a `proto` of such a scope is lexical to it, as on
-//! rakudo: a call by the name dispatches over the family the innermost scope
-//! binding the name sees. With no `proto` of its own, a scope's candidates
-//! join the family of the next scope out that declares candidates of the
-//! name, up to one that declares a `proto` (rakudo derives the scope's
-//! implicit proto from the outer one). The loader installs the whole family
-//! for the `BEGIN`'s run only, as it does a scope's plain `sub`
-//! (`scope_subs_snapshot`), and takes it out again after the run.
+//! A `multi` candidate or a `proto` is lexical to the scope that declares it,
+//! as on rakudo: a call by the name dispatches over the family the innermost
+//! scope binding the name sees. With no `proto` of its own, a scope's
+//! candidates join the family of the next scope out that declares candidates
+//! of the name, up to one that declares a `proto` (rakudo derives the scope's
+//! implicit proto from the outer one), the unit's top level included. The
+//! loader installs the whole family for the `BEGIN`'s run only, as it does a
+//! scope's plain `sub` (`scope_subs_snapshot`), and takes it out again after
+//! the run: the unit registers its own candidates when it runs.
 //!
-//! A family whose candidates would reach past the scopes inside the unit's
-//! top level (to a routine of the top level, an import, or a core routine)
-//! is not modelled here: a `BEGIN` calling it keeps its prologue position.
+//! A family is not modelled, and a `BEGIN` calling it keeps its prologue
+//! position, when one of its members is not a plain lexical candidate or
+//! routine `proto` (an `our` one, an operator, a computed name), or when
+//! candidates an import provides would join it. One a core routine of the
+//! name would join is left to the loader to refuse.
 
 use super::*;
 
-/// The name `stmt` adds to the routine family of the scope that declares it:
-/// a plain `my` `multi` candidate, or a `proto` of a routine that is not
-/// `our`. `None` for anything else.
+/// The name of the routine family `stmt` declares a member of: a `multi`
+/// candidate or a `proto` of a routine. `None` for anything else.
 // Cost: O(1).
-pub(super) fn lexical_family_member(stmt: &Stmt) -> Option<String> {
+pub(super) fn family_member_name(stmt: &Stmt) -> Option<String> {
     match stmt {
         Stmt::SubDecl {
-            name,
-            name_expr: None,
-            multi: true,
-            scope: crate::ast::SubScope::My | crate::ast::SubScope::WrittenMy,
-            ..
+            name, multi: true, ..
         } => Some(name.resolve().to_string()),
         Stmt::ProtoDecl {
             name,
             is_method: false,
-            is_our: false,
             is_hoisted_copy: false,
             ..
         } => Some(name.resolve().to_string()),
         _ => None,
+    }
+}
+
+/// Whether `decl`, a member [`family_member_name`] names, is one the loader
+/// installs for a run: a plain `my` candidate or a routine `proto` that is
+/// not `our`, under an ordinary name.
+// Cost: O(1).
+fn is_modelled_member(decl: &Stmt) -> bool {
+    match decl {
+        Stmt::SubDecl {
+            name,
+            name_expr: None,
+            scope: crate::ast::SubScope::My | crate::ast::SubScope::WrittenMy,
+            ..
+        }
+        | Stmt::ProtoDecl {
+            name,
+            is_our: false,
+            ..
+        } => !name.resolve().contains(':'),
+        _ => false,
     }
 }
 
@@ -49,8 +67,8 @@ pub(crate) type FamilyMember = (Stmt, Vec<String>);
 /// [`scope_multis_snapshot`]).
 pub(crate) type ScopeFamily = (String, Vec<FamilyMember>, bool);
 
-/// The routine families the scopes inside the unit's top level declare at
-/// the parse position, by name, each the family a call by that name from the
+/// The routine families the open scopes (the unit's top level included)
+/// declare at the parse position, by name, each the family a call by that name from the
 /// innermost open scope dispatches over: its members outermost first, in
 /// source order, and whether no `proto` closes it (then a core routine of
 /// the name would join it, which the loader checks). A name whose family the
@@ -63,7 +81,7 @@ pub(in crate::parser) fn scope_multis_snapshot() -> Vec<ScopeFamily> {
         let scopes = scopes.borrow();
         let bound = super::begin_scope_vars::bound_vars(&scopes);
         let mut names: Vec<&String> = Vec::new();
-        for scope in scopes.iter().skip(1) {
+        for scope in scopes.iter() {
             for (name, _) in &scope.begin_scope_vars.multis {
                 if !names.contains(&name) {
                     names.push(name);
@@ -91,8 +109,12 @@ fn family(
     // Inner scope first.
     let mut members: Vec<Vec<FamilyMember>> = Vec::new();
     let mut complete = false;
-    for depth in (1..scopes.len()).rev() {
+    for depth in (0..scopes.len()).rev() {
         let scope = &scopes[depth];
+        // Candidates an import provides join a family of the top level.
+        if depth == 0 && scope.imported_functions.contains(name) {
+            return None;
+        }
         let own: Vec<FamilyMember> = scope
             .begin_scope_vars
             .multis
@@ -105,6 +127,9 @@ fn family(
                 )
             })
             .collect();
+        if own.iter().any(|(decl, _)| !is_modelled_member(decl)) {
+            return None;
+        }
         if !own.is_empty() {
             let has_proto = own
                 .iter()
@@ -136,13 +161,8 @@ fn family(
             return None;
         }
     }
-    // Candidates the unit's top level, an import or the setting provide too
-    // would join the family; they are not modelled here.
-    if members.is_empty()
-        || (!complete
-            && (scopes[0].bound_names().any(|bound_name| bound_name == name)
-                || bound[0].iter().any(|var| **var == code_var)))
-    {
+    // Open: a core routine of the name would join it (the loader checks).
+    if members.is_empty() {
         return None;
     }
     Some((members.into_iter().rev().flatten().collect(), !complete))
