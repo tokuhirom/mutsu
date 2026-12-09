@@ -6655,3 +6655,22 @@ One helper, `receiver_step::gist_is_its_str`, names the values whose `gist`
 is their `Str`; `mixin_step` declines `gist` for a role mixin over one of them,
 and the mixin dispatch's arm answers only for them. Behaviour change toward
 Rakudo, pinned in `t/oo/mixin-gist-reads-str-rows.t`.
+
+### 9.242 Slice 6: a `Variable` with a role mixed in reaches `Variable`'s rows (2026-12-09)
+
+`refactor/11276-variable-mixin-rows` deletes the by-name arm of
+`call_method_with_values_inner` that sent `var`/`name`/`block` on a `Variable`
+with a role mixed in (`$v does R` in a trait handler) to the wrapped instance.
+The mixin dispatch already does that for every method the mixed-in roles do
+not compose: `block` and `var` are `Variable`'s rows (§9.195) and `name` its
+accessor, reached through the wrapped instance, and a role that declares one
+of them wins. The arm was a by-name copy of that rule for three names.
+
+The same commit deletes the second copy of the itemized-`raku` gate further
+down the same function. The first copy (ahead of the receiver step) already
+answered every call the second could, and the second re-ran a user `raku`
+that had died (`raku_repr_with_dispatch` turns the error into `None`).
+
+Behaviour is unchanged, checked against Rakudo and pinned in
+`t/oo/trait/variable-trait-mixin-rows.t` (every call route: direct, dynamic
+name, hyper, `.?`, and an lvalue `var` through the mixin).
