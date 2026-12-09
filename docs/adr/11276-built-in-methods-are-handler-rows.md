@@ -6974,6 +6974,19 @@ unchanged. `t/exceptions/exception-str-gist-user-message.t` covers a class
 `message` attribute and a user `Str`, through direct and dynamic calls,
 interpolation and a caught exception, and passes under Rakudo too.
 
+### 9.256 Slice 6: an array's `Slip` default fill is the row's (2026-12-09)
+
+`refactor/11276-slip-default-block`. `CallMethod` answered `Slip` on an
+array with an `is default` value by name before the native entry, replacing
+every element that read as the `Any` type object with the default (the
+`slip-default` intercept). The `List`/`Array` `Slip` row already fills the
+array's holes from the same `ArrayData::default`, and does it by hole
+(`hole_at`), so an element assigned `Any` explicitly stays `Any`, as in
+Rakudo. The VM block is deleted. Behaviour is unchanged on every route the
+tests reach; `t/collections/array/array-slip-default-row.t` pins a default
+array directly, through `|`, a scalar and a dynamic name, an array with no
+default, and an assigned `Any`, and passes under Rakudo too.
+
 ### 9.248 Slice 6: a quant hash's object elements render through rows, without merging (2026-12-09)
 
 `fix/11276-quanthash-element-render`. A `Set`/`Bag`/`Mix` holding an object
