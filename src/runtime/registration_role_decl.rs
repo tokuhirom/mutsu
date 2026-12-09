@@ -73,6 +73,12 @@ impl Interpreter {
                 // An enum value selects a value-dispatched candidate
                 // (`role Event[ASSIGN]`, #20468).
                 && self.enum_bare_value(type_name).is_none()
+                // So does a term bound to a value: an enum key the block
+                // imported (`use Types; role R[ASSET]`), which the running
+                // `use` binds as the block's own term (ADR-8751), or a
+                // `constant` -- as a multi's value parameter accepts it
+                // (`type_only_param_value_matches`).
+                && !self.names_value_constant(type_name)
             {
                 let mut attrs = ValueMap::default();
                 attrs.insert("type".to_string(), Value::str(type_name.to_string()));
