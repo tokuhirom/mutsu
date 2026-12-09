@@ -264,16 +264,16 @@ impl Interpreter {
     /// Whether `begin` is a bare `BEGIN` of one variable declaration (`BEGIN
     /// my $x = EXPR`), the shape a nested one declares into its own scope
     /// with (ADR-20414).
+    // A code variable counts (`BEGIN my &f = { ... }`): its replay holds the
+    // routine as a `RakuAST::Literal`.
     // TODO: a nested `BEGIN my ($a, @b) = EXPR` too, once the scope table
-    // notes a destructuring declaration's variables; and a code variable
-    // (`BEGIN my &f = ...`), whose replay of a literal routine the RakuAST
-    // frontend does not lower in a nested scope yet.
+    // notes a destructuring declaration's variables.
     // Cost: O(1).
     pub(super) fn begin_declares_one_var(begin: &Stmt) -> bool {
         matches!(
             begin,
             Stmt::Phaser { bare: true, body, .. }
-                if matches!(body.as_slice(), [Stmt::VarDecl { name, .. }] if !name.starts_with('&'))
+                if matches!(body.as_slice(), [Stmt::VarDecl { .. }])
         )
     }
 
