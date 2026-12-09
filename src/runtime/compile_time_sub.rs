@@ -300,6 +300,12 @@ impl Interpreter {
                 name_expr: None,
                 ..
             } if declarative && *decl_id != 0 => Some(format!("{}\u{0}{decl_id}", name.resolve())),
+            Stmt::Package {
+                name,
+                is_my: true,
+                decl_id,
+                ..
+            } if declarative && *decl_id != 0 => Some(format!("{}\u{0}{decl_id}", name.resolve())),
             _ => None,
         };
         let name = match decl {
@@ -310,6 +316,9 @@ impl Interpreter {
                 ..
             } => name,
             Stmt::ClassDecl { name, .. } if declarative && lexical_site.is_some() => name,
+            // An empty `package` / `module` of the program (ADR-20414).
+            Stmt::Package { name, is_my: false, .. } if declarative && kind == ParseKind::Program => name,
+            Stmt::Package { name, .. } if declarative && lexical_site.is_some() => name,
             Stmt::RoleDecl {
                 name,
                 is_lexical: false,
