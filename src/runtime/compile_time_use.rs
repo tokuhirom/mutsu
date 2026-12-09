@@ -299,6 +299,19 @@ impl CompileTimeLoader for Interpreter {
         self.parse_time_scope_sub_value(decl)
     }
 
+    // Cost: O(r), r = the roles the parse composed.
+    fn forget_composed_package(&mut self, name: &str) {
+        self.dispatch
+            .parse_composed_packages
+            .remove(&crate::symbol::Symbol::intern(name));
+        // A role's declaration adopts it by its declaration site.
+        if let Some(role_id) = self.get_role_def(name).map(|role| role.role_id) {
+            self.dispatch
+                .parse_composed_role_decls
+                .retain(|_, (composed, _)| *composed != role_id);
+        }
+    }
+
     // Cost: O(1).
     fn composed_package(&mut self, name: &str) -> bool {
         self.dispatch

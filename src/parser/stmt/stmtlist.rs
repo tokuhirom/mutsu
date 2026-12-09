@@ -617,12 +617,32 @@ fn stmt_list_inner(
                 {
                     let action = matches!(decl, Stmt::ClassDecl { .. })
                         && crate::compile_time_loader::take_declarator_action(&name.resolve());
-                    // A lexical class composes in a block or a routine too:
-                    // it registers under its declaration-site key, which no
-                    // other declaration shares (ADR-0047 D1, ADR-20414).
+                    // A package composes in a block or a routine too, as
+                    // rakudo composes it when its body closes: a lexical class
+                    // registers under its declaration-site key, which no other
+                    // declaration shares (ADR-0047 D1, ADR-20414), and an
+                    // `our` one under its package name, which the unit adopts
+                    // wherever the declaration runs (ADR-19959 §2.2).
                     let lexical_site = super::simple::lexical_class_site_key(decl);
+                    let lexical = matches!(
+                        decl,
+                        Stmt::ClassDecl {
+                            is_lexical: true,
+                            ..
+                        } | Stmt::RoleDecl {
+                            is_lexical: true,
+                            ..
+                        }
+                    );
+                    let full = super::simple::statement_package().map_or_else(
+                        || name.resolve().to_string(),
+                        |package| format!("{package}::{}", name.resolve()),
+                    );
+                    let first =
+                        lexical || action || super::simple::first_package_declaration(decl, &full);
                     let declarative = !action
-                        && (lexical_site.is_some() || !super::simple::in_nested_scope())
+                        && first
+                        && !super::simple::nested_parent_rebound(decl)
                         && super::simple::composes_at_parse(decl);
                     let composed = if action || declarative {
                         // A declarative package needs none of the unit's
@@ -664,6 +684,11 @@ fn stmt_list_inner(
                             &name.resolve(),
                             lexical_site.filter(|_| composed).unwrap_or_default(),
                         );
+                    } else if composed && declarative && super::simple::in_nested_scope() {
+                        // An `our` package of a block or a routine binds its
+                        // name there to the package it composed, which a
+                        // parse-time `BEGIN` of the scope reaches by that name.
+                        super::simple::note_composed_lexical_type(&name.resolve(), full);
                     }
                     // A package this parse did not compose may run a custom
                     // HOW's compose, a trait, a role body or a role argument
