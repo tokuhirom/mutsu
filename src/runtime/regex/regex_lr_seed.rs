@@ -177,8 +177,7 @@ impl Interpreter {
                         wrapped.into_iter().collect()
                     } else {
                         self.subrule_candidate_ends_with_frame(
-                            &spec.lookup_name,
-                            sym_key.as_deref(),
+                            (&spec.lookup_name, sym_key.as_deref()),
                             parsed,
                             chars,
                             pos,
@@ -222,8 +221,7 @@ impl Interpreter {
                         wrapped.into_iter().collect()
                     } else {
                         self.subrule_candidate_ends_with_frame(
-                            &spec.lookup_name,
-                            sym_key.as_deref(),
+                            (&spec.lookup_name, sym_key.as_deref()),
                             parsed,
                             chars,
                             pos,
@@ -419,11 +417,9 @@ impl Interpreter {
     /// entered around its evaluation only, and their final values recorded on
     /// each of its matches for the action, as a frame's return does
     /// (#20742); the call entered the proto body's.
-    #[allow(clippy::too_many_arguments)]
     fn subrule_candidate_ends_with_frame(
         &mut self,
-        rule_name: &str,
-        sym: Option<&str>,
+        (rule_name, sym): (&str, Option<&str>),
         parsed: &RegexPattern,
         chars: &[char],
         pos: usize,
