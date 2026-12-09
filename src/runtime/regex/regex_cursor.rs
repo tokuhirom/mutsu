@@ -270,11 +270,34 @@ impl Interpreter {
             _ => return None,
         };
         let cursor = args.first()?;
-        let (orig, start, anchored) = Self::cursor_call_position(cursor)?;
+        // A grammar `method`'s own `self` is a cursor too (`/x/(self)`):
+        // the in-progress instance carrying `orig`/`pos`.
+        let (orig, start, anchored) = Self::cursor_call_position(cursor)
+            .or_else(|| Self::subrule_invocant_position(cursor))?;
         let cursor_class = Self::cursor_class_of(cursor);
         let next = self.run_regex_at_cursor(&pattern, &orig, start, anchored, &cursor_class);
         // Remember what produced this cursor, so `CURSOR_MORE` can resume it.
         Some(Ok(Self::stamp_cursor_regexsub(next, regex)))
+    }
+
+    /// `$cursor."!reduce"($name)` -- the NQP cursor protocol's reduction: the
+    /// live parse's actions run their `$name` method on the cursor (as
+    /// `$actions.$name($cursor)`), so a grammar `method` that matched by hand
+    /// fires the action a token would have. The cursor comes back, its
+    /// `.made` set by the action's `make`. Outside an action-driven parse, or
+    /// when the actions have no such method, nothing runs.
+    // Cost: O(m) to find the action, m = MRO depth of the actions class,
+    // plus the action's own body.
+    pub(crate) fn cursor_reduce(
+        &mut self,
+        cursor: &Value,
+        name: &str,
+    ) -> Result<Value, RuntimeError> {
+        if let Some(actions) = self.regex_state.current_grammar_actions.clone() {
+            let (_, result) = self.call_grammar_action_method(&actions, name, None, cursor);
+            result?;
+        }
+        Ok(cursor.clone())
     }
 
     /// Record `regexsub` (rakudo's `$!regexsub`) on a cursor. Identity is
