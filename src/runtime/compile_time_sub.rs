@@ -324,8 +324,11 @@ impl Interpreter {
                 is_lexical: false,
                 ..
             } if declarative && kind == ParseKind::Program => name,
-            // A plain enum of the program's top level (ADR-20414).
+            // A plain enum or subset of the program's top level (ADR-20414).
             Stmt::EnumDecl {
+                name, is_my: false, ..
+            }
+            | Stmt::SubsetDecl {
                 name, is_my: false, ..
             } if declarative && kind == ParseKind::Program => name,
             _ => return false,
