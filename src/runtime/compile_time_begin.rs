@@ -306,8 +306,20 @@ impl Interpreter {
                 // A package whose body is being parsed: its stub (#20595).
                 || parsing_packages.iter().any(|(named, _)| named == name)
         };
+        // An undeclared variable under `no strict` is a package variable of
+        // `GLOBAL` (ADR-20414 B1), which the run reaches by name as the unit
+        // does: the program's, outside a package body, and not a name a scope
+        // around it declares.
+        let package_var = |name: &str| {
+            unit.no_strict
+                && is_program_parse()
+                && parsing_packages.is_empty()
+                && !unit.inner_names.iter().any(|inner| inner == name)
+                && Self::is_no_strict_auto_name(name)
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
+            package_var: &package_var,
             unit_type: &unit_type,
             compile_dynamics: is_program_parse() && !nested,
             unit_var: &unit_var,
@@ -356,6 +368,9 @@ impl Interpreter {
             // A variable the unit declares is the unit's, whatever the caller
             // has of the same name (ADR-18342 D2).
             || closed.caller.iter().any(|name| crate::parser::unit_declares_var(name))
+            // So is one it declared anywhere, which `no strict` does not
+            // make a package variable.
+            || closed.package_vars.iter().any(|name| crate::parser::unit_declares_var(name))
         {
             return not_taken("the unit provides a name it uses as a core or imported one");
         }
@@ -681,6 +696,21 @@ impl Interpreter {
             self.bind_parse_lexical_types(unit.lexical_types, &mut stub_bindings);
         }
         self.bind_parsing_packages(&parsing_packages, &mut stub_bindings);
+        // A package variable it reaches under `no strict` lives in the
+        // package store: bound by name for the run, from what an earlier
+        // `BEGIN` left there, and moved back there after it (an
+        // autovivifying element store makes it in the env only).
+        let package_env: Vec<String> = closed
+            .package_vars
+            .iter()
+            .filter(|name| self.env.get(name.as_str()).is_none())
+            .cloned()
+            .collect();
+        for name in &package_env {
+            if let Some(value) = self.get_our_var(name) {
+                self.env.insert(name.clone(), value);
+            }
+        }
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
             if caller_unit {
                 self.run_nested(&code, &compiled_fns)
@@ -688,6 +718,11 @@ impl Interpreter {
                 self.run_top(&code, &compiled_fns)
             }
         });
+        for name in package_env {
+            if let Some(value) = self.env.remove(&name) {
+                self.persist_no_strict_package_var(crate::symbol::Symbol::intern(&name), &value);
+            }
+        }
         for (stub, previous) in stub_bindings {
             match previous {
                 Some(previous) => {

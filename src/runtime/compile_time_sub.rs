@@ -529,6 +529,7 @@ fn closed_routine_names(
         dynamic_reach_ok: false,
         literal_eval_ok: false,
         unit_type: &no_import,
+        package_var: &no_import,
         compile_dynamics: false,
     };
     crate::runtime::begin_prologue::begin_body_core_names(std::slice::from_ref(&anon), false, &reach)

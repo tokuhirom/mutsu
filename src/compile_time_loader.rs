@@ -165,6 +165,9 @@ pub(crate) struct UnitAtParse<'a> {
     /// first, each with the declaration-site key it registered under
     /// (ADR-0047 D1): the run binds the name to it (ADR-20414).
     pub(crate) lexical_types: &'a [(String, String)],
+    /// Whether `no strict` is in effect at the `BEGIN`: an undeclared
+    /// variable it reaches is then a package variable (ADR-20414 B1).
+    pub(crate) no_strict: bool,
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,

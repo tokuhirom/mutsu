@@ -26,6 +26,7 @@ use super::{
 pub(in crate::parser) mod begin_at_parse;
 mod begin_declares;
 pub(in crate::parser) mod begin_scope_vars;
+mod begin_strict;
 mod begin_trace;
 mod compile_consts;
 mod compose_at_parse;
