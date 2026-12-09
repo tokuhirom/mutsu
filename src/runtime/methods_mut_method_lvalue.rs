@@ -206,90 +206,6 @@ impl Interpreter {
         } else {
             target
         };
-        // `$attr.get_value($obj) = $v`: `Attribute.get_value` hands back the
-        // attribute's container, so assigning to it stores into the object
-        // (`self.^get_attribute_for_usage('$!lazy').get_value(self) = $v`,
-        // AttrX::Mooish).
-        if method == "get_value"
-            && method_args.len() == 1
-            && matches!(target.view(), ValueView::Instance { class_name, .. } if crate::value::attribute_class::is_attribute_class(class_name))
-        {
-            self.call_method_with_values(
-                target,
-                "set_value",
-                vec![method_args[0].clone(), value.clone()],
-            )?;
-            return Ok(value);
-        }
-        // `$repo.next-repo = $other`: a repository's link to the next one in
-        // the chain is an `rw` attribute (`CompUnit::Repository`'s
-        // `$.next-repo`). The instance's attributes are shared, so the link is
-        // set on the repository the caller holds (Pakku hands a custom repo the
-        // chain behind it this way).
-        if method == "next-repo"
-            && method_args.is_empty()
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } = target.view()
-            && (matches!(
-                class_name.resolve().as_str(),
-                "CompUnit::Repository::Installation" | "CompUnit::Repository::FileSystem"
-            ) || attributes
-                .as_map()
-                .contains_key(crate::builtins::method_table::carried_state::REPO_SUBCLASS))
-        {
-            attributes.insert("next-repo", value.clone());
-            return Ok(value);
-        }
-        // IO::Path read-only accessors (`.SPEC`, `.CWD`) are not `rw`: assigning
-        // to them raises X::Assignment::RO referencing the current value, matching
-        // Raku (`'.'.IO.SPEC = ...` / `'.'.IO.CWD = ...`).
-        //
-        // Deliberately BELOW the chokepoint: this is an `Instance` match, and the
-        // ADR-0067 E6 producer can hand an lvalue call a `ContainerRef`-wrapped
-        // invocant (`class C { has IO::Path $.p is rw }; $c.p.SPEC = 5`), which
-        // would slip past the match and degrade the diagnostic into a bare
-        // "No matching candidates for method: SPEC". Neither branch above cares:
-        // the type-object half requires a `Package`, and the raw-invocant half
-        // requires a raw-invocant declaration, which `.SPEC` is not.
-        if method_args.is_empty()
-            && matches!(method, "SPEC" | "CWD")
-            && matches!(target.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("IO::Path"))
-        {
-            let cur = self
-                .call_method_with_values(target.clone(), method, vec![])
-                .unwrap_or(Value::NIL);
-            let typename = crate::value::what_type_name(&cur);
-            let repr = cur.to_string_value();
-            return Err(RuntimeError::assignment_ro_typename(&typename, &repr));
-        }
-        // `$var.var = ...` inside a variable trait handler assigns the variable
-        // the `Variable` object reflects (`trait_mod:<is>(Variable $v, ...)`).
-        // The variable lives in the declaring frame, so the value rides the
-        // trait writeback relay (`exec_apply_var_trait_op`) back to it.
-        if method == "var"
-            && method_args.is_empty()
-            && self.trait_mod_writeback_key.is_some()
-            && match target.view() {
-                // The handler may have mixed a role into the `Variable`.
-                ValueView::Mixin(inner, _) => matches!(
-                    inner.view(),
-                    ValueView::Instance { class_name, attributes, .. }
-                        if class_name == crate::sym!("Variable")
-                            && attributes.as_map().contains_key("__mutsu_var_target")
-                ),
-                ValueView::Instance { class_name, attributes, .. } => {
-                    class_name == crate::sym!("Variable")
-                        && attributes.as_map().contains_key("__mutsu_var_target")
-                }
-                _ => false,
-            }
-        {
-            self.trait_mod_writeback_value = Some(value.clone());
-            return Ok(value);
-        }
         // An `is repr('CStruct')` handle keeps no Raku attributes: its fields
         // live in the C struct its `address` points at, so an assignment has to
         // write native memory (`$bind.buffer = $addr`). Without this the write
@@ -456,8 +372,9 @@ impl Interpreter {
         // A built-in `rw` method's lvalue row (ADR-11276 §9.239, §9.240):
         // `Failure.handled`, `IO::Handle`'s `nl-in`/`nl-out`/`chomp`/
         // `encoding`/`out-buffer`, `Pair.value`, `Any`'s `first`/`head`/
-        // `tail`, `Cool.substr-rw` and `Buf.subbuf-rw`, found along the
-        // receiver's owners.
+        // `tail`, `Cool.substr-rw` and `Buf.subbuf-rw`; `Attribute.get_value`,
+        // a repository's `next-repo`, `Variable.var` and `IO::Path`'s
+        // read-only `SPEC`/`CWD` (§9.241), found along the receiver's owners.
         {
             let call = crate::builtins::method_table::LvalueCall {
                 target_var,

@@ -1,0 +1,116 @@
+//! The stores of the lvalue rows for meta-object receivers (ADR-11276 §9.241):
+//! `Attribute.get_value`, a repository's `next-repo`, `Variable.var` inside a
+//! trait handler, and the read-only refusal of `IO::Path.SPEC`/`CWD`. Each
+//! returns `None` for a receiver it does not cover, so the assignment goes on
+//! down the MRO and then down the rest of the lvalue path.
+
+use super::*;
+use crate::builtins::method_table::LvalueCall;
+
+type Answer = Option<Result<Value, RuntimeError>>;
+
+impl Interpreter {
+    /// `$attr.get_value($obj) = $v`: `Attribute.get_value` hands back the
+    /// attribute's container, so assigning to it stores into the object
+    /// (`self.^get_attribute_for_usage('$!lazy').get_value(self) = $v`,
+    /// AttrX::Mooish).
+    // Cost: as `Attribute.set_value($obj, $v)`.
+    pub(crate) fn lvalue_attribute_get_value(&mut self, call: &LvalueCall<'_>) -> Answer {
+        let [object] = call.args else {
+            return None;
+        };
+        if !matches!(call.target.view(), ValueView::Instance { class_name, .. }
+            if crate::value::attribute_class::is_attribute_class(class_name))
+        {
+            return None;
+        }
+        Some(
+            self.call_method_with_values(
+                call.target.clone(),
+                "set_value",
+                vec![object.clone(), call.value.clone()],
+            )
+            .map(|_| call.value.clone()),
+        )
+    }
+
+    /// `$repo.next-repo = $other`: a repository's link to the next one in the
+    /// chain is an `rw` attribute (`CompUnit::Repository`'s `$.next-repo`).
+    /// The instance's attributes are shared, so the link is set on the
+    /// repository the caller holds (Pakku hands a custom repo the chain behind
+    /// it this way). The row's owners cover a user subclass through its MRO.
+    // Cost: O(1).
+    pub(crate) fn lvalue_repo_next_repo(&mut self, call: &LvalueCall<'_>) -> Answer {
+        let ValueView::Instance { attributes, .. } = call.target.view() else {
+            return None;
+        };
+        if !call.args.is_empty() {
+            return None;
+        }
+        attributes.insert("next-repo", call.value.clone());
+        Some(Ok(call.value.clone()))
+    }
+
+    /// `$var.var = ...` inside a variable trait handler assigns the variable
+    /// the `Variable` object reflects (`trait_mod:<is>(Variable $v, ...)`).
+    /// The variable lives in the declaring frame, so the value rides the trait
+    /// writeback relay (`exec_apply_var_trait_op`) back to it. The handler may
+    /// have mixed a role into the `Variable`.
+    // Cost: O(1).
+    pub(crate) fn lvalue_variable_var(&mut self, call: &LvalueCall<'_>) -> Answer {
+        if !call.args.is_empty() || self.trait_mod_writeback_key.is_none() {
+            return None;
+        }
+        let inner = match call.target.view() {
+            ValueView::Mixin(inner, _) => inner,
+            _ => call.target,
+        };
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = inner.view()
+        else {
+            return None;
+        };
+        if class_name != crate::sym!("Variable")
+            || !attributes.as_map().contains_key("__mutsu_var_target")
+        {
+            return None;
+        }
+        self.trait_mod_writeback_value = Some(call.value.clone());
+        Some(Ok(call.value.clone()))
+    }
+
+    /// `IO::Path.SPEC = ...` / `.CWD = ...`: the accessors are not `rw`, so the
+    /// assignment raises `X::Assignment::RO` naming the current value, as Raku
+    /// does.
+    // Cost: as the accessor's read.
+    fn lvalue_io_path_readonly(&mut self, call: &LvalueCall<'_>, method: &str) -> Answer {
+        // Only `IO::Path` itself: a subclass may declare its own `rw` accessor.
+        if !call.args.is_empty()
+            || !matches!(call.target.view(), ValueView::Instance { class_name, .. }
+                if class_name == crate::sym!("IO::Path"))
+        {
+            return None;
+        }
+        let cur = self
+            .call_method_with_values(call.target.clone(), method, vec![])
+            .unwrap_or(Value::NIL);
+        let typename = crate::value::what_type_name(&cur);
+        let repr = cur.to_string_value();
+        Some(Err(RuntimeError::assignment_ro_typename(&typename, &repr)))
+    }
+
+    /// `IO::Path.SPEC = ...`.
+    // Cost: as `IO::Path.SPEC`.
+    pub(crate) fn lvalue_io_path_spec(&mut self, call: &LvalueCall<'_>) -> Answer {
+        self.lvalue_io_path_readonly(call, "SPEC")
+    }
+
+    /// `IO::Path.CWD = ...`.
+    // Cost: as `IO::Path.CWD`.
+    pub(crate) fn lvalue_io_path_cwd(&mut self, call: &LvalueCall<'_>) -> Answer {
+        self.lvalue_io_path_readonly(call, "CWD")
+    }
+}
