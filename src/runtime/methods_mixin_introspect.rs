@@ -1,0 +1,172 @@
+//! `Mu`'s `can`, `does` and `isa` of a `Mixin` (a value with roles mixed in
+//! by `but`/`does`), the handlers of `Mu`'s `MIXIN_SELF` late rows
+//! (ADR-11276 §9.233). Each answers the mixin as itself: its roles, their
+//! methods and the enum values mixed in, then the value they are mixed into.
+
+use super::*;
+use crate::meta_ns::MetaNs;
+use crate::symbol::Symbol;
+
+impl Interpreter {
+    /// `Mu.can($name)` of a mixin: the methods the inner value's type
+    /// declares, a method only the mixin carries, then the methods of every
+    /// role mixed in. `None` when `target` is not a mixin.
+    // Cost: O(m + r * k), m = classes in the inner value's MRO, r = roles
+    // mixed in, k = candidates of the name per role.
+    pub(crate) fn mixin_can(&mut self, target: &Value, arg: &Value) -> Option<Value> {
+        let ValueView::Mixin(inner, mixins) = target.view() else {
+            return None;
+        };
+        let method_name = arg.to_string_value();
+        // First collect from the inner value's MRO
+        let mut results = self.collect_can_methods(inner, &method_name);
+        // Also check mixin-specific methods
+        if (mixins.contains_key(&method_name)
+            || mixins.contains_key(MetaNs::Attr.str_key_for_str(&method_name)))
+            && results.is_empty()
+        {
+            results.push(Value::routine_parts(
+                Symbol::intern("Mixin"),
+                Symbol::intern(&method_name),
+                false,
+            ));
+        }
+        for role_name in mixins.keys().filter_map(|key| {
+            key.strip_prefix("__mutsu_role__")
+                .map(|name| name.to_string())
+        }) {
+            // The candidate this mixin was built from, not the name's
+            // registry entry: a role group (`role R[\u] {...}` beside a
+            // bare `role R {...}`) keeps the last-declared body there.
+            if let Some(role) = self.role_def_for_mixin_role(mixins, &role_name)
+                && let Some(defs) = role.methods.get(&method_name)
+            {
+                for def in defs {
+                    results.push(Value::make_sub(
+                        Symbol::intern(&role_name),
+                        Symbol::intern(&method_name),
+                        def.params.clone(),
+                        def.param_defs.clone(),
+                        (*def.body).clone(),
+                        def.is_rw,
+                        crate::env::Env::new(),
+                    ));
+                }
+            }
+        }
+        self.mixin_of_can_entry(target, &method_name, &mut results);
+        Some(Value::array(results))
+    }
+
+    /// `Mu.does($type)` of a mixin: an enum value, a curried role or a role
+    /// mixed in, else the inner value's own type check. `None` when `target`
+    /// is not a mixin.
+    // Cost: O(r + t), r = keys of the mixin, t = the type check of the
+    // inner value.
+    pub(crate) fn mixin_does(&mut self, target: &Value, arg: &Value) -> Option<Value> {
+        let ValueView::Mixin(_, mixins) = target.view() else {
+            return None;
+        };
+        let does = match arg.view() {
+            ValueView::Enum {
+                enum_type,
+                key: probe_key,
+                ..
+            } => matches!(
+                mixins.get(&enum_type.resolve()).map(Value::view),
+                Some(ValueView::Enum { key, .. }) if key == probe_key
+            ),
+            ValueView::ParametricRole {
+                base_name,
+                type_args,
+            } => {
+                let base = base_name.resolve();
+                let has_role = target.does_check(&base)
+                    || mixins.contains_key(&base)
+                    || mixins.contains_key(MetaNs::Role.str_key_for_str(&base));
+                if has_role {
+                    let key = MetaNs::RoleTypeargs.owned_key_for_str(&base);
+                    if let Some(ValueView::Array(actual_args, ..)) =
+                        mixins.get(&key).map(Value::view)
+                    {
+                        actual_args.len() == type_args.len()
+                            && actual_args
+                                .iter()
+                                .zip(type_args.iter())
+                                .all(|(a, e)| self.parametric_arg_subtypes(a, e))
+                    } else {
+                        type_args.is_empty()
+                    }
+                } else {
+                    false
+                }
+            }
+            ValueView::Package(name) => {
+                let n = name.resolve();
+                let base = n.split('[').next().unwrap_or(&n);
+                mixins.contains_key(&n)
+                    || mixins.contains_key(base)
+                    || mixins.contains_key(MetaNs::Role.str_key_for_str(&n))
+                    || mixins.contains_key(MetaNs::Role.str_key_for_str(base))
+                    || self.type_matches_value(&n, target)
+            }
+            ValueView::Str(name) => {
+                mixins.contains_key(name.as_str())
+                    || mixins.contains_key(MetaNs::Role.str_key_for_str(name.as_str()))
+                    || self.type_matches_value(&name, target)
+            }
+            ValueView::Instance { class_name, .. } => {
+                self.type_matches_value(&class_name.resolve(), target)
+            }
+            _ => self.type_matches_value(&arg.to_string_value(), target),
+        };
+        Some(Value::truth(does))
+    }
+
+    /// `Mu.isa($type)` of a mixin: never a bare role mixed in, otherwise the
+    /// inner value's class chain. `None` when `target` is not a mixin.
+    // Cost: O(d), d = depth of the inner value's class chain.
+    pub(crate) fn mixin_isa(&mut self, target: &Value, arg: &Value) -> Option<Value> {
+        let ValueView::Mixin(inner, mixins) = target.view() else {
+            return None;
+        };
+        // `R.^pun` (a role's pun) is the concrete class the role
+        // generates for its instances, wrapped as `Mixin(Package(role),
+        // {__mutsu_role__role: ...})` (see `punned_role_type_object`).
+        // It stringifies the same as the bare role name, but unlike the
+        // bare role it IS a real class — `raku` accepts `.isa(R.^pun)`
+        // while rejecting `.isa(R)` (see "Roles are excluded" below).
+        // Unwrap it here so `target_name` resolves from the pun's inner
+        // Package/Instance, and skip the role-exclusion rule for it.
+        let (target_name, is_bare_role_arg) = match arg.view() {
+            ValueView::Package(name) => (name.resolve(), true),
+            ValueView::Str(name) => (name.to_string(), false),
+            ValueView::Instance { class_name, .. } => (class_name.resolve(), false),
+            ValueView::Mixin(pun_inner, _) => {
+                let name = match pun_inner.view() {
+                    ValueView::Package(name) => name.resolve(),
+                    ValueView::Instance { class_name, .. } => class_name.resolve(),
+                    _ => arg.to_string_value(),
+                };
+                (name, false)
+            }
+            _ => (arg.to_string_value(), false),
+        };
+        // Roles are excluded from isa checks, but only when the argument
+        // is literally the bare role (a `Package`) — not its pun.
+        if is_bare_role_arg {
+            let role_key = MetaNs::Role.owned_key_for_str(&target_name);
+            if mixins.contains_key(&role_key) {
+                return Some(Value::FALSE);
+            }
+        }
+        // Delegate to inner value's isa check using class MRO
+        let result = match inner.as_ref().view() {
+            ValueView::Instance { class_name, .. } => self
+                .class_mro(&class_name.resolve())
+                .contains(&crate::symbol::Symbol::intern(&target_name)),
+            _ => inner.isa_check(&target_name),
+        };
+        Some(Value::truth(result))
+    }
+}
