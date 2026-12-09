@@ -1592,4 +1592,3 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
         },
     ))
 }
-
