@@ -772,12 +772,14 @@ pub(crate) fn assign_tiers_with<T>(
                         return false;
                     }
                     if ranks[i].profile.unrelated || ranks[j].profile.unrelated {
-                        // Only method candidates compare by declared type
-                        // (rakudo's tiers do); a sub's unbindable candidate
-                        // stays out of the relation.
-                        return ranks[i].invocant.is_some()
-                            && ranks[j].invocant.is_some()
-                            && declared_pair(i, j, &ranks[i], &ranks[j]);
+                        // Compare such a pair by declared type: rakudo's
+                        // tiers are a static sort of every candidate, the
+                        // unbindable ones included, for subs as for methods.
+                        // An unbindable `multi t(Q::Term::My)` keeps
+                        // `multi t(Q::Term)` out of the first tier, so a
+                        // `Q::Term::Identifier is Q::Identifier does Q::Term`
+                        // takes `multi t(Q::Identifier)` instead of tying.
+                        return declared_pair(i, j, &ranks[i], &ranks[j]);
                     }
                     ranks[i].rakudo_narrower(&ranks[j], conforms)
                 })
