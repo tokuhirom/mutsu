@@ -33,6 +33,7 @@
 //!   variable, no `use`, `need`, `import` or `require`, and no `BEGIN` of its
 //!   own.
 
+use super::body_imports::BodyImports;
 use super::mentions::Mentions;
 use super::scan::{Scan, is_core_routine};
 use crate::ast::{Expr, Stmt};
@@ -207,6 +208,7 @@ pub(crate) fn begin_body_core_names(
         .filter(|(_, kind)| matches!(kind, NameKind::SubDecl))
         .map(|(name, _)| name.clone())
         .collect();
+    let own_terms = super::own_terms::sigilless_bindings(body);
     for (name, kind) in &mentions.names {
         if own_subs.contains(name)
             || body_imports.names.contains(name)
@@ -313,6 +315,15 @@ pub(crate) fn begin_body_core_names(
             // A routine or term of the scope that called `Str.AST`.
             if matches!(kind, NameKind::Term | NameKind::Type) && (reach.caller)(name) {
                 note_caller(name.clone());
+                continue;
+            }
+            // A sigilless parameter or `my \x` the body binds itself
+            // (`sub make(Mu \args) { args.elems }`), unless the unit
+            // declares a term of that name too.
+            if matches!(kind, NameKind::Term)
+                && own_terms.iter().any(|own| own == name)
+                && !crate::parser::unit_declares_name(name)
+            {
                 continue;
             }
             return refused(format!("it names {name} ({kind:?}), which is neither core nor reachable"));
@@ -537,46 +548,6 @@ fn is_operator_name(name: &str) -> bool {
 const COMPILE_TIME_DYNAMICS: &[&str] = &[
     "$*R", "$*CU", "$*W", "$*LANG", "%*LANG", "$*REPO", "$*PACKAGE",
 ];
-
-/// The routine names the `use` statements of a `BEGIN` body import, and the
-/// packages its `require`s load.
-#[derive(Default)]
-struct BodyImports {
-    names: Vec<String>,
-    /// The packages a `require` of the body names literally, and the routines
-    /// it imports (`require M <&f>`), by name without the sigil.
-    required: Vec<String>,
-}
-
-impl<'ast> Visit<'ast> for BodyImports {
-    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if let Stmt::Use { imports, .. } = stmt {
-            self.names.extend(imports.iter().cloned());
-        }
-        walk_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &'ast Expr) {
-        if let Expr::Call { name, args, .. } = expr
-            && crate::sym_in!(*name, "require")
-        {
-            for arg in args {
-                let Expr::Literal(value) = arg else { continue };
-                match value.view() {
-                    crate::value::ValueView::Package(module) => {
-                        self.required.push(module.resolve());
-                    }
-                    crate::value::ValueView::Str(symbol) => {
-                        let name = symbol.strip_prefix('&').unwrap_or(&symbol);
-                        self.required.push(name.to_string());
-                    }
-                    _ => {}
-                }
-            }
-        }
-        walk_expr(self, expr);
-    }
-}
 
 /// Finds what a `BEGIN` body could declare into, or load for, its unit.
 struct Escapes {

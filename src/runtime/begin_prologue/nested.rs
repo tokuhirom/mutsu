@@ -63,6 +63,7 @@
 //!   an EVAL's caller lexical);
 //! - it reads a `state`, `constant` or group-declared inner lexical.
 
+mod body_imports;
 mod cell_ast;
 mod closed;
 mod string_eval;
@@ -71,6 +72,7 @@ pub(super) use cell_ast::slot_read;
 mod decl_regex;
 mod decls;
 mod mentions;
+mod own_terms;
 mod phasers;
 mod pragmas;
 mod routine_copy;
