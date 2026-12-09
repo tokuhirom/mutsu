@@ -1539,52 +1539,6 @@ impl Interpreter {
             return self.dispatch_classhow_method(method, how_args);
         }
 
-        // `Metamodel::Archetypes.new: :nominal, ...`: an archetypes object with
-        // exactly the flags the named arguments set (the others read False).
-        if method == "new"
-            && let ValueView::Package(name) = target.view()
-            && crate::sym_in!(name, "Metamodel::Archetypes" | "Perl6::Metamodel::Archetypes")
-        {
-            let mut attrs = std::collections::HashMap::new();
-            for arg in &args {
-                if let ValueView::Pair(key, value) = arg.view() {
-                    attrs.insert(key.to_string(), Value::truth(value.truthy()));
-                }
-            }
-            return Ok(Value::make_instance(
-                Symbol::intern("Perl6::Metamodel::Archetypes"),
-                attrs,
-            ));
-        }
-
-        // Archetypes flag accessors (composable/nominal/nominalizable/coercive/...)
-        if let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = target.view()
-            && class_name == crate::sym!("Perl6::Metamodel::Archetypes")
-            && matches!(
-                method,
-                "composable"
-                    | "nominal"
-                    | "nominalizable"
-                    | "coercive"
-                    | "generic"
-                    | "parametric"
-                    | "inheritable"
-                    | "inheritalizable"
-                    | "definite"
-            )
-            && args.is_empty()
-        {
-            return Ok(attributes
-                .as_map()
-                .get(method)
-                .cloned()
-                .unwrap_or(Value::FALSE));
-        }
-
         // `$obj.BUILDALL(@autovivs, %attrinit)` on a `.CREATE`d instance
         // (a hand-written `bless`): initialise the attributes as `bless` does,
         // in place, and answer the instance.

@@ -167,6 +167,27 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
     if sigil == b'$' && input.as_bytes().get(1).is_some_and(|c| *c == b'=') {
         return Err(PError::expected("assignment expression"));
     }
+    // `f(&c = sub { ... })`, `my $x = &Pkg::name = &f`: a code variable is an
+    // item container too (#20580).
+    if sigil == b'&' && !input.starts_with("&&") {
+        let (r, target) = crate::parser::primary::var::code_var(input)?;
+        if !matches!(target, Expr::CodeVar(_)) {
+            return Err(PError::expected("assignment expression"));
+        }
+        let (r, _) = ws(r)?;
+        let Some(after_eq) = r
+            .strip_prefix('=')
+            .filter(|after| !after.starts_with(['=', '>', '~', ':']))
+        else {
+            return Err(PError::expected("assignment expression"));
+        };
+        let (rest, _) = ws(after_eq)?;
+        let (rest, rhs) = match try_parse_assign_expr(rest) {
+            Ok(parsed) => parsed,
+            Err(_) => expression_no_word_logical(rest)?,
+        };
+        return Ok((rest, super::written_assignment(target, rhs)));
+    }
     if sigil != b'$' && sigil != b'@' && sigil != b'%' {
         return Err(PError::expected("assignment expression"));
     }

@@ -42,6 +42,13 @@ pub(crate) fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
             expr: Box::new(value),
             is_bind: false,
         },
+        // `f(&c = sub { ... })`, `[&Pkg::name = ...]`: a code variable assigned
+        // in expression position, as the statement form assigns it.
+        Expr::CodeVar(name) => Expr::AssignExpr {
+            name: format!("&{}", name),
+            expr: Box::new(value),
+            is_bind: false,
+        },
         Expr::Index {
             target,
             index,

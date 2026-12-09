@@ -23,6 +23,7 @@ macro_rules! narrow_row {
 }
 use narrow_row;
 
+pub(crate) mod archetypes;
 pub(crate) mod backtrace;
 pub(crate) mod code;
 pub(crate) mod code_accepts;
@@ -107,6 +108,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
     hyper_seq::RACE_ROWS,
     walk_list::ROWS,
     runtime_objects::ROWS,
+    archetypes::ROWS,
     temporal::DATE_ROWS,
     temporal::DATETIME_ROWS,
     dateish::DATE_ROWS,
