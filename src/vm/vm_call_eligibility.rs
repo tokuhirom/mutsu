@@ -186,6 +186,52 @@ impl Interpreter {
     /// type constraints, plain `$` scalars only); named parameters to the
     /// prior all-named light rules. Legacy placeholder params (`cf.params`)
     /// never coexist with a non-empty `param_defs`, so they stay excluded.
+    /// Whether named parameter `pd` is a plain rename onto scalar variables:
+    /// `:color(:$colour)`, `:color($c)`, or a chain of them
+    /// (`:m(:matrix(:$c))`), with no type, default, `where`, trait or
+    /// destructuring anywhere in it. The light named bind handles exactly
+    /// that shape (`NamedParamBind::rename`); anything else in a
+    /// sub-signature needs the general binder.
+    // Cost: O(d), d = parameters in the rename chain.
+    fn is_plain_scalar_rename(pd: &crate::ast::ParamDef) -> bool {
+        fn plain(p: &crate::ast::ParamDef) -> bool {
+            p.type_constraint.is_none()
+                && p.default.is_none()
+                && p.where_constraint.is_none()
+                && p.no_traits()
+                && !p.slurpy
+                && !p.double_slurpy
+                && !p.optional_marker
+                && !p.sigilless
+                && !p.is_invocant
+                && p.code_signature.is_none()
+                && p.captured_type_name().is_none()
+                && p.outer_sub_signature.is_none()
+        }
+        pd.named_alias
+            && pd.type_constraint.is_none()
+            && pd.default.is_none()
+            && pd.sub_signature.as_ref().is_some_and(|sub| {
+                sub.len() == 1
+                    && sub.iter().all(|p| {
+                        plain(p)
+                            && match &p.sub_signature {
+                                // A further rename level of the chain.
+                                Some(_) => p.named && Self::is_plain_scalar_rename(p),
+                                // The leaf: a plain `$` variable, whose name
+                                // the AST keeps without its sigil.
+                                None => {
+                                    !p.name.is_empty()
+                                        && !p
+                                            .name
+                                            .starts_with(['@', '%', '&', '*', '!', '.', ':', '$'])
+                                        && Self::attr_twigil_base(&p.name).is_none()
+                                }
+                            }
+                    })
+            })
+    }
+
     pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bool {
         !fn_name.is_empty()
             // The return spec is finished by `light_finish_return`, which only
@@ -277,8 +323,11 @@ impl Interpreter {
                     // A dynamic named parameter (`:$*x`) must be published
                     // where a callee's `$*x` lookup finds it, which only the
                     // general binder does -- as for a positional `$*x` below.
+                    // A plain rename (`:color(:$colour)`) is no destructuring:
+                    // the named plan binds its scalar leaves to the value
+                    // (`NamedParamBind::rename`).
                     (pd.type_constraint.is_none() || named_fast.is_some())
-                        && pd.sub_signature.is_none()
+                        && (pd.sub_signature.is_none() || Self::is_plain_scalar_rename(pd))
                         && !pd.name.starts_with(['@', '%', '&', '*'])
                 } else {
                     // Positional params in a mixed signature: the
