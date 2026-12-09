@@ -189,4 +189,75 @@ impl Interpreter {
         }
         Some(Ok(call.value.clone()))
     }
+
+    /// `@a.first(matcher) = $v`: re-run the match and write the element it
+    /// finds (none found: nothing is written).
+    // Cost: O(n) to find the element, n = elements, plus the matcher's calls.
+    pub(crate) fn lvalue_first(&mut self, call: &LvalueCall<'_>) -> Answer {
+        let ValueView::Array(items, kind) = call.target.view() else {
+            return None;
+        };
+        let func = call.args.first().cloned();
+        Some((|| {
+            if let Some((idx, _)) =
+                self.find_first_match_over_items(func, &items.to_vec(), false)?
+            {
+                self.write_array_slot_lvalue(
+                    call.target_var,
+                    call.target,
+                    kind,
+                    idx,
+                    call.value.clone(),
+                );
+            }
+            Ok(call.value.clone())
+        })())
+    }
+
+    /// `@a.head = $v`: the first element.
+    // Cost: O(1) in place, O(n) when the array is rebuilt, n = elements.
+    pub(crate) fn lvalue_head(&mut self, call: &LvalueCall<'_>) -> Answer {
+        self.lvalue_end_slot(call, |_| 0)
+    }
+
+    /// `@a.tail = $v`: the last element.
+    // Cost: as [`Self::lvalue_head`].
+    pub(crate) fn lvalue_tail(&mut self, call: &LvalueCall<'_>) -> Answer {
+        self.lvalue_end_slot(call, |len| len - 1)
+    }
+
+    // Cost: as [`Self::lvalue_head`].
+    fn lvalue_end_slot(&mut self, call: &LvalueCall<'_>, index: fn(usize) -> usize) -> Answer {
+        let ValueView::Array(items, kind) = call.target.view() else {
+            return None;
+        };
+        if !call.args.is_empty() || items.is_empty() {
+            return None;
+        }
+        let idx = index(items.len());
+        self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
+        Some(Ok(call.value.clone()))
+    }
+
+    /// `$s.substr-rw(...) = $v`.
+    // Cost: as `assign_substr_rw`.
+    pub(crate) fn lvalue_substr_rw(&mut self, call: &LvalueCall<'_>) -> Answer {
+        Some(self.assign_substr_rw(
+            call.target_var,
+            call.target.clone(),
+            call.args.to_vec(),
+            call.value.clone(),
+        ))
+    }
+
+    /// `$buf.subbuf-rw(...) = $v`.
+    // Cost: as `assign_subbuf_rw`.
+    pub(crate) fn lvalue_subbuf_rw(&mut self, call: &LvalueCall<'_>) -> Answer {
+        Some(self.assign_subbuf_rw(
+            call.target_var,
+            call.target.clone(),
+            call.args.to_vec(),
+            call.value.clone(),
+        ))
+    }
 }

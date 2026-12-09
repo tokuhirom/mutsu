@@ -6638,3 +6638,27 @@ container, a `ReceiverPlace` question), `AT-POS`/`AT-KEY` (the subscript
 protocol, 3G remainder), `next-repo`/`get_value`/`var` (they sit before the
 raw-invocant and CStruct gates and would move past them), `value`, `first`,
 `head`/`tail` (their stores write through the receiver's elements).
+
+### 9.240 Slice 6: lvalue rows for value receivers (2026-12-09)
+
+`refactor/11276-lvalue-rows-values` extends §9.239's lvalue rows from
+instances to every receiver. `invoke_lvalue` now walks the receiver's owners
+as the late rows do (`late_walk_owners`: an instance's class MRO, a value's
+type and the roles it composes), and a parameterized owner (`Buf[uint8]`)
+also answers its generic's rows (`Buf`), because mutsu's `Buf[uint8]` lists
+no `Buf` ancestor. The one lookup moves to where the first of the replaced
+arms stood (before the class-level attribute store, which serves packages and
+instances only, and the `Date`/`DateTime` refusal, which no row covers).
+
+New rows, replacing six more by-name arms: `Pair.value` (the arm's
+165-line body moved unchanged into `runtime/methods_lvalue_pair.rs`),
+`Any.first`, `Any.head`, `Any.tail` (one store for the two ends),
+`Cool.substr-rw` and `Buf.subbuf-rw` (their existing `assign_substr_rw` /
+`assign_subbuf_rw`). Owners are where Rakudo declares the methods.
+
+Behaviour: unchanged for every receiver the arms served, checked against
+Rakudo and pinned in `t/oo/method/method-lvalue-rows.t`. `subbuf-rw` on an
+immutable `Blob` was handed to `assign_subbuf_rw` by the arm; it now finds no
+row and raises `X::Method::NotFound`, as Rakudo does (the test pins it).
+Finding filed: #20661 (`@a.first(no match) = v` and `(1,2,3).head = v` are
+silent no-ops where Rakudo throws `X::Assignment::RO`).
