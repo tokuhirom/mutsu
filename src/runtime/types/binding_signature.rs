@@ -2432,6 +2432,17 @@ impl Interpreter {
                                     // own array-slot cell, not a copied cell.
                                     items.push(cell);
                                 }
+                            } else if source_index.is_none()
+                                && !source_value.is_container_ref()
+                                && !matches!(source_value.view(), ValueView::Proxy { .. })
+                                && let Some(cell) =
+                                    self.caller_slot_rw_cell(&source_name, &raw_arg)
+                            {
+                                // A caller local the call-frame record names:
+                                // the element is the caller's own slot, promoted
+                                // in place, and nothing is written back by name
+                                // (ADR-19693 D1, stage 4).
+                                items.push(cell);
                             } else {
                                 // A scalar source (`incr($a, $b)`) or an indexed
                                 // element passed by reference (`incr(@a[0])`).

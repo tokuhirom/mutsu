@@ -7,7 +7,7 @@ use Test;
 # A sigilless `\x` parameter does the same (stage 3b). Every expected
 # value was checked against rakudo.
 
-plan 34;
+plan 45;
 
 sub inc($x is rw, *@rest) { $x++ }
 sub set-to($x is rw, $v, *@) { $x = $v }
@@ -226,4 +226,39 @@ sub raw-set($x is raw, $v, *@) { $x = $v }
     is g(), 'b', 'two sigilless relays deep';
     sub h() { my $z = 0; re($z, 1); re($z, 2); $z }
     is h(), 2, 'repeated sigilless relays keep one container';
+}
+
+# A `*@a is raw` slurpy element and a `|c` capture element bind the caller's
+# container too (stage 4).
+{
+    sub sraw(*@a is raw) { @a[0] = 5 }
+    sub cset(|c) { c[0] = 7 }
+    sub both(*@a is raw) { @a[0]++; @a[1]++ }
+    sub f() { my $a = 1; my $b = 10; both($a, $b); "$a $b" }
+    is f(), '2 11', 'raw slurpy elements write the caller variables';
+    sub g() { my $a = 1; cset($a); ($a, $a.VAR.name) }
+    is-deeply g(), (7, '$a'), 'a capture element writes the caller variable';
+    sub ro-s($x) { sraw($x) }
+    sub ro-c($x) { cset($x) }
+    dies-ok { ro-s(1) }, 'a readonly parameter stays readonly through a raw slurpy';
+    dies-ok { ro-c(1) }, 'a readonly parameter stays readonly through a capture';
+    sub nm(*@a is raw) { @a[0].VAR.name }
+    sub h() { my $a = 1; nm($a) }
+    is h(), '$a', 'a raw slurpy element is the caller variable';
+    sub ss(*@a is raw) { @a[0] = 'x' }
+    sub i() { my Int $a = 1; ss($a) }
+    throws-like { i() }, X::TypeCheck::Assignment,
+        'a raw slurpy element keeps the caller variable type constraint';
+    sub keep(*@a is raw) { -> { @a[0] = 99 } }
+    sub j() { my $a = 1; my &w = keep($a); w(); $a }
+    is j(), 99, 'a closure over a raw slurpy writes the caller variable later';
+    sub k() { my $a = 1; my &c = { $a }; sraw($a); ($a, c()) }
+    is-deeply k(), (5, 5), 'a closure-captured caller variable sees the write';
+    sub l() { my $a = 1; for ^3 { sraw($a) }; $a }
+    is l(), 5, 'raw slurpy calls in a loop';
+    sub relay(|c) { cset(|c) }
+    sub m() { my $a = 1; relay($a); $a }
+    is m(), 7, 'a relayed capture writes the caller variable';
+    sub n() { my $a = 1; my $b := $a; sraw($b); $a }
+    is n(), 5, 'a raw slurpy element bound through an alias';
 }

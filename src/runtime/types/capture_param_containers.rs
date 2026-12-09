@@ -138,6 +138,13 @@ impl Interpreter {
         if let Some(cell) = self.caller_slot_cell(&source, raw_arg.varref_slot()) {
             return cell;
         }
+        // A caller local the call-frame record names is promoted to a cell in
+        // place, and the capture element is that cell: nothing is installed
+        // under the caller's name or written back at exit (ADR-19693 D1,
+        // stage 4). A sigilless term owns no Scalar, so it is never promoted.
+        if let Some(cell) = self.caller_slot_rw_cell(&source, raw_arg) {
+            return cell;
+        }
         // A by-name caller lexical (`wrap :deps(my $d), { ... $d ... }`, a
         // mainline declaration made inside an argument) that an escaping
         // closure shares lives as a cell in the CALLER's env, which a callee
