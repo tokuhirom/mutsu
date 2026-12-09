@@ -438,6 +438,9 @@ fn note_unit_var(stmt: &Stmt) {
         (name.clone(), None)
     } else if let Some((name, start)) = typed_scalar_pad_container(stmt) {
         (name, Some(start))
+    } else if let Some((name, ty, default)) = defaulted_scalar_decl(stmt) {
+        let start = defaulted_scalar_cell(&name, ty.as_deref(), &default);
+        (name, Some(start))
     } else {
         return;
     };
@@ -454,6 +457,56 @@ fn note_unit_var(stmt: &Stmt) {
         vars.retain(|(var, _)| *var != name);
         vars.push((name, start));
     });
+}
+
+/// The name, core type and default of `stmt` when it declares a `my` scalar
+/// plain but for an `is default(...)` of a literal and, optionally, a core
+/// type (`my $x is default(3)`, `my Int $x is default(0)`). `None` for any
+/// other declaration.
+// Cost: O(t), t = length of the type name, besides the copy of `stmt`.
+pub(super) fn defaulted_scalar_decl(
+    stmt: &Stmt,
+) -> Option<(String, Option<String>, crate::value::Value)> {
+    let Stmt::VarDecl { custom_traits, .. } = stmt else {
+        return None;
+    };
+    let [(trait_name, Some(crate::ast::Expr::Literal(default)))] = custom_traits.as_slice() else {
+        return None;
+    };
+    if trait_name != "default" {
+        return None;
+    }
+    let mut bare = stmt.clone();
+    if let Stmt::VarDecl { custom_traits, .. } = &mut bare {
+        custom_traits.clear();
+    }
+    let (name, ty) = match plain_var_decl_name(&bare) {
+        Some(name) => (name.clone(), None),
+        None => {
+            let (name, ty) = typed_var_decl(&bare)?;
+            (name, Some(ty))
+        }
+    };
+    if name.starts_with(['@', '%']) {
+        return None;
+    }
+    Some((name, ty, default.clone()))
+}
+
+/// The static container of a scalar [`defaulted_scalar_decl`] describes: it
+/// holds its default, which `Nil` restores, and checks its type.
+// Cost: O(1).
+pub(crate) fn defaulted_scalar_cell(
+    name: &str,
+    ty: Option<&str>,
+    default: &crate::value::Value,
+) -> crate::value::Value {
+    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(default.clone()));
+    if let Some(ty) = ty {
+        crate::value::register_container_constraint_named(&cell, ty, &format!("${name}"));
+    }
+    cell.set_default(default.clone());
+    crate::value::Value::container_ref(cell)
 }
 
 /// The unit-pad container of `stmt`, a `my` scalar with a core type and

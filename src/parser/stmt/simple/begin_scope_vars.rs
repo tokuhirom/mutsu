@@ -55,6 +55,10 @@ enum DeclReach {
     /// @a`): it starts from its typed container, as rakudo's `BEGIN` sees it
     /// (ADR-20414).
     Typed(String),
+    /// A `my` scalar plain but for an `is default(...)` of a literal (and
+    /// a core type): it starts from its static container, which holds the
+    /// default (ADR-20414).
+    Defaulted(Value),
     /// Anything else: the `BEGIN` waits.
     Blocked,
 }
@@ -76,6 +80,10 @@ pub(crate) enum ScopeVarReach {
     /// { BEGIN say $p.raku }` says `Int`), and what a `BEGIN` writes to it is
     /// not kept (the call binds it).
     Param(Option<String>),
+    /// A `my` scalar plain but for an `is default(...)` of a literal (and
+    /// a core type), with its static container, which holds the default,
+    /// and what an earlier parse-time `BEGIN` left in it.
+    Defaulted(Value, Option<Value>),
     /// A variable that is not plain: the `BEGIN` waits.
     Blocked,
 }
@@ -149,6 +157,14 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
                     DeclReach::Plain
                 } else if let Some((_, ty)) = super::begin_at_parse::typed_var_decl(stmt) {
                     DeclReach::Typed(ty)
+                } else if let Some((name, ty, default)) =
+                    super::begin_at_parse::defaulted_scalar_decl(stmt)
+                {
+                    DeclReach::Defaulted(super::begin_at_parse::defaulted_scalar_cell(
+                        &name,
+                        ty.as_deref(),
+                        &default,
+                    ))
                 } else {
                     DeclReach::Blocked
                 };
@@ -237,6 +253,7 @@ pub(in crate::parser) fn scope_vars_snapshot(
                         .map(|(_, value)| value.clone());
                     match decl {
                         DeclReach::Typed(ty) => ScopeVarReach::Typed(ty.clone(), left),
+                        DeclReach::Defaulted(cell) => ScopeVarReach::Defaulted(cell.clone(), left),
                         _ => ScopeVarReach::Plain(left),
                     }
                 };
