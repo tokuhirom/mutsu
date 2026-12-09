@@ -3036,6 +3036,7 @@ impl RegexParser<'_> {
                                     || cc_trimmed.starts_with("-[")
                                     || cc_trimmed.starts_with("+["))
                                     && cc_trimmed.ends_with(']')
+                                    && Self::bracket_class_parts_all_bracketed(cc_trimmed)
                                 {
                                     self.parse_bracket_char_class(cc_trimmed)
                                 } else if cc_trimmed.starts_with('[')
@@ -3522,6 +3523,7 @@ impl RegexParser<'_> {
                                         || trimmed.starts_with("-[")
                                         || trimmed.starts_with("+["))
                                         && trimmed.ends_with(']')
+                                        && Self::bracket_class_parts_all_bracketed(trimmed)
                                     {
                                         if let Some(atom) = self.parse_bracket_char_class(trimmed) {
                                             atom

@@ -522,7 +522,7 @@ impl Interpreter {
             );
             return Err(RuntimeError::typed("X::Declaration::OurScopeInRole", attrs));
         }
-        self.check_role_type_param_validity(type_param_defs)?;
+        let type_param_defs = &*self.resolve_role_type_params(type_param_defs)?;
 
         // If this is a stub declaration (body is `...`, `!!!`, or `???`)
         // and a real (non-stub) role already exists under this name, treat
