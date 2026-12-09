@@ -4,7 +4,7 @@ use Test;
 # call decontainerizes its invocant (FETCH), and the assignment goes through
 # `.other` of the fetched value (HTTP::Headers' `$h.Content-Type.charset = ...`).
 
-plan 4;
+plan 7;
 
 class H {
     has Str %.params;
@@ -47,3 +47,13 @@ class W {
 my $w = W.new;
 $w.r-proxy.x = 42;
 is $w.r.x, 42, 'rw attribute of a Proxy-fetched mixin';
+
+# Nil into an element of an attribute container resets to the element type.
+class T { has Str %.p; has @.a; has Int @.i }
+my $t = T.new;
+$t.p<y> = Nil;
+is-deeply $t.p<y>, Str, 'Nil into a typed hash attribute element';
+$t.a[0] = Nil;
+is-deeply $t.a[0], Any, 'Nil into an untyped array attribute element';
+$t.i[1] = Nil;
+is-deeply $t.i[1], Int, 'Nil into a typed array attribute element';
