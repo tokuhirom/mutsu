@@ -2309,9 +2309,16 @@ impl Interpreter {
             // are cells" alone is NOT a safe signal, since unrelated machinery
             // (e.g. `.grep`'s rw-topic element promotion) can also leave cell
             // elements in a plain array that must keep plain replace semantics.
+            // A slice is a `List` of its source's cells (raku: `(my @s :=
+            // %h<a b>).WHAT` is `List`). A real `Array` is never one: it is a
+            // container the program already holds (`my @n := cond ?? @!a !!
+            // @!b`), whose own element cells a `for` topic or an element bind
+            // left there, and flagging it would copy it and detach the
+            // binding (#20674).
             if is_bind
                 && name.starts_with('@')
-                && let ValueView::Array(items, ..) = assigned.view()
+                && let ValueView::Array(items, kind) = assigned.view()
+                && kind.is_immutable_list()
                 && !items.bound_slice
                 && items
                     .iter()
