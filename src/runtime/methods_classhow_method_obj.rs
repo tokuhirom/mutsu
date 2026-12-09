@@ -1331,7 +1331,7 @@ impl Interpreter {
         // type. These are dispatched natively (no ClassDef.methods entry), so the
         // MRO walk above misses them — probe the grammar-ness of the target.
         if results.is_empty()
-            && matches!(method_name, "parse" | "subparse" | "parsefile")
+            && super::GrammarParse::of(method_name).is_some()
             && self.class_is_grammar(&class_name)
         {
             results.push(Value::routine_parts(

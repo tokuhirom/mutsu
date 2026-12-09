@@ -13,7 +13,11 @@ use std::cell::{Cell, RefCell};
 use super::super::*;
 use super::regex_helpers::{CODE_ATOMS_INERT, LTM_DECLARATIVE_MODE, NamedRegexLookupSpec};
 
-type WrappedParseCall<'a> = (&'a str, &'a [Value], Option<(usize, bool)>);
+type WrappedParseCall<'a> = (
+    crate::runtime::GrammarParse,
+    &'a [Value],
+    Option<(usize, bool)>,
+);
 
 /// The inner regex captures of the most recent token-method call
 /// (`run_token_method_at`), identified by (pkg, name, from, to) in the
@@ -307,7 +311,7 @@ impl Interpreter {
         if let Some((method, parse_args, cp_position)) = parse_call {
             original_env.insert(
                 "__mutsu_token_method_wrapper_parse_method".to_string(),
-                Value::str(method.to_string()),
+                Value::str(method.name().to_string()),
             );
             original_env.insert(
                 "__mutsu_token_method_wrapper_parse_args".to_string(),

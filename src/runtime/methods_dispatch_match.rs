@@ -153,37 +153,44 @@ impl Interpreter {
             "WHO" if args.is_empty() && !quoted_pseudo => Some(self.dispatch_who(&target)),
             "WHY" if args.is_empty() && !quoted_pseudo => Some(self.dispatch_why(&target)),
             "^name" if args.is_empty() => Some(self.dispatch_caret_name(&target)),
-            // A grammar's `parse`/`subparse`/`parsefile` are `Grammar`'s rows
-            // (ADR-11276 §9.46): a type object and an instance both reach
-            // them, unless the grammar declares its own.
-            "subparse" | "parse" | "parsefile" => {
-                let grammar = match self.grammar_receiver_class(&target) {
-                    Ok(Some(name)) => name,
-                    Ok(None) => return None,
-                    Err(error) => return Some(Err(error)),
-                };
-                if self.grammar_has_user_method(&grammar, method) {
-                    return None;
+            _ => {
+                if let Some(result) = self.grammar_row(&target, method, &args) {
+                    return Some(result);
                 }
-                let mut full = Vec::with_capacity(args.len() + 1);
-                full.push(target);
-                // The text to parse is read through a Proxy argument (an
-                // `is mooish` attribute: `Recipe.subparse($!recipe)`), not
-                // parsed as the Proxy's own name.
-                for a in args {
-                    if a.is_proxy_value() {
-                        match self.auto_fetch_proxy(&a) {
-                            Ok(v) => full.push(v),
-                            Err(e) => return Some(Err(e)),
-                        }
-                    } else {
-                        full.push(a);
-                    }
-                }
-                crate::builtins::method_table::invoke_owner_raw(self, &["Grammar"], method, &full)
+                self.text_method_by_mro(target, method, &args)
             }
-            _ => self.text_method_by_mro(target, method, &args),
         }
+    }
+
+    /// A grammar's `parse`/`subparse`/`parsefile`: `Grammar`'s rows (ADR-11276
+    /// §9.46, §9.222), for a type object and an instance alike, unless the
+    /// grammar declares its own. The table names the methods; a receiver that
+    /// is not a grammar, or a method `Grammar` has no row for, is `None`.
+    // Cost: O(k) for the row lookup, k = rows named `method`, plus the
+    // receiver's class check and the row's own cost.
+    fn grammar_row(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let method_sym = crate::symbol::Symbol::intern(method);
+        if !crate::builtins::method_table::owner_declares_sym(crate::sym!("Grammar"), method_sym)
+        {
+            return None;
+        }
+        let grammar = match self.grammar_receiver_class(target) {
+            Ok(Some(name)) => name,
+            Ok(None) => return None,
+            Err(error) => return Some(Err(error)),
+        };
+        if self.grammar_has_user_method_sym(&grammar, method_sym) {
+            return None;
+        }
+        let mut full = Vec::with_capacity(args.len() + 1);
+        full.push(target.clone());
+        full.extend_from_slice(args);
+        crate::builtins::method_table::invoke_owner_raw(self, &["Grammar"], method, &full)
     }
 
     /// `Str`'s, `Cool`'s and `Any`'s text methods for a call no

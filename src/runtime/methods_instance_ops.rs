@@ -2228,12 +2228,12 @@ impl Interpreter {
                         let result = match cursor_position {
                             Some((_, pos, anchored)) => self.dispatch_package_parse_at_cp(
                                 &cn,
-                                "subparse",
+                                super::GrammarParse::Subparse,
                                 &call_args,
                                 pos,
                                 anchored,
                             )?,
-                            None => self.dispatch_package_parse(&cn, "subparse", &call_args)?,
+                            None => self.dispatch_package_parse(&cn, super::GrammarParse::Subparse, &call_args)?,
                         };
                         // Remember which rule produced this Match, so a
                         // method-shaped start rule that returns it fires that
