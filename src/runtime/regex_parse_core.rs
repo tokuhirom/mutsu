@@ -2986,11 +2986,14 @@ impl RegexParser<'_> {
                                     aliased_negated_subrule = true;
                                 }
                             }
+                            // A symbolic call (`$<v>=<::($name)>`) is a subrule
+                            // call too: the alias names its Match, nested
+                            // captures included.
                             if pending_named_capture.is_some()
                                 && !pending_named_capture_is_angle_alias
-                                && is_subrule_lookahead_name(
+                                && (is_subrule_lookahead_name(
                                     &chars.clone().take(2).collect::<String>(),
-                                )
+                                ) || chars.clone().take(3).eq("::(".chars()))
                             {
                                 aliased_subrule_call = true;
                             }
