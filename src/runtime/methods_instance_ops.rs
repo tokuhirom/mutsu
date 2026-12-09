@@ -1121,22 +1121,19 @@ impl Interpreter {
                     }
                 }
             }
-            // `Exception.backtrace` for a class only the MRO identifies as an
-            // exception (`class E is Exception`): the native `X::*` arm in
-            // `methods_0arg` is name-gated and never sees it, so `$!.backtrace`
-            // used to die with "No such method". `.throw` stamps the attribute;
-            // an exception that was merely constructed answers `Nil`, as raku's
-            // does.
+            // A user subclass of `Exception` (`class E is Exception`) answers the
+            // methods it does not declare itself from `Exception`'s rows, which
+            // the by-name owner lookup (`exception::answer`) never reaches for a
+            // class only the MRO identifies as an exception (`$!.backtrace`).
+            // The rendering names (`gist`/`Str`/`message`) answered above.
             if args.is_empty()
-                && method == "backtrace"
-                && !self.has_user_method(&class_name.resolve(), "backtrace")
+                && crate::builtins::method_table::exception::exception_declares(method)
+                && !self.has_user_method(&class_name.resolve(), method)
                 && self.value_is_exception_instance(&target)
+                && let Some(result) =
+                    crate::builtins::method_table::exception::subclass_answer(&target, method)
             {
-                return Ok(attributes
-                    .as_map()
-                    .get("backtrace")
-                    .cloned()
-                    .unwrap_or(Value::NIL));
+                return result;
             }
             // Default `.gist` of a user instance matches its `.raku` (raku:
             // `say F.new(:z(5))` → `F.new(z => 5)`), unless the class defines its
