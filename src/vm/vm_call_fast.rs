@@ -367,16 +367,7 @@ impl Interpreter {
         // Sync state variables back to persistent storage. Prefer the env
         // value over locals because methods like .push() mutate the Value
         // in the env in-place, and the locals copy may be stale.
-        for (slot, key) in &cf.code.state_locals {
-            let local_name = &cf.code.locals[*slot];
-            let val = self
-                .env()
-                .get(local_name)
-                .cloned()
-                .unwrap_or_else(|| self.locals[*slot].clone());
-            let scoped_key = self.scoped_state_key(*key);
-            loan_env!(self, sync_state_var(scoped_key, val));
-        }
+        self.sync_routine_state_locals(&cf.code);
         self.leave_routine_state_scope(saved_state_scope);
 
         // Flush any dirty locals to env before restoring, so that captured

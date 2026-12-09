@@ -8,6 +8,9 @@
 //! is the expensive kind: a `state` variable's name is bound in no caller, so
 //! the lookup walks the whole env chain to miss (#7573: `state.t`'s
 //! `sub foo () {$ = 42}; for ^N { $ = foo }` spent ~1.1k Ir per call there).
+//!
+//! Frame exit is the mirror image: [`Interpreter::sync_routine_state_locals`]
+//! persists each `state` slot back into the store.
 
 use super::*;
 
@@ -49,6 +52,38 @@ impl Interpreter {
             {
                 self.locals[*slot] = val.clone();
             }
+        }
+    }
+
+    /// Frame exit for a routine with `state` variables: persist each `state`
+    /// slot back into the store. The env copy is preferred over the slot,
+    /// because a method such as `.push` may have mutated the env's value in
+    /// place while the slot is stale; an env-free slot
+    /// (`CompiledCode::state_env_free`) has no env copy, so its slot is read
+    /// without probing the env chain by name to a miss. The steady state --
+    /// the store already holds the variable's cell -- returns before cloning
+    /// anything (#7573).
+    // Cost: O(s * d), s = state slots of `code`, d = env-chain depth of a
+    // by-name probe (none for an env-free slot).
+    pub(super) fn sync_routine_state_locals(&mut self, code: &CompiledCode) {
+        for (slot, key) in &code.state_locals {
+            let scoped_key = self.scoped_state_key(*key);
+            let env_free = code.state_env_free.get(*slot).copied().unwrap_or(false);
+            let current = if env_free {
+                self.locals.get(*slot)
+            } else {
+                self.env()
+                    .get(&code.locals[*slot])
+                    .or_else(|| self.locals.get(*slot))
+            };
+            let Some(current) = current else {
+                continue;
+            };
+            if self.state_var_holds(scoped_key, current) {
+                continue;
+            }
+            let val = current.clone();
+            self.sync_state_var(scoped_key, val);
         }
     }
 }
