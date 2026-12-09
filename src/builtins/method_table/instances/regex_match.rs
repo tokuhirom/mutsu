@@ -95,6 +95,16 @@ pub(super) static ROWS: &[MethodRow] = &[
             .or(RowFlags::OBJECT_ARGS),
         named: &["c", "p"],
     },
+    // `!reduce` runs the live parse's action of the given name on a cursor
+    // (a grammar `method` that matched by hand, as Alma's operator rules do).
+    MethodRow {
+        owner: "Match",
+        name: "!reduce",
+        arity: 1,
+        handler: Handler::Interp(cursor_reduce_row),
+        flags: RowFlags::OWNER_ONLY.or(RowFlags::ANY_ARGS),
+        named: &[],
+    },
     // `CURSOR_MORE` advances a cursor to the next match of the regex that
     // produced it.
     MethodRow {
@@ -183,6 +193,22 @@ fn cursor_more_row(
     target
         .is_match_instance()
         .then(|| interp.cursor_more(target))
+}
+
+/// `$cursor."!reduce"($name)`: the cursor, after the actions' `$name` ran
+/// on it.
+// Cost: O(m) to find the action, plus its body (see `cursor_reduce`).
+fn cursor_reduce_row(
+    interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    if !target.is_match_instance() {
+        return None;
+    }
+    let name = args.first()?.to_string_value();
+    Some(interp.cursor_reduce(target, &name))
 }
 
 /// `$cursor.MATCH`: the cursor itself, which already is a `Match`.

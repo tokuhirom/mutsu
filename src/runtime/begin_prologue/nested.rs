@@ -380,6 +380,12 @@ impl Walker<'_> {
         // which the lifted body's block would hide. Its body is that one
         // declaration; `BEGIN { my $x ... }` keeps its `my` to itself.
         let declares = matches!(body, [Stmt::VarDecl { .. } | Stmt::SyntheticBlock(_)]);
+        // The replay of one that ran at parse time declares the variable
+        // holding a literal (`Stmt::ran_begin_replay`): it stays in its scope
+        // and has no effect a later `BEGIN` must wait for (#20166).
+        if begin && Self::is_declaration_replay(body) {
+            return false;
+        }
         // A placeholder makes the body an error (`X::Placeholder::Block`), which
         // the in-place path reports and the lifted body would not.
         let has_placeholder = !crate::ast::collect_unattached_placeholders(body).is_empty();
@@ -453,6 +459,24 @@ impl Walker<'_> {
             });
         }
         true
+    }
+
+    /// Whether `body`, a blockless `BEGIN`'s, is one declaration of a
+    /// variable holding a literal, with no trait: what a declaring `BEGIN`
+    /// that ran at parse time leaves (`Stmt::ran_begin_replay`), or one the
+    /// program wrote that has no effect but the declaration.
+    // Cost: O(1).
+    fn is_declaration_replay(body: &[Stmt]) -> bool {
+        matches!(
+            body,
+            [Stmt::VarDecl {
+                expr: Expr::Literal(_),
+                custom_traits,
+                where_constraint: None,
+                is_dynamic: false,
+                ..
+            }] if custom_traits.is_empty()
+        )
     }
 
     /// Give the lifted body each inner binding it reads: a copy of the

@@ -802,6 +802,15 @@ impl Interpreter {
                                                         inner = caps;
                                                     }
                                                     inner.set_action_name(Some(Symbol::intern(&rule)));
+                                                } else {
+                                                    // No cursor reduces under the
+                                                    // method's own name: rakudo fires
+                                                    // only what the method reduced
+                                                    // itself (`$cur."!reduce"("x")`),
+                                                    // which already set the `.ast`.
+                                                    // The empty name keeps the walk
+                                                    // from calling `method <name>`.
+                                                    inner.set_action_name(Some(Symbol::intern("")));
                                                 }
                                                 let (end, delta) = self
                                                     .build_named_candidate_from_inner(
