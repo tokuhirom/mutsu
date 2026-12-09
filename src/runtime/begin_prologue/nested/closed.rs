@@ -374,7 +374,7 @@ pub(crate) fn begin_body_core_names(
             // A dynamic variable the unit declared ahead of it: its unit-pad
             // container, in its static state (ADR-20414 B1).
             Some(_) if reach.unit_pad && (reach.unit_var)(free.as_str()) => {
-                unit_vars.push(free.resolve());
+                push_unique(&mut unit_vars, free.resolve());
             }
             Some(key) if key == "$*REPO" && reach.repo_unchanged => {}
             // The program's compunit and resolver: a parse-time `BEGIN` reads
@@ -382,7 +382,8 @@ pub(crate) fn begin_body_core_names(
             Some(key) if matches!(key.as_str(), "$*CU" | "$*R") && reach.compile_dynamics => {}
             Some(key) if !COMPILE_TIME_DYNAMICS.contains(&key.as_str()) => {}
             Some(key) => return refused(format!("it reads the compile-time dynamic {key}")),
-            None if (reach.unit_var)(free.as_str()) => unit_vars.push(free.resolve()),
+            // (Once each: `%GLOBAL::h` names the same pad variable as `%h`.)
+            None if (reach.unit_var)(free.as_str()) => push_unique(&mut unit_vars, free.resolve()),
             // `$GLOBAL::y` (`GLOBAL::<$y>`) of an `our $y` the unit declared
             // ahead of it is that variable's stash entry, which the unit pad
             // holds (ADR-20414 B1).
@@ -391,9 +392,7 @@ pub(crate) fn begin_body_core_names(
                 && (reach.unit_var)(&bare)
                 && crate::parser::unit_our_var(&bare) =>
             {
-                if !unit_vars.iter().any(|var| *var == bare) {
-                    unit_vars.push(bare);
-                }
+                push_unique(&mut unit_vars, bare);
             }
             // A variable of the scope that called `Str.AST`: the run reads
             // and writes it there, by name.
@@ -489,6 +488,14 @@ pub(crate) fn begin_body_core_names(
 fn refused(why: impl std::fmt::Display) -> Option<ClosedBegin> {
     crate::trace::trace_log!("begin", "the loader refuses it: {why}");
     None
+}
+
+/// Push `var` onto `vars` unless it is there already.
+// Cost: O(v), v = `vars.len()`.
+fn push_unique(vars: &mut Vec<String>, var: String) {
+    if !vars.contains(&var) {
+        vars.push(var);
+    }
 }
 
 /// The unqualified name of `name`, a variable of `GLOBAL` spelled with its
