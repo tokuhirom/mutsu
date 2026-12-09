@@ -207,6 +207,20 @@ impl Interpreter {
         slot: Option<u32>,
     ) {
         let name = Self::const_str(code, name_idx).to_string();
+        // A free scalar a package or compunit store owns (a module's `my
+        // $x` read by its exported sub) lives in that store's cell, which is
+        // what the sub's reads and writes reach (`outer_store_lexical_cell`,
+        // #10372); this call's env entry is only a copy. Bind the name to the
+        // cell for the rest of the call, so the save below snapshots the
+        // variable's value and the restore writes it back through the cell
+        // (#20696).
+        if slot.is_none()
+            && !name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
+            && let Some(cell) =
+                self.outer_store_lexical_cell(code, crate::symbol::Symbol::intern(&name))
+        {
+            self.env_mut().insert(name.clone(), cell);
+        }
         // §1.4/§1.5: when the compiler baked THIS frame's slot for `name`, read the
         // pre-scope value straight from the live slot rather than from `env` by
         // name. The slot is always current; `env` is only a mirror and can be stale

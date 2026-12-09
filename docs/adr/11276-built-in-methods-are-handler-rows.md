@@ -6943,6 +6943,22 @@ Behaviour is unchanged, checked against Rakudo and pinned in
 `gist`/`raku`, temporary and named receivers, a dynamic name, a `Nil`
 eigenstate, an itemized junction and a hot call site.
 
+### 9.253 Slice 6: `Junction.map` is a row (2026-12-09)
+
+`refactor/11276-junction-map-gate`. Both method opcodes answered `map` on a
+junction receiver by name, ahead of every row, with `dispatch_map_method`
+(after `maybe_autothread_method_args`, which never threads `map`'s
+arguments, so it was a no-op). Rakudo declares `map` on `Junction` itself
+(`map(Junction $:: |c)`, the junction as one item), so it is now an
+`OWNER_ONLY` row of `Junction` beside `gist`/`raku`/`Str`/`sink`/`ACCEPTS`,
+calling the same `dispatch_map_method`; the two VM blocks are gone.
+Behaviour is unchanged. `t/types/junction-map-row.t` maps any- and
+all-junctions directly, through a dynamic name and from a variable, and
+passes under Rakudo too.
+
+**Found, not fixed**: a junction of Callables passed to `.map` is not
+autothreaded ([#20716](https://github.com/tokuhirom/mutsu/issues/20716)).
+
 ### 9.254 Slice 6: Exception's `Str`/`gist` need no VM intercept (2026-12-09)
 
 `refactor/11276-exception-str-message`. Both method opcodes intercepted
