@@ -485,7 +485,7 @@ impl Interpreter {
         // compose installed (`parse_installed_subs`), which a parse-time
         // `BEGIN` may have called by its qualified name.
         for sub in package_subs {
-            let qualified = Symbol::intern(&format!("{fq}::{sub}"));
+            let qualified = crate::qualified::qualified_text(fq, sub);
             self.dispatch.parse_installed_subs.insert(qualified);
             self.dispatch.parse_package_subs.insert(qualified);
         }

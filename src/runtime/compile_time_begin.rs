@@ -371,14 +371,17 @@ impl Interpreter {
                     .dispatch
                     .parse_package_subs
                     .contains(&crate::symbol::Symbol::intern(name))
-                && name.split("::").next().is_some_and(|first| {
-                    !inner_symbol(first)
-                        || unit
-                            .lexical_types
-                            .iter()
-                            .find(|(known, _)| known == first)
-                            .is_some_and(|(_, key)| key == first)
-                })
+                && crate::qualified::package_ancestors(crate::symbol::Symbol::intern(name))
+                    .last()
+                    .is_some_and(|first| {
+                        let first = first.as_str();
+                        !inner_symbol(first)
+                            || unit
+                                .lexical_types
+                                .iter()
+                                .find(|(known, _)| known.as_str() == first)
+                                .is_some_and(|(_, key)| key.as_str() == first)
+                    })
         };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
