@@ -931,7 +931,7 @@ impl Interpreter {
                     .env
                     .get("__mutsu_token_method_wrapper_parse_method")
                     .and_then(|m| m.as_str())
-                    .and_then(|m| super::GrammarParse::of(&m))
+                    .and_then(|m| super::GrammarParse::of(m))
                 {
                     let (parse_args, cp_position): (Vec<Value>, Option<(usize, bool)>) = match data
                         .env
