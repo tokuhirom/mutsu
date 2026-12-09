@@ -314,6 +314,33 @@ fn scope_sub_decl(name: &str) -> Option<Stmt> {
     })
 }
 
+/// The `sub`s the scopes inside the unit's top level declared before the
+/// parse position, each the innermost binding of its name: a name a nearer
+/// scope binds otherwise (a `multi`, a type, a term) is left out. A nested
+/// parse-time `BEGIN` that calls one installs it for its run (#20166).
+// Cost: O(n), n = names the open nested scopes bind.
+pub(in crate::parser) fn scope_subs_snapshot() -> Vec<(String, Stmt)> {
+    SCOPES.with(|scopes| {
+        let scopes = scopes.borrow();
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut out = Vec::new();
+        for scope in scopes.iter().skip(1).rev() {
+            for (name, decl) in scope.begin_scope_vars.subs.iter().rev() {
+                if seen.insert(name.clone()) {
+                    out.push((name.clone(), decl.clone()));
+                }
+            }
+            for name in scope.bound_names() {
+                seen.insert(name.clone());
+            }
+            for (name, _) in &scope.begin_scope_vars.types {
+                seen.insert(name.clone());
+            }
+        }
+        out
+    })
+}
+
 /// The value of `&name` handed to a parse-time `use`: a `sub` a block
 /// declares, made on its own (#20289), or the unit's own, installed now
 /// (ADR-19959 slice 1).

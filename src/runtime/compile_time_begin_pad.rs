@@ -74,6 +74,18 @@ impl Interpreter {
         }
     }
 
+    /// Take out the routines `names` of the scopes around a nested `BEGIN`
+    /// that the run installed (#20166): the registry gets `snapshot` back,
+    /// and the unit adopts none of them (`parse_installed_subs`).
+    // Cost: as [`Self::restore_routine_names`], plus O(n), n = `names`.
+    pub(super) fn restore_scope_routines(&mut self, names: &[String], snapshot: RoutineNamesSnapshot) {
+        self.restore_routine_names(names, snapshot);
+        for name in names {
+            let fq = Symbol::intern(self.current_package_qualified(name));
+            self.dispatch.parse_installed_subs.remove(&fq);
+        }
+    }
+
     /// Make the registry entries whose base name is one of `names` what
     /// `snapshot` holds again: drop what was registered since, and put back
     /// what was replaced.
@@ -351,3 +363,61 @@ impl crate::ast_visit::VisitMut for CodeElementAliases<'_> {
         crate::ast_visit::walk_expr_mut(self, expr);
     }
 }
+
+impl Interpreter {
+    /// Whether `body`, a nested `BEGIN`'s, could keep one of `subs`, routines
+    /// of its scopes it installs for its run only, past the run: it takes
+    /// `&name` as a value, or makes a closure that calls one (#20166).
+    // Cost: O(n), n = size of `body`, plus a compile of each closure in it.
+    pub(super) fn keeps_scope_routine(body: &[Stmt], subs: &[String]) -> bool {
+        struct Keeps<'a> {
+            subs: &'a [String],
+            closures: usize,
+            found: bool,
+        }
+        impl<'ast> crate::ast_visit::Visit<'ast> for Keeps<'_> {
+            fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+                let closure = matches!(stmt, Stmt::SubDecl { .. });
+                self.closures += usize::from(closure);
+                if !self.found {
+                    crate::ast_visit::walk_stmt(self, stmt);
+                }
+                self.closures -= usize::from(closure);
+            }
+            fn visit_expr(&mut self, expr: &'ast crate::ast::Expr) {
+                use crate::ast::Expr;
+                let named = |name: &str| self.subs.iter().any(|sub| sub == name);
+                match expr {
+                    Expr::CodeVar(name) if named(name) => self.found = true,
+                    Expr::Call { name, .. } if self.closures > 0 && named(&name.resolve()) => {
+                        self.found = true;
+                    }
+                    _ => {}
+                }
+                let closure = matches!(
+                    expr,
+                    Expr::Block(_)
+                        | Expr::AnonSub { .. }
+                        | Expr::AnonSubParams { .. }
+                        | Expr::Lambda { .. }
+                        | Expr::WhateverCurry(..)
+                );
+                self.closures += usize::from(closure);
+                if !self.found {
+                    crate::ast_visit::walk_expr(self, expr);
+                }
+                self.closures -= usize::from(closure);
+            }
+        }
+        let mut keeps = Keeps {
+            subs,
+            closures: 0,
+            found: false,
+        };
+        for stmt in body {
+            crate::ast_visit::Visit::visit_stmt(&mut keeps, stmt);
+        }
+        keeps.found
+    }
+}
+
