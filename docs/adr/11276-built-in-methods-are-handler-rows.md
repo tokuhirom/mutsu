@@ -6687,7 +6687,6 @@ container, a `ReceiverPlace` question), `AT-POS`/`AT-KEY` (the subscript
 protocol, 3G remainder), `next-repo`/`get_value`/`var` (they sit before the
 raw-invocant and CStruct gates and would move past them), `value`, `first`,
 `head`/`tail` (their stores write through the receiver's elements).
-
 ### 9.240 Slice 6: lvalue rows for value receivers (2026-12-09)
 
 `refactor/11276-lvalue-rows-values` extends §9.239's lvalue rows from
@@ -6711,7 +6710,6 @@ immutable `Blob` was handed to `assign_subbuf_rw` by the arm; it now finds no
 row and raises `X::Method::NotFound`, as Rakudo does (the test pins it).
 Finding filed: #20661 (`@a.first(no match) = v` and `(1,2,3).head = v` are
 silent no-ops where Rakudo throws `X::Assignment::RO`).
-
 ### 9.241 Slice 6: lvalue rows for meta-object receivers (2026-12-09)
 
 `refactor/11276-lvalue-rows-meta` moves the last four by-name arms that §9.239
