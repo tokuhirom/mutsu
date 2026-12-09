@@ -289,8 +289,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             // A colon pair among them (`use M Arg, :tag`) is a tag, as one
             // before them is: only the positionals reach `sub EXPORT`.
             let (mut r, (first, first_proto)) = parse_use_argument(rest)?;
-            let mut items = Vec::new();
-            push_use_argument(first, &mut items, &mut use_tags);
+            let mut items = vec![first];
             let mut inline_proto = first_proto;
             loop {
                 let (after_ws, _) = ws(r)?;
@@ -304,13 +303,14 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
                     break;
                 }
                 let (after_expr, (expr, proto)) = parse_use_argument(next)?;
-                push_use_argument(expr, &mut items, &mut use_tags);
+                items.push(expr);
                 if inline_proto.is_none() {
                     inline_proto = proto;
                 }
                 r = after_expr;
             }
-            if items.len() <= 1 {
+            split_use_argument_pairs(&mut items, &mut use_tags);
+            if items.len() == 1 {
                 (r, items.pop(), inline_proto)
             } else {
                 (r, Some(Expr::ArrayLiteral(items)), inline_proto)
@@ -925,21 +925,34 @@ fn skip_name_adverbs(mut input: &str) -> &str {
     input
 }
 
-/// File one element of a `use` argument list: a literal colon pair
-/// (`:span`, `tag => 1`) names an import tag, and anything else is a
-/// positional argument for the module's `sub EXPORT`, as in rakudo.
-// Cost: O(1).
-fn push_use_argument(expr: Expr, items: &mut Vec<Expr>, use_tags: &mut Vec<String>) {
-    if let Expr::Binary {
-        left,
-        op: crate::token_kind::TokenKind::FatArrow,
-        ..
-    } = &expr
-        && let Expr::Literal(key) = left.as_ref()
-        && let crate::value::ValueView::Str(key) = key.view()
-    {
-        use_tags.push(key.to_string());
+/// Move the literal colon pairs (`:span`, `tag => 1`) of a `use` argument
+/// list that has positionals into its import tags: only the positionals
+/// reach the module's `sub EXPORT`, as in rakudo. A list of pairs alone is
+/// left as it is (`use Test::More tests => 1`).
+// Cost: O(n), n = the arguments.
+fn split_use_argument_pairs(items: &mut Vec<Expr>, use_tags: &mut Vec<String>) {
+    let pair_key = |expr: &Expr| match expr {
+        Expr::Binary {
+            left,
+            op: crate::token_kind::TokenKind::FatArrow,
+            ..
+        } => match left.as_ref() {
+            Expr::Literal(key) => match key.view() {
+                crate::value::ValueView::Str(key) => Some(key.to_string()),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    };
+    if items.iter().all(|item| pair_key(item).is_some()) {
         return;
     }
-    items.push(expr);
+    items.retain(|item| match pair_key(item) {
+        Some(key) => {
+            use_tags.push(key);
+            false
+        }
+        None => true,
+    });
 }
