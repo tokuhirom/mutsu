@@ -115,48 +115,6 @@ impl Interpreter {
         {
             return Some(answer);
         }
-        // Cost: O(n), n = requested method-name length.
-        if method == "can" {
-            let method_name = args
-                .first()
-                .map(|v| v.to_string_value())
-                .unwrap_or_default();
-            let can = matches!(
-                method_name.as_str(),
-                "assuming"
-                    | "signature"
-                    | "arity"
-                    | "count"
-                    | "candidates"
-                    | "cando"
-                    | "of"
-                    | "name"
-                    | "raku"
-                    | "Str"
-                    | "gist"
-                    | "can"
-                    | "dispatcher"
-                    | "is_dispatcher"
-                    | "multi"
-                    | "package"
-                    | "line"
-                    | "file"
-                    | "wrap"
-                    | "unwrap"
-                    | "rw"
-                    | "readonly"
-            );
-            let methods = if can {
-                vec![Value::routine_parts(
-                    Symbol::intern("Code"),
-                    Symbol::intern(&method_name),
-                    false,
-                )]
-            } else {
-                Vec::new()
-            };
-            return Some(Ok(Value::array(methods)));
-        }
         None
     }
 
@@ -629,46 +587,6 @@ impl Interpreter {
         if method == "callwith" {
             // &sub.callwith(args) — call the sub directly with provided args
             return Some(self.call_sub_value(target.clone(), args));
-        }
-        // Cost: O(n), n = requested method-name length.
-        if method == "can" {
-            let method_name = args
-                .first()
-                .map(|v| v.to_string_value())
-                .unwrap_or_default();
-            let can = matches!(
-                method_name.as_str(),
-                "assuming"
-                    | "signature"
-                    | "arity"
-                    | "count"
-                    | "candidates"
-                    | "cando"
-                    | "of"
-                    | "name"
-                    | "raku"
-                    | "Str"
-                    | "gist"
-                    | "can"
-                    | "wrap"
-                    | "unwrap"
-                    | "callwith"
-                    | "is_dispatcher"
-                    | "multi"
-                    | "package"
-                    | "line"
-                    | "file"
-            );
-            let methods = if can {
-                vec![Value::routine_parts(
-                    Symbol::intern("Code"),
-                    Symbol::intern(&method_name),
-                    false,
-                )]
-            } else {
-                Vec::new()
-            };
-            return Some(Ok(Value::array(methods)));
         }
         None
     }
