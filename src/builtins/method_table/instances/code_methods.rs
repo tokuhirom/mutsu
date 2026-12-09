@@ -86,50 +86,79 @@ macro_rules! prec_row {
 }
 
 pub(super) static ROWS: &[MethodRow] = &[
-    row!("Routine", "wrap", Wrap,
+    row!(
+        "Routine",
+        "wrap",
+        Wrap,
         0,
         ARGS.or(RowFlags::SLURPY),
         routine_handle_wrap,
         sub_wrap
     ),
-    row!("Routine", "unwrap", Unwrap,
+    row!(
+        "Routine",
+        "unwrap",
+        Unwrap,
         0,
         ARGS.or(RowFlags::SLURPY),
         routine_handle_wrap,
         sub_wrap
     ),
-    row!("Routine", "is-wrapped", IsWrapped,
+    row!(
+        "Routine",
+        "is-wrapped",
+        IsWrapped,
         0,
         NULLARY,
         routine_handle_wrap,
         sub_wrap
     ),
-    row!("Routine", "add_dispatchee", AddDispatchee,
+    row!(
+        "Routine",
+        "add_dispatchee",
+        AddDispatchee,
         1,
         ARGS,
         routine_handle_dispatchees,
         sub_dispatchees
     ),
-    row!("Routine", "candidates", Candidates,
+    row!(
+        "Routine",
+        "candidates",
+        Candidates,
         0,
         NULLARY,
         routine_handle_dispatchees,
         sub_dispatchees
     ),
-    row!("Routine", "dispatchees", Dispatchees,
+    row!(
+        "Routine",
+        "dispatchees",
+        Dispatchees,
         0,
         NULLARY,
         routine_handle_dispatchees,
         sub_dispatchees
     ),
     row!("Routine", "rw", Rw, 0, NULLARY, routine_handle_rw, sub_rw),
-    row!("Code", "assuming", Assuming,
+    row!(
+        "Code",
+        "assuming",
+        Assuming,
         0,
         ARGS.or(RowFlags::SLURPY).or(RowFlags::ANY_NAMED),
         routine_handle_assuming,
         sub_assuming
     ),
-    row!("Code", "cando", Cando, 1, ARGS, routine_handle_cando, sub_cando),
+    row!(
+        "Code",
+        "cando",
+        Cando,
+        1,
+        ARGS,
+        routine_handle_cando,
+        sub_cando
+    ),
     prec_row!("prec", Prec),
     prec_row!("precedence", Precedence),
     prec_row!("associative", Associative),
