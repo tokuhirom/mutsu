@@ -241,6 +241,16 @@ impl Interpreter {
         }
     }
 
+    /// Whether `begin` is a bare `BEGIN` of one variable declaration (`BEGIN
+    /// my $x = EXPR`), the shape a nested one declares into its own scope
+    /// with (ADR-20414).
+    // TODO: a nested `BEGIN my ($a, @b) = EXPR` too, once the scope table
+    // notes a destructuring declaration's variables.
+    // Cost: O(1).
+    pub(super) fn begin_declares_one_var(begin: &Stmt) -> bool {
+        matches!(begin, Stmt::Phaser { bare: true, body, .. } if matches!(body.as_slice(), [Stmt::VarDecl { .. }]))
+    }
+
     /// Whether `decl` is `my ($a, @b, &c) = EXPR`: plain variables, no type,
     /// trait, default or nested group, assigned rather than bound.
     // TODO: a hash element needs the hash's pairs in its replay.

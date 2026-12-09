@@ -145,8 +145,15 @@ impl Interpreter {
         // runs as `BEGIN { $x = EXPR }` over a unit variable `$x`, and what it
         // leaves is that variable's value. So does `BEGIN my ($a, @b) = EXPR`
         // for each of its variables.
-        // (A nested one would declare into its own scope, not the unit's.)
-        let declares = if nested { Vec::new() } else { Self::begin_declared_vars(begin, is_program_parse()) };
+        // A program's nested one declares into its own scope, not the unit's:
+        // the variable is new there, so it starts plain and reaches nothing
+        // of the scopes around it (ADR-20414). A `Str.AST` unit's nested one
+        // waits.
+        let declares = if nested && (!program_nested || unit.wants_value || !Self::begin_declares_one_var(begin)) {
+            Vec::new()
+        } else {
+            Self::begin_declared_vars(begin, is_program_parse())
+        };
         // A `Str.AST` unit lowers its declaration through RakuAST, whose
         // shape the code element's alias does not reach: such a `BEGIN`
         // waits for that unit's own prologue.
@@ -175,6 +182,9 @@ impl Interpreter {
             // the replay where it stood makes the variable's static value
             // (ADR-20414; ADR-18342 amendment 1 for a `Str.AST` unit).
             if program_nested {
+                if declares_run.iter().any(|var| var == name) {
+                    return true;
+                }
                 if unit.inner_names.iter().any(|inner| inner == name) {
                     return matches!(
                         scope_var(name),
@@ -411,7 +421,7 @@ impl Interpreter {
                 // The run binds one variable per name: a unit variable the
                 // routine reaches that a scope around a nested `BEGIN`
                 // shadows would be that scope's copy.
-                if program_nested && unit.inner_names.contains(&var) {
+                if program_nested && (unit.inner_names.contains(&var) || declares_run.contains(&var)) {
                     return not_taken(format!(
                         "the unit routine {name} reaches {var}, which a scope around it shadows"
                     ));
@@ -460,7 +470,12 @@ impl Interpreter {
         // The inner-scope variables a program's nested one reaches are
         // parse-time copies: a closure that captured one would keep the copy,
         // not the variable.
-        let scope_copy = |name: &str| program_nested && unit.inner_names.iter().any(|inner| inner == name);
+        // So is a variable a nested one declares into its own scope.
+        let scope_copy = |name: &str| {
+            program_nested
+                && (unit.inner_names.iter().any(|inner| inner == name)
+                    || declares_run.iter().any(|var| var == name))
+        };
         let copies: Vec<String> = pad_vars.iter().filter(|name| scope_copy(name)).cloned().collect();
         if !copies.is_empty()
             && let Stmt::Phaser { body, .. } = begin
@@ -473,7 +488,9 @@ impl Interpreter {
         let saved: Vec<(String, Option<Value>)> = pad_vars
             .iter()
             .map(|name| {
-                let left = if (nested && !program_nested) || scope_copy(name) {
+                let left = if program_nested && declares_run.iter().any(|var| var == name) {
+                    None
+                } else if (nested && !program_nested) || scope_copy(name) {
                     match scope_var(name) {
                         Some(crate::parser::ScopeVarReach::Plain(left)) => left.clone(),
                         // A typed one starts from its typed container, which

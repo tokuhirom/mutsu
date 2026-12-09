@@ -44,3 +44,29 @@ pub(super) fn note_declared_var(
     });
     true
 }
+
+/// The variable a bare nested `BEGIN my $x = EXPR` declares in its own scope
+/// (ADR-20414): the one declaration the loader runs in that shape.
+// Cost: O(1).
+pub(super) fn declared_names(body: &[Stmt]) -> Vec<String> {
+    match body {
+        [Stmt::VarDecl { name, .. }] => vec![name.clone()],
+        _ => Vec::new(),
+    }
+}
+
+/// Note the variable a bare nested `BEGIN my $x = EXPR` that ran at parse
+/// time declared in its own scope, holding what `EXPR` gave, so a later
+/// `BEGIN` of the scope reads it (ADR-20414). Whether it was one.
+// Cost: O(l + v), l = the values left, v = declarations of the scope.
+pub(super) fn note_scope_declared_var(body: &[Stmt], left: &[(String, crate::value::Value)]) -> bool {
+    let [decl @ Stmt::VarDecl { name, .. }] = body else {
+        return false;
+    };
+    let Some(value) = left.iter().find(|(var, _)| var == name) else {
+        return false;
+    };
+    super::begin_scope_vars::note_declaration(decl);
+    super::begin_scope_vars::note_scope_left_values(std::slice::from_ref(value));
+    true
+}
