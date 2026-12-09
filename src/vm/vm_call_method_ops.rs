@@ -1828,26 +1828,6 @@ impl Interpreter {
         {
             skip_native = true;
         }
-        if !skip_native
-            && crate::runtime::nqp_ops_list::is_iteration_buffer(&target)
-            && matches!(
-                method,
-                "elems"
-                    | "AT-POS"
-                    | "BIND-POS"
-                    | "push"
-                    | "unshift"
-                    | "List"
-                    | "Slip"
-                    | "Seq"
-                    | "iterator"
-                    | "append"
-                    | "prepend"
-                    | "clear"
-            )
-        {
-            skip_native = true;
-        }
         if quoted
             && skip_native
             && matches!(

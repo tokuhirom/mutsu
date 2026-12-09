@@ -181,9 +181,10 @@ impl Interpreter {
         if outer_is_unit && caller_env.is_some() {
             self.link_frame_to_code_unit(&cf.code);
         }
-        if cf.code.locals_sym.len() == num_locals {
+        let seeded_by_name = cf.code.locals_sym.len() != num_locals;
+        if !seeded_by_name {
             for (i, sym) in cf.code.locals_sym.iter().enumerate() {
-                if cf.code.is_fresh_local(i) {
+                if cf.code.is_fresh_local(i) || Self::is_state_slot(&cf.code, i) {
                     continue;
                 }
                 if let Some(val) = self.env().get_sym(*sym) {
@@ -201,13 +202,9 @@ impl Interpreter {
         // load/sync and the body's `StateVarInit` agree on ONE key shape with
         // the full named path — see `enter_routine_state_scope`.
         let saved_state_scope = self.enter_routine_state_scope(cf, fn_name, fn_name_sym);
-        // Load persisted state variable values
-        for (slot, key) in &cf.code.state_locals {
-            let scoped_key = self.scoped_state_key(*key);
-            if let Some(val) = self.get_state_var(scoped_key) {
-                self.locals[*slot] = val.clone();
-            }
-        }
+        // Load persisted state variable values (and seed a not yet
+        // initialized one by name, which the loop above skipped).
+        self.load_routine_state_locals(&cf.code, seeded_by_name);
 
         // Set current_package to the routine's declaring package so package-scoped
         // variable resolution (`our $x` / a `package { my $x }` lexical) works on
