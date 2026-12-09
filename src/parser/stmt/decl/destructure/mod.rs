@@ -142,7 +142,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             // Parse optional where constraint
             let (r2, where_constraint) = if keyword("where", r2).is_some() {
                 let r3 = keyword("where", r2).unwrap();
-                let (r3, _) = ws1(r3)?;
+                let (r3, _) = ws(r3)?;
                 let (r3, expr) = expression(r3)?;
                 (r3, Some(expr))
             } else {
@@ -234,7 +234,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             // Parse optional where constraint: $a where 2
             let (r2, where_constraint) = if keyword("where", r2).is_some() {
                 let r3 = keyword("where", r2).unwrap();
-                let (r3, _) = ws1(r3)?;
+                let (r3, _) = ws(r3)?;
                 let (r3, expr) = expression(r3)?;
                 (r3, Some(expr))
             } else {
