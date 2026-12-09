@@ -308,6 +308,27 @@ impl Interpreter {
         // guard skips its initializer after the first. The unmark is journaled
         // per frame, so the caller's own mark comes back on return.
         self.unmark_readonly_sym(name_sym);
+        // The steady state of a lean anonymous `state $` (env-free, metadata
+        // unread: `opcode/state_slot_flags.rs`): the slot already holds the
+        // very cell the store holds -- loaded at routine entry, or left by the
+        // loop body's previous iteration -- so there is nothing to coerce,
+        // mirror or publish, and re-installing the cell only cloned and
+        // released it (#7573). Bits, not views: the same cell is the same word.
+        if !self.threads.shared_vars_active
+            && code.state_env_free.get(slot_idx).copied().unwrap_or(false)
+            && code
+                .state_meta_unread
+                .get(slot_idx)
+                .copied()
+                .unwrap_or(false)
+            && let Some(local) = self.locals.get(slot_idx)
+            && local.is_container_ref()
+            && self
+                .get_state_var(scoped_key)
+                .is_some_and(|stored| stored.same_binding(local))
+        {
+            return;
+        }
         // A type-constrained state scalar lives in a cell too (like untyped
         // scalars since #5959), with the constraint registered ON the cell so
         // the `ContainerRef` write chokepoint re-checks it
