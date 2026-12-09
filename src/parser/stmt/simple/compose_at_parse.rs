@@ -146,12 +146,13 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
 }
 
 /// Whether `decl`, a statement of the program's top level the parser just
-/// finished, is an `enum` that composes now, as rakudo makes an enum when it
-/// parses one (ADR-20414): a plain, named, unexported one outside any
-/// package, whose values reach nothing of the unit (`enum E <a b>`,
-/// `enum F (x => 1, y => 2)`). The unit's own registration of it registers
-/// the same enum again, which the closed values make idempotent.
-// TODO: compose a `my enum`, an exported one, one with a role or with
+/// finished, is an `enum` or a `subset` that composes now, as rakudo makes
+/// one when it parses it (ADR-20414): a plain, named, unexported one outside
+/// any package, whose values or `where` reach nothing of the unit (`enum E
+/// <a b>`, `enum F (x => 1, y => 2)`, `subset Big of Int where * > 2`). The
+/// unit's own registration of it registers the same type again, which the
+/// closed values make idempotent.
+// TODO: compose a `my` one, an exported one, one with a role, a trait or
 // computed values, and one in a package or a nested scope.
 // Cost: O(v), v = the size of the enum's values.
 pub(in crate::parser) fn enum_composes_at_parse(decl: &Stmt) -> bool {
@@ -163,25 +164,42 @@ pub(in crate::parser) fn enum_composes_at_parse(decl: &Stmt) -> bool {
     {
         return false;
     }
-    let Stmt::EnumDecl {
-        name,
-        variants,
-        is_export: false,
-        is_my: false,
-        base_type,
-        roles,
-        ..
-    } = decl
-    else {
-        return false;
-    };
-    !name.resolve().is_empty()
-        && !crate::qualified::is_qualified(*name)
-        && roles.is_empty()
-        && base_type.as_deref().is_none_or(type_resolves)
-        && variants
-            .iter()
-            .all(|(_, value)| value.as_ref().is_none_or(is_closed))
+    match decl {
+        Stmt::EnumDecl {
+            name,
+            variants,
+            is_export: false,
+            is_my: false,
+            base_type,
+            roles,
+            ..
+        } => {
+            !name.resolve().is_empty()
+                && !crate::qualified::is_qualified(*name)
+                && roles.is_empty()
+                && base_type.as_deref().is_none_or(type_resolves)
+                && variants
+                    .iter()
+                    .all(|(_, value)| value.as_ref().is_none_or(is_closed))
+        }
+        // A `subset` whose base type resolves and whose `where` reaches
+        // nothing of the unit (`subset Big of Int where * > 2`).
+        Stmt::SubsetDecl {
+            name,
+            base,
+            predicate,
+            is_export: false,
+            is_my: false,
+            custom_traits,
+            ..
+        } => {
+            !crate::qualified::is_qualified(*name)
+                && custom_traits.is_empty()
+                && type_resolves(base)
+                && predicate.as_ref().is_none_or(is_closed)
+        }
+        _ => false,
+    }
 }
 
 /// Whether composing `decl`, a top-level package the parse did not compose,

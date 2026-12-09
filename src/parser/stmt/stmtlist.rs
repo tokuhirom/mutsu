@@ -705,7 +705,7 @@ fn stmt_list_inner(
                         super::simple::note_unit_prologue_effect();
                     }
                 }
-                // A plain enum of the program's top level composes now too,
+                // A plain enum or subset of the program's top level composes now too,
                 // so a later parse-time `BEGIN` reaches its type and values
                 // (ADR-20414).
                 if super::simple::enum_composes_at_parse(&stmt) {
