@@ -204,4 +204,47 @@ impl Interpreter {
             }
         }
     }
+
+    /// Register the shared part of `decl`, a `my enum` of the program the
+    /// parser just finished, as its `RegisterEnum` op would (ADR-20414), and
+    /// give its registry key: a parse-time `BEGIN` of its scope reaches its
+    /// type and values. The parser takes only a plain one outside any
+    /// package (`begin_scope_enums`), whose key is its name. An enum of the
+    /// name the unit registered already with other variants, or a package of
+    /// the name, is left alone: it keeps its run-time registration.
+    // Cost: O(v), v = the enum's variants.
+    pub(crate) fn register_parse_lexical_enum(&mut self, decl: &Stmt) -> Option<String> {
+        if !crate::runtime::compile_time_begin::is_program_parse() {
+            return None;
+        }
+        let Stmt::EnumDecl {
+            name,
+            variants,
+            is_my: true,
+            language_version,
+            ..
+        } = decl
+        else {
+            return None;
+        };
+        let key = name.resolve().to_string();
+        let variants: Vec<(String, EnumValue)> = variants
+            .iter()
+            .enumerate()
+            .map(|(index, (variant, _))| (variant.clone(), EnumValue::Int(index as i64)))
+            .collect();
+        if let Some(known) = self.registry().enum_types.get(&key) {
+            return (*known == variants).then_some(key);
+        }
+        if self.registry().package_kinds.contains_key(&key)
+            || self.has_class(&key)
+            || self.is_role(&key)
+        {
+            return None;
+        }
+        self.registry_mut().enum_types.insert(key.clone(), variants);
+        self.mark_my_scoped_package_item(key.clone());
+        self.store_language_revision_from_version(&key, language_version);
+        Some(key)
+    }
 }

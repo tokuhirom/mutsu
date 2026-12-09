@@ -44,9 +44,21 @@ pub(in crate::parser) struct BeginScopeVars {
     /// declare and the parse composed, by name, with the declaration-site
     /// key each registered under (ADR-0047 D1).
     types: Vec<(String, String)>,
+    /// The values of the `my enum`s the scope's finished statements declare
+    /// and the parse made, by name, with their enum's registry key
+    /// (`begin_scope_enums`).
+    pub(super) enum_values: Vec<(String, String)>,
     /// What a `no strict` (`Some(true)`) or `use strict` (`Some(false)`)
     /// among the scope's finished statements left in effect (`begin_strict`).
     pub(super) strict_off: Option<bool>,
+}
+
+impl BeginScopeVars {
+    /// The names of the lexical classes in [`Self::types`], composed or not.
+    // Cost: O(1) per name.
+    pub(super) fn type_names(&self) -> impl Iterator<Item = &String> {
+        self.types.iter().map(|(name, _)| name)
+    }
 }
 
 /// How a parse-time `BEGIN` reaches a variable a scope declares.

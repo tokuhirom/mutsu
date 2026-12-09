@@ -1,0 +1,99 @@
+//! The `my enum`s a scope declares that the parse made, for a later
+//! parse-time `BEGIN` of the scope (ADR-20414).
+//!
+//! rakudo makes an enum when it parses one, so a `BEGIN` after a `my enum`
+//! reaches its type and its values. The parse registers such an enum's
+//! shared part (its variants, under the name its run-time registration
+//! uses) and records its names here, lexical to the scope that declares
+//! them: the `BEGIN`'s run binds them, and the unit's env never sees them.
+
+use super::*;
+use crate::ast::EnumVariantForm;
+
+/// Make `decl`, a statement the parser just finished, now when it is a
+/// `my enum` the parse can make (see [`lexical_enum_key`]), and record its
+/// type and value names in the innermost scope.
+// Cost: O(v), v = the enum's variants.
+pub(in crate::parser) fn note_lexical_enum(decl: &Stmt) {
+    let Some(name) = lexical_enum_name(decl) else {
+        return;
+    };
+    let Stmt::EnumDecl { variants, .. } = decl else {
+        return;
+    };
+    let Some(key) = crate::compile_time_loader::register_lexical_enum(decl) else {
+        return;
+    };
+    super::begin_scope_vars::note_composed_lexical_type(&name, key.clone());
+    SCOPES.with(|scopes| {
+        if let Some(scope) = scopes.borrow_mut().last_mut() {
+            let values = &mut scope.begin_scope_vars.enum_values;
+            values.retain(|(known, _)| !variants.iter().any(|(variant, _)| variant == known));
+            values.extend(
+                variants
+                    .iter()
+                    .map(|(variant, _)| (variant.clone(), key.clone())),
+            );
+        }
+    });
+}
+
+/// The name of `decl` when it is a `my enum` the parse makes: named and
+/// unqualified, outside any package, with auto-numbered values, no base
+/// type, no role and not exported, so its content is known without running
+/// code. The program's parse only (the loader checks that).
+// TODO: an enum with explicit or computed values, a base type or a role,
+// and one in a package body.
+// Cost: O(v), v = the enum's variants.
+fn lexical_enum_name(decl: &Stmt) -> Option<String> {
+    let Stmt::EnumDecl {
+        name,
+        variants,
+        variant_form,
+        is_export: false,
+        is_my: true,
+        base_type: None,
+        roles,
+        ..
+    } = decl
+    else {
+        return None;
+    };
+    let name = name.resolve();
+    let plain = !name.is_empty()
+        && !crate::qualified::is_qualified_str(&name)
+        && roles.is_empty()
+        && !matches!(variant_form, EnumVariantForm::Computed)
+        && variants
+            .iter()
+            .all(|(variant, value)| value.is_none() && variant != "__DYNAMIC__");
+    let placed = !super::in_package_body()
+        && super::statement_package().is_none()
+        && !crate::parser::in_fragment_parse()
+        && !super::begin_at_parse::UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get);
+    (plain && placed).then_some(name.to_string())
+}
+
+/// The values of the `my enum`s the parse made that the open scopes make
+/// visible at the parse position, by name, each with its enum's registry
+/// key. The innermost scope that binds a name decides, as for
+/// [`super::begin_scope_vars::scope_lexical_types`].
+// Cost: O(n), n = names the open scopes bind.
+pub(in crate::parser) fn scope_lexical_enum_values() -> Vec<(String, String)> {
+    SCOPES.with(|scopes| {
+        let scopes = scopes.borrow();
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut out = Vec::new();
+        for scope in scopes.iter().rev() {
+            for (name, key) in scope.begin_scope_vars.enum_values.iter().rev() {
+                if seen.insert(name.clone()) {
+                    out.push((name.clone(), key.clone()));
+                }
+            }
+            for name in scope.begin_scope_vars.type_names().chain(scope.bound_names()) {
+                seen.insert(name.clone());
+            }
+        }
+        out
+    })
+}
