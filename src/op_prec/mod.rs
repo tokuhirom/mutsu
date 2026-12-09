@@ -26,6 +26,12 @@
 
 mod builtin_table;
 
+/// The internal routine trait a declaration's `is assoc` / `is equiv` /
+/// `is tighter` / `is looser` (or a multi's inherited precedence) becomes:
+/// its encoded [`OpPrec`], which the registration attaches to the routine.
+/// No trait the program wrote.
+pub(crate) const PREC_TRAIT: &str = "__prec";
+
 /// A precedence hash as static `(key, value)` pairs, sorted by key.
 pub(crate) type PrecEntries = &'static [(&'static str, &'static str)];
 

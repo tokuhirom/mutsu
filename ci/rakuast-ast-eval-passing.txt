@@ -6732,6 +6732,7 @@ t/oo/trait/anon-sub-custom-trait-arguments.t
 t/oo/trait/anon-sub-return-trait.t
 t/oo/trait/augment-method-custom-trait-typed-method-param.t
 t/oo/trait/augment-method-handles-forwarder.t
+t/oo/trait/begin-operator-assoc-trait.t
 t/oo/trait/cached-trait-requires-experimental.t
 t/oo/trait/cached-trait.t
 t/oo/trait/callable-trait-closure-capture.t
