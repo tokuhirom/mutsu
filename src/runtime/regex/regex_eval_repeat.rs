@@ -342,7 +342,8 @@ impl Interpreter {
         // child's *action* accumulates into this match's binding (the
         // `:my %*PLAYED = (); <card>+` shape) rather than a sibling match's.
         let recorded = caps.regex_vars().clone();
-        let (declared_keys, saved_dynvars) = self.install_fresh_rule_dynvars(rule_name, &recorded);
+        let (declared_keys, saved_dynvars) =
+            self.install_fresh_rule_dynvars(rule_name, caps.sym(), &recorded);
         self.reduce_child_axes(&mut caps.named, &mut caps.positional, target);
         // A declaring match whose value had to be re-derived must record what its
         // binding holds — its action still reads it, and a sibling that declares
@@ -366,7 +367,8 @@ impl Interpreter {
         rule_name: Option<&str>,
     ) {
         let recorded = node.kids().regex_vars.clone();
-        let (declared_keys, saved_dynvars) = self.install_fresh_rule_dynvars(rule_name, &recorded);
+        let (declared_keys, saved_dynvars) =
+            self.install_fresh_rule_dynvars(rule_name, node.sym, &recorded);
         if let Some(kids) = node.children.as_deref_mut() {
             self.reduce_child_axes(&mut kids.named, &mut kids.positional, target);
         }
@@ -466,18 +468,23 @@ impl Interpreter {
     /// subtree has reduced. A child action therefore mutates its declaring
     /// parent's live binding, while a completed child rule cannot leak its own
     /// binding into the parent's action (`t/grammar-dynvar-rule-scope.t`).
+    ///
+    /// A proto call's node carries the candidate it dispatched to (`sym`), so
+    /// it re-establishes the proto body's declarations and that candidate's,
+    /// never a sibling candidate's (#20742).
+    // Cost: O(d), d = the declarations, plus any re-derived initializers.
     fn install_fresh_rule_dynvars(
         &mut self,
         rule_name: Option<&str>,
+        sym: Option<Symbol>,
         recorded: &crate::runtime::RegexVarMap,
     ) -> (Vec<String>, super::regex_dynparams::SavedDynParams) {
         if self.regex_state.grammar_rule_dynvar_decls.is_empty() {
             return (Vec::new(), Vec::new());
         }
-        let Some(decls) = rule_name
-            .and_then(|r| self.regex_state.grammar_rule_dynvar_decls.get(r))
-            .cloned()
-        else {
+        let Some(decls) = rule_name.and_then(|r| {
+            self.grammar_rule_dynvar_decls_for(r, sym.as_ref().map(Symbol::as_str))
+        }) else {
             return (Vec::new(), Vec::new());
         };
         let mut keys = Vec::new();

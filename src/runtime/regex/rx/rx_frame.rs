@@ -79,6 +79,9 @@ pub(super) struct Frame {
     /// The call's binding window (`rx_scope`'s handle), installed while the
     /// callee runs and uninstalled by its return.
     pub(super) window: Option<usize>,
+    /// A proto candidate's own binding window (its `:my $*x` declarations,
+    /// #20742), installed inside the call's `window` and uninstalled first.
+    pub(super) cand_window: Option<usize>,
     /// The frame runs the pattern a `$( … )` / `@( … )` yielded (`site` is
     /// that `CodeInterp` atom): its return drops the callee's captures, as
     /// rakudo keeps none of an interpolated regex's, instead of filing a

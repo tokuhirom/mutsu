@@ -177,7 +177,7 @@ impl Interpreter {
                         wrapped.into_iter().collect()
                     } else {
                         self.subrule_candidate_ends_with_frame(
-                            &spec.lookup_name,
+                            (&spec.lookup_name, sym_key.as_deref()),
                             parsed,
                             chars,
                             pos,
@@ -221,7 +221,7 @@ impl Interpreter {
                         wrapped.into_iter().collect()
                     } else {
                         self.subrule_candidate_ends_with_frame(
-                            &spec.lookup_name,
+                            (&spec.lookup_name, sym_key.as_deref()),
                             parsed,
                             chars,
                             pos,
@@ -412,7 +412,41 @@ impl Interpreter {
     /// evaluated. Token/rule bodies are executed by the regex engine rather
     /// than ordinary method dispatch, but `Backtrace` still needs to see the
     /// enclosing rule when a wrapped token records its caller.
+    ///
+    /// A proto candidate's own `:my $*x` declarations (`sym` names it) are
+    /// entered around its evaluation only, and their final values recorded on
+    /// each of its matches for the action, as a frame's return does
+    /// (#20742); the call entered the proto body's.
     fn subrule_candidate_ends_with_frame(
+        &mut self,
+        (rule_name, sym): (&str, Option<&str>),
+        parsed: &RegexPattern,
+        chars: &[char],
+        pos: usize,
+        packages: (Symbol, Symbol, Symbol),
+        options: SubruleMatchOptions,
+    ) -> Vec<(usize, RegexCaptures)> {
+        let Some(frame) = self.enter_grammar_candidate_dynvars(rule_name, sym) else {
+            return self.subrule_candidate_ends_routine_frame(
+                rule_name, parsed, chars, pos, packages, options,
+            );
+        };
+        let mut ends = self.subrule_candidate_ends_routine_frame(
+            rule_name, parsed, chars, pos, packages, options,
+        );
+        let values = self.exit_grammar_rule_dynvars(frame);
+        for (_, caps) in &mut ends {
+            let vars = caps.regex_vars_mut();
+            for (key, value) in &values {
+                vars.entry(key.clone()).or_insert_with(|| value.clone());
+            }
+        }
+        ends
+    }
+
+    /// [`Self::subrule_candidate_ends_with_frame`] without the candidate's
+    /// declarations.
+    fn subrule_candidate_ends_routine_frame(
         &mut self,
         rule_name: &str,
         parsed: &RegexPattern,

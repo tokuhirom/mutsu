@@ -288,6 +288,30 @@ impl Interpreter {
         self.install_subrule_dynamic_params_named(&spec.lookup_name, pkg, args, None)
     }
 
+    /// A proto candidate's own window: its `:my $*x` declarations, entered
+    /// when the call dispatches to it rather than at the proto call, so a
+    /// sibling candidate never runs them (#20742).
+    // Cost: O(1) when the program's grammar declares no `:my $*x`; else one
+    // hash probe, plus the initializers' evaluation for a candidate that
+    // declares some.
+    pub(super) fn rx_candidate_window(
+        &mut self,
+        name: &NamedAtom,
+        sym: Option<&str>,
+    ) -> Option<CallWindow> {
+        if self.regex_state.grammar_rule_dynvar_decls.is_empty() {
+            return None;
+        }
+        let frame = self.enter_grammar_candidate_dynvars(&name.spec().lookup_name, sym)?;
+        let (saved, keys) = Self::into_window_parts(frame);
+        Some(CallWindow {
+            saved,
+            attach: keys.clone(),
+            scope_keys: Some(keys),
+            routine: None,
+        })
+    }
+
     /// The whole window of a call that runs as a frame (`any_wraps`: whether
     /// any method wrap is installed, as the caller asked): `params` (what
     /// [`Self::rx_call_window`] installed) and then the callee's own `:my $*x`
@@ -305,15 +329,10 @@ impl Interpreter {
         params: Option<SavedDynParams>,
         any_wraps: bool,
     ) -> Option<CallWindow> {
-        let rule_frame = if self.regex_state.grammar_rule_dynvar_decls.is_empty()
-            || !self
-                .regex_state
-                .grammar_rule_dynvar_decls
-                .contains_key(&name.spec().lookup_name)
-        {
-            None
+        let rule_frame = if self.grammar_rule_declares_dynvars(&name.spec().lookup_name) {
+            self.enter_grammar_rule_dynvars(&name.spec().lookup_name, None)
         } else {
-            self.enter_grammar_rule_dynvars(&name.spec().lookup_name)
+            None
         };
         let routine = (any_wraps
             || ANY_RULE_READS_ROUTINE.load(std::sync::atomic::Ordering::Relaxed))

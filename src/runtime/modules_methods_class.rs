@@ -64,6 +64,7 @@ mod methods_type_object_class;
 mod methods_enumhow;
 mod methods_format;
 mod methods_grammar;
+mod methods_grammar_dynvar_keys;
 mod methods_grammar_revision_e;
 mod methods_grammar_action_call;
 mod methods_grammar_action_env;
