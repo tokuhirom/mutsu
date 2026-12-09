@@ -527,6 +527,21 @@ fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::value::Valu
 /// not a native element type of an array). `None` for any other declaration.
 // Cost: O(t), t = length of the type name, besides the copy of `stmt`.
 pub(super) fn typed_var_decl(stmt: &Stmt) -> Option<(String, String)> {
+    typed_var_decl_of(stmt, false)
+}
+
+/// The name and type of `stmt`, the declaration a bare `BEGIN my T $x = EXPR`
+/// makes, when it is plain but for its type (see [`typed_var_decl`]): a
+/// native element type of an array counts too (`BEGIN my uint8 @a = ...`),
+/// since the `BEGIN` declares the array rather than reaching one the run
+/// will make (ADR-20414).
+// Cost: O(t), t = length of the type name, besides the copy of `stmt`.
+pub(crate) fn begin_declared_typed_var(stmt: &Stmt) -> Option<(String, String)> {
+    typed_var_decl_of(stmt, true)
+}
+
+// Cost: O(t), t = length of the type name, besides the copy of `stmt`.
+fn typed_var_decl_of(stmt: &Stmt, native_arrays: bool) -> Option<(String, String)> {
     let Stmt::VarDecl {
         type_constraint: Some(ty),
         ..
@@ -551,7 +566,10 @@ pub(super) fn typed_var_decl(stmt: &Stmt) -> Option<(String, String)> {
         && !ty.contains(":U")
         && !ty.ends_with(':');
     let native = ty.starts_with(|c: char| c.is_ascii_lowercase());
-    if !simple_type || (native && name.starts_with(['@', '%'])) {
+    let native_array =
+        native && name.starts_with('@') && crate::native_types::is_native_array_element_type(ty);
+    if !simple_type || (native && name.starts_with(['@', '%']) && !(native_arrays && native_array))
+    {
         return None;
     }
     if crate::known_types::is_known_type_constraint(ty) {
@@ -941,11 +959,12 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
             // `BEGIN my $x = EXPR` declares `$x` in the unit: the prologue
             // declares it with the value `EXPR` gave (ADR-18342 D5).
             // A scalar it declares with no initializer holds its default,
-            // which the run left nowhere (`BEGIN my $x`).
+            // which the run left nowhere (`BEGIN my $x`): `Any`, or a typed
+            // one's type object (`BEGIN my Int $x`).
             let mut left = left;
             if bare
                 && let [
-                    Stmt::VarDecl {
+                    decl @ Stmt::VarDecl {
                         name,
                         has_initializer: false,
                         ..
@@ -954,9 +973,11 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                 && !name.starts_with(['@', '%', '&'])
                 && !left.iter().any(|(var, _)| var == name)
             {
+                let ty =
+                    begin_declared_typed_var(decl).map_or_else(|| "Any".to_string(), |(_, ty)| ty);
                 left.push((
                     name.clone(),
-                    crate::value::Value::package(crate::symbol::Symbol::intern("Any")),
+                    crate::value::Value::package(crate::symbol::Symbol::intern(&ty)),
                 ));
             }
             if !as_value

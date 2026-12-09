@@ -23,7 +23,7 @@ mod word_result;
 
 pub(super) use escapes::process_escape_sequence;
 pub(super) use helpers::{
-    non_variable_dollar_perror, read_bracketed, unicode_bracket_close_pub,
+    is_closing_bracket, non_variable_dollar_perror, read_bracketed, unicode_bracket_close_pub,
     unrecognized_backslash_perror, word_quote_text_is_plain, word_quote_text_is_plain_mode,
 };
 pub(in crate::parser::primary) use interp_content::parse_interpolation_block;

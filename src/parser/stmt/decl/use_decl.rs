@@ -286,6 +286,8 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             // `expression` stops at the comma (it is a statement-level list op), so
             // collect the elements here and hand them on as an `ArrayLiteral`, which
             // the compiler already flattens into positional `use` arguments.
+            // A colon pair among them (`use M Arg, :tag`) is a tag, as one
+            // before them is: only the positionals reach `sub EXPORT`.
             let (mut r, (first, first_proto)) = parse_use_argument(rest)?;
             let mut items = vec![first];
             let mut inline_proto = first_proto;
@@ -307,6 +309,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
                 }
                 r = after_expr;
             }
+            split_use_argument_pairs(&mut items, &mut use_tags);
             if items.len() == 1 {
                 (r, items.pop(), inline_proto)
             } else {
@@ -920,4 +923,36 @@ fn skip_name_adverbs(mut input: &str) -> &str {
         };
     }
     input
+}
+
+/// Move the literal colon pairs (`:span`, `tag => 1`) of a `use` argument
+/// list that has positionals into its import tags: only the positionals
+/// reach the module's `sub EXPORT`, as in rakudo. A list of pairs alone is
+/// left as it is (`use Test::More tests => 1`).
+// Cost: O(n), n = the arguments.
+fn split_use_argument_pairs(items: &mut Vec<Expr>, use_tags: &mut Vec<String>) {
+    let pair_key = |expr: &Expr| match expr {
+        Expr::Binary {
+            left,
+            op: crate::token_kind::TokenKind::FatArrow,
+            ..
+        } => match left.as_ref() {
+            Expr::Literal(key) => match key.view() {
+                crate::value::ValueView::Str(key) => Some(key.to_string()),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    };
+    if items.iter().all(|item| pair_key(item).is_some()) {
+        return;
+    }
+    items.retain(|item| match pair_key(item) {
+        Some(key) => {
+            use_tags.push(key);
+            false
+        }
+        None => true,
+    });
 }

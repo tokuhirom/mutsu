@@ -257,6 +257,13 @@ pub(crate) fn unit_declares_name(name: &str) -> bool {
 
 pub(crate) use stmt::simple::begin_scope_vars::ScopeVarReach;
 
+/// The name and type of the typed variable a bare `BEGIN my T $x = EXPR`
+/// declares, when the declaration is plain but for its type (ADR-20414).
+// Cost: O(t), t = length of the type name, besides a copy of `stmt`.
+pub(crate) fn begin_declared_typed_var(stmt: &crate::ast::Stmt) -> Option<(String, String)> {
+    stmt::simple::begin_at_parse::begin_declared_typed_var(stmt)
+}
+
 /// A typed scalar's container in its static state, as a parse-time `BEGIN`
 /// sees it: a Scalar holding the type object `ty`, constrained to it.
 // Cost: O(1).

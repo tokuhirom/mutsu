@@ -287,18 +287,6 @@ impl Interpreter {
         // `as_str`, not `resolve`: see `native_method_0arg`. An owned copy of
         // an already-`&'static str` per native method call.
         let method_name: &str = method_sym.as_str();
-        // `.REPR` / `.WHERE` on a NativeCall handle. Telling a `nativecast`ed
-        // CStruct/CUnion/CArray from an ordinary instance needs the class
-        // registry, so the pure native path cannot answer these — and it must
-        // not be allowed to: its `.WHERE` is an identity hash, and a module that
-        // trusted an honest `.REPR` would go on to *dereference* that hash.
-        // (Measured: doing this the other way round segfaults.)
-        if args.is_empty()
-            && matches!(method_name, "REPR" | "WHERE")
-            && let Some(v) = self.try_native_handle_repr_where(target, method_name)
-        {
-            return Some(Ok(v));
-        }
         // Eager list operations cannot run on a lazy/infinite source: throw
         // X::Cannot::Lazy instead of hanging while the native impl materializes
         // it (matches raku).

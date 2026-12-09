@@ -162,6 +162,13 @@ impl Interpreter {
         if is_ast_unit_parse() && declares.iter().any(|name| name.starts_with('&')) {
             return not_taken("a Str.AST unit declares a code variable");
         }
+        // A typed one (`BEGIN my Int $x = EXPR`) starts from its typed
+        // container, which checks what `EXPR` gives as the declaration does.
+        let declared_type = if declares.is_empty() {
+            None
+        } else {
+            Self::begin_declared_type(begin)
+        };
         // The names the run assigns them under (a code element's alias).
         let declares_run: Vec<String> = declares.iter().map(|name| Self::declared_run_name(name)).collect();
         // A nested one reaches the plain `my` variables of the scopes around
@@ -493,7 +500,15 @@ impl Interpreter {
                 && (unit.inner_names.iter().any(|inner| inner == name)
                     || declares_run.iter().any(|var| var == name))
         };
-        let copies: Vec<String> = pad_vars.iter().filter(|name| scope_copy(name)).cloned().collect();
+        // A nested declaring one's replay is the declaration alone: it does
+        // not bind the unit variables it reached to the containers it ran
+        // against, so a closure it leaves must not capture one either.
+        let declaring_nested = program_nested && !declares_run.is_empty();
+        let copies: Vec<String> = pad_vars
+            .iter()
+            .filter(|name| scope_copy(name) || (declaring_nested && !declares_run.contains(name)))
+            .cloned()
+            .collect();
         if !copies.is_empty()
             && let Stmt::Phaser { body, .. } = begin
             && crate::runtime::begin_prologue::closure_captures_any(body, &copies)
@@ -506,7 +521,9 @@ impl Interpreter {
         let saved: Vec<(String, Option<Value>)> = pad_vars
             .iter()
             .map(|name| {
-                let left = if program_nested && declares_run.iter().any(|var| var == name) {
+                let left = if let Some(ty) = declared_type.as_deref().filter(|_| declares_run.contains(name)) {
+                    Some(self.typed_begin_start(name, ty))
+                } else if program_nested && declares_run.iter().any(|var| var == name) {
                     None
                 } else if (nested && !program_nested) || scope_copy(name) {
                     match scope_var(name) {

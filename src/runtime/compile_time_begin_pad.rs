@@ -217,7 +217,7 @@ impl Interpreter {
         match body.as_slice() {
             [Stmt::VarDecl {
                 name,
-                type_constraint: None,
+                type_constraint,
                 is_state: false,
                 is_our: false,
                 is_dynamic: false,
@@ -226,7 +226,9 @@ impl Interpreter {
                 bind: None,
                 constant: None,
                 ..
-            }] if *has_initializer || (uninitialized_ok && marks.is_plain()) => {
+            }] if (type_constraint.is_none() || Self::begin_declared_type(begin).is_some())
+                && (*has_initializer || (uninitialized_ok && marks.is_plain())) =>
+            {
                 vec![name.clone()]
             }
             [Stmt::Ast(node)] => match node.as_ref() {
@@ -241,19 +243,37 @@ impl Interpreter {
         }
     }
 
+    /// The type of the variable `begin` declares, when it is a bare `BEGIN
+    /// my T $x = EXPR` plain but for a core type or a class the parse
+    /// composed (`my Int $x`, `my uint8 @a`): the run starts it from its
+    /// typed container, so what `EXPR` gives is checked against it as the
+    /// declaration checks it (ADR-20414).
+    // Cost: O(t), t = length of the type name.
+    pub(super) fn begin_declared_type(begin: &Stmt) -> Option<String> {
+        let Stmt::Phaser { bare: true, body, .. } = begin else {
+            return None;
+        };
+        match body.as_slice() {
+            [decl @ Stmt::VarDecl { type_constraint: Some(_), .. }] => {
+                crate::parser::begin_declared_typed_var(decl).map(|(_, ty)| ty)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether `begin` is a bare `BEGIN` of one variable declaration (`BEGIN
     /// my $x = EXPR`), the shape a nested one declares into its own scope
     /// with (ADR-20414).
+    // A code variable counts (`BEGIN my &f = { ... }`): its replay holds the
+    // routine as a `RakuAST::Literal`.
     // TODO: a nested `BEGIN my ($a, @b) = EXPR` too, once the scope table
-    // notes a destructuring declaration's variables; and a code variable
-    // (`BEGIN my &f = ...`), whose replay of a literal routine the RakuAST
-    // frontend does not lower in a nested scope yet.
+    // notes a destructuring declaration's variables.
     // Cost: O(1).
     pub(super) fn begin_declares_one_var(begin: &Stmt) -> bool {
         matches!(
             begin,
             Stmt::Phaser { bare: true, body, .. }
-                if matches!(body.as_slice(), [Stmt::VarDecl { name, .. }] if !name.starts_with('&'))
+                if matches!(body.as_slice(), [Stmt::VarDecl { .. }])
         )
     }
 
