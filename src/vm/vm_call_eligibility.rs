@@ -211,6 +211,8 @@ impl Interpreter {
         pd.named_alias
             && pd.type_constraint.is_none()
             && pd.default.is_none()
+            // `:x($r) ($a, $b)` also destructures the value.
+            && pd.outer_sub_signature.is_none()
             && pd.sub_signature.as_ref().is_some_and(|sub| {
                 sub.len() == 1
                     && sub.iter().all(|p| {

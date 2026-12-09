@@ -5,7 +5,7 @@ use Test;
 # repeat call -- the one a call site's cache routes to the light path -- is
 # checked against the first.
 
-plan 14;
+plan 15;
 
 sub foo(:color(:$colour)) { $colour + 1 }
 is (foo(:color(1)) xx 2).join(','), '2,2', 'the outer key binds the leaf';
@@ -45,3 +45,7 @@ is (mixed(:a<z>) xx 2).join(','), 'z 3,z 3', 'a rename next to a typed default';
 
 throws-like { foo(:shade(1)) }, Exception, message => /'Unexpected named argument'/,
     'an unknown named argument is still rejected';
+
+sub outer-destructure(:x($r) ($a, $b)) { "$a-$b" }
+is (outer-destructure(x => (1, 2)) xx 2).join(','), '1-2,1-2',
+    'a rename with a trailing sub-signature still destructures';
