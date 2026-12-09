@@ -355,10 +355,7 @@ fn plain_our_var_decl_name(stmt: &Stmt) -> Option<&String> {
     else {
         return None;
     };
-    // TODO: an `our %h` too, once a hash element store through a routine the
-    // loader installed reaches the pad's hash rather than a copy of it (the
-    // same store on a `my %h` loses its write today, #20485).
-    if super::statement_package().is_some() || name.starts_with('%') {
+    if super::statement_package().is_some() {
         return None;
     }
     let mut mine = stmt.clone();
