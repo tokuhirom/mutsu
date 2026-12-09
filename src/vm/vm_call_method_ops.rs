@@ -1690,20 +1690,6 @@ impl Interpreter {
             return Ok(());
         }
 
-        // `Any.map` takes a Junction as one item instead of threading its
-        // invocant over each eigenstate.
-        if method == "map" && matches!(target.view(), ValueView::Junction { .. }) {
-            if let Some(result) = self.maybe_autothread_method_args(&target, method, &args)? {
-                self.stack.push(result);
-                self.drain_and_reconcile_after_cached_call(code);
-                return Ok(());
-            }
-            let result = self.dispatch_map_method(target.clone(), args.clone())?;
-            self.stack.push(result);
-            self.drain_and_reconcile_after_cached_call(code);
-            return Ok(());
-        }
-
         // Junction auto-threading for method arguments:
         // If any method arg is a Junction, auto-thread over it.
         if let Some(result) = self.maybe_autothread_method_args(&target, method, &args)? {
