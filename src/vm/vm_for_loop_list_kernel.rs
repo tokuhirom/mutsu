@@ -23,6 +23,7 @@ use super::vm_control_ops::ForLoopSpec;
 use super::vm_loop_kernel::LoopOutcome;
 use super::vm_loop_kernel_types::{ListKind, LoopShape, LoopVar};
 use super::*;
+use crate::opcode::OpCode;
 
 /// Lists shorter than this are not worth a kernel entry: the entry reads and
 /// writes back every carried slot.
@@ -115,6 +116,57 @@ impl Interpreter {
             },
         )
     }
+}
+
+impl Interpreter {
+    /// [`Self::try_list_loop_kernel`] for a loop that iterates a plain Array
+    /// in place (`ForItemIter::Live`): the kernel reads the array's own items,
+    /// with no copy, when the region cannot change any array -- no positional
+    /// store, no push, no by-name element store and no sub call -- so the
+    /// items it holds are the ones the generic loop would read, one by one, at
+    /// each iteration (#7549). A bail resumes the live loop at its index.
+    // Cost: O(b) to scan the region, b = its ops, plus the list kernel's.
+    pub(super) fn try_live_list_loop_kernel(
+        &mut self,
+        code: &CompiledCode,
+        spec: &ForLoopSpec,
+        array: &Value,
+        body_start: usize,
+        loop_end: usize,
+        compiled_fns: &CompiledFns,
+    ) -> Result<Option<usize>, RuntimeError> {
+        // Another thread could restructure the array under the kernel.
+        if crate::value::container_lock::multi_mutator_threads_live()
+            || region_may_change_an_array(code, body_start, loop_end)
+        {
+            return Ok(None);
+        }
+        let ValueView::Array(items, _) = array.view() else {
+            return Ok(None);
+        };
+        // `items` is a handle on the node, which keeps it alive for the run.
+        self.try_list_loop_kernel(code, spec, &items, body_start, loop_end, compiled_fns)
+    }
+}
+
+/// Whether an op the loop kernel admits in `code.ops[start..end]` can write an
+/// array: a positional element store, a push, a by-name (captured) element
+/// store, or a sub call into a sub kernel.
+// Cost: O(b), b = end - start.
+fn region_may_change_an_array(code: &CompiledCode, start: usize, end: usize) -> bool {
+    code.ops.get(start..end).is_none_or(|ops| {
+        ops.iter().any(|op| {
+            matches!(
+                op,
+                OpCode::IndexAssignLocal {
+                    is_positional: true,
+                    ..
+                } | OpCode::ArrayPush { .. }
+                    | OpCode::IndexAssignExprNamed { .. }
+                    | OpCode::CallFunc { .. }
+            )
+        })
+    })
 }
 
 /// A one-item-per-iteration loop over its implicit topic or one slot-only
