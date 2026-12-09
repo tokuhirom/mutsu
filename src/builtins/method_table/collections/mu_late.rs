@@ -39,8 +39,8 @@ pub(super) static ROWS: &[MethodRow] = &[
     late!("Mu", "put", 0, LATE, put),
     late!("Mu", "note", 0, LATE, note),
     late!("Mu", "return-rw", 0, LATE, return_rw),
-    late!("Mu", "can", 1, LATE, can),
-    late!("Mu", "does", 1, LATE, does),
+    late!("Mu", "can", 1, LATE.or(RowFlags::MIXIN_SELF), can),
+    late!("Mu", "does", 1, LATE.or(RowFlags::MIXIN_SELF), does),
     late!(
         "Any",
         "are",
@@ -96,6 +96,10 @@ fn return_rw(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answe
 /// `Mu.can($name)`: the methods of that name the receiver's MRO provides.
 // Cost: O(m), m = classes in the receiver's MRO.
 fn can(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    // A mixin answers with its roles' methods too.
+    if let Some(found) = i.mixin_can(t, &args[0]) {
+        return Some(Ok(found));
+    }
     let name = args[0].to_string_value();
     Some(Ok(Value::array(i.collect_can_methods(t, &name))))
 }
@@ -104,6 +108,10 @@ fn can(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
 /// object, a string or an instance.
 // Cost: O(m), m = classes and roles in the receiver's type.
 fn does(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    // A mixin does the roles and enum values mixed into it.
+    if let Some(does) = i.mixin_does(t, &args[0]) {
+        return Some(Ok(does));
+    }
     let type_name = match args[0].view() {
         ValueView::Package(name) => name.resolve(),
         ValueView::Str(name) => name.to_string(),

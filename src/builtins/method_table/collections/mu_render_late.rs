@@ -41,7 +41,9 @@ pub(super) static ROWS: &[MethodRow] = &[
         "Mu",
         "isa",
         1,
-        LATE.or(RowFlags::ANY_ARGS).or(RowFlags::JUNCTION_ARGS),
+        LATE.or(RowFlags::ANY_ARGS)
+            .or(RowFlags::JUNCTION_ARGS)
+            .or(RowFlags::MIXIN_SELF),
         isa
     ),
     late!("Mu", "REPR", 0, LATE, repr),
@@ -93,6 +95,10 @@ fn perl(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 
 // Cost: O(s + m), s = subset chain length, m = MRO length.
 fn isa(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    // A mixin is never the bare role mixed into it.
+    if let Some(isa) = i.mixin_isa(t, args.first()?) {
+        return Some(Ok(isa));
+    }
     i.mu_isa_late(t, args.first()?).map(Ok)
 }
 
