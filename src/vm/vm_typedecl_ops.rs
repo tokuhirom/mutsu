@@ -723,9 +723,30 @@ impl Interpreter {
                 &mapped_parents,
                 &mapped_hidden_parents,
             );
-            let reuse_site = site_stamp
-                .as_ref()
-                .is_some_and(|stamp| self.class_site_is_registered(&storage_name, stamp));
+            // A lexical class the program's parse composed under this site
+            // key (ADR-20414; ADR-0047 D1) is that class: it is kept like a
+            // re-entered site, and its first real entry gives its methods the
+            // bodies the unit compiled in place, which close over this frame
+            // (ADR-19959 §2.2).
+            let parse_composed = *is_lexical
+                && !self.dispatch.parse_composed_packages.is_empty()
+                && self
+                    .dispatch
+                    .parse_composed_packages
+                    .contains(&Symbol::intern(&storage_name))
+                && self.has_class(&storage_name);
+            if parse_composed && !is_hoisted_shell {
+                self.dispatch
+                    .parse_composed_packages
+                    .remove(&Symbol::intern(&storage_name));
+                if self.adopt_unit_compiled_methods(&storage_name, method_decls, compiled_fns) {
+                    self.registry_mut().bump_method_generation();
+                }
+            }
+            let reuse_site = parse_composed
+                || site_stamp
+                    .as_ref()
+                    .is_some_and(|stamp| self.class_site_is_registered(&storage_name, stamp));
             let modifiers = crate::runtime::ClassDeclModifiers {
                 class_is_rw: *class_is_rw,
                 is_hidden: *is_hidden,

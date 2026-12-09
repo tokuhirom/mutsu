@@ -617,8 +617,12 @@ fn stmt_list_inner(
                 {
                     let action = matches!(decl, Stmt::ClassDecl { .. })
                         && crate::compile_time_loader::take_declarator_action(&name.resolve());
+                    // A lexical class composes in a block or a routine too:
+                    // it registers under its declaration-site key, which no
+                    // other declaration shares (ADR-0047 D1, ADR-20414).
+                    let lexical_site = super::simple::lexical_class_site_key(decl);
                     let declarative = !action
-                        && !super::simple::in_nested_scope()
+                        && (lexical_site.is_some() || !super::simple::in_nested_scope())
                         && super::simple::composes_at_parse(decl);
                     let composed = if action || declarative {
                         // A declarative package needs none of the unit's
@@ -649,6 +653,18 @@ fn stmt_list_inner(
                     } else {
                         false
                     };
+                    // A parse-time `BEGIN` of this scope reaches a composed
+                    // lexical class; one the parse did not compose hides an
+                    // outer one of its name.
+                    if let Stmt::ClassDecl {
+                        is_lexical: true, ..
+                    } = decl
+                    {
+                        super::simple::note_composed_lexical_type(
+                            &name.resolve(),
+                            lexical_site.filter(|_| composed).unwrap_or_default(),
+                        );
+                    }
                     // A package this parse did not compose may run a custom
                     // HOW's compose, a trait, a role body or a role argument
                     // when the unit runs. Do not let a later package or BEGIN
