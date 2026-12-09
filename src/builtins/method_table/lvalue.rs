@@ -69,6 +69,24 @@ pub(crate) static ROWS: &[LvalueRow] = &[
     row!("Any", "tail", Interpreter::lvalue_tail),
     row!("Cool", "substr-rw", Interpreter::lvalue_substr_rw),
     row!("Buf", "subbuf-rw", Interpreter::lvalue_subbuf_rw),
+    row!(
+        "Attribute",
+        "get_value",
+        Interpreter::lvalue_attribute_get_value
+    ),
+    row!(
+        "CompUnit::Repository::Installation",
+        "next-repo",
+        Interpreter::lvalue_repo_next_repo
+    ),
+    row!(
+        "CompUnit::Repository::FileSystem",
+        "next-repo",
+        Interpreter::lvalue_repo_next_repo
+    ),
+    row!("Variable", "var", Interpreter::lvalue_variable_var),
+    row!("IO::Path", "SPEC", Interpreter::lvalue_io_path_spec),
+    row!("IO::Path", "CWD", Interpreter::lvalue_io_path_cwd),
 ];
 
 /// Run the first lvalue row of `method` along the receiver's owners (an

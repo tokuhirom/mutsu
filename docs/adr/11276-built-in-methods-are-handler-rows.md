@@ -6710,3 +6710,34 @@ immutable `Blob` was handed to `assign_subbuf_rw` by the arm; it now finds no
 row and raises `X::Method::NotFound`, as Rakudo does (the test pins it).
 Finding filed: #20661 (`@a.first(no match) = v` and `(1,2,3).head = v` are
 silent no-ops where Rakudo throws `X::Assignment::RO`).
+### 9.241 Slice 6: lvalue rows for meta-object receivers (2026-12-09)
+
+`refactor/11276-lvalue-rows-meta` moves the last four by-name arms that §9.239
+left in `assign_method_lvalue_with_values` for want of an owner walk into
+lvalue rows, stored in `runtime/methods_lvalue_meta.rs`:
+
+- `Attribute.get_value($obj) = $v` → `set_value` (row on `Attribute`);
+- `$repo.next-repo = $other` (rows on `CompUnit::Repository::Installation`
+  and `::FileSystem`). The arm also matched an instance carrying the
+  `REPO_SUBCLASS` marker; a user subclass now reaches the row through its MRO,
+  which is what the marker stood in for;
+- `Variable.var = $v` inside a trait handler (row on `Variable`; a `Variable`
+  with a role mixed in reaches it through its class);
+- `IO::Path.SPEC = ...` / `.CWD = ...`, the `X::Assignment::RO` refusal (rows
+  on `IO::Path`, declining a subclass, which may declare its own `rw`
+  accessor of that name).
+
+§9.239 kept these arms because they sat above the raw-invocant and CStruct
+gates. Neither gate serves these names: the raw-invocant gate needs a
+raw-invocant declaration and the CStruct store needs a registered CStruct
+class, which none of these owners is; and the rows run after the
+decontainerizing chokepoint, which the `SPEC`/`CWD` arm needed for an invocant
+read through an `rw` attribute. Behaviour is unchanged, checked against Rakudo
+and pinned in `t/vm/binding/lvalue-meta-rows.t` (including the dynamic-name
+spelling `$obj."$m"() = $v`).
+
+What stays by name in the lvalue path: `AT-POS`/`AT-KEY` (they are the
+`ASSIGN-POS`/`ASSIGN-KEY` protocol, not a method's own store), the
+raw-invocant `substr-rw` branch (it takes the boxed container, before the
+chokepoint), and `hash`/`list`/`array` (the aggregate store of a raw
+parameter).
