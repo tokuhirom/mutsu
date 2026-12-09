@@ -11,6 +11,7 @@ pub(crate) mod attribute;
 mod class_how;
 mod class_how_buildplan;
 mod ctor_late;
+pub(crate) use ctor_late::is_constructor_name;
 mod enum_how;
 mod grammar;
 pub(in crate::builtins::method_table) mod mu_answers;
