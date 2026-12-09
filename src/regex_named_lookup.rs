@@ -166,22 +166,25 @@ pub(super) fn split_regex_arg_list(args: &str) -> Vec<String> {
     parts
 }
 
-/// Whether the `:` at byte `i` of a subrule target begins a colonpair of the
-/// rule's own name rather than an argument list. Raku's `deflongname` takes
+/// Whether the `:` at byte `i` of a subrule target begins the bare `:ident`
+/// colonpairs that end the rule's own name, rather than an argument list. Raku's `deflongname` takes
 /// `name:ident` (no space either side, as in `<statement:if>` naming a proto
 /// candidate) as one name; only `<name: args>` with the colon set off from
 /// what follows passes arguments.
-// Cost: O(1).
+// Cost: O(n), n = length of the text after the colon.
 pub(crate) fn colon_extends_name(text: &str, i: usize) -> bool {
     let prev_is_name_char = text[..i]
         .chars()
         .next_back()
         .is_some_and(|c| c.is_alphanumeric() || c == '_');
-    let next_starts_ident = text[i + 1..]
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '_');
-    prev_is_name_char && next_starts_ident
+    // Only bare `:ident` parts up to the end: `<value:sym<number>>` keeps its
+    // own `:sym<…>` handling, and `<name:a, b>` is not a name.
+    let tail_is_bare_colonpairs = text[i + 1..].split(':').all(|part| {
+        let mut chars = part.chars();
+        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+    });
+    prev_is_name_char && tail_is_bare_colonpairs
 }
 
 /// The byte offset of the first `:` that extends a plain subrule name with a
