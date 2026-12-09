@@ -114,4 +114,54 @@ impl Interpreter {
         );
         Ok(Some(pun_name))
     }
+
+    /// Make the class under construction inherit from `pun_name`, the pun of
+    /// the plain role its header names with `is` (`class C is R`, #20633):
+    /// the header's `R` parent becomes the pun class. A hidden role
+    /// (`role R is hidden`) hides its pun, and with it the pun's roles.
+    // Cost: O(p), p = the class's header parents.
+    pub(super) fn inherit_role_pun(
+        &mut self,
+        cx: &mut super::registration_class_compose::RoleCompositionCx<'_>,
+        parent: &str,
+        resolved_parent: &str,
+        pun_name: &str,
+    ) {
+        let parents = &mut cx.class_def.parents;
+        if let Some(slot) = parents
+            .iter_mut()
+            .find(|p| p.as_str() == parent || p.as_str() == resolved_parent)
+        {
+            *slot = pun_name.to_string();
+        } else if !parents.iter().any(|p| p == pun_name) {
+            parents.push(pun_name.to_string());
+        }
+        let role_is_hidden = Self::plain_role_pun_source(pun_name).is_some_and(|role| {
+            self.registry()
+                .roles
+                .get(role)
+                .is_some_and(|role_def| role_def.is_hidden)
+        });
+        if role_is_hidden {
+            self.registry_mut()
+                .hidden_classes
+                .insert(pun_name.to_string());
+        }
+        // `class C hides R` hides the pun from `C` alone.
+        let hidden_here = {
+            let reg = self.registry();
+            reg.is_hidden_defer_parent(cx.name, parent)
+                || reg.is_hidden_defer_parent(cx.name, resolved_parent)
+        };
+        if hidden_here {
+            let mut reg = self.registry_mut();
+            let mut set = reg
+                .hidden_defer_parents
+                .get(cx.name)
+                .cloned()
+                .unwrap_or_default();
+            set.insert(pun_name.to_string());
+            reg.hidden_defer_parents.insert(cx.name.to_string(), set);
+        }
+    }
 }

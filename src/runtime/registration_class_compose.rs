@@ -203,6 +203,20 @@ impl Interpreter {
                             || resolved.split_once('[').map_or(resolved.as_str(), |(b, _)| b)
                                 == base_role_name
                     });
+                // `class C is R` with a plain role puns `R` and inherits from
+                // the pun, as rakudo does: the pun and `C` each own their
+                // attributes (`has $.x` in both is no duplicate), and `C`'s
+                // methods override the pun's, reaching them via `callsame`
+                // (#20633). A parameterized `is R[...]` still composes.
+                if is_punned
+                    && resolved.1.is_empty()
+                    && !resolved_parent_name.contains('[')
+                    && Self::plain_role_pun_source(cx.name).is_none()
+                    && let Some(pun_name) = self.ensure_plain_role_pun_class(base_role_name)?
+                {
+                    self.inherit_role_pun(cx, parent, &resolved_parent_name, &pun_name);
+                    continue;
+                }
                 self.compose_role_into_class(
                     cx,
                     &resolved_parent_name,
