@@ -2988,6 +2988,10 @@ fn is_simple_subrule_name(name: &str) -> bool {
 /// Keep the alias side restricted to `is_simple_subrule_name`: Rakudo rejects
 /// a long name on the alias side, while the called rule may be qualified.
 fn is_subrule_name(name: &str) -> bool {
+    // `<statement:if>`: a name extended by bare `:ident` colonpairs.
+    if crate::regex_named_lookup::name_colonpair_start(name).is_some() {
+        return true;
+    }
     !name.is_empty()
         && crate::qualified::segments(crate::symbol::Symbol::intern(name))
             .iter()
@@ -3033,6 +3037,9 @@ pub(crate) fn parse_subrule_target(source: &str) -> Option<(String, Option<Box<S
             return None;
         }
         if source[index + ch.len_utf8()..].starts_with(':') {
+            return None;
+        }
+        if crate::regex_named_lookup::colon_extends_name(source, index) {
             return None;
         }
         Some(index)

@@ -7023,6 +7023,43 @@ variable (an array element, a call result) writes through.
 **Found, not fixed**: `subbuf-rw` accepts a `WhateverCode` start where Rakudo
 dies ([#20726](https://github.com/tokuhirom/mutsu/issues/20726)).
 
+### 9.248 Slice 6: a quant hash's object elements render through rows, without merging (2026-12-09)
+
+`fix/11276-quanthash-element-render`. A `Set`/`Bag`/`Mix` holding an object
+element renders it through the element's own `Str` (`Setty.Str`) or `gist`
+(`Baggy.Str`, `Mixy.Str`, every `.gist`). The pure rows decline such a
+receiver (`render::quant_gist`, `Mu.Str`), and a by-name arm of
+`call_method_with_values_inner` (`Str | Stringy | gist`) took the call: it
+rebuilt the quant hash with each object element replaced by the string its
+method answered, then rendered the rebuilt value. Two distinct elements that
+render alike collapsed into one weighted entry: `bag(E.new, E.new).Str` was
+`e(2)` where Rakudo answers `e e`.
+
+- `value::quanthash_render` holds the one layout of a quant hash's `Str` and
+  `gist` (`quanthash_str_with`, `quanthash_gist_with`), with the element's
+  rendering supplied by the caller. `Value::to_string_value` and
+  `gist::setbagmix_gist_named` pass the pure renders.
+- `Interpreter::resolve_quanthash_element_stringifiers` renders each object
+  element through its method into a table keyed by store key and hands the
+  layout that table; the result is the text. Its other callers (prefix `~`,
+  interpolation, `say`, string coercion) get the same text as before for one
+  element, and the two-entry answer for alike elements.
+- `method_table/collections/quanthash_text_twins.rs` registers `Str` and
+  `gist` interpreter twins on the six quant hash owners, behind the pure rows;
+  each declines a receiver that needs no dispatch. `Stringy` is `Mu`'s, which
+  calls `Str` (Rakudo declares no quant hash `Stringy`; the oracle test
+  `rows_are_declared_by_rakudo` holds that). The arm is deleted.
+
+**Behaviour change** toward Rakudo: alike-rendering distinct elements stay
+distinct in `Str` and `gist`. Pinned in
+`t/collections/set-bag-mix/quanthash-object-element-text-rows.t` (every route:
+method, dynamic name, prefix `~`, interpolation), which passes under Rakudo
+too.
+
+**Found, not fixed**: an object inside a `Pair` element and a quant hash with
+a role mixed in still render the object's default name
+([#20695](https://github.com/tokuhirom/mutsu/issues/20695)).
+
 ### 9.258 Slice 6: `Match.make` needs no `CallMethodMut` intercept (2026-12-09)
 
 `refactor/11276-match-make-intercept`. `CallMethodMut` answered `make` on a

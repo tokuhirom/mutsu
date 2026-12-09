@@ -39,7 +39,9 @@ pub(super) fn name_colonpairs(args: &SubruleArgs) -> Option<RakuAstField> {
 /// name without colonpairs. The inverse of [`name_colonpairs`].
 // Cost: O(k), k = length of the adverb text.
 pub(super) fn args_from_name(name: &RakuAstNode) -> Result<Option<SubruleArgs>, RuntimeError> {
-    if !name.fields.iter().any(|f| f.name == Some("colonpairs")) {
+    if !name.fields.iter().any(|f| f.name == Some("colonpairs"))
+        || true_colonpair_suffix(name)?.is_some()
+    {
         return Ok(None);
     }
     let [pair] = list_field(name, "colonpairs")? else {
@@ -78,4 +80,51 @@ pub(super) fn args_from_name(name: &RakuAstNode) -> Result<Option<SubruleArgs>, 
         colonpair_trues: vec![false],
         colonpair_falses: vec![false],
     }))
+}
+
+/// `<statement:if>`: a name extended by bare `:ident` colonpairs, as Raku's
+/// `deflongname` reads it (`Name(Simple("statement"), colonpairs =>
+/// (ColonPair::True("if"),))`). mutsu's regex tree keeps the whole
+/// `statement:if` as the subrule name; this splits it into the base name and
+/// the colonpair keys, or `None` when it has no such colonpair.
+// Cost: O(n), n = length of the name.
+pub(super) fn split_true_colonpairs(name: &str) -> Option<(&str, Vec<&str>)> {
+    let colon = crate::regex_named_lookup::name_colonpair_start(name)?;
+    let keys: Vec<&str> = name[colon + 1..].split(':').collect();
+    Some((&name[..colon], keys))
+}
+
+/// The `colonpairs` field for the `ColonPair::True` keys of
+/// [`split_true_colonpairs`].
+// Cost: O(k), k = keys.
+pub(super) fn true_colonpairs(keys: &[&str]) -> Vec<Value> {
+    keys.iter()
+        .map(|key| {
+            Value::rakuast(Box::new(RakuAstNode {
+                origin: Default::default(),
+                class: RakuAstClass::ColonPairTrue,
+                fields: vec![leaf_field(None, Value::str((*key).to_string()))],
+            }))
+        })
+        .collect()
+}
+
+/// The `:key` suffix a name's `ColonPair::True` colonpairs stand for (the
+/// inverse of [`split_true_colonpairs`]), or `None` when the name has no
+/// colonpairs or any colonpair that is not a bare `ColonPair::True`.
+// Cost: O(k), k = colonpairs.
+pub(super) fn true_colonpair_suffix(name: &RakuAstNode) -> Result<Option<String>, RuntimeError> {
+    if !name.fields.iter().any(|f| f.name == Some("colonpairs")) {
+        return Ok(None);
+    }
+    let mut suffix = String::new();
+    for pair in list_field(name, "colonpairs")? {
+        let pair = rakuast_node_of(pair).ok_or_else(|| unsupported(name))?;
+        if pair.class != RakuAstClass::ColonPairTrue {
+            return Ok(None);
+        }
+        suffix.push(':');
+        suffix.push_str(&positional_leaf(pair)?.to_string_value());
+    }
+    Ok(Some(suffix))
 }

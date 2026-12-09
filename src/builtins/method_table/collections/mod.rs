@@ -15,6 +15,7 @@ pub(crate) mod any_collection;
 pub(crate) mod any_enum_views;
 pub(crate) mod any_interp;
 mod any_interp_twins;
+mod quanthash_text_twins;
 pub(crate) use any_interp_twins::PREEMPTIVE_ROWS as ANY_PREEMPTIVE_ROWS;
 pub(crate) mod any_list_hash;
 mod any_list_late;
@@ -133,6 +134,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
 /// lives.
 pub(super) static LATE_FAMILIES: &[&[MethodRow]] = &[
     any_interp_twins::ROWS,
+    quanthash_text_twins::ROWS,
     composed_roles::ROWS,
     composed_real::BRIDGED_ROWS,
     composed_real::OWN_ROWS,

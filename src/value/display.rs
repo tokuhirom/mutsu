@@ -793,61 +793,12 @@ impl Value {
                 }
             }
             ValueView::Complex(r, i) => format_complex(r, i),
-            ValueView::Set(s, _) => {
-                // Store keys are `.WHICH` strings — render the element objects
-                // (guarded: a self-referential SetHash must not recurse).
-                let ptr = crate::gc::Gc::as_ptr(&s) as usize;
-                with_quanthash_render_guard(ptr, || {
-                    let mut keys: Vec<String> =
-                        s.iter().map(|k| s.typed_key(k).to_string_value()).collect();
-                    keys.sort();
-                    keys.join(" ")
-                })
-                .unwrap_or_else(|| "...".to_string())
-            }
-            // A `Bag`/`Mix` renders each element by its `gist` (`Baggy.Str`:
-            // `bag(a => 1).Str` is `a => 1`, `bag($[1, 2]).Str` is `[1 2]`), a
-            // `Set` by its `Str`.
-            ValueView::Bag(b, _) => {
-                let ptr = crate::gc::Gc::as_ptr(&b) as usize;
-                with_quanthash_render_guard(ptr, || {
-                    let mut keys: Vec<(String, &num_bigint::BigInt)> = b
-                        .iter()
-                        .map(|(k, v)| (crate::value::gist::gist_value(&b.typed_key(k)), v))
-                        .collect();
-                    keys.sort_by_key(|(k, _)| k.clone());
-                    keys.iter()
-                        .map(|(k, v)| {
-                            if **v == num_bigint::BigInt::from(1) {
-                                k.clone()
-                            } else {
-                                format!("{}({})", k, v)
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .unwrap_or_else(|| "...".to_string())
-            }
-            ValueView::Mix(m, _) => {
-                let ptr = crate::gc::Gc::as_ptr(&m) as usize;
-                with_quanthash_render_guard(ptr, || {
-                    let mut keys: Vec<(String, &crate::value::MixWeight)> = m
-                        .iter()
-                        .map(|(k, v)| (crate::value::gist::gist_value(&m.typed_key(k)), v))
-                        .collect();
-                    keys.sort_by_key(|(k, _)| k.clone());
-                    keys.iter()
-                        .map(
-                            |(k, v)| match crate::value::mix_weight_render((**v).clone()) {
-                                Some(w) => format!("{}({})", k, w),
-                                None => k.clone(),
-                            },
-                        )
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .unwrap_or_else(|| "...".to_string())
+            // A `Set` renders each element by its `Str`, a `Bag`/`Mix` by its
+            // `gist` (`Baggy.Str`: `bag(a => 1).Str` is `a => 1`).
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+                let mut elem = crate::value::quanthash_render::default_str_elem(self);
+                crate::value::quanthash_render::quanthash_str_with(self, &mut elem)
+                    .unwrap_or_default()
             }
             // Pair `.Str` is `key.Str ~ "\t" ~ value.Str`; an undefined type-object
             // value stringifies to "" in Str context (raku warns + empty), NOT to

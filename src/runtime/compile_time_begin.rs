@@ -124,18 +124,15 @@ impl Interpreter {
         if !is_program_parse() && !is_ast_unit_parse() && !is_eval_parse() {
             return BeginOutcome::NotTaken;
         }
-        // Nested EVAL BEGINs keep their existing prologue path. Unlike a
-        // top-level EVAL BEGIN, their lexical scopes cannot be handed back
-        // through the unit-level replay.
         let nested = unit.nested;
-        if nested && is_eval_parse() {
-            return not_taken("a nested BEGIN of an EVAL unit");
-        }
+        // An `EVAL` unit's nested one reaches what a `Str.AST` unit's does:
+        // the variables of the scopes around it, through parse-time copies,
+        // and the caller's, by name (ADR-18342 amendment 1).
         // The program's nested one (in a routine, a block, a package body)
         // reaches only the unit's own variables that no enclosing scope
         // shadows, through their unit-pad containers; its replay, a `BEGIN`
         // where it stood, is lifted to the unit's prologue (ADR-20166).
-        let program_nested = nested && !is_ast_unit_parse();
+        let program_nested = nested && !is_ast_unit_parse() && !is_eval_parse();
         let uses = unit.uses;
         let imports_name = |use_stmt: &Stmt, name: &str| {
             matches!(use_stmt, Stmt::Use { imports, .. } if imports.iter().any(|i| i == name))
@@ -312,7 +309,7 @@ impl Interpreter {
         // around it declares.
         let package_var = |name: &str| {
             unit.no_strict
-                && is_program_parse()
+                && (is_program_parse() || is_eval_parse() || is_ast_unit_parse())
                 && parsing_packages.is_empty()
                 && !unit.inner_names.iter().any(|inner| inner == name)
                 && Self::is_no_strict_auto_name(name)
@@ -395,6 +392,23 @@ impl Interpreter {
             || closed.package_vars.iter().any(|name| crate::parser::unit_declares_var(name))
         {
             return not_taken("the unit provides a name it uses as a core or imported one");
+        }
+        // An `EVAL` unit's nested one leaves what it wrote in a variable of a
+        // scope around it to its replay, which the prologue's lifting makes
+        // the variable's static value (ADR-0134). A variable of the unit's
+        // top level is a parse-time copy, not a container the unit adopts, so
+        // the replay would bind the bare value and make the variable
+        // read-only.
+        // TODO: give an `EVAL` unit's top-level variables unit-pad containers,
+        // as the program's are (ADR-20166 §2.1), so these run too.
+        if nested
+            && is_eval_parse()
+            && closed
+                .unit_vars
+                .iter()
+                .any(|name| !unit.inner_names.iter().any(|inner| inner == name))
+        {
+            return not_taken("a nested BEGIN of an EVAL unit reaches a top-level variable");
         }
         // A `use` ahead of it that imports an operator changes what the
         // body's operators mean: the fragment repeats it, so its operators
