@@ -102,6 +102,7 @@ fn sample(shape: DispatchShape) -> Value {
             &Default::default(),
             crate::value::regex_caps::MatchTarget::new("xxxab"),
         ),
+        DispatchShape::IoSpec => type_sample("IO::Spec"),
         DispatchShape::IoSpecUnix => type_sample("IO::Spec::Unix"),
         DispatchShape::IoSpecWin32 => type_sample("IO::Spec::Win32"),
         DispatchShape::IoSpecCygwin => type_sample("IO::Spec::Cygwin"),

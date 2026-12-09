@@ -27,6 +27,9 @@ const LATE: RowFlags = RowFlags::OWNER_ONLY
     .or(RowFlags::SLURPY)
     .or(RowFlags::ANY_NAMED)
     .or(RowFlags::JUNCTION_ARGS);
+/// [`LATE`], walked for ahead of the cascade's arms. `say`/`put` are not:
+/// the cascade asks their rows only for a call with arguments.
+const EARLY: RowFlags = LATE.or(RowFlags::MRO_EARLY);
 
 macro_rules! late {
     ($owner:literal, $name:literal, $arity:literal, $flags:expr, $handler:ident) => {
@@ -44,27 +47,29 @@ macro_rules! late {
 pub(super) static ROWS: &[MethodRow] = &[
     late!("Mu", "say", 1, LATE, say),
     late!("Mu", "put", 1, LATE, put),
-    late!("Junction", "THREAD", 0, LATE, thread),
+    late!("Junction", "THREAD", 0, EARLY, thread),
     late!(
         "Cool",
         "encode",
         0,
-        LATE.or(RowFlags::TYPE_OBJECT_OK),
+        EARLY.or(RowFlags::TYPE_OBJECT_OK),
         encode
     ),
-    late!("Blob", "unpack", 0, LATE, unpack),
+    late!("Blob", "unpack", 0, EARLY, unpack),
     late!(
         "Enumeration",
         "enums",
         0,
-        LATE.or(RowFlags::TYPE_OBJECT_OK),
+        EARLY.or(RowFlags::TYPE_OBJECT_OK),
         enums
     ),
     late!(
         "Mu",
         "set_why",
         1,
-        RowFlags::OWNER_ONLY.or(RowFlags::TYPE_OBJECT_OK),
+        RowFlags::OWNER_ONLY
+            .or(RowFlags::MRO_EARLY)
+            .or(RowFlags::TYPE_OBJECT_OK),
         set_why
     ),
 ];

@@ -130,3 +130,49 @@ fn hash_sum_rejects_its_pair_list() {
         "Hash.sum should reject Pairs"
     );
 }
+
+#[test]
+fn mro_early_flag_names_the_cascade_early_walk() {
+    // ADR-11276 §9.246: the names `dispatch_method_by_name_1` walks the
+    // receiver's late rows for ahead of its arms, read from the rows' flag.
+    // `say`/`put` are not among them: their late rows are asked only for a
+    // call with arguments, by their own condition.
+    let early = [
+        "THREAD",
+        "encode",
+        "unpack",
+        "enums",
+        "set_why",
+        "snip",
+        "snitch",
+        "nomark",
+        "stem",
+        "Callable",
+        "locprepost",
+        "typed_exception",
+        "SETFAIL",
+        "head",
+        "tail",
+        "fmt",
+        "Capture",
+    ];
+    for name in early {
+        assert!(walks_mro_early(Symbol::intern(name)), "{name} walks early");
+    }
+    let flagged: Vec<&str> = all_rows()
+        .filter(|row| row.flags.contains(RowFlags::MRO_EARLY))
+        .map(|row| row.name)
+        .collect();
+    for name in &flagged {
+        assert!(
+            early.contains(name),
+            "{name} is flagged MRO_EARLY unexpectedly"
+        );
+    }
+    for name in ["say", "put", "gist", "raku", "map"] {
+        assert!(
+            !walks_mro_early(Symbol::intern(name)),
+            "{name} does not walk early"
+        );
+    }
+}

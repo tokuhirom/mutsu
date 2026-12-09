@@ -541,7 +541,7 @@ pub(crate) fn begin_declared_typed_var(stmt: &Stmt) -> Option<(String, String)> 
 }
 
 // Cost: O(t), t = length of the type name, besides the copy of `stmt`.
-fn typed_var_decl_of(stmt: &Stmt, native_arrays: bool) -> Option<(String, String)> {
+fn typed_var_decl_of(stmt: &Stmt, declaring: bool) -> Option<(String, String)> {
     let Stmt::VarDecl {
         type_constraint: Some(ty),
         ..
@@ -558,6 +558,15 @@ fn typed_var_decl_of(stmt: &Stmt, native_arrays: bool) -> Option<(String, String
         *type_constraint = None;
     }
     let name = plain_var_decl_name(&untyped)?.clone();
+    // A `:D` scalar holds its nominal type object until the run-time
+    // assignment, as on rakudo (`my Int:D $x = 3; BEGIN say $x.raku` says
+    // `Int`): a `BEGIN` reaching it starts from a cell of the nominal type.
+    // A declaring `BEGIN my Int:D $x = EXPR` keeps its whole check in the
+    // replay, so it waits.
+    let ty = match ty.strip_suffix(":D") {
+        Some(nominal) if !declaring && !name.starts_with(['@', '%']) => nominal,
+        _ => ty.as_str(),
+    };
     let simple_type = !ty.is_empty()
         && ty
             .chars()
@@ -568,17 +577,16 @@ fn typed_var_decl_of(stmt: &Stmt, native_arrays: bool) -> Option<(String, String
     let native = ty.starts_with(|c: char| c.is_ascii_lowercase());
     let native_array =
         native && name.starts_with('@') && crate::native_types::is_native_array_element_type(ty);
-    if !simple_type || (native && name.starts_with(['@', '%']) && !(native_arrays && native_array))
-    {
+    if !simple_type || (native && name.starts_with(['@', '%']) && !(declaring && native_array)) {
         return None;
     }
     if crate::known_types::is_known_type_constraint(ty) {
-        return Some((name, ty.clone()));
+        return Some((name, ty.to_string()));
     }
-    // A scalar typed by a class the parse composed: a lexical one of an
+    // A variable typed by a class the parse composed: a lexical one of an
     // open scope, by its declaration-site key (ADR-0047 D1), or a package
     // of the unit no open scope's lexical class of that name hides.
-    if name.starts_with(['@', '%']) || ty.contains("::") {
+    if ty.contains("::") {
         return None;
     }
     let lexical = super::begin_scope_vars::scope_lexical_types();
@@ -587,7 +595,7 @@ fn typed_var_decl_of(stmt: &Stmt, native_arrays: bool) -> Option<(String, String
     }
     (!super::begin_scope_vars::scope_binds_name(ty)
         && crate::compile_time_loader::composed_package(ty))
-    .then(|| (name, ty.clone()))
+    .then(|| (name, ty.to_string()))
 }
 
 /// A typed scalar's container in its static state: a Scalar cell holding the
@@ -995,8 +1003,15 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
             // The unit adopts its pad (ADR-20166 §2.2): each variable the
             // `BEGIN` reached is bound to the container it ran against, so
             // a closure it made over the variable sees the program's writes.
+            // A `:D` scalar of a scope around it is not: its declaration's
+            // initializer overwrites what the run left in it.
             let mut replay: Vec<Stmt> = left
                 .iter()
+                .filter(|(name, _)| {
+                    !(nested
+                        && inner_names.iter().any(|inner| inner == name)
+                        && super::begin_scope_vars::definite_scope_var(name))
+                })
                 .map(|(name, value)| Stmt::Assign {
                     name: name.clone(),
                     expr: crate::ast::Expr::Literal(value.clone()),
@@ -1032,6 +1047,15 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                 note_left_values(&left);
             }
             super::begin_declares::note_declared_var(body, bare, &left);
+            // A `:D` scalar of a scope around it keeps no value: its
+            // declaration's initializer overwrites what the run left in it,
+            // which a later `BEGIN` of the scope still sees (noted above).
+            if nested {
+                left.retain(|(name, _)| {
+                    !(inner_names.iter().any(|inner| inner == name)
+                        && super::begin_scope_vars::definite_scope_var(name))
+                });
+            }
             UnitBegin::RanKept(left, value)
         }
         crate::compile_time_loader::BeginOutcome::Failed(error) => {

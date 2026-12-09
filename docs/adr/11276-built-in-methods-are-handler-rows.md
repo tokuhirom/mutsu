@@ -6820,3 +6820,80 @@ Behaviour is unchanged, checked against Rakudo: a hot call site in a loop
 value and keeps one `WHERE` per instance, pinned in
 `t/nativecall/nativecall-handle-repr-hot-call.t`. The addresses a native
 array's `WHERE` yields are the same before and after the change.
+
+### 9.247 Slice 6: `IO::Path`'s segment rows join an object by its `Str` (2026-12-09)
+
+`refactor/11276-io-path-object-segments`. `IO::Path.add`, `child` and
+`sibling` take an object segment through its own `Str` in Rakudo
+(`$path.add($obj)` is `$path.add($obj.Str)`). mutsu did that in a by-name arm
+of `call_method_with_values_inner` (`add | child | sibling` on an `IO::Path`
+with an instance argument), which resolved the strings and re-entered the
+dispatcher. The arm covered only the routes that reach that function: a call
+on a named receiver (`my $p = '/tmp'.IO; $p.add($obj)`) takes the VM's
+`CallMethodMut` path, found the pure `add` row by owner, and joined the
+object's default `Str`, `Seg<20>`, into the path.
+
+The three methods are interpreter rows now (`io_path_misc.rs`), with
+`ANY_ARGS | OBJECT_ARGS`, and `io_path_ctx::str_segments` resolves an object
+segment (an instance or a mixin that is not an `IO::Path`) through its `Str`
+before the lexical join, which stays the one implementation
+(`io_path_lexical::add_row`/`sibling_row`, `Interpreter::io_path_child`). The
+arm and its `io_path_segment_needs_str` probe are deleted, and the row file
+`io_path_lexical.rs` drops to the pure rows it was named for.
+
+**Behaviour change** toward Rakudo: an object segment on a named receiver is
+joined by its `Str` (`/tmp/seg`, was `/tmp/Seg<20>`). Pinned, with the other
+routes and a `Str` that answers an object (dies), in
+`t/io/io-path-object-segment-rows.t`, which passes under Rakudo too.
+
+### 9.246 Slice 6: the early late-row walk is named by a row flag (2026-12-09)
+
+`refactor/11276-early-late-rows-flag`. `dispatch_method_by_name_1` walks the
+receiver's MRO and roles for late rows (`invoke_mro_late`) ahead of its own
+arms for a fixed set of names: `THREAD`, `encode`, `unpack`, `enums`,
+`set_why`, the revision 6.e methods (`snip`, `snitch`, `nomark`, `stem`,
+`Callable`, `locprepost`, `typed_exception`, `SETFAIL`) and the `Any`/`Mu`
+interpreter twins `head`, `tail`, `fmt` and `Capture`. The set was a
+seventeen-name `matches!` beside the rows it selected, so a new late row had
+to be registered twice.
+
+`RowFlags::MRO_EARLY` now marks those rows, and the gate asks
+`method_table::walks_mro_early(name)`: one table read over a per-name `bool`
+array the table builds at compile time (`MRO_EARLY_NAMES`, beside the
+`PREEMPTS_PURE` arity masks). The flag marks the name, as the list did: a
+call of a flagged name tries every late row of it the receiver's owners
+declare. `Mu.say`/`put` are not flagged; the gate keeps asking their late
+rows only for a call with arguments, so an argument-less `.say` never walks
+the MRO. The collection `gist`/`raku` twins keep their receiver conditions.
+
+Behaviour is unchanged. A unit test
+(`mro_early_flag_names_the_cascade_early_walk`) pins the flagged names to
+the old list, and `t/oo/method/early-late-method-rows.t` calls each family
+through a dynamic name, checked against Rakudo.
+
+**Found, not fixed**: `Junction.THREAD` answers `Nil` where Rakudo answers
+a junction of the code's results ([#20686](https://github.com/tokuhirom/mutsu/issues/20686)).
+
+### 9.249 Slice 6: `Mu.so`/`not` ask a declared `Bool` through a preemptive row (2026-12-09)
+
+`refactor/11276-so-not-user-bool-row`. Rakudo's `Mu.so` is `self.Bool`, so
+an object whose class declares its own `Bool` answers `so`/`not` by it. The
+pure `Mu.so`/`not` rows read the built-in truth, and the VM carried two copies
+of a by-name gate (`so | not` with no arguments, in the `CallMethod` and the
+`CallMethodMut` paths) that looked the class's `Bool` up and evaluated the
+receiver's truth before any row.
+
+The gate is two `Mu` interpreter rows now (`any_interp_twins.rs`), flagged
+`PREEMPTS_PURE`: the native entry probes them before the pure rows
+(`preemptive_mu_row`, §9.210), after its user-shadow check, so a class that
+declares `so`/`not` itself still wins. The handler,
+`Interpreter::truth_through_user_bool`, answers an instance or type object
+whose class (or an ancestor) declares `Bool` through `eval_truthy_result` and
+declines every other receiver. Both VM copies are deleted.
+
+Behaviour is unchanged, checked against Rakudo, except that an error the
+user's `Bool` raises now propagates from `so`/`not` on every route (the gate
+used the error-swallowing `eval_truthy`), as in Rakudo. Pinned in
+`t/types/mu-so-not-user-bool-rows.t` (declared, inherited and absent `Bool`,
+an own `so`, a type object, named and temporary receivers, a dynamic name, a
+hot call site, a dying `Bool`).
