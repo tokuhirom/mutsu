@@ -358,6 +358,11 @@ pub(crate) struct ModuleState {
     pub(crate) unscoped_import_units:
         std::sync::Arc<HashMap<Symbol, HashMap<Symbol, HashSet<Symbol>>>>,
     pub(crate) lib_paths: std::sync::Arc<Vec<String>>,
+    /// The repository specs `CompUnit::RepositoryRegistry.use-repository`
+    /// added, in order. Unlike a `use lib`, which is lexical to the unit that
+    /// says it, the registry changes `$*REPO` for good: a parse-time load
+    /// that restores `lib_paths` afterwards re-applies the ones its load added.
+    pub(crate) used_repository_specs: Vec<String>,
     /// Bundled-battery module search paths (`modules/<Dist>/lib` shipped
     /// alongside the binary). Searched *after* every `lib_paths` entry so the
     /// bundle is the lowest-priority source — an explicit `-I`/`MUTSULIB` path,
@@ -848,6 +853,7 @@ impl ModuleState {
             unscoped_import_units: Default::default(),
             operator_import_gen: 0,
             lib_paths: Default::default(),
+            used_repository_specs: Vec::new(),
             bundled_lib_paths: std::sync::OnceLock::new(),
             require_propagates_missing_module: false,
             preload_modules: Vec::new(),
@@ -938,6 +944,7 @@ impl ModuleState {
             unscoped_import_units: self.unscoped_import_units.clone(),
             operator_import_gen: self.operator_import_gen,
             lib_paths: self.lib_paths.clone(),
+            used_repository_specs: self.used_repository_specs.clone(),
             bundled_lib_paths: self.bundled_lib_paths.clone(),
             require_propagates_missing_module: false,
             preload_modules: Vec::new(),

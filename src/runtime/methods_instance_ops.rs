@@ -985,40 +985,6 @@ impl Interpreter {
             {
                 return self.call_method_with_values(args[0].clone(), "isa", vec![args[1].clone()]);
             }
-            if method == "isa" {
-                let isa_arg = args.first().cloned().unwrap_or(Value::NIL);
-                let target_name = match isa_arg.view() {
-                    ValueView::Package(name) => name.resolve(),
-                    ValueView::Str(name) => name.to_string(),
-                    ValueView::Instance { class_name, .. } => class_name.resolve(),
-                    // `isa(Mu \type)`: any other value stands for its own type.
-                    _ => crate::value::types::what_type_name(&isa_arg),
-                };
-                // isa only matches classes, not roles. If the target is a role
-                // that has NOT been punned to a class, return False (use .does
-                // for role checking).
-                if self.registry().roles.contains_key(&target_name)
-                    && !self.registry().classes.contains_key(&target_name)
-                {
-                    return Ok(Value::FALSE);
-                }
-                if self
-                    .class_mro(&class_name.resolve())
-                    .contains(&crate::symbol::Symbol::intern(&target_name))
-                {
-                    return Ok(Value::TRUE);
-                }
-                // A grammar's parse cursor is a `Match` by SHAPE, whatever its
-                // grammar's registration looks like (raku: `Grammar` IS a
-                // `Match` subclass, so a cursor reports the grammar's own class
-                // name). The registry MRO gets there for a grammar declared as
-                // a statement, but an anonymous one (`my grammar { … }`) is a
-                // bare package with no parents — `isa_check` answers
-                // `Match`/`Capture`/`Cool` from the value's shape.
-                return Ok(Value::truth(
-                    target.is_match_instance() && target.isa_check(&target_name),
-                ));
-            }
             // `X::AdHoc.payload` returns the value passed to `die` (mutsu stores
             // it under `payload`). An X::AdHoc synthesized from an internal
             // `RuntimeError` — a native dlopen failure, a parse error inside
@@ -1182,16 +1148,6 @@ impl Interpreter {
                 && let Some(result) = self.default_instance_repr(&target, method, &args)
             {
                 return result;
-            }
-            // A Version subclass stores its native payload separately because
-            // ValueView::Instance carries the subclass name. Delegate the
-            // payload-only accessors that are not representation methods after
-            // user methods have had a chance to win.
-            if matches!(method, "parts" | "plus" | "whatever")
-                && !self.has_user_method(&class_name.resolve(), method)
-                && let Some(payload) = attributes.as_map().get("__mutsu_version_value")
-            {
-                return self.call_method_with_values(payload.clone(), method, args);
             }
             if method == "clone"
                 && !self.has_user_method(&class_name.resolve(), method)
