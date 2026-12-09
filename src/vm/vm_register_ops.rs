@@ -162,6 +162,23 @@ impl Interpreter {
                     self.escaping_our_read(name.as_str())
                         .filter(|v| !v.is_nil())
                 })
+                // A free name the closure captured as an upvalue (an outer
+                // `our $x` a method's regex reads): its binding, as
+                // `GetUpvalue` reads it (`compute_upvalues`).
+                .or_else(|| {
+                    if is_local || store_only {
+                        return None;
+                    }
+                    let index = code.upvalue_syms.iter().position(|s| s == sym)?;
+                    match self.upvalues.get(index) {
+                        Some(Some(v)) => Some(v.clone()),
+                        // No upvalue array (a method body): by name, as
+                        // `exec_get_upvalue_op` falls back.
+                        _ => self
+                            .get_env_with_main_alias_sym(name.as_str(), *sym)
+                            .or_else(|| self.package_chain_var_fallback(*sym)),
+                    }
+                })
                 .or_else(|| self.package_scope_lexical(name.as_str()))
                 .or_else(|| self.unit_scope_lexical(name.as_str(), None))
                 // A kebab-case name this chunk captured from an enclosing frame

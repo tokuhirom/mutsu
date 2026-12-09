@@ -631,6 +631,14 @@ impl Interpreter {
         if let Some(value) = self.package_chain_var_fallback(name_sym) {
             return Some(value);
         }
+        // A scalar's package keys carry no sigil (`our $bm` in `M` is
+        // `M::bm`, the key a bare `GetGlobal` read walks), so `$bm` is also
+        // asked of the chain by its bare name.
+        if let Some(bare) = name.strip_prefix('$')
+            && let Some(value) = self.package_chain_var_fallback(Symbol::intern(bare))
+        {
+            return Some(value);
+        }
         if crate::qualified::is_qualified(name_sym) {
             return None;
         }
