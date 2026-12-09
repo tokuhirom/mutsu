@@ -1,7 +1,7 @@
 //! The rows of the objects the runtime mints (ADR-11276 §9.160):
 //! `Routine::WrapHandle` (what `.wrap` answers), `HyperConfiguration`
 //! (what `HyperSeq.configuration` answers, and its `.new`) and `Pod::Block::Declarator`
-//! (what a `#|` / `#=` comment builds).
+//! (what a `#|` / `#=` comment builds; its `gist`, ADR-11276 §9.235).
 //!
 //! Each has an opaque dispatch shape (`DispatchShape::is_opaque`), as
 //! `WalkList` does (§9.140), so every call entry reaches the rows through the
@@ -59,6 +59,17 @@ pub(super) static ROWS: &[MethodRow] = &[
         flags: RowFlags::ANY_ARGS
             .or(RowFlags::OBJECT_ARGS)
             .or(RowFlags::EFFECTS),
+        named: &[],
+    },
+    // A declarator block *is* its documentation text: Rakudo's `gist` is the
+    // `#|` leading and `#=` trailing comments, newline-joined, as its `Str`
+    // (`say &foo.WHY` prints the doc). `.raku` keeps the instance form.
+    MethodRow {
+        owner: "Pod::Block::Declarator",
+        name: "gist",
+        arity: 0,
+        handler: Handler::Narrow(|target, _| Some(Ok(Value::str(target.to_string_value())))),
+        flags: RowFlags::NONE,
         named: &[],
     },
     MethodRow {
