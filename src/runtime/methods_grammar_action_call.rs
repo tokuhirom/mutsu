@@ -79,7 +79,7 @@ impl Interpreter {
     // Cost: O(1) per call beyond the action method's own body: two
     // `actions_answer_method` probes (memoized per class and name) and one
     // generation-cached method resolution.
-    pub(super) fn call_grammar_action_method(
+    pub(crate) fn call_grammar_action_method(
         &mut self,
         actions: &Value,
         rule_name: &str,
