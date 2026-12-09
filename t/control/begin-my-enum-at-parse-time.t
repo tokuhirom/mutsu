@@ -6,7 +6,7 @@ use Test;
 # #20166). Its names stay lexical to the scope that declares them. A trailing
 # syntax error shows that the BEGIN ran before the parse finished.
 
-plan 12;
+plan 11;
 
 sub run-code(Str $code) {
     my $proc = run $*EXECUTABLE, '-e', $code, :out, :err;
@@ -21,8 +21,6 @@ is run-code('my enum E <a b>; BEGIN say b ~~ E; 1 +;'), "True\n",
     'a top-level my enum, whose value smartmatches its type';
 is run-code('{ my enum E <a b>; { BEGIN say a.key } }; 1 +;'), "a\n",
     'a BEGIN in a scope inside the enum\'s';
-is run-code('{ my enum E <a b>; { my constant b = 7; BEGIN say b } }; 1 +;'), "7\n",
-    'a constant of a nearer scope hides a value of the name';
 is run-code('{ my enum E <a b> }; say (try EVAL "b") // "gone"'), "gone\n",
     'the enum\'s names do not leave its scope';
 

@@ -11,20 +11,32 @@ use super::*;
 use crate::ast::EnumVariantForm;
 
 /// Make `decl`, a statement the parser just finished, now when it is a
-/// `my enum` the parse can make (see [`lexical_enum_key`]), and record its
-/// type and value names in the innermost scope.
+/// `my enum` the parse can make (see [`lexical_enum_name`]), and record its
+/// type and value names in the innermost scope. Any other enum of a block or
+/// a routine, and a `my` one the parse did not make, is recorded with no key:
+/// its names hide an outer made enum's of the same name there.
 // Cost: O(v), v = the enum's variants.
 pub(in crate::parser) fn note_lexical_enum(decl: &Stmt) {
-    let Some(name) = lexical_enum_name(decl) else {
+    let Stmt::EnumDecl {
+        name,
+        variants,
+        is_my,
+        ..
+    } = decl
+    else {
         return;
     };
-    let Stmt::EnumDecl { variants, .. } = decl else {
+    if !*is_my && !super::in_nested_scope() {
+        // The program's top-level enum: `enum_composes_at_parse`.
         return;
-    };
-    let Some(key) = crate::compile_time_loader::register_lexical_enum(decl) else {
-        return;
-    };
-    super::begin_scope_vars::note_composed_lexical_type(&name, key.clone());
+    }
+    let key = lexical_enum_name(decl)
+        .and_then(|_| crate::compile_time_loader::register_lexical_enum(decl))
+        .unwrap_or_default();
+    let name = name.resolve();
+    if !name.is_empty() {
+        super::begin_scope_vars::note_composed_lexical_type(&name, key.clone());
+    }
     SCOPES.with(|scopes| {
         if let Some(scope) = scopes.borrow_mut().last_mut() {
             let values = &mut scope.begin_scope_vars.enum_values;
@@ -86,11 +98,16 @@ pub(in crate::parser) fn scope_lexical_enum_values() -> Vec<(String, String)> {
         let mut out = Vec::new();
         for scope in scopes.iter().rev() {
             for (name, key) in scope.begin_scope_vars.enum_values.iter().rev() {
-                if seen.insert(name.clone()) {
+                // An empty key is an enum the parse did not make.
+                if seen.insert(name.clone()) && !key.is_empty() {
                     out.push((name.clone(), key.clone()));
                 }
             }
-            for name in scope.begin_scope_vars.type_names().chain(scope.bound_names()) {
+            for name in scope
+                .begin_scope_vars
+                .type_names()
+                .chain(scope.bound_names())
+            {
                 seen.insert(name.clone());
             }
         }
