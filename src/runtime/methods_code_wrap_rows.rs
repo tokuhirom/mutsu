@@ -3,6 +3,7 @@
 
 use super::methods_sub::{method_wrap_handle_attrs, routine_unwrap_error};
 use super::*;
+use super::CodeOp;
 use crate::symbol::Symbol;
 
 impl Interpreter {
@@ -15,13 +16,13 @@ impl Interpreter {
         target: &Value,
         name: &str,
         package: &str,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
         is_regex: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, name, package, &args, is_regex);
-        if matches!(method, "wrap" | "unwrap" | "is-wrapped") {
-            if is_regex && method == "is-wrapped" {
+        if matches!(op, CodeOp::Wrap | CodeOp::Unwrap | CodeOp::IsWrapped) {
+            if is_regex && op == CodeOp::IsWrapped {
                 let wrapped = self
                     .registry()
                     .method_wrap_chain(package, name, 0)
@@ -30,7 +31,7 @@ impl Interpreter {
             }
             if is_regex {
                 let (name, package) = (name.to_string(), package.to_string());
-                if method == "wrap" {
+                if op == CodeOp::Wrap {
                     let Some(wrapper) = args.first().cloned() else {
                         return Some(Err(RuntimeError::new("wrap requires a wrapper argument")));
                     };
@@ -86,7 +87,7 @@ impl Interpreter {
                 ValueView::Sub(data) => data.clone(),
                 _ => unreachable!("routine forwarding value must be a Sub"),
             };
-            return self.sub_wrap(&forwarding, &data, method, args);
+            return self.sub_wrap(&forwarding, &data, op, args);
         }
         None
     }
@@ -117,11 +118,11 @@ impl Interpreter {
         &mut self,
         target: &Value,
         data: &crate::value::SubData,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, data, &args);
-        if method == "is-wrapped" {
+        if op == CodeOp::IsWrapped {
             let wrapped = if let Some(ValueView::Str(cls)) =
                 data.env.get("__mutsu_lookup_class").map(Value::view)
                 && let Some(ValueView::Str(meth)) =
@@ -136,7 +137,7 @@ impl Interpreter {
             };
             return Some(Ok(Value::truth(wrapped)));
         }
-        if method == "wrap" {
+        if op == CodeOp::Wrap {
             // .wrap(&wrapper) — add a wrapper to this sub's wrap chain
             let wrapper = if let Some(w) = args.first() {
                 w.clone()
@@ -182,7 +183,7 @@ impl Interpreter {
                 attrs,
             )));
         }
-        if method == "unwrap" {
+        if op == CodeOp::Unwrap {
             // Method candidate unwrap: mirrors the `.wrap()` branch above —
             // if this Sub came from `^lookup(...).candidates[N]`, remove from
             // `Registry::method_wrap_chains` instead of the sub-level

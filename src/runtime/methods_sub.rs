@@ -104,7 +104,9 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         // `readonly` is not Rakudo's; it answers the inverse of the `rw` row.
         if method == "readonly" && args.is_empty() {
-            return self.routine_handle_rw(target, name, package, method, args, is_regex);
+            return self
+                .routine_handle_rw(target, name, package, super::CodeOp::Rw, args, is_regex)
+                .map(|answer| answer.map(|rw| Value::truth(!rw.truthy())));
         }
         // `gist` and `raku` (`methods_code_render.rs`).
         if matches!(method, "raku" | "gist")
