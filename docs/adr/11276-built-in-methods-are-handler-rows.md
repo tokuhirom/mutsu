@@ -6873,3 +6873,13 @@ through a dynamic name, checked against Rakudo.
 
 **Found, not fixed**: `Junction.THREAD` answers `Nil` where Rakudo answers
 a junction of the code's results ([#20686](https://github.com/tokuhirom/mutsu/issues/20686)).
+
+### 9.251 Slice 6: a Stash's `keys`/`values`/`AT-KEY` need no VM gate (2026-12-09)
+
+`refactor/11276-stash-skip-native`. Both method opcodes forced a `Stash`
+receiver past the native method entry for `AT-KEY`, `keys` and `values`, by
+name. The stash answers those three through the same methods whichever entry
+reaches it, so the gates are gone. Behaviour is unchanged:
+`t/vm/scope/stash-keys-values-at-key-rows.t` calls each method directly,
+through a dynamic name and on a stash held in a variable, and passes under
+Rakudo too.

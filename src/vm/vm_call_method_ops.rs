@@ -1855,13 +1855,6 @@ impl Interpreter {
             skip_native = true;
         }
         if !skip_native
-            && matches!(method, "AT-KEY" | "keys" | "values")
-            && !target.is_lazy_match_value()
-            && matches!(target.view(), ValueView::Instance { class_name, .. } if is_stash_class_name(class_name.as_str()))
-        {
-            skip_native = true;
-        }
-        if !skip_native
             && crate::builtins::method_table::carried_state_owners_of(&target).is_some_and(
                 |owners| {
                     // `Proc::Async`'s rows answer through the interpreter's owner
