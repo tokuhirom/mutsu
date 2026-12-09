@@ -6269,3 +6269,20 @@ otherwise read the raw attribute. Asking every row first was tried and
 changes `package` and `of`, whose method-object answers today come from
 attributes. Moving the attribute under a `MetaNs` key would remove the gate.
 `t/oo/method/method-object-code-rows.t` pins the answers.
+
+### 9.221 Slice 6: the VM entries' copies of existing rows go (2026-12-09)
+
+`refactor/11276-next-gates` deletes four by-name intercepts at the head of the
+VM's `CallMethod`/`CallMethodMut` entries whose method already has a row that
+answers the same way: `Pair.freeze` (both entries; the row is
+`collections/declared_scalars.rs`), `Deprecation.report` (a class-method row,
+`io_concurrency/class_methods.rs`) and `Mu.return`
+(`ctors_mop/mu_walk_return.rs`).
+
+The `return` intercept ran before junction autothreading, which its comment
+gave as its reason to exist. Deleting it showed the one shared rule for a
+junction invocant (`JUNCTION_ANSWERS_ITSELF`, §9.151) lacked `return`, a
+`Mu` method about the object itself: `any(1, 2).return` returned `1`. The name
+joins the list, so the junction is returned whole on every path, as in
+Rakudo. `t/oo/method/vm-entry-duplicate-method-rows.t` pins the four answers
+through literal and dynamic names.

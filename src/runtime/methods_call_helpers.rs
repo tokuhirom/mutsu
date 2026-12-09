@@ -5,14 +5,14 @@ use crate::value::ValueView;
 
 /// The methods a junction answers itself rather than per value: see
 /// [`Interpreter::junction_invocant_autothreads`].
-const JUNCTION_ANSWERS_ITSELF: [&str; 23] = [
+const JUNCTION_ANSWERS_ITSELF: [&str; 24] = [
     // The compiler's pseudo-methods.
     "WHAT", "HOW", "WHO", "VAR", "^name",
     // `Junction`'s own methods that do not thread (`Str` threads in its row).
     "Bool", "defined", "WHICH", "gist", "raku", "Str", "sink", "THREAD", "map",
     // `Mu`'s methods about the object itself.
     // `put` and `print` thread: they write each value's `Str`.
-    "so", "not", "isa", "does", "can", "DEFINITE", "WHERE", "say", "note",
+    "so", "not", "isa", "does", "can", "DEFINITE", "WHERE", "say", "note", "return",
 ];
 
 impl Interpreter {
@@ -112,7 +112,7 @@ impl Interpreter {
     /// `Junction`'s coercions (`Int`, `Numeric`, `Real`, `Str`), whose bodies
     /// are `self.THREAD`. Measured against Rakudo 2026.09. One list for the
     /// interpreter's and the VM's two call paths, which each kept their own.
-    // Cost: O(n), n = 26 names.
+    // Cost: O(n), n = 24 names.
     pub(crate) fn junction_invocant_autothreads(method: &str) -> bool {
         // A metamethod call `$j.^m(...)` is `$j.HOW.m($j, ...)`: the receiver
         // is the metaobject, whose methods take the described object as `Mu`,

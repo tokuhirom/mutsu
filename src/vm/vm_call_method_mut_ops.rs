@@ -1060,19 +1060,6 @@ impl Interpreter {
         // An `Array` with a lazy tail (ADR-19760): see `lazy_tail_mut_receiver`.
         let receiver = target.clone();
         let target = self.lazy_tail_mut_receiver(target, method, &args)?;
-        // `Pair.freeze`: decontainerize the value (severing any Scalar-container
-        // alias), make it read-only, and return the value (Pair.rakudoc).
-        if method == "freeze"
-            && args.is_empty()
-            && matches!(
-                target.view(),
-                ValueView::Pair(..) | ValueView::ValuePair(..)
-            )
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "pair-freeze");
-            self.stack.push(target.freeze_pair());
-            return Ok(());
-        }
         // Regex.Bool / Regex.so: match against the regex's topic (see
         // `vm_regex_bool`), the same answer the `CallMethod` form gives.
         if let Some(result) = self.try_regex_bool_method(&target, method, &args) {
