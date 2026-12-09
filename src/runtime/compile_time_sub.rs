@@ -305,6 +305,13 @@ impl Interpreter {
                 is_my: true,
                 decl_id,
                 ..
+            }
+            // A `my subset` (ADR-20414).
+            | Stmt::SubsetDecl {
+                name,
+                is_my: true,
+                decl_id,
+                ..
             } if declarative && *decl_id != 0 => Some(format!("{}\u{0}{decl_id}", name.resolve())),
             _ => None,
         };
@@ -319,6 +326,11 @@ impl Interpreter {
             // An empty `package` / `module` of the program (ADR-20414).
             Stmt::Package { name, is_my: false, .. } if declarative && kind == ParseKind::Program => name,
             Stmt::Package { name, .. } if declarative && lexical_site.is_some() => name,
+            Stmt::SubsetDecl { name, .. }
+                if declarative && lexical_site.is_some() && kind == ParseKind::Program =>
+            {
+                name
+            }
             Stmt::RoleDecl {
                 name,
                 is_lexical: false,

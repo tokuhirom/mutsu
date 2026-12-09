@@ -202,6 +202,45 @@ pub(in crate::parser) fn enum_composes_at_parse(decl: &Stmt) -> bool {
     }
 }
 
+/// The declaration-site key `decl` registers under (ADR-0047 D1) when it is
+/// a `my subset` that composes now, at the program's top level or in a block
+/// or a routine, as rakudo makes one when it parses it (ADR-20414): named and
+/// unqualified, unexported, with no trait, outside any package, whose base
+/// type resolves as the unit's will and whose `where` reaches nothing of the
+/// unit (`my subset Big of Int where * > 2`). A parse-time `BEGIN` of its
+/// scope reaches it by that key; the scope's own registration registers the
+/// same subset under it again.
+// TODO: a base type that is a lexical type of a scope around it, and a
+// `where` block.
+// Cost: O(p), p = the size of the subset's `where`.
+pub(in crate::parser) fn lexical_subset_site_key(decl: &Stmt) -> Option<String> {
+    let Stmt::SubsetDecl {
+        name,
+        base,
+        predicate,
+        is_export: false,
+        is_my: true,
+        custom_traits,
+        decl_id,
+        ..
+    } = decl
+    else {
+        return None;
+    };
+    let plain = *decl_id != 0
+        && !name.resolve().is_empty()
+        && !crate::qualified::is_qualified(*name)
+        && custom_traits.is_empty()
+        && !super::begin_scope_vars::scope_binds_name(base)
+        && type_resolves(base)
+        && predicate.as_ref().is_none_or(is_closed);
+    let placed = !super::begin_at_parse::UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get)
+        && !super::in_package_body()
+        && super::statement_package().is_none()
+        && !crate::parser::in_fragment_parse();
+    (plain && placed).then(|| format!("{}\u{0}{decl_id}", name.resolve()))
+}
+
 /// Whether composing `decl`, a top-level package the parse did not compose,
 /// runs anything a program observes, which a later `BEGIN` must not overtake.
 /// For a role: a custom HOW's compose (an `EXPORTHOW` declarator or a

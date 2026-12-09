@@ -713,6 +713,21 @@ fn stmt_list_inner(
                 }
                 // A `my enum` is made now too, its names lexical to this scope.
                 super::simple::note_lexical_enum(&stmt);
+                // So is a `my subset`, under its declaration-site key, which a
+                // parse-time `BEGIN` of its scope binds its name to; one the
+                // parse does not make hides an outer one of its name.
+                if let Stmt::SubsetDecl {
+                    name, is_my: true, ..
+                } = &stmt
+                {
+                    let site = super::simple::lexical_subset_site_key(&stmt).filter(|_| {
+                        crate::compile_time_loader::compose_package(&stmt, &[], true, 0)
+                    });
+                    super::simple::note_composed_lexical_type(
+                        &name.resolve(),
+                        site.unwrap_or_default(),
+                    );
+                }
                 let consumed_raw = source_tail(input_before_stmt, r).map_or("", |t| t.before());
                 let consumed = consumed_raw.trim_end();
                 // In Raku, after a statement-ending block (e.g. `sub f { 3 }`),
