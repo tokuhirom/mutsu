@@ -14,7 +14,8 @@ Related fixes found along the way:
   chain (`Hash, Map, Cool, Any, Mu`) to the MRO.
 - A subclass of a parameterized Hash (`class W is Hash[Int, E]`) is an object
   hash: its storage is built by `Hash[Int, E]`'s constructor, an enum key
-  reads back through `$w{A}`, and `.of` / `.keyof` answer from the storage.
+  reads back through `$w{A}`, and `.of` / `.keyof` answer from the
+  parameterized parent (a bare `is Hash` gives `Mu` and `Str(Any)`).
 - `.^set_name` on a mixin type object also renames the class, so its
   instances' `.WHAT` shows the new name.
 
