@@ -117,10 +117,21 @@ impl Interpreter {
             return Ok(false);
         }
         // -- committed: from here the store cannot fall back --
-        let arc = arc.clone();
-        let v = self.stack.pop().unwrap_or(Value::NIL);
-        let v = self.coerce_container_cell_store(&arc, v)?;
-        Value::store_through_cell(&arc, &v);
+        // A cell that is not readonly and checks no constraint stores the
+        // value as is (`coerce_container_cell_store`'s two early answers), so
+        // it is written through the slot's own handle: the handle clone and
+        // its release cost more than the store (#7573).
+        if arc.readonly_kind().is_none()
+            && crate::value::lookup_cell_constraint_unless_trivial(&arc).is_none()
+        {
+            let v = self.stack.pop().unwrap_or(Value::NIL);
+            Value::store_through_cell(&arc, &v);
+        } else {
+            let arc = arc.clone();
+            let v = self.stack.pop().unwrap_or(Value::NIL);
+            let v = self.coerce_container_cell_store(&arc, v)?;
+            Value::store_through_cell(&arc, &v);
+        }
         self.flush_local_to_env(code, idx);
         Ok(true)
     }
