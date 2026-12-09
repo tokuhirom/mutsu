@@ -309,6 +309,24 @@ impl Interpreter {
                 // A package whose body is being parsed: its stub (#20595).
                 || parsing_packages.iter().any(|(named, _)| named == name)
         };
+        // A type or enum value of the program's top level the parse made,
+        // which a routine the `BEGIN` calls reaches as the unit's (ADR-20414):
+        // not a lexical type of a scope around the `BEGIN`, which a routine
+        // declared outside that scope does not see, nor a name such a scope
+        // binds, which the run would bind to the scope's.
+        let routine_type = |name: &str| {
+            (!nested || program_nested)
+                && is_program_parse()
+                && !inner_symbol(name)
+                && (self
+                    .dispatch
+                    .parse_composed_packages
+                    .contains(&crate::symbol::Symbol::intern(name))
+                    || self
+                        .dispatch
+                        .parse_composed_enum_values
+                        .contains(&crate::symbol::Symbol::intern(name)))
+        };
         // An undeclared variable under `no strict` is a package variable of
         // `GLOBAL` (ADR-20414 B1), which the run reaches by name as the unit
         // does: the program's, outside a package body, and not a name a scope
@@ -482,9 +500,9 @@ impl Interpreter {
                 if !scope_routines.contains(&name) {
                     scope_routines.push(name.clone());
                 }
-                Self::analyze_parse_time_sub(decl, &scope_sub_var, &body_sub)
+                Self::analyze_parse_time_sub(decl, &scope_sub_var, &body_sub, &routine_type)
             } else {
-                Self::analyze_parse_time_sub(decl, &sub_unit_var, &unit_sub)
+                Self::analyze_parse_time_sub(decl, &sub_unit_var, &unit_sub, &routine_type)
             };
             let Some((lowered, reached)) = analyzed
             else {
