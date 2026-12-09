@@ -82,7 +82,7 @@ impl Interpreter {
             ),
             ValueView::Sub(data) => {
                 let data = data.clone();
-                self.dispatch_sub_method(target, &data, method, args.to_vec())
+                self.dispatch_sub_method(&data, method, args.to_vec())
             }
             ValueView::WeakSub(weak) => weak.upgrade().map(|strong| {
                 self.call_method_with_values(Value::sub_value(strong), method, args.to_vec())
@@ -108,13 +108,7 @@ impl Interpreter {
                 .routine_handle_rw(target, name, package, super::CodeOp::Rw, args, is_regex)
                 .map(|answer| answer.map(|rw| Value::truth(!rw.truthy())));
         }
-        // `gist` and `raku` (`methods_code_render.rs`).
-        if matches!(method, "raku" | "gist")
-            && args.is_empty()
-            && let Some(answer) = self.routine_handle_render(target, name, package, method)
-        {
-            return Some(answer);
-        }
+        // `gist` and `raku` are `Routine`'s rows (`method_table::code_render_rows`).
         None
     }
 
@@ -543,52 +537,50 @@ impl Interpreter {
     /// Returns Some(result) if handled, None to fall through.
     pub(super) fn dispatch_sub_method(
         &mut self,
-        target: &Value,
         data: &crate::value::SubData,
         method: &str,
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
-        if method == "nextwith" {
-            // Tail-style dispatch: call target with caller frame and return from current frame.
-            let saved_env = self.env.clone();
-            let saved_line = self.cur_source_line;
-            if let Some(parent_env) = self.caller_env_stack.last().cloned() {
-                self.env = parent_env;
-                // Frame elimination must also apply to the line tracking: the
-                // target's $?CALLER::LINE is the *eliminated* frame's callsite
-                // (recorded in the frame entry at push), not the nextwith line.
-                if let Some(entry) = self.callframe_stack.last() {
-                    self.cur_source_line = entry.line;
-                }
-            }
-            let call_result = self.call_sub_value(target.clone(), args);
-            self.env = saved_env;
-            self.cur_source_line = saved_line;
-            let value = match call_result {
-                Ok(v) => v,
-                Err(e) if e.return_value.is_some() => e.return_value.unwrap(),
-                Err(e) => return Some(Err(e)),
-            };
-            return Some(Err(RuntimeError {
-                return_value: Some(value),
-                ..RuntimeError::new("")
-            }));
-        }
-        // `gist` and `raku` (`methods_code_render.rs`).
-        if matches!(method, "raku" | "gist")
-            && args.is_empty()
-            && let Some(answer) = self.sub_render(target, data, method)
-        {
-            return Some(answer);
-        }
+        // `nextwith`, `callwith`, `gist` and `raku` are rows
+        // (`method_table::code_render_rows`, ADR-11276 §9.234).
         if method == "readonly" && args.is_empty() {
             return Some(Ok(Value::truth(!data.is_rw)));
         }
-        if method == "callwith" {
-            // &sub.callwith(args) — call the sub directly with provided args
-            return Some(self.call_sub_value(target.clone(), args));
-        }
         None
+    }
+
+    /// `Code.nextwith(|args)` of a `Sub`: the call runs in the caller's frame,
+    /// and the current frame returns its value (the `Code.nextwith` row).
+    // Cost: the call's own cost.
+    pub(crate) fn sub_nextwith(
+        &mut self,
+        target: &Value,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        // Tail-style dispatch: call target with caller frame and return from current frame.
+        let saved_env = self.env.clone();
+        let saved_line = self.cur_source_line;
+        if let Some(parent_env) = self.caller_env_stack.last().cloned() {
+            self.env = parent_env;
+            // Frame elimination must also apply to the line tracking: the
+            // target's $?CALLER::LINE is the *eliminated* frame's callsite
+            // (recorded in the frame entry at push), not the nextwith line.
+            if let Some(entry) = self.callframe_stack.last() {
+                self.cur_source_line = entry.line;
+            }
+        }
+        let call_result = self.call_sub_value(target.clone(), args);
+        self.env = saved_env;
+        self.cur_source_line = saved_line;
+        let value = match call_result {
+            Ok(v) => v,
+            Err(e) if e.return_value.is_some() => e.return_value.unwrap(),
+            Err(e) => return Err(e),
+        };
+        Err(RuntimeError {
+            return_value: Some(value),
+            ..RuntimeError::new("")
+        })
     }
 
     /// Extract wrap handle ID from a WrapHandle instance.
