@@ -221,7 +221,7 @@ impl Interpreter {
         let (subrule_subcap, reused_silent_marker) = if group_subcap.is_none() {
             Self::aliased_subrule_subcap(store, token, from, to)
         } else {
-            (None, false)
+            (None, None)
         };
         // An alias on anything but a subrule call (`$<x>=(…)`, `$<x>=[…]`,
         // `$<x>=<:!Cc>*`, `$<x>=\S+`) names a capture, not a rule: no cursor
@@ -254,8 +254,8 @@ impl Interpreter {
                 ..Default::default()
             })
         };
-        if reused_silent_marker {
-            Self::drop_reused_silent_marker(store, token);
+        if let Some(marker) = reused_silent_marker {
+            Self::drop_reused_silent_marker(store, marker);
         }
         // `$<alias>=<.subrule>` is a visible alias around a silent subrule.
         // The silent call itself does not create a named capture, so the alias
