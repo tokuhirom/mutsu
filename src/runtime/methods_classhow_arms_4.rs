@@ -283,24 +283,7 @@ impl Interpreter {
             }
             // If the class doesn't exist yet (e.g. built-in types like Rat, Int, Str),
             // create a stub ClassDef so methods can be added dynamically.
-            if !self.registry().classes.contains_key(&class_name) {
-                self.registry_mut().classes.insert(
-                    class_name.clone(),
-                    ClassDef {
-                        parents: vec![],
-                        attributes: Default::default(),
-                        attribute_types: HashMap::new(),
-                        attribute_smileys: HashMap::new(),
-                        attribute_built: HashMap::new(),
-                        embedded_attributes: HashSet::new(),
-                        alias_attributes: HashSet::new(),
-                        native_methods: HashSet::new(),
-                        mro: sym_mro(&[&class_name]),
-                        wildcard_handles: vec![],
-                        class_level_attrs: ValueMap::default(),
-                    }.into(),
-                );
-            }
+            self.ensure_stub_class_def(&class_name);
             // The `Method` object keeps the code's own name (`my method dm`
             // added as `m` is `dm`, an anonymous one ``), #18225.
             let own_name = multi_family.is_none().then(|| sub_data.name.resolve());
@@ -338,5 +321,31 @@ impl Interpreter {
             // Raku's add_method returns the method name; returning Nil is
             // sufficient for eval-lives-ok tests.
             Ok(Value::NIL)
+    }
+    /// Give a type that has no `ClassDef` yet (a built-in like `Rat`, an
+    /// `enum` before any method was added to it) an empty one, so a
+    /// `^add_method`/`^add_multi_method` has a method table to write to.
+    // Cost: O(1).
+    pub(super) fn ensure_stub_class_def(&mut self, class_name: &str) {
+        if self.registry().classes.contains_key(class_name) {
+            return;
+        }
+        self.registry_mut().classes.insert(
+            class_name.to_string(),
+            ClassDef {
+                parents: vec![],
+                attributes: Default::default(),
+                attribute_types: HashMap::new(),
+                attribute_smileys: HashMap::new(),
+                attribute_built: HashMap::new(),
+                embedded_attributes: HashSet::new(),
+                alias_attributes: HashSet::new(),
+                native_methods: HashSet::new(),
+                mro: sym_mro(&[class_name]),
+                wildcard_handles: vec![],
+                class_level_attrs: ValueMap::default(),
+            }
+            .into(),
+        );
     }
 }
