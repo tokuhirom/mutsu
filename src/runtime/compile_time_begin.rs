@@ -426,6 +426,7 @@ impl Interpreter {
             drop(suspended);
             return not_taken("a closure keeps a parse-time copy of a block variable");
         }
+        let mut stash_aliases: Vec<(String, Option<Value>)> = Vec::new();
         let saved: Vec<(String, Option<Value>)> = pad_vars
             .iter()
             .map(|name| {
@@ -483,6 +484,17 @@ impl Interpreter {
                 } else {
                     start
                 };
+                // An `our @a` / `%h` is reached as `@GLOBAL::a` / `%GLOBAL::h`
+                // too: the stash name is bound to the same cell for the run,
+                // so a store through either name reaches the pad's node (#20606).
+                if !nested
+                    && is_program_parse()
+                    && name.starts_with(['@', '%'])
+                    && crate::parser::unit_our_var(name)
+                {
+                    let alias = format!("{}GLOBAL::{}", &name[..1], &name[1..]);
+                    stash_aliases.push((alias.clone(), self.env.insert(alias, start.clone())));
+                }
                 (name.clone(), self.env.insert(name.clone(), start))
             })
             .collect();
@@ -591,6 +603,17 @@ impl Interpreter {
             };
             if let Some(value) = value {
                 self.locals[slot] = value;
+            }
+        }
+        // The `@GLOBAL::a` / `%GLOBAL::h` aliases come off with the cell.
+        for (alias, previous) in stash_aliases {
+            match previous {
+                Some(previous) => {
+                    self.env.insert(alias, previous);
+                }
+                None => {
+                    self.env.remove(&alias);
+                }
             }
         }
         let mut left = Vec::with_capacity(saved.len());

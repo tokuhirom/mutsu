@@ -388,11 +388,11 @@ pub(crate) fn begin_body_core_names(
             // holds (ADR-20414 B1).
             None if reach.unit_pad
                 && let Some(bare) = global_stash_var(free.as_str())
-                && (reach.unit_var)(bare)
-                && crate::parser::unit_our_var(bare) =>
+                && (reach.unit_var)(&bare)
+                && crate::parser::unit_our_var(&bare) =>
             {
-                if !unit_vars.iter().any(|var| var == bare) {
-                    unit_vars.push(bare.to_string());
+                if !unit_vars.iter().any(|var| *var == bare) {
+                    unit_vars.push(bare);
                 }
             }
             // A variable of the scope that called `Str.AST`: the run reads
@@ -492,12 +492,18 @@ fn refused(why: impl std::fmt::Display) -> Option<ClosedBegin> {
 }
 
 /// The unqualified name of `name`, a variable of `GLOBAL` spelled with its
-/// package (`GLOBAL::y`, `OUR::y` at the unit's top level).
-// Cost: O(1).
-fn global_stash_var(name: &str) -> Option<&str> {
-    name.strip_prefix("GLOBAL::")
-        .or_else(|| name.strip_prefix("OUR::"))
+/// package (`GLOBAL::y`, `OUR::y` at the unit's top level, `%GLOBAL::h`).
+// Cost: O(n), n = the length of `name`.
+fn global_stash_var(name: &str) -> Option<String> {
+    // `@GLOBAL::a` / `%GLOBAL::h` keep their sigil: the unit's `@a` / `%h`.
+    let (sigil, rest) = match name.as_bytes().first() {
+        Some(b'@' | b'%') => name.split_at(1),
+        _ => ("", name),
+    };
+    rest.strip_prefix("GLOBAL::")
+        .or_else(|| rest.strip_prefix("OUR::"))
         .filter(|bare| !bare.is_empty() && !crate::qualified::is_qualified_str(bare))
+        .map(|bare| format!("{sigil}{bare}"))
 }
 
 /// Whether `name` is an operator's categorical name (`infix:<==>`,
