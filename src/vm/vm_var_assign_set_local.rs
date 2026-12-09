@@ -444,7 +444,8 @@ impl Interpreter {
         if !self.mark_ctx.store_flags_clear() {
             return false;
         }
-        self.metadata_lanes_clear_impl::<LEAN>(code, idx, desc)
+        !self.locals.get(idx).is_some_and(Value::is_bound_slice)
+            && self.metadata_lanes_clear_impl::<LEAN>(code, idx, desc)
     }
 
     /// The metadata-lane half of [`Self::set_local_scalar_fast_metadata_clear_except_type`],
@@ -453,6 +454,22 @@ impl Interpreter {
     /// that could drift.
     #[inline]
     pub(super) fn set_local_scalar_metadata_lanes_clear(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+        desc: &crate::binding_desc::BindingDesc,
+    ) -> bool {
+        !self.locals.get(idx).is_some_and(Value::is_bound_slice)
+            && self.metadata_lanes_clear_impl::<false>(code, idx, desc)
+    }
+
+    /// [`Self::set_local_scalar_metadata_lanes_clear`] for a slot whose cell
+    /// the caller has seen holding a plain scalar
+    /// (`is_plain_scalar_store_slot`): such a slot is no bound slice, so the
+    /// first lane, which derefs the cell to ask, is settled (#7573).
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn set_local_plain_cell_metadata_lanes_clear(
         &self,
         code: &CompiledCode,
         idx: usize,
@@ -472,7 +489,8 @@ impl Interpreter {
         desc: &crate::binding_desc::BindingDesc,
     ) -> bool {
         // Every metadata lane the store would otherwise consult, in the order
-        // the full path consults them. All are monotonic "has this program ever
+        // the full path consults them. (The first, a bound slice in the slot,
+        // is asked by the callers: a cell's own lane settles it.) All are monotonic "has this program ever
         // done X" latches or empty-collection tests, so the common program
         // answers the whole block with a handful of loads:
         //   - a sigilless multi-dim slice bind to distribute through
@@ -506,8 +524,7 @@ impl Interpreter {
         //     (`code.readonly_sym(idx)`), so only a set marker declines;
         //   - `__mutsu_state_key::`/`__mutsu_predictive_seq_iter::` keys have
         //     no consumer on the store path at all.
-        !(self.locals.get(idx).is_some_and(Value::is_bound_slice)
-            || self.slot_has_bound_decont_marker(code, idx)
+        !(self.slot_has_bound_decont_marker(code, idx)
             || !self.pending_alias_bind_names.is_empty()
             || self.slot_is_bind_pair_source(idx)
             || self.slot_has_sigilless_readonly_marker(code, idx)
@@ -4134,6 +4151,11 @@ impl Interpreter {
     // into the chunk's name index (built once per chunk, O(L)), so a sub with K `my`
     // declarations pays O(K) per call.
     pub(super) fn exec_set_var_dynamic_op(&mut self, code: &CompiledCode, op: &OpCode) {
+        // An anonymous `state $` nothing can reach by name has nothing for
+        // this op to prepare (#7573).
+        if code.set_var_dynamic_is_inert(op) {
+            return;
+        }
         let OpCode::SetVarDynamic {
             name_idx,
             dynamic,
