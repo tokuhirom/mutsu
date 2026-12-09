@@ -55,10 +55,61 @@ fn colonpair_value_text(expr: Expr) -> Option<String> {
         return None;
     }
     use crate::parser::stmt::simple::{UnitBeginValue, run_unit_begin_value};
-    match run_unit_begin_value(&[Stmt::Expr(expr)], true) {
-        UnitBeginValue::Ran(Expr::Literal(value)) => literal_text(&value),
+    if let UnitBeginValue::Ran(Expr::Literal(value)) =
+        run_unit_begin_value(&[Stmt::Expr(expr.clone())], true)
+        && let Some(text) = literal_text(&value)
+    {
+        return Some(text);
+    }
+    // A term whose value no parse-time run knows (an enum value computed in
+    // a module, `'NAWS' => 0x1F.chr`, #20670) is named when the declaration
+    // registers, in its declaring scope.
+    match &expr {
+        Expr::BareWord(name) if is_term_name(name) => Some(format!("{DEFERRED_NAME_MARK}{name}")),
         _ => None,
     }
+}
+
+/// Marks a colon-pair value in a declaration name (`d:sym<\u{E000}NAWS>`)
+/// that is the `Str` of the term `NAWS`, read when the declaration registers
+/// ([`resolve_deferred_name`]).
+pub(crate) const DEFERRED_NAME_MARK: char = '\u{E000}';
+
+/// Whether `name` spells a term a deferred colon-pair value may name: an
+/// identifier, possibly `::`-qualified.
+// Cost: O(len).
+fn is_term_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.split("::").all(|seg| {
+            let mut chars = seg.chars();
+            chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+        })
+}
+
+/// `name` with each deferred colon-pair value replaced by the text `text_of`
+/// gives its term: `Ok(None)` when `name` defers nothing, `Err(term)` for a
+/// term `text_of` does not know.
+// Cost: O(len) plus one `text_of` call per deferred value.
+pub(crate) fn resolve_deferred_name(
+    name: &str,
+    mut text_of: impl FnMut(&str) -> Option<String>,
+) -> Result<Option<String>, String> {
+    if !name.contains(DEFERRED_NAME_MARK) {
+        return Ok(None);
+    }
+    let mut out = String::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(at) = rest.find(DEFERRED_NAME_MARK) {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + DEFERRED_NAME_MARK.len_utf8()..];
+        let end = after.find('>').unwrap_or(after.len());
+        let term = &after[..end];
+        out.push_str(&text_of(term).ok_or_else(|| term.to_string())?);
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    Ok(Some(out))
 }
 
 /// The `Str` of a literal colon-pair value.

@@ -240,7 +240,9 @@ impl Interpreter {
             }
             evaluated?.to_string_value()
         } else {
-            decl.name.resolve()
+            // `method d:sym(NAWS)` names its colon pair now (#20670).
+            let name = decl.name.resolve();
+            self.resolve_deferred_decl_name(&name)?.unwrap_or(name)
         };
         // A method always carries an implicit `*%_` slurpy so callers
         // can pass (or forward) named arguments the signature does not

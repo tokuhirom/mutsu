@@ -145,7 +145,7 @@ impl Interpreter {
                     &body,
                     false,
                     None,
-                );
+                )?;
                 self.registry_mut().bump_method_generation();
                 return Ok(Value::NIL);
             }

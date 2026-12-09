@@ -67,7 +67,9 @@ impl Interpreter {
                 .expect("method_name_chunks misaligned with class body walk");
             self.run_decl_expr(chunk)?.to_string_value()
         } else {
-            decl.name.resolve()
+            // `method d:sym(NAWS)` names its colon pair now (#20670).
+            let name = decl.name.resolve();
+            self.resolve_deferred_decl_name(&name)?.unwrap_or(name)
         };
         let mut effective_param_defs = crate::method_signature_shared::effective_method_param_defs(
             &decl.param_defs,
