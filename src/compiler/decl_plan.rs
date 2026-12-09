@@ -53,6 +53,11 @@ impl Compiler {
         chunk_compiler.lexical_import_chain = self.lexical_import_chain.clone();
         chunk_compiler.import_region_chain = self.import_region_chain.clone();
         self.inherit_deferred_unit_sets(&mut chunk_compiler);
+        // The `&` variables around the declaration, so a method of a type the
+        // chunk declares (`class G { class A { method m { f() } } }` in
+        // `sub mk(&f)`) reads `f` as that variable and its declaring frame
+        // captures it, as a method of the outer type does.
+        chunk_compiler.code.outer_code_var_names = self.visible_code_var_names();
         chunk_compiler.type_aliases = self
             .outer_type_aliases
             .iter()

@@ -615,6 +615,7 @@ impl Interpreter {
             &program,
             caller_unit || program_nested || unit.wants_value,
             &fragment_lexicals,
+            &[],
         );
         // The unit's variables it reaches are its free variables, which the
         // run resolves by name: bind each to its parse-time copy, starting
