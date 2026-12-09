@@ -8,13 +8,15 @@ plan 7;
 # and writes as the `BEGIN` does; and a routine the unit declares shadows a
 # core one of its name.
 
+my $at-begin;
 {
     my $n;
     sub bump { $n++ }
     BEGIN { bump; bump }
-    BEGIN is $n, 2, 'a scope sub writes its scope variable at BEGIN time';
+    BEGIN $at-begin = $n;
     is $n, 2, 'the block reads what the BEGINs left';
 }
+is $at-begin, 2, 'a scope sub writes its scope variable at BEGIN time';
 
 {
     my @a;
