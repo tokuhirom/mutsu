@@ -11,7 +11,6 @@
 //! method, so a method assigned through any route has one implementation.
 
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value};
 
 /// One `$obj.method(args) = value` assignment, as the store sees it.
@@ -64,28 +63,35 @@ pub(crate) static ROWS: &[LvalueRow] = &[
         "nl-in",
         Interpreter::lvalue_handle_nl_in
     ),
+    row!("Pair", "value", Interpreter::lvalue_pair_value),
+    row!("Any", "first", Interpreter::lvalue_first),
+    row!("Any", "head", Interpreter::lvalue_head),
+    row!("Any", "tail", Interpreter::lvalue_tail),
+    row!("Cool", "substr-rw", Interpreter::lvalue_substr_rw),
+    row!("Buf", "subbuf-rw", Interpreter::lvalue_subbuf_rw),
 ];
 
-/// Run the first lvalue row of `method` along the MRO of `class` (the
-/// receiver instance's class, most-derived first) whose store answers the
-/// assignment; `None` when none does.
+/// Run the first lvalue row of `method` along the receiver's owners (an
+/// instance's class MRO, a value's type and the roles it composes,
+/// most-derived first) whose store answers the assignment; `None` when none
+/// does.
 // Cost: O(r) to decline a name no row has, r = lvalue rows (a handful);
-// otherwise one MRO read and O(d * r), d = MRO depth, plus the store's own cost.
+// otherwise one owner walk and O(d * r), d = owners, plus the store's own cost.
 pub(crate) fn invoke_lvalue(
     interp: &mut Interpreter,
-    class: &str,
     method: &str,
     call: &LvalueCall<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     if !ROWS.iter().any(|row| row.name == method) {
         return None;
     }
-    let mro: std::sync::Arc<[Symbol]> = interp.class_mro(class);
-    for owner in mro.iter() {
-        let owner = owner.as_str();
+    let owners = interp.late_walk_owners(call.target.unwrap_varref());
+    for owner in &owners {
+        // A parameterized type (`Buf[uint8]`) answers its generic's rows.
+        let generic = owner.split('[').next().unwrap_or(owner);
         for row in ROWS
             .iter()
-            .filter(|row| row.owner == owner && row.name == method)
+            .filter(|row| (row.owner == owner || row.owner == generic) && row.name == method)
         {
             if let Some(result) = (row.store)(interp, call) {
                 return Some(result);

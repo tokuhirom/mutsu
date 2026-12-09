@@ -1,0 +1,191 @@
+//! `Pair.value = $v` (ADR-11276 §9.240): the lvalue row of `Pair.value`,
+//! which assigns through whatever container stands behind the pair's value.
+
+use super::*;
+use crate::builtins::method_table::LvalueCall;
+
+impl Interpreter {
+    /// `Pair.value = $v`: `None` for a receiver that is no pair.
+    // Cost: O(1) for a cell or a hash entry; O(n) to replace an Array/Hash
+    // value's contents, n = elements assigned.
+    pub(crate) fn lvalue_pair_value(
+        &mut self,
+        call: &LvalueCall<'_>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        self.assign_pair_value(call.target, call.value.clone())
+            .transpose()
+    }
+
+    fn assign_pair_value(
+        &mut self,
+        target: &Value,
+        value: Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        // The lvalue builtin receives its target as a VarRef when the
+        // source Pair was named (`$p.value = ...`); inspect the carried
+        // Pair rather than the call-bound wrapper.
+        let pair_target = target.unwrap_varref();
+        let pair_data = match pair_target.view() {
+            ValueView::Pair(key, current_value) => Some((
+                key.clone(),
+                Value::str(key.clone()),
+                Box::new(current_value.clone()),
+            )),
+            ValueView::ValuePair(key, current_value) => Some((
+                key.to_string_value(),
+                (*key).clone(),
+                Box::new(current_value.clone()),
+            )),
+            _ => None,
+        };
+        if let Some((_key, key_elem, current_value)) = pair_data {
+            // A Pair emitted by a mutable QuantHash's `.pairs` carries the
+            // binding that owns its weight. Unlike an Array/Hash element,
+            // the weight cannot be a ContainerRef: assigning zero removes
+            // the key. This is intentionally attached to the Pair rather
+            // than `topic_source_var`, so storing the Pair or using an
+            // explicit loop parameter keeps the writeback alive.
+            if let Some(source) = pair_target.quanthash_weight_source() {
+                let code = crate::opcode::CompiledCode::new();
+                self.quanthash_set_weight_elem(&code, &source, &key_elem, &value)?;
+                // The lvalue helper has no caller bytecode, so it cannot
+                // refresh a lexical source slot itself. Let the surrounding
+                // call boundary pull this explicit producer source just as
+                // it already does for ordinary method-lvalue writeback.
+                self.pending_rw_writeback_sources.push(source);
+                return Ok(Some(value));
+            }
+            // A Pair whose value is a live `HashEntryRef` (a `for %h -> $p`
+            // loop pair) writes `.value` straight through to the shared hash
+            // node in place, so `$p.value = X` updates `%h{$p.key}` and the
+            // ref keeps reading the new value.
+            if let ValueView::HashEntryRef { eager, .. } = current_value.as_ref().view()
+                && let Some(terminal) = current_value.hash_entry_terminal()
+            {
+                // A DEFERRED token (`k => %h<x>`, `k => @a[5]` for a slot
+                // that does not exist yet) only reads through a
+                // `ContainerRef` cell, so the first write materializes the
+                // slot as one: the Pair then sees its own write.
+                let has_cell = matches!(
+                    terminal.peek().as_ref().map(Value::view),
+                    Some(ValueView::ContainerRef(_))
+                );
+                if eager || has_cell {
+                    terminal.insert(value.clone());
+                } else {
+                    self.materialize_entry_cell(&terminal, value.clone())?;
+                }
+                return Ok(Some(value));
+            }
+            // A Pair whose value is a shared `ContainerRef` (built by `key =>
+            // $var`) aliases the source variable's container. Writing `.value`
+            // updates the cell in place, so `$pair.value = X` writes through to
+            // `$var` (S02:1704). The type constraint, if any, is enforced by
+            // the cell itself on assignment.
+            if let ValueView::ContainerRef(cell) = current_value.as_ref().view() {
+                // A frozen Pair value (after `.freeze`) is read-only: any
+                // assignment raises X::Assignment::RO (Pair.rakudoc).
+                if crate::value::is_container_frozen(&cell) {
+                    let guard = cell.lock().unwrap();
+                    let type_name = crate::value::what_type_name(&guard);
+                    let repr = guard.to_string_value();
+                    return Err(RuntimeError::assignment_ro_typename(&type_name, &repr));
+                }
+                // Enforce a typed container's `of`-type constraint, so
+                // `Pair.new("foo", my Int $).value = "bar"` raises
+                // X::TypeCheck::Assignment (S02-types/pair.t).
+                if let Some(c) = crate::value::lookup_cell_constraint(&cell)
+                    && !matches!(c.ty.as_str(), "Any" | "Mu")
+                    && !value.is_nil()
+                    && !self.type_matches_value(&c.ty, &value)
+                {
+                    return Err(match c.element_of {
+                        Some(owner) => self.type_check_element_failure(&owner, &c.ty, &value),
+                        None => self.typecheck_assignment_failure(&c.ty, &value, None),
+                    });
+                }
+                cell.store(value.clone());
+                return Ok(Some(value));
+            }
+            // `.value = X` / `.value--` on a Pair yielded by a mutable
+            // QuantHash's `.pairs` (`for $b.pairs { .value = 42 }`,
+            // `$b` a BagHash/MixHash/SetHash) writes the new weight back to
+            // the source container. `topic_source_var` names that container
+            // (set by the for-loop). Weight 0 removes the key; a non-numeric
+            // Str coercion raises X::Str::Numeric. An immutable Bag/Mix/Set
+            // falls through to the read-only guard below.
+            if let Some(source) = self.topic_state.topic_source_var.clone()
+                && matches!(
+                    self.env.get(&source).map(Value::view),
+                    Some(
+                        ValueView::Bag(_, true)
+                            | ValueView::Mix(_, true)
+                            | ValueView::Set(_, true)
+                    )
+                )
+            {
+                // The current bytecode isn't threaded into this builtin path,
+                // so pass an empty code: `quanthash_set_weight` then updates
+                // env (and main-alias) only, which is what the post-loop read
+                // of `$b` resolves through here.
+                let code = crate::opcode::CompiledCode::new();
+                self.quanthash_set_weight_elem(&code, &source, &key_elem, &value)?;
+                return Ok(Some(value));
+            }
+            // A reference-valued Pair *binds* its value — rakudo's `Pair`
+            // BUILD does `$!value := value`, so the pair holds the
+            // Array/Hash container itself and `.value = X` assigns INTO
+            // that container rather than rebinding the pair:
+            // `my @a = 1,2; my $p = (a => @a); $p.value = (3,4)` leaves
+            // `@a` as `[3 4]`. mutsu already shares the `Gc` here (a
+            // `$p.value.push` writes through), so replacing the contents in
+            // place reaches every alias. An immutable `List`/`ItemList`
+            // value is not assignable: raku list-assigns into it and dies on
+            // the first element (`(a => (1,2))`), or does nothing at all
+            // when it is empty (`(a => ())`).
+            match current_value.as_ref().view() {
+                ValueView::Array(_, kind) if Self::array_kind_is_mutable(kind) => {
+                    let src = crate::runtime::coerce_to_array(value.clone());
+                    if current_value.as_ref().replace_container_contents(&src) {
+                        return Ok(Some(value));
+                    }
+                }
+                ValueView::Array(list_items, _) => {
+                    let Some(first) = list_items.first().cloned() else {
+                        return Ok(Some(value));
+                    };
+                    let type_name = crate::value::what_type_name(&first);
+                    return Err(RuntimeError::assignment_ro_typename(
+                        &type_name,
+                        &first.to_string_value(),
+                    ));
+                }
+                ValueView::Hash(..) => {
+                    let src = crate::runtime::utils::coerce_to_hash(value.clone());
+                    if current_value.as_ref().replace_container_contents(&src) {
+                        return Ok(Some(value));
+                    }
+                }
+                _ => {}
+            }
+
+            // Everything that could put a container behind the pair value
+            // has now been tried: a `ContainerRef` wrote through its cell
+            // above (ADR-0036 — every element producer hands out the
+            // element's container, so a pair derived from an array or hash
+            // element arrives here already carrying that cell), a live
+            // `HashEntryRef` wrote through its node, a mutable QuantHash
+            // weight went through `topic_source_var`, and a reference value
+            // was assigned into just now. What is left is a pair holding a
+            // *bare* value, and raku's `rw` `Pair.value` accessor has
+            // nothing to assign into: `my $p = (1 => "a"); $p.value = "z"`
+            // dies with "Cannot modify an immutable Str (a)".
+            let type_name = crate::value::what_type_name(current_value.as_ref());
+            return Err(RuntimeError::assignment_ro_typename(
+                &type_name,
+                &current_value.to_string_value(),
+            ));
+        }
+        Ok(None)
+    }
+}
