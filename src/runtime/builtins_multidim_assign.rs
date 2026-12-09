@@ -578,7 +578,16 @@ impl Interpreter {
                 } else {
                     None
                 };
-                class_default.unwrap_or_else(|| value.clone())
+                match class_default {
+                    Some(def) => def,
+                    // No `is default(...)`: an element of a typed container
+                    // resets to its element type (`has Str %.p;
+                    // $o.p<k> = Nil` stores `(Str)`), an untyped one to `Any`.
+                    None if matches!(current.view(), ValueView::Hash(_) | ValueView::Array(..)) => {
+                        self.typed_container_default(&current)
+                    }
+                    None => value.clone(),
+                }
             }
         } else {
             value.clone()

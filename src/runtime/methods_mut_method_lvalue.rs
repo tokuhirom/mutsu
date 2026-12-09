@@ -206,6 +206,17 @@ impl Interpreter {
         } else {
             target
         };
+        // A method call decontainerizes its invocant: a Proxy answered by an
+        // `is rw` method (`$headers.Content-Type.charset = 'x'`, where
+        // `Content-Type` hands back `return-rw Proxy.new(...)`) is FETCHed, and
+        // the assignment goes through the method of the value it yields.
+        // A `.VAR` Proxy (`$a.VAR.history = ()` on a Proxy subclass) is the
+        // Proxy object itself, not a container: it is not FETCHed.
+        let target = if target.is_proxy_value() && !target.is_proxy_var_object() {
+            self.auto_fetch_proxy(&target)?
+        } else {
+            target
+        };
         // An `is repr('CStruct')` handle keeps no Raku attributes: its fields
         // live in the C struct its `address` points at, so an assignment has to
         // write native memory (`$bind.buffer = $addr`). Without this the write
