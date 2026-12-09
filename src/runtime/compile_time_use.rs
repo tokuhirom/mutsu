@@ -163,7 +163,13 @@ impl CompileTimeLoader for Interpreter {
         self.module.lib_paths = saved_lib_paths;
         // A `use-repository` the load ran (a module's `sub EXPORT`, as
         // FindBin::libs does) changed `$*REPO` for good, not just for the load.
-        for spec in self.module.used_repository_specs[used_repositories_before..].to_vec() {
+        let added: Vec<String> = self
+            .module
+            .used_repository_specs
+            .get(used_repositories_before..)
+            .map(<[String]>::to_vec)
+            .unwrap_or_default();
+        for spec in added {
             self.prepend_lib_path(spec);
         }
         match result {
