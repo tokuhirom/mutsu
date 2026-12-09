@@ -154,6 +154,21 @@ impl Interpreter {
         self.args_match_param_types_inner(args, param_defs, false, None)
     }
 
+    /// As [`Self::args_match_param_types`] for a single (`only`) routine,
+    /// matched in its declaring package and compunit
+    /// ([`Self::with_candidate_scope`]) so its `where` clauses and defaults
+    /// resolve the names they were compiled against, whoever is calling.
+    // Cost: O(p + w), p = parameters of `def`, w = the cost of its `where` clauses.
+    pub(in crate::runtime) fn args_match_param_types_in_scope(
+        &mut self,
+        args: &[Value],
+        def: &FunctionDef,
+    ) -> Result<bool, RuntimeError> {
+        self.with_candidate_scope(def, |this| {
+            this.args_match_param_types_inner(args, &def.param_defs, false, Some(def.package))
+        })
+    }
+
     /// Match a multi candidate in the package and compunit where it was
     /// declared.
     ///
