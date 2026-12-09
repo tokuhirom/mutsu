@@ -190,14 +190,18 @@ impl Interpreter {
                     return true;
                 }
                 if unit.inner_names.iter().any(|inner| inner == name) {
-                    return matches!(
-                        scope_var(name),
+                    // A parameter holds its type object at BEGIN time; what
+                    // the run writes to it is dropped (the call binds it). A
+                    // typed `&` one would hold a parameterized `Callable`.
+                    return match scope_var(name) {
                         Some(
                             crate::parser::ScopeVarReach::Plain(_)
-                                | crate::parser::ScopeVarReach::Typed(..)
-                                | crate::parser::ScopeVarReach::Defaulted(..)
-                        )
-                    );
+                            | crate::parser::ScopeVarReach::Typed(..)
+                            | crate::parser::ScopeVarReach::Defaulted(..),
+                        ) => true,
+                        Some(crate::parser::ScopeVarReach::Param(ty)) => !(name.starts_with('&') && ty.is_some()),
+                        _ => false,
+                    };
                 }
                 return unit.vars.iter().any(|(var, _)| var == name);
             }
@@ -667,9 +671,20 @@ impl Interpreter {
                         Some(crate::parser::ScopeVarReach::Defaulted(cell, left)) => {
                             Some(left.clone().unwrap_or_else(|| cell.clone()))
                         }
-                        // A parameter holds its type object at BEGIN time.
+                        // A parameter holds its type object at BEGIN time;
+                        // an array or hash one an empty container of its
+                        // type (`Array[Int].new()` for `Int @a`).
                         Some(crate::parser::ScopeVarReach::Param(type_constraint)) => {
-                            Some(Self::param_begin_time_value(type_constraint.as_deref()))
+                            Some(match type_constraint.as_deref() {
+                                None if name.starts_with('&') => {
+                                    Value::package(crate::symbol::Symbol::intern("Callable"))
+                                }
+                                _ if !name.starts_with(['@', '%']) => {
+                                    Self::param_begin_time_value(type_constraint.as_deref())
+                                }
+                                Some(ty) => self.typed_begin_start(name, ty),
+                                None => Self::parse_time_var_start(name),
+                            })
                         }
                         _ => None,
                     }
