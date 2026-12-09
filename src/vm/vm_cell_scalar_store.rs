@@ -112,9 +112,9 @@ impl Interpreter {
             Some(sym) => self.env().overlay_get_sym(sym),
             None => self.env().overlay_get(&code.locals[idx]),
         };
-        if overlay_hit.is_some_and(|v| {
-            v.is_proxy_value() || (v.is_container_ref() && !v.same_binding(slot))
-        }) {
+        if overlay_hit
+            .is_some_and(|v| v.is_proxy_value() || (v.is_container_ref() && !v.same_binding(slot)))
+        {
             return Ok(false);
         }
         // -- committed: from here the store cannot fall back --
