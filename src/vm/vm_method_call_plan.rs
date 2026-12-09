@@ -207,6 +207,16 @@ pub(super) fn want_ref_marker() -> Symbol {
     *MARKER.get_or_init(|| Symbol::intern("\u{0}want-ref"))
 }
 
+/// The marker a lane key carries when the receiver is a type object (a
+/// private call, see `plain_method_lane_key`), so it never shares a key with
+/// the same call on an instance.
+// Cost: O(1) after the first call.
+pub(super) fn type_object_marker() -> Symbol {
+    static MARKER: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+    // A NUL cannot occur in a Raku type name (see `container_arg_marker`).
+    *MARKER.get_or_init(|| Symbol::intern("\u{0}type-object"))
+}
+
 /// The marker a lane key carries for a shared-cell argument, one symbol per
 /// argument position (see [`Interpreter::plain_lane_arg_keys_into`]).
 // Cost: O(1) after the first call per position.
