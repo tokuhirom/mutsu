@@ -59,7 +59,10 @@ pub(super) fn declared_names(body: &[Stmt]) -> Vec<String> {
 /// time declared in its own scope, holding what `EXPR` gave, so a later
 /// `BEGIN` of the scope reads it (ADR-20414). Whether it was one.
 // Cost: O(l + v), l = the values left, v = declarations of the scope.
-pub(super) fn note_scope_declared_var(body: &[Stmt], left: &[(String, crate::value::Value)]) -> bool {
+pub(super) fn note_scope_declared_var(
+    body: &[Stmt],
+    left: &[(String, crate::value::Value)],
+) -> bool {
     let [decl @ Stmt::VarDecl { name, .. }] = body else {
         return false;
     };
