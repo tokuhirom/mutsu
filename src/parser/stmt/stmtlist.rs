@@ -624,7 +624,25 @@ fn stmt_list_inner(
                     // `our` one under its package name, which the unit adopts
                     // wherever the declaration runs (ADR-19959 §2.2).
                     let lexical_site = super::simple::lexical_class_site_key(decl);
-                    let declarative = !action && super::simple::composes_at_parse(decl);
+                    let lexical = matches!(
+                        decl,
+                        Stmt::ClassDecl {
+                            is_lexical: true,
+                            ..
+                        } | Stmt::RoleDecl {
+                            is_lexical: true,
+                            ..
+                        }
+                    );
+                    let full = super::simple::statement_package().map_or_else(
+                        || name.resolve().to_string(),
+                        |package| format!("{package}::{}", name.resolve()),
+                    );
+                    let first = lexical || super::simple::first_package_declaration(decl, &full);
+                    let declarative = !action
+                        && first
+                        && !super::simple::nested_parent_rebound(decl)
+                        && super::simple::composes_at_parse(decl);
                     let composed = if action || declarative {
                         // A declarative package needs none of the unit's
                         // `use`s run again ahead of it: it names only core
@@ -669,12 +687,7 @@ fn stmt_list_inner(
                         // An `our` package of a block or a routine binds its
                         // name there to the package it composed, which a
                         // parse-time `BEGIN` of the scope reaches by that name.
-                        let name = name.resolve();
-                        let full = super::simple::statement_package().map_or_else(
-                            || name.to_string(),
-                            |package| format!("{package}::{name}"),
-                        );
-                        super::simple::note_composed_lexical_type(&name, full);
+                        super::simple::note_composed_lexical_type(&name.resolve(), full);
                     }
                     // A package this parse did not compose may run a custom
                     // HOW's compose, a trait, a role body or a role argument

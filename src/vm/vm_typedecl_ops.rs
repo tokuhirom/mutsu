@@ -1659,6 +1659,8 @@ impl Interpreter {
                     self.registry_mut().bump_method_generation();
                 }
                 self.give_role_captures_to_composed_classes(&qualified_name);
+                // The declaration's value is the role, as for one it registers.
+                self.types.last_registered_role_key = Some(qualified_name.clone());
                 return Ok(());
             }
             // If the short name was suppressed by an earlier lexical type with

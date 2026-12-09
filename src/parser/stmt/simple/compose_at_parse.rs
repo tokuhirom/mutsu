@@ -15,6 +15,65 @@ use crate::ast::parsed::ParsedStmt;
 use crate::ast::routine_trait::{ParentKind, RoutineTrait};
 use crate::ast::{Expr, ParamDef, Stmt};
 
+thread_local! {
+    /// The `our` packages the unit has declared so far, by full name (see
+    /// [`first_package_declaration`]).
+    pub(super) static UNIT_PACKAGE_DECLS: std::cell::RefCell<rustc_hash::FxHashSet<String>> =
+        std::cell::RefCell::new(rustc_hash::FxHashSet::default());
+}
+
+/// Note the unit's declaration of `decl`, an `our` package named `full`, and
+/// whether it is the first one of that name. rakudo refuses a second one
+/// (a redeclaration); mutsu registers each when it runs, so no package the
+/// parse composed stands for either, and the earlier one is forgotten. A
+/// stub (`class C { ... }`) and a parametric role, which a later declaration
+/// of the name completes or joins, are not counted.
+// Cost: O(b + |full|), b = the statements of the declaration's body.
+pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> bool {
+    let counted = match decl {
+        Stmt::ClassDecl { body, .. } => !is_stub_body(body),
+        Stmt::RoleDecl {
+            type_params,
+            type_param_defs,
+            body,
+            ..
+        } => type_params.is_empty() && type_param_defs.is_empty() && !is_stub_body(body),
+        _ => false,
+    };
+    if !counted {
+        return true;
+    }
+    let first = UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(full.to_string()));
+    if !first {
+        crate::compile_time_loader::forget_composed_package(full);
+    }
+    first
+}
+
+/// Whether `decl`, a package of a block or a routine, names a parent that a
+/// scope around it may bind to something else than the parse resolves: a
+/// block's `use` imports when the block runs (ADR-8751), so the parse would
+/// compose the class over the unit's package of that name.
+// Cost: O(p * n), p = the declaration's parents, n = names the open nested
+// scopes bind.
+pub(in crate::parser) fn nested_parent_rebound(decl: &Stmt) -> bool {
+    let Stmt::ClassDecl { parents, .. } = decl else {
+        return false;
+    };
+    super::in_nested_scope()
+        && parents
+            .iter()
+            .any(|parent| super::begin_scope_vars::scope_binds_name(parent))
+}
+
+/// Whether `body` is a stub's (`{ ... }`).
+// Cost: O(b), b = the statements of `body`.
+fn is_stub_body(body: &[Stmt]) -> bool {
+    body.iter().any(|stmt| {
+        matches!(stmt, Stmt::Expr(Expr::Call { name, .. }) if name.resolve() == "__mutsu_stub_die")
+    })
+}
+
 /// Whether `decl`, a top-level package declaration of the program the parser
 /// just closed, composes now (see the module docs).
 // Cost: O(b), b = the statements of the declaration's body.

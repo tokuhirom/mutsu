@@ -31,7 +31,8 @@ mod compile_consts;
 mod compose_at_parse;
 pub(in crate::parser) use begin_scope_vars::note_composed_lexical_type;
 pub(in crate::parser) use compose_at_parse::{
-    compose_observable, composes_at_parse, lexical_class_site_key,
+    compose_observable, composes_at_parse, first_package_declaration, lexical_class_site_key,
+    nested_parent_rebound,
 };
 mod control_stmts;
 mod io_stmts;
@@ -659,6 +660,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&begin_at_parse::UNIT_VARS, Vec::new());
     unit.take(&begin_at_parse::UNIT_SUB_NAMES, Vec::new());
     unit.take(&begin_at_parse::UNIT_DECLARED_VARS, Default::default());
+    unit.take(&compose_at_parse::UNIT_PACKAGE_DECLS, Default::default());
     registry::suspend_unit_state(unit);
     l10n::suspend_unit_state(unit);
     slang_lang::suspend_unit_state(unit);
