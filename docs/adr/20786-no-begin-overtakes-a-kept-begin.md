@@ -1,6 +1,6 @@
 # ADR-20786: A parse-time BEGIN does not overtake a BEGIN kept in the prologue
 
-- **Status**: Proposed
+- **Status**: Accepted as O1 (maintainer decision, 2026-12-09, [comment on #20787](https://github.com/tokuhirom/mutsu/pull/20787#issuecomment-7567170556))
 - **Issue**: [#20786](https://github.com/tokuhirom/mutsu/issues/20786); carrier
   [#20166](https://github.com/tokuhirom/mutsu/issues/20166)
 - **Relates to**: ADR-17558 (§7.1, §7.6, §7.12), ADR-20414 (A2 + B1; A3 not taken),
@@ -65,7 +65,7 @@ to variables the kept `BEGIN` does not name, calling no routine.
   `EVAL`, so even this class needs the kept one's reach, which is what is unknown. Few real
   BEGINs fall in the class. The ones in `begin-prologue-inner-calls.t` all call routines.
 
-## Decision (proposed)
+## Decision
 
 **O1.** A parse-time `BEGIN` does not overtake one kept in the prologue. A kept `BEGIN` is
 removed by modelling its shape. A file whose first kept `BEGIN` hides later ones is worked from
