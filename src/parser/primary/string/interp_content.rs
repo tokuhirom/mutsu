@@ -146,9 +146,7 @@ pub(in crate::parser::primary) fn closure_end_in_place(rest: &str) -> Option<usi
     crate::parser::stmt::simple::pop_scope();
     let (after, _) = parsed.ok()?;
     let after = after.trim_start();
-    after
-        .starts_with('}')
-        .then(|| rest.len() - after.len())
+    after.starts_with('}').then(|| rest.len() - after.len())
 }
 
 pub(crate) fn parse_braced_interpolation(input: &str) -> Option<(&str, &str)> {
