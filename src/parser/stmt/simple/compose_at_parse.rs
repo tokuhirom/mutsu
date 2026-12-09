@@ -70,7 +70,7 @@ pub(in crate::parser) fn nested_parent_rebound(decl: &Stmt) -> bool {
 // Cost: O(b), b = the statements of `body`.
 fn is_stub_body(body: &[Stmt]) -> bool {
     body.iter().any(|stmt| {
-        matches!(stmt, Stmt::Expr(Expr::Call { name, .. }) if name.resolve() == "__mutsu_stub_die")
+        matches!(stmt, Stmt::Expr(Expr::Call { name, .. }) if crate::ast::stub::is_marker(name.as_str()))
     })
 }
 
