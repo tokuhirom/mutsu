@@ -312,6 +312,21 @@ pub(super) fn plain_var_decl_name(stmt: &Stmt) -> Option<&String> {
     (plain_name && custom_traits.is_empty() && plain_marks).then_some(name)
 }
 
+/// The name of the plain code variable `stmt` declares (`my &g`), if it is
+/// one: plain but for its `&` sigil ([`plain_var_decl_name`]).
+// Cost: O(1) besides the copy of the declaration.
+fn plain_code_var_decl_name(stmt: &Stmt) -> Option<String> {
+    let Stmt::VarDecl { name, .. } = stmt else {
+        return None;
+    };
+    let bare = name.strip_prefix('&')?;
+    let mut unsigiled = stmt.clone();
+    if let Stmt::VarDecl { name, .. } = &mut unsigiled {
+        *name = bare.to_string();
+    }
+    plain_var_decl_name(&unsigiled).is_some().then(|| name.clone())
+}
+
 /// The name of the plain dynamic variable `stmt` declares (`my $*d`,
 /// `my @*d`), if it is one: plain but for its `*` twigil
 /// ([`plain_var_decl_name`]). The unit pad holds it in its static state, which
@@ -542,6 +557,11 @@ pub(crate) fn begin_declared_typed_var(stmt: &Stmt) -> Option<(String, String)> 
 
 // Cost: O(t), t = length of the type name, besides the copy of `stmt`.
 fn typed_var_decl_of(stmt: &Stmt, declaring: bool) -> Option<(String, String)> {
+    // A plain code variable (`my &g`) is a `Callable`-typed container, which
+    // holds the type object until something is assigned (ADR-20414).
+    if let Some(name) = plain_code_var_decl_name(stmt) {
+        return Some((name, "Callable".to_string()));
+    }
     let Stmt::VarDecl {
         type_constraint: Some(ty),
         ..
@@ -606,7 +626,12 @@ pub(crate) fn typed_scalar_cell(name: &str, ty: &str) -> crate::value::Value {
     let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
         crate::value::Value::package(crate::symbol::Symbol::intern(ty)),
     ));
-    crate::value::register_container_constraint_named(&cell, ty, &format!("${name}"));
+    let shown = if name.starts_with('&') {
+        name.to_string()
+    } else {
+        format!("${name}")
+    };
+    crate::value::register_container_constraint_named(&cell, ty, &shown);
     // `Nil` resets it to its type object (rakudo: `.VAR.default` is the type).
     cell.set_default(crate::value::Value::package(crate::symbol::Symbol::intern(
         ty,
