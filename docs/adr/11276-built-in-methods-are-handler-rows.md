@@ -7059,3 +7059,14 @@ too.
 **Found, not fixed**: an object inside a `Pair` element and a quant hash with
 a role mixed in still render the object's default name
 ([#20695](https://github.com/tokuhirom/mutsu/issues/20695)).
+
+### 9.258 Slice 6: `Match.make` needs no `CallMethodMut` intercept (2026-12-09)
+
+`refactor/11276-match-make-intercept`. `CallMethodMut` answered `make` on a
+Match by name, ahead of every row (the `match-make` intercept): it wrote the
+Match's `.made` in place and the interpreter's `$/.made`, which is exactly
+what the `Match.make` row's `Interpreter::match_make` does (§9.164). The
+`CallMethod` form already went through the row. The block is gone, so both
+call forms share one implementation. `t/regex/match/match-make-row.t` pins
+actions, a variable, an array element, a `Match` subclass and a dynamic name,
+and passes under Rakudo too.
