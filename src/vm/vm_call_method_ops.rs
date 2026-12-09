@@ -1506,25 +1506,6 @@ impl Interpreter {
         // interpreter), so route list invocants through the interpreter-aware
         // builder here. Set/Bag/Mix/Instance/type-object invocants keep their
         // native `.hash` semantics.
-        if matches!(method, "hash" | "Hash")
-            && args.is_empty()
-            && modifier.is_none()
-            && matches!(
-                target.view(),
-                ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
-            )
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "hash-on-list");
-            let items: Vec<Value> = match target.view() {
-                ValueView::Array(items, _) => items.iter().cloned().collect(),
-                ValueView::Seq(items) => items.iter().cloned().collect(),
-                ValueView::Slip(items) => items.iter().cloned().collect(),
-                _ => unreachable!(),
-            };
-            let result = self.build_hash_from_items_warning(items)?;
-            self.stack.push(result);
-            return Ok(());
-        }
         // `proto method` body dispatch (see try_proto_method_body).
         if let Some(result) = self.try_proto_method_body(&target, method, &args) {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "proto");

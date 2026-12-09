@@ -6925,3 +6925,21 @@ dynamic name and passes under Rakudo too.
 **Found, not fixed**: `IterationBuffer.append`/`prepend` accept a
 non-`IterationBuffer` argument where Rakudo throws a binding type check
 ([#20711](https://github.com/tokuhirom/mutsu/issues/20711)).
+
+### 9.255 Slice 6: a list's `hash`/`Hash` answer through the rows (2026-12-09)
+
+`refactor/11276-list-hash-intercept`. `CallMethod` answered an argument-less
+`hash`/`Hash` on an `Array`, `Seq` or `Slip` by name, ahead of every row, with
+the interpreter's `build_hash_from_items_warning` (the `hash-on-list`
+intercept): the one builder that stringifies a type-object key with Rakudo's
+"uninitialized value" warning or a user `Str`. `CallMethodMut` (an array in a
+variable) had no such block, so `@a.hash` of `(Int, 1)` built `{(Int) => 1}`
+silently. The pure `Any.hash` row now declines a list holding a type object
+(or a pair keyed by one), `any_list_hash::list_type_object_keyed`, and the
+late interpreter rows `Any.hash`/`Any.Hash` build such a list with
+`build_hash_from_items_warning`; the VM block is gone.
+`t/collections/list-hash-type-object-key-rows.t` pins both routes, the
+warning count and a user `Str`, and passes under Rakudo too.
+
+Behaviour change toward Rakudo: `.hash`/`.Hash` of an array variable with a
+type-object key now warns and keys it `""` (it built `{(Int) => 1}`).

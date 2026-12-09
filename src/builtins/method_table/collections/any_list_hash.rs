@@ -73,6 +73,32 @@ fn hash(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
         // its own `hash` accessor.
         ValueView::Instance { .. } => target.dispatch_shape().is_some().then(|| hash_of(target)),
         ValueView::LazyList(_) => None,
+        // A type-object key stringifies with a warning (or through a user
+        // `Str`), which takes the interpreter: the late `Any.hash` row.
+        _ if list_type_object_keyed(target).is_some() => None,
         _ => Some(hash_of(target)),
     }
+}
+
+/// The elements of an `Array`, `Seq` or `Slip` receiver when one of them is a
+/// type object or a pair keyed by one: a hash built from them stringifies that
+/// key with Rakudo's "uninitialized value" warning or a user `Str`, which only
+/// the interpreter can do (`Interpreter::build_hash_from_items_warning`).
+/// `None` for any other receiver or a list with no such element.
+// Cost: O(e), e = elements of the receiver.
+pub(crate) fn list_type_object_keyed(target: &Value) -> Option<Vec<Value>> {
+    let items: Vec<Value> = match target.view() {
+        ValueView::Array(items, _) => items.iter().cloned().collect(),
+        ValueView::Seq(items) => items.iter().cloned().collect(),
+        ValueView::Slip(items) => items.iter().cloned().collect(),
+        _ => return None,
+    };
+    let is_type_object = |v: &Value| matches!(v.view(), ValueView::Package(_));
+    items
+        .iter()
+        .any(|item| match item.view() {
+            ValueView::ValuePair(key, _) => is_type_object(key),
+            _ => is_type_object(item),
+        })
+        .then_some(items)
 }
