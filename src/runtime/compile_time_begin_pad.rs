@@ -217,7 +217,7 @@ impl Interpreter {
         match body.as_slice() {
             [Stmt::VarDecl {
                 name,
-                type_constraint: None,
+                type_constraint,
                 is_state: false,
                 is_our: false,
                 is_dynamic: false,
@@ -226,7 +226,9 @@ impl Interpreter {
                 bind: None,
                 constant: None,
                 ..
-            }] if *has_initializer || (uninitialized_ok && marks.is_plain()) => {
+            }] if (type_constraint.is_none() || Self::begin_declared_type(begin).is_some())
+                && (*has_initializer || (uninitialized_ok && marks.is_plain())) =>
+            {
                 vec![name.clone()]
             }
             [Stmt::Ast(node)] => match node.as_ref() {
@@ -238,6 +240,24 @@ impl Interpreter {
                 _ => Vec::new(),
             },
             _ => Vec::new(),
+        }
+    }
+
+    /// The type of the variable `begin` declares, when it is a bare `BEGIN
+    /// my T $x = EXPR` plain but for a core type or a class the parse
+    /// composed (`my Int $x`, `my uint8 @a`): the run starts it from its
+    /// typed container, so what `EXPR` gives is checked against it as the
+    /// declaration checks it (ADR-20414).
+    // Cost: O(t), t = length of the type name.
+    pub(super) fn begin_declared_type(begin: &Stmt) -> Option<String> {
+        let Stmt::Phaser { bare: true, body, .. } = begin else {
+            return None;
+        };
+        match body.as_slice() {
+            [decl @ Stmt::VarDecl { type_constraint: Some(_), .. }] => {
+                crate::parser::begin_declared_typed_var(decl).map(|(_, ty)| ty)
+            }
+            _ => None,
         }
     }
 
