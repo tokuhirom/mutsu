@@ -702,13 +702,23 @@ pub(crate) fn closure_captures_any(body: &[Stmt], unit_vars: &[String]) -> bool 
 }
 
 /// `body` with each `EVAL` call replaced by `Nil`: what the body reaches
-/// apart from the text its `EVAL`s compile.
+/// apart from the text its `EVAL`s compile. The method form counts when its
+/// invocant is a literal (`q[...].EVAL`), the one form [`Mentions`] reads the
+/// text of; another invocant is an unreadable `EVAL` and refuses anyway.
 // Cost: O(n), n = size of `body`.
 fn without_evals(body: &[Stmt]) -> Vec<Stmt> {
     struct Strip;
     impl VisitMut for Strip {
         fn visit_expr_mut(&mut self, expr: &mut Expr) {
-            if matches!(expr, Expr::Call { name, .. } if crate::sym_in!(*name, "EVAL")) {
+            let literal_method_eval = matches!(
+                expr,
+                Expr::MethodCall { target, name, args, modifier: None, .. }
+                    if crate::sym_in!(*name, "EVAL")
+                        && args.is_empty()
+                        && matches!(target.as_ref(), Expr::Literal(v)
+                            if matches!(v.view(), crate::value::ValueView::Str(_)))
+            );
+            if literal_method_eval || matches!(expr, Expr::Call { name, .. } if crate::sym_in!(*name, "EVAL")) {
                 *expr = Expr::Literal(crate::value::Value::NIL);
             } else {
                 walk_expr_mut(self, expr);
