@@ -262,6 +262,14 @@ pub(crate) fn begin_body_core_names(
             }
             continue;
         }
+        // A routine the unit declares ahead of it shadows a core term of
+        // that name (see the callees below).
+        if matches!(kind, NameKind::Term) && (reach.unit_sub)(name) {
+            if !unit_subs.contains(name) {
+                unit_subs.push(name.clone());
+            }
+            continue;
+        }
         let core = match kind {
             NameKind::SubDecl | NameKind::Decl | NameKind::Attribute => false,
             NameKind::Type => {
@@ -460,7 +468,15 @@ pub(crate) fn begin_body_core_names(
         // like any core name the unit provides.
         // So is a helper the compiler's lowering calls (`__mutsu_list_assign_rhs`
         // of a list assignment).
-        if is_core_routine(*callee)
+        // A routine the unit or a scope around it declares ahead of it
+        // shadows a core one of that name (`sub get { ... }`), as a lexical
+        // routine does on rakudo.
+        if (reach.unit_sub)(callee.as_str()) {
+            let name = callee.resolve();
+            if !unit_subs.contains(&name) {
+                unit_subs.push(name);
+            }
+        } else if is_core_routine(*callee)
             || is_operator_name(callee.as_str())
             || callee.as_str().starts_with("__mutsu_")
             || crate::sym_in!(*callee, "EVAL")

@@ -334,7 +334,7 @@ fn sub_decl_body_parsed(
         // Parse the name without the built-in null-operator check so we can
         // build a richer X::Comp::Group (with pre/post source spans and the
         // `<>`-means-empty-list worry) using the surrounding source text.
-        let (rest, name) = parse_sub_name_inner(input, false)?;
+        let (rest, name) = parse_sub_name_inner(input, false, true)?;
         if let Some(err) = null_operator_group_error(
             &name,
             &format!("sub {}", &input[..input.len() - rest.len()]),
