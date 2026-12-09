@@ -2,7 +2,7 @@
 //! number), `child` (with `:secure`, which resolves against the filesystem),
 //! `resolve`, `resolve-inside`, `dir` and `watch`.
 
-use super::io_path_ctx::{PathCtx, joined_args};
+use super::io_path_ctx::{PathCtx, joined_args, str_segments};
 use crate::builtins::method_table::{Handler, MethodRow, Named, RowFlags};
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value};
@@ -20,6 +20,10 @@ macro_rules! row {
     };
 }
 
+/// A segment method binds any argument: an object segment is joined by the
+/// string its own `Str` answers ([`str_segments`]; ADR-11276 §9.247).
+const SEGMENT_ARGS: RowFlags = RowFlags::ANY_ARGS.or(RowFlags::OBJECT_ARGS);
+
 pub(super) static ROWS: &[MethodRow] = &[
     row!(
         "Numeric",
@@ -28,7 +32,15 @@ pub(super) static ROWS: &[MethodRow] = &[
         RowFlags::NONE.or(RowFlags::DEFINITE),
         &[]
     ),
-    row!("child", 1, child_row, RowFlags::ANY_ARGS, &["secure"]),
+    row!("child", 1, child_row, SEGMENT_ARGS, &["secure"]),
+    row!("sibling", 1, sibling_row, SEGMENT_ARGS, &[]),
+    row!(
+        "add",
+        0,
+        add_row,
+        SEGMENT_ARGS.or(RowFlags::SLURPY).or(RowFlags::DEFINITE),
+        &[]
+    ),
     row!(
         "resolve",
         0,
@@ -75,11 +87,48 @@ fn child_row(
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
+    let args = match str_segments(interp, args) {
+        Ok(args) => args,
+        Err(err) => return Some(Err(err)),
+    };
     Some(interp.io_path_child(
         &ctx.attributes,
         ctx.class,
-        &joined_args(args, named.pairs()),
+        &joined_args(&args, named.pairs()),
     ))
+}
+
+/// `IO::Path.sibling($name)`: the lexical sibling, an object `$name` joined by
+/// its `Str`.
+// Cost: O(p) plus the segment's `Str`, p = chars of the path.
+fn sibling_row(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    PathCtx::of(target)?;
+    match str_segments(interp, args) {
+        Ok(args) => super::io_path_lexical::sibling_row(target, &args),
+        Err(err) => Some(Err(err)),
+    }
+}
+
+/// `IO::Path.add(*@children)`: the lexical join, each object child joined by
+/// its `Str`.
+// Cost: O(c * p) plus one `Str` per object child, c = children, p = chars of
+// the joined path.
+fn add_row(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    PathCtx::of(target)?;
+    match str_segments(interp, args) {
+        Ok(args) => super::io_path_lexical::add_row(target, &args),
+        Err(err) => Some(Err(err)),
+    }
 }
 
 /// `IO::Path.resolve(:completely)`.
