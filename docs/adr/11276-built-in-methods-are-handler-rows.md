@@ -7004,3 +7004,14 @@ warning count and a user `Str`, and passes under Rakudo too.
 
 Behaviour change toward Rakudo: `.hash`/`.Hash` of an array variable with a
 type-object key now warns and keys it `""` (it built `{(Int) => 1}`).
+
+### 9.258 Slice 6: `Match.make` needs no `CallMethodMut` intercept (2026-12-09)
+
+`refactor/11276-match-make-intercept`. `CallMethodMut` answered `make` on a
+Match by name, ahead of every row (the `match-make` intercept): it wrote the
+Match's `.made` in place and the interpreter's `$/.made`, which is exactly
+what the `Match.make` row's `Interpreter::match_make` does (§9.164). The
+`CallMethod` form already went through the row. The block is gone, so both
+call forms share one implementation. `t/regex/match/match-make-row.t` pins
+actions, a variable, an array element, a `Match` subclass and a dynamic name,
+and passes under Rakudo too.
