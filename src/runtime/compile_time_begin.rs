@@ -327,10 +327,21 @@ impl Interpreter {
                 && crate::parser::unit_package_our_var(name)
                     .is_some_and(|package| !inner_symbol(&package))
         };
+        // A plain `our` variable of a block, routine or package body around
+        // the program's `BEGIN` (ADR-20414 B1): its stash entry, by name.
+        let scope_our = |name: &str| match scope_var(name) {
+            Some(crate::parser::ScopeVarReach::Our(key))
+                if program_nested && unit.inner_names.iter().any(|inner| inner == name) =>
+            {
+                Some(key.clone())
+            }
+            _ => None,
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
             package_var: &package_var,
             package_our: &package_our,
+            scope_our: &scope_our,
             unit_type: &unit_type,
             compile_dynamics: is_program_parse() && !nested,
             unit_var: &unit_var,
@@ -537,6 +548,13 @@ impl Interpreter {
             drop(suspended);
             return not_taken("a closure keeps a parse-time copy of a block variable");
         }
+        // What it stores in a stash entry outlives the run, and could keep a
+        // parse-time copy (`@l = [\($p)]`), not the variable the scope's
+        // run binds.
+        if !copies.is_empty() && !(closed.scope_ours.is_empty() && closed.package_ours.is_empty()) {
+            drop(suspended);
+            return not_taken("a stash entry may keep a parse-time copy of a block variable");
+        }
         let mut stash_aliases: Vec<(String, Option<Value>)> = Vec::new();
         let mut wrapped: Vec<String> = Vec::new();
         let saved: Vec<(String, Option<Value>)> = pad_vars
@@ -737,6 +755,25 @@ impl Interpreter {
             };
             self.set_our_var(name.clone(), start);
         }
+        // An `our` variable of a scope around it: its lexical name is bound
+        // to the stash entry for the run. Unless an earlier `BEGIN` made the
+        // entry, it is published in its static state first: a Scalar cell,
+        // as the declaration of an `our` scalar makes, or an empty Array or
+        // Hash. What the run leaves goes back to the entry, which the
+        // declaration adopts when it runs.
+        let scope_our_saved: Vec<(String, String, Option<Value>)> = closed
+            .scope_ours
+            .iter()
+            .map(|(name, key)| {
+                let entry = self.get_our_var(key).unwrap_or_else(|| {
+                    let entry = Self::unit_pad_container(name);
+                    crate::value::name_container_cell(&entry, name);
+                    self.set_our_var(key.clone(), entry.clone());
+                    entry
+                });
+                (name.clone(), key.clone(), self.env.insert(name.clone(), entry))
+            })
+            .collect();
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
             if caller_unit {
                 self.run_nested(&code, &compiled_fns)
@@ -744,6 +781,15 @@ impl Interpreter {
                 self.run_top(&code, &compiled_fns)
             }
         });
+        for (name, key, previous) in scope_our_saved {
+            let left = match previous {
+                Some(previous) => self.env.insert(name, previous),
+                None => self.env.remove(&name),
+            };
+            if let Some(left) = left {
+                self.set_our_var(key, left);
+            }
+        }
         for name in package_env {
             if let Some(value) = self.env.remove(&name) {
                 self.persist_no_strict_package_var(crate::symbol::Symbol::intern(&name), &value);
