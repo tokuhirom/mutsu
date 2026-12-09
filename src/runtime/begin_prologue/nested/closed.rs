@@ -57,6 +57,11 @@ pub(crate) struct ClosedBegin {
     /// `Str.AST` (`caller` answered for them; ADR-18342 D2). The unit must
     /// declare none of them ahead of the `BEGIN`, which would shadow them.
     pub(crate) caller: Vec<String>,
+    /// The package variables it reaches under `no strict`, undeclared, by
+    /// the compiler's name (`package_var` answered for them): the run reads
+    /// and writes them by name, as the unit does. The unit must declare none
+    /// of them ahead of the `BEGIN`, which would make it a lexical.
+    pub(crate) package_vars: Vec<String>,
     /// The program's own top-level routines it calls (`unit_sub` answered for
     /// them), which the loader installs ahead of it (ADR-20166 slice 4).
     pub(crate) unit_subs: Vec<String>,
@@ -110,6 +115,10 @@ pub(crate) struct UnitReach<'a> {
     /// Whether this is a package of the program that its parse composed
     /// ahead of the `BEGIN` (ADR-19959 §2.1, #20243), which the unit adopts.
     pub(crate) unit_type: &'a dyn Fn(&str) -> bool,
+    /// Whether this undeclared variable (the compiler's name) is a package
+    /// variable at the `BEGIN`: under `no strict`, which auto-declares it in
+    /// the package `GLOBAL` (ADR-20414 B1).
+    pub(crate) package_var: &'a dyn Fn(&str) -> bool,
     /// Whether `$*CU` and `$*R` read the same at this `BEGIN` as in the
     /// prologue: the program's parse, which keeps a pending compunit as the
     /// unit's `$*CU` (#20242).
@@ -353,6 +362,7 @@ pub(crate) fn begin_body_core_names(
     // `Test` routine's source text may reach any of them.
     let mut dynamic = evals_text || mentions.symbolic || mentions.unreadable_eval || scan.reflective;
     let mut unit_vars = unit_consts;
+    let mut package_vars = Vec::new();
     for var in eval_vars {
         if !unit_vars.contains(&var) {
             unit_vars.push(var);
@@ -416,6 +426,8 @@ pub(crate) fn begin_body_core_names(
             // A variable of the scope that called `Str.AST`: the run reads
             // and writes it there, by name.
             None if (reach.caller_var)(free.as_str()) => note_caller(free.resolve()),
+            // An undeclared variable under `no strict` is the package's.
+            None if (reach.package_var)(free.as_str()) => push_unique(&mut package_vars, free.resolve()),
             None => return refused(format!("it reaches the variable {free}, which is not the unit's")),
         }
     }
@@ -507,6 +519,7 @@ pub(crate) fn begin_body_core_names(
         imported: imported_names,
         unit_vars,
         caller: caller_names,
+        package_vars,
         unit_subs,
         own_subs,
         dynamic,

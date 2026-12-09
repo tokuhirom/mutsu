@@ -44,6 +44,9 @@ pub(in crate::parser) struct BeginScopeVars {
     /// declare and the parse composed, by name, with the declaration-site
     /// key each registered under (ADR-0047 D1).
     types: Vec<(String, String)>,
+    /// What a `no strict` (`Some(true)`) or `use strict` (`Some(false)`)
+    /// among the scope's finished statements left in effect (`begin_strict`).
+    pub(super) strict_off: Option<bool>,
 }
 
 /// How a parse-time `BEGIN` reaches a variable a scope declares.
@@ -190,6 +193,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
 // Cost: O(n), n = size of `stmt` outside its expressions.
 pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
     PENDING_PARAMS.with(|pending| pending.borrow_mut().clear());
+    super::begin_strict::note_strict_pragma(stmt);
     let found = declared_by(stmt);
     let inner = SCOPES.with(|scopes| {
         let mut scopes = scopes.borrow_mut();

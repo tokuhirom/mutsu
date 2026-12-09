@@ -522,6 +522,22 @@ impl Interpreter {
                 self.locals[s as usize] = restored.clone();
             }
             _ => {
+                // A file-scope lexical of a loaded compunit (a module's `my
+                // $x` read by its exported sub) lives in the unit-lexical
+                // store, which no caller frame owns: write it there (#20696).
+                if !name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
+                    && let Some(dst) = self.unit_lexical_slot_mut(&name, None)
+                {
+                    match dst.view() {
+                        ValueView::ContainerRef(arc) => {
+                            match arc.lock() {
+                                Ok(mut guard) => guard.clone_from(&restored),
+                                Err(poisoned) => poisoned.into_inner().clone_from(&restored),
+                            }
+                        },
+                        _ => *dst = restored.clone(),
+                    }
+                }
                 self.pending_rw_writeback_sources.push(name.clone());
                 self.record_caller_var_writeback(&name);
             }
