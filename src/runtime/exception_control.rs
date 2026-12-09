@@ -6,11 +6,6 @@ use super::*;
 /// The owners whose control-method rows an exception or a `Failure` reaches.
 const CONTROL_OWNERS: [&str; 2] = ["Exception", "Failure"];
 
-/// Every method name the control rows of [`CONTROL_OWNERS`] declare. Any other
-/// call skips the row lookup entirely, which would otherwise intern the name
-/// and probe both owners on every method call; a unit test pins this list to
-/// the rows.
-const CONTROL_METHODS: [&str; 6] = ["throw", "rethrow", "die", "fail", "resume", "Failure"];
 
 impl Interpreter {
     /// Answer a control method of `Exception` or `Failure` from its row, for
@@ -25,7 +20,10 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if !CONTROL_METHODS.contains(&method) {
+        // Any other call skips the row lookup, which would otherwise intern the
+        // name and probe both owners on every method call. The control rows
+        // themselves say which names those are.
+        if !crate::builtins::method_table::exception_control::declares(method) {
             return None;
         }
         let class = match target.view() {
@@ -394,28 +392,25 @@ impl Interpreter {
 
 #[cfg(test)]
 mod tests {
-    use super::{CONTROL_METHODS, CONTROL_OWNERS};
+    use super::CONTROL_OWNERS;
+    use crate::builtins::method_table::exception_control::declares;
     use crate::symbol::Symbol;
 
-    /// `CONTROL_METHODS` is the early exit of `exception_control_by_mro`: a name
-    /// missing from it would silently stop reaching its row. Every control row
-    /// must be listed, and every listed name must be a row of some owner.
+    /// `declares` is the early exit of `exception_control_by_mro`: every name
+    /// it accepts must be a row of a control owner, and the methods the pure
+    /// exception rows or the ordinary dispatch answer must stay out of it.
     #[test]
-    fn control_methods_are_exactly_the_names_of_the_control_rows() {
-        let has_row = |owner: &str, method: &str| {
-            (0..=2usize).any(|arity| {
-                crate::builtins::method_table::owner_row(
-                    Symbol::intern(owner),
-                    Symbol::intern(method),
-                    arity,
-                )
-                .is_some()
-            })
-        };
-        for method in CONTROL_METHODS {
+    fn control_rows_name_exactly_the_control_methods() {
+        for method in ["throw", "rethrow", "die", "fail", "resume", "Failure"] {
+            assert!(declares(method), "`{method}` must be a control row");
             assert!(
-                CONTROL_OWNERS.iter().any(|owner| has_row(owner, method)),
-                "`{method}` is listed in CONTROL_METHODS but no control owner has a row for it"
+                CONTROL_OWNERS.iter().any(|owner| {
+                    crate::builtins::method_table::owner_declares_late(
+                        Symbol::intern(owner),
+                        Symbol::intern(method),
+                    )
+                }),
+                "`{method}` must be a late row of a control owner"
             );
         }
         for method in [
@@ -425,14 +420,11 @@ mod tests {
             "Str",
             "payload",
             "backtrace",
-            "elems",
-            "name",
+            "handled",
+            "raku",
             "WHAT",
         ] {
-            assert!(
-                !CONTROL_METHODS.contains(&method),
-                "`{method}` must not be a control method"
-            );
+            assert!(!declares(method), "`{method}` must not be a control method");
         }
     }
 }
