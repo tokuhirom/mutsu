@@ -1284,7 +1284,19 @@ pub(in crate::parser) type ParseTimeUnitState = (
 /// Put back what [`take_parse_time_uses`] returned.
 // Cost: O(1).
 pub(in crate::parser) fn restore_parse_time_uses(
-    (uses, vars, sub_names, declared, declared_symbols, unmodelled, types, stubs, ours, consts, package_ours): ParseTimeUnitState,
+    (
+        uses,
+        vars,
+        sub_names,
+        declared,
+        declared_symbols,
+        unmodelled,
+        types,
+        stubs,
+        ours,
+        consts,
+        package_ours,
+    ): ParseTimeUnitState,
 ) {
     super::begin_package_ours::restore_unit_package_ours(package_ours);
     UNIT_CONSTANTS.with(|saved| *saved.borrow_mut() = consts);
