@@ -2,8 +2,8 @@
 //! every group's rows, resolved once per process along each shape's MRO.
 
 use super::table_const::{
-    ALL, ARITIES, ENTRY_IDS, ENTRY_KEYS, ENTRY_START, MUT_ARITIES, NAME_ROWS, NAME_START, NAMES,
-    SHAPES, TYPE_SHAPES,
+    ALL, ARITIES, ENTRY_IDS, ENTRY_KEYS, ENTRY_START, MRO_EARLY_NAMES, MUT_ARITIES, NAME_ROWS,
+    NAME_START, NAMES, SHAPES, TYPE_SHAPES,
 };
 use super::{MethodRow, PackedRow, RowFlags};
 use crate::symbol::Symbol;
@@ -171,6 +171,14 @@ pub(super) fn name_index(method: Symbol) -> Option<usize> {
 #[inline]
 pub(crate) fn names_a_row(method: Symbol, arity: usize) -> bool {
     arity < 8 && name_index(method).is_some_and(|name| ARITIES[name] & (1 << arity) != 0)
+}
+
+/// Whether a call of `method` takes the by-name cascade's early walk of the
+/// receiver's late rows: some row of the name is [`RowFlags::MRO_EARLY`].
+// Cost: O(1), a memo read and a table read.
+#[inline]
+pub(crate) fn walks_mro_early(method: Symbol) -> bool {
+    name_index(method).is_some_and(|name| MRO_EARLY_NAMES[name])
 }
 
 /// Whether any mutating row is named `method` and takes `arity` arguments:
