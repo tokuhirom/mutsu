@@ -13681,6 +13681,23 @@ impl CompiledCode {
         // upvalue array instead of resolving the name (`capture_upvalues`).
         // `eligible_code` is a hash set: walk it in name order so the indices
         // (stored in the precomp cache) do not depend on per-process hashing.
+        // A regex literal's free name (`/ $bm /` in a method reading the
+        // class body's `our $bm`) is resolved when the literal is evaluated,
+        // with no `GetGlobal` of its own to rewrite: give it an index too, so
+        // `capture_regex_closure` reads the same binding a `GetUpvalue` would.
+        for op in &self.ops {
+            if let OpCode::LoadRegexClosure { captures, .. } = op {
+                for (sym, slot) in captures.iter() {
+                    if *slot == crate::opcode::NOT_A_LOCAL
+                        && eligible.contains(sym)
+                        && !index_of.contains_key(sym)
+                    {
+                        index_of.insert(*sym, syms.len() as u32);
+                        syms.push(*sym);
+                    }
+                }
+            }
+        }
         let mut handed_on: Vec<Symbol> = eligible_code.iter().copied().collect();
         handed_on.sort_by_cached_key(|sym| sym.with_str(str::to_owned));
         for sym in &handed_on {
