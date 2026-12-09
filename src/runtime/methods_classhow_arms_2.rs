@@ -333,21 +333,6 @@ impl Interpreter {
             // A definite type (`Int:D` / `Int:U`) wraps its base type
             // (rakudo: nominal=False, nominalizable=True, definite=True).
             let is_definite = invocant_name.ends_with(":D") || invocant_name.ends_with(":U");
-            let mut attrs = HashMap::new();
-            attrs.insert("composable".to_string(), Value::truth(is_role));
-            // Classes, enums, and roles are nominal; subsets, coercion
-            // types, and definite types are not (JSON::Unmarshal's
-            // ClassLike subset — rakudo reports roles as nominal too).
-            attrs.insert(
-                "nominal".to_string(),
-                Value::truth(!is_subset && !is_coercive && !is_definite),
-            );
-            // Subsets, coercion types, and definite types can be
-            // nominalized (^nominalize).
-            attrs.insert(
-                "nominalizable".to_string(),
-                Value::truth(is_subset || is_coercive || is_definite),
-            );
             // `T` of a `::T` capture stands for a type nobody has bound yet.
             let is_generic = !is_role
                 && !is_subset
@@ -355,13 +340,19 @@ impl Interpreter {
                 && crate::type_captures::is_capture(base_name)
                 || (invocant_name.len() > base_name.len()
                     && crate::type_captures::mentions_capture(&invocant_name));
-            attrs.insert("generic".to_string(), Value::truth(is_generic));
-            attrs.insert("coercive".to_string(), Value::truth(is_coercive));
-            attrs.insert("definite".to_string(), Value::truth(is_definite));
-            Ok(Value::make_instance(
-                Symbol::intern("Perl6::Metamodel::Archetypes"),
-                attrs,
-            ))
+            Ok(crate::builtins::method_table::instances_archetypes(&[
+                ("composable", is_role),
+                // Classes, enums, and roles are nominal; subsets, coercion
+                // types, and definite types are not (JSON::Unmarshal's
+                // ClassLike subset — rakudo reports roles as nominal too).
+                ("nominal", !is_subset && !is_coercive && !is_definite),
+                // Subsets, coercion types, and definite types can be
+                // nominalized (^nominalize).
+                ("nominalizable", is_subset || is_coercive || is_definite),
+                ("generic", is_generic),
+                ("coercive", is_coercive),
+                ("definite", is_definite),
+            ]))
     }
 
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
