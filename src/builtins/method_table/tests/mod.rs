@@ -7,6 +7,7 @@ mod const_index;
 mod ctors_mop;
 mod instances;
 mod io_concurrency;
+mod lvalue;
 mod mutating;
 mod scalars;
 

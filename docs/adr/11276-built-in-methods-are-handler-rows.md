@@ -6656,6 +6656,94 @@ is their `Str`; `mixin_step` declines `gist` for a role mixin over one of them,
 and the mixin dispatch's arm answers only for them. Behaviour change toward
 Rakudo, pinned in `t/oo/mixin-gist-reads-str-rows.t`.
 
+### 9.239 Slice 6: lvalue rows for built-in `rw` methods (2026-12-09)
+
+`refactor/11276-lvalue-rows`. New mechanism: an **lvalue row**
+(`method_table::lvalue`), `(owner, name, store)`, is what
+`$obj.method(args) = $value` does for a built-in method Rakudo declares `is rw`
+or backs with an `rw` attribute. `assign_method_lvalue_with_values` asks
+`invoke_lvalue` once, at the place its by-name arms stood: for an instance
+receiver it walks the class's MRO most-derived first and runs the first row
+of the name whose store answers. A store that does not cover the receiver (a
+closed handle, a class it does not serve) returns `None`, so the walk goes on
+and then the rest of the lvalue path runs as before. A name no row has is
+declined before the MRO is read.
+
+The first rows replace eight by-name arms: `Failure.handled`,
+`IO::Handle.out-buffer`, `nl-in`, `nl-out`, `chomp` and `encoding`, and
+`IO::Socket::INET.nl-in`. The stores (`runtime/methods_lvalue_rows.rs`) are the
+arms' bodies, one `Interpreter` method per method; the native-handle and the
+user-subclass forms of `nl-in`/`nl-out`/`chomp`, which were separate arms, are
+one store each. A user subclass reaches `IO::Handle`'s rows through its MRO,
+which is how it reached the subclass arms' MRO checks before.
+
+Unit tests: every lvalue row names a method Rakudo's snapshot declares on its
+owner, and no two rows share an owner and name. No behaviour change; pinned in
+`t/io/io-handle-lvalue-rows.t` (same output on Rakudo).
+
+Not moved, with the reason: `substr-rw`/`subbuf-rw` (a `Str`/`Blob` receiver,
+not an instance; their assignment writes back through the receiver's
+container, a `ReceiverPlace` question), `AT-POS`/`AT-KEY` (the subscript
+protocol, 3G remainder), `next-repo`/`get_value`/`var` (they sit before the
+raw-invocant and CStruct gates and would move past them), `value`, `first`,
+`head`/`tail` (their stores write through the receiver's elements).
+
+### 9.240 Slice 6: lvalue rows for value receivers (2026-12-09)
+
+`refactor/11276-lvalue-rows-values` extends §9.239's lvalue rows from
+instances to every receiver. `invoke_lvalue` now walks the receiver's owners
+as the late rows do (`late_walk_owners`: an instance's class MRO, a value's
+type and the roles it composes), and a parameterized owner (`Buf[uint8]`)
+also answers its generic's rows (`Buf`), because mutsu's `Buf[uint8]` lists
+no `Buf` ancestor. The one lookup moves to where the first of the replaced
+arms stood (before the class-level attribute store, which serves packages and
+instances only, and the `Date`/`DateTime` refusal, which no row covers).
+
+New rows, replacing six more by-name arms: `Pair.value` (the arm's
+165-line body moved unchanged into `runtime/methods_lvalue_pair.rs`),
+`Any.first`, `Any.head`, `Any.tail` (one store for the two ends),
+`Cool.substr-rw` and `Buf.subbuf-rw` (their existing `assign_substr_rw` /
+`assign_subbuf_rw`). Owners are where Rakudo declares the methods.
+
+Behaviour: unchanged for every receiver the arms served, checked against
+Rakudo and pinned in `t/oo/method/method-lvalue-rows.t`. `subbuf-rw` on an
+immutable `Blob` was handed to `assign_subbuf_rw` by the arm; it now finds no
+row and raises `X::Method::NotFound`, as Rakudo does (the test pins it).
+Finding filed: #20661 (`@a.first(no match) = v` and `(1,2,3).head = v` are
+silent no-ops where Rakudo throws `X::Assignment::RO`).
+
+### 9.241 Slice 6: lvalue rows for meta-object receivers (2026-12-09)
+
+`refactor/11276-lvalue-rows-meta` moves the last four by-name arms that §9.239
+left in `assign_method_lvalue_with_values` for want of an owner walk into
+lvalue rows, stored in `runtime/methods_lvalue_meta.rs`:
+
+- `Attribute.get_value($obj) = $v` → `set_value` (row on `Attribute`);
+- `$repo.next-repo = $other` (rows on `CompUnit::Repository::Installation`
+  and `::FileSystem`). The arm also matched an instance carrying the
+  `REPO_SUBCLASS` marker; a user subclass now reaches the row through its MRO,
+  which is what the marker stood in for;
+- `Variable.var = $v` inside a trait handler (row on `Variable`; a `Variable`
+  with a role mixed in reaches it through its class);
+- `IO::Path.SPEC = ...` / `.CWD = ...`, the `X::Assignment::RO` refusal (rows
+  on `IO::Path`, declining a subclass, which may declare its own `rw`
+  accessor of that name).
+
+§9.239 kept these arms because they sat above the raw-invocant and CStruct
+gates. Neither gate serves these names: the raw-invocant gate needs a
+raw-invocant declaration and the CStruct store needs a registered CStruct
+class, which none of these owners is; and the rows run after the
+decontainerizing chokepoint, which the `SPEC`/`CWD` arm needed for an invocant
+read through an `rw` attribute. Behaviour is unchanged, checked against Rakudo
+and pinned in `t/vm/binding/lvalue-meta-rows.t` (including the dynamic-name
+spelling `$obj."$m"() = $v`).
+
+What stays by name in the lvalue path: `AT-POS`/`AT-KEY` (they are the
+`ASSIGN-POS`/`ASSIGN-KEY` protocol, not a method's own store), the
+raw-invocant `substr-rw` branch (it takes the boxed container, before the
+chokepoint), and `hash`/`list`/`array` (the aggregate store of a raw
+parameter).
+
 ### 9.242 Slice 6: a `Variable` with a role mixed in reaches `Variable`'s rows (2026-12-09)
 
 `refactor/11276-variable-mixin-rows` deletes the by-name arm of
