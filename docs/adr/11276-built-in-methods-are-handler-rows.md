@@ -6519,3 +6519,20 @@ question, so it must stay cheap. A unit test pinned the list to the rows.
 
 No behaviour change. The unit test is
 `control_rows_name_exactly_the_control_methods`.
+
+### 9.235 Slice 6: `Pod::Block::Declarator.gist` is a row (2026-12-09)
+
+`refactor/11276-pod-declarator-gist-row` retires the
+`"Pod::Block::Declarator" if method == "gist"` arm of the instance renderer
+(`methods_instance_ops.rs`). It also drops the class-name exclusion that kept
+the declarator block out of the pod renderer's `gist`.
+
+- `Pod::Block::Declarator` already has an opaque shape with rows
+  (`instances/runtime_objects.rs`, §9.160). Its `gist` row, where Rakudo
+  declares it, answers the `#|` leading and `#=` trailing comments,
+  newline-joined, as its `Str`. Every call entry reaches the row before the
+  instance renderer.
+- `.raku` keeps the instance form. `.can('gist')` now finds the class's own
+  candidate as well as `Mu`'s.
+
+No behaviour change. Test: `t/lang/pod-declarator-gist-row.t`.
