@@ -104,6 +104,6 @@ impl Interpreter {
             );
         }
         // Assignment returns the assigned value, not the STORE callback's return value
-        Ok(new_value)
+        Ok(proxy.clone())
     }
 }
