@@ -1393,6 +1393,18 @@ impl Interpreter {
             {
                 return result;
             }
+            // A built-in type invoked through a value on a *type object*
+            // coerces it (`my $ct = Int; $ct(Any)` is `Any.Int`, 0), as
+            // `$u.$ct` does; only the literal spelling `Int(Any)`, compiled
+            // as a direct call, names the coercion type.
+            if let [arg] = args.as_slice()
+                && matches!(arg.view(), ValueView::Package(_))
+                && Self::is_builtin_type(&name)
+                && Self::parse_parametric_type_name(&name).is_none()
+                && !self.class_has_method(&name, "CALL-ME")
+            {
+                return self.try_compiled_method_or_interpret(arg.clone(), &name, Vec::new());
+            }
             if !self.class_has_method(&name, "CALL-ME")
                 && (self.has_class(&name)
                     || self.has_role(&name)

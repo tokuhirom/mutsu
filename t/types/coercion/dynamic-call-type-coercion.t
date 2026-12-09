@@ -1,6 +1,6 @@
 use Test;
 
-plan 8;
+plan 10;
 
 # `$x.&(Type)` invokes the type object on `$x`: a coercion, as in rakudo.
 # It used to be dispatched as a method named after the type, so
@@ -22,3 +22,9 @@ my $h = Hash[Int];
 is $h((a => 1)).^name, 'Hash[Int]', 'calling a stored Hash[Int]';
 
 dies-ok { <a b>.&(Array[Int]) }, 'element type is still checked';
+
+# A built-in type held in a variable, invoked on a type object, coerces it;
+# only the literal `Int(Any)` names a coercion type.
+my $ct = Int;
+is (quietly $ct(Any)), 0, 'stored Int invoked on Any is Any.Int';
+is Int(Any).^name, 'Int(Any)', 'literal Int(Any) is still the coercion type';

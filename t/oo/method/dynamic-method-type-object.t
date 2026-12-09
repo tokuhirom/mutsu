@@ -2,8 +2,8 @@ use v6;
 use Test;
 
 # An indirect method call `$obj.$name` where `$name` is a TYPE OBJECT
-# dispatches the method named by the type's short name: `$string.$type` with
-# `$type = Int` calls `.Int`. mutsu previously stringified the type object to
+# invokes the type on the receiver, a coercion: `$string.$type` with
+# `$type = Int` is `Int($string)`. mutsu previously stringified the type object to
 # its gist (`(Int)`) and threw "No such method '(Int)'".
 # From raku-doc Language/signatures.rakudoc (doc-diff finding [11]).
 
@@ -24,12 +24,13 @@ is "6.5".$t, 6, 'type object $Int calls .Int (6.5.Int == 6)';
 my $s = Str;
 is "6.5".$s, "6.5", 'type object $Str calls .Str';
 
-# A user-defined class type object resolves the method named by the class
-# (here `.Widget`), rather than the type object's gist `(Widget)`.
+# A user-defined class type object is invoked on the receiver too: a
+# coercion `Widget(42)`, which a class with no coercion path rejects, as in
+# rakudo (not a lookup of a method named `.Widget`).
 class Widget { }
 my $w = Widget;
-throws-like { 42.$w }, X::Method::NotFound,
-    'user class type object looks up the class-named method (.Widget)';
+throws-like { 42.$w }, X::Coerce::Impossible,
+    'user class type object coerces the receiver (Widget(42))';
 
 # Only the quoted `.""` operator dispatches a method by a string name. An
 # unquoted `.$name` invokes the name value as a Callable with the receiver as
