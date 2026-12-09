@@ -6321,9 +6321,9 @@ as `self.Str`, so it asks the receiver's own `Str`. The rename answered `Mu`'s
 of the instance dispatcher. One answered an instance of a user class, the
 other a type object. Both read the receiver's MRO for the named method, as
 `Mu.can`'s late row (`collect_can_methods`, `collections/mu_late.rs`)
-already does for every receiver. The type-object gate also used a narrower
-reading, which kept only the nearest candidate where the row lists every
-candidate. Rakudo lists them all, and so did the row, so nothing that reached
-the row changes. The metamodel form (`.^can`, and a user `ClassHOW`
+already does for every receiver. The type-object gate's own reading kept
+only the nearest candidate, but the calls measured (a user class, an
+inherited accessor, a missing name) already listed every candidate, as
+Rakudo does, so no answer changes. The metamodel form (`.^can`, and a user `ClassHOW`
 subclass's inherited `can`) is untouched. A class's own `method can` still
 wins. Test: `t/oo/method/mu-can-instance-method-rows.t`.
