@@ -164,9 +164,15 @@ fn mro_early_flag_names_the_cascade_early_walk() {
         .map(|row| row.name)
         .collect();
     for name in &flagged {
-        assert!(early.contains(name), "{name} is flagged MRO_EARLY unexpectedly");
+        assert!(
+            early.contains(name),
+            "{name} is flagged MRO_EARLY unexpectedly"
+        );
     }
     for name in ["say", "put", "gist", "raku", "map"] {
-        assert!(!walks_mro_early(Symbol::intern(name)), "{name} does not walk early");
+        assert!(
+            !walks_mro_early(Symbol::intern(name)),
+            "{name} does not walk early"
+        );
     }
 }
