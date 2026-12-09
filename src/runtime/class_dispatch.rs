@@ -447,7 +447,7 @@ impl Interpreter {
         // it can defer to the NATIVE grammar parse — the base candidate that is not a
         // `MethodDef` and so never appears in `remaining` (YAMLish's `method parse`
         // does `nextwith($input, :actions(Actions))`).
-        let grammar_parse = matches!(method_name, "parse" | "subparse" | "parsefile")
+        let grammar_parse = super::GrammarParse::of(method_name).is_some()
             && self.class_is_grammar(receiver_class_name);
         // A lazy tail removes its frame again when it is built empty, which
         // is what not pushing one means (see `method_dispatch_lazy_tail`).

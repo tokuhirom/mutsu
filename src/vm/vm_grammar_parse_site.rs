@@ -22,12 +22,12 @@
 //!   `Proxy` or named `Pair`, each of which the full path treats first);
 //! - the receiver is a grammar type object or a grammar instance
 //!   (`grammar_receiver_class`, the same test `dispatch_method_by_name_1`'s
-//!   arm makes), not a mixin;
+//!   `grammar_row` makes), not a mixin;
 //! - the grammar declares no method of that name in its MRO or a composed
-//!   role (`grammar_has_user_method`, the arm's own test), no type declares a
+//!   role (`grammar_has_user_method`, `grammar_row`'s own test), no type declares a
 //!   `^find_method` that could claim the call, and no method is wrapped.
 //!
-//! Then the call is what the arm does: the native row with the receiver and
+//! Then the call is what `grammar_row` does: the native row with the receiver and
 //! the arguments, with the call site's argument sources published as the full
 //! path publishes them, and the caller's slots reconciled afterwards as after
 //! any method call that can run user code.
@@ -49,7 +49,7 @@ impl Interpreter {
     ) -> Option<Result<(), RuntimeError>> {
         if modifier_idx.is_some()
             || quoted
-            || !matches!(method, "parse" | "subparse")
+            || crate::runtime::GrammarParse::of(method).is_none_or(|op| op.reads_file())
             || self.accessor_ref_pending
         {
             return None;

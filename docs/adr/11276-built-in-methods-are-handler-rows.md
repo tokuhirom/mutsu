@@ -6281,6 +6281,15 @@ grammar that does not declare its own; the row's handler reads a `Proxy`
 argument (an `is mooish` attribute) through its `FETCH`, which the arm used to
 do, so a deferral that reaches the row gets the same reading.
 
+The rows also pass their selected operation (§9.218): a `GrammarParse`
+(`Parse`, `Subparse`, `Parsefile`) reaches `dispatch_package_parse` and the
+wrapped-start-rule terminal, which used to compare the method name to decide
+whether the match must cover the whole text or read a file. The five places
+that asked "is this one of `Grammar`'s parse methods?" by spelling the three
+names (the deferral frame in `class_dispatch` and `method_dispatch_frame`,
+WALK's built-in candidates, `.^find_method`'s grammar fallback and the VM's
+call-site route) ask `GrammarParse::of` instead.
+
 The qualified-call path (`$o.Mu::perl`, `$o.Mu::Stringy`) renamed `perl` to
 `raku` and `Stringy` to `Str` before asking `Mu`'s base rows. `Mu.perl` has
 been a row since §9.152, and `Mu.Stringy` becomes one here: Rakudo declares it

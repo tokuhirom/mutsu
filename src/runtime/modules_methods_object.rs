@@ -10,6 +10,8 @@ pub(crate) use methods_promise::PromiseChain;
 pub(crate) use methods_sub_prec::PrecQuery;
 mod code_op;
 pub(crate) use code_op::CodeOp;
+mod grammar_parse_op;
+pub(crate) use grammar_parse_op::GrammarParse;
 mod methods_object_native_ctors_buf_num;
 mod methods_object_native_ctors_io;
 mod methods_object_native_ctors_misc;

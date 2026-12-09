@@ -750,7 +750,7 @@ impl Interpreter {
     pub(crate) fn dispatch_package_parse(
         &mut self,
         package_name: &str,
-        method: &str,
+        method: GrammarParse,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         self.dispatch_package_parse_on(None, package_name, method, args)
@@ -765,7 +765,7 @@ impl Interpreter {
         &mut self,
         receiver: Option<&Value>,
         package_name: &str,
-        method: &str,
+        method: GrammarParse,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         self.dispatch_package_parse_with_cp_position(receiver, package_name, method, args, None)
@@ -776,7 +776,7 @@ impl Interpreter {
     pub(crate) fn dispatch_package_parse_at_cp(
         &mut self,
         package_name: &str,
-        method: &str,
+        method: GrammarParse,
         args: &[Value],
         position: usize,
         anchored: bool,
@@ -794,7 +794,7 @@ impl Interpreter {
         &mut self,
         receiver: Option<&Value>,
         package_name: &str,
-        method: &str,
+        method: GrammarParse,
         args: &[Value],
         cp_position: Option<(usize, bool)>,
     ) -> Result<Value, RuntimeError> {
@@ -823,7 +823,7 @@ impl Interpreter {
         &mut self,
         receiver: Option<&Value>,
         package_name: &str,
-        method: &str,
+        method: GrammarParse,
         args: &[Value],
         cp_position: Option<(usize, bool)>,
     ) -> Result<Value, RuntimeError> {
@@ -914,7 +914,7 @@ impl Interpreter {
                 "Too few positionals passed; expected 2 arguments but got 1",
             ));
         };
-        let text = if method == "parsefile" {
+        let text = if method.reads_file() {
             let path_buf = self.resolve_path(&source_text);
             match std::fs::read_to_string(&path_buf) {
                 Ok(contents) => contents,
@@ -1012,11 +1012,11 @@ impl Interpreter {
             {
                 Some(self.run_wrapped_start_rule_terminal(
                     &start_call.package,
-                    &start_call.method,
+                    start_call.method,
                     &start_call.args,
                     None,
                 ))
-            } else if matches!(method, "parse" | "parsefile") {
+            } else if method.is_full() {
                 // TODO: `.subparse` is not wrapped: a rule called on a cursor
                 // (a subrule reached through the custom HOW) enters here as an
                 // internal `subparse` too, and cannot be told apart.
@@ -1034,7 +1034,7 @@ impl Interpreter {
         }
         self.env.insert("_".to_string(), Value::str(text.clone()));
         Self::clear_pending_goal_failure();
-        let is_full_parse = method == "parse" || method == "parsefile";
+        let is_full_parse = method.is_full();
         // Expose the `:actions` object for the whole parse (candidate selection in
         // `eval_token_call_values` already runs the pattern, so the assertions can
         // fire before the main match) so that `<?{ ... }>` code assertions
@@ -1182,7 +1182,7 @@ impl Interpreter {
             for (pattern, sym) in candidates {
                 let candidate_dynvars = self.enter_grammar_rule_dynvars(&start_rule);
                 let mut candidate_partial = None;
-                let captures = if (method == "parse" || method == "parsefile")
+                let captures = if method.is_full()
                     && start_pos.is_none()
                 {
                     self.regex_match_with_captures_full_from_start_tracking_partial(
@@ -1304,7 +1304,7 @@ impl Interpreter {
             }
             // The CURSOR must reach the end: a `)>` marker narrows `.to` but
             // not how far the parse got.
-            if (method == "parse" || method == "parsefile")
+            if method.is_full()
                 && captures.cursor_pos() != text.chars().count()
             {
                 // The start rule matched a PREFIX of the text, so `.parse` fails —
@@ -1325,7 +1325,7 @@ impl Interpreter {
             // A `.subparse(:rule)` made by an instance call (`self.rule`, `self."$name"`)
             // leaves its captures for a regex atom that called the user method
             // delegating to it (#17179).
-            if method == "subparse" && actions_obj.is_none() {
+            if !method.is_full() && actions_obj.is_none() {
                 super::regex::regex_token_method::stash_delegate_caps(
                     &start_rule,
                     package_name,

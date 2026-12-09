@@ -27,7 +27,7 @@ thread_local! {
 /// the parse method and its arguments, armed while that wrapper runs.
 pub(super) struct CustomHowStart {
     pub(super) package: String,
-    pub(super) method: String,
+    pub(super) method: super::GrammarParse,
     pub(super) args: Vec<Value>,
 }
 
@@ -71,7 +71,7 @@ impl Interpreter {
         &mut self,
         package_name: &str,
         start_rule: &str,
-        parse_call: (&str, &[Value]),
+        parse_call: (super::GrammarParse, &[Value]),
         text: &str,
         pos: usize,
     ) -> Option<Result<Value, RuntimeError>> {
@@ -102,7 +102,7 @@ impl Interpreter {
         CUSTOM_HOW_START.with(|slot| {
             *slot.borrow_mut() = Some(CustomHowStart {
                 package: package_name.to_string(),
-                method: parse_call.0.to_string(),
+                method: parse_call.0,
                 args: parse_call.1.to_vec(),
             });
         });
@@ -120,7 +120,7 @@ impl Interpreter {
         &mut self,
         package_name: &str,
         start_rule: &str,
-        parse_call: (&str, &[Value], Option<(usize, bool)>),
+        parse_call: (super::GrammarParse, &[Value], Option<(usize, bool)>),
         cursor: Value,
         chain: &[(u64, Value)],
     ) -> Result<Value, RuntimeError> {
@@ -139,7 +139,7 @@ impl Interpreter {
     pub(super) fn run_wrapped_start_rule_terminal(
         &mut self,
         package_name: &str,
-        method: &str,
+        method: super::GrammarParse,
         args: &[Value],
         cp_position: Option<(usize, bool)>,
     ) -> Result<Value, RuntimeError> {
