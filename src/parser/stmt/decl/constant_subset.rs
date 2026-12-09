@@ -204,6 +204,10 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         {
             super::super::simple::register_compile_time_constant(&name, s.to_string());
         }
+        // `constant TAGS = |(:a, :b)`: the tags an `is export(TAGS)` names.
+        if let Some(keys) = colon_pair_keys(&expr) {
+            super::super::simple::register_export_tag_constant(&name, keys);
+        }
         let (rest, _) = ws(rest)?;
         // See the matching comment in the `.=` branch above: do not consume
         // a trailing `;` here, so `parse_statement_modifier` (applied by
@@ -597,4 +601,39 @@ fn writes_regex(expr: &Expr) -> bool {
     let mut finder = Finder(false);
     finder.visit_expr(expr);
     finder.0
+}
+
+/// The keys of a constant's value written as colon pairs -- `:a`, `(:a, :b)`,
+/// `|(:a, :b)` -- which an `is export(NAME)` trait reads as export tags, as
+/// rakudo does when it applies the trait at compile time. `None` for any
+/// other value.
+// Cost: O(n), n = the pairs.
+fn colon_pair_keys(expr: &Expr) -> Option<Vec<String>> {
+    use crate::ast::BinaryForm;
+    use crate::token_kind::TokenKind;
+    match expr {
+        Expr::Unary {
+            op: TokenKind::Pipe,
+            expr,
+            ..
+        }
+        | Expr::Grouped(expr) => colon_pair_keys(expr),
+        Expr::ArrayLiteral(items) if !items.is_empty() => {
+            let mut keys = Vec::with_capacity(items.len());
+            for item in items {
+                keys.extend(colon_pair_keys(item)?);
+            }
+            Some(keys)
+        }
+        Expr::Binary {
+            left,
+            op: TokenKind::FatArrow,
+            form: BinaryForm::ColonPairTrue,
+            ..
+        } => match left.as_ref() {
+            Expr::Literal(key) => key.as_str().map(|k| vec![k.to_string()]),
+            _ => None,
+        },
+        _ => None,
+    }
 }
