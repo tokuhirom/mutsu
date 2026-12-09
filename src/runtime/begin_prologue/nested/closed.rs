@@ -62,6 +62,11 @@ pub(crate) struct ClosedBegin {
     /// and writes them by name, as the unit does. The unit must declare none
     /// of them ahead of the `BEGIN`, which would make it a lexical.
     pub(crate) package_vars: Vec<String>,
+    /// The `our` variables of the unit's packages it reaches by a qualified
+    /// name (`$Pkg::x`; `package_our` answered for them): the run reaches
+    /// them by name in the package store, which holds each stash entry from
+    /// its static state on (ADR-20414 B1).
+    pub(crate) package_ours: Vec<String>,
     /// The program's own top-level routines it calls (`unit_sub` answered for
     /// them), which the loader installs ahead of it (ADR-20166 slice 4).
     pub(crate) unit_subs: Vec<String>,
@@ -119,6 +124,10 @@ pub(crate) struct UnitReach<'a> {
     /// variable at the `BEGIN`: under `no strict`, which auto-declares it in
     /// the package `GLOBAL` (ADR-20414 B1).
     pub(crate) package_var: &'a dyn Fn(&str) -> bool,
+    /// Whether this qualified variable (the compiler's name, `Pkg::x`) is a
+    /// plain `our` variable of a package the unit finished ahead of the
+    /// `BEGIN` (ADR-20414 B1).
+    pub(crate) package_our: &'a dyn Fn(&str) -> bool,
     /// Whether `$*CU` and `$*R` read the same at this `BEGIN` as in the
     /// prologue: the program's parse, which keeps a pending compunit as the
     /// unit's `$*CU` (#20242).
@@ -363,6 +372,7 @@ pub(crate) fn begin_body_core_names(
     let mut dynamic = evals_text || mentions.symbolic || mentions.unreadable_eval || scan.reflective;
     let mut unit_vars = unit_consts;
     let mut package_vars = Vec::new();
+    let mut package_ours = Vec::new();
     for var in eval_vars {
         if !unit_vars.contains(&var) {
             unit_vars.push(var);
@@ -428,6 +438,9 @@ pub(crate) fn begin_body_core_names(
             None if (reach.caller_var)(free.as_str()) => note_caller(free.resolve()),
             // An undeclared variable under `no strict` is the package's.
             None if (reach.package_var)(free.as_str()) => push_unique(&mut package_vars, free.resolve()),
+            // `$Pkg::x` of an `our $x` of a package the unit finished ahead
+            // of it: that package's stash entry (ADR-20414 B1).
+            None if (reach.package_our)(free.as_str()) => push_unique(&mut package_ours, free.resolve()),
             None => return refused(format!("it reaches the variable {free}, which is not the unit's")),
         }
     }
@@ -520,6 +533,7 @@ pub(crate) fn begin_body_core_names(
         unit_vars,
         caller: caller_names,
         package_vars,
+        package_ours,
         unit_subs,
         own_subs,
         dynamic,

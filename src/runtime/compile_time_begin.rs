@@ -317,9 +317,24 @@ impl Interpreter {
                 && !unit.inner_names.iter().any(|inner| inner == name)
                 && Self::is_no_strict_auto_name(name)
         };
+        // `$Pkg::x` of a plain `our $x` of a package the unit finished ahead
+        // of the `BEGIN` (ADR-20414 B1): the package's stash entry, which the
+        // run reaches by name as the unit does. Outside a package body, where
+        // `Pkg` might name a nested package, and not a package a scope around
+        // it declares lexically.
+        let package_our = |name: &str| {
+            parsing_packages.is_empty()
+                && crate::parser::unit_package_our_var(name) == Some(true)
+                && name
+                    .trim_start_matches(['@', '%'])
+                    .split("::")
+                    .next()
+                    .is_some_and(|package| !inner_symbol(package))
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
             package_var: &package_var,
+            package_our: &package_our,
             unit_type: &unit_type,
             compile_dynamics: is_program_parse() && !nested,
             unit_var: &unit_var,
@@ -710,6 +725,21 @@ impl Interpreter {
             if let Some(value) = self.get_our_var(name) {
                 self.env.insert(name.clone(), value);
             }
+        }
+        // An `our` variable of a package it reaches by a qualified name: its
+        // stash entry, from its static state (an empty array or hash; a
+        // scalar's undefined value needs no entry) unless an earlier `BEGIN`
+        // made it. The package's declaration adopts it when it runs.
+        for name in &closed.package_ours {
+            if self.get_our_var(name).is_some() {
+                continue;
+            }
+            let start = match name.as_bytes().first() {
+                Some(b'@') => Value::real_array(Vec::new()),
+                Some(b'%') => Value::hash(crate::value::ValueMap::default()),
+                _ => continue,
+            };
+            self.set_our_var(name.clone(), start);
         }
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
             if caller_unit {
