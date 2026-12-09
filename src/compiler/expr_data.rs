@@ -186,6 +186,17 @@ impl Compiler {
         self.emit_array_target_itemize(name, expr);
         if let Some(&slot) = self.local_map.get(name) {
             self.code.emit(OpCode::AssignExprLocal(slot));
+        } else if !is_bind
+            && name.starts_with('&')
+            && crate::qualified::is_qualified_str(&name[1..])
+        {
+            // `f(&Pkg::name = ...)` stores into the package stash exactly as
+            // the statement `&Pkg::name = ...;` does, and yields the stored
+            // value (#20580).
+            let name_idx = self.code.add_constant(Value::str(name.to_string()));
+            self.code.emit(OpCode::CheckReadOnly(name_idx));
+            self.code.emit(OpCode::SetGlobal(name_idx));
+            self.code.emit(OpCode::GetGlobal(name_idx));
         } else {
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
             self.code.emit(OpCode::AssignExpr(name_idx, dot_twigil_rmw));
