@@ -121,6 +121,10 @@ impl Interpreter {
         }
         let owner = Symbol::intern(class);
         let mut installed = false;
+        // The readonly bindings of the scope the unit declares it in (a
+        // loop's `-> $alias`), which a body there may not assign; the
+        // parse-time compose saw none.
+        let readonly = self.capture_declaring_readonly_state();
         // The candidates already given a body, by name and index: a `multi`
         // may declare two candidates of one signature (one `is default`),
         // which take the unit's bodies in declaration order.
@@ -145,6 +149,7 @@ impl Interpreter {
             taken.push((*name, index));
             def.compiled_code = Some(std::sync::Arc::clone(&function.code));
             def.compiled_fns = function.compiled_fns.clone();
+            def.captured_readonly = Some(readonly.clone());
             installed = true;
         }
         installed

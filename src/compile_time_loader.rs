@@ -153,6 +153,11 @@ pub(crate) struct UnitAtParse<'a> {
     /// only the unit's top-level routines and packages none of them shadows
     /// (ADR-20414).
     pub(crate) inner_symbols: &'a [String],
+    /// The lexical classes (`my class K`) the scopes around the `BEGIN`
+    /// declared and the parse composed, the innermost declaration of a name
+    /// first, each with the declaration-site key it registered under
+    /// (ADR-0047 D1): the run binds the name to it (ADR-20414).
+    pub(crate) lexical_types: &'a [(String, String)],
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,

@@ -200,9 +200,10 @@ pub(crate) fn let_stmt(input: &str) -> PResult<'_, Stmt> {
     // form `(let %!record)` (Data::Record::Map, #7954) was a hard parse error.
     // The attribute's env key carries the twigil (`%!r`, `!x`), exactly as
     // `HashVar("!r")` / `Var("!x")` spell it everywhere else.
-    let (rest_after_sigil, twigil) = match rest_after_sigil.strip_prefix('!') {
-        Some(after) => (after, "!"),
-        None => (rest_after_sigil, ""),
+    // A dynamic `let $*CWD = ...` likewise, as `temp` already allowed.
+    let (rest_after_sigil, twigil) = match rest_after_sigil.chars().next() {
+        Some(t @ ('!' | '*' | '?')) => (&rest_after_sigil[1..], &rest_after_sigil[..t.len_utf8()]),
+        _ => (rest_after_sigil, ""),
     };
     let (rest, var_name) = ident(rest_after_sigil)?;
     // Env key: scalars strip $, arrays/hashes keep sigil; both keep the twigil.

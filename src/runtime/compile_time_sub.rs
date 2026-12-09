@@ -289,6 +289,19 @@ impl Interpreter {
         if declarative && kind != ParseKind::Program {
             return false;
         }
+        // A lexical class (`my class K`) registers under its declaration-site
+        // key (ADR-0047 D1), which the unit's declaration adopts; the name
+        // it binds is the scope's, which the compose leaves unbound.
+        let lexical_site = match decl {
+            Stmt::ClassDecl {
+                name,
+                is_lexical: true,
+                decl_id,
+                name_expr: None,
+                ..
+            } if declarative && *decl_id != 0 => Some(format!("{}\u{0}{decl_id}", name.resolve())),
+            _ => None,
+        };
         let name = match decl {
             Stmt::ClassDecl {
                 name,
@@ -296,6 +309,7 @@ impl Interpreter {
                 name_expr: None,
                 ..
             } => name,
+            Stmt::ClassDecl { name, .. } if declarative && lexical_site.is_some() => name,
             Stmt::RoleDecl {
                 name,
                 is_lexical: false,
@@ -337,6 +351,19 @@ impl Interpreter {
         // body calls).
         let mut program: Vec<Stmt> = uses.to_vec();
         program.push(decl.clone());
+        // The name and its type-only key (`bind_lexical_type_keys`).
+        let lexical_binding: Vec<(String, Option<Value>)> = if lexical_site.is_some() {
+            let short = name.resolve();
+            [crate::term_names::lexical_type_key(&short), short]
+                .into_iter()
+                .map(|key| {
+                    let previous = self.env.get(key.as_str()).cloned();
+                    (key, previous)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let lowered = crate::rakuast::frontend::finish_composed_unit(program, &operators);
         let Ok(lowered) = lowered else {
             return false;
@@ -354,7 +381,19 @@ impl Interpreter {
             }
         };
         drop(suspended);
-        let fq = if self.current_package_is_global_name() {
+        for (bound, previous) in lexical_binding {
+            match previous {
+                Some(previous) => {
+                    self.env.insert(bound, previous);
+                }
+                None => {
+                    self.env.remove(&bound);
+                }
+            }
+        }
+        let fq = if let Some(site) = &lexical_site {
+            Symbol::intern(site)
+        } else if self.current_package_is_global_name() {
             *name
         } else {
             Symbol::intern(self.current_package_qualified(name.resolve()))

@@ -27,7 +27,7 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
     let body = match decl {
         Stmt::ClassDecl {
             name_expr: None,
-            is_lexical: false,
+            is_lexical,
             is_unit: false,
             is_native: false,
             repr: None,
@@ -35,7 +35,11 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
             export_tags: None,
             body,
             ..
-        } if custom_traits.is_empty() => body,
+        } if custom_traits.is_empty()
+            && (!is_lexical || lexical_class_site_key(decl).is_some()) =>
+        {
+            body
+        }
         Stmt::RoleDecl {
             type_params,
             type_param_defs,
@@ -258,4 +262,31 @@ fn is_closed(expr: &Expr) -> bool {
     let mut reach = Reach(false);
     reach.visit_expr(expr);
     !reach.0
+}
+
+/// The declaration-site key `decl`, a lexical class (`my class K`) outside
+/// any package, registers under (ADR-0047 D1: `K\0<decl_id>`), which the
+/// parse composes it under and the unit's declaration adopts (ADR-20414).
+/// `None` for anything else, and for a lexical class in a package body or
+/// of a synthesized node (`decl_id` 0), which keeps the run-time
+/// registration.
+// Cost: O(1).
+pub(in crate::parser) fn lexical_class_site_key(decl: &Stmt) -> Option<String> {
+    match decl {
+        Stmt::ClassDecl {
+            name,
+            is_lexical: true,
+            decl_id,
+            name_expr: None,
+            marks,
+            ..
+        } if *decl_id != 0
+            && marks.declarator.is_none()
+            && super::statement_package().is_none()
+            && !crate::qualified::is_qualified(*name) =>
+        {
+            Some(format!("{}\u{0}{decl_id}", name.resolve()))
+        }
+        _ => None,
+    }
 }

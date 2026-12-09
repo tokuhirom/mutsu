@@ -13,6 +13,22 @@ pub(super) struct RoutineNamesSnapshot {
 }
 
 impl Interpreter {
+    /// Bind the parse-composed lexical classes of the scopes around a
+    /// parse-time `BEGIN`, each to its declaration-site key (ADR-20414;
+    /// ADR-0047 D1), for its run; `restore` takes each previous binding.
+    // Cost: O(t), t = those classes.
+    pub(super) fn bind_parse_lexical_types(
+        &mut self,
+        types: &[(String, String)],
+        restore: &mut Vec<(String, Option<Value>)>,
+    ) {
+        for (name, key) in types {
+            let package = Value::package(crate::symbol::Symbol::intern(key));
+            let previous = self.env.insert(name.clone(), package);
+            restore.push((name.clone(), previous));
+        }
+    }
+
     /// The registry entries (routines and protos) whose base name is one of
     /// `names`, to put back with [`Self::restore_routine_names`].
     // Cost: O(r + p), r = registered routines, p = registered protos.

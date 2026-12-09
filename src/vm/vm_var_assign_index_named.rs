@@ -1215,6 +1215,30 @@ impl Interpreter {
             Ok((value, sources)) => (value, true, sources),
             Err(raw_val) => (raw_val, false, Vec::new()),
         };
+        // `$a[i] := v` on a `$` holding a type object: `Any.BIND-POS` wants a
+        // defined invocant, so rakudo dies instead of vivifying an Array
+        // (#20576). (The associative `$d<k> := v` does vivify.)
+        if bind_mode
+            && !element_share
+            && is_positional
+            && !var_name.starts_with(['@', '%'])
+            && !matches!(
+                idx.view(),
+                ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..)
+            )
+            && let Some(target) = target_slot
+                .and_then(|slot| self.locals.get(slot as usize))
+                .cloned()
+                .or_else(|| self.place_get_sym(place, &var_name, var_sym))
+                .map(|v| v.deref_container().descalarize().clone())
+            && matches!(target.view(), ValueView::Package(_))
+        {
+            let source_name = bind_sources.first().and_then(Option::as_deref);
+            let result =
+                self.bind_pos_on_type_object(code, &target, idx.clone(), &val, source_name)?;
+            self.stack.push(result);
+            return Ok(());
+        }
         // A `$` holding a DEFINED value the subscript's protocol does not apply
         // to refuses the store instead of being replaced by a fresh container.
         // Restricted to a `$`/sigilless name: an `@`/`%` name's sigil already

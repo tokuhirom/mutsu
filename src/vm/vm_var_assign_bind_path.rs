@@ -78,7 +78,29 @@ impl Interpreter {
         if !matches!(receiver.view(), ValueView::Package(_)) {
             return None;
         }
-        let args = [indices.last()?.clone(), source.clone()];
+        Some(self.bind_pos_on_type_object(
+            code,
+            receiver,
+            indices.last()?.clone(),
+            source,
+            source_name,
+        ))
+    }
+
+    /// `BIND-POS` on an undefined receiver (`my $a; $a[1] := $e`): a user
+    /// type's own `BIND-POS` runs; otherwise `Any`'s candidate requires a
+    /// defined invocant, so the bind dies with rakudo's no-match error
+    /// instead of vivifying an Array (#20576).
+    // Cost: O(1), excluding a user-defined BIND-POS call.
+    pub(super) fn bind_pos_on_type_object(
+        &mut self,
+        code: &CompiledCode,
+        receiver: &Value,
+        index: Value,
+        source: &Value,
+        source_name: Option<&str>,
+    ) -> Result<Value, RuntimeError> {
+        let args = [index, source.clone()];
         if self.has_user_method(&crate::value::types::what_type_name(receiver), "BIND-POS")
             && let Some(source_name) = source_name
         {
@@ -87,7 +109,7 @@ impl Interpreter {
         }
         if let Some(result) = self.try_dispatch_compiled_method_direct(receiver, "BIND-POS", &args)
         {
-            return Some(result);
+            return result;
         }
         let profile = args
             .iter()
@@ -102,7 +124,7 @@ impl Interpreter {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        Some(Err(
+        Err(
             crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
                 "BIND-POS",
                 &crate::value::types::what_type_name(receiver),
@@ -110,6 +132,6 @@ impl Interpreter {
                 &profile,
                 &["(Any:D $:: **@indices is raw, *%_)".to_string()],
             ),
-        ))
+        )
     }
 }
