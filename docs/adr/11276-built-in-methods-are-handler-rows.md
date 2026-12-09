@@ -6339,7 +6339,7 @@ Test: `t/oo/method/mu-create-method-rows.t`.
 
 ### 9.226 Slice 6: `Str.COERCE` is a row; no other built-in has one (2026-12-09)
 
-`refactor/11276-call-dispatch-gates` deletes the `method == "COERCE"` gate
+`refactor/11276-str-coerce-row` deletes the `method == "COERCE"` gate
 at the head of `call_method_with_values`. That gate answered `.COERCE` for
 every user class inheriting a built-in scalar type (`class CI is Int {}`).
 Rakudo declares `COERCE` on `Str` only (measured over the built-in types,
