@@ -310,11 +310,10 @@ impl Interpreter {
             return not_taken("the unit provides a name it uses as a core or imported one");
         }
         // A `use` ahead of it that imports an operator changes what the
-        // body's operators mean, which a parse-time run does not apply yet
-        // (a `proto` shadowing the core operator still falls back to it).
-        // TODO: apply the operator scope the import opens to the parse-time
-        // fragment too (#20510); until then such a `BEGIN` waits for the
-        // prologue, which gives rakudo's answer.
+        // body's operators mean: the fragment repeats it, so its operators
+        // are compiled in that import's scope, and its run binds the
+        // imported family in the fragment's own import set
+        // (`begin_fragment_imports`), as the unit's run does (#20510).
         let imports_operator = |use_stmt: &Stmt| {
             matches!(use_stmt, Stmt::Use { imports, .. } if imports.iter().any(|name| {
                 ["infix:", "prefix:", "postfix:", "circumfix:", "postcircumfix:"]
@@ -322,9 +321,6 @@ impl Interpreter {
                     .any(|category| name.starts_with(category))
             }))
         };
-        if !nested && is_program_parse() && uses.iter().any(imports_operator) {
-            return not_taken("a use ahead of it imports an operator (#20510)");
-        }
         // The program's own routines it calls, and the ones those call, are
         // installed first, as rakudo has installed each by the time its parser
         // goes on (ADR-20166 slice 4); the unit adopts them
@@ -381,7 +377,7 @@ impl Interpreter {
         // recorded for that statement's site).
         let mut program: Vec<Stmt> = uses
             .iter()
-            .filter(|u| closed.imported.iter().any(|name| imports_name(u, name)))
+            .filter(|u| closed.imported.iter().any(|name| imports_name(u, name)) || imports_operator(u))
             .cloned()
             .collect();
         let suspended = crate::parser::unit_state::suspend();
@@ -535,11 +531,13 @@ impl Interpreter {
                 stub_bindings.push((stub.clone(), previous));
             }
         }
-        let result = if caller_unit {
-            self.run_nested(&code, &compiled_fns)
-        } else {
-            self.run_top(&code, &compiled_fns)
-        };
+        let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
+            if caller_unit {
+                self.run_nested(&code, &compiled_fns)
+            } else {
+                self.run_top(&code, &compiled_fns)
+            }
+        });
         for (stub, previous) in stub_bindings {
             match previous {
                 Some(previous) => {

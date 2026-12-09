@@ -199,7 +199,8 @@ impl Interpreter {
             families_on_registry: !module_unit
                 && !in_block_region
                 && !self.module_load_active()
-                && crate::runtime::compile_time_begin::is_program_parse(),
+                && crate::runtime::compile_time_begin::is_program_parse()
+                && !crate::runtime::begin_fragment_imports::in_begin_fragment_run(),
         };
         self.module.lexical_import_capture.replace(capture)
     }
