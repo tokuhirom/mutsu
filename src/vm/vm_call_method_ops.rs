@@ -1284,13 +1284,6 @@ impl Interpreter {
             return Ok(());
         }
         Self::metarole_render_failure(method, &target)?;
-        if method == "raku"
-            && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
-            && let Some(rendered) = self.raku_repr_with_dispatch(&target)
-        {
-            self.stack.push(Value::str(rendered));
-            return Ok(());
-        }
         if method == "package_at_key"
             && args.len() == 1
             && matches!(

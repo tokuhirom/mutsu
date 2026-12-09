@@ -795,15 +795,6 @@ impl Interpreter {
             return Ok(());
         }
         Self::metarole_render_failure(method, &target)?;
-        if method == "raku"
-            && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
-        {
-            let rendered = self
-                .raku_repr_with_dispatch(&target)
-                .unwrap_or_else(|| crate::builtins::methods_0arg::raku_repr::raku_value(&target));
-            self.stack.push(Value::str(rendered));
-            return Ok(());
-        }
         crate::alloc_scope_end!(_sc_cmm_args);
         // `$b.subbuf-rw(...)` outside an assignment: a write-through Proxy over
         // the buffer, the `Buf` counterpart of the `substr-rw` arm above
