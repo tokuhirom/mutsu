@@ -66,10 +66,17 @@ pub(in crate::parser) fn nested_parent_rebound(decl: &Stmt) -> bool {
     let Stmt::ClassDecl { parents, .. } = decl else {
         return false;
     };
-    super::in_nested_scope()
-        && parents
-            .iter()
-            .any(|parent| super::begin_scope_vars::scope_binds_name(parent))
+    if !super::in_nested_scope() {
+        return false;
+    }
+    // A parent that is a lexical class of a scope around it the parse
+    // composed resolves as the unit will: the compose binds its name to the
+    // class's declaration-site key (`compose_parse_time_package`).
+    let composed = super::begin_scope_vars::scope_lexical_types();
+    parents.iter().any(|parent| {
+        super::begin_scope_vars::scope_binds_name(parent)
+            && !composed.iter().any(|(name, _)| name == parent)
+    })
 }
 
 /// Whether `body` is a stub's (`{ ... }`).

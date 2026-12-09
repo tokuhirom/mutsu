@@ -353,6 +353,19 @@ impl Interpreter {
         // `sub infix:«>»`): its code applies them, as the unit's own lowering
         // of it does (#20165). Read before the unit's parse is suspended.
         let operators = crate::parser::visible_user_infix_subs();
+        // The parents that are lexical classes of the scopes around it the
+        // parse composed (`my class B {}; my class K is B {}`): their names
+        // are bound to their declaration-site keys for the run, as a
+        // parse-time `BEGIN`'s are (ADR-20414; ADR-0047 D1).
+        let parent_types: Vec<(String, String)> = match decl {
+            Stmt::ClassDecl { parents, .. } if declarative && !parents.is_empty() => {
+                crate::parser::scope_lexical_types()
+                    .into_iter()
+                    .filter(|(known, _)| parents.iter().any(|parent| parent == known))
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
         let suspended = crate::parser::unit_state::suspend();
         // The unit's parse-time `use`s run first, as the prologue runs them
         // ahead of the declaration: their modules are loaded, so running one
@@ -385,6 +398,8 @@ impl Interpreter {
             .into_iter()
             .map(|name| (name, self.env.get(name).cloned()))
             .collect();
+        let mut parent_bindings: Vec<(String, Option<Value>)> = Vec::new();
+        self.bind_parse_lexical_types(&parent_types, &mut parent_bindings);
         // The program's parse runs before its frame exists; a module's compile
         // or an `EVAL`'s may run inside a running frame (a `require`, an
         // `EVAL` call), which the declaration's run must leave as it was.
@@ -407,7 +422,7 @@ impl Interpreter {
                 }
             }
         }
-        for (bound, previous) in lexical_binding {
+        for (bound, previous) in lexical_binding.into_iter().chain(parent_bindings.into_iter().rev()) {
             match previous {
                 Some(previous) => {
                     self.env.insert(bound, previous);

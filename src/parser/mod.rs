@@ -301,6 +301,14 @@ pub(crate) fn unit_require_stubs() -> Vec<String> {
     stmt::simple::unit_require_stubs()
 }
 
+/// The parse-composed lexical classes the open scopes make visible at the
+/// parse position, by name, with their declaration-site keys (see
+/// `stmt::simple::scope_lexical_types`).
+// Cost: O(n), n = names the open scopes bind.
+pub(crate) fn scope_lexical_types() -> Vec<(String, String)> {
+    stmt::simple::scope_lexical_types()
+}
+
 /// See `stmt::simple::parsing_packages`.
 // Cost: O(d²), d = enclosing package depth.
 pub(crate) fn parsing_packages() -> Vec<(String, String)> {
