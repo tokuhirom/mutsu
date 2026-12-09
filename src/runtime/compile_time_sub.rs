@@ -366,6 +366,13 @@ impl Interpreter {
             ParseKind::Eval | ParseKind::AstUnit => crate::parser::statement_package_name()
                 .map(|p| Symbol::intern(&p)),
         };
+        // The plain `our sub`s of a package body, installed in its stash by
+        // the compose (ADR-20414 B1): each must be closed, so its parse-time
+        // routine is the one the unit's run would make.
+        let package_subs = Self::package_our_sub_names(decl);
+        if !package_subs.is_empty() && !Self::package_subs_closed(decl) {
+            return false;
+        }
         let saved_package = package.map(|package| {
             let saved = self.current_package_sym();
             self.set_current_package_sym(package);
@@ -474,6 +481,14 @@ impl Interpreter {
         }
         // `fq` is the name `RegisterDecl` registers it under: bare in `GLOBAL`.
         self.dispatch.parse_composed_packages.insert(fq);
+        // The unit's registration of each `our sub` adopts the routine the
+        // compose installed (`parse_installed_subs`), which a parse-time
+        // `BEGIN` may have called by its qualified name.
+        for sub in package_subs {
+            let qualified = crate::qualified::qualified_text(fq, sub);
+            self.dispatch.parse_installed_subs.insert(qualified);
+            self.dispatch.parse_package_subs.insert(qualified);
+        }
         if let Stmt::EnumDecl { variants, .. } = decl {
             self.dispatch
                 .parse_composed_enum_values
@@ -490,6 +505,42 @@ impl Interpreter {
             self.dispatch.eval_unit_composed.push(fq);
         }
         true
+    }
+
+    /// The names of the plain `our sub`s of `decl`'s body, when it is a
+    /// `package` or `module` (see `composes_at_parse`).
+    // Cost: O(b), b = the statements of the declaration's body.
+    fn package_our_sub_names(decl: &Stmt) -> Vec<String> {
+        let Stmt::Package { body, .. } = decl else {
+            return Vec::new();
+        };
+        body.iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::SubDecl {
+                    name,
+                    scope: crate::ast::SubScope::Our,
+                    ..
+                } => Some(name.resolve().to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether every `sub` of `decl`'s body is closed: it reaches nothing of
+    /// the unit but core names, as a parse-time install of a top-level `sub`
+    /// requires (`install_parse_time_sub`).
+    // Cost: O(n), n = size of the declaration.
+    fn package_subs_closed(decl: &Stmt) -> bool {
+        let Stmt::Package { body, .. } = decl else {
+            return false;
+        };
+        let no_reach = |_: &str| false;
+        body.iter()
+            .filter(|stmt| matches!(stmt, Stmt::SubDecl { .. }))
+            .all(|sub| {
+                Self::analyze_parse_time_sub(sub, &no_reach, &no_reach, &no_reach)
+                    .is_some_and(|(_, closed)| closed.unit_vars.is_empty() && closed.unit_subs.is_empty())
+            })
     }
 
     /// The routine `&name` resolves to at this point of the program's parse:
@@ -574,6 +625,7 @@ fn closed_routine_names(
         unit_type,
         package_var: &no_import,
         package_our: &no_import,
+        package_sub: &no_import,
         scope_our: &|_: &str| None,
         compile_dynamics: false,
     };

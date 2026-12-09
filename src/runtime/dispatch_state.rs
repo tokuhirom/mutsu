@@ -339,6 +339,10 @@ pub(crate) struct DispatchState {
     /// the unit's own registration of such a declaration keeps the installed
     /// routine, once.
     pub(crate) parse_installed_subs: rustc_hash::FxHashSet<Symbol>,
+    /// The qualified names (`Q::x`) of the `our sub`s a parse-time compose
+    /// of a package installed in its stash (ADR-20414 B1): a parse-time
+    /// `BEGIN` calls one by that name.
+    pub(crate) parse_package_subs: rustc_hash::FxHashSet<Symbol>,
     /// The fully-qualified names of the program's packages the parse
     /// composed when it closed them (ADR-19959 slice 2): the unit's own
     /// `RegisterDecl` of such a declaration adopts the composed package.

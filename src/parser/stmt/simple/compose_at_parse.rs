@@ -79,6 +79,26 @@ pub(in crate::parser) fn nested_parent_rebound(decl: &Stmt) -> bool {
     })
 }
 
+/// Whether `stmt` is a plain `our sub` a package's parse-time compose may
+/// install (see [`composes_at_parse`]): a single routine with a static name,
+/// no trait and no export; whether its body is closed is the compose's check
+/// (`Interpreter::package_subs_closed`).
+// Cost: O(1).
+pub(crate) fn is_plain_our_sub(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::SubDecl {
+            name_expr: None,
+            multi: false,
+            is_export: false,
+            supersede: false,
+            scope: crate::ast::SubScope::Our,
+            custom_traits,
+            ..
+        } if custom_traits.is_empty()
+    )
+}
+
 /// Whether `body` is a stub's (`{ ... }`).
 // Cost: O(b), b = the statements of `body`.
 fn is_stub_body(body: &[Stmt]) -> bool {
@@ -127,9 +147,10 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
         // A `package` or `module` with an empty body (ADR-20414): composing
         // it only registers its name and stash, which a parse-time `BEGIN`
         // then reaches (`my package tmp {}; BEGIN tmp.WHO<Foo> := 1`).
-        // TODO: a body of declarations too (`our sub`s, nested packages),
-        // once the compose installs a package's routines for the unit to
-        // adopt (ADR-20414 B1).
+        // So does one whose body declares only plain `our sub`s, which the
+        // compose installs in its stash for the unit to adopt, when each is
+        // closed (`package Q { our sub x { 7 } }`; ADR-20414 B1).
+        // TODO: nested packages and lexical `sub`s of the body too.
         Stmt::Package {
             kind: PackageKind::Package | PackageKind::Module,
             is_unit: false,
@@ -138,7 +159,9 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
             body,
             ..
         } if custom_traits.is_empty() && (!is_my || lexical_class_site_key(decl).is_some()) => {
-            return body.iter().all(|stmt| matches!(stmt, Stmt::SetLine(..)));
+            return body.iter().all(|stmt| {
+                matches!(stmt, Stmt::SetLine(..)) || (!is_my && is_plain_our_sub(stmt))
+            });
         }
         _ => return false,
     };

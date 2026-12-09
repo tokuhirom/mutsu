@@ -358,8 +358,34 @@ impl Interpreter {
             }
             _ => None,
         };
+        // `Q::x` of an `our sub` a parse-time compose of the package `Q`
+        // installed ahead of the `BEGIN` (ADR-20414 B1). Outside a package
+        // body, where `Q` might name a nested package, and only while `Q`
+        // names that package where the `BEGIN` stands: a scope around it that
+        // binds `Q` binds it to the package it composed, or to another one.
+        let package_sub = |name: &str| {
+            (!nested || program_nested)
+                && is_program_parse()
+                && parsing_packages.is_empty()
+                && self
+                    .dispatch
+                    .parse_package_subs
+                    .contains(&crate::symbol::Symbol::intern(name))
+                && crate::qualified::package_ancestors(crate::symbol::Symbol::intern(name))
+                    .last()
+                    .is_some_and(|first| {
+                        let first = first.as_str();
+                        !inner_symbol(first)
+                            || unit
+                                .lexical_types
+                                .iter()
+                                .find(|(known, _)| known.as_str() == first)
+                                .is_some_and(|(_, key)| key.as_str() == first)
+                    })
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
+            package_sub: &package_sub,
             package_var: &package_var,
             package_our: &package_our,
             scope_our: &scope_our,
