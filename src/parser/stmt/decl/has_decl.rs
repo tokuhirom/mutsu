@@ -930,7 +930,7 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
 
     // Optional `where` constraint
     let (rest, where_constraint) = if let Some(r) = keyword("where", rest) {
-        let (r, _) = ws1(r)?;
+        let (r, _) = ws(r)?;
         // Use the no-assign parser so a trailing `= DEFAULT` introduces the
         // attribute default rather than being consumed as an assignment to the
         // constraint expression (`has $.b where *.so = $!a + 1`). Mirrors the

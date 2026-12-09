@@ -846,7 +846,7 @@ fn parse_variable_traits<'a>(
 
     // Optional `where` constraint on variable: my $x where * > 0
     let where_constraint = if let Some(r) = keyword("where", rest) {
-        let (r, _) = ws1(r)?;
+        let (r, _) = ws(r)?;
         let (r, pred) = expression(r)?;
         let (r, _) = ws(r)?;
         rest = r;

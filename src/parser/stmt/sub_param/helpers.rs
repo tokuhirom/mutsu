@@ -135,7 +135,7 @@ pub(crate) fn parse_subsig_tail(input: &str) -> PResult<'_, SubsigTail> {
         rest = r;
     }
     let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest) {
-        let (r, _) = ws1(r)?;
+        let (r, _) = ws(r)?;
         let (r, constraint) = super::where_constraint::parse_where_constraint_expr(r)?;
         (r, Some(Box::new(constraint)))
     } else {
@@ -189,7 +189,7 @@ pub(crate) fn parse_pre_subsig_constraints(input: &str) -> PResult<'_, Option<Su
         rest = r;
     }
     let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest) {
-        let Ok((r, _)) = ws1(r) else {
+        let Ok((r, _)) = ws(r) else {
             return Ok((input, None));
         };
         match super::where_constraint::parse_where_constraint_expr(r) {
@@ -264,7 +264,7 @@ pub(crate) fn type_only_param(
     p.traits = param_traits;
     p.trait_args = param_trait_args;
     if let Some(r2) = crate::parser::stmt::keyword("where", r) {
-        let (r2, _) = ws1(r2)?;
+        let (r2, _) = ws(r2)?;
         let (r2, constraint) = super::where_constraint::parse_where_constraint_expr(r2)?;
         p.where_constraint = Some(Box::new(constraint));
         r = r2;

@@ -116,7 +116,7 @@ pub(super) fn try_keyword_dispatch(
                 }
             }
             let (r, predicate) = if let Some(r2) = keyword("where", r) {
-                let (r2, _) = ws1(r2)?;
+                let (r2, _) = ws(r2)?;
                 let (r2, pred) = expression(r2)?;
                 (r2, Some(pred))
             } else {

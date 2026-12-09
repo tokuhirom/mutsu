@@ -636,7 +636,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // Optional where-constraint on pointy parameters: `-> $x where Int|Bool { ... }`
     let (r, _) = ws(rest)?;
     let (rest, where_constraint) = if let Some(r) = keyword("where", r) {
-        let (r, _) = ws1(r)?;
+        let (r, _) = ws(r)?;
         let (r, constraint) = if r.starts_with('{') {
             let (r, body) = crate::parser::primary::parse_block_body(r)?;
             (

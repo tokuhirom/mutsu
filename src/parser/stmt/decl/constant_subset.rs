@@ -409,7 +409,7 @@ pub(in crate::parser::stmt) fn subset_decl(input: &str) -> PResult<'_, Stmt> {
     let base_is_explicit = base.is_some();
     let base = base.unwrap_or_else(|| "Any".to_string());
     let (rest, predicate) = if let Some(r) = keyword("where", rest) {
-        let (r, _) = ws1(r)?;
+        let (r, _) = ws(r)?;
         let (r, pred) = expression(r)?;
         (r, Some(pred))
     } else {
@@ -500,7 +500,7 @@ pub(in crate::parser) fn inline_subset_term(input: &str) -> PResult<'_, Expr> {
     let base_is_explicit = base.is_some();
     let base = base.unwrap_or_else(|| "Any".to_string());
     let (rest, predicate) = if let Some(r) = keyword("where", rest) {
-        let (r, _) = ws1(r)?;
+        let (r, _) = ws(r)?;
         let (r, pred) = expression(r)?;
         (r, Some(pred))
     } else {

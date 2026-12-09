@@ -277,7 +277,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             let (r_ident, where_constraint) = if let Some(r2) =
                 super::super::keyword("where", r_ident)
             {
-                let (r2, _) = ws1(r2)?;
+                let (r2, _) = ws(r2)?;
                 let (r2, constraint) = super::where_constraint::parse_where_constraint_expr(r2)?;
                 (r2, Some(Box::new(constraint)))
             } else {
@@ -296,7 +296,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         let (r, _) = ws(r)?;
         let (r, (param_traits, param_trait_args)) = capture_traits(r)?;
         let (r, where_constraint) = if let Some(r2) = super::super::keyword("where", r) {
-            let (r2, _) = ws1(r2)?;
+            let (r2, _) = ws(r2)?;
             let (r2, constraint) = super::where_constraint::parse_where_constraint_expr(r2)?;
             (r2, Some(Box::new(constraint)))
         } else {
@@ -721,7 +721,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 // Handle where constraint
                 let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest)
                 {
-                    let (r, _) = ws1(r)?;
+                    let (r, _) = ws(r)?;
                     let (r, constraint) = super::where_constraint::parse_where_constraint_expr(r)?;
                     (r, Some(Box::new(constraint)))
                 } else {
@@ -1082,7 +1082,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                     p.trait_args = param_trait_args;
                     let (rest, where_constraint) =
                         if let Some(r) = super::super::keyword("where", rest) {
-                            let (r, _) = ws1(r)?;
+                            let (r, _) = ws(r)?;
                             let (r, constraint) =
                                 super::where_constraint::parse_where_constraint_expr(r)?;
                             (r, Some(Box::new(constraint)))
@@ -1129,7 +1129,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 // Handle where constraint
                 let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest)
                 {
-                    let (r, _) = ws1(r)?;
+                    let (r, _) = ws(r)?;
                     let (r, constraint) = super::where_constraint::parse_where_constraint_expr(r)?;
                     (r, Some(Box::new(constraint)))
                 } else {
@@ -1183,7 +1183,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             p.optional_marker = opt_marker;
             // Handle where constraint
             let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest) {
-                let (r, _) = ws1(r)?;
+                let (r, _) = ws(r)?;
                 let (r, constraint) = super::where_constraint::parse_where_constraint_expr(r)?;
                 (r, Some(Box::new(constraint)))
             } else {
@@ -1287,7 +1287,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         p.trait_args = param_trait_args;
 
         let (r, where_constraint) = if let Some(r2) = super::super::keyword("where", r) {
-            let (r2, _) = ws1(r2)?;
+            let (r2, _) = ws(r2)?;
             let (r2, constraint) = super::where_constraint::parse_where_constraint_expr(r2)?;
             (r2, Some(Box::new(constraint)))
         } else {
@@ -1574,7 +1574,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             ));
         }
         if let Some(after_where) = super::super::keyword("where", after_default) {
-            let (constraint_start, _) = ws1(after_where)?;
+            let (constraint_start, _) = ws(after_where)?;
             let (rest_after, _) =
                 super::where_constraint::parse_where_constraint_expr(constraint_start)?;
             let constraint_src = constraint_start[..constraint_start.len() - rest_after.len()]
@@ -1607,7 +1607,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
 
     // `where` constraint
     let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest) {
-        let (r, _) = ws1(r)?;
+        let (r, _) = ws(r)?;
         let (r, constraint) = super::where_constraint::parse_where_constraint_expr(r)?;
         (r, Some(Box::new(constraint)))
     } else {
