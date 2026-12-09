@@ -186,6 +186,20 @@ impl Interpreter {
             ValueView::Regex(..) | ValueView::RegexWithAdverbs(..) => {
                 Some(Ok(which.of_info(&Self::regex_value_sig_info(target))))
             }
+            // A method object (`.^lookup`, `.^find_method`) carries the
+            // `Signature` it was built with; both numbers are read off it, so
+            // they never drift from `.signature` (#8416).
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if self.is_method_object_class(&class_name.resolve()) => {
+                let info = attributes
+                    .as_map()
+                    .get("signature")
+                    .and_then(crate::value::signature::extract_sig_info)?;
+                Some(Ok(which.of_info(&info)))
+            }
             _ => None,
         }
     }

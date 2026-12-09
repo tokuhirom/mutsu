@@ -84,30 +84,6 @@ impl Interpreter {
         Self::view_through_cell(&inner, &layers, &cell).unwrap_or(candidate)
     }
 
-    /// `.candidates` / `.dispatchees` of a `Method`/`Submethod` object: the
-    /// candidates it was built with, each as its declaration currently is
-    /// ([`Self::candidate_as_current`]). `None` for any other call.
-    // Cost: O(c * c'), c = candidates, c' = their family's lookup.
-    pub(crate) fn method_object_current_candidates(
-        &self,
-        class_name: &str,
-        method: &str,
-        attributes: &crate::value::InstanceAttrs,
-    ) -> Option<Value> {
-        if !matches!(class_name, "Method" | "Submethod")
-            || !matches!(method, "candidates" | "dispatchees")
-        {
-            return None;
-        }
-        let (items, _) = attributes.as_map().get("candidates").cloned()?.into_array()?;
-        Some(Value::array(
-            items
-                .iter()
-                .map(|candidate| self.candidate_as_current(candidate.clone()))
-                .collect(),
-        ))
-    }
-
     /// `$method does R` on a method object: compose onto the declaration's
     /// current composition and record the result in its cell, so every later
     /// lookup of the method carries it (#12287).

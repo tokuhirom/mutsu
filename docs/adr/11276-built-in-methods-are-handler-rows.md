@@ -6242,3 +6242,30 @@ mutsu's own `readonly` on a `&name` handle (not a Rakudo method, reached from
 now asks the `rw` body and negates the answer. No answer changes;
 `t/oo/method/code-op-method-rows.t` pins each row through a literal and a
 dynamic name, for a `Sub`, a method object and a regex value.
+
+### 9.220 Slice 6: a method object's `arity`/`count`/`candidates` are its rows (2026-12-09)
+
+`refactor/11276-method-object-code-rows` deletes the instance fallback's
+second copy of three `Code`/`Routine` rows for a method object (an instance of
+`Method`, `Submethod` or `Regex` from `.^find_method`/`.^lookup`):
+
+- `arity`/`count` were computed in `methods_instance_ops.rs` from the
+  object's `signature` attribute, by name and with their own
+  required-positional/positional arithmetic. `Interpreter::code_arity_count`
+  (the body of `Code`'s rows) now has the method-object kind and reads the same
+  attribute through `ArityCount`; a `Submethod` answers too, as in Rakudo.
+- `candidates`/`dispatchees` were answered by
+  `method_object_current_candidates`, a by-name helper that re-applied
+  `candidate_as_current` itself. The method-object body of the rows
+  (`method_object_code_row`) now answers the dispatcher's raw candidates, and
+  the rows' `current_candidates` gives each the roles mixed into it, as it
+  does for a `Sub`; the helper is deleted.
+
+The rows of a method object are reached after the accessor fallback
+(`code::answer` at the end of the instance dispatch), and a method object
+stores its candidates under the attribute `candidates`. So one narrow gate
+stays: for those two names the rows are asked before the fallback, which would
+otherwise read the raw attribute. Asking every row first was tried and
+changes `package` and `of`, whose method-object answers today come from
+attributes. Moving the attribute under a `MetaNs` key would remove the gate.
+`t/oo/method/method-object-code-rows.t` pins the answers.

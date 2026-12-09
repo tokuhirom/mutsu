@@ -1330,34 +1330,19 @@ impl Interpreter {
                     return result;
                 }
                 let cn = class_name.resolve();
-                // A `Method`/`Regex` Instance from `.^lookup`/`.^find_method`
-                // (built by `make_native_method_object_ex`/
-                // `make_method_object_with_owner_ex`) is a `Routine` in real
-                // Rakudo and answers `.arity`/`.count` like any other, but
-                // neither name is a stored attribute the generic accessor
-                // fallback below can serve. Both numbers are derivable from
-                // the `signature` attribute this Instance already carries
-                // (#8416), so read the `SigInfo` back off the materialized
-                // `Signature` rather than recomputing it from scratch --
-                // that keeps them from ever drifting apart.
-                if matches!(cn.as_str(), "Method" | "Regex")
-                    && matches!(method, "arity" | "count")
-                    && let Some(sig_val) = attributes.as_map().get("signature")
-                    && let Some(info) = crate::value::signature::extract_sig_info(sig_val)
+                // A method object (`.^lookup`, `.^find_method`) stores its
+                // dispatcher's candidates under the very names of `Routine`'s
+                // `candidates`/`dispatchees` rows, so the rows answer before the
+                // accessor fallback below would read that raw attribute
+                // (ADR-11276 §9.220). Its other rows are reached after it.
+                // TODO: store the candidates under a `MetaNs` key instead, so
+                // no internal attribute shares a row's name and this gate goes.
+                if matches!(method, "candidates" | "dispatchees")
+                    && self.is_method_object_class(&cn)
+                    && let Some(answer) =
+                        crate::builtins::method_table::code::answer(self, &target, method, &args)
                 {
-                    return Ok(if method == "arity" {
-                        Value::int(Self::signature_required_positional_count(&info))
-                    } else {
-                        Self::signature_count_value(&info)
-                    });
-                }
-                // A Method's `.candidates` are its dispatcher's own objects,
-                // with the roles a `does` mixed into them (#19955).
-                if args.is_empty()
-                    && let Some(current) =
-                        self.method_object_current_candidates(&cn, method, &attributes)
-                {
-                    return Ok(current);
+                    return answer;
                 }
                 let class_attrs = self.collect_class_attributes(&cn);
                 // A grammar *cursor* -- the invocant Raku hands to `FAILGOAL`

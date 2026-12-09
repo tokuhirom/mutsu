@@ -281,8 +281,8 @@ fn by_kind(
 
 /// `candidates` / `dispatchees`, each candidate as its routine currently is
 /// (`Interpreter::candidate_as_current`): a role a `does` mixed into one is
-/// on it when it is asked again (#19955). (A method object's are answered
-/// by `Interpreter::method_object_current_candidates`.)
+/// on it when it is asked again (#19955), for every kind: a method object's
+/// body answers its dispatcher's own method objects.
 // Cost: O(c) candidates, plus the body's own cost.
 fn current_candidates(
     interp: &mut Interpreter,
