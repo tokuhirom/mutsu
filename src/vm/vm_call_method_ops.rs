@@ -719,60 +719,6 @@ impl Interpreter {
         }
     }
 
-    /// `Exception.Str`/`.gist` delegate to `self.message` (raku semantics). When a
-    /// user exception supplies `message` as a *method* (e.g. composed from a
-    /// parameterized role `role X[Str $e] { method message {...} }`) rather than an
-    /// attribute, the native exception Str/gist fast path would otherwise read the
-    /// (absent) `message` attribute and render "X::Foo with no message". Route
-    /// through the user method instead. `.message` already dispatches to the user
-    /// method, so it is unaffected. Returns `Ok(None)` when this case does not
-    /// apply (the caller continues with normal dispatch). Shared by the CallMethod
-    /// and CallMethodMut paths (`$e.Str` on a variable compiles to CallMethodMut).
-    pub(super) fn try_exception_str_via_user_message(
-        &mut self,
-        target: &Value,
-        method: &str,
-        args: &[Value],
-    ) -> Result<Option<Value>, RuntimeError> {
-        // A Match (even of a grammar declared under `X::`) is no exception;
-        // the tag answers without materializing a lazy one (#12917).
-        if !matches!(method, "Str" | "gist") || !args.is_empty() || target.is_lazy_match_value() {
-            return Ok(None);
-        }
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = target.view()
-        else {
-            return Ok(None);
-        };
-        let cn = class_name.as_str();
-        if !target.instance_is_exception_by_name()
-            || attributes.as_map().contains_key("message")
-            || !self.has_user_method(cn, "message")
-            || self.has_user_method(cn, method)
-        {
-            return Ok(None);
-        }
-        let msg = self.vm_call_method_with_values(target.clone(), "message", vec![])?;
-        let out = if method == "gist" {
-            let bt = attributes
-                .as_map()
-                .get("backtrace")
-                .map(|v| v.to_string_value())
-                .unwrap_or_default();
-            let m = msg.to_string_value();
-            if bt.is_empty() {
-                Value::str(m)
-            } else {
-                Value::str(format!("{m}\n{bt}"))
-            }
-        } else {
-            Value::str(msg.to_string_value())
-        };
-        Ok(Some(out))
-    }
 
     /// The value a method runs on when its invocant is a deferred hash-entry
     /// token (`sub f($k) is rw { %h{$k} }; f('x').push: 5`, or a variable
@@ -1538,17 +1484,6 @@ impl Interpreter {
             // cell_boxing_active), so this is a no-op there.
             self.apply_pending_rw_writeback(code);
             self.stack.push(v);
-            return Ok(());
-        }
-        // `Exception.Str`/`.gist` delegate to `self.message` (raku semantics) when
-        // `message` is a user *method* rather than an attribute. See
-        // `try_exception_str_via_user_message`.
-        if let Some(out) = self.try_exception_str_via_user_message(&target, method, &args)? {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethod",
-                "exception-str-message",
-            );
-            self.stack.push(out);
             return Ok(());
         }
         // A `:D:`-invocant built-in method on a type object (`X::NYI.throw`,

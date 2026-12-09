@@ -1151,17 +1151,6 @@ impl Interpreter {
             self.stack.push(v);
             return Ok(());
         }
-        // `Exception.Str`/`.gist` delegate to a user `message` *method* (e.g. from a
-        // parameterized role). `$e.Str` on a variable compiles to CallMethodMut, so
-        // the mut path needs the same interception as CallMethod.
-        if let Some(out) = self.try_exception_str_via_user_message(&target, method, &args)? {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmut",
-                "exception-str-message",
-            );
-            self.stack.push(out);
-            return Ok(());
-        }
         // A lazy receiver's pull answers first, as in the `CallMethod` lane
         // (the lazy step, ADR-13891). It runs before the gather-coroutine
         // force below, which would hang on an infinite list.
