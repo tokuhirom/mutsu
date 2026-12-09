@@ -638,7 +638,8 @@ fn stmt_list_inner(
                         || name.resolve().to_string(),
                         |package| format!("{package}::{}", name.resolve()),
                     );
-                    let first = lexical || action || super::simple::first_package_declaration(decl, &full);
+                    let first =
+                        lexical || action || super::simple::first_package_declaration(decl, &full);
                     let declarative = !action
                         && first
                         && !super::simple::nested_parent_rebound(decl)
