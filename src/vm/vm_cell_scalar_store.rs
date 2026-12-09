@@ -92,12 +92,17 @@ impl Interpreter {
         if !arc.load().is_plain_scalar_store_slot() {
             return Ok(false);
         }
-        // The overlay probe of the plain fast path, for the same reason.
+        // The overlay probe of the plain fast path, for the same reason -- with
+        // one difference: `StateVarInit` mirrors the variable's cell into the
+        // overlay, and adopting the very cell the slot already holds changes
+        // nothing, so only a DIFFERENT cell, or a Proxy, declines.
         let overlay_hit = match code.locals_sym.get(idx).copied() {
             Some(sym) => self.env().overlay_get_sym(sym),
             None => self.env().overlay_get(&code.locals[idx]),
         };
-        if overlay_hit.is_some_and(|v| v.is_container_ref() || v.is_proxy_value()) {
+        if overlay_hit.is_some_and(|v| {
+            v.is_proxy_value() || (v.is_container_ref() && !v.same_binding(slot))
+        }) {
             return Ok(false);
         }
         // -- committed: from here the store cannot fall back --
