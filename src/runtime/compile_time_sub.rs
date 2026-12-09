@@ -601,7 +601,6 @@ fn closed_routine_names(
         params,
         param_defs,
         return_type,
-        associativity: None,
         precedence_trait: None,
         signature_alternates,
         body,
@@ -616,11 +615,13 @@ fn closed_routine_names(
     // A stub (`{...}`) is completed by a later declaration, which the unit's
     // registration orders after it.
     // The installation-order stamp a top-level candidate carries
-    // (`install_order`) is no trait of its own.
+    // (`install_order`) is no trait of its own, nor is an operator's
+    // precedence (`is assoc<right>`), which the install registers with it.
     if !signature_alternates.is_empty()
-        || custom_traits
-            .iter()
-            .any(|(name, _)| name != crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT)
+        || custom_traits.iter().any(|(name, _)| {
+            name != crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT
+                && name != crate::op_prec::PREC_TRAIT
+        })
         || Interpreter::is_stub_routine_body(body)
     {
         return None;

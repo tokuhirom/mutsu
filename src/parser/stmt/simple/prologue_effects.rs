@@ -98,10 +98,13 @@ impl<'ast> Visit<'ast> for Finder {
                     .is_some_and(|v| !matches!(v, Expr::Literal(_)))
             }),
             // The installation order a candidate's parse stamped on it is no
-            // trait the program wrote (`install_order::note_multi_installed`).
-            Stmt::SubDecl { custom_traits, .. } => custom_traits
-                .iter()
-                .any(|(name, _)| name != crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT),
+            // trait the program wrote (`install_order::note_multi_installed`),
+            // nor is an operator's precedence, which its registration only
+            // attaches to the routine.
+            Stmt::SubDecl { custom_traits, .. } => custom_traits.iter().any(|(name, _)| {
+                name != crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT
+                    && name != crate::op_prec::PREC_TRAIT
+            }),
             Stmt::ClassDecl { custom_traits, .. }
             | Stmt::RoleDecl { custom_traits, .. }
             | Stmt::Package { custom_traits, .. } => !custom_traits.is_empty(),
