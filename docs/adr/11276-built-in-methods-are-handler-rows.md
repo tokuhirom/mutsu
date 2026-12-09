@@ -6801,6 +6801,25 @@ type object, a CArray, a native array, an ordinary value; direct and
 dynamic-name calls). A role mixed into a CStruct handle reports `P6opaque`
 before and after this change; Rakudo refuses to make one ("cloning a CStruct
 is NYI"), so it is left alone.
+### 9.245 Slice 6: the VM's native fast path has no `REPR`/`WHERE` gate (2026-12-09)
+
+`refactor/11276-vm-native-handle-repr` deletes the `REPR`/`WHERE` gate at the
+head of `try_native_method_raw` (`src/vm/vm_native_dispatch.rs`), the VM twin of
+the arm §9.244 removed from `call_method_with_values_inner`. Its comment held
+that the pure native path must not answer a handle's `REPR`/`WHERE`, because
+an ordinary instance's `WHERE` is an identity hash a module would dereference.
+That is still true, and it is the rows that keep it: `Mu.WHERE`
+(`mu_identity::where_in`) is an interpreter row that asks the handle registry
+before the identity hash, and `Mu.REPR`'s late row asks it after a value's
+stored REPR (§9.244). No pure row answers either name first, so the gate only
+duplicated their answer.
+
+Behaviour is unchanged, checked against Rakudo: a hot call site in a loop
+(`sub repr-of($x) { $x.REPR }` over 300 iterations) answers `CStruct`,
+`CArray` and `VMArray` for the three handle kinds, `P6opaque` for an ordinary
+value and keeps one `WHERE` per instance, pinned in
+`t/nativecall/nativecall-handle-repr-hot-call.t`. The addresses a native
+array's `WHERE` yields are the same before and after the change.
 
 ### 9.246 Slice 6: the early late-row walk is named by a row flag (2026-12-09)
 

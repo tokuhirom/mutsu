@@ -278,7 +278,11 @@ pub(crate) fn read_delimited_content_interpolating<'a>(
         .chars()
         .next()
         .ok_or_else(|| PError::expected("Q string delimiter"))?;
-    if delim_char.is_alphanumeric() || delim_char.is_whitespace() || delim_char == '#' {
+    if delim_char.is_alphanumeric()
+        || delim_char.is_whitespace()
+        || delim_char == '#'
+        || is_closing_bracket(delim_char)
+    {
         return Err(PError::expected("Q string delimiter"));
     }
     let bracket_close = match delim_char {
@@ -308,6 +312,14 @@ pub(crate) fn read_delimited_content_interpolating<'a>(
     let content = &after_open[..end];
     let after = &after_open[end + delim_char.len_utf8()..];
     Ok((after, content))
+}
+
+/// Whether `c` closes a bracket pair: never a quote's opening delimiter
+/// (rakudo: "Use of a closing delimiter for an opener is reserved"), so a
+/// `Q` or `q` followed by one is the bare name (`@o.push(Q)`, #20655).
+// Cost: O(1).
+pub(crate) fn is_closing_bracket(c: char) -> bool {
+    matches!(c, ')' | ']' | '}' | '>' | '\u{00BB}')
 }
 
 pub(crate) fn quote_delimiters(input: &str) -> Option<(char, char)> {
