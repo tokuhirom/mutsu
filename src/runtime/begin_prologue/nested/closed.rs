@@ -448,6 +448,10 @@ pub(crate) fn begin_body_core_names(
             }
         }
         if own_subs.iter().any(|own| own == callee.as_str())
+            // A `my &f` of the body, unless the unit has an `f` of its own.
+            || (own_terms.iter().any(|own| own == callee.as_str())
+                && !(reach.unit_sub)(callee.as_str())
+                && !crate::parser::unit_declares_name(callee.as_str()))
             || body_imports.names.iter().any(|name| name == callee.as_str())
             || body_imports.required.iter().any(|name| name == callee.as_str())
         {

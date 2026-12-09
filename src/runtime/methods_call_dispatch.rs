@@ -693,12 +693,6 @@ impl Interpreter {
         if let Some(result) = self.own_iteration_view(&target, method, &args) {
             return result;
         }
-        if method == "raku"
-            && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
-            && let Some(rendered) = self.raku_repr_with_dispatch(&target)
-        {
-            return Ok(Value::str(rendered));
-        }
         // `Rakudo::Internals::JSON.from-json` / `.to-json`: a core Rakudo class
         // routed to the native JSON implementation (used by OpenSSL, JSON::JWT).
         if let Some(result) = self.try_rakudo_internals_json_method(&target, method, &args) {
@@ -1111,21 +1105,6 @@ impl Interpreter {
             ) {
                 return answer;
             }
-        }
-
-        // The reflective `Variable` a variable trait handler receives keeps
-        // answering `var` / `name` / `block` after the handler mixes a role into
-        // it (`$v does R`): the mixin only adds to the object.
-        if matches!(method, "var" | "name" | "block")
-            && args.is_empty()
-            && let ValueView::Mixin(inner, _) = target.view()
-            && matches!(
-                inner.view(),
-                ValueView::Instance { class_name, .. } if class_name == crate::sym!("Variable")
-            )
-            && !self.mixin_composes_method(&target, method)
-        {
-            return self.call_method_with_values((**inner).clone(), method, args);
         }
 
         // A mixin type object over a pun another thread composed (a type
