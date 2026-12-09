@@ -96,8 +96,16 @@ impl Interpreter {
         {
             return None;
         }
-        let ValueView::Instance { class_name, .. } = target.view() else {
-            return None;
+        // A private call on a type object (`self!p` inside `C.m`) is admitted
+        // too, keyed apart from the same call on an instance by
+        // `type_object_marker`: the probe prefix reads the receiver's class and
+        // the method name, and no probe claims a `!`-spelled name for a type
+        // object, so its verdict is as class-keyed as an instance call's
+        // (roast `S12-methods/private.t` runs 260k such calls, #7573).
+        let (class_name, type_object) = match target.view() {
+            ValueView::Instance { class_name, .. } => (class_name, false),
+            ValueView::Package(name) if method_sym.as_str().starts_with('!') => (name, true),
+            _ => return None,
         };
         let mut arg_keys = std::mem::take(&mut self.caches.plain_method_lane_scratch);
         if !args.is_empty() && !self.plain_lane_arg_keys_into(args, &mut arg_keys) {
@@ -113,6 +121,9 @@ impl Interpreter {
         // user method's plan is the same either way (#18267).
         if want_ref {
             arg_keys.push(super::vm_method_call_plan::want_ref_marker());
+        }
+        if type_object {
+            arg_keys.push(super::vm_method_call_plan::type_object_marker());
         }
         Some((class_name, method_sym, arg_keys))
     }

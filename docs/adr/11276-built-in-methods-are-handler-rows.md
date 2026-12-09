@@ -6959,6 +6959,21 @@ passes under Rakudo too.
 **Found, not fixed**: a junction of Callables passed to `.map` is not
 autothreaded ([#20716](https://github.com/tokuhirom/mutsu/issues/20716)).
 
+### 9.254 Slice 6: Exception's `Str`/`gist` need no VM intercept (2026-12-09)
+
+`refactor/11276-exception-str-message`. Both method opcodes intercepted
+`Str`/`gist` of an exception instance whose class has a user `message`
+method and no `message` attribute, calling `message` and rendering the text
+(with the backtrace for `gist`) themselves (`try_exception_str_via_user_message`,
+the `exception-str-message` intercept of ADR-0019 E5). The interpreter's
+exception entry already defers to a user `message` (`exception_message_text`,
+the `X::AdHoc` inherited rows), so every call route answers the same
+without it; the intercept and its helper are deleted. Behaviour is
+unchanged. `t/exceptions/exception-str-gist-user-message.t` covers a class
+`message`, one composed from a parameterized role, an `X::AdHoc` subclass, a
+`message` attribute and a user `Str`, through direct and dynamic calls,
+interpolation and a caught exception, and passes under Rakudo too.
+
 ### 9.248 Slice 6: a quant hash's object elements render through rows, without merging (2026-12-09)
 
 `fix/11276-quanthash-element-render`. A `Set`/`Bag`/`Mix` holding an object
