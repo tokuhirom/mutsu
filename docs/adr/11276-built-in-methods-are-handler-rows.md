@@ -6498,3 +6498,24 @@ lookup (`exception::answer`) never sees such a class, because its name is not
 No behaviour change. Test: `t/exceptions/exception-subclass-method-rows.t`.
 Finding filed: #20627 (`Exception.backtrace` on a type object answers
 `X::Method::NotFound`, not rakudo's `:D` invocant refusal).
+
+### 9.232 Slice 6: the control rows name the control methods (2026-12-09)
+
+`refactor/11276-control-methods-table` retires `CONTROL_METHODS`, a
+hand-kept list of the six names (`throw`, `rethrow`, `die`, `fail`, `resume`,
+`Failure`) that `Interpreter::exception_control_by_mro` accepted before it
+read the receiver's MRO. Every method call that reaches that entry asks the
+question, so it must stay cheap. A unit test pinned the list to the rows.
+
+- `exception_control::declares` scans the nine rows of the control group
+  itself, so a new control row is reached without editing a second list.
+- `Failure`'s other late rows (`handled`, the `Set`/`Bag`/... coercions,
+  `raku`) are not control rows and stay out of the probe: it reads the
+  control group, not every late row of the two owners. That would route
+  them through an entry that does not check for a user method of the name.
+- The unit test now pins that every control method passes the probe and is a
+  late row of a control owner, and that the pure and late non-control names
+  do not pass it.
+
+No behaviour change. The unit test is
+`control_rows_name_exactly_the_control_methods`.
