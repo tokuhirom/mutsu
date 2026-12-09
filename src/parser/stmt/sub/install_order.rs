@@ -29,11 +29,19 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
     let stamp = stampable(&stmt)
         .then(crate::compile_time_loader::reserve_decl_order)
         .flatten();
+    let nested_candidate = nested_program_candidate(&stmt);
     match (stamp, &mut stmt) {
         (Some(order), Stmt::SubDecl { custom_traits, .. }) => custom_traits.push((
             crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT.to_string(),
             Some(Expr::Literal(Value::int(order as i64))),
         )),
+        // A candidate of a block or a routine of the program is lexical to
+        // it: a closed `BEGIN` after it reaches it only by its name, which
+        // the scope binds, so that `BEGIN` waits for the prologue anyway
+        // (ADR-20414). Only a later `use` must not overtake it.
+        _ if nested_candidate => {
+            crate::parser::stmt::simple::note_unit_use_order_effect();
+        }
         _ => {
             crate::parser::stmt::simple::trace_effect_reason("a multi not installed at parse time");
             crate::parser::stmt::simple::note_unit_compile_time_effect();
@@ -86,6 +94,25 @@ pub(crate) fn note_proto_installed(rest: &str) {
         crate::parser::stmt::simple::trace_effect_reason("an operator proto declaration");
         crate::parser::stmt::simple::note_unit_prologue_effect();
     }
+}
+
+/// Whether `stmt` is a plain `multi` candidate of a block or a routine of the
+/// program, outside any package body: lexical to its scope (see
+/// `note_multi_installed`).
+// Cost: O(1).
+fn nested_program_candidate(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::SubDecl {
+            name_expr: None,
+            scope: crate::ast::SubScope::My | crate::ast::SubScope::WrittenMy,
+            ..
+        }
+    ) && crate::parser::stmt::simple::in_nested_scope()
+        && !crate::parser::stmt::simple::in_package_body()
+        && crate::parser::stmt::simple::statement_package().is_none()
+        && !crate::parser::in_fragment_parse()
+        && crate::compile_time_loader::installs_at_parse()
 }
 
 /// Whether `stmt` is a candidate of the unit's top level outside any package
