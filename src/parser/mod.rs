@@ -311,6 +311,13 @@ pub(crate) fn scope_lexical_types() -> Vec<(String, String)> {
     stmt::simple::scope_lexical_types()
 }
 
+/// The `&`-sigiled variables and parameters of the open scopes (see
+/// `stmt::simple::scope_code_var_names`).
+// Cost: O(v), v = variables and parameters of the open scopes.
+pub(crate) fn scope_code_var_names() -> Vec<String> {
+    stmt::simple::scope_code_var_names()
+}
+
 /// See `stmt::simple::parsing_packages`.
 // Cost: O(d²), d = enclosing package depth.
 pub(crate) fn parsing_packages() -> Vec<(String, String)> {

@@ -382,6 +382,30 @@ pub(in crate::parser) fn inner_scope_names() -> Vec<String> {
     })
 }
 
+/// The `&`-sigiled variables and parameters of every open scope (`sub
+/// mk(&f)`, `my &g = ...`), as the compiler names them. A type the parse
+/// composes inside one of those scopes is compiled apart from it, and its
+/// methods must still read such a name (a bare `f(...)` or `&f`) as the
+/// enclosing scope's variable, the way a nested routine compiled in place
+/// does (`outer_code_var_names`).
+// Cost: O(v), v = variables and parameters of the open scopes.
+pub(in crate::parser) fn scope_code_var_names() -> Vec<String> {
+    SCOPES.with(|scopes| {
+        let scopes = scopes.borrow();
+        let mut out = Vec::new();
+        for scope in scopes.iter() {
+            let vars = &scope.begin_scope_vars;
+            let names = vars
+                .params
+                .iter()
+                .map(|(name, _)| name)
+                .chain(vars.declared.iter().map(|(name, _)| name));
+            out.extend(names.filter(|name| name.starts_with('&')).cloned());
+        }
+        out
+    })
+}
+
 /// Record what a nested parse-time `BEGIN` left in the variables of the
 /// enclosing scopes, in the scope that declares each (the innermost one).
 /// Whether a name is the unit's top-level variable is returned, for the

@@ -78,7 +78,7 @@ impl Interpreter {
         let names = [name];
         let registered = self.snapshot_routine_names(&names);
         let suspended = crate::parser::unit_state::suspend();
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true, &[]);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true, &[], &[]);
         let result = if kind == ParseKind::Program {
             self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns))
         } else {
@@ -178,7 +178,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return Ok(());
         };
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[]);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[], &[]);
         let before: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
         let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
@@ -209,8 +209,12 @@ impl Interpreter {
         stmts: &[Stmt],
         begin_value: bool,
         unit_lexicals: &[String],
+        outer_code_vars: &[String],
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
         let mut compiler = crate::compiler::Compiler::new();
+        // The `&` variables of the scopes around a declaration the parse
+        // composes: its methods read them as those scopes' variables.
+        compiler.seed_outer_code_var_names(outer_code_vars.iter().cloned());
         compiler.set_current_package(self.current_package());
         // A BEGIN compiled before its unit exists still reads and writes the
         // unit's lexical pad by its bare name, even inside a package. Without
@@ -384,6 +388,9 @@ impl Interpreter {
         // `sub infix:«>»`): its code applies them, as the unit's own lowering
         // of it does (#20165). Read before the unit's parse is suspended.
         let operators = crate::parser::visible_user_infix_subs();
+        // The `&` variables of those scopes, which its methods close over
+        // (`sub mk(&f) { class C { method m { f() } } }`).
+        let outer_code_vars = crate::parser::scope_code_var_names();
         // The parents that are lexical classes of the scopes around it the
         // parse composed (`my class B {}; my class K is B {}`): their names
         // are bound to their declaration-site keys for the run, as a
@@ -421,7 +428,8 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return false;
         };
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[]);
+        let (code, compiled_fns) =
+            self.compile_program_fragment(&lowered, false, &[], &outer_code_vars);
         // The run's topic, match and error are its own: the declaration's
         // value must not become the unit's `$_` (`{ say $_ }` after a block
         // whose lexical class composed here said the class).

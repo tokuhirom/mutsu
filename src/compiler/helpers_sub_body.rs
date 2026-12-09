@@ -215,8 +215,15 @@ impl Compiler {
     /// forward-referencing) block itself correctly used — see
     /// `todo/tickets/sibling-block-code-var-name-leak.md` (now `news/2026-08/`).
     pub(super) fn inherit_outer_code_var_names(&self, child: &mut Compiler) {
-        child.code.outer_code_var_names = self
-            .local_scopes
+        child.code.outer_code_var_names = self.visible_code_var_names();
+        child.lexical_scope_known = self.lexical_scope_known;
+    }
+
+    /// The `&`-sigiled lexicals visible at this point, as
+    /// [`Self::inherit_outer_code_var_names`] hands them down.
+    // Cost: O(n), n = names of the open scopes and the inherited set.
+    pub(super) fn visible_code_var_names(&self) -> std::collections::HashSet<String> {
+        self.local_scopes
             .iter()
             .flat_map(|frame| frame.keys())
             .filter(|k| k.starts_with('&'))
@@ -233,8 +240,7 @@ impl Compiler {
                     .cloned(),
             )
             .chain(self.code.outer_code_var_names.iter().cloned())
-            .collect();
-        child.lexical_scope_known = self.lexical_scope_known;
+            .collect()
     }
 
     /// Compile a SubDecl body to a CompiledFunction and store it.

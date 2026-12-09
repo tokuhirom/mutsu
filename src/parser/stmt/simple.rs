@@ -35,6 +35,7 @@ mod compile_consts;
 mod compose_at_parse;
 pub(in crate::parser) use begin_scope_enums::note_lexical_enum;
 pub(in crate::parser) use begin_scope_vars::note_composed_lexical_type;
+pub(in crate::parser) use begin_scope_vars::scope_code_var_names;
 pub(in crate::parser) use begin_scope_vars::scope_lexical_types;
 pub(in crate::parser) use compose_at_parse::{
     compose_observable, composes_at_parse, enum_composes_at_parse, first_package_declaration,
