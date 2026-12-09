@@ -28,9 +28,15 @@ impl Interpreter {
             // kept the invocant and an empty body, so the candidate answered
             // Nil when called (#18797).
             let def = self.method_def_from_code(&sub_data, false, true);
-            // `^add_multi_method` must still *error* for an unregistered
-            // class -- existence keys off `classes.contains_key`, not the
-            // method table (ADR-0019 F4c design note (0)(iii)).
+            // A type object with no `ClassDef` yet (an `enum` declared in the
+            // same `BEGIN`, a built-in) gets one, as `^add_method` gives it:
+            // OEIS::Keywords adds an `ACCEPTS` candidate to its enum that way.
+            // A bare name string still has to name a registered class.
+            if matches!(args[0].view(), ValueView::Package(_))
+                && !self.registry().roles.contains_key(&class_name)
+            {
+                self.ensure_stub_class_def(&class_name);
+            }
             if self.registry().classes.contains_key(&class_name) {
                 if self.registry().composed_classes.contains(&class_name) {
                     // A composed class keeps the candidate aside until its
