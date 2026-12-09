@@ -132,6 +132,25 @@ fn parse_interpolation_block_stmts(
     Ok(Some(stmts))
 }
 
+/// The byte offset in `rest` (which starts at the `{` of a `"…{ … }…"`
+/// closure) of the `}` that closes the closure, found by parsing its body in
+/// place as rakudo does. The double-quote parser's brace counter skips quoted
+/// text, so a quote character that opens no string there (`<'>`, a word list
+/// of one apostrophe) makes it miss the closer; this parse does not. `None`
+/// when the body does not parse up to a `}`.
+// Cost: O(n), n = the length of the closure body (a trial parse).
+pub(in crate::parser::primary) fn closure_end_in_place(rest: &str) -> Option<usize> {
+    let body = rest.strip_prefix('{')?;
+    crate::parser::stmt::simple::push_scope();
+    let parsed = crate::parser::stmt::stmt_list_pub(body);
+    crate::parser::stmt::simple::pop_scope();
+    let (after, _) = parsed.ok()?;
+    let after = after.trim_start();
+    after
+        .starts_with('}')
+        .then(|| rest.len() - after.len())
+}
+
 pub(crate) fn parse_braced_interpolation(input: &str) -> Option<(&str, &str)> {
     if !input.starts_with('{') {
         return None;
