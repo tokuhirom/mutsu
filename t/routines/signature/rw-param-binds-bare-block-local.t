@@ -4,7 +4,7 @@ use Test;
 # `is rw` / `is raw` / sigilless parameter given it binds the variable's own
 # container. Every answer here is rakudo's.
 
-plan 14;
+plan 23;
 
 {
     my $v = 1;
@@ -72,4 +72,44 @@ plan 14;
     sub add-one($x is rw) { $x += 1 }
     for ^2 { add-one($v); @seen.push: $v }
     is @seen.join(','), '4,5', 'a loop body in the block passes the local';
+}
+
+# A pointy block called on a bare-block local it does not capture.
+{
+    my $v = 1;
+    my $mk = -> $x is raw { $x = 3 };
+    $mk($v);
+    is $v, 3, 'an `is raw` pointy parameter writes the local';
+    my $c = { $v };
+    $mk($v) for ^2;
+    is $c(), 3, 'a closure made between calls reads the same container';
+    $v = 4;
+    is $c(), 4, 'and sees a later plain assignment';
+}
+
+{
+    my $v = 1;
+    my $mk = -> $x is rw { $x++ };
+    $mk($v) for ^3;
+    is $v, 4, 'an `is rw` pointy parameter accumulates';
+    {
+        $mk($v);
+        is $v, 5, 'called from a nested block on the outer local';
+    }
+    is $v, 5, 'the outer block keeps it after the nested block';
+}
+
+{
+    my $v = 1;
+    my $mk = -> \x { x = 7; die "boom" };
+    try $mk($v);
+    is $v, 7, 'a sigilless pointy parameter keeps a write before die';
+}
+
+{
+    my Int $v = 1;
+    my $mk = -> $x is rw { $x = "s" };
+    throws-like { $mk($v) }, X::TypeCheck::Assignment,
+        'a pointy rw parameter keeps the type constraint';
+    is $v, 1, 'and the failed store leaves the local unchanged';
 }
