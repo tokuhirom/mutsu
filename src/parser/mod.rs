@@ -59,6 +59,7 @@ pub(crate) use stmt::simple::{
     scanned_hook_type_keys,
 };
 pub(crate) use stmt::sub::placeholder_signature_exception;
+pub(crate) use stmt::sub::{DEFERRED_NAME_MARK, resolve_deferred_name};
 pub(crate) use stmt::sub::{INDIRECT_DECL_NAME, op_prec_trait};
 
 /// Lowered RakuAST blocks need the same lexical user-sub view the parser had

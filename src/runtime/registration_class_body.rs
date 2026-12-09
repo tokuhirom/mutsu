@@ -335,7 +335,7 @@ impl Interpreter {
                                 .unwrap_or(&plan.raw_body),
                             plan.multi,
                             plan.source_line,
-                        );
+                        )?;
                     }
                     crate::opcode::ClassBodyOp::ClassSub {
                         chunk,

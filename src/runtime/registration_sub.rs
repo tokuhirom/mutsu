@@ -2426,9 +2426,9 @@ impl Interpreter {
         body: &[Stmt],
         multi: bool,
         source_line: Option<i64>,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let package = self.current_package();
-        self.register_token_decl_in(&package, name, params, param_defs, body, multi, source_line);
+        self.register_token_decl_in(&package, name, params, param_defs, body, multi, source_line)
     }
 
     /// [`Self::register_token_decl`] into an explicit `package`: the
@@ -2444,7 +2444,9 @@ impl Interpreter {
         body: &[Stmt],
         multi: bool,
         source_line: Option<i64>,
-    ) {
+    ) -> Result<(), RuntimeError> {
+        let resolved = self.resolve_deferred_decl_name(name)?;
+        let name = resolved.as_deref().unwrap_or(name);
         let def = FunctionDef {
             is_cached: false,
             package: Symbol::intern(package),
@@ -2475,6 +2477,7 @@ impl Interpreter {
             routine_cell: Default::default(),
         };
         self.insert_token_def_in(package, name, def, multi);
+        Ok(())
     }
 
     /// [`Self::register_token_decl`], extracting its arguments from a raw
@@ -2521,8 +2524,7 @@ impl Interpreter {
             captured_body.as_deref().unwrap_or(body),
             multi,
             source_line,
-        );
-        Ok(())
+        )
     }
 
     #[allow(clippy::too_many_arguments)]

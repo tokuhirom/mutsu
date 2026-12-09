@@ -43,7 +43,9 @@ pub(crate) use routine_spans::{
 };
 
 // Sub name / operator name parsing (sub_name.rs, op_name.rs).
-pub(crate) use colonpair_value::parse_colonpair_paren_value;
+pub(crate) use colonpair_value::{
+    DEFERRED_NAME_MARK, parse_colonpair_paren_value, resolve_deferred_name,
+};
 pub(crate) use op_name::parse_bracket_op_name;
 pub(crate) use sub_name::validate_categorical_parts;
 pub(super) use sub_name::{
