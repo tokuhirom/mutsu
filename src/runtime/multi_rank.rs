@@ -63,6 +63,16 @@ pub(crate) struct RankProfile {
 }
 
 impl RankProfile {
+    /// Whether some positional parameter is declared with a native type
+    /// (`int`, `uint8`, `num`, `str`, ...).
+    // Cost: O(PROFILE_LEN).
+    pub(crate) fn declares_native(&self) -> bool {
+        self.declared
+            .iter()
+            .flatten()
+            .any(|ty| crate::runtime::native_types::native_family(ty.as_str()).is_some())
+    }
+
     pub(crate) const EMPTY: RankProfile = RankProfile {
         scores: [u16::MAX; PROFILE_LEN],
         nominal: [None; PROFILE_LEN],
@@ -779,7 +789,16 @@ pub(crate) fn assign_tiers_with<T>(
                         // `multi t(Q::Term)` out of the first tier, so a
                         // `Q::Term::Identifier is Q::Identifier does Q::Term`
                         // takes `multi t(Q::Identifier)` instead of tying.
-                        return declared_pair(i, j, &ranks[i], &ranks[j]);
+                        // A sub's native-typed candidate stays out: a native
+                        // argument of another family (`my int` against
+                        // `uint`) marks it "unrelated" although it binds,
+                        // and rakudo ranks the boxed `Int` above it.
+                        let method_pair =
+                            ranks[i].invocant.is_some() && ranks[j].invocant.is_some();
+                        let native = ranks[i].profile.declares_native()
+                            || ranks[j].profile.declares_native();
+                        return (method_pair || !native)
+                            && declared_pair(i, j, &ranks[i], &ranks[j]);
                     }
                     ranks[i].rakudo_narrower(&ranks[j], conforms)
                 })
