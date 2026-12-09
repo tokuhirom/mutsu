@@ -2331,7 +2331,17 @@ impl Interpreter {
                             attrs.remove(k.as_str());
                         }
                     }
-                    let storage = self.associative_base_storage(class_key, hash_args);
+                    // A parameterized Hash parent (`is Hash[V, K]`) types the
+                    // storage: it is built by that type's own constructor, so an
+                    // object hash keeps its keys' identity (#20753).
+                    let typed_base = self.class_mro(class_key).iter().copied().find(|n| {
+                        let n = n.as_str();
+                        n.starts_with("Hash[") && n.ends_with(']')
+                    });
+                    let storage = match typed_base {
+                        Some(typed) => self.dispatch_new(Value::package(typed), hash_args)?,
+                        None => self.associative_base_storage(class_key, hash_args),
+                    };
                     attrs.insert("__mutsu_hash_storage".to_string(), storage);
                 }
                 // Tag typed `@`/`%` attributes (`has Int @.nums`) with

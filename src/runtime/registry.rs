@@ -1754,6 +1754,12 @@ impl Registry {
                 let mut seq = vec![parent.clone()];
                 if self.classes.contains_key(base) {
                     seq.extend(self.compute_class_mro(base, stack)?);
+                } else if let Some(info) = crate::builtin_types::catalog::builtin_type_info(base)
+                {
+                    // An unregistered builtin base (`is Hash[Int, Str]`)
+                    // brings its whole catalog chain (`Hash, Map, Cool, Any,
+                    // Mu`), or a sibling's `Any, Mu` sorts ahead of it.
+                    seq.extend(info.mro.iter().map(|s| s.to_string()));
                 } else {
                     seq.push(base.to_string());
                 }

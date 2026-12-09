@@ -42,6 +42,8 @@ impl Interpreter {
                 | "push"
                 | "append"
                 | "elems"
+                | "of"
+                | "keyof"
                 | "keys"
                 | "values"
                 | "kv"
