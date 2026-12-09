@@ -491,147 +491,32 @@ impl Interpreter {
                 return Ok(stored);
             }
         }
-        // Failure.handled = value: set the handled state via global registry
-        if method == "handled"
-            && method_args.is_empty()
-            && let ValueView::Instance { class_name, id, .. } = target.view()
-            && crate::value::failure_class::is_failure_class(class_name)
-        {
-            let handled = value.truthy();
-            crate::value::set_failure_handled(id, handled);
-            return Ok(Value::truth(handled));
+        // A built-in `rw` method's lvalue row (`Failure.handled`,
+        // `IO::Handle.nl-in`/`nl-out`/`chomp`/`encoding`/`out-buffer`,
+        // ADR-11276 §9.239), found along the receiver's MRO.
+        if let ValueView::Instance { class_name, .. } = target.view() {
+            let call = crate::builtins::method_table::LvalueCall {
+                target_var,
+                target: &target,
+                args: &method_args,
+                value: &value,
+            };
+            if let Some(result) =
+                crate::builtins::method_table::invoke_lvalue(
+                    self,
+                    &class_name.resolve(),
+                    method,
+                    &call,
+                )
+            {
+                return result;
+            }
         }
         if method == "substr-rw" {
             return self.assign_substr_rw(target_var, target, method_args, value);
         }
         if method == "subbuf-rw" {
             return self.assign_subbuf_rw(target_var, target, method_args, value);
-        }
-        if method == "out-buffer"
-            && let ValueView::Instance { class_name, .. } = target.view()
-            && class_name == crate::sym!("IO::Handle")
-            && method_args.is_empty()
-        {
-            let _ = self.call_method_with_values(target.clone(), method, vec![value.clone()])?;
-            return Ok(value);
-        }
-        // nl-in setter for IO::Socket::INET and IO::Handle
-        if method == "nl-in"
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } = target.view()
-            && (class_name == crate::sym!("IO::Socket::INET") || class_name == crate::sym!("IO::Handle"))
-            && let Some(ValueView::Int(handle_id)) =
-                attributes.as_map().get("handle").map(Value::view)
-        {
-            let id = handle_id as usize;
-            let new_seps = match value.view() {
-                ValueView::Str(s) => vec![s.as_bytes().to_vec()],
-                ValueView::Array(items, ..) => items
-                    .iter()
-                    .map(|v| v.to_string_value().into_bytes())
-                    .collect(),
-                _ => vec![value.to_string_value().into_bytes()],
-            };
-            self.io_handles()
-                .with_mut(id, |state| state.line_separators = new_seps);
-            return Ok(value);
-        }
-        // nl-in / nl-out setter for a USER SUBCLASS of IO::Handle (overrides
-        // READ/WRITE/EOF, no OS handle): store the value in the instance attribute
-        // through the shared cell so the user IO read path (`.lines`/`.get`) and
-        // output path see it. See `try_user_io_handle_method`.
-        if matches!(method, "nl-in" | "nl-out" | "encoding")
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } = target.view()
-            && attributes.as_map().get("handle").is_none()
-            && self
-                .class_mro(&class_name.resolve())
-                .iter()
-                .any(|c| *c == crate::sym!("IO::Handle"))
-            && class_name.resolve() != "IO::Handle"
-        {
-            attributes.insert(method.to_string(), value.clone());
-            return Ok(value);
-        }
-        // nl-out setter for IO::Handle
-        if method == "nl-out"
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } = target.view()
-            && class_name == crate::sym!("IO::Handle")
-            && let Some(ValueView::Int(handle_id)) =
-                attributes.as_map().get("handle").map(Value::view)
-        {
-            let id = handle_id as usize;
-            let new_nl_out = value.to_string_value();
-            self.io_handles()
-                .with_mut(id, |state| state.nl_out = new_nl_out);
-            return Ok(value);
-        }
-        // chomp setter for IO::Handle
-        if method == "chomp"
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                id: inst_id,
-            } = target.view()
-            && class_name == crate::sym!("IO::Handle")
-            && let Some(ValueView::Int(handle_id)) =
-                attributes.as_map().get("handle").map(Value::view)
-        {
-            let hid = handle_id as usize;
-            let new_chomp = value.truthy();
-            self.io_handles()
-                .with_mut(hid, |state| state.line_chomp = new_chomp);
-            // Also update instance attribute so .open can inherit it
-            let mut new_attrs = attributes.to_map();
-            new_attrs.insert("chomp".to_string(), Value::truth(new_chomp));
-            let tid = inst_id;
-            attributes.commit_attrs(new_attrs);
-            if let Some(var_name) = target_var {
-                self.env.insert_through(
-                    var_name.to_string(),
-                    Value::instance_sharing_cell(&attributes, class_name, tid),
-                );
-            }
-            return Ok(value);
-        }
-        // `$.chomp is rw` inherited by a pure-Raku IO::Handle subclass
-        // (`class Text::IO::String is IO::Handle`): no native handle state to
-        // update — store the instance attribute directly; the reader in
-        // `methods_call_dispatch` answers from it (default True).
-        if method == "chomp"
-            && method_args.is_empty()
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                id: inst_id,
-            } = target.view()
-            && class_name != crate::sym!("IO::Handle")
-            && !self.class_has_user_method(&class_name.resolve(), "chomp")
-            && self
-                .class_mro(&class_name.resolve())
-                .iter()
-                .any(|c| *c == crate::sym!("IO::Handle"))
-        {
-            let mut new_attrs = attributes.to_map();
-            new_attrs.insert("chomp".to_string(), value.clone());
-            attributes.commit_attrs(new_attrs);
-            if let Some(var_name) = target_var {
-                self.env.insert_through(
-                    var_name.to_string(),
-                    Value::instance_sharing_cell(&attributes, class_name, inst_id),
-                );
-            }
-            return Ok(value);
         }
         if method == "value" {
             // The lvalue builtin receives its target as a VarRef when the

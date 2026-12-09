@@ -6655,3 +6655,35 @@ One helper, `receiver_step::gist_is_its_str`, names the values whose `gist`
 is their `Str`; `mixin_step` declines `gist` for a role mixin over one of them,
 and the mixin dispatch's arm answers only for them. Behaviour change toward
 Rakudo, pinned in `t/oo/mixin-gist-reads-str-rows.t`.
+
+### 9.239 Slice 6: lvalue rows for built-in `rw` methods (2026-12-09)
+
+`refactor/11276-lvalue-rows`. New mechanism: an **lvalue row**
+(`method_table::lvalue`), `(owner, name, store)`, is what
+`$obj.method(args) = $value` does for a built-in method Rakudo declares `is rw`
+or backs with an `rw` attribute. `assign_method_lvalue_with_values` asks
+`invoke_lvalue` once, at the place its by-name arms stood: for an instance
+receiver it walks the class's MRO most-derived first and runs the first row
+of the name whose store answers. A store that does not cover the receiver (a
+closed handle, a class it does not serve) returns `None`, so the walk goes on
+and then the rest of the lvalue path runs as before. A name no row has is
+declined before the MRO is read.
+
+The first rows replace eight by-name arms: `Failure.handled`,
+`IO::Handle.out-buffer`, `nl-in`, `nl-out`, `chomp` and `encoding`, and
+`IO::Socket::INET.nl-in`. The stores (`runtime/methods_lvalue_rows.rs`) are the
+arms' bodies, one `Interpreter` method per method; the native-handle and the
+user-subclass forms of `nl-in`/`nl-out`/`chomp`, which were separate arms, are
+one store each. A user subclass reaches `IO::Handle`'s rows through its MRO,
+which is how it reached the subclass arms' MRO checks before.
+
+Unit tests: every lvalue row names a method Rakudo's snapshot declares on its
+owner, and no two rows share an owner and name. No behaviour change; pinned in
+`t/io/io-handle-lvalue-rows.t` (same output on Rakudo).
+
+Not moved, with the reason: `substr-rw`/`subbuf-rw` (a `Str`/`Blob` receiver,
+not an instance; their assignment writes back through the receiver's
+container, a `ReceiverPlace` question), `AT-POS`/`AT-KEY` (the subscript
+protocol, 3G remainder), `next-repo`/`get_value`/`var` (they sit before the
+raw-invocant and CStruct gates and would move past them), `value`, `first`,
+`head`/`tail` (their stores write through the receiver's elements).
