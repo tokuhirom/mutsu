@@ -266,6 +266,13 @@ impl Interpreter {
         pos: usize,
         pkg: Symbol,
     ) -> Option<(usize, RegexCaptures)> {
+        // `<!>` (and every form the parser folds into it: an empty `@array`
+        // alternation, `<!|b>`, an aliased negated subrule) never matches. It
+        // must not reach the literal-name fallback below, which would match a
+        // `!` in the subject (#20732).
+        if spec.lookup_name == "!" {
+            return None;
+        }
         if spec.lookup_name == "wb" && !spec.token_lookup {
             let before_is_word = pos > 0 && is_word_char(chars[pos - 1]);
             let after_is_word = pos < chars.len() && is_word_char(chars[pos]);
