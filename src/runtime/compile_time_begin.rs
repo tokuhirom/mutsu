@@ -255,7 +255,18 @@ impl Interpreter {
                 .map(|(_, decl, visible)| (decl, visible))
         };
         let scope_sub_decl = |name: &str| scope_sub(name).map(|(decl, _)| decl);
-        let body_sub = |name: &str| scope_sub_decl(name).is_some() || unit_sub(name);
+        // A `multi` family of the scopes around a program's nested one,
+        // installed for the run only too (ADR-20414). An open one that a core
+        // routine of the name would join is not modelled.
+        let scope_family = |name: &str| {
+            program_nested
+                .then(|| unit.scope_multis.iter().find(|(known, _, _)| known == name))
+                .flatten()
+                .filter(|(_, _, open)| !*open || !Self::is_builtin_function(name))
+                .map(|(_, members, _)| members)
+        };
+        let body_sub =
+            |name: &str| scope_sub_decl(name).is_some() || scope_family(name).is_some() || unit_sub(name);
         // What a unit routine it calls reaches: the unit's top-level
         // variables, never those of the scopes around a nested `BEGIN`.
         let sub_unit_var = |name: &str| {
@@ -505,22 +516,30 @@ impl Interpreter {
                 continue;
             }
             seen.push((name.clone(), scoped));
-            let scope_decl = scoped.then(|| scope_sub_decl(&name)).flatten();
-            // The scope variables a scope's `sub` sees as the `BEGIN` does.
-            let sees: &[String] = scoped.then(|| scope_sub(&name)).flatten().map_or(&[], |(_, visible)| visible);
-            let scope_sub_var = |var: &str| {
-                sub_unit_var(var) || (sees.iter().any(|seen| seen == var) && unit_var(var))
-            };
-            let decl = match scope_decl {
-                Some(decl) => decl,
-                None => match unit.subs.iter().find(|(known, _)| known.resolve() == name) {
-                    Some((_, decl)) => decl,
+            // Each declaration the name stands for, with whether it is a
+            // scope's and the scope variables it sees as the `BEGIN` does.
+            let decls: Vec<(&Stmt, bool, &[String])> = match (
+                scoped.then(|| scope_sub(&name)).flatten(),
+                scoped.then(|| scope_family(&name)).flatten(),
+            ) {
+                (Some((decl, visible)), _) => vec![(decl, true, visible.as_slice())],
+                (None, Some(members)) => members
+                    .iter()
+                    .map(|(decl, visible)| (decl, true, visible.as_slice()))
+                    .collect(),
+                (None, None) => match unit.subs.iter().find(|(known, _)| known.resolve() == name) {
+                    Some((_, decl)) => vec![(decl, false, &[][..])],
                     None => {
                         return not_taken(format!(
                             "it calls the unit routine {name}, which is not one plain declaration"
                         ));
                     }
                 },
+            };
+            for (decl, scoped_decl, sees) in decls {
+            let scope_decl = scoped_decl.then_some(decl);
+            let scope_sub_var = |var: &str| {
+                sub_unit_var(var) || (sees.iter().any(|seen| seen == var) && unit_var(var))
             };
             let analyzed = if scope_decl.is_some() {
                 if !scope_routines.contains(&name) {
@@ -557,6 +576,7 @@ impl Interpreter {
             }
             pending.extend(reached.unit_subs.into_iter().map(|callee| (callee, scope_decl.is_some())));
             routines.push((decl.clone(), lowered));
+            }
         }
         // The imports the body needs, in source order, ahead of it: the `use`
         // statements themselves, whose module is loaded, so running one only

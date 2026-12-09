@@ -52,6 +52,7 @@ pub(crate) use stmt::control::{FOR_UNPACK, FOR_UNPACK_ARRAY, indexed_unpack_name
 pub(crate) use stmt::decl::call_assign_invocant;
 pub(crate) use stmt::decl::handle_specs_from_term;
 pub(crate) use stmt::decl::leading_version_pragma_end;
+pub(crate) use stmt::simple::begin_scope_multis::ScopeFamily;
 pub(crate) use stmt::simple::superseded_declarator;
 pub(crate) use stmt::simple::{
     CanonicalScans, ExportedVar, canonical_export_scans, scanned_exported_types,

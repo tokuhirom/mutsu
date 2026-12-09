@@ -111,7 +111,9 @@ impl Interpreter {
         let suspended = crate::parser::unit_state::suspend();
         let lowered = crate::rakuast::frontend::finish_unit(vec![decl.clone()]);
         let closed = match lowered.as_deref() {
-            Ok([sub @ Stmt::SubDecl { .. }]) => closed_routine_names(sub, unit_var, unit_sub, unit_type),
+            Ok([sub @ (Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. })]) => {
+                closed_routine_names(sub, unit_var, unit_sub, unit_type)
+            }
             _ => None,
         };
         drop(suspended);
@@ -572,6 +574,28 @@ fn closed_routine_names(
     unit_sub: &dyn Fn(&str) -> bool,
     unit_type: &dyn Fn(&str) -> bool,
 ) -> Option<crate::runtime::begin_prologue::ClosedBegin> {
+    // A `proto` of a scope's `multi` family (`begin_scope_multis`) reaches
+    // what its body does; its `{*}` dispatches to the family's candidates,
+    // which are installed with it.
+    if let Stmt::ProtoDecl {
+        params,
+        param_defs,
+        return_type,
+        body,
+        is_export: false,
+        custom_traits,
+        is_method: false,
+        ..
+    } = sub
+    {
+        if !custom_traits.is_empty() {
+            return None;
+        }
+        let anon = anon_routine(params, param_defs, return_type, body, false, false);
+        return closed_anon_names(&anon, unit_var, unit_sub, unit_type);
+    }
+    // A `multi` candidate is one of a scope's family (`begin_scope_multis`);
+    // the unit's own top-level routines are plain ones (`UNIT_SUB_NAMES`).
     let Stmt::SubDecl {
         name_expr: None,
         params,
@@ -581,7 +605,6 @@ fn closed_routine_names(
         precedence_trait: None,
         signature_alternates,
         body,
-        multi: false,
         is_rw,
         is_raw,
         custom_traits,
@@ -598,17 +621,43 @@ fn closed_routine_names(
     {
         return None;
     }
-    let anon = Stmt::Expr(Expr::AnonSubParams {
-        params: params.clone(),
-        param_defs: param_defs.clone(),
+    let anon = anon_routine(params, param_defs, return_type, body, *is_rw, *is_raw);
+    closed_anon_names(&anon, unit_var, unit_sub, unit_type)
+}
+
+/// An anonymous `sub` with a routine declaration's signature and body, whose
+/// closedness is the declaration's.
+// Cost: O(n), n = size of the signature and body (cloned).
+fn anon_routine(
+    params: &[String],
+    param_defs: &[crate::ast::ParamDef],
+    return_type: &Option<String>,
+    body: &[Stmt],
+    is_rw: bool,
+    is_raw: bool,
+) -> Stmt {
+    Stmt::Expr(Expr::AnonSubParams {
+        params: params.to_vec(),
+        param_defs: param_defs.to_vec(),
         return_type: return_type.clone(),
-        body: body.clone(),
-        is_rw: *is_rw,
-        is_raw: *is_raw,
+        body: body.to_vec(),
+        is_rw,
+        is_raw,
         custom_traits: Default::default(),
         is_whatever_code: false,
         declarator: RoutineDeclarator::Sub,
-    });
+    })
+}
+
+/// What `anon`, a routine made by [`anon_routine`], reaches, if it is closed
+/// over the unit pad (see [`closed_routine_names`]).
+// Cost: O(n), n = size of `anon`.
+fn closed_anon_names(
+    anon: &Stmt,
+    unit_var: &dyn Fn(&str) -> bool,
+    unit_sub: &dyn Fn(&str) -> bool,
+    unit_type: &dyn Fn(&str) -> bool,
+) -> Option<crate::runtime::begin_prologue::ClosedBegin> {
     let no_import = |_: &str| false;
     let reach = crate::runtime::begin_prologue::UnitReach {
         imported: &no_import,
@@ -629,5 +678,5 @@ fn closed_routine_names(
         scope_our: &|_: &str| None,
         compile_dynamics: false,
     };
-    crate::runtime::begin_prologue::begin_body_core_names(std::slice::from_ref(&anon), false, &reach)
+    crate::runtime::begin_prologue::begin_body_core_names(std::slice::from_ref(anon), false, &reach)
 }

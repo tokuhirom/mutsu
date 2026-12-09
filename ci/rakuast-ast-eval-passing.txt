@@ -8927,6 +8927,7 @@ t/routines/dispatch/adr0110-trir-call-out-dispatch.t
 t/routines/dispatch/anonymous-any-multi-dispatch.t
 t/routines/dispatch/assoc-multidim-lvalue-edges.t
 t/routines/dispatch/begin-after-nested-multi.t
+t/routines/dispatch/begin-nested-scope-multis.t
 t/routines/dispatch/begin-selective-import-proto-multi.t
 t/routines/dispatch/block-imports-merge-multi-family-of-two-modules.t
 t/routines/dispatch/block-local-multi-infix-is-lexical.t

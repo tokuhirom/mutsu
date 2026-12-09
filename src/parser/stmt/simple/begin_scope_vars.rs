@@ -39,7 +39,12 @@ pub(in crate::parser) struct BeginScopeVars {
     values: Vec<(String, Value)>,
     /// The `sub`s the scope's finished statements declare (not `multi`), by
     /// name, for a `use M &name` that hands one to the module (#20289).
-    subs: Vec<(String, Stmt)>,
+    pub(super) subs: Vec<(String, Stmt)>,
+    /// The `multi` candidates and `proto`s of routines the scope's finished
+    /// statements declare, lexical to it, by name in source order: the
+    /// family a nested `BEGIN` that calls the name installs for its run
+    /// (`begin_scope_multis`).
+    pub(super) multis: Vec<(String, Stmt)>,
     /// The lexical classes (`my class K`) the scope's finished statements
     /// declare and the parse composed, by name, with the declaration-site
     /// key each registered under (ADR-0047 D1).
@@ -260,6 +265,9 @@ pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
                     .subs
                     .push((name.resolve().to_string(), stmt.clone()));
             }
+            if inner && let Some(name) = super::begin_scope_multis::lexical_family_member(stmt) {
+                scope.begin_scope_vars.multis.push((name, stmt.clone()));
+            }
         }
         inner
     });
@@ -434,35 +442,11 @@ pub(in crate::parser) fn scope_subs_snapshot() -> Vec<(String, Stmt, Vec<String>
         let scopes = scopes.borrow();
         let mut seen = rustc_hash::FxHashSet::default();
         let mut out = Vec::new();
-        // The variables and parameters each scope inside the top level binds.
-        let bound: Vec<Vec<&String>> = scopes
-            .iter()
-            .map(|scope| {
-                let vars = &scope.begin_scope_vars;
-                vars.params
-                    .iter()
-                    .map(|(name, _)| name)
-                    .chain(vars.declared.iter().map(|(name, _)| name))
-                    .collect()
-            })
-            .collect();
+        let bound = bound_vars(&scopes);
         for (depth, scope) in scopes.iter().enumerate().skip(1).rev() {
             for (name, decl) in scope.begin_scope_vars.subs.iter().rev() {
                 if seen.insert(name.clone()) {
-                    // What it sees as the `BEGIN` does: bound at or outside
-                    // its scope, and by no scope between it and the `BEGIN`.
-                    let visible = bound[1..=depth]
-                        .iter()
-                        .flatten()
-                        .filter(|var| {
-                            !bound[depth + 1..]
-                                .iter()
-                                .flatten()
-                                .any(|inner| inner == *var)
-                        })
-                        .map(|var| (*var).clone())
-                        .collect();
-                    out.push((name.clone(), decl.clone(), visible));
+                    out.push((name.clone(), decl.clone(), visible_at(&bound, depth)));
                 }
             }
             for name in scope.bound_names() {
@@ -474,6 +458,41 @@ pub(in crate::parser) fn scope_subs_snapshot() -> Vec<(String, Stmt, Vec<String>
         }
         out
     })
+}
+
+/// The variables and parameters each open scope binds, by the compiler's
+/// name, outermost first.
+// Cost: O(v), v = variables and parameters of the open scopes.
+pub(super) fn bound_vars(scopes: &[LexicalScope]) -> Vec<Vec<&String>> {
+    scopes
+        .iter()
+        .map(|scope| {
+            let vars = &scope.begin_scope_vars;
+            vars.params
+                .iter()
+                .map(|(name, _)| name)
+                .chain(vars.declared.iter().map(|(name, _)| name))
+                .collect()
+        })
+        .collect()
+}
+
+/// The variables of the scopes inside the unit's top level a routine of the
+/// scope at `depth` sees as the innermost open scope (the `BEGIN`'s) does:
+/// bound at or outside its scope, and by no scope between it and the `BEGIN`.
+// Cost: O(v^2), v = variables and parameters of the open scopes.
+pub(super) fn visible_at(bound: &[Vec<&String>], depth: usize) -> Vec<String> {
+    bound[1..=depth]
+        .iter()
+        .flatten()
+        .filter(|var| {
+            !bound[depth + 1..]
+                .iter()
+                .flatten()
+                .any(|inner| inner == *var)
+        })
+        .map(|var| (*var).clone())
+        .collect()
 }
 
 /// The value of `&name` handed to a parse-time `use`: a `sub` a block

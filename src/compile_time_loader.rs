@@ -160,6 +160,12 @@ pub(crate) struct UnitAtParse<'a> {
     /// between its own and the `BEGIN`'s rebinds them), which it reaches
     /// through the same parse-time copies (ADR-20414).
     pub(crate) scope_subs: &'a [(String, crate::ast::Stmt, Vec<String>)],
+    /// The `multi` families the scopes around a program's nested `BEGIN`
+    /// declared, by name, each with its members (outermost first, each with
+    /// the scope variables it sees as `scope_subs`' do) and whether no
+    /// `proto` closes it: one the `BEGIN` calls is installed for its run only
+    /// (ADR-20414).
+    pub(crate) scope_multis: &'a [crate::parser::ScopeFamily],
     /// The lexical classes (`my class K`) the scopes around the `BEGIN`
     /// declared and the parse composed, the innermost declaration of a name
     /// first, each with the declaration-site key it registered under
