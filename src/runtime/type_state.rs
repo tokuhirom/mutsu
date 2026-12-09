@@ -289,6 +289,8 @@ pub(crate) struct TypeState {
     pub(crate) squish_iterator_meta: HashMap<usize, SquishIteratorMeta>,
     /// Metadata for custom types created by Metamodel::Primitives.create_type.
     pub(crate) custom_type_data: HashMap<u64, CustomTypeData>,
+    /// `configure_type_checking` on a declared class, keyed by class name.
+    pub(crate) class_type_checks: HashMap<String, super::class_type_check::ClassTypeCheck>,
     /// Rebless mapping: instance_id -> new HOW value.
     /// Used by Metamodel::Primitives.rebless to track reblessed objects.
     pub(crate) rebless_map: HashMap<u64, Value>,
@@ -378,6 +380,7 @@ impl TypeState {
             default_role_parametrizations: HashMap::new(),
             squish_iterator_meta: HashMap::new(),
             custom_type_data: HashMap::new(),
+            class_type_checks: HashMap::new(),
             rebless_map: HashMap::new(),
             published_mixins: Default::default(),
             published_minted_types: Default::default(),
@@ -466,6 +469,7 @@ impl TypeState {
             default_role_parametrizations: HashMap::new(),
             squish_iterator_meta: HashMap::new(),
             custom_type_data: self.custom_type_data.clone(),
+            class_type_checks: self.class_type_checks.clone(),
             rebless_map: self.rebless_map.clone(),
             published_mixins: Arc::clone(&self.published_mixins),
             published_minted_types: {
