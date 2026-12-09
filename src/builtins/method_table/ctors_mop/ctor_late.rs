@@ -108,6 +108,18 @@ pub(super) static ROWS: &[MethodRow] = &[
         flags: RowFlags::OWNER_ONLY.or(RowFlags::TYPE_OBJECT_OK),
         named: &[],
     },
+    // `$obj.BUILDALL(@autovivs, %attrinit)` on a `.CREATE`d instance, the
+    // step of a hand-written `bless` (§9.229).
+    MethodRow {
+        owner: "Mu",
+        name: "BUILDALL",
+        arity: 2,
+        handler: Handler::Interp(buildall),
+        flags: RowFlags::OWNER_ONLY
+            .or(RowFlags::ANY_ARGS)
+            .or(RowFlags::OBJECT_ARGS),
+        named: &[],
+    },
 ];
 
 /// Whether `method` names one of the rows above: the constructors
@@ -189,6 +201,41 @@ fn str_coerce(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> A
 // Cost: as `Interpreter::mu_create`.
 fn create(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     i.mu_create(t)
+}
+
+/// `Mu.BUILDALL(@autovivs, %attrinit)`: initialise the instance's
+/// attributes from `%attrinit` as `bless` does, in place, and answer the
+/// instance. A type object, or a second argument that is no hash, declines.
+// Cost: O(a) plus the class's construction (BUILD/TWEAK chain), a = the
+// entries of `%attrinit`.
+fn buildall(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = t.view()
+    else {
+        return None;
+    };
+    let ValueView::Hash(init) = args[1].view() else {
+        return None;
+    };
+    let named: Vec<Value> = init
+        .iter()
+        .map(|(k, v)| Value::pair(k.to_string(), v.clone()))
+        .collect();
+    let built = match i.dispatch_bless(&Value::package(class_name), named) {
+        Ok(built) => built,
+        Err(err) => return Some(Err(err)),
+    };
+    if let ValueView::Instance {
+        attributes: built_attrs,
+        ..
+    } = built.view()
+    {
+        attributes.commit_attrs(built_attrs.to_map());
+    }
+    Some(Ok(t.clone()))
 }
 
 // Cost: O(a) plus the class's construction (BUILD/TWEAK chain).
