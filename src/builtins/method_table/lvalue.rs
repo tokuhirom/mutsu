@@ -85,7 +85,7 @@ pub(crate) fn invoke_lvalue(
     if !ROWS.iter().any(|row| row.name == method) {
         return None;
     }
-    let owners = interp.late_walk_owners(&call.target.unwrap_varref());
+    let owners = interp.late_walk_owners(call.target.unwrap_varref());
     for owner in &owners {
         // A parameterized type (`Buf[uint8]`) answers its generic's rows.
         let generic = owner.split('[').next().unwrap_or(owner);
