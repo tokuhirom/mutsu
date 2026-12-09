@@ -1,6 +1,6 @@
 use Test;
 
-plan 7;
+plan 9;
 
 # A BEGIN nested in a routine or a block calls a `sub` its scope (or a scope
 # around it) declared ahead of it at parse time: the routine is installed for
@@ -26,3 +26,11 @@ class WithSub { sub helper { 'class-sub' }; BEGIN $class = helper() }
 is $class, 'class-sub', 'a routine of a package body';
 
 nok (try &::('from-block')).defined, 'the routine is not left installed outside its scope';
+
+# A BEGIN that keeps the routine past its run (a closure that calls it, or
+# `&name` as a value) still sees the scope's routine.
+my ($closure, $code);
+sub keeps { sub kept { 'kept' }; BEGIN $closure = { kept() }; BEGIN $code = &kept }
+is $closure(), 'kept', 'a closure the BEGIN made calls the routine later';
+is $code(), 'kept', 'the routine taken as a value';
+

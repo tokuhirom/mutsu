@@ -546,6 +546,13 @@ impl Interpreter {
         // The scopes' routines are lexical to their scopes: what their
         // install registers is taken out again after the run, and the unit
         // does not adopt it.
+        if !scope_routines.is_empty()
+            && let Stmt::Phaser { body, .. } = begin
+            && Self::keeps_scope_routine(body, &scope_routines)
+        {
+            drop(suspended);
+            return not_taken("it keeps a routine of its scope past its run");
+        }
         let scope_routine_snapshot = (!scope_routines.is_empty())
             .then(|| self.snapshot_routine_names(&scope_routines));
         for (decl, lowered) in &routines {
