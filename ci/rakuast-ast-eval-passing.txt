@@ -1886,6 +1886,7 @@ t/control/bare-block-infix-operand.t
 t/control/bare-block-statement-end.t
 t/control/bare-block-topic-raw-alias.t
 t/control/bare-loop-phaser-shares-block-scope.t
+t/control/begin-assigns-code-var.t
 t/control/begin-compile-time.t
 t/control/begin-current-scope-nested-block.t
 t/control/begin-forward-call-undeclared.t
