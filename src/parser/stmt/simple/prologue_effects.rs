@@ -81,7 +81,10 @@ impl<'ast> Visit<'ast> for Finder {
                 (constant.is_some()
                     && !matches!(expr, Expr::Literal(_))
                     && !matches!(expr, Expr::PhaserExpr { kind: PhaserKind::Begin, body } if is_replay(body)))
-                    || !custom_traits.is_empty()
+                    // An `is default(...)` of a literal on a scalar is the
+                    // static state of its pad container (ADR-20414 B1).
+                    || (!custom_traits.is_empty()
+                        && super::begin_at_parse::defaulted_scalar_decl(stmt).is_none())
                     || (crate::parser::dynamic_var_key(name).is_some()
                         && (self.depth > 0
                             || super::begin_at_parse::plain_dynamic_var_decl_name(stmt).is_none()))

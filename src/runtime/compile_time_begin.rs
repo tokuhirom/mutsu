@@ -181,6 +181,7 @@ impl Interpreter {
                         Some(
                             crate::parser::ScopeVarReach::Plain(_)
                                 | crate::parser::ScopeVarReach::Typed(..)
+                                | crate::parser::ScopeVarReach::Defaulted(..)
                         )
                     );
                 }
@@ -192,6 +193,7 @@ impl Interpreter {
                     Some(
                         crate::parser::ScopeVarReach::Plain(_)
                             | crate::parser::ScopeVarReach::Typed(..)
+                            | crate::parser::ScopeVarReach::Defaulted(..)
                             | crate::parser::ScopeVarReach::Param(_)
                     )
                 );
@@ -447,6 +449,10 @@ impl Interpreter {
                         // what a `BEGIN` leaves in it keeps.
                         Some(crate::parser::ScopeVarReach::Typed(ty, left)) => {
                             Some(left.clone().unwrap_or_else(|| self.typed_begin_start(name, ty)))
+                        }
+                        // A defaulted one starts from its static container.
+                        Some(crate::parser::ScopeVarReach::Defaulted(cell, left)) => {
+                            Some(left.clone().unwrap_or_else(|| cell.clone()))
                         }
                         // A parameter holds its type object at BEGIN time.
                         Some(crate::parser::ScopeVarReach::Param(type_constraint)) => {
