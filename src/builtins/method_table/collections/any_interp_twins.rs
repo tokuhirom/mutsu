@@ -274,6 +274,21 @@ pub(super) static ROWS: &[MethodRow] = &[
         TWIN_NULLARY.or(RowFlags::PREEMPTS_PURE),
         |interp, target, _args| interp.try_interpreter_capture(&target)
     ),
+    // `Mu.so`/`not` of an object whose class declares its own `Bool`, which
+    // decides them (Rakudo's `so` is `self.Bool`); the pure rows read the
+    // built-in truth (§9.249).
+    twin!(
+        "Mu",
+        "so",
+        TWIN_NULLARY.or(RowFlags::PREEMPTS_PURE),
+        |interp, target, _args| interp.truth_through_user_bool(&target, false)
+    ),
+    twin!(
+        "Mu",
+        "not",
+        TWIN_NULLARY.or(RowFlags::PREEMPTS_PURE),
+        |interp, target, _args| interp.truth_through_user_bool(&target, true)
+    ),
     // `gist` of a collection holding a value whose rendering is user code,
     // which the pure rows decline (§9.188).
     twin!("List", "gist", TWIN_NULLARY, |interp, target, _args| interp

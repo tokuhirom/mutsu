@@ -6845,3 +6845,27 @@ arm and its `io_path_segment_needs_str` probe are deleted, and the row file
 joined by its `Str` (`/tmp/seg`, was `/tmp/Seg<20>`). Pinned, with the other
 routes and a `Str` that answers an object (dies), in
 `t/io/io-path-object-segment-rows.t`, which passes under Rakudo too.
+
+### 9.249 Slice 6: `Mu.so`/`not` ask a declared `Bool` through a preemptive row (2026-12-09)
+
+`refactor/11276-so-not-user-bool-row`. Rakudo's `Mu.so` is `self.Bool`, so
+an object whose class declares its own `Bool` answers `so`/`not` by it. The
+pure `Mu.so`/`not` rows read the built-in truth, and the VM carried two copies
+of a by-name gate (`so | not` with no arguments, in the `CallMethod` and the
+`CallMethodMut` paths) that looked the class's `Bool` up and evaluated the
+receiver's truth before any row.
+
+The gate is two `Mu` interpreter rows now (`any_interp_twins.rs`), flagged
+`PREEMPTS_PURE`: the native entry probes them before the pure rows
+(`preemptive_mu_row`, §9.210), after its user-shadow check, so a class that
+declares `so`/`not` itself still wins. The handler,
+`Interpreter::truth_through_user_bool`, answers an instance or type object
+whose class (or an ancestor) declares `Bool` through `eval_truthy_result` and
+declines every other receiver. Both VM copies are deleted.
+
+Behaviour is unchanged, checked against Rakudo, except that an error the
+user's `Bool` raises now propagates from `so`/`not` on every route (the gate
+used the error-swallowing `eval_truthy`), as in Rakudo. Pinned in
+`t/types/mu-so-not-user-bool-rows.t` (declared, inherited and absent `Bool`,
+an own `so`, a type object, named and temporary receivers, a dynamic name, a
+hot call site, a dying `Bool`).
