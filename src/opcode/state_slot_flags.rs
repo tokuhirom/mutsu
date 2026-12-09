@@ -129,7 +129,10 @@ impl CompiledCode {
             let crate::opcode::OpCode::SetVarDynamic { name_idx, .. } = op else {
                 continue;
             };
-            let Some(name) = self.constants.get(*name_idx as usize).and_then(|c| c.as_str())
+            let Some(name) = self
+                .constants
+                .get(*name_idx as usize)
+                .and_then(|c| c.as_str())
             else {
                 continue;
             };
