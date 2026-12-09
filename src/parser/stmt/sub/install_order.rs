@@ -76,14 +76,33 @@ fn is_operator_routine_name(name: &str) -> bool {
 }
 
 /// Note a `proto` declaration the parser has reached (see the module docs);
-/// `rest` is the source after its `proto` keyword.
+/// `rest` is the source after its `proto` keyword, `is_our` whether it was
+/// spelled `our proto`.
 // Cost: O(1).
-pub(crate) fn note_proto_installed(rest: &str) {
+pub(crate) fn note_proto_installed(rest: &str, is_our: bool) {
     let installs_at_parse = !crate::parser::stmt::simple::in_nested_scope()
         && crate::parser::stmt::simple::statement_package().is_none()
         && !crate::parser::in_fragment_parse()
         && crate::compile_time_loader::installs_at_parse();
-    if !installs_at_parse {
+    // A routine proto of a block or a routine of the program is lexical to
+    // it, as its candidates are (`nested_program_candidate`): a closed
+    // `BEGIN` after it reaches it only by its name, through the family the
+    // loader installs for that `BEGIN`'s run (ADR-20414). Only a later `use`
+    // must not overtake it.
+    let routine_proto = ["token", "rule", "regex", "method", "submethod"]
+        .iter()
+        .all(|kind| crate::parser::stmt::keyword(kind, rest).is_none());
+    if !installs_at_parse
+        && routine_proto
+        && !is_our
+        && crate::parser::stmt::simple::in_nested_scope()
+        && !crate::parser::stmt::simple::in_package_body()
+        && crate::parser::stmt::simple::statement_package().is_none()
+        && !crate::parser::in_fragment_parse()
+        && crate::compile_time_loader::installs_at_parse()
+    {
+        crate::parser::stmt::simple::note_unit_use_order_effect();
+    } else if !installs_at_parse {
         crate::parser::stmt::simple::trace_effect_reason("a proto not installed at parse time");
         crate::parser::stmt::simple::note_unit_compile_time_effect();
     }
