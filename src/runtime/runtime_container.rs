@@ -175,7 +175,12 @@ impl Interpreter {
                 let new_vt = (!info.value_type.is_empty()).then(|| info.value_type.clone());
                 if $arc.value_type != new_vt
                     || $arc.key_type != info.key_type
-                    || $arc.declared_type != info.declared_type
+                    || !same_declared_type(
+                        $arc.declared_type.as_deref(),
+                        info.declared_type.as_deref(),
+                        new_vt.as_deref(),
+                        info.key_type.as_deref(),
+                    )
                 {
                     let data = crate::gc::ContainerMakeMut::container_make_mut($arc);
                     data.value_type = new_vt;
@@ -724,3 +729,25 @@ impl Interpreter {
     }
 }
 
+
+/// Whether two `declared_type`s name the same container type. An object hash
+/// declared `my %h{K}` carries no declared type, while a constraint parsed
+/// from `V{K}` (a `%` parameter bound to it) spells the canonical `Hash[V,K]`:
+/// both describe one type, and re-tagging between them must not copy the
+/// caller's node (the parameter would stop sharing it, ADR-19693).
+// Cost: O(len) of the type names, only when the two spellings differ.
+fn same_declared_type(
+    existing: Option<&str>,
+    new: Option<&str>,
+    value_type: Option<&str>,
+    key_type: Option<&str>,
+) -> bool {
+    match (existing, new) {
+        (a, b) if a == b => true,
+        (None, Some(spelled)) | (Some(spelled), None) => key_type.is_some_and(|k| {
+            spelled.strip_prefix("Hash[").and_then(|r| r.strip_suffix(']'))
+                == Some(&format!("{},{k}", value_type.unwrap_or("Any")))
+        }),
+        _ => false,
+    }
+}
