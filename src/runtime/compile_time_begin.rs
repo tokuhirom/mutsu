@@ -299,6 +299,11 @@ impl Interpreter {
                     .dispatch
                     .parse_composed_packages
                     .contains(&crate::symbol::Symbol::intern(name))
+                    // A value of an enum the parse composed (ADR-20414).
+                    || self
+                        .dispatch
+                        .parse_composed_enum_values
+                        .contains(&crate::symbol::Symbol::intern(name))
                     || require_stubs.iter().any(|stub| stub == name))
                 // A package whose body is being parsed: its stub (#20595).
                 || parsing_packages.iter().any(|(named, _)| named == name)

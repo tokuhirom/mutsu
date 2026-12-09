@@ -145,6 +145,45 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
     body.iter().all(is_declarative)
 }
 
+/// Whether `decl`, a statement of the program's top level the parser just
+/// finished, is an `enum` that composes now, as rakudo makes an enum when it
+/// parses one (ADR-20414): a plain, named, unexported one outside any
+/// package, whose values reach nothing of the unit (`enum E <a b>`,
+/// `enum F (x => 1, y => 2)`). The unit's own registration of it registers
+/// the same enum again, which the closed values make idempotent.
+// TODO: compose a `my enum`, an exported one, one with a role or with
+// computed values, and one in a package or a nested scope.
+// Cost: O(v), v = the size of the enum's values.
+pub(in crate::parser) fn enum_composes_at_parse(decl: &Stmt) -> bool {
+    if super::begin_at_parse::UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get)
+        || super::in_nested_scope()
+        || super::in_package_body()
+        || super::statement_package().is_some()
+        || crate::parser::in_fragment_parse()
+    {
+        return false;
+    }
+    let Stmt::EnumDecl {
+        name,
+        variants,
+        is_export: false,
+        is_my: false,
+        base_type,
+        roles,
+        ..
+    } = decl
+    else {
+        return false;
+    };
+    !name.resolve().is_empty()
+        && !crate::qualified::is_qualified(*name)
+        && roles.is_empty()
+        && base_type.as_deref().is_none_or(type_resolves)
+        && variants
+            .iter()
+            .all(|(_, value)| value.as_ref().is_none_or(is_closed))
+}
+
 /// Whether composing `decl`, a top-level package the parse did not compose,
 /// runs anything a program observes, which a later `BEGIN` must not overtake.
 /// For a role: a custom HOW's compose (an `EXPORTHOW` declarator or a

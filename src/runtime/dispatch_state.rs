@@ -347,6 +347,10 @@ pub(crate) struct DispatchState {
     /// declare several candidates under one package name, so name membership
     /// alone cannot identify which registration the unit must adopt.
     pub(crate) parse_composed_role_decls: rustc_hash::FxHashMap<u64, (u64, usize)>,
+    /// The value names of the program's top-level enums the parse composed
+    /// (ADR-20414): a parse-time `BEGIN` reaches each as a term, as it
+    /// reaches the enum's type through `parse_composed_packages`.
+    pub(crate) parse_composed_enum_values: rustc_hash::FxHashSet<Symbol>,
     /// The packages the parse of the `EVAL` being compiled composed: its
     /// redeclaration check takes each for the unit's own declaration.
     pub(crate) eval_unit_composed: Vec<Symbol>,

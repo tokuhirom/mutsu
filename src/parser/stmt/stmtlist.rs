@@ -705,6 +705,12 @@ fn stmt_list_inner(
                         super::simple::note_unit_prologue_effect();
                     }
                 }
+                // A plain enum of the program's top level composes now too,
+                // so a later parse-time `BEGIN` reaches its type and values
+                // (ADR-20414).
+                if super::simple::enum_composes_at_parse(&stmt) {
+                    crate::compile_time_loader::compose_package(&stmt, &[], true, 0);
+                }
                 let consumed_raw = source_tail(input_before_stmt, r).map_or("", |t| t.before());
                 let consumed = consumed_raw.trim_end();
                 // In Raku, after a statement-ending block (e.g. `sub f { 3 }`),

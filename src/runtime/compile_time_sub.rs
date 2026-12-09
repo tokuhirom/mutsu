@@ -324,6 +324,10 @@ impl Interpreter {
                 is_lexical: false,
                 ..
             } if declarative && kind == ParseKind::Program => name,
+            // A plain enum of the program's top level (ADR-20414).
+            Stmt::EnumDecl {
+                name, is_my: false, ..
+            } if declarative && kind == ParseKind::Program => name,
             _ => return false,
         };
         // A module's compile runs in its importer's interpreter state: the
@@ -452,6 +456,11 @@ impl Interpreter {
         }
         // `fq` is the name `RegisterDecl` registers it under: bare in `GLOBAL`.
         self.dispatch.parse_composed_packages.insert(fq);
+        if let Stmt::EnumDecl { variants, .. } = decl {
+            self.dispatch
+                .parse_composed_enum_values
+                .extend(variants.iter().map(|(variant, _)| Symbol::intern(variant)));
+        }
         if let Stmt::RoleDecl { decl_id, .. } = decl
             && let Some(role) = self.get_role_def(fq.as_str())
         {
