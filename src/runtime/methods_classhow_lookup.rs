@@ -491,14 +491,16 @@ impl Interpreter {
                 return Some(self.make_native_method_object(method_name, level.as_str()));
             }
         }
-        // The NQP cursor protocol (#7883): `Match.^lookup("!cursor_init")`.
-        // A leading `!` is an ordinary identifier character in NQP, not Raku's
-        // private-method marker, and rakudo answers these from `.^lookup` /
-        // `.^find_method` / `.^methods` like any other method -- so they are
-        // their own named source here rather than a `Match` entry in the
-        // builtin catalog (`Match`'s catalog row carries no methods at all).
-        if crate::runtime::regex::regex_cursor::is_cursor_protocol_method(method_name)
-            && (class_name_str == "Match" || mro.iter().any(|c| *c == crate::sym!("Match")))
+        // `Match`'s late rows (ADR-11276 §9.227), the NQP cursor protocol
+        // (#7883) among them: `Match.^lookup("!cursor_init")`. A leading `!` is
+        // an ordinary identifier character in NQP, not Raku's private-method
+        // marker, and rakudo answers these from `.^lookup` / `.^find_method` /
+        // `.^methods` like any other method; `Match`'s catalog row carries no
+        // methods, so the table answers for it and for every grammar.
+        if crate::builtins::method_table::owner_declares_late(
+            crate::sym!("Match"),
+            Symbol::intern(method_name),
+        ) && (class_name_str == "Match" || mro.iter().any(|c| *c == crate::sym!("Match")))
         {
             return Some(self.make_native_method_object(method_name, &class_name_str));
         }

@@ -162,11 +162,8 @@ impl Interpreter {
         // A `does Sequence` class with its own `iterator` (`vm_sequence_role_delegate.rs`):
         // the interpreter-entry twin of the VM call-site hooks, for `~`, `eq`,
         // interpolation and every other internal `.Str`/`.list` request.
-        if let Some(result) = self.try_sequence_role_delegate(
-            &target,
-            crate::symbol::Symbol::intern(method),
-            &args,
-        ) {
+        let method_sym = Symbol::intern(method);
+        if let Some(result) = self.try_sequence_role_delegate(&target, method_sym, &args) {
             return result;
         }
 
@@ -233,19 +230,22 @@ impl Interpreter {
         if let Some(result) = self.cool_type_object_string_method(&target, method) {
             return result;
         }
-        // The NQP cursor protocol (#7883, #7931): building a cursor
-        // (`Match.!cursor_init($s, :0c)`, reached through the callable
-        // `Match.^lookup("!cursor_init")` hands back), advancing one
-        // (`CURSOR_MORE`), and *calling a regex on* one (`$needle($cursor)`,
-        // which arrives here as `Regex.CALL-ME`). Gated on the protocol's own
-        // name list so there is a single source of truth; `&str` equality
-        // compares lengths first, so the common dispatch pays two length
-        // checks and nothing else.
-        if super::regex::regex_cursor::is_cursor_protocol_method(method)
-            && let Some(result) = self.try_cursor_protocol_method(&target, method, &args)
-        {
+        // `Match`'s late rows (ADR-11276 §9.227): the NQP cursor protocol
+        // (#7883, #7931) -- building a cursor (`Match.!cursor_init($s, :0c)`,
+        // reached through the callable `Match.^lookup("!cursor_init")` hands
+        // back), advancing one (`CURSOR_MORE`), its `MATCH` -- and `make`
+        // (§9.164), for a receiver of the `Match` family. A method `Match`
+        // declares no row of pays one table probe.
+        if let Some(result) = crate::builtins::method_table::regex_match::late_answer(
+            self,
+            &target,
+            method_sym,
+            &args,
+        ) {
             return result;
         }
+        // Calling a regex on a cursor (`$needle($cursor)`), which arrives
+        // here as `Regex.CALL-ME`.
         if method == "CALL-ME"
             && let Some(result) = self.try_call_regex_on_cursor(&target, &args)
         {
@@ -1094,12 +1094,6 @@ impl Interpreter {
             &args,
             || target.clone(),
         ) {
-            return result;
-        }
-        // `Match.make` is a row (ADR-11276 §9.164).
-        if let Some(result) =
-            crate::builtins::method_table::regex_match::make_answer(self, &target, method, &args)
-        {
             return result;
         }
 

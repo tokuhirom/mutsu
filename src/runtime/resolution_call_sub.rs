@@ -804,14 +804,15 @@ impl Interpreter {
             {
                 return res;
             }
-            // A cursor-protocol method value (`Match.^lookup("!cursor_init")`,
-            // #7883) is a METHOD, and `Match` is a builtin type with no
-            // `registry().classes` entry -- so the `has_class` method-dispatch
-            // fallback further down never fires for it and the name fell
-            // through to "Unknown function". Re-dispatch it on its first
-            // argument, which is the type object the cursor belongs to.
-            if super::regex::regex_cursor::is_cursor_protocol_method(&name.resolve())
-                && !args.is_empty()
+            // A method value of one of `Match`'s late rows (ADR-11276 §9.227;
+            // the cursor protocol's `Match.^lookup("!cursor_init")`, #7883) is a
+            // METHOD, and `Match` is a builtin type with no `registry().classes`
+            // entry -- so the `has_class` method-dispatch fallback further down
+            // never fires for it and the name fell through to "Unknown
+            // function". Re-dispatch it on its first argument, which is the
+            // type object the cursor belongs to.
+            if !args.is_empty()
+                && crate::builtins::method_table::owner_declares_late(crate::sym!("Match"), name)
             {
                 let mut args = args;
                 let invocant = args.remove(0);

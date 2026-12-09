@@ -68,7 +68,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     },
     // `make` writes the match's `.made` and the interpreter's `$/.made`
     // (§9.164). A grammar cursor and a `Match` subclass instance reach it
-    // through [`make_answer`].
+    // through [`late_answer`].
     MethodRow {
         owner: "Match",
         name: "make",
@@ -79,22 +79,121 @@ pub(super) static ROWS: &[MethodRow] = &[
             .or(RowFlags::OBJECT_ARGS),
         named: &[],
     },
+    // The NQP cursor protocol (#7883, #7931; ADR-11276 §9.227). A leading
+    // `!` is an ordinary identifier character in NQP, not Raku's
+    // private-method marker: rakudo answers `Match.^lookup("!cursor_init")`
+    // like any other method. `!cursor_init` builds a cursor over its target
+    // (`Match.!cursor_init($s, :c(0))`), on the type object the cursor gets.
+    MethodRow {
+        owner: "Match",
+        name: "!cursor_init",
+        arity: 1,
+        handler: Handler::Interp(cursor_init_row),
+        flags: RowFlags::OWNER_ONLY
+            .or(RowFlags::TYPE_OBJECT_OK)
+            .or(RowFlags::ANY_ARGS)
+            .or(RowFlags::OBJECT_ARGS),
+        named: &["c", "p"],
+    },
+    // `CURSOR_MORE` advances a cursor to the next match of the regex that
+    // produced it.
+    MethodRow {
+        owner: "Match",
+        name: "CURSOR_MORE",
+        arity: 0,
+        handler: Handler::Interp(cursor_more_row),
+        flags: RowFlags::OWNER_ONLY,
+        named: &[],
+    },
+    // `Cursor.MATCH` is the Match of a cursor; mutsu's cursor already is one
+    // (Grammar::Tracer::Compact calls `$result.MATCH`).
+    MethodRow {
+        owner: "Match",
+        name: "MATCH",
+        arity: 0,
+        handler: Handler::Interp(match_row),
+        flags: RowFlags::OWNER_ONLY,
+        named: &[],
+    },
 ];
 
-/// The answer of `Match.make` for a match of any kind (a plain match, a
-/// grammar cursor, an instance of a `Match` subclass), or `None` for any
-/// other call.
-// Cost: O(1) to find the row, plus the handler's own cost.
-pub(crate) fn make_answer(
+/// The answer of one of `Match`'s late rows (`make`, the cursor protocol)
+/// for a receiver of the `Match` family: a match of any kind (a plain match,
+/// a grammar cursor, an instance of a `Match` subclass) or the type object
+/// of `Match` or of a grammar. `None` for any other call, and for a method
+/// `Match` declares no late row of, which the cascades answer.
+// Cost: O(1) to find the row, plus O(m) for a receiver that is not a match,
+// m = classes in its MRO, plus the handler's own cost.
+pub(crate) fn late_answer(
     interp: &mut crate::runtime::Interpreter,
     target: &Value,
-    method: &str,
+    method: crate::symbol::Symbol,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
-    if method != "make" || !target.is_match_instance() {
+    if !crate::builtins::method_table::owner_declares_late(crate::sym!("Match"), method) {
         return None;
     }
-    crate::builtins::method_table::invoke_owner(interp, &["Match"], method, args, || target.clone())
+    let of_match_family = target.is_match_instance()
+        || match target.view() {
+            ValueView::Package(name)
+            | ValueView::Instance {
+                class_name: name, ..
+            } => {
+                name == crate::sym!("Match")
+                    || interp
+                        .class_mro(&name.resolve())
+                        .contains(&crate::sym!("Match"))
+            }
+            _ => false,
+        };
+    if !of_match_family {
+        return None;
+    }
+    crate::builtins::method_table::invoke_mro_late(
+        interp,
+        &["Match"],
+        &method.resolve(),
+        args,
+        target,
+    )
+}
+
+/// `Match.!cursor_init($target, :c($pos))` / `:p($pos)`: a fresh cursor over
+/// `$target`, of the receiver's class.
+// Cost: O(m) for a grammar receiver, m = classes in its MRO, plus O(n) to copy
+// the n-char target.
+fn cursor_init_row(
+    interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    args: &[Value],
+    named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    interp.cursor_init(target, &args[0], named.get("c"), named.get("p"))
+}
+
+/// `$cursor.CURSOR_MORE`: the next match of the regex that produced the
+/// cursor, as a new cursor.
+// Cost: O(n), n = chars of the subject, to match the regex again.
+fn cursor_more_row(
+    interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    _args: &[Value],
+    _named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    target
+        .is_match_instance()
+        .then(|| interp.cursor_more(target))
+}
+
+/// `$cursor.MATCH`: the cursor itself, which already is a `Match`.
+// Cost: O(1).
+fn match_row(
+    _interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    _args: &[Value],
+    _named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    target.is_match_instance().then(|| Ok(target.clone()))
 }
 
 /// `Match.make($value)`: the value, now the match's `.made`.
