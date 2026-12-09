@@ -29,6 +29,9 @@ pub(crate) fn role_type_param_constraint_is_known(type_name: &str) -> bool {
         // An enum value selects a value-dispatched role candidate
         // (`role Event[ASSIGN] does Event`), as `sub f(ASSIGN)` does (#20468).
         || super::super::simple::is_user_declared_enum_value(base)
+        // So does a sigilless value term (`constant ONE = 1; role R[ONE]`),
+        // as `sub f(ONE)` does (#20626).
+        || super::super::simple::is_user_declared_value_term(base)
         || crate::builtin_enum_consts::is_variant(base)
 }
 

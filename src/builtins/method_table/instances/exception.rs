@@ -121,6 +121,28 @@ pub(crate) fn answer(target: &Value, method: &str) -> Option<Result<Value, Runti
         })
 }
 
+/// Whether `Exception` itself has a pure row named `method`: the cheap probe a
+/// caller makes before it walks the receiver's MRO for [`subclass_answer`].
+// Cost: O(r), r = rows of this group.
+pub(crate) fn exception_declares(method: &str) -> bool {
+    ROWS.iter()
+        .any(|row| row.owner == "Exception" && row.name == method)
+}
+
+/// The answer of `Exception`'s own row for `method` on an instance of a user
+/// subclass (`class E is Exception`), which [`answer`] does not recognise by
+/// name. The caller has checked the receiver's MRO and that the class declares
+/// no `method` of its own; `None` when `Exception` has no pure row of the name.
+// Cost: O(r), r = rows of this group (a scan by owner and name).
+pub(crate) fn subclass_answer(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
+    ROWS.iter()
+        .find(|row| row.owner == "Exception" && row.name == method)
+        .and_then(|row| match row.handler {
+            Handler::Narrow(f) => f(target, &[]),
+            _ => None,
+        })
+}
+
 fn attr(target: &Value, name: &str) -> Option<Value> {
     let ValueView::Instance { attributes, .. } = target.view() else {
         return None;
