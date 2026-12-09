@@ -1058,12 +1058,13 @@ impl Interpreter {
                     .map(|name| Value::str(format!("({})", name.to_string_value()))),
             );
         }
-        // The native base implementation of `.gist` stringifies through the
-        // invocant's virtual `.Str`. Keep that dispatch on the Mixin wrapper:
-        // delegating `.gist` straight to `inner` would skip a `method Str`
-        // supplied by a composed role (including a Hash element default).
+        // `Numeric.gist` and `Dateish.gist` stringify through the invocant's
+        // virtual `.Str`. Keep that dispatch on the Mixin wrapper: delegating
+        // `.gist` straight to `inner` would skip a `method Str` supplied by a
+        // composed role. Any other value's `gist` is its own (`List`, `Str`).
         if method == "gist"
             && args.is_empty()
+            && crate::builtins::method_table::gist_str::gist_is_its_str(inner.as_ref())
             && let Some(str_result) = self.dispatch_mixin_method_call(target, "Str", vec![])
         {
             return Some(str_result);

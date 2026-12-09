@@ -399,6 +399,11 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
             crate::value::types::allomorph_wordcase_result(inner, wordcased),
         )));
     }
+    // A role mixed into a value whose `gist` is its `Str` may declare `Str`:
+    // the interpreter's mixin dispatch asks the mixin's `Str` (§9.237).
+    if method == "gist" && has_role() && super::gist_str::gist_is_its_str(inner) {
+        return Some(MixinStep::Decline);
+    }
     // A Set/Bag/Mix names its own type in `.raku` and `.gist`, so a `but`-mixed
     // one names the role with it (`Set+{R}.new("a")`, `Set+{R}(a)`); only the
     // wrapper knows the mixed name.

@@ -6563,3 +6563,23 @@ stays there.
 - `.can('gist')`/`.can('raku')` of a sub now find the rows.
 
 No behaviour change. Test: `t/oo/method/code-render-call-method-rows.t`.
+
+### 9.237 Slice 6: a mixin's `gist` reads its `Str` only where the value's `gist` is its `Str` (2026-12-09)
+
+`fix/11276-mixin-gist-reads-str`. Rakudo's `Numeric.gist` and `Dateish.gist`
+are `self.Str`, so a role that declares `Str` mixed into a number, an
+`Instant`/`Duration` or a `Date`/`DateTime` changes its `gist` as well; a
+`List`'s, a `Str`'s or a `Bool`'s `gist` is its own. mutsu had it backwards in
+two places:
+
+- `mixin_step` (the table's step for a `but`-mixed receiver) delegated `gist`
+  to the wrapped value, so `(42 but S).gist` was `42` (rakudo: the role's
+  `Str`);
+- the `gist` arm of `dispatch_mixin_method_call` routed `gist` through the
+  mixin's `Str` for every wrapped value, so `(<1 2> but S).gist` was the role's
+  `Str` (rakudo: `(1 2)`).
+
+One helper, `receiver_step::gist_is_its_str`, names the values whose `gist`
+is their `Str`; `mixin_step` declines `gist` for a role mixin over one of them,
+and the mixin dispatch's arm answers only for them. Behaviour change toward
+Rakudo, pinned in `t/oo/mixin-gist-reads-str-rows.t`.
