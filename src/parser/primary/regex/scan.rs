@@ -23,6 +23,18 @@ fn is_special_var_char(c: char) -> bool {
 /// Scan `input` for content delimited by `close_ch`, handling backslash escapes,
 /// single-quoted strings, and paired-delimiter nesting.
 /// Returns `(content, rest_after_close)` or None.
+/// The closing delimiter of a quote-like regex construct (`rx`, `m`, `s`,
+/// `tr`) opened by `open`, and whether the pair nests. Every Unicode bracket
+/// pair Raku quotes with is a nesting pair (`rx«…»`, `m「…」`, `s‹…›`); any
+/// other character closes itself.
+// Cost: O(1).
+pub(in crate::parser) fn regex_delim_close(open: char) -> (char, bool) {
+    match crate::parser::primary::string::unicode_bracket_close_pub(open) {
+        Some(close) => (close, true),
+        None => (open, false),
+    }
+}
+
 pub(in crate::parser) fn scan_to_delim(
     input: &str,
     open_ch: char,
