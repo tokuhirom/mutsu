@@ -197,7 +197,20 @@ impl Walker<'_> {
                 marks,
                 ..
             } => {
-                if constant.is_some() && !self.in_package() {
+                // A constant the parse computed is the `BEGIN` of the unit
+                // bindings it left and its value (ADR-20414): it lifts as a
+                // value-form `BEGIN`, so the bindings run at BEGIN time,
+                // before the scope's own run-time statements.
+                if constant.is_some()
+                    && !self.in_package()
+                    && !matches!(
+                        expr,
+                        Expr::PhaserExpr {
+                            kind: PhaserKind::Begin,
+                            ..
+                        }
+                    )
+                {
                     self.lift_constant_initializer(expr);
                 } else {
                     let was_var = matches!(expr, Expr::Var(_));
