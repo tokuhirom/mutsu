@@ -283,6 +283,41 @@ impl Interpreter {
         container
     }
 
+    /// Whether `StateVarInit` on `slot` has nothing to do but its readonly
+    /// unmark, given the value the store holds under the op's key: a lean
+    /// anonymous `state $` (env-free, metadata unread:
+    /// `opcode/state_slot_flags.rs`) whose slot already holds that very cell
+    /// -- loaded at routine entry, or left by the loop body's previous
+    /// iteration -- so there is nothing to coerce, mirror or publish (#7573).
+    /// Never while threads share state cells, whose path re-resolves the
+    /// cell. Bits, not views: the same cell is the same word.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn lean_state_steady(
+        &self,
+        code: &CompiledCode,
+        slot: usize,
+        stored: &Value,
+    ) -> bool {
+        !self.threads.shared_vars_active
+            && code.state_env_free.get(slot).copied().unwrap_or(false)
+            && code.state_meta_unread.get(slot).copied().unwrap_or(false)
+            && self
+                .locals
+                .get(slot)
+                .is_some_and(|local| local.is_container_ref() && stored.same_binding(local))
+    }
+
+    /// A `state` slot's interned name, which its readonly unmark is keyed by.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn state_slot_name_sym(code: &CompiledCode, slot: usize) -> crate::symbol::Symbol {
+        code.locals_syms()
+            .get(slot)
+            .copied()
+            .unwrap_or_else(|| crate::symbol::Symbol::intern(&code.locals[slot]))
+    }
+
     pub(super) fn exec_state_var_init_op(
         &mut self,
         code: &CompiledCode,
@@ -295,11 +330,7 @@ impl Interpreter {
         let name = &code.locals[slot_idx];
         // The slot's interned name, so the steady state below probes the env by
         // symbol instead of re-hashing the text for each probe.
-        let name_sym = code
-            .locals_syms()
-            .get(slot_idx)
-            .copied()
-            .unwrap_or_else(|| crate::symbol::Symbol::intern(name));
+        let name_sym = Self::state_slot_name_sym(code, slot_idx);
         // A `state` declaration names a fresh variable of THIS frame, whatever
         // the readonly registry says about a same-named binding further up the
         // call stack (`sub t($p) { f() }` with `sub f { state $p = 1; $p = 2 }`
@@ -308,24 +339,11 @@ impl Interpreter {
         // guard skips its initializer after the first. The unmark is journaled
         // per frame, so the caller's own mark comes back on return.
         self.unmark_readonly_sym(name_sym);
-        // The steady state of a lean anonymous `state $` (env-free, metadata
-        // unread: `opcode/state_slot_flags.rs`): the slot already holds the
-        // very cell the store holds -- loaded at routine entry, or left by the
-        // loop body's previous iteration -- so there is nothing to coerce,
-        // mirror or publish, and re-installing the cell only cloned and
-        // released it (#7573). Bits, not views: the same cell is the same word.
-        if !self.threads.shared_vars_active
-            && code.state_env_free.get(slot_idx).copied().unwrap_or(false)
-            && code
-                .state_meta_unread
-                .get(slot_idx)
-                .copied()
-                .unwrap_or(false)
-            && let Some(local) = self.locals.get(slot_idx)
-            && local.is_container_ref()
-            && self
-                .get_state_var(scoped_key)
-                .is_some_and(|stored| stored.same_binding(local))
+        // A lean anonymous `state $` in its steady state: re-installing the
+        // cell the slot already holds only cloned and released it (#7573).
+        if self
+            .get_state_var(scoped_key)
+            .is_some_and(|stored| self.lean_state_steady(code, slot_idx, stored))
         {
             return;
         }

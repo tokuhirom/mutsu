@@ -5,7 +5,7 @@ use Test;
 # variable still persists, still re-initializes per block clone, and still
 # accepts writes under a readonly topic.
 
-plan 12;
+plan 15;
 
 # In a loop body: one variable for every iteration.
 {
@@ -69,4 +69,14 @@ plan 12;
     sub only-anon-dies() { $ = 1; die 'boom' if $++ > 0 }
     try only-anon-dies() for ^3;
     is $x, 5, 'a dying call leaves the caller lexical alone';
+}
+
+# The steady-state guard skips the init op; a first execution, a recursive
+# call and a re-entered loop still see the right variable.
+{
+    sub depth($n) { my $c = $++; $n ?? depth($n - 1) !! $c }
+    is depth(3), 3, 'anonymous state shared by recursive activations';
+    sub hot() { my $s = 0; for ^300 { $s += $++ }; $s }
+    is hot(), 44850, 'a hot loop body counts through the skipped init';
+    is hot(), 44850, '... and restarts when the loop is re-entered';
 }

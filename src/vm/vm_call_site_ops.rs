@@ -611,18 +611,44 @@ impl Interpreter {
         Ok(self.value_is_defined_dispatch(&val))
     }
 
-    /// `OpCode::StateVarInitGuard` condition, keyed on the opcode's state key:
-    /// when the state var is already initialized, pushes the `NIL` placeholder
-    /// `StateVarInit` discards and returns true (skip the RHS initializer);
-    /// otherwise returns false (fall through and run it).
+    /// `OpCode::StateVarInitGuard` condition, keyed on the opcode's state key.
+    /// Returns [`GUARD_RUN_INIT`] (not initialized yet: fall through and run
+    /// the RHS initializer), [`GUARD_TO_INIT`] (initialized: the `NIL`
+    /// placeholder `StateVarInit` discards is pushed, jump to that op) or,
+    /// when `can_skip`, [`GUARD_PAST_INIT`]: the `StateVarInit` at
+    /// `jump_to` would only unmark its slot (`lean_state_steady`), which is
+    /// done here, so jump past it. One store probe then serves both ops
+    /// (#7573).
+    // Cost: O(1) (one hashed state-store probe).
     #[inline]
-    pub(super) fn state_var_init_guard_taken(&mut self, base_key: crate::symbol::Symbol) -> bool {
+    pub(super) fn state_var_init_guard_step(
+        &mut self,
+        code: &CompiledCode,
+        base_key: crate::symbol::Symbol,
+        jump_to: usize,
+        can_skip: bool,
+    ) -> u32 {
         let scoped_key = self.scoped_state_key(base_key);
-        if self.get_state_var(scoped_key).is_some() {
-            self.stack.push(Value::NIL);
-            true
-        } else {
-            false
+        let Some(stored) = self.get_state_var(scoped_key) else {
+            return GUARD_RUN_INIT;
+        };
+        if can_skip
+            && let Some(OpCode::StateVarInit(slot, key)) = code.ops.get(jump_to)
+            && *key == base_key
+            && self.lean_state_steady(code, *slot as usize, stored)
+        {
+            let name_sym = Self::state_slot_name_sym(code, *slot as usize);
+            self.unmark_readonly_sym(name_sym);
+            return GUARD_PAST_INIT;
         }
+        self.stack.push(Value::NIL);
+        GUARD_TO_INIT
     }
 }
+
+/// [`Interpreter::state_var_init_guard_step`]: run the initializer.
+pub(super) const GUARD_RUN_INIT: u32 = 0;
+/// [`Interpreter::state_var_init_guard_step`]: jump to the `StateVarInit`.
+pub(super) const GUARD_TO_INIT: u32 = 1;
+/// [`Interpreter::state_var_init_guard_step`]: jump past the `StateVarInit`.
+pub(super) const GUARD_PAST_INIT: u32 = 2;

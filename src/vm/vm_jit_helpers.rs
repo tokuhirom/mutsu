@@ -523,19 +523,37 @@ pub(super) unsafe extern "C" fn jump_if_not_nil_cond(interp: *mut Interpreter) -
 }
 
 /// `OpCode::StateVarInitGuard` condition
-/// (`Interpreter::state_var_init_guard_taken`), keyed on the opcode's own
-/// `key_idx` rather than a stack value: returns 1 to jump past the RHS
-/// initializer, 0 to fall through and run it.
+/// (`Interpreter::state_var_init_guard_step`), keyed on the opcode's own
+/// `key_idx` rather than a stack value: returns `GUARD_RUN_INIT` (0) to fall
+/// through and run the RHS initializer, `GUARD_TO_INIT` (1) to jump to the
+/// `StateVarInit`, and -- only from [`state_var_init_guard_cond3`] --
+/// `GUARD_PAST_INIT` (2) to jump past it.
 pub(super) unsafe extern "C" fn state_var_init_guard_cond(
     interp: *mut Interpreter,
     code: *const CompiledCode,
     op_idx: u32,
 ) -> u32 {
+    // SAFETY: the JIT passes the live interpreter and the code it compiled.
     let (interp, code) = unsafe { (&mut *interp, &*code) };
-    let OpCode::StateVarInitGuard(key_idx, _) = &code.ops[op_idx as usize] else {
+    let OpCode::StateVarInitGuard(key_idx, jump_to) = &code.ops[op_idx as usize] else {
         unreachable!("jit state_var_init_guard shim on a non-StateVarInitGuard opcode")
     };
-    interp.state_var_init_guard_taken(*key_idx) as u32
+    interp.state_var_init_guard_step(code, *key_idx, *jump_to as usize, false)
+}
+
+/// [`state_var_init_guard_cond`] for a guard whose emission has a block for
+/// the op after its `StateVarInit`, so it may answer `GUARD_PAST_INIT`.
+pub(super) unsafe extern "C" fn state_var_init_guard_cond3(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    op_idx: u32,
+) -> u32 {
+    // SAFETY: the JIT passes the live interpreter and the code it compiled.
+    let (interp, code) = unsafe { (&mut *interp, &*code) };
+    let OpCode::StateVarInitGuard(key_idx, jump_to) = &code.ops[op_idx as usize] else {
+        unreachable!("jit state_var_init_guard shim on a non-StateVarInitGuard opcode")
+    };
+    interp.state_var_init_guard_step(code, *key_idx, *jump_to as usize, true)
 }
 
 /// `OpCode::Return` (`Interpreter::exec_return_site`). Status OK means a

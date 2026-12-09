@@ -903,6 +903,34 @@ fn build_in(
                 }
                 b.switch_to_block(next);
             }
+            OpCode::StateVarInitGuard(_, jump_to)
+                if (*jump_to as usize) > i && block_at.contains_key(&(*jump_to as usize + 1)) =>
+            {
+                // A forward guard with a block after its `StateVarInit`: the
+                // three-way form. The cond helper returns 2 to jump past the
+                // `StateVarInit` (its steady state, done by the helper), 1 to
+                // jump to it (the NIL placeholder pushed), 0 to fall through
+                // and run the initializer (#7573).
+                let opidx = b.ins().iconst(types::I32, i as i64);
+                let cond = call_helper(
+                    &mut b,
+                    sigs.s_code_u32,
+                    helpers::state_var_init_guard_cond3 as *const () as usize,
+                    &[interp, codep, opidx],
+                )?;
+                let t = *jump_to as usize;
+                let past = b.ins().icmp_imm_u(
+                    IntCC::Equal,
+                    cond,
+                    i64::from(super::vm_call_site_ops::GUARD_PAST_INIT),
+                );
+                let not_past = b.create_block();
+                b.ins().brif(past, block_at[&(t + 1)], &[], not_past, &[]);
+                b.switch_to_block(not_past);
+                let next = b.create_block();
+                b.ins().brif(cond, block_at[&t], &[], next, &[]);
+                b.switch_to_block(next);
+            }
             OpCode::StateVarInitGuard(_, jump_to) => {
                 // Conditional branch keyed on `state`-var init-once status
                 // (the opcode's own `key_idx`, not a stack value): the cond
@@ -1004,6 +1032,17 @@ fn build_in(
                         sigs.s_call,
                         super::vm_jit_set_var_dynamic_step::set_var_dynamic_step as *const ()
                             as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                } else if matches!(op, OpCode::StateVarInit(..)) {
+                    // A `state` declaration's init/load step: its body
+                    // without the interpreter dispatch (#7573).
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_state_init_step::state_var_init_step as *const () as usize,
                         &[interp, codep, opidx, fnsp],
                     )?;
                     check_status(&mut b, status);
