@@ -534,15 +534,8 @@ fn constant_value_at_parse(
     anonymous: bool,
     expr: Expr,
 ) -> Result<Expr, PError> {
-    // Only one of the program's top level: a nested value-form `BEGIN`
-    // replays what it left in the unit's variables where it stood, which a
-    // role body never runs into the unit (#20555).
-    // TODO: a nested constant too, once that replay reaches the unit from a
-    // role body.
     if anonymous
         || name.is_empty()
-        || crate::parser::stmt::simple::in_nested_scope()
-        || crate::parser::stmt::simple::statement_package().is_some()
         || constant != crate::ast::ConstantSigil::Term
         || matches!(
             expr,
