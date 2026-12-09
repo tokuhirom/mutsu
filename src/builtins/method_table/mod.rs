@@ -131,8 +131,8 @@ pub(crate) use ctors_mop::{ENUM_HOW_OWNERS, MOP_OWNERS, is_constructor_name, mop
 pub(crate) use dispatch::try_dispatch;
 pub(crate) use dispatch::{
     admits, answer, answer_as, answer_shapeless, cool_text_for_shapeless, invoke, invoke_base,
-    invoke_in, invoke_mixin_self, invoke_mro, invoke_mro_late, invoke_mro_syms, invoke_mut, invoke_on_inert_scalar,
-    invoke_owner, invoke_owner_raw, shapeless_row, try_dispatch_in,
+    invoke_in, invoke_mixin_self, invoke_mro, invoke_mro_late, invoke_mro_syms, invoke_mut,
+    invoke_on_inert_scalar, invoke_owner, invoke_owner_raw, shapeless_row, try_dispatch_in,
 };
 pub(crate) use implicit_named::{strip_undeclared_nameds, strip_undeclared_nameds_sym};
 pub(crate) use mutating::owners_of as mut_owners_of;
