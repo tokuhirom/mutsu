@@ -6371,6 +6371,32 @@ Rakudo does, so no answer changes. The metamodel form (`.^can`, and a user `Clas
 subclass's inherited `can`) is untouched. A class's own `method can` still
 wins. Test: `t/oo/method/mu-can-instance-method-rows.t`.
 
+### 9.226 Slice 6: `Str.COERCE` is a row; no other built-in has one (2026-12-09)
+
+`refactor/11276-str-coerce-row` deletes the `method == "COERCE"` gate
+at the head of `call_method_with_values`. That gate answered `.COERCE` for
+every user class inheriting a built-in scalar type (`class CI is Int {}`).
+Rakudo declares `COERCE` on `Str` only (measured over the built-in types,
+rakudo 2026.11). `Str.COERCE` becomes a late constructor row
+(`ctor_late.rs`), which a class inheriting `Str` reaches through its MRO in
+the late constructor walk (§9.223's `is_constructor_name`). A class
+inheriting `Int`, `Num`, ... now has no `COERCE`, as in Rakudo. Its
+call-syntax coercion (`CI(4)`) and coercion types (`CI(Int)`) still call
+`coerce_into_builtin_inheriting_class` directly, so they still build the
+subclass. The `.^lookup` fallback that answered `COERCE` for any built-in
+scalar parent now asks the table whether that parent declares it.
+
+The late constructor walk runs ahead of user-method resolution, which is
+what a qualified `self.Mu::bless` relies on. So the row declines when the
+class declares its own `COERCE`, as the deleted gate did.
+
+Behaviour change toward Rakudo (#20611): `class CI is Int {}; CI.COERCE(5)`
+answered a `CI` and `CI.^can('COERCE')` listed one; both now match Rakudo
+(`X::Method::NotFound`, none). `Str.COERCE('x')` answered
+`X::Method::NotFound` and now answers `'x'`. Rakudo's `Str.COERCE` of a
+non-string dies unboxing it, and the row declines that case for now (a TODO
+in the row). Test: `t/oo/method/str-coerce-method-rows.t`.
+
 ### 9.228 Slice 6: `Metamodel::Archetypes` is an opaque shape with rows (2026-12-09)
 
 `refactor/11276-archetypes-rows` retires two name gates of

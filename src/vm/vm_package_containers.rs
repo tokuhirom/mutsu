@@ -125,6 +125,13 @@ impl Interpreter {
         let name = name_sym.as_str();
         let key = self.package_container_key(name);
         let env_val = self.env().get(name).cloned();
+        // A name bound to a shared cell (a parse-time `BEGIN`'s
+        // `%GLOBAL::h`, the unit pad's `%h`, #20606) is that variable: the
+        // element store writes through the cell, and a container put in its
+        // place would take the store away from it.
+        if env_val.as_ref().is_some_and(Value::is_container_ref) {
+            return None;
+        }
         let stored = match self.get_our_var(&key) {
             Some(stored) => stored,
             None => {
