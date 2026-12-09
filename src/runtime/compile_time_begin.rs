@@ -500,15 +500,10 @@ impl Interpreter {
                 && (unit.inner_names.iter().any(|inner| inner == name)
                     || declares_run.iter().any(|var| var == name))
         };
-        // A nested declaring one's replay is the declaration alone: it does
-        // not bind the unit variables it reached to the containers it ran
-        // against, so a closure it leaves must not capture one either.
-        let declaring_nested = program_nested && !declares_run.is_empty();
-        let copies: Vec<String> = pad_vars
-            .iter()
-            .filter(|name| scope_copy(name) || (declaring_nested && !declares_run.contains(name)))
-            .cloned()
-            .collect();
+        // (A declaring one's replay binds the unit variables it reached to
+        // the containers it ran against, ahead of its declaration, so a
+        // closure it leaves may capture one.)
+        let copies: Vec<String> = pad_vars.iter().filter(|name| scope_copy(name)).cloned().collect();
         if !copies.is_empty()
             && let Stmt::Phaser { body, .. } = begin
             && crate::runtime::begin_prologue::closure_captures_any(body, &copies)
