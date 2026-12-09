@@ -505,7 +505,6 @@ impl Interpreter {
             self.set_state_var(scoped_key, val.clone());
             val
         };
-        self.locals[slot_idx] = val.clone();
         // Only insert into env if the value differs from what's already there.
         // This avoids triggering Arc::make_mut deep clone on the CoW env when
         // the state variable is already initialized with the same value (common
@@ -516,16 +515,26 @@ impl Interpreter {
         // name-based reader/writer would then use the detached plain snapshot,
         // e.g. `state @a; @a = 9,8` right after init read back as empty).
         let in_env = self.env().get_sym(name_sym);
-        let needs_env_insert = match (val.view(), in_env.map(Value::view)) {
-            (ValueView::ContainerRef(cell), Some(ValueView::ContainerRef(existing))) => {
-                !crate::gc::Gc::ptr_eq(&cell, &existing)
+        // The steady state holds this very word (the same cell, the same
+        // flavour): a bit comparison answers it without building two views.
+        let needs_env_insert = if in_env.is_some_and(|e| e.same_binding(&val)) {
+            false
+        } else {
+            match (val.view(), in_env.map(Value::view)) {
+                (ValueView::ContainerRef(cell), Some(ValueView::ContainerRef(existing))) => {
+                    !crate::gc::Gc::ptr_eq(&cell, &existing)
+                }
+                (ValueView::ContainerRef(_), _) => true,
+                _ => in_env != Some(&val),
             }
-            (ValueView::ContainerRef(_), _) => true,
-            _ => in_env != Some(&val),
         };
         if needs_env_insert {
-            self.env_mut().insert_sym_noting(name_sym, val);
+            self.env_mut().insert_sym_noting(name_sym, val.clone());
         }
+        // The slot takes the value last, by move: the steady state (the env
+        // already holds this cell) then clones and releases the cell once
+        // instead of twice per execution (#7573).
+        self.locals[slot_idx] = val;
         // Store metadata mapping variable name to its state storage key.
         // Closures that capture this variable can use this to update state
         // storage when they modify the variable.

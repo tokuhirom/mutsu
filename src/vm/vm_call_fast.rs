@@ -200,7 +200,7 @@ impl Interpreter {
         // Run the body under the routine's own `state` scope so this path's
         // load/sync and the body's `StateVarInit` agree on ONE key shape with
         // the full named path — see `enter_routine_state_scope`.
-        let saved_state_scope = self.enter_routine_state_scope(cf, fn_name);
+        let saved_state_scope = self.enter_routine_state_scope(cf, fn_name, fn_name_sym);
         // Load persisted state variable values
         for (slot, key) in &cf.code.state_locals {
             let scoped_key = self.scoped_state_key(*key);
