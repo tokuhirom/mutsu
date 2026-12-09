@@ -15374,8 +15374,10 @@ pub(crate) struct NamedParamBind {
     /// (e.g. `colour` for `:color(:$colour)`).
     pub(crate) alias_keys: Vec<String>,
     /// On a match, every `sub_signature` name is additionally bound to the
-    /// value: (bind name, its locals slot, the bind name interned).
-    pub(crate) alias_binds: Vec<(String, Option<usize>, Symbol)>,
+    /// value: (bind name, its locals slot, the bind name interned, whether a
+    /// supplied value must also be mirrored into the overlay env -- the same
+    /// `needs_env_sync` rule a plain parameter's slot follows).
+    pub(crate) alias_binds: Vec<(String, Option<usize>, Symbol, bool)>,
     /// The parameter is a rename (`:color(:$colour)`, `:color($c)`): only the
     /// `alias_binds` leaves are body variables, so the wrapper's own name
     /// (`color`) is neither bound nor marked readonly -- the leaves are.
@@ -16115,10 +16117,12 @@ impl CompiledFunction {
                     // with no further sub-signature is the real variable
                     // (`$millis`, or the `$a`/`$b` of a destructuring sig).
                     if sub_pd.sub_signature.is_none() {
+                        let leaf_slot = slot_of(&sub_pd.name);
                         alias_binds.push((
                             sub_pd.name.clone(),
-                            slot_of(&sub_pd.name),
+                            leaf_slot,
                             Symbol::intern(&sub_pd.name),
+                            needs_env_of(leaf_slot),
                         ));
                     }
                     if let Some(ref nested) = sub_pd.sub_signature {
