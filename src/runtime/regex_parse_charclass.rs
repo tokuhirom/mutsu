@@ -1348,6 +1348,37 @@ impl RegexParser<'_> {
     /// Whether a bracket-class string (`[a..z] +digit`) is followed by a
     /// `+`/`-` named-class combination after its closing `]`. Used to route
     /// `<[...] +name>` enumerated classes to `parse_combined_class`.
+    /// Whether every part of a composed class (`[a] - [b] + [c]`) is a
+    /// bracketed set, which is all [`Self::parse_bracket_char_class`] reads.
+    /// A named or property part (`+[\N] -name -[\h]`) needs
+    /// [`Self::parse_combined_class`] although the expression ends in `]`
+    /// (#20628).
+    // Cost: O(n), n = bytes of `s`.
+    pub(super) fn bracket_class_parts_all_bracketed(s: &str) -> bool {
+        let mut remaining = s.trim();
+        let mut first = true;
+        while !remaining.is_empty() {
+            if let Some(rest) = remaining
+                .strip_prefix('+')
+                .or_else(|| remaining.strip_prefix('-'))
+            {
+                remaining = Self::skip_charclass_whitespace_and_comments(rest);
+            } else if !first {
+                return false;
+            }
+            first = false;
+            let Some(after_open) = remaining.strip_prefix('[') else {
+                return false;
+            };
+            let bracket_end = Self::find_bracket_end(after_open);
+            if bracket_end >= after_open.len() {
+                return true;
+            }
+            remaining = Self::skip_charclass_whitespace_and_comments(&after_open[bracket_end + 1..]);
+        }
+        true
+    }
+
     pub(super) fn bracket_class_has_combination_tail(s: &str) -> bool {
         let Some(after_open) = s.strip_prefix('[') else {
             return false;
