@@ -11,4 +11,4 @@ one of its methods died with "No such method".
 
 The type pass now qualifies that spelling the same way. Net::Telnet's
 `Pending::Storage[Negotiation]` attribute now gets its `request` method.
-Separately, its `is Hash` parent is still lost (#20752).
+Separately, its `is Hash` parent is still lost (#20753).
