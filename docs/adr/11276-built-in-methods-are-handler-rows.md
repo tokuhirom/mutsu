@@ -6217,3 +6217,28 @@ built-in-method count falls from 112 to 101. The other `Code`/`Routine` rows
 (`wrap`, `candidates`, `assuming`, ...) still pass their name through
 `by_kind`, since the method-object body is a by-name block over the same
 names; converting it is its own slice.
+
+### 9.219 Slice 6: the code-object rows pass a `CodeOp` (2026-12-08)
+
+`refactor/11276-code-row-ops` finishes what §9.218 left of the `Routine`/`Code`
+rows (`instances/code_methods.rs`). Their shared `row!` passed the method name
+to `by_kind`, which handed it to the body for the receiver's kind: the
+`&name` handle and `Sub` bodies (`runtime/methods_code_*rows.rs`) and the
+method-object body (`method_object_code_row`) each compared it with `==`
+again, and a regex value's answers (`code_regex::answer`, also reached from
+`Routine`'s `multi`/`dispatcher`/`package`/`onlystar`/`soft`/`is_dispatcher`
+rows and `yada`) were a `match` on the name.
+
+Each row now names its `CodeOp` (`runtime/code_op.rs`): `wrap`, `unwrap`,
+`is-wrapped`, `add_dispatchee`, `candidates`, `dispatchees`, `rw`,
+`assuming`, `cando`, `set_name`, `yada`, the six regex answers, and the
+precedence rows as `CodeOp::Prec(PrecQuery)`. Every body takes it; the name
+survives only where a method object forwards `assuming` to the callable it
+wraps (`CodeOp::name`). `code_regex::answer` is an exhaustive `match` over
+the enum, so a new code row must decide its regex answer.
+
+mutsu's own `readonly` on a `&name` handle (not a Rakudo method, reached from
+`dispatch_routine_method`) used to ride on the `rw` body with a name check; it
+now asks the `rw` body and negates the answer. No answer changes;
+`t/oo/method/code-op-method-rows.t` pins each row through a literal and a
+dynamic name, for a `Sub`, a method object and a regex value.

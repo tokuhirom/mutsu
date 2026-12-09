@@ -8,6 +8,8 @@ pub(crate) use methods_object_dispatch_new::default_new_accepts_positionals;
 pub(crate) use methods_arity_count::ArityCount;
 pub(crate) use methods_promise::PromiseChain;
 pub(crate) use methods_sub_prec::PrecQuery;
+mod code_op;
+pub(crate) use code_op::CodeOp;
 mod methods_object_native_ctors_buf_num;
 mod methods_object_native_ctors_io;
 mod methods_object_native_ctors_misc;

@@ -328,7 +328,7 @@ fn set_name(
         }
         // A method object renames its method table entry (§9.167).
         ValueView::Instance { .. } => {
-            interp.method_object_code_row(target, "set_name", args.to_vec())
+            interp.method_object_code_row(target, crate::runtime::CodeOp::SetName, args.to_vec())
         }
         _ => None,
     }

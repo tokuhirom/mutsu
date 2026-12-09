@@ -6,6 +6,7 @@
 //! the state those rows read: each answers what a routine with no
 //! declaration, no multi candidates and no traits answers.
 
+use crate::runtime::{CodeOp, PrecQuery};
 use crate::value::{RuntimeError, Value, ValueMap, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
@@ -19,20 +20,29 @@ pub(super) fn is_regex(target: &Value) -> bool {
     )
 }
 
-/// The answer of the `Routine`/`Code` row `method` for the regex `target`, or
-/// `None` for a method no regex answer is modelled for.
+/// The answer of the `Routine`/`Code` row `op` for the regex `target`, or
+/// `None` for a row no regex answer is modelled for.
 // Cost: O(1).
-pub(super) fn answer(target: &Value, method: &str) -> Answer {
-    let value = match method {
-        "multi" | "is_dispatcher" | "yada" | "rw" | "is-implementation-detail" | "onlystar" => {
-            Value::FALSE
-        }
-        "dispatcher" | "dispatchees" | "soft" => Value::NIL,
-        "package" => Value::package(crate::symbol::Symbol::intern("Mu")),
-        "candidates" => Value::array(vec![target.clone()]),
-        "prec" => Value::hash(ValueMap::default()),
-        "precedence" | "associative" => Value::str(String::new()),
-        _ => return None,
+pub(super) fn answer(target: &Value, op: CodeOp) -> Answer {
+    let value = match op {
+        CodeOp::Multi
+        | CodeOp::IsDispatcher
+        | CodeOp::Yada
+        | CodeOp::Rw
+        | CodeOp::Prec(PrecQuery::ImplementationDetail)
+        | CodeOp::Onlystar => Value::FALSE,
+        CodeOp::Dispatcher | CodeOp::Dispatchees | CodeOp::Soft => Value::NIL,
+        CodeOp::Package => Value::package(crate::symbol::Symbol::intern("Mu")),
+        CodeOp::Candidates => Value::array(vec![target.clone()]),
+        CodeOp::Prec(PrecQuery::Prec) => Value::hash(ValueMap::default()),
+        CodeOp::Prec(PrecQuery::Precedence | PrecQuery::Associative) => Value::str(String::new()),
+        CodeOp::Wrap
+        | CodeOp::Unwrap
+        | CodeOp::IsWrapped
+        | CodeOp::AddDispatchee
+        | CodeOp::Assuming
+        | CodeOp::Cando
+        | CodeOp::SetName => return None,
     };
     Some(Ok(value))
 }

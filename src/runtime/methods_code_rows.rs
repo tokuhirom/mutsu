@@ -3,6 +3,7 @@
 //! §9.166): one per code-object kind, a `&name` handle and a `Sub`.
 
 use super::*;
+use super::CodeOp;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use super::PrecQuery;
@@ -15,12 +16,12 @@ impl Interpreter {
         target: &Value,
         name: &str,
         package: &str,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
         is_regex: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, name, package, &args, is_regex);
-        if method == "assuming" {
+        if op == CodeOp::Assuming {
             // Create a wrapper Sub that delegates to the multi-dispatch routine
             let mut sub_data = crate::value::SubData {
                 fixtures: None,
@@ -87,7 +88,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let wrapper = self
-            .routine_handle_assuming(target, "assumed.", "GLOBAL", "assuming", args, true)
+            .routine_handle_assuming(target, "assumed.", "GLOBAL", CodeOp::Assuming, args, true)
             .expect("`assuming` always builds a wrapper")?;
         let ValueView::Sub(data) = wrapper.view() else {
             unreachable!("assuming wrapper must be a Sub");
@@ -106,11 +107,11 @@ impl Interpreter {
         &mut self,
         target: &Value,
         data: &crate::value::SubData,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, data, &args);
-        if method == "assuming" {
+        if op == CodeOp::Assuming {
             let mut next = (*data).clone();
             let make_failure =
                 |sub_data: &crate::value::SubData, expected: Value, symbol: String| {
@@ -291,19 +292,19 @@ impl Interpreter {
         None
     }
 
-    /// `rw` (and mutsu's `readonly`) of a `&name` handle.
+    /// `rw` of a `&name` handle.
     // Cost: O(a), a = attributes of the class.
     pub(crate) fn routine_handle_rw(
         &mut self,
         target: &Value,
         name: &str,
         package: &str,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
         is_regex: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, name, package, &args, is_regex);
-        if matches!(method, "rw" | "readonly") && args.is_empty() {
+        if op == CodeOp::Rw && args.is_empty() {
             // A `Routine` handle reached through `.^can` on an auto-generated
             // attribute accessor (`has $.x is rw`) carries no `SubData` (see
             // `collect_can_methods`'s `Value::routine_parts` construction), so
@@ -320,11 +321,7 @@ impl Interpreter {
                 .into_iter()
                 .find(|attr| attr.is_public && attr.name == name)
                 .is_some_and(|attr| attr.is_rw);
-            return Some(Ok(Value::truth(if method == "rw" {
-                is_rw
-            } else {
-                !is_rw
-            })));
+            return Some(Ok(Value::truth(is_rw)));
         }
         None
     }
@@ -335,11 +332,11 @@ impl Interpreter {
         &mut self,
         target: &Value,
         data: &crate::value::SubData,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, data, &args);
-        if method == "rw" && args.is_empty() {
+        if op == CodeOp::Rw && args.is_empty() {
             // rakudo's `is raw` on a routine sets the same `rw` flag as `is rw`
             // (`trait_mod:<is>(Routine, :raw)`): both return the container.
             // A declared routine's code object may not carry the traits

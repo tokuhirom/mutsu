@@ -3,6 +3,7 @@
 //! `&name` handle and a `Sub`.
 
 use super::*;
+use super::CodeOp;
 
 impl Interpreter {
     /// `add_dispatchee`, `candidates` and `dispatchees` of a `&name` handle.
@@ -12,18 +13,18 @@ impl Interpreter {
         target: &Value,
         name: &str,
         package: &str,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
         is_regex: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, name, package, &args, is_regex);
-        if method == "add_dispatchee" && args.len() == 1 {
+        if op == CodeOp::AddDispatchee && args.len() == 1 {
             return Some(
                 self.add_routine_dispatchee(package, name, &args[0])
                     .map(|()| target.clone()),
             );
         }
-        if matches!(method, "candidates" | "dispatchees") && args.is_empty() {
+        if matches!(op, CodeOp::Candidates | CodeOp::Dispatchees) && args.is_empty() {
             let declared = self.routine_candidate_subs(package, name);
             if declared.is_empty() {
                 let builtin = self.builtin_routine_candidates(package, name);
@@ -44,11 +45,11 @@ impl Interpreter {
         &mut self,
         target: &Value,
         data: &crate::value::SubData,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, data, &args);
-        if method == "add_dispatchee" && args.len() == 1 {
+        if op == CodeOp::AddDispatchee && args.len() == 1 {
             let (package, name) = (data.package.resolve(), data.name.resolve());
             Self::grow_captured_dispatcher(data, &args[0]);
             return Some(
@@ -56,7 +57,7 @@ impl Interpreter {
                     .map(|()| target.clone()),
             );
         }
-        if matches!(method, "candidates" | "dispatchees") && args.is_empty() {
+        if matches!(op, CodeOp::Candidates | CodeOp::Dispatchees) && args.is_empty() {
             // Multi-dispatch dispatcher: try name-based lookup first (preserves
             // doc comments) -- unless the dispatcher captured candidates the
             // name no longer reaches. A `multi` declared inside `sub EXPORT`
@@ -187,12 +188,12 @@ impl Interpreter {
         target: &Value,
         name: &str,
         package: &str,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
         is_regex: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, name, package, &args, is_regex);
-        if method == "cando" && args.len() == 1 {
+        if op == CodeOp::Cando && args.len() == 1 {
             let call_args = Self::capture_to_call_args(&args[0]);
             let builtin = self.builtin_routine_candidates(package, name);
             if !builtin.is_empty() {
@@ -232,11 +233,11 @@ impl Interpreter {
         &mut self,
         target: &Value,
         data: &crate::value::SubData,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, data, &args);
-        if method == "cando" && args.len() == 1 {
+        if op == CodeOp::Cando && args.len() == 1 {
             if let (Some(class_name), Some(method_name)) = (
                 data.env
                     .get("__mutsu_lookup_class")

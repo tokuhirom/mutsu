@@ -11,7 +11,7 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
-use crate::runtime::Interpreter;
+use crate::runtime::{CodeOp, Interpreter};
 use crate::value::{RuntimeError, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
@@ -43,7 +43,7 @@ pub(super) static ROWS: &[MethodRow] = &[
 // Cost: O(c), c = multi candidates.
 fn is_dispatcher(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
     if super::code_regex::is_regex(t) {
-        return super::code_regex::answer(t, "is_dispatcher");
+        return super::code_regex::answer(t, CodeOp::IsDispatcher);
     }
     i.routine_is_dispatcher(t).map(Ok)
 }
@@ -52,7 +52,7 @@ fn is_dispatcher(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<
 // Cost: O(c), c = multi candidates.
 fn dispatcher(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
     if super::code_regex::is_regex(t) {
-        return super::code_regex::answer(t, "dispatcher");
+        return super::code_regex::answer(t, CodeOp::Dispatcher);
     }
     i.routine_dispatcher(t).map(Ok)
 }
@@ -61,7 +61,7 @@ fn dispatcher(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>
 // Cost: O(1).
 fn multi(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
     if super::code_regex::is_regex(t) {
-        return super::code_regex::answer(t, "multi");
+        return super::code_regex::answer(t, CodeOp::Multi);
     }
     i.routine_multi(t).map(Ok)
 }
@@ -70,7 +70,7 @@ fn multi(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) -> 
 // Cost: O(n), n = the handle's name length.
 fn package(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
     if super::code_regex::is_regex(t) {
-        return super::code_regex::answer(t, "package");
+        return super::code_regex::answer(t, CodeOp::Package);
     }
     i.routine_package(t).map(Ok)
 }
@@ -80,7 +80,7 @@ fn package(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) -
 // Cost: O(c), c = multi candidates (the proto lookup).
 fn onlystar(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
     if super::code_regex::is_regex(t) {
-        return super::code_regex::answer(t, "onlystar");
+        return super::code_regex::answer(t, CodeOp::Onlystar);
     }
     i.routine_onlystar(t).map(Ok)
 }
@@ -89,7 +89,7 @@ fn onlystar(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) 
 // Cost: O(1).
 fn soft(_i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
     if super::code_regex::is_regex(t) {
-        return super::code_regex::answer(t, "soft");
+        return super::code_regex::answer(t, CodeOp::Soft);
     }
     matches!(t.view(), ValueView::Sub(_) | ValueView::Routine { .. }).then(|| Ok(Value::NIL))
 }

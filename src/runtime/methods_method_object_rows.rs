@@ -4,6 +4,7 @@
 //! a `Sub` are in `methods_code_*rows.rs`.
 
 use super::*;
+use super::CodeOp;
 use crate::symbol::Symbol;
 
 impl Interpreter {
@@ -16,7 +17,7 @@ impl Interpreter {
     pub(crate) fn method_object_code_row(
         &mut self,
         target: &Value,
-        method: &str,
+        op: CodeOp,
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
         let target = target.clone();
@@ -31,13 +32,13 @@ impl Interpreter {
         if !self.is_method_object_class(&class_name.resolve()) {
             return None;
         }
-        if method == "assuming"
+        if op == CodeOp::Assuming
             && matches!(
                 class_name.resolve().as_str(),
                 "Method" | "Submethod" | "Regex"
             )
             && let Some(callable) = attributes.as_map().get("__mutsu_method_callable")
-            && let Some(result) = self.dispatch_callable_method(callable, method, &args)
+            && let Some(result) = self.dispatch_callable_method(callable, op.name(), &args)
         {
             // The primed callable keeps the method's signature (minus what
             // was assumed) for introspection, but runs through this Method
@@ -59,7 +60,7 @@ impl Interpreter {
                 _ => primed,
             }));
         }
-        if method == "cando"
+        if op == CodeOp::Cando
             && args.len() == 1
             && matches!(class_name.resolve().as_str(), "Method" | "Submethod")
         {
@@ -69,7 +70,7 @@ impl Interpreter {
         // candidates do, however, so preserve `.assuming`'s bound
         // invocant by reusing the existing captured multi-dispatch call
         // path rather than re-entering named method lookup on every call.
-        if method == "assuming"
+        if op == CodeOp::Assuming
             && matches!(class_name.resolve().as_str(), "Method" | "Submethod")
             && attributes
                 .as_map()
@@ -133,7 +134,7 @@ impl Interpreter {
                 // `Method.set_name`: the rename belongs to the class's method
                 // table entry, so it shows on every later `.^find_method` /
                 // `.^methods` read, as `RoutineCell::renamed` does for a sub.
-                if method == "set_name"
+                if op == CodeOp::SetName
                     && let [new_name] = args.as_slice()
                     && let ValueView::Instance {
                         class_name,
@@ -164,7 +165,7 @@ impl Interpreter {
                 // `^lookup`/`^find_method` Sub, so the wrapper takes effect
                 // for later dispatch of that method. Submethods use the same
                 // method-wrap registry; only their public object type differs.
-                if method == "wrap"
+                if op == CodeOp::Wrap
                     && let ValueView::Instance {
                         class_name,
                         attributes,
@@ -194,7 +195,7 @@ impl Interpreter {
                 }
                 // `.is-wrapped` on a Method candidate `Instance`: whether the
                 // `.wrap` block above registered a wrapper still in place.
-                if method == "is-wrapped"
+                if op == CodeOp::IsWrapped
                     && let ValueView::Instance {
                         class_name,
                         attributes,
@@ -221,7 +222,7 @@ impl Interpreter {
                 // for the older Sub-shaped candidate (ADR-0019 E10; the same
                 // `(class, method, idx)`-keyed `Registry::method_wrap_chains`
                 // entry `.wrap` just registered).
-                if method == "unwrap"
+                if op == CodeOp::Unwrap
                     && let ValueView::Instance {
                         class_name,
                         attributes,

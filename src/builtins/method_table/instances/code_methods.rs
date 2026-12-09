@@ -15,12 +15,12 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
-use crate::runtime::{Interpreter, PrecQuery};
+use crate::runtime::{CodeOp, Interpreter, PrecQuery};
 use crate::value::{RuntimeError, SubData, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
-type HandleFn = fn(&mut Interpreter, &Value, &str, &str, &str, Vec<Value>, bool) -> Answer;
-type SubFn = fn(&mut Interpreter, &Value, &SubData, &str, Vec<Value>) -> Answer;
+type HandleFn = fn(&mut Interpreter, &Value, &str, &str, CodeOp, Vec<Value>, bool) -> Answer;
+type SubFn = fn(&mut Interpreter, &Value, &SubData, CodeOp, Vec<Value>) -> Answer;
 
 const NULLARY: RowFlags = RowFlags::OWNER_ONLY;
 const ARGS: RowFlags = RowFlags::OWNER_ONLY
@@ -29,7 +29,7 @@ const ARGS: RowFlags = RowFlags::OWNER_ONLY
     .or(RowFlags::JUNCTION_ARGS);
 
 macro_rules! row {
-    ($owner:literal, $name:literal, $arity:literal, $flags:expr, $handle:ident, $sub:ident) => {
+    ($owner:literal, $name:literal, $op:ident, $arity:literal, $flags:expr, $handle:ident, $sub:ident) => {
         MethodRow {
             owner: $owner,
             name: $name,
@@ -46,7 +46,7 @@ macro_rules! row {
                     by_kind(
                         interp,
                         target,
-                        $name,
+                        CodeOp::$op,
                         all,
                         Interpreter::$handle,
                         Interpreter::$sub,
@@ -86,64 +86,50 @@ macro_rules! prec_row {
 }
 
 pub(super) static ROWS: &[MethodRow] = &[
-    row!(
-        "Routine",
-        "wrap",
+    row!("Routine", "wrap", Wrap,
         0,
         ARGS.or(RowFlags::SLURPY),
         routine_handle_wrap,
         sub_wrap
     ),
-    row!(
-        "Routine",
-        "unwrap",
+    row!("Routine", "unwrap", Unwrap,
         0,
         ARGS.or(RowFlags::SLURPY),
         routine_handle_wrap,
         sub_wrap
     ),
-    row!(
-        "Routine",
-        "is-wrapped",
+    row!("Routine", "is-wrapped", IsWrapped,
         0,
         NULLARY,
         routine_handle_wrap,
         sub_wrap
     ),
-    row!(
-        "Routine",
-        "add_dispatchee",
+    row!("Routine", "add_dispatchee", AddDispatchee,
         1,
         ARGS,
         routine_handle_dispatchees,
         sub_dispatchees
     ),
-    row!(
-        "Routine",
-        "candidates",
+    row!("Routine", "candidates", Candidates,
         0,
         NULLARY,
         routine_handle_dispatchees,
         sub_dispatchees
     ),
-    row!(
-        "Routine",
-        "dispatchees",
+    row!("Routine", "dispatchees", Dispatchees,
         0,
         NULLARY,
         routine_handle_dispatchees,
         sub_dispatchees
     ),
-    row!("Routine", "rw", 0, NULLARY, routine_handle_rw, sub_rw),
-    row!(
-        "Code",
-        "assuming",
+    row!("Routine", "rw", Rw, 0, NULLARY, routine_handle_rw, sub_rw),
+    row!("Code", "assuming", Assuming,
         0,
         ARGS.or(RowFlags::SLURPY).or(RowFlags::ANY_NAMED),
         routine_handle_assuming,
         sub_assuming
     ),
-    row!("Code", "cando", 1, ARGS, routine_handle_cando, sub_cando),
+    row!("Code", "cando", Cando, 1, ARGS, routine_handle_cando, sub_cando),
     prec_row!("prec", Prec),
     prec_row!("precedence", Precedence),
     prec_row!("associative", Associative),
@@ -242,7 +228,7 @@ fn block_has_phasers(_: &mut Interpreter, target: &Value, _: &[Value], _: Named<
 // Cost: as `Interpreter::code_yada`.
 fn yada(interp: &mut Interpreter, target: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
     if super::code_regex::is_regex(target) {
-        return super::code_regex::answer(target, "yada");
+        return super::code_regex::answer(target, CodeOp::Yada);
     }
     interp.code_yada(target).map(Ok)
 }
@@ -253,15 +239,15 @@ fn yada(interp: &mut Interpreter, target: &Value, _args: &[Value], _named: Named
 fn by_kind(
     interp: &mut Interpreter,
     target: &Value,
-    method: &str,
+    op: CodeOp,
     args: Vec<Value>,
     handle: HandleFn,
     sub: SubFn,
 ) -> Answer {
-    if matches!(method, "candidates" | "dispatchees") {
-        return current_candidates(interp, target, method, args, handle, sub);
+    if op.lists_candidates() {
+        return current_candidates(interp, target, op, args, handle, sub);
     }
-    by_kind_body(interp, target, method, args, handle, sub)
+    by_kind_body(interp, target, op, args, handle, sub)
 }
 
 /// `candidates` / `dispatchees`, each candidate as its routine currently is
@@ -272,12 +258,12 @@ fn by_kind(
 fn current_candidates(
     interp: &mut Interpreter,
     target: &Value,
-    method: &str,
+    op: CodeOp,
     args: Vec<Value>,
     handle: HandleFn,
     sub: SubFn,
 ) -> Answer {
-    let answer = by_kind_body(interp, target, method, args, handle, sub)?;
+    let answer = by_kind_body(interp, target, op, args, handle, sub)?;
     Some(answer.map(|list| {
         match list.clone().into_array() {
             Some((items, _)) => Value::array(
@@ -314,7 +300,7 @@ fn prec_by_kind(
             let data = data.clone();
             Some(Ok(interp.sub_prec(&data, query)))
         }
-        _ => other_kind(interp, target, query.name(), Vec::new()),
+        _ => other_kind(interp, target, CodeOp::Prec(query), Vec::new()),
     }
 }
 
@@ -322,7 +308,7 @@ fn prec_by_kind(
 fn by_kind_body(
     interp: &mut Interpreter,
     target: &Value,
-    method: &str,
+    op: CodeOp,
     args: Vec<Value>,
     handle: HandleFn,
     sub: SubFn,
@@ -335,29 +321,29 @@ fn by_kind_body(
             ..
         } => {
             let (name, package) = (name.resolve(), package.resolve());
-            handle(interp, target, &name, &package, method, args, is_regex)
+            handle(interp, target, &name, &package, op, args, is_regex)
         }
         ValueView::Sub(data) => {
             let data = data.clone();
-            sub(interp, target, &data, method, args)
+            sub(interp, target, &data, op, args)
         }
-        _ => other_kind(interp, target, method, args),
+        _ => other_kind(interp, target, op, args),
     }
 }
 
 /// The body for a method object or a regex value, the kinds that answer by
 /// the method's name.
 // Cost: O(1), plus the body's own cost.
-fn other_kind(interp: &mut Interpreter, target: &Value, method: &str, args: Vec<Value>) -> Answer {
+fn other_kind(interp: &mut Interpreter, target: &Value, op: CodeOp, args: Vec<Value>) -> Answer {
     match target.view() {
-        ValueView::Instance { .. } => interp.method_object_code_row(target, method, args),
-        _ if super::code_regex::is_regex(target) && method == "assuming" => {
+        ValueView::Instance { .. } => interp.method_object_code_row(target, op, args),
+        _ if super::code_regex::is_regex(target) && op == CodeOp::Assuming => {
             Some(interp.regex_assuming(target, args))
         }
-        _ if super::code_regex::is_regex(target) && method == "cando" => {
+        _ if super::code_regex::is_regex(target) && op == CodeOp::Cando => {
             Some(Ok(super::code_regex::cando(target, &args)))
         }
-        _ if super::code_regex::is_regex(target) => super::code_regex::answer(target, method),
+        _ if super::code_regex::is_regex(target) => super::code_regex::answer(target, op),
         _ => None,
     }
 }
