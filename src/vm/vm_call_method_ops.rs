@@ -1737,7 +1737,6 @@ impl Interpreter {
             return Ok(());
         }
 
-
         // `Lock.protect` / `Lock::Async.protect` require a defined invocant and a
         // single Callable block. Calling on the *type object* (`Lock.protect: …`)
         // or passing a non-Callable (`.protect: %()`) matches no candidate and
