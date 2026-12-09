@@ -880,10 +880,22 @@ impl Interpreter {
         let Some(key) = code.state_key_for_slot(slot) else {
             return;
         };
-        let Some(val) = self.locals.get(slot).cloned() else {
+        let Some(local) = self.locals.get(slot) else {
             return;
         };
         let scoped = self.scoped_state_key(key);
+        // The store already holds this very cell (every store after
+        // `StateVarInit` boxed the variable): the write went through it, so
+        // there is nothing to re-key. Re-inserting it cost a clone, a release
+        // and a second probe per store (#7573).
+        if local.is_container_ref()
+            && self
+                .get_state_var(scoped)
+                .is_some_and(|stored| stored.same_binding(local))
+        {
+            return;
+        }
+        let val = local.clone();
         loan_env!(self, set_state_var(scoped, val));
     }
 
