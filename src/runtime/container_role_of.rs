@@ -40,6 +40,22 @@ impl Interpreter {
             classes.insert(0, class_name.to_string());
         }
         for class in &classes {
+            // A parameterized builtin container parent (`is Hash[V, K]`,
+            // `is Array[V]`) names the types itself (#20753). The MRO is
+            // walked in order, so a role a subclass composes wins.
+            if let Some((base, rest)) = class.split_once('[')
+                && let Some(inner) = rest.strip_suffix(']')
+                && matches!(base, "Hash" | "Map" | "Array" | "List")
+            {
+                let args = parse_args(inner);
+                return match (base, index) {
+                    ("Hash" | "Map", 1) => {
+                        Some(args.get(1).cloned().unwrap_or_else(|| "Str(Any)".to_string()))
+                    }
+                    (_, 0) => args.into_iter().next(),
+                    _ => None,
+                };
+            }
             let roles = self
                 .registry()
                 .class_composed_roles

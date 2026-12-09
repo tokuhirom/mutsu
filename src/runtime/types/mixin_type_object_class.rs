@@ -18,8 +18,8 @@ impl Interpreter {
     /// The registered class `base+{R1}+{R2}...` a `.new` on the mixin type
     /// object `inner but roles` builds, composing it on first use; `None`
     /// when the composition is not one an instance rebless would make (an
-    /// unregistered or built-in base, an unregistered role, a parameterised
-    /// role, or an initializer), which keeps the construct-then-compose path.
+    /// unregistered or built-in base, an unregistered role, a role
+    /// parameterised by a value rather than a type object, or an initializer), which keeps the construct-then-compose path.
     ///
     /// The roles are stacked one at a time in the same (sorted) order
     /// `compose_mixin_type_roles` applies them, so the class is exactly the
@@ -42,19 +42,58 @@ impl Interpreter {
         if roles.is_empty() {
             return Ok(None);
         }
+        // A role parameterized over type objects only (`S.^mixin(R[Int])`)
+        // is composed by its specialized name, as
+        // `ensure_type_object_mixin_class` composes it, so `.new` builds the
+        // very class the type object names (#20753).
+        let mut names = Vec::with_capacity(roles.len());
         {
             let registry = self.registry();
-            if roles
-                .iter()
-                .any(|(role, args)| args.is_some() || !registry.roles.contains_key(role))
-            {
-                return Ok(None);
+            for (role, args) in &roles {
+                if !registry.roles.contains_key(role) {
+                    return Ok(None);
+                }
+                match args {
+                    None => names.push(role.clone()),
+                    Some(args)
+                        if !args.is_empty()
+                            && role_declares_class_parent(&registry, role)
+                            && args.iter().all(|a| matches!(a.view(), ValueView::Package(_))) =>
+                    {
+                        let spelled: Vec<String> = args
+                            .iter()
+                            .map(crate::runtime::registration_class::type_value_name)
+                            .collect();
+                        names.push(format!("{role}[{}]", spelled.join(",")));
+                    }
+                    Some(_) => return Ok(None),
+                }
             }
         }
         let mut class = base.to_string();
-        for (role, _) in roles {
+        for role in names {
             class = self.ensure_mixin_class(&class, std::slice::from_ref(&role))?;
         }
         Ok(Some(class))
     }
+}
+
+impl Interpreter {
+    /// Whether role `role` declares a class parent (`role R[::T] is Hash`):
+    /// mixing it into a class makes a real subclass of that parent.
+    // Cost: O(p), p = the role's parents.
+    pub(crate) fn role_declares_class_parent(&self, role: &str) -> bool {
+        role_declares_class_parent(&self.registry(), role)
+    }
+}
+
+/// [`Interpreter::role_declares_class_parent`] on a registry already read.
+// Cost: O(p), p = the role's parents.
+fn role_declares_class_parent(registry: &crate::runtime::Registry, role: &str) -> bool {
+    registry.role_parents.get(role).is_some_and(|parents| {
+        parents.iter().any(|parent| {
+            let base = parent.split_once('[').map_or(parent.as_str(), |(base, _)| base);
+            !registry.roles.contains_key(base) && !crate::runtime::types::is_builtin_role_name(base)
+        })
+    })
 }

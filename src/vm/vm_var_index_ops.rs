@@ -1231,7 +1231,18 @@ impl Interpreter {
                 inner = cell.load();
                 probe = &inner;
             }
-            matches!(probe.descalarize().view(), ValueView::Hash(arc) if arc.has_typed_keys())
+            match probe.descalarize().view() {
+                ValueView::Hash(arc) => arc.has_typed_keys(),
+                // An `is Hash[V, K]` subclass instance keys its backing
+                // storage by identity too (#20753).
+                ValueView::Instance { attributes, .. } => attributes
+                    .as_map()
+                    .get(crate::symbol::wk::hash_storage())
+                    .is_some_and(
+                        |s| matches!(s.view(), ValueView::Hash(arc) if arc.has_typed_keys()),
+                    ),
+                _ => false,
+            }
         };
         // A `Str`-keyed hash coerces a user object key through its own `.Str`
         // (#13293); an object hash keys by identity and is left alone.
@@ -2484,10 +2495,14 @@ impl Interpreter {
             // those key values when routing the subscript to AT-KEY; the
             // string-key arm above cannot represent an object-hash lookup and
             // previously made an object-keyed inventory read as Nil even though
-            // the equivalent AT-KEY call returned the stored weight.
+            // the equivalent AT-KEY call returned the stored weight. An enum
+            // key is an object too (`is Hash[V, SomeEnum]`, #20753).
             (
                 ValueView::Instance { class_name, .. },
-                ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Mixin(..),
+                ValueView::Package(_)
+                | ValueView::Instance { .. }
+                | ValueView::Mixin(..)
+                | ValueView::Enum { .. },
             ) => {
                 let cn = class_name.resolve();
                 let result = match self.try_compiled_method_or_interpret(

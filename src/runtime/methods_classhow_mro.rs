@@ -65,7 +65,12 @@ impl Interpreter {
         // A role mixin introduces a synthetic subtype ahead of the wrapped
         // class. The latter remains a distinct MRO level even when both have
         // the same display name after `.^set_name`.
-        if Self::is_role_mixed_type(invocant) {
+        // When the owner already is that registered mixin class
+        // (`Class.^mixin(R)`, see `mop_receiver_owner`), its own MRO starts
+        // with it, so it is not inserted again (#20753).
+        if Self::is_role_mixed_type(invocant)
+            && self.mixin_class_of_type_object(invocant).as_deref() != Some(class_name.as_str())
+        {
             mro.insert(0, class_name.clone());
         }
         // A grammar's MRO threads through Grammar -> Match -> Capture -> Cool.

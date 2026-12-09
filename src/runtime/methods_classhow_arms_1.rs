@@ -30,10 +30,15 @@ impl Interpreter {
                     // A parametric role over type objects (`Bar.^mixin(AT[Str])`)
                     // is composed by its specialized name, as `class C does AT[Str]`
                     // does, so the mixin class stays a class (an Array subclass
-                    // keeps `.new` building an Array).
+                    // keeps `.new` building an Array) and inherits the role's
+                    // own parents (`role RP[::T] is Hash`, #20753). A role with
+                    // no class parent over any other base stays a by-value
+                    // mixin: its candidate is chosen by its arguments
+                    // (NativeCall's `TypedCArray[T]`), not by a name.
                     Some((name, role_args, _))
                         if !role_args.is_empty()
-                            && crate::runtime::methods_object_dispatch_new::default_new_accepts_positionals(&self.class_mro(&base.resolve()))
+                            && (crate::runtime::methods_object_dispatch_new::default_new_accepts_positionals(&self.class_mro(&base.resolve()))
+                                || self.role_declares_class_parent(&name))
                             && self.registry().roles.contains_key(&name)
                             && role_args
                                 .iter()
@@ -176,7 +181,10 @@ impl Interpreter {
                     }
                     // `Class.^mixin(R)` is a registered class: its instances are
                     // tagged with that class, so the rename lands there too.
+                    // Its type object (`$instance.WHAT`) displays the new
+                    // name as well, as a renamed class's does.
                     if let Some(mixin_class) = self.mixin_class_of_type_object(&args[0]) {
+                        crate::value::note_type_rename(&mixin_class, &new_name);
                         self.type_metadata_mut(mixin_class)
                             .insert("__set_name__".to_string(), Value::str(new_name.clone()));
                     }
