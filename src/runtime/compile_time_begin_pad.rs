@@ -245,10 +245,16 @@ impl Interpreter {
     /// my $x = EXPR`), the shape a nested one declares into its own scope
     /// with (ADR-20414).
     // TODO: a nested `BEGIN my ($a, @b) = EXPR` too, once the scope table
-    // notes a destructuring declaration's variables.
+    // notes a destructuring declaration's variables; and a code variable
+    // (`BEGIN my &f = ...`), whose replay of a literal routine the RakuAST
+    // frontend does not lower in a nested scope yet.
     // Cost: O(1).
     pub(super) fn begin_declares_one_var(begin: &Stmt) -> bool {
-        matches!(begin, Stmt::Phaser { bare: true, body, .. } if matches!(body.as_slice(), [Stmt::VarDecl { .. }]))
+        matches!(
+            begin,
+            Stmt::Phaser { bare: true, body, .. }
+                if matches!(body.as_slice(), [Stmt::VarDecl { name, .. }] if !name.starts_with('&'))
+        )
     }
 
     /// Whether `decl` is `my ($a, @b, &c) = EXPR`: plain variables, no type,
