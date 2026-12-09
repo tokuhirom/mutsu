@@ -340,6 +340,11 @@ pub(crate) fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                     _ => {}
                 }
             }
+            if end == 0 {
+                // The count lost the closer inside what it took for a quoted
+                // string (`"{ <'> }"`): parse the closure in place instead.
+                end = super::interp_content::closure_end_in_place(rest).unwrap_or(0);
+            }
             if end > 0 {
                 let block_src = rest[1..end].trim();
                 // DoStmt(Block) for scope isolation — block-local `my` doesn't
