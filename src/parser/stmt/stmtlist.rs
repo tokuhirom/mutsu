@@ -613,7 +613,9 @@ fn stmt_list_inner(
                 // level (ADR-19959 §2.1, #20243).
                 if let Some(decl) = crate::ast::package_header::declaration(&stmt)
                     && !super::simple::in_package_body()
-                    && let Stmt::ClassDecl { name, .. } | Stmt::RoleDecl { name, .. } = decl
+                    && let Stmt::ClassDecl { name, .. }
+                    | Stmt::RoleDecl { name, .. }
+                    | Stmt::Package { name, .. } = decl
                 {
                     let action = matches!(decl, Stmt::ClassDecl { .. })
                         && crate::compile_time_loader::take_declarator_action(&name.resolve());
@@ -632,7 +634,7 @@ fn stmt_list_inner(
                         } | Stmt::RoleDecl {
                             is_lexical: true,
                             ..
-                        }
+                        } | Stmt::Package { is_my: true, .. }
                     );
                     let full = super::simple::statement_package().map_or_else(
                         || name.resolve().to_string(),
@@ -678,7 +680,8 @@ fn stmt_list_inner(
                     // outer one of its name.
                     if let Stmt::ClassDecl {
                         is_lexical: true, ..
-                    } = decl
+                    }
+                    | Stmt::Package { is_my: true, .. } = decl
                     {
                         super::simple::note_composed_lexical_type(
                             &name.resolve(),
