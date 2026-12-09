@@ -6476,3 +6476,25 @@ unreachable; their list had drifted too (it named `callwith`, which rakudo's
 No behaviour change. `.can` still lists fewer candidates than rakudo for a few
 names (`cando`, `raku`, `gist`, `WHY`): #20624.
 Test: `t/oo/method/code-can-method-rows.t`.
+
+### 9.233 Slice 6: a mixin's `can`/`does`/`isa` are `Mu`'s `MIXIN_SELF` rows (2026-12-09)
+
+`refactor/11276-mixin-self-rows` retires the three name arms of
+`dispatch_mixin_method_call` (`methods_mixin_dispatch.rs`): `can`, `does` and
+`isa` of a `Mixin` (a value with roles mixed in by `but`/`does`).
+
+- `RowFlags::MIXIN_SELF` marks a `Mu` row that answers a mixin as itself,
+  before the mixin dispatch delegates the call to the value the roles are
+  mixed into. `Mu.can`, `Mu.does` (`mu_late.rs`) and `Mu.isa`'s late row
+  (`mu_render_late.rs`) carry it.
+- `method_table::invoke_mixin_self` is the mixin dispatch's one question to
+  the table: `Mu`'s rows of the name at the call's arity that carry the flag.
+  It replaces the three arms at the same place in the dispatch order.
+- The arms' bodies are `Interpreter::mixin_can`/`mixin_does`/`mixin_isa`
+  (`methods_mixin_introspect.rs`, moved unchanged), which the three row
+  handlers call first for a mixin receiver. A mixin that reaches the rows
+  another way gets the same answer.
+
+No behaviour change. Test: `t/oo/mop/mixin-introspection-method-rows.t`.
+Finding filed: #20631 (`(42 but R).does("R")` and `(7 but Red).does(Red)`
+answer `True`; rakudo answers `False`).
