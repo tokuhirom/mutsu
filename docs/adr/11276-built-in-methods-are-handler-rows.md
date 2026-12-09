@@ -6476,3 +6476,25 @@ unreachable; their list had drifted too (it named `callwith`, which rakudo's
 No behaviour change. `.can` still lists fewer candidates than rakudo for a few
 names (`cando`, `raku`, `gist`, `WHY`): #20624.
 Test: `t/oo/method/code-can-method-rows.t`.
+
+### 9.231 Slice 6: a user `Exception` subclass reaches `Exception`'s rows (2026-12-09)
+
+`refactor/11276-exception-subclass-rows` retires the `method == "backtrace"`
+gate of the user-instance dispatch (`methods_instance_ops.rs`). The gate
+answered `.backtrace` from the instance's attribute for a class that only its
+MRO identifies as an exception (`class E is Exception`). The by-name owner
+lookup (`exception::answer`) never sees such a class, because its name is not
+`X::*` or `*Exception`.
+
+- `exception::subclass_answer` is `Exception`'s own row for a method, called
+  on the subclass instance. The call site checks three things first: the method
+  takes no argument, `Exception` has a pure row of that name
+  (`exception::exception_declares`), and the class declares no method of the
+  name. Only then does it walk the MRO (`value_is_exception_instance`).
+- The rendering names (`gist`/`Str`/`message`) are answered by the block above
+  the call site, so the lookup reaches `backtrace` only today. A future pure
+  `Exception` row reaches a user subclass with no new arm.
+
+No behaviour change. Test: `t/exceptions/exception-subclass-method-rows.t`.
+Finding filed: #20627 (`Exception.backtrace` on a type object answers
+`X::Method::NotFound`, not rakudo's `:D` invocant refusal).
