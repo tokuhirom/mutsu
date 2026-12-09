@@ -15374,8 +15374,12 @@ pub(crate) struct NamedParamBind {
     /// (e.g. `colour` for `:color(:$colour)`).
     pub(crate) alias_keys: Vec<String>,
     /// On a match, every `sub_signature` name is additionally bound to the
-    /// value: (bind name, its locals slot).
-    pub(crate) alias_binds: Vec<(String, Option<usize>)>,
+    /// value: (bind name, its locals slot, the bind name interned).
+    pub(crate) alias_binds: Vec<(String, Option<usize>, Symbol)>,
+    /// The parameter is a rename (`:color(:$colour)`, `:color($c)`): only the
+    /// `alias_binds` leaves are body variables, so the wrapper's own name
+    /// (`color`) is neither bound nor marked readonly -- the leaves are.
+    pub(crate) rename: bool,
     /// `outer_sub_signature` alias keys (sigils trimmed) that also match.
     pub(crate) outer_alias_keys: Vec<String>,
     /// The parameter declares a fast type (`Bool :$flag`): a supplied value is
@@ -16111,7 +16115,11 @@ impl CompiledFunction {
                     // with no further sub-signature is the real variable
                     // (`$millis`, or the `$a`/`$b` of a destructuring sig).
                     if sub_pd.sub_signature.is_none() {
-                        alias_binds.push((sub_pd.name.clone(), slot_of(&sub_pd.name)));
+                        alias_binds.push((
+                            sub_pd.name.clone(),
+                            slot_of(&sub_pd.name),
+                            Symbol::intern(&sub_pd.name),
+                        ));
                     }
                     if let Some(ref nested) = sub_pd.sub_signature {
                         worklist.extend(nested.iter());
@@ -16137,6 +16145,7 @@ impl CompiledFunction {
                 required: pd.required,
                 alias_keys,
                 alias_binds,
+                rename: pd.named_alias && pd.sub_signature.is_some(),
                 outer_alias_keys,
                 typed: pd.type_constraint.is_some() && fast.is_some(),
                 fill: fast.flatten(),

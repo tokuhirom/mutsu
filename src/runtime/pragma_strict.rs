@@ -82,6 +82,14 @@ impl Interpreter {
         true
     }
 
+    /// Whether `name` (the compiler's name) is a variable `no strict`
+    /// auto-declares when nothing declares it (see
+    /// [`Self::is_auto_declarable_name`]).
+    // Cost: O(n), n = length of `name`, for its interning.
+    pub(crate) fn is_no_strict_auto_name(name: &str) -> bool {
+        Self::is_auto_declarable_name(name, Symbol::intern(name))
+    }
+
     /// A user variable name `no strict` auto-declares: an identifier, after an
     /// optional `@`/`%` sigil, with no twigil, no package qualifier, and not a
     /// compiler-internal `__` temporary or the topic.

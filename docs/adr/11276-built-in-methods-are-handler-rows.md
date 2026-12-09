@@ -6926,6 +6926,23 @@ dynamic name and passes under Rakudo too.
 non-`IterationBuffer` argument where Rakudo throws a binding type check
 ([#20711](https://github.com/tokuhirom/mutsu/issues/20711)).
 
+### 9.250 Slice 6: no VM by-name gate for a Junction's `gist`/`raku` (2026-12-09)
+
+`refactor/11276-junction-render-gate`. Both method opcodes forced a
+`Junction` receiver's `gist` and `raku` past the native entry by name
+(`skip_native` for `gist | raku` on a junction or an itemized one), so the
+interpreter would render each eigenstate through its own method. `Junction`'s
+`gist` and `raku` are rows since §9.151, reached ahead of autothreading by
+`junction_own_method`, and no pure row answers them first, so the gate only
+re-routed a call to the answer the rows already give. Both copies
+(`vm_call_method_ops.rs`, `vm_call_method_mut_ops.rs`) are deleted, with the
+`is_junction_target` probe they alone read.
+
+Behaviour is unchanged, checked against Rakudo and pinned in
+`t/oo/method/junction-render-method-rows.t`: eigenstates with a user
+`gist`/`raku`, temporary and named receivers, a dynamic name, a `Nil`
+eigenstate, an itemized junction and a hot call site.
+
 ### 9.254 Slice 6: Exception's `Str`/`gist` need no VM intercept (2026-12-09)
 
 `refactor/11276-exception-str-message`. Both method opcodes intercepted
