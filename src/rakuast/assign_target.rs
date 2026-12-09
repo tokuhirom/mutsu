@@ -26,7 +26,16 @@ pub(crate) fn unwrap_grouped_lvalue(target: Expr) -> Expr {
 }
 
 pub(crate) fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
-    match unwrap_grouped_lvalue(target) {
+    let target = match temporized_lvalue(unwrap_grouped_lvalue(target)) {
+        Ok((save, lvalue)) => {
+            return Expr::desugar_block(vec![
+                save,
+                Stmt::Expr(assign_to_target_expr(lvalue, value)),
+            ]);
+        }
+        Err(target) => target,
+    };
+    match target {
         Expr::Var(name) => Expr::AssignExpr {
             name,
             expr: Box::new(value),
@@ -191,5 +200,60 @@ pub(crate) fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
             }
         }
         other => assignment_ro_expr(other, value),
+    }
+}
+
+/// The save and the lvalue of a parenthesized `temp`/`let` with nothing
+/// assigned (`(temp $x)`, `(temp @a)`, `(let %h<k>)`), which answers the
+/// container it saved: the statement to run first, and the variable or
+/// element an assignment to it then writes, as the statement form
+/// `temp $x += 2` lowers. Any other target comes back unchanged.
+// Cost: O(1).
+pub(crate) fn temporized_lvalue(target: Expr) -> Result<(Stmt, Expr), Expr> {
+    let Expr::DoStmt(stmt) = target else {
+        return Err(target);
+    };
+    match temporized_lvalue_of(&stmt) {
+        Some(lvalue) => Ok((*stmt, lvalue)),
+        None => Err(Expr::DoStmt(stmt)),
+    }
+}
+
+/// The variable or element a `temp`/`let` statement with nothing assigned
+/// saves, in its parsed (`Temporize`) or lowered (`Stmt::Let`) form.
+// Cost: O(1) besides cloning the element expression.
+pub(crate) fn temporized_lvalue_of(stmt: &Stmt) -> Option<Expr> {
+    use crate::ast::temporize::{Assigned, Target, variable_expr};
+    match stmt {
+        Stmt::Ast(node) => match node.as_ref() {
+            crate::ast::parsed::ParsedStmt::Temporize(t) if matches!(t.assigned, Assigned::No) => {
+                match &t.target {
+                    Target::Variable(name) if !name.starts_with('&') => Some(variable_expr(name)),
+                    Target::Element(element) => Some(element.clone()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        },
+        Stmt::Let {
+            name,
+            index,
+            value: None,
+            nested_lvalue: false,
+            undefine_first: false,
+            ..
+        } if !name.starts_with('&') => {
+            let var = variable_expr(name);
+            Some(match index {
+                None => var,
+                Some(index) => Expr::Index {
+                    is_positional: name.starts_with('@'),
+                    target: Box::new(var),
+                    index: index.clone(),
+                    spelling: Default::default(),
+                },
+            })
+        }
+        _ => None,
     }
 }

@@ -276,6 +276,7 @@ mod vm_trailing_sub_decl;
 pub(crate) mod vm_user_new_forward;
 pub(crate) mod vm_user_new_lane;
 pub(crate) use vm_operator_values::StrCmp;
+mod vm_cell_scalar_store;
 mod vm_compile_diagnostics;
 mod vm_concat_assign;
 mod vm_control_ops;

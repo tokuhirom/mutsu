@@ -812,6 +812,12 @@ impl Interpreter {
         if self.exec_set_local_scalar_fast(code, idx) {
             return Ok(());
         }
+        // The same store into a slot holding its variable's own cell (a
+        // `state $x`, a captured scalar): written through the cell, as the
+        // cascade's write-through branch does (`vm_cell_scalar_store.rs`).
+        if self.exec_set_local_cell_scalar_fast(code, idx)? {
+            return Ok(());
+        }
         if let Some(captured) = self.mainline_capture_at(code, idx as usize) {
             self.exec_set_local_op_hoisted(code, idx)?;
             self.follow_mainline_redeclaration(code, idx as usize, captured);

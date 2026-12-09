@@ -38,6 +38,9 @@ pub(crate) fn is_expression_target(target: &Expr) -> bool {
         | Expr::CallOn { .. }
         | Expr::DynamicMethodCall { .. }
         | Expr::ArrayLiteral(_) => true,
+        // `(temp $x) = 5`: assigns to what the `temp`/`let` saved
+        // (`assign_target::temporized_lvalue`).
+        Expr::DoStmt(stmt) => super::assign_target::temporized_lvalue_of(stmt).is_some(),
         // `@a[0]:v = 1`: the adverbs make the read a value, which refuses.
         Expr::Ast(node) => matches!(node.as_ref(), ParsedExpr::SubscriptAdverbs(_)),
         _ => false,
