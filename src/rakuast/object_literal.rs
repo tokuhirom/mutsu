@@ -9,12 +9,15 @@ use super::view::{leaf_field, unsupported};
 use super::{RakuAstClass, RakuAstNode};
 use crate::value::{RuntimeError, Value, ValueView};
 
-/// The node of `v`, the fallback of `view::view_literal`: an object is a
-/// `RakuAST::Literal` holding it, any other value is a conversion gap.
+/// The node of `v`, the fallback of `view::view_literal`: an object or a
+/// code value is a `RakuAST::Literal` holding it, any other value is a
+/// conversion gap.
 // Cost: O(1).
 pub(super) fn view_node(v: &Value) -> Result<RakuAstNode, RuntimeError> {
     match v.view() {
-        ValueView::Instance { .. } => Ok(RakuAstNode {
+        // So is a routine or block: a parse-time `BEGIN my &f = { ... }`
+        // leaves its value in the replay (ADR-20414).
+        ValueView::Instance { .. } | ValueView::Sub(_) | ValueView::Routine { .. } => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Literal,
             fields: vec![leaf_field(None, v.clone())],
