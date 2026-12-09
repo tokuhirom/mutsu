@@ -606,34 +606,43 @@ fn writes_regex(expr: &Expr) -> bool {
 /// The keys of a constant's value written as colon pairs -- `:a`, `(:a, :b)`,
 /// `|(:a, :b)` -- which an `is export(NAME)` trait reads as export tags, as
 /// rakudo does when it applies the trait at compile time. `None` for any
-/// other value.
+/// other value. Only these fixed shapes count, so no subtree is walked.
 // Cost: O(n), n = the pairs.
-fn colon_pair_keys(expr: &Expr) -> Option<Vec<String>> {
-    use crate::ast::BinaryForm;
+fn colon_pair_keys(mut expr: &Expr) -> Option<Vec<String>> {
     use crate::token_kind::TokenKind;
-    match expr {
-        Expr::Unary {
-            op: TokenKind::Pipe,
-            expr,
-            ..
-        }
-        | Expr::Grouped(expr) => colon_pair_keys(expr),
-        Expr::ArrayLiteral(items) if !items.is_empty() => {
-            let mut keys = Vec::with_capacity(items.len());
-            for item in items {
-                keys.extend(colon_pair_keys(item)?);
+    loop {
+        match expr {
+            Expr::Unary {
+                op: TokenKind::Pipe,
+                expr: inner,
+                ..
             }
-            Some(keys)
+            | Expr::Grouped(inner) => expr = inner,
+            _ => break,
         }
-        Expr::Binary {
-            left,
-            op: TokenKind::FatArrow,
-            form: BinaryForm::ColonPairTrue,
-            ..
-        } => match left.as_ref() {
-            Expr::Literal(key) => key.as_str().map(|k| vec![k.to_string()]),
-            _ => None,
-        },
-        _ => None,
     }
+    match expr {
+        Expr::ArrayLiteral(items) if !items.is_empty() => {
+            items.iter().map(colon_pair_key).collect()
+        }
+        _ => colon_pair_key(expr).map(|key| vec![key]),
+    }
+}
+
+/// The key of one `:name` colon pair.
+// Cost: O(1).
+fn colon_pair_key(expr: &Expr) -> Option<String> {
+    let Expr::Binary {
+        left,
+        op: crate::token_kind::TokenKind::FatArrow,
+        form: crate::ast::BinaryForm::ColonPairTrue,
+        ..
+    } = expr
+    else {
+        return None;
+    };
+    let Expr::Literal(key) = left.as_ref() else {
+        return None;
+    };
+    key.as_str().map(str::to_string)
 }
