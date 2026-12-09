@@ -52,3 +52,4 @@ plan 10;
     class L does R { }
     is L.e, 'eee', 'a role body\'s computed constant';
 }
+
