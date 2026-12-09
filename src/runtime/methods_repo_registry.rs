@@ -118,7 +118,7 @@ impl Interpreter {
     /// `FileSystem` repository joins as its directory, an `Installation` one
     /// as its `inst#` spec. A repository of another class cannot join the
     /// path-based chain.
-    // TODO: a user-defined `CompUnit::Repository` (`CompUnit::Repository::Mask`)
+    // TODO(#20604): a user-defined `CompUnit::Repository` (`CompUnit::Repository::Mask`)
     // needs a chain of repository objects, not of path specs, to be
     // consulted; until then it is refused rather than silently ignored.
     // Cost: O(1) plus the search path's registration.
