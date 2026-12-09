@@ -278,8 +278,10 @@ pub(in crate::parser) fn lexical_class_site_key(decl: &Stmt) -> Option<String> {
             is_lexical: true,
             decl_id,
             name_expr: None,
+            marks,
             ..
         } if *decl_id != 0
+            && marks.declarator.is_none()
             && super::statement_package().is_none()
             && !crate::qualified::is_qualified(*name) =>
         {

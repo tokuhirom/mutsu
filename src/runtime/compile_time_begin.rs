@@ -540,14 +540,8 @@ impl Interpreter {
                 stub_bindings.push((stub.clone(), previous));
             }
         }
-        // So are the parse-composed lexical classes it names, each bound to
-        // its declaration-site key.
         if (!nested || program_nested) && is_program_parse() {
-            for (name, key) in unit.lexical_types {
-                let package = Value::package(crate::symbol::Symbol::intern(key));
-                let previous = self.env.insert(name.clone(), package);
-                stub_bindings.push((name.clone(), previous));
-            }
+            self.bind_parse_lexical_types(unit.lexical_types, &mut stub_bindings);
         }
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
             if caller_unit {

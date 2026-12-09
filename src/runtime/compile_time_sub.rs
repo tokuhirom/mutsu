@@ -351,9 +351,19 @@ impl Interpreter {
         // body calls).
         let mut program: Vec<Stmt> = uses.to_vec();
         program.push(decl.clone());
-        let lexical_binding = lexical_site
-            .as_ref()
-            .map(|_| (name.resolve(), self.env.get(name.resolve().as_str()).cloned()));
+        // The name and its type-only key (`bind_lexical_type_keys`).
+        let lexical_binding: Vec<(String, Option<Value>)> = if lexical_site.is_some() {
+            let short = name.resolve();
+            [crate::term_names::lexical_type_key(&short), short]
+                .into_iter()
+                .map(|key| {
+                    let previous = self.env.get(key.as_str()).cloned();
+                    (key, previous)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let lowered = crate::rakuast::frontend::finish_composed_unit(program, &operators);
         let Ok(lowered) = lowered else {
             return false;
@@ -371,7 +381,7 @@ impl Interpreter {
             }
         };
         drop(suspended);
-        if let Some((bound, previous)) = lexical_binding {
+        for (bound, previous) in lexical_binding {
             match previous {
                 Some(previous) => {
                     self.env.insert(bound, previous);

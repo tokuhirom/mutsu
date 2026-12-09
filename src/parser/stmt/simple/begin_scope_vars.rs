@@ -311,7 +311,9 @@ pub(in crate::parser) fn code_arg_value(name: &str) -> Option<Value> {
 
 /// Note `name`, a lexical class the current scope's statement just declared,
 /// which the parse composed under the declaration-site key `site_key`
-/// (ADR-0047 D1): a parse-time `BEGIN` of this scope reaches it.
+/// (ADR-0047 D1): a parse-time `BEGIN` of this scope reaches it. An empty
+/// `site_key` notes one the parse did not compose, which hides an outer
+/// composed class of its name.
 // Cost: O(1) amortized.
 pub(in crate::parser) fn note_composed_lexical_type(name: &str, site_key: String) {
     SCOPES.with(|scopes| {
@@ -335,7 +337,8 @@ pub(in crate::parser) fn scope_lexical_types() -> Vec<(String, String)> {
         let mut out = Vec::new();
         for scope in scopes.iter().rev() {
             for (name, key) in scope.begin_scope_vars.types.iter().rev() {
-                if seen.insert(name.clone()) {
+                // An empty key is a lexical class the parse did not compose.
+                if seen.insert(name.clone()) && !key.is_empty() {
                     out.push((name.clone(), key.clone()));
                 }
             }
