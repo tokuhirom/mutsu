@@ -69,17 +69,6 @@ pub(super) static ROWS: &[MethodRow] = &[
     row0!("parts", parts_row),
     row0!("parent", parent_row, RowFlags::DEFINITE_MULTI),
     rown!("parent", 1, parent_row),
-    rown!("sibling", 1, sibling_row),
-    MethodRow {
-        owner: "IO::Path",
-        name: "add",
-        arity: 0,
-        handler: Handler::Narrow(add_row),
-        flags: RowFlags::ANY_ARGS
-            .or(RowFlags::SLURPY)
-            .or(RowFlags::DEFINITE),
-        named: &[],
-    },
     row0!("is-absolute", is_absolute_row),
     row0!("is-relative", is_relative_row),
     row0!("succ", succ_row, RowFlags::DEFINITE),
@@ -352,7 +341,7 @@ fn parent_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeErr
 
 /// `IO::Path.sibling($name)`: the path of `$name` in the same directory.
 // Cost: O(p + n), p = chars of the path, n = chars of the name.
-fn sibling_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(super) fn sibling_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
     let sibling_name = args.first().map(Value::to_string_value).unwrap_or_default();
     let (volume, dirname, _) = Interpreter::io_path_parts(&ctx.path);
@@ -372,7 +361,7 @@ fn sibling_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeEr
 /// `IO::Path.add(*@children)`: a lexical join of each child, flattened, onto
 /// the path. `.add(<bar baz>)` is `foo/bar/baz`, not `foo/bar baz`.
 // Cost: O(c * p), c = children after flattening, p = chars of the joined path.
-fn add_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(super) fn add_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
     let mut children = Vec::new();
     for value in args {

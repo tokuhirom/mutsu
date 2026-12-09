@@ -57,3 +57,28 @@ impl PathCtx {
 pub(super) fn joined_args(positional: &[Value], named: &[Value]) -> Vec<Value> {
     positional.iter().chain(named).cloned().collect()
 }
+
+/// The segments of an `add`/`child`/`sibling` call, an object among them
+/// replaced by the string its own `Str` answers (a `Str` that answers an
+/// object dies, as in Rakudo). An `IO::Path` segment stringifies natively.
+// Cost: O(a) plus one `Str` call per object segment, a = arguments.
+pub(super) fn str_segments(
+    interp: &mut Interpreter,
+    args: &[Value],
+) -> Result<Vec<Value>, crate::value::RuntimeError> {
+    let mut out = Vec::with_capacity(args.len());
+    for arg in args {
+        let inner = arg.descalarize();
+        let is_object = matches!(
+            inner.view(),
+            ValueView::Instance { .. } | ValueView::Mixin(..)
+        ) && !Interpreter::is_io_path_value(inner);
+        if is_object {
+            let answer = interp.call_method_with_values(inner.clone(), "Str", vec![])?;
+            out.push(Value::str(crate::runtime::unbox_str_answer(&answer)?));
+        } else {
+            out.push(arg.clone());
+        }
+    }
+    Ok(out)
+}

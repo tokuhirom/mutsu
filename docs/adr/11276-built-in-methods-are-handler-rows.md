@@ -6821,6 +6821,31 @@ value and keeps one `WHERE` per instance, pinned in
 `t/nativecall/nativecall-handle-repr-hot-call.t`. The addresses a native
 array's `WHERE` yields are the same before and after the change.
 
+### 9.247 Slice 6: `IO::Path`'s segment rows join an object by its `Str` (2026-12-09)
+
+`refactor/11276-io-path-object-segments`. `IO::Path.add`, `child` and
+`sibling` take an object segment through its own `Str` in Rakudo
+(`$path.add($obj)` is `$path.add($obj.Str)`). mutsu did that in a by-name arm
+of `call_method_with_values_inner` (`add | child | sibling` on an `IO::Path`
+with an instance argument), which resolved the strings and re-entered the
+dispatcher. The arm covered only the routes that reach that function: a call
+on a named receiver (`my $p = '/tmp'.IO; $p.add($obj)`) takes the VM's
+`CallMethodMut` path, found the pure `add` row by owner, and joined the
+object's default `Str`, `Seg<20>`, into the path.
+
+The three methods are interpreter rows now (`io_path_misc.rs`), with
+`ANY_ARGS | OBJECT_ARGS`, and `io_path_ctx::str_segments` resolves an object
+segment (an instance or a mixin that is not an `IO::Path`) through its `Str`
+before the lexical join, which stays the one implementation
+(`io_path_lexical::add_row`/`sibling_row`, `Interpreter::io_path_child`). The
+arm and its `io_path_segment_needs_str` probe are deleted, and the row file
+`io_path_lexical.rs` drops to the pure rows it was named for.
+
+**Behaviour change** toward Rakudo: an object segment on a named receiver is
+joined by its `Str` (`/tmp/seg`, was `/tmp/Seg<20>`). Pinned, with the other
+routes and a `Str` that answers an object (dies), in
+`t/io/io-path-object-segment-rows.t`, which passes under Rakudo too.
+
 ### 9.246 Slice 6: the early late-row walk is named by a row flag (2026-12-09)
 
 `refactor/11276-early-late-rows-flag`. `dispatch_method_by_name_1` walks the
