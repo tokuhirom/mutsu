@@ -128,6 +128,24 @@ pub(super) fn parse(mut rest: &str) -> PResult<'_, Header> {
                 };
                 let (r, _) = ws(r)?;
                 rest = r;
+            } else if r.starts_with('[') {
+                // A parameterized parent type: `role R is Hash[Str, Int]`,
+                // read as a `does` clause reads `Role[...]`.
+                let (r, bracket_suffix) = parse_optional_bracket_suffix(r)?;
+                let args = super::class_decl::parse_bracket_arg_exprs(bracket_suffix);
+                let full_name = format!("{trait_name}{bracket_suffix}");
+                if let Some(args) = &args {
+                    parent_args.push((full_name.clone(), args.clone()));
+                }
+                super::class_decl::note_parent(
+                    &mut written,
+                    ParentKind::Is,
+                    &full_name,
+                    &parent_args,
+                );
+                parent_roles.push((full_name, args, true));
+                let (r, _) = ws(r)?;
+                rest = r;
             } else {
                 // Unknown trait (e.g. `ctype`, which has no dedicated field
                 // on RoleDecl either) — record name + argument via
