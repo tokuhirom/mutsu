@@ -228,11 +228,25 @@ impl Interpreter {
             return None;
         };
         let key = name.resolve().to_string();
-        let variants: Vec<(String, EnumValue)> = variants
-            .iter()
-            .enumerate()
-            .map(|(index, (variant, _))| (variant.clone(), EnumValue::Int(index as i64)))
-            .collect();
+        // Numbered as the run-time registration numbers them: a literal
+        // value is the variant's own, and the others count on from it.
+        let mut numbering = crate::runtime::enum_auto_value::EnumAutoValues::default();
+        let mut made: Vec<(String, EnumValue)> = Vec::with_capacity(variants.len());
+        for (variant, value) in variants {
+            let value = match value {
+                None => numbering.auto(),
+                Some(crate::ast::Expr::Literal(literal)) => numbering.given(literal)?,
+                Some(_) => return None,
+            };
+            made.push((variant.clone(), value));
+        }
+        // An enum of integers and strings is an error the run reports.
+        let has_int = made.iter().any(|(_, v)| matches!(v, EnumValue::Int(_)));
+        let has_str = made.iter().any(|(_, v)| matches!(v, EnumValue::Str(_)));
+        if has_int && has_str {
+            return None;
+        }
+        let variants = made;
         if let Some(known) = self.registry().enum_types.get(&key) {
             return (*known == variants).then_some(key);
         }

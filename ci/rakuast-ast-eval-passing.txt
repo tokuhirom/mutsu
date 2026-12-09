@@ -1891,6 +1891,7 @@ t/control/begin-current-scope-nested-block.t
 t/control/begin-forward-call-undeclared.t
 t/control/begin-in-value-position.t
 t/control/begin-lift-names-inner-type-with-body.t
+t/control/begin-my-enum-explicit-values.t
 t/control/begin-nested-block.t
 t/control/begin-nested-container-shared-static.t
 t/control/begin-phaser-begintime.t

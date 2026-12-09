@@ -51,11 +51,12 @@ pub(in crate::parser) fn note_lexical_enum(decl: &Stmt) {
 }
 
 /// The name of `decl` when it is a `my enum` the parse makes: named and
-/// unqualified, outside any package, with auto-numbered values, no base
-/// type, no role and not exported, so its content is known without running
-/// code. The program's parse only (the loader checks that).
-// TODO: an enum with explicit or computed values, a base type or a role,
-// and one in a package body.
+/// unqualified, outside any package, with auto-numbered or literal integer
+/// or string values, no base type, no role and not exported, so its content
+/// is known without running code. The program's parse only (the loader
+/// checks that).
+// TODO: an enum with computed values, a base type or a role, and one in a
+// package body.
 // Cost: O(v), v = the enum's variants.
 fn lexical_enum_name(decl: &Stmt) -> Option<String> {
     let Stmt::EnumDecl {
@@ -76,9 +77,21 @@ fn lexical_enum_name(decl: &Stmt) -> Option<String> {
         && !crate::qualified::is_qualified_str(&name)
         && roles.is_empty()
         && !matches!(variant_form, EnumVariantForm::Computed)
-        && variants
-            .iter()
-            .all(|(variant, value)| value.is_none() && variant != "__DYNAMIC__");
+        && variants.iter().all(|(variant, value)| {
+            variant != "__DYNAMIC__"
+                && value.as_ref().is_none_or(|value| {
+                    matches!(
+                        value,
+                        crate::ast::Expr::Literal(literal)
+                            if matches!(
+                                literal.view(),
+                                crate::value::ValueView::Int(_)
+                                    | crate::value::ValueView::Str(_)
+                                    | crate::value::ValueView::Bool(_)
+                            )
+                    )
+                })
+        });
     let placed = !super::in_package_body()
         && super::statement_package().is_none()
         && !crate::parser::in_fragment_parse()
