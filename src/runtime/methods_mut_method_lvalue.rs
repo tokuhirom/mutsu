@@ -210,7 +210,9 @@ impl Interpreter {
         // `is rw` method (`$headers.Content-Type.charset = 'x'`, where
         // `Content-Type` hands back `return-rw Proxy.new(...)`) is FETCHed, and
         // the assignment goes through the method of the value it yields.
-        let target = if target.is_proxy_value() {
+        // A `.VAR` Proxy (`$a.VAR.history = ()` on a Proxy subclass) is the
+        // Proxy object itself, not a container: it is not FETCHed.
+        let target = if target.is_proxy_value() && !target.is_proxy_var_object() {
             self.auto_fetch_proxy(&target)?
         } else {
             target
