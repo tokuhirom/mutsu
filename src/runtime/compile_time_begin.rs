@@ -244,12 +244,13 @@ impl Interpreter {
         };
         // A `sub` of a scope around a program's nested one, the innermost
         // binding of its name: installed for the run only (#20166).
-        let scope_sub_decl = |name: &str| {
+        let scope_sub = |name: &str| {
             program_nested
-                .then(|| unit.scope_subs.iter().find(|(known, _)| known == name))
+                .then(|| unit.scope_subs.iter().find(|(known, _, _)| known == name))
                 .flatten()
-                .map(|(_, decl)| decl)
+                .map(|(_, decl, visible)| (decl, visible))
         };
+        let scope_sub_decl = |name: &str| scope_sub(name).map(|(decl, _)| decl);
         let body_sub = |name: &str| scope_sub_decl(name).is_some() || unit_sub(name);
         // What a unit routine it calls reaches: the unit's top-level
         // variables, never those of the scopes around a nested `BEGIN`.
@@ -370,6 +371,9 @@ impl Interpreter {
         // too. One the install does not take keeps the `BEGIN` in the
         // prologue.
         let mut pad_vars: Vec<String> = closed.unit_vars.clone();
+        // The scope variables a scope's `sub` it calls reaches: that routine
+        // closes over the variable's cell, so a scalar is bound in one too.
+        let mut routine_copies: Vec<String> = Vec::new();
         let mut routines: Vec<(Stmt, Vec<Stmt>)> = Vec::new();
         // Each with whether a scope's `sub` may be meant: a name the body or
         // a scope's `sub` calls, not one a unit routine calls.
@@ -394,6 +398,11 @@ impl Interpreter {
             }
             seen.push((name.clone(), scoped));
             let scope_decl = scoped.then(|| scope_sub_decl(&name)).flatten();
+            // The scope variables a scope's `sub` sees as the `BEGIN` does.
+            let sees: &[String] = scoped.then(|| scope_sub(&name)).flatten().map_or(&[], |(_, visible)| visible);
+            let scope_sub_var = |var: &str| {
+                sub_unit_var(var) || (sees.iter().any(|seen| seen == var) && unit_var(var))
+            };
             let decl = match scope_decl {
                 Some(decl) => decl,
                 None => match unit.subs.iter().find(|(known, _)| known.resolve() == name) {
@@ -409,7 +418,7 @@ impl Interpreter {
                 if !scope_routines.contains(&name) {
                     scope_routines.push(name.clone());
                 }
-                Self::analyze_parse_time_sub(decl, &sub_unit_var, &body_sub)
+                Self::analyze_parse_time_sub(decl, &scope_sub_var, &body_sub)
             } else {
                 Self::analyze_parse_time_sub(decl, &sub_unit_var, &unit_sub)
             };
@@ -421,7 +430,15 @@ impl Interpreter {
                 // The run binds one variable per name: a unit variable the
                 // routine reaches that a scope around a nested `BEGIN`
                 // shadows would be that scope's copy.
-                if program_nested && (unit.inner_names.contains(&var) || declares_run.contains(&var)) {
+                // One a scope's `sub` sees as the `BEGIN` does is that copy.
+                let seen_alike = scope_decl.is_some() && sees.contains(&var);
+                if seen_alike && !routine_copies.contains(&var) {
+                    routine_copies.push(var.clone());
+                }
+                if program_nested
+                    && !seen_alike
+                    && (unit.inner_names.contains(&var) || declares_run.contains(&var))
+                {
                     return not_taken(format!(
                         "the unit routine {name} reaches {var}, which a scope around it shadows"
                     ));
@@ -485,6 +502,7 @@ impl Interpreter {
             return not_taken("a closure keeps a parse-time copy of a block variable");
         }
         let mut stash_aliases: Vec<(String, Option<Value>)> = Vec::new();
+        let mut wrapped: Vec<String> = Vec::new();
         let saved: Vec<(String, Option<Value>)> = pad_vars
             .iter()
             .map(|name| {
@@ -543,7 +561,13 @@ impl Interpreter {
                 // or makes reaches the variable through the cell, so its
                 // element store is made in the pad's node, not in a copy of
                 // its own (#20485). The cell comes off again after the run.
+                // So is a scalar copy a scope's `sub` reaches: the routine
+                // the run installs writes through the cell, which the
+                // `BEGIN`'s own code reads.
                 let start = if name.starts_with(['@', '%']) && !start.is_container_ref() {
+                    Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(start)))
+                } else if routine_copies.contains(name) && !start.is_container_ref() {
+                    wrapped.push(name.clone());
                     Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(start)))
                 } else {
                     start
@@ -733,7 +757,7 @@ impl Interpreter {
                 None => self.env.remove(&name),
             };
             let value = value.unwrap_or(Value::NIL);
-            let value = if name.starts_with(['@', '%']) && value.is_container_ref() {
+            let value = if (name.starts_with(['@', '%']) || wrapped.contains(&name)) && value.is_container_ref() {
                 value.deref_container()
             } else {
                 value
