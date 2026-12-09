@@ -5,10 +5,10 @@
 //! Rakudo's `Setty.Str` calls each element's `Str`, and `Baggy.Str`,
 //! `Mixy.Str` and every `.gist` call each element's `gist`.
 //!
-//! The same mechanism as `list_element_stringify.rs`: the object elements are
-//! resolved in place -- each replaced by the string its class dispatches --
-//! and the rebuilt quant hash goes to the same pure renderer. A plain `Str`
-//! element renders bare in both `Str` and `gist`, so the substitution is exact.
+//! The object elements are rendered by what their class dispatches, and the
+//! layout is the pure renderers' own (`value::quanthash_render`), handed those
+//! texts per element. The quant hash is not rebuilt around the strings: two
+//! distinct elements that render alike would merge into one weighted entry.
 
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -45,9 +45,12 @@ impl crate::Interpreter {
         }
     }
 
-    /// Replace every object element of a quant hash by the string its class's
-    /// `Str`/`gist` dispatches. Anything else is returned unchanged.
-    // Cost: O(n) element-method calls, n = elements.
+    /// The `Str`/`Stringy` or `gist` text of a quant hash, each object element
+    /// rendered by what its class's `Str`/`gist` dispatches and every other
+    /// element by its own text. A value that needs no dispatch is returned
+    /// unchanged. The layout is the pure renderers' (`value::quanthash_render`),
+    /// so two distinct elements that render alike stay two entries.
+    // Cost: O(n log n), n = elements, plus one method call per object element.
     pub(crate) fn resolve_quanthash_element_stringifiers(
         &mut self,
         value: &Value,
@@ -57,66 +60,33 @@ impl crate::Interpreter {
             return Ok(value.clone());
         }
         let call = Self::quanthash_element_method(value, method);
-        match value.view() {
-            ValueView::Set(data, is_mut) => {
-                let mut rebuilt = crate::value::SetData::clone(&data);
-                let keys: Vec<String> = data.iter().cloned().collect();
-                for k in keys {
-                    let typed = data.typed_key(&k);
-                    if !is_object_element(&typed) {
-                        continue;
-                    }
-                    let new_key = self.element_str_key(typed, call)?;
-                    rebuilt.elements.remove(&k);
-                    if let Some(o) = rebuilt.original_keys.as_mut() {
-                        o.remove(&k);
-                    }
-                    rebuilt.elements.insert(new_key);
-                }
-                Ok(Value::set_parts(crate::gc::Gc::new(rebuilt), is_mut))
+        let mut rendered: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        let elements: Vec<(String, Value)> = match value.view() {
+            ValueView::Set(s, _) => s.iter().map(|k| (k.clone(), s.typed_key(k))).collect(),
+            ValueView::Bag(b, _) => b.keys().map(|k| (k.clone(), b.typed_key(k))).collect(),
+            ValueView::Mix(m, _) => m.keys().map(|k| (k.clone(), m.typed_key(k))).collect(),
+            _ => Vec::new(),
+        };
+        for (key, typed) in elements {
+            if is_object_element(&typed) {
+                let s = self.call_method_with_values_unviewed(typed, call, vec![])?;
+                rendered.insert(key, s.to_string_value());
             }
-            ValueView::Bag(data, is_mut) => {
-                let mut rebuilt = crate::value::BagData::clone(&data);
-                let keys: Vec<String> = data.keys().cloned().collect();
-                for k in keys {
-                    let typed = data.typed_key(&k);
-                    if !is_object_element(&typed) {
-                        continue;
-                    }
-                    let new_key = self.element_str_key(typed, call)?;
-                    let n = rebuilt.counts.remove(&k).unwrap_or_default();
-                    if let Some(o) = rebuilt.original_keys.as_mut() {
-                        o.remove(&k);
-                    }
-                    *rebuilt.counts.entry(new_key).or_default() += n;
-                }
-                Ok(Value::bag_parts(crate::gc::Gc::new(rebuilt), is_mut))
-            }
-            ValueView::Mix(data, is_mut) => {
-                let mut rebuilt = crate::value::MixData::clone(&data);
-                let keys: Vec<String> = data.keys().cloned().collect();
-                for k in keys {
-                    let typed = data.typed_key(&k);
-                    if !is_object_element(&typed) {
-                        continue;
-                    }
-                    let new_key = self.element_str_key(typed, call)?;
-                    let w = rebuilt.weights.remove(&k).unwrap_or_default();
-                    if let Some(o) = rebuilt.original_keys.as_mut() {
-                        o.remove(&k);
-                    }
-                    let e = rebuilt.weights.entry(new_key).or_default();
-                    *e = crate::builtins::mix_weight::add(e.clone(), w);
-                }
-                Ok(Value::mix_parts(crate::gc::Gc::new(rebuilt), is_mut))
-            }
-            _ => Ok(value.clone()),
         }
-    }
-
-    /// The store key of a plain `Str` element holding `elem.<call>()`.
-    fn element_str_key(&mut self, elem: Value, call: &str) -> Result<String, RuntimeError> {
-        let s = self.call_method_with_values_unviewed(elem, call, vec![])?;
-        Ok(format!("Str|{}", s.to_string_value()))
+        let text = if method == "gist" {
+            crate::value::quanthash_render::quanthash_gist_with(value, None, &mut |k, v| {
+                rendered
+                    .get(k)
+                    .cloned()
+                    .unwrap_or_else(|| crate::value::gist::gist_value(v))
+            })
+        } else {
+            let default = crate::value::quanthash_render::default_str_elem(value);
+            crate::value::quanthash_render::quanthash_str_with(value, &mut |k, v| {
+                rendered.get(k).cloned().unwrap_or_else(|| default(k, v))
+            })
+        };
+        Ok(text.map_or_else(|| value.clone(), Value::str))
     }
 }

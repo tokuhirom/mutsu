@@ -1,6 +1,5 @@
 use crate::value::AttrMap;
 use crate::value::{Value, ValueMap, ValueView};
-use num_bigint::BigInt;
 
 /// Depth cap for the dispatch probes. Cycles are caught by container
 /// identity (below); this only keeps a pathologically deep structure from
@@ -144,67 +143,11 @@ pub(crate) fn setbagmix_gist(value: &Value) -> Option<String> {
 /// `but`-mixed quanthash: the role belongs in the name (`Set+{R}(a)`), and only
 /// the caller holding the `Mixin` value knows it.
 pub(crate) fn setbagmix_gist_named(value: &Value, type_override: Option<&str>) -> Option<String> {
-    match value.view() {
-        ValueView::Set(s, mutable) => {
-            let type_name = type_override.unwrap_or(if mutable { "SetHash" } else { "Set" });
-            let ptr = crate::gc::Gc::as_ptr(&s) as usize;
-            let inner = crate::value::with_quanthash_render_guard(ptr, || {
-                let mut keys: Vec<&String> = s.iter().collect();
-                keys.sort();
-                // Render each element via its original type's gist (so a Pair element
-                // is `a => 1`, not the internal `a\t1` string key); a plain Str/Int
-                // element gists bare, identical to the raw key.
-                keys.iter()
-                    .map(|k| gist_value(&s.typed_key(k)))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .unwrap_or_else(|| "...".to_string());
-            Some(format!("{}({})", type_name, inner))
-        }
-        ValueView::Bag(b, mutable) => {
-            let type_name = type_override.unwrap_or(if mutable { "BagHash" } else { "Bag" });
-            let ptr = crate::gc::Gc::as_ptr(&b) as usize;
-            let inner = crate::value::with_quanthash_render_guard(ptr, || {
-                let mut keys: Vec<(&String, &BigInt)> = b.iter().collect();
-                keys.sort_by_key(|(k, _)| (*k).clone());
-                keys.iter()
-                    .map(|(k, v)| {
-                        let key = gist_value(&b.typed_key(k));
-                        if **v == BigInt::from(1) {
-                            key
-                        } else {
-                            format!("{}({})", key, v)
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .unwrap_or_else(|| "...".to_string());
-            Some(format!("{}({})", type_name, inner))
-        }
-        ValueView::Mix(m, mutable) => {
-            let type_name = type_override.unwrap_or(if mutable { "MixHash" } else { "Mix" });
-            let ptr = crate::gc::Gc::as_ptr(&m) as usize;
-            let inner = crate::value::with_quanthash_render_guard(ptr, || {
-                let mut keys: Vec<(&String, &crate::value::MixWeight)> = m.iter().collect();
-                keys.sort_by_key(|(k, _)| (*k).clone());
-                keys.iter()
-                    .map(|(k, v)| {
-                        let key = gist_value(&m.typed_key(k));
-                        match crate::value::mix_weight_render((**v).clone()) {
-                            Some(w) => format!("{}({})", key, w),
-                            None => key,
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .unwrap_or_else(|| "...".to_string());
-            Some(format!("{}({})", type_name, inner))
-        }
-        _ => None,
-    }
+    // Render each element via its original type's gist (so a Pair element is
+    // `a => 1`, not the internal `a\t1` string key).
+    crate::value::quanthash_render::quanthash_gist_with(value, type_override, &mut |_, v| {
+        gist_value(v)
+    })
 }
 
 /// Rakudo caps an aggregate's gist at its first 100 elements, then appends

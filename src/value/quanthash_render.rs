@@ -1,0 +1,131 @@
+//! The `Str` and `gist` text of a `Set`/`Bag`/`Mix` (and their mutable
+//! `*Hash` forms), with the rendering of each element supplied by the caller.
+//!
+//! The pure renderers (`Value::to_string_value`, `gist::setbagmix_gist_named`)
+//! render an element by its value's own text; the interpreter renders an
+//! object element through the element class's `Str`/`gist`
+//! (`runtime/quanthash_element_stringify.rs`). Both go through these
+//! functions, so the layout (order, weights, the type wrapper) has one
+//! implementation and two distinct elements stay two entries even when they
+//! render alike (`bag(E.new, E.new).Str` is `e e`, not `e(2)`).
+
+use crate::value::with_quanthash_render_guard;
+use super::{Value, ValueView};
+use num_bigint::BigInt;
+
+/// Renders one element: its store key and its typed value.
+pub(crate) type ElemRender<'a> = &'a mut dyn FnMut(&str, &Value) -> String;
+
+/// `Set.Str` / `Bag.Str` / `Mix.Str`: the rendered elements sorted by their
+/// text and joined by spaces, a `Bag`'s or `Mix`'s with its weight when that
+/// is not 1 (`a(2) b`). `None` for any other value.
+// Cost: O(n log n), n = elements, plus the element renders.
+pub(crate) fn quanthash_str_with(value: &Value, elem: ElemRender<'_>) -> Option<String> {
+    let text = match value.view() {
+        ValueView::Set(s, _) => {
+            with_quanthash_render_guard(crate::gc::Gc::as_ptr(&s) as usize, || {
+                let mut keys: Vec<String> = s.iter().map(|k| elem(k, &s.typed_key(k))).collect();
+                keys.sort();
+                keys.join(" ")
+            })
+        }
+        ValueView::Bag(b, _) => {
+            with_quanthash_render_guard(crate::gc::Gc::as_ptr(&b) as usize, || {
+                let mut keys: Vec<(String, &BigInt)> =
+                    b.iter().map(|(k, v)| (elem(k, &b.typed_key(k)), v)).collect();
+                keys.sort_by(|a, b| a.0.cmp(&b.0));
+                join_weighted(keys.into_iter().map(|(k, v)| {
+                    let weight = (*v != BigInt::from(1)).then(|| v.to_string());
+                    (k, weight)
+                }))
+            })
+        }
+        ValueView::Mix(m, _) => {
+            with_quanthash_render_guard(crate::gc::Gc::as_ptr(&m) as usize, || {
+                let mut keys: Vec<(String, &crate::value::MixWeight)> =
+                    m.iter().map(|(k, v)| (elem(k, &m.typed_key(k)), v)).collect();
+                keys.sort_by(|a, b| a.0.cmp(&b.0));
+                join_weighted(
+                    keys.into_iter()
+                        .map(|(k, v)| (k, crate::value::mix_weight_render(v.clone()))),
+                )
+            })
+        }
+        _ => return None,
+    };
+    Some(text.unwrap_or_else(|| "...".to_string()))
+}
+
+/// `Set.gist` / `Bag.gist` / `Mix.gist`: `Set(a b)`, `Bag(a b(2))`,
+/// `Mix(a(1.5) b)`, the elements in store-key order. `type_override` names a
+/// `but`-mixed quant hash (`Set+{R}(a)`). `None` for any other value.
+// Cost: O(n log n), n = elements, plus the element renders.
+pub(crate) fn quanthash_gist_with(
+    value: &Value,
+    type_override: Option<&str>,
+    elem: ElemRender<'_>,
+) -> Option<String> {
+    let (type_name, inner) = match value.view() {
+        ValueView::Set(s, mutable) => (
+            if mutable { "SetHash" } else { "Set" },
+            with_quanthash_render_guard(crate::gc::Gc::as_ptr(&s) as usize, || {
+                let mut keys: Vec<&String> = s.iter().collect();
+                keys.sort();
+                keys.iter()
+                    .map(|k| elem(k, &s.typed_key(k)))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }),
+        ),
+        ValueView::Bag(b, mutable) => (
+            if mutable { "BagHash" } else { "Bag" },
+            with_quanthash_render_guard(crate::gc::Gc::as_ptr(&b) as usize, || {
+                let mut keys: Vec<(&String, &BigInt)> = b.iter().collect();
+                keys.sort_by(|a, b| a.0.cmp(b.0));
+                join_weighted(keys.into_iter().map(|(k, v)| {
+                    let weight = (*v != BigInt::from(1)).then(|| v.to_string());
+                    (elem(k, &b.typed_key(k)), weight)
+                }))
+            }),
+        ),
+        ValueView::Mix(m, mutable) => (
+            if mutable { "MixHash" } else { "Mix" },
+            with_quanthash_render_guard(crate::gc::Gc::as_ptr(&m) as usize, || {
+                let mut keys: Vec<(&String, &crate::value::MixWeight)> = m.iter().collect();
+                keys.sort_by(|a, b| a.0.cmp(b.0));
+                join_weighted(keys.into_iter().map(|(k, v)| {
+                    (
+                        elem(k, &m.typed_key(k)),
+                        crate::value::mix_weight_render(v.clone()),
+                    )
+                }))
+            }),
+        ),
+        _ => return None,
+    };
+    let inner = inner.unwrap_or_else(|| "...".to_string());
+    Some(format!("{}({})", type_override.unwrap_or(type_name), inner))
+}
+
+/// The pure render of an element in a quant hash's `Str`: a `Set`'s element by
+/// its `Str`, a `Bag`'s or `Mix`'s by its `gist` (Rakudo's `Setty.Str` and
+/// `Baggy.Str`).
+// Cost: O(1) to choose, plus the element's own rendering.
+pub(crate) fn default_str_elem(value: &Value) -> fn(&str, &Value) -> String {
+    if matches!(value.view(), ValueView::Set(..)) {
+        |_, v| v.to_string_value()
+    } else {
+        |_, v| super::gist::gist_value(v)
+    }
+}
+
+// Cost: O(n), n = total chars.
+fn join_weighted(items: impl Iterator<Item = (String, Option<String>)>) -> String {
+    items
+        .map(|(key, weight)| match weight {
+            Some(w) => format!("{key}({w})"),
+            None => key,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
