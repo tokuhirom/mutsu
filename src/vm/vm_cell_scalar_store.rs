@@ -1,0 +1,111 @@
+//! The plain `$x = <scalar>` store into a slot that holds its variable's own
+//! `ContainerRef` cell (#7573).
+//!
+//! A `state $x` (named or the anonymous `$`) and a scalar a closure captured
+//! both live in a cell, and the slot holds that cell. The scalar-store fast
+//! path (`exec_set_local_scalar_fast`) only serves a slot holding a plain
+//! value, so every such store ran the whole `exec_set_local_op_inner`
+//! cascade -- ~2,200 instructions to reach the one branch that matters for it,
+//! the write through the cell. `sub foo { $ = 42 }; for ^N { $ = foo }`
+//! (roast S04-declarations/state.t) paid that twice per iteration.
+//!
+//! [`Interpreter::exec_set_local_cell_scalar_fast`] answers that store with
+//! the same decisions the cascade makes for it, asked of the same predicates
+//! the plain fast path asks, and declines everything else.
+use super::*;
+
+impl Interpreter {
+    /// The descriptor of a slot whose plain stores this lane may serve: a
+    /// plain scalar lexical (`BindingFlags::simple_scalar_local`), or the
+    /// compiler-named slot of an anonymous `state` scalar (`$ = ...`,
+    /// `__ANON_STATE#<n>__`). The anonymous name is kept off the plain lane
+    /// only because its slot never holds a plain value; the name-derived
+    /// branches of the cascade that exclude `__ANON` names act on `@`/`%`
+    /// containers, which this lane never sees.
+    // Cost: O(1).
+    #[inline]
+    fn cell_scalar_store_desc(
+        code: &CompiledCode,
+        idx: usize,
+    ) -> Option<&crate::binding_desc::BindingDesc> {
+        code.simple_scalar_local_desc(idx).or_else(|| {
+            code.locals
+                .get(idx)
+                .is_some_and(|name| name.starts_with(crate::ast::ANON_SCALAR_PARAM))
+                .then(|| code.binding_descs.get(idx))
+                .flatten()
+        })
+    }
+
+    /// `SetLocal`'s store into a slot holding a plain (non-itemized)
+    /// `ContainerRef` cell, for an inert scalar payload: write the value
+    /// through the cell, exactly as the general store's "write through
+    /// ContainerRef" branch does, without the cascade that precedes it.
+    ///
+    /// Returns `Ok(false)`, having consumed nothing, whenever any of the
+    /// cascade's earlier branches could act on this store:
+    /// - a pending bind/declaration/constant flavour, or any metadata lane the
+    ///   plain fast path also refuses (the shared
+    ///   `set_local_scalar_metadata_lanes_clear` list);
+    /// - a type constraint the slot's name might carry (the cell's own
+    ///   constraint is checked by `coerce_container_cell_store`, as the
+    ///   cascade does);
+    /// - a payload that is not inert (an aggregate to itemize, a Proxy to
+    ///   fetch, a lazy value, `Nil` and its default);
+    /// - an itemized holder (an `=` value share, replaced rather than written
+    ///   through), or a cell whose content is itself a cell, Proxy or deferred
+    ///   hash entry (the nested-alias and `STORE` branches);
+    /// - a same-named cell or Proxy in this frame's env overlay that the
+    ///   cascade would adopt.
+    // Cost: O(1).
+    pub(super) fn exec_set_local_cell_scalar_fast(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+    ) -> Result<bool, RuntimeError> {
+        let idx = idx as usize;
+        let Some(desc) = Self::cell_scalar_store_desc(code, idx) else {
+            return Ok(false);
+        };
+        if !self.mark_ctx.store_flags_clear()
+            || !self.set_local_scalar_metadata_lanes_clear(code, idx, desc)
+            || Self::slot_type_constraint_possible(code, idx)
+        {
+            return Ok(false);
+        }
+        if !self
+            .stack
+            .last()
+            .is_some_and(|v| v.is_plain_scalar_store_payload() && v.is_inert_scalar_store_payload())
+        {
+            return Ok(false);
+        }
+        let Some(slot) = self.locals.get(idx) else {
+            return Ok(false);
+        };
+        if slot.container_ref_is_itemized() {
+            return Ok(false);
+        }
+        let ValueView::ContainerRef(arc) = slot.view() else {
+            return Ok(false);
+        };
+        if !arc.load().is_plain_scalar_store_slot() {
+            return Ok(false);
+        }
+        // The overlay probe of the plain fast path, for the same reason.
+        let overlay_hit = match code.locals_sym.get(idx).copied() {
+            Some(sym) => self.env().overlay_get_sym(sym),
+            None => self.env().overlay_get(&code.locals[idx]),
+        };
+        if overlay_hit.is_some_and(|v| v.is_container_ref() || v.is_proxy_value()) {
+            return Ok(false);
+        }
+        // -- committed: from here the store cannot fall back --
+        let arc = arc.clone();
+        let v = self.stack.pop().unwrap_or(Value::NIL);
+        let v = self.coerce_container_cell_store(&arc, v)?;
+        Value::store_through_cell(&arc, &v);
+        self.flush_local_to_env(code, idx);
+        Ok(true)
+    }
+}
