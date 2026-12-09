@@ -188,7 +188,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     // count that is a `Callable` or a `Whatever` (§9.186).
     // `tail` declares no adverb, so a named argument is ignored
     // (`(1, 2, 3).tail(:zzz)` is 3).
-    twin!("tail", TWIN_DECLARED, |interp, target, args| {
+    twin!("tail", TWIN_DECLARED.or(RowFlags::MRO_EARLY), |interp, target, args| {
         let counts: Vec<Value> = args
             .into_iter()
             .filter(|arg| !arg.is_string_pair_value())
@@ -205,7 +205,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         Some(interp.dispatch_tail(target, &counts))
     }),
     // `head(&callable)` / `head(*)` of a finite list (§9.186).
-    twin!("head", TWIN, |interp, target, args| {
+    twin!("head", TWIN.or(RowFlags::MRO_EARLY), |interp, target, args| {
         match args.as_slice() {
             // `Any.head(&callable)` is `self.list.head(&callable)` too: an
             // instance counts from the end of its own list, not of itself
@@ -259,7 +259,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     }),
     // `fmt` with a `Format` object, or over elements whose `.Str`/`.Numeric`
     // is user code, which the pure rows decline (§9.187).
-    twin!("fmt", TWIN_DECLARED, |interp, target, args| interp
+    twin!("fmt", TWIN_DECLARED.or(RowFlags::MRO_EARLY), |interp, target, args| interp
         .dispatch_fmt_with_format(&target, &args)
         .or_else(
             || interp.dispatch_fmt_with_user_coercion(&target, &args)
@@ -271,7 +271,9 @@ pub(super) static ROWS: &[MethodRow] = &[
     twin!(
         "Mu",
         "Capture",
-        TWIN_NULLARY.or(RowFlags::PREEMPTS_PURE),
+        TWIN_NULLARY
+            .or(RowFlags::PREEMPTS_PURE)
+            .or(RowFlags::MRO_EARLY),
         |interp, target, _args| interp.try_interpreter_capture(&target)
     ),
     // `gist` of a collection holding a value whose rendering is user code,

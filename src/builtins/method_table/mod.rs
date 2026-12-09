@@ -151,7 +151,7 @@ use table::names_any_row;
 pub(crate) use table::{
     Receiver, RowId, base_row, max_row_arity, names_a_row, owner_declares, owner_declares_late,
     owner_declares_sym, owner_has_row, owner_row, owner_row_names, owner_rows_at, resolve, row,
-    row_arity_range, shape_has_row, some_row_binds_named,
+    row_arity_range, shape_has_row, some_row_binds_named, walks_mro_early,
 };
 pub(crate) use table::{class_method_named, class_method_owner};
 pub(crate) use table::{invoke_preemptive_any_row, preemptive_any_row, preemptive_mu_row};

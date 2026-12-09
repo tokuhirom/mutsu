@@ -236,6 +236,12 @@ impl RowFlags {
     /// itself, before the mixin dispatch delegates the call to the value the
     /// roles are mixed into (`can`, `does`, `isa`; ADR-11276 §9.233).
     pub(crate) const MIXIN_SELF: RowFlags = RowFlags(1 << 22);
+    /// A late row (`OWNER_ONLY`, interpreter) the by-name cascade walks the
+    /// receiver's MRO and roles for ahead of its own arms, not as its last
+    /// resort (`dispatch_method_by_name_1`; ADR-11276 §9.246). The flag marks
+    /// the method's name: any call of it takes the early walk, which tries
+    /// every late row of the name the receiver's owners declare.
+    pub(crate) const MRO_EARLY: RowFlags = RowFlags(1 << 23);
 
     /// The flags of both.
     // Cost: O(1).

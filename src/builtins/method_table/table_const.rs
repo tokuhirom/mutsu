@@ -588,6 +588,19 @@ const fn preemptive_arities(owner: &str) -> [u8; U] {
     out
 }
 
+/// Per name, whether some row of it is [`RowFlags::MRO_EARLY`].
+const fn mro_early_names() -> [bool; U] {
+    let mut out = [false; U];
+    let mut id = 0;
+    while id < N {
+        if ROWS[id].flags.contains(RowFlags::MRO_EARLY) {
+            out[ROW_NAME[id] as usize] = true;
+        }
+        id += 1;
+    }
+    out
+}
+
 /// The number of resolved `(receiver, name, arity)` entries.
 const M: usize = REGISTERED.len;
 
@@ -613,6 +626,8 @@ pub(super) static ARITIES: [u8; U] = REGISTERED.arities;
 pub(super) static MUT_ARITIES: [u8; U] = mut_arities();
 /// The `Mu` interpreter rows that inspect receiver state first.
 pub(super) static PREEMPTIVE_MU_ARITIES: [u8; U] = preemptive_arities("Mu");
+/// The names whose late rows the by-name cascade walks for first.
+pub(super) static MRO_EARLY_NAMES: [bool; U] = mro_early_names();
 /// Per name, one bit per [`DispatchShape`] some registered row answers on an instance.
 pub(super) static SHAPES: [u128; U] = REGISTERED.shapes;
 /// The same bits for a type object receiver.

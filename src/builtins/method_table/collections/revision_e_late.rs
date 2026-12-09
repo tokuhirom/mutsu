@@ -15,7 +15,9 @@ use crate::value::{RuntimeError, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
 
-const E: RowFlags = RowFlags::OWNER_ONLY.or(RowFlags::REVISION_E);
+const E: RowFlags = RowFlags::OWNER_ONLY
+    .or(RowFlags::REVISION_E)
+    .or(RowFlags::MRO_EARLY);
 /// A `*@conditions` method: every positional is a matcher.
 const E_SLURPY: RowFlags = E.or(RowFlags::ANY_ARGS).or(RowFlags::SLURPY);
 
