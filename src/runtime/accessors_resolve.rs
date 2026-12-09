@@ -929,6 +929,15 @@ impl Interpreter {
         {
             return val;
         }
+        // `&Pkg::name = ...` run by a routine or closure writes the package
+        // stash entry, the `our` store, which outlives the frame that wrote
+        // it (#20580); the stash read (`Pkg::<&name>`) already looks there.
+        if consult_env_amp
+            && crate::qualified::is_qualified_str(bare_name)
+            && let Some(val) = self.package_code_stash_entry(bare_name)
+        {
+            return val;
+        }
         // `return` is a control-flow keyword that also resolves as &return
         // so that it can be rebound (proxied return pattern).
         // `take` is the same kind of keyword-with-a-callable-form: `&take`,
@@ -1215,6 +1224,22 @@ impl Interpreter {
     /// from a qualified name and return the final bare function name.
     pub(crate) fn strip_pseudo_packages(name: &str) -> &str {
         &name[Self::leading_pseudo_packages(name).0..]
+    }
+}
+
+impl Interpreter {
+    /// The code object a routine or closure stored in a package stash with
+    /// `&Pkg::name = ...` / `&GLOBAL::Pkg::name = ...` (the `our` store, which
+    /// outlives the frame that wrote it, #20580). `qualified_name` is
+    /// `Pkg::name`; both spellings name the one entry.
+    // Cost: O(n), n = the name's length (two keyed `our` probes).
+    pub(crate) fn package_code_stash_entry(&self, qualified_name: &str) -> Option<Value> {
+        let global = crate::qualified::qualified_text("GLOBAL", qualified_name);
+        [format!("&{qualified_name}"), format!("&{}", global.as_str())]
+            .iter()
+            .find_map(|key| self.get_our_var(key))
+            .map(|value| value.deref_container())
+            .filter(crate::runtime::types::value_is_defined)
     }
 }
 

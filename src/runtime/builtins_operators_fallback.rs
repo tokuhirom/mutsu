@@ -1342,6 +1342,11 @@ impl Interpreter {
                 let sub_val = self.sub_value_from_function_def((*def).clone());
                 return self.eval_call_on_value(sub_val, args.to_vec());
             }
+            // A code object a routine or closure assigned to `&Pkg::name`
+            // lives in the package stash, the `our` store (#20580).
+            if let Some(code) = self.package_code_stash_entry(name) {
+                return self.eval_call_on_value(code, args.to_vec());
+            }
             return Err(self.no_such_qualified_symbol(package.as_str(), short_name.as_str()));
         }
 
