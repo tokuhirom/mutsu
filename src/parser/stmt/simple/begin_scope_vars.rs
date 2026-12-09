@@ -53,8 +53,10 @@ enum DeclReach {
     Plain,
     /// A `my` variable plain but for its core type (`my Int $x`, `my Str
     /// @a`): it starts from its typed container, as rakudo's `BEGIN` sees it
-    /// (ADR-20414).
-    Typed(String),
+    /// (ADR-20414). A `:D` one (`my Int:D $x = 3`, the flag) starts from
+    /// its nominal type object, and its declaration's run-time initializer
+    /// overwrites whatever a `BEGIN` leaves in it.
+    Typed(String, bool),
     /// A `my` scalar plain but for an `is default(...)` of a literal (and
     /// a core type): it starts from its static container, which holds the
     /// default (ADR-20414).
@@ -156,7 +158,11 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
                 let reach = if super::begin_at_parse::plain_var_decl_name(stmt).is_some() {
                     DeclReach::Plain
                 } else if let Some((_, ty)) = super::begin_at_parse::typed_var_decl(stmt) {
-                    DeclReach::Typed(ty)
+                    let definite = matches!(
+                        stmt,
+                        Stmt::VarDecl { type_constraint: Some(declared), .. } if declared.ends_with(":D")
+                    );
+                    DeclReach::Typed(ty, definite)
                 } else if let Some((name, ty, default)) =
                     super::begin_at_parse::defaulted_scalar_decl(stmt)
                 {
@@ -252,7 +258,7 @@ pub(in crate::parser) fn scope_vars_snapshot(
                         .find(|(var, _)| var == name)
                         .map(|(_, value)| value.clone());
                     match decl {
-                        DeclReach::Typed(ty) => ScopeVarReach::Typed(ty.clone(), left),
+                        DeclReach::Typed(ty, _) => ScopeVarReach::Typed(ty.clone(), left),
                         DeclReach::Defaulted(cell) => ScopeVarReach::Defaulted(cell.clone(), left),
                         _ => ScopeVarReach::Plain(left),
                     }
@@ -261,6 +267,31 @@ pub(in crate::parser) fn scope_vars_snapshot(
             }
         }
         out
+    })
+}
+
+/// Whether `name`'s innermost declaration in a scope inside the unit's top
+/// level is a `:D` scalar (`my Int:D $x = 3`): its declaration's run-time
+/// initializer overwrites what a parse-time `BEGIN` leaves in it, so the
+/// replay where the `BEGIN` stood binds nothing to it (ADR-20414).
+// Cost: O(v), v = variables of the enclosing scopes.
+pub(in crate::parser) fn definite_scope_var(name: &str) -> bool {
+    SCOPES.with(|scopes| {
+        let scopes = scopes.borrow();
+        scopes
+            .iter()
+            .skip(1)
+            .rev()
+            .find_map(|scope| {
+                scope
+                    .begin_scope_vars
+                    .declared
+                    .iter()
+                    .rev()
+                    .find(|(var, _)| var == name)
+                    .map(|(_, reach)| matches!(reach, DeclReach::Typed(_, true)))
+            })
+            .unwrap_or(false)
     })
 }
 
