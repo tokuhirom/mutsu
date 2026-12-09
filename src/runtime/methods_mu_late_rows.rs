@@ -215,6 +215,12 @@ impl Interpreter {
         if let Some(repr) = target.custom_repr() {
             return Value::str_from(repr);
         }
+        // A NativeCall handle (a `nativecast`ed CStruct/CUnion/CArray, a
+        // native array): only the class registry tells it from an ordinary
+        // instance (`try_native_handle_repr_where`).
+        if let Some(repr) = self.try_native_handle_repr_where(target, "REPR") {
+            return repr;
+        }
         // A native type object: a `native` declaration's `is repr<...>`, or
         // the core's own `int*`/`num*`/`str` (`P6int`/`P6num`/`P6str`).
         if let ValueView::Package(name) = target.view() {
