@@ -91,9 +91,38 @@ impl Interpreter {
         }
     }
 
+    /// `Mu.isa` of an instance of `class_name` (ADR-11276 §9.224): whether
+    /// its class is the argument's or derives from it. A role that is not
+    /// punned to a class is never one (`.does` asks about roles). A grammar's
+    /// parse cursor is a `Match` by shape whatever its grammar's registration
+    /// (an anonymous `my grammar { ... }` is a bare package with no parents).
+    // Cost: O(m), m = the class's MRO length.
+    fn mu_isa_instance(&mut self, target: &Value, class_name: &str, isa_arg: &Value) -> Value {
+        let target_name = match isa_arg.view() {
+            ValueView::Package(name) => name.resolve(),
+            ValueView::Str(name) => name.to_string(),
+            ValueView::Instance { class_name, .. } => class_name.resolve(),
+            // `isa(Mu \type)`: any other value stands for its own type.
+            _ => crate::value::types::what_type_name(isa_arg),
+        };
+        if self.registry().roles.contains_key(&target_name)
+            && !self.registry().classes.contains_key(&target_name)
+        {
+            return Value::FALSE;
+        }
+        if self
+            .class_mro(class_name)
+            .contains(&crate::symbol::Symbol::intern(&target_name))
+        {
+            return Value::TRUE;
+        }
+        Value::truth(target.is_match_instance() && target.isa_check(&target_name))
+    }
+
     /// `Mu.isa` of a type object: whether the type is the argument's or
     /// derives from it, through a subset's bases, a RakuAST node's hierarchy, a
-    /// role's pun or the class MRO. `None` for any other receiver.
+    /// role's pun or the class MRO; of an instance, [`Self::mu_isa_instance`].
+    /// `None` for any other receiver.
     // Cost: O(s + m), s = subset chain length, m = MRO length.
     pub(crate) fn mu_isa_late(&mut self, target: &Value, isa_arg: &Value) -> Option<Value> {
         // A Proxy subclass's `.VAR` object is an instance of its class: `isa`
@@ -114,6 +143,9 @@ impl Interpreter {
                     .iter()
                     .any(|c| c.as_str() == target_name),
             ));
+        }
+        if let ValueView::Instance { class_name, .. } = target.view() {
+            return Some(self.mu_isa_instance(target, &class_name.resolve(), isa_arg));
         }
         let ValueView::Package(name) = target.view() else {
             return None;
