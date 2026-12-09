@@ -711,6 +711,8 @@ fn stmt_list_inner(
                 if super::simple::enum_composes_at_parse(&stmt) {
                     crate::compile_time_loader::compose_package(&stmt, &[], true, 0);
                 }
+                // A `my enum` is made now too, its names lexical to this scope.
+                super::simple::note_lexical_enum(&stmt);
                 let consumed_raw = source_tail(input_before_stmt, r).map_or("", |t| t.before());
                 let consumed = consumed_raw.trim_end();
                 // In Raku, after a statement-ending block (e.g. `sub f { 3 }`),

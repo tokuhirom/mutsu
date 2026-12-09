@@ -29,6 +29,38 @@ impl Interpreter {
         }
     }
 
+    /// Bind the values of the parse-made `my enum`s of the scopes around a
+    /// parse-time `BEGIN` (ADR-20414), each under its enum-key spelling as
+    /// the enum's run-time registration binds it, for its run; `restore`
+    /// takes each previous binding.
+    // Cost: O(n * v), n = those values, v = the variants of each one's enum.
+    pub(super) fn bind_parse_lexical_enum_values(
+        &mut self,
+        values: &[(String, String)],
+        restore: &mut Vec<(String, Option<Value>)>,
+    ) {
+        for (variant, key) in values {
+            let Some((index, value)) = self.registry().enum_types.get(key).and_then(|variants| {
+                variants
+                    .iter()
+                    .enumerate()
+                    .find(|(_, (known, _))| known == variant)
+                    .map(|(index, (_, value))| (index, value.clone()))
+            }) else {
+                continue;
+            };
+            let value = Value::enum_parts(
+                crate::symbol::Symbol::intern(key),
+                crate::symbol::Symbol::intern(variant),
+                value,
+                index,
+            );
+            let bare = crate::runtime::enum_bare_names::enum_bare_key_for_insert(variant);
+            let previous = self.env.insert(bare.clone(), value);
+            restore.push((bare, previous));
+        }
+    }
+
     /// Bind the packages whose bodies are being parsed, by each name they go
     /// by there, to their stub type objects for the run of a parse-time
     /// `BEGIN` or constant in such a body, as rakudo's `$*PACKAGE` exists

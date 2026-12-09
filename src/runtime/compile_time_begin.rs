@@ -288,7 +288,8 @@ impl Interpreter {
         let lexical_type = |name: &str| {
             (!nested || program_nested)
                 && is_program_parse()
-                && unit.lexical_types.iter().any(|(known, _)| known == name)
+                && (unit.lexical_types.iter().any(|(known, _)| known == name)
+                    || unit.lexical_enum_values.iter().any(|(known, _)| known == name))
         };
         let unit_type = |name: &str| {
             lexical_type(name)
@@ -749,6 +750,7 @@ impl Interpreter {
         }
         if (!nested || program_nested) && is_program_parse() {
             self.bind_parse_lexical_types(unit.lexical_types, &mut stub_bindings);
+            self.bind_parse_lexical_enum_values(unit.lexical_enum_values, &mut stub_bindings);
         }
         self.bind_parsing_packages(&parsing_packages, &mut stub_bindings);
         // A package variable it reaches under `no strict` lives in the

@@ -929,6 +929,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         (Vec::new(), Vec::new(), Vec::new())
     };
     let lexical_types = super::begin_scope_vars::scope_lexical_types();
+    let lexical_enum_values = super::begin_scope_enums::scope_lexical_enum_values();
     let unit = crate::compile_time_loader::UnitAtParse {
         uses: &uses,
         vars: &vars,
@@ -940,6 +941,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         inner_symbols: &inner_symbols,
         scope_subs: &scope_subs,
         lexical_types: &lexical_types,
+        lexical_enum_values: &lexical_enum_values,
         no_strict: super::begin_strict::no_strict_in_effect(),
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {

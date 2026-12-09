@@ -312,6 +312,11 @@ impl CompileTimeLoader for Interpreter {
         }
     }
 
+    // Cost: O(v), v = the enum's variants.
+    fn register_lexical_enum(&mut self, decl: &Stmt) -> Option<String> {
+        self.register_parse_lexical_enum(decl)
+    }
+
     // Cost: O(1).
     fn composed_package(&mut self, name: &str) -> bool {
         self.dispatch

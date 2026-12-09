@@ -165,6 +165,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// first, each with the declaration-site key it registered under
     /// (ADR-0047 D1): the run binds the name to it (ADR-20414).
     pub(crate) lexical_types: &'a [(String, String)],
+    /// The values of the `my enum`s the scopes around the `BEGIN` (or the
+    /// unit's top level) declared and the parse made, each with its enum's
+    /// registry key: the run binds each name to its value (ADR-20414).
+    pub(crate) lexical_enum_values: &'a [(String, String)],
     /// Whether `no strict` is in effect at the `BEGIN`: an undeclared
     /// variable it reaches is then a package variable (ADR-20414 B1).
     pub(crate) no_strict: bool,
@@ -301,6 +305,13 @@ pub(crate) trait CompileTimeLoader {
     /// Whether the parse composed a package of this (qualified) name, which
     /// the unit adopts (ADR-19959 §2.1).
     fn composed_package(&mut self, name: &str) -> bool;
+
+    /// Register the shared part of `decl`, a `my enum` of the program the
+    /// parser just finished, as its run-time registration would, and give
+    /// the registry key it is under; `None` when the program's parse is not
+    /// the one in progress, or the name is taken by something else
+    /// (ADR-20414).
+    fn register_lexical_enum(&mut self, decl: &crate::ast::Stmt) -> Option<String>;
 
     /// Whether a declaration the parser finishes at the top level is
     /// installed for this loader's unit at parse time, as far as the order of
@@ -439,6 +450,12 @@ pub(crate) fn compose_package(
 // Cost: O(1) when there is no loader; the routine's analysis and compile.
 pub(crate) fn scope_sub_value(decl: &crate::ast::Stmt) -> Option<crate::value::Value> {
     with_loader(|loader| loader.scope_sub_value(decl)).flatten()
+}
+
+/// See [`CompileTimeLoader::register_lexical_enum`].
+// Cost: O(1) when there is no loader; O(v) otherwise, v = the variants.
+pub(crate) fn register_lexical_enum(decl: &crate::ast::Stmt) -> Option<String> {
+    with_loader(|loader| loader.register_lexical_enum(decl)).flatten()
 }
 
 /// Whether this thread's current loader's parse composed a package named

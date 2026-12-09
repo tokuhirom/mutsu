@@ -26,11 +26,13 @@ use super::{
 pub(in crate::parser) mod begin_at_parse;
 mod begin_declares;
 mod begin_package_ours;
+pub(in crate::parser) mod begin_scope_enums;
 pub(in crate::parser) mod begin_scope_vars;
 mod begin_strict;
 mod begin_trace;
 mod compile_consts;
 mod compose_at_parse;
+pub(in crate::parser) use begin_scope_enums::note_lexical_enum;
 pub(in crate::parser) use begin_scope_vars::note_composed_lexical_type;
 pub(in crate::parser) use begin_scope_vars::scope_lexical_types;
 pub(in crate::parser) use compose_at_parse::{
