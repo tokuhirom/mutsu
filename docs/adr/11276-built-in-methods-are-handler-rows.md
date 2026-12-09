@@ -6580,3 +6580,32 @@ the declarator block out of the pod renderer's `gist`.
   candidate as well as `Mu`'s.
 
 No behaviour change. Test: `t/lang/pod-declarator-gist-row.t`.
+
+### 9.238 Slice 6: a HOW subclass's `isa` is `Metamodel::ClassHOW`'s row (2026-12-09)
+
+`refactor/11276-how-subclass-isa`. The instance cascade
+(`methods_instance_ops.rs`) answered `isa($obj, $type)` on an instance of a
+user subclass of a metaclass (`$type.^isa($other)` for Red's
+`MetamodelX::Red::Model is Metamodel::ClassHOW`) with its own arm, by
+redispatching `$obj.isa($type)`. `Metamodel::ClassHOW.isa` is a row (§9.24),
+and the instance dispatch's inherited meta-method fallback already reaches the
+HOW rows for a method the user class does not declare; the arm only answered
+before it. It is deleted, and the row answers.
+
+Checked against Rakudo and pinned in `t/oo/mop/how-subclass-isa-row.t`: the
+answers (`1`/`0`) are unchanged, an `isa` the HOW subclass declares still wins,
+and a dynamic name reaches the row. No behaviour change.
+
+Looked at and kept, with the reason:
+
+- the `CALL-ME` arm for a method object (`call_method_object_instance`):
+  `CALL-ME` is the invocation protocol, not a method Rakudo declares on
+  `Method` (`Method.^can('CALL-ME')` is empty), so there is no row to answer it;
+  deleting the arm breaks `.^lookup(...)` method objects called as code;
+- the thrown-message cache (`__mutsu_thrown_message`, four copies across the
+  instance cascade and the two VM call paths): it deliberately precedes a user
+  `method message` (the message was evaluated in the throw's dynamic scope),
+  so it cannot be `Exception.message`'s row, which a user method overrides;
+- the `IO::Path` subclass `path` arm: a user subclass is an instance, which the
+  closed `IoPath` shape does not reach (the same gap as #12149); deleting the
+  arm turns `P.new("a").path` into `X::Method::NotFound`.
