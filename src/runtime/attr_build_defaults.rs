@@ -716,7 +716,7 @@ fn captured_lexical_cells(
     let DeclTraitArg::Compiled(chunk) = arg else {
         return Vec::new();
     };
-    chunk
+    let mut cells: Vec<(Symbol, Value)> = chunk
         .code
         .free_var_syms
         .iter()
@@ -727,7 +727,31 @@ fn captured_lexical_cells(
                 .filter(|value| value.is_container_ref())
                 .map(|cell| (*sym, cell.clone()))
         })
-        .collect()
+        .collect();
+    // A constant the default names resolves through its declaring scope,
+    // not a same-named one where `.new` runs (#20613).
+    for key in bareword_term_keys(&chunk.code) {
+        if let Some(value) = captured.get(&key) {
+            cells.push((key, value.clone()));
+        }
+    }
+    cells
+}
+
+/// The term keys (`\K`) of the bare words `code` reads: the names a constant
+/// is bound under.
+// Cost: O(o), o = the chunk's ops.
+fn bareword_term_keys(code: &crate::opcode::CompiledCode) -> Vec<Symbol> {
+    let mut keys: Vec<Symbol> = Vec::new();
+    for op in &code.ops {
+        if let crate::opcode::OpCode::GetBareWord(idx) | crate::opcode::OpCode::GetBareWordOverScalar(idx) = op {
+            let key = crate::term_names::term_key_sym(code.const_sym(*idx));
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    keys
 }
 
 impl Interpreter {
@@ -737,8 +761,10 @@ impl Interpreter {
     /// and from wherever the class is constructed (#13340). Only a shared
     /// cell is captured: the compiler boxes each such lexical at its
     /// declaration (`Compiler::bubble_attr_decl_captures`), and a name it
-    /// could not box keeps resolving by name at construction.
-    // Cost: O(f * d), f = free variables of the default's chunk, d = env tiers.
+    /// could not box keeps resolving by name at construction. A constant the
+    /// default reads by its bare name is captured by value (#20613).
+    // Cost: O((f + o) * d), f = free variables of the default's chunk, o = its
+    // ops, d = env tiers.
     pub(crate) fn capture_attr_decl_lexicals(
         &self,
         default: Option<&DeclTraitArg>,
@@ -755,6 +781,12 @@ impl Interpreter {
                 && value.is_container_ref()
             {
                 cells.insert(*sym, value.clone());
+            }
+        }
+        // A constant is bound once: its value is captured as it is now.
+        for key in bareword_term_keys(&chunk.code) {
+            if let Some(value) = self.env.get_sym(key) {
+                cells.insert(key, value.clone());
             }
         }
         if cells.is_empty() {
