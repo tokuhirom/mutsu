@@ -35,14 +35,41 @@ pub(super) fn note_declared_var(
     let Some(values) = values else {
         return false;
     };
+    // A scalar's value is held in its unit-pad container, which a later
+    // `BEGIN` that reaches it runs against and the unit adopts: a plain
+    // value there would bind the variable to it, read-only.
+    let decl = match body {
+        [decl @ Stmt::VarDecl { .. }] => Some(decl),
+        _ => None,
+    };
     UNIT_VARS.with(|vars| {
-        vars.borrow_mut().extend(
-            values
-                .into_iter()
-                .map(|(name, value)| (name.clone(), Some(value.clone()))),
-        );
+        vars.borrow_mut().extend(values.into_iter().map(|(name, value)| {
+            let value = if name.starts_with(['@', '%', '&']) || value.is_container_ref() {
+                value.clone()
+            } else {
+                declared_scalar_cell(name, decl, value.clone())
+            };
+            (name.clone(), Some(value))
+        }));
     });
     true
+}
+
+/// The unit-pad container of the scalar `name` a bare `BEGIN my $x = EXPR`
+/// declared, holding `value`: constrained to its type when `decl` is a typed
+/// declaration (`BEGIN my Int $x = 5`).
+// Cost: O(t), t = length of the type name.
+fn declared_scalar_cell(
+    name: &str,
+    decl: Option<&Stmt>,
+    value: crate::value::Value,
+) -> crate::value::Value {
+    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(value));
+    if let Some((_, ty)) = decl.and_then(super::begin_at_parse::begin_declared_typed_var) {
+        crate::value::register_container_constraint_named(&cell, &ty, &format!("${name}"));
+        cell.set_default(crate::value::Value::package(crate::symbol::Symbol::intern(&ty)));
+    }
+    crate::value::Value::container_ref(cell)
 }
 
 /// The variable a bare nested `BEGIN my $x = EXPR` declares in its own scope
@@ -66,10 +93,16 @@ pub(super) fn note_scope_declared_var(
     let [decl @ Stmt::VarDecl { name, .. }] = body else {
         return false;
     };
-    let Some(value) = left.iter().find(|(var, _)| var == name) else {
+    let Some((_, value)) = left.iter().find(|(var, _)| var == name) else {
         return false;
     };
+    // A scalar's value is held in a container, as at the top level.
+    let value = if name.starts_with(['@', '%', '&']) || value.is_container_ref() {
+        value.clone()
+    } else {
+        declared_scalar_cell(name, Some(decl), value.clone())
+    };
     super::begin_scope_vars::note_declaration(decl);
-    super::begin_scope_vars::note_scope_left_values(std::slice::from_ref(value));
+    super::begin_scope_vars::note_scope_left_values(&[(name.clone(), value)]);
     true
 }
