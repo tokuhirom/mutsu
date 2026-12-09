@@ -40,6 +40,25 @@ impl Interpreter {
             classes.insert(0, class_name.to_string());
         }
         for class in &classes {
+            // A builtin container parent names the types itself: a
+            // parameterized one (`is Hash[V, K]`, `is Array[V]`) its
+            // arguments, a bare one `Mu` and `Str(Any)` (#20753). The MRO
+            // is walked in order, so a role a subclass composes wins.
+            let (base, args) = match class.split_once('[') {
+                Some((base, rest)) => (base, rest.strip_suffix(']').map(parse_args)),
+                None => (class.as_str(), Some(Vec::new())),
+            };
+            if let Some(args) = args
+                && matches!(base, "Hash" | "Map" | "Array" | "List")
+            {
+                return match (base, index) {
+                    ("Hash" | "Map", 1) => {
+                        Some(args.get(1).cloned().unwrap_or_else(|| "Str(Any)".to_string()))
+                    }
+                    (_, 0) => Some(args.into_iter().next().unwrap_or_else(|| "Mu".to_string())),
+                    _ => None,
+                };
+            }
             let roles = self
                 .registry()
                 .class_composed_roles
