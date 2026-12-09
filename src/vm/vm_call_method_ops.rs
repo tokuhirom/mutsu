@@ -2257,52 +2257,7 @@ impl Interpreter {
                 self.dispatch.method_dispatch_pure = false;
                 let optional_receiver = (modifier == Some("?")).then(|| target.clone());
                 let call_result = if !skip_native {
-                    // .Slip on arrays with `is default(X)`: fill holes with
-                    // the default value instead of leaving Package("Any").
-                    if method == "Slip"
-                        && args.is_empty()
-                        && matches!(target.view(), ValueView::Array(..))
-                    {
-                        if let Some(def) = self.container_default(&target) {
-                            let ValueView::Array(items, ..) = target.view() else {
-                                unreachable!()
-                            };
-                            let converted: Vec<Value> = items
-                                .iter()
-                                .map(|v| {
-                                    if matches!(v.view(), ValueView::Package(name) if name == crate::sym!("Any"))
-                                    {
-                                        def.clone()
-                                    } else {
-                                        v.clone()
-                                    }
-                                })
-                                .collect();
-                            // Pure array transform: env-pure.
-                            self.dispatch.method_dispatch_pure = true;
-                            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                                "callmethod",
-                                "slip-default",
-                            );
-                            Ok(Value::slip(converted))
-                        } else if let Some(native_result) =
-                            self.try_native_method(&target, method_sym, &args)
-                        {
-                            // Native method on a by-value (read) target: env-pure.
-                            self.dispatch.method_dispatch_pure = true;
-                            crate::vm::vm_stats::record_dispatch_entry_outcome(
-                                "callmethod",
-                                "native",
-                            );
-                            native_result
-                        } else {
-                            crate::vm::vm_stats::record_dispatch_entry_outcome(
-                                "callmethod",
-                                "user",
-                            );
-                            self.try_compiled_method_or_interpret_sym(target, method_sym, args)
-                        }
-                    } else if matches!(method, "values" | "kv" | "pairs")
+                    if matches!(method, "values" | "kv" | "pairs")
                         && args.is_empty()
                         && !target.is_lazy_match_value()
                         && matches!(target.view(), ValueView::Array(..))
