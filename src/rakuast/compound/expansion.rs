@@ -230,6 +230,16 @@ pub(crate) fn build_compound_assign_expr(
         Expr::Grouped(inner) => *inner,
         other => other,
     };
+    // `(temp $x) += 2`: save, then assign to what was saved.
+    let lhs = match crate::rakuast::assign_target::temporized_lvalue(lhs) {
+        Ok((save, lvalue)) => {
+            return Ok(Expr::desugar_block(vec![
+                save,
+                crate::ast::Stmt::Expr(build_compound_assign_expr(lvalue, op, rhs)?),
+            ]));
+        }
+        Err(lhs) => lhs,
+    };
     Ok(match lhs {
         // `(A || B) //= v`, `(A || B) ||= v`, `(A // B) //= v`: the left operator
         // yields the selected operand's container. When `A` is the selected
