@@ -7,21 +7,26 @@
 //! an insert that allocated the scope's table, dropped again on return, even
 //! when nothing ever reads either by name.
 //!
+//! Both apply only to an ANONYMOUS state variable (a bare `$`,
+//! `__ANON_STATE#<id>__`): no source text can spell its name, so no `EVAL`,
+//! symbolic lookup, pseudo-package, callee or same-named variable elsewhere can
+//! reach it by name. A named `state` variable keeps both, since the env mirror
+//! is load-bearing for it in ways the static analyses do not see (a typed
+//! `state Int $t`'s store, a same-named `state $n` in a sibling routine's
+//! branch).
+//!
 //! - **The variable** (`state_env_free`). The slot and the state store share
-//!   one cell, so the env copy matters only to a by-name reader. A slot is
-//!   env-free under exactly the static conditions the env-free declaration
-//!   lane uses for a `my` (`vm_decl_lane::env_free_scalar_bind_static`): no
-//!   name-based reader (`needs_env_sync`), no shadowing slot of the same name,
-//!   no reflective access in the chunk (`EVAL`, `::($name)`, pseudo-packages),
-//!   and no `stmt_pool` body that runs by name against the env. The name must
-//!   also be an ordinary lexical: a dynamic (`state $*d`) is read by name from
-//!   callees, a `state &f` is resolved by name when `f()` is called, and a
-//!   special variable (`$_`, `$/`) has readers of its own.
+//!   one cell, so the env copy matters only to a by-name reader. Besides being
+//!   anonymous, the slot must have no compiler-emitted by-name reader
+//!   (`needs_env_sync`), and the chunk no reflective access
+//!   (`needs_reflective_capture`) and no `stmt_pool` body that runs by name
+//!   against the env --
+//!   the static conditions of the env-free declaration lane for a `my`
+//!   (`vm_decl_lane::env_free_scalar_bind_static`).
 //! - **The metadata entry** (`state_meta_unread`). It is read when a closure
 //!   that has the variable free is called (`vm_closure_dispatch`, the
-//!   free-variable state sync), looked up by the variable's NAME. An anonymous
-//!   state variable (a bare `$`, `__ANON_STATE#<id>__`) has a name no source
-//!   text can spell, so only a compiled closure nested in this chunk that has
+//!   free-variable state sync), looked up by the variable's NAME, so for an
+//!   anonymous variable only a compiled closure nested in this chunk that has
 //!   it free (a thunk such as `($++ for ^3)`) can read it.
 
 use super::CompiledCode;
@@ -46,36 +51,20 @@ impl CompiledCode {
                 let Some(name) = self.locals.get(slot) else {
                     continue;
                 };
+                if !name.contains(crate::ast::ANON_SCALAR_PARAM) {
+                    continue;
+                }
                 env_free[slot] = !chunk_reflective
-                    && Self::state_name_is_lexical_only(name)
                     && !self.needs_env_sync.get(slot).copied().unwrap_or(true)
                     && !self.dup_named_locals.get(slot).copied().unwrap_or(true);
-                if name.contains(crate::ast::ANON_SCALAR_PARAM) {
-                    let sym = Symbol::intern(name);
-                    meta_unread[slot] = !self
-                        .closure_compiled_codes
-                        .iter()
-                        .any(|c| c.free_var_syms.contains(&sym));
-                }
+                let sym = Symbol::intern(name);
+                meta_unread[slot] = !self
+                    .closure_compiled_codes
+                    .iter()
+                    .any(|c| c.free_var_syms.contains(&sym));
             }
         }
         self.state_env_free = env_free;
         self.state_meta_unread = meta_unread;
-    }
-
-    /// Whether a `state` local's name can only be reached through its slot
-    /// (or by the by-name readers the chunk-level checks above rule out): a
-    /// `$`/`@`/`%` variable with an identifier name, no twigil.
-    // Cost: O(1).
-    fn state_name_is_lexical_only(name: &str) -> bool {
-        if name.starts_with('&') {
-            return false;
-        }
-        let bare = name.trim_start_matches(['$', '@', '%']);
-        bare != "_"
-            && bare
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_alphanumeric() || c == '_')
     }
 }

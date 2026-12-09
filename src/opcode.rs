@@ -7863,8 +7863,8 @@ pub(crate) struct CompiledCode {
     /// `__mutsu_state_key::` metadata entry has no reader, so `StateVarInit`
     /// skips publishing it. See `opcode/state_slot_flags.rs`.
     pub(crate) state_meta_unread: Vec<bool>,
-    /// Bitmap: true if `local[i]` is a `state` variable nothing reads by
-    /// name, so `StateVarInit` does not mirror it into the env. See
+    /// Bitmap: true if `local[i]` is an anonymous `state` variable nothing
+    /// reads by name, so `StateVarInit` does not mirror it into the env. See
     /// `opcode/state_slot_flags.rs`.
     pub(crate) state_env_free: Vec<bool>,
     /// Per-consumer lexical-slot synchronization sets (ADR-0018). Their union
