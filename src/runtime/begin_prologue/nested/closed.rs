@@ -137,6 +137,10 @@ pub(crate) struct UnitReach<'a> {
     /// its innermost declaration around the `BEGIN` is a plain `our` of a
     /// scope inside the unit's top level (ADR-20414 B1).
     pub(crate) scope_our: &'a dyn Fn(&str) -> Option<String>,
+    /// Whether this qualified routine name (`Q::x`) is an `our sub` a
+    /// parse-time compose of its package installed ahead of the `BEGIN`,
+    /// which the unit adopts (ADR-20414 B1).
+    pub(crate) package_sub: &'a dyn Fn(&str) -> bool,
     /// Whether `$*CU` and `$*R` read the same at this `BEGIN` as in the
     /// prologue: the program's parse, which keeps a pending compunit as the
     /// unit's `$*CU` (#20242).
@@ -539,6 +543,9 @@ pub(crate) fn begin_body_core_names(
             }
         } else if (reach.caller)(callee.as_str()) {
             note_caller(callee.resolve());
+        } else if (reach.package_sub)(callee.as_str()) {
+            // Its body is closed (`package_subs_closed`), so it reaches
+            // nothing that differs at parse time.
         } else {
             return refused(format!("it calls {callee}, which is neither core nor reachable"));
         }
