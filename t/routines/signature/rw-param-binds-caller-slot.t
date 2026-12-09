@@ -7,7 +7,7 @@ use Test;
 # A sigilless `\x` parameter does the same (stage 3b). Every expected
 # value was checked against rakudo.
 
-plan 45;
+plan 49;
 
 sub inc($x is rw, *@rest) { $x++ }
 sub set-to($x is rw, $v, *@) { $x = $v }
@@ -261,4 +261,22 @@ sub raw-set($x is raw, $v, *@) { $x = $v }
     is m(), 7, 'a relayed capture writes the caller variable';
     sub n() { my $a = 1; my $b := $a; sraw($b); $a }
     is n(), 5, 'a raw slurpy element bound through an alias';
+}
+
+# A raw slurpy's element is the caller's container, so relaying it as an
+# argument (`r1(@a[0])`) binds that container (#20772).
+{
+    sub r1(*@a is raw) { @a[0]++ }
+    sub r0(*@a is raw) { r1(@a[0]) }
+    sub f() { my $a = 1; r0($a); $a }
+    is f(), 2, 'a raw slurpy element relayed to another raw slurpy';
+    sub rec(*@a is raw) { @a[0]++; rec(@a[0]) if @a[0] < 4 }
+    sub g() { my $a = 1; rec($a); $a }
+    is g(), 4, 'a recursive relay of a raw slurpy element';
+    sub p($x is rw) { $x++ }
+    sub r2(*@a is raw) { p(@a[0]) }
+    sub h() { my $a = 1; r2($a); $a }
+    is h(), 2, 'a raw slurpy element passed to an is rw parameter';
+    sub r3(*@a is raw) { p(@a[0]) }
+    dies-ok { r3(1) }, 'a raw slurpy element bound to a value stays a value';
 }

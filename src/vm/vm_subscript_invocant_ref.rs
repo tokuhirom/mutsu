@@ -434,6 +434,21 @@ impl Interpreter {
                     | crate::value::ArrayKind::ItemArray
                     | crate::value::ArrayKind::Shaped,
                 ) => items.len(),
+                // A `List` item that already IS a container (a `*@a is raw`
+                // slurpy's element, which binds the caller's variable; a
+                // `($a, 1)` literal) is that location: hand it over as it is.
+                // Nothing is promoted, so an immutable value item still
+                // declines.
+                ValueView::Array(
+                    items,
+                    crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
+                ) => {
+                    let ValueView::Int(i) = index.view() else {
+                        return None;
+                    };
+                    let item = items.get(usize::try_from(i).ok()?)?;
+                    return item.is_container_ref().then(|| item.clone());
+                }
                 _ => return None,
             };
             // `@a[*-1].mut` addresses one element like any other subscript, so
