@@ -114,6 +114,11 @@ pub(super) fn scan_range(
                     return None;
                 }
                 targets.insert(t);
+                // The op after its `StateVarInit`, where a steady-state guard
+                // jumps past it (`state_var_init_guard_cond3`).
+                if t < end {
+                    targets.insert(t + 1);
+                }
             }
             other => {
                 crate::vm::vm_stats::record_jit_bailout(other);

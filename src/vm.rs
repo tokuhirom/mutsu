@@ -389,6 +389,8 @@ mod vm_jit_set_var_dynamic_step;
 #[cfg(feature = "jit")]
 mod vm_jit_site_arm;
 #[cfg(feature = "jit")]
+mod vm_jit_state_init_step;
+#[cfg(feature = "jit")]
 mod vm_jit_step_run;
 #[cfg(feature = "jit")]
 mod vm_jit_support;

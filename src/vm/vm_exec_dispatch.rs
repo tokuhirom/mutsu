@@ -6956,10 +6956,11 @@ impl Interpreter {
         match &code.ops[*ip] {
             // Cost: O(1).
             OpCode::StateVarInitGuard(key_idx, jump_to) => {
-                *ip = if self.state_var_init_guard_taken(*key_idx) {
-                    *jump_to as usize
-                } else {
-                    *ip + 1
+                let jump_to = *jump_to as usize;
+                *ip = match self.state_var_init_guard_step(code, *key_idx, jump_to, true) {
+                    super::vm_call_site_ops::GUARD_TO_INIT => jump_to,
+                    super::vm_call_site_ops::GUARD_PAST_INIT => jump_to + 1,
+                    _ => *ip + 1,
                 };
             }
 
