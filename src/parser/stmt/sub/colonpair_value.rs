@@ -3,9 +3,13 @@
 //! A declaration name may end in colon pairs, and rakudo evaluates a
 //! parenthesized value at compile time and spells it as `<value>` in the
 //! canonical name: with `constant NAWS = "naws"`, `token data:sym(NAWS)` is the
-//! rule `data:sym<naws>`, and `method w:a(1+2)` is the method `w:a<3>`. An
-//! enum value names itself (`:sym(NAWS)` with an enum value `NAWS` is
-//! `:sym<NAWS>`), as its `Str` is its key.
+//! rule `data:sym<naws>`, and `method w:a(1+2)` is the method `w:a<3>`. The
+//! text is the value's `Str`: an `Int` enum value names its key, a `Str` enum
+//! value its string.
+//!
+//! The parser names it only when the value is known now: a literal, a string
+//! `constant`, or an expression the program's parse-time run takes. Any other
+//! value leaves the parenthesis to the caller.
 
 use super::*;
 use crate::ast_visit::{Visit, walk_expr};
@@ -38,10 +42,7 @@ fn colonpair_value_text(expr: Expr) -> Option<String> {
             if let Some(value) = crate::parser::stmt::simple::lookup_compile_time_constant(name) {
                 return Some(value);
             }
-            if name == "True"
-                || name == "False"
-                || crate::parser::stmt::simple::is_user_declared_enum_value(name)
-            {
+            if name == "True" || name == "False" {
                 return Some(name.clone());
             }
         }
@@ -65,7 +66,12 @@ fn literal_text(value: &Value) -> Option<String> {
         ValueView::Int(i) => Some(i.to_string()),
         ValueView::BigInt(i) => Some(i.to_string()),
         ValueView::Bool(b) => Some(if b { "True" } else { "False" }.to_string()),
-        ValueView::Enum { key, .. } => Some(key.to_string()),
+        // An enum value's `Str`: the value of a `Str` enum, else the key.
+        ValueView::Enum { key, value, .. } => match value {
+            crate::value::EnumValue::Str(s) => Some(s.clone()),
+            crate::value::EnumValue::Int(_) => Some(key.to_string()),
+            crate::value::EnumValue::Generic(_) => None,
+        },
         _ => None,
     }
 }
