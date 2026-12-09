@@ -1184,6 +1184,7 @@ pub(in crate::parser) fn note_unit_prologue_effects_of(stmt: &Stmt) {
     note_unit_var(stmt);
     note_unit_declared_vars(stmt);
     note_unit_pad_declarations(stmt);
+    super::begin_package_ours::note_unit_package_ours(stmt);
     if matches!(
         stmt,
         Stmt::SubDecl { .. }
@@ -1261,6 +1262,7 @@ pub(in crate::parser) fn take_parse_time_uses() -> ParseTimeUnitState {
         UNIT_REQUIRE_STUBS.with(|stubs| std::mem::take(&mut *stubs.borrow_mut())),
         UNIT_OUR_VARS.with(|ours| std::mem::take(&mut *ours.borrow_mut())),
         UNIT_CONSTANTS.with(|consts| std::mem::take(&mut *consts.borrow_mut())),
+        super::begin_package_ours::take_unit_package_ours(),
     )
 }
 
@@ -1276,13 +1278,27 @@ pub(in crate::parser) type ParseTimeUnitState = (
     Vec<String>,
     Vec<String>,
     Vec<String>,
+    super::begin_package_ours::UnitPackageOurs,
 );
 
 /// Put back what [`take_parse_time_uses`] returned.
 // Cost: O(1).
 pub(in crate::parser) fn restore_parse_time_uses(
-    (uses, vars, sub_names, declared, declared_symbols, unmodelled, types, stubs, ours, consts): ParseTimeUnitState,
+    (
+        uses,
+        vars,
+        sub_names,
+        declared,
+        declared_symbols,
+        unmodelled,
+        types,
+        stubs,
+        ours,
+        consts,
+        package_ours,
+    ): ParseTimeUnitState,
 ) {
+    super::begin_package_ours::restore_unit_package_ours(package_ours);
     UNIT_CONSTANTS.with(|saved| *saved.borrow_mut() = consts);
     UNIT_OUR_VARS.with(|saved| *saved.borrow_mut() = ours);
     UNIT_REQUIRE_STUBS.with(|saved| *saved.borrow_mut() = stubs);

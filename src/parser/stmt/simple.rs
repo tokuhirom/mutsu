@@ -25,6 +25,7 @@ use super::{
 // at its original visibility so external callers (`simple::<name>`) are unchanged.
 pub(in crate::parser) mod begin_at_parse;
 mod begin_declares;
+mod begin_package_ours;
 pub(in crate::parser) mod begin_scope_vars;
 mod begin_strict;
 mod begin_trace;
@@ -59,6 +60,7 @@ pub(in crate::parser) use begin_at_parse::{
     take_unit_effects_seen, unit_constant, unit_declares_nothing, unit_declares_var, unit_our_var,
     unit_pad_models_declarations, unit_parse_time_uses, unit_require_stubs,
 };
+pub(in crate::parser) use begin_package_ours::unit_package_our_var;
 pub(in crate::parser) use begin_trace::trace_effect_reason;
 pub(in crate::parser) use outer_vars::note_scope_var_decl;
 pub(crate) use outer_vars::visible_scope_vars;
