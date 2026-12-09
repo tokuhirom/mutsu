@@ -940,6 +940,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         inner_symbols: &inner_symbols,
         scope_subs: &scope_subs,
         lexical_types: &lexical_types,
+        no_strict: super::begin_strict::no_strict_in_effect(),
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
         crate::compile_time_loader::BeginOutcome::Ran(left, value) => {
