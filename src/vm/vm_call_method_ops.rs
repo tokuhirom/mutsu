@@ -719,7 +719,6 @@ impl Interpreter {
         }
     }
 
-
     /// The value a method runs on when its invocant is a deferred hash-entry
     /// token (`sub f($k) is rw { %h{$k} }; f('x').push: 5`, or a variable
     /// `:=`-bound to such a token). The entry's current value, except that the
