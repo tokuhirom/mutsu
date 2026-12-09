@@ -4,7 +4,7 @@ use crate::parser::stmt::class::sym_adverb_inner;
 /// Parse a sub name, which can be a regular identifier or an operator-style name
 /// like `infix:<+>`, `prefix:<->`, `postfix:<++>`, `circumfix:<[ ]>`.
 pub(crate) fn parse_sub_name(input: &str) -> PResult<'_, String> {
-    let (rest, name) = parse_sub_name_inner(input, false)?;
+    let (rest, name) = parse_sub_name_inner(input, false, false)?;
     if let Some(err) = null_operator_error(&name) {
         return Err(err);
     }
@@ -56,7 +56,7 @@ pub(crate) fn reserved_sym_colonpair_error(name: &str) -> Option<PError> {
 /// a category valid only on a method-like declaration. Use this from
 /// `method`/`submethod` parsing only.
 pub(crate) fn parse_method_sub_name(input: &str) -> PResult<'_, String> {
-    let (rest, name) = parse_sub_name_inner(input, true)?;
+    let (rest, name) = parse_sub_name_inner(input, true, true)?;
     if let Some(err) = null_operator_error(&name) {
         return Err(err);
     }
@@ -274,7 +274,11 @@ pub(crate) fn null_operator_group_error(name: &str, pre: &str, post: &str) -> Op
     Some(PError::fatal_with_exception(message, Box::new(group)))
 }
 
-pub(crate) fn parse_sub_name_inner(input: &str, allow_dispatch: bool) -> PResult<'_, String> {
+pub(crate) fn parse_sub_name_inner(
+    input: &str,
+    allow_dispatch: bool,
+    decl: bool,
+) -> PResult<'_, String> {
     let (rest, base) = if let Ok((rest, base)) = ident(input) {
         (rest, base)
     } else {
@@ -311,6 +315,9 @@ pub(crate) fn parse_sub_name_inner(input: &str, allow_dispatch: bool) -> PResult
     // (`infix:<+>`, `infix:sym<+>`), and swallowing a bare word after the colon
     // would hide the `X::Syntax::Extension::Category` diagnostics that
     // `operator_name_extension_error` produces from the unconsumed `rest`.
+    // A declaration's name (`decl`) takes it all the same: `method term:none
+    // ($/)` is the plain extended name `term:none` in rakudo, which declares
+    // no operator.
     let base_is_operator_category =
         is_operator_category(&base) || (allow_dispatch && base == "dispatch");
     let (rest, base) = {
@@ -359,7 +366,24 @@ pub(crate) fn parse_sub_name_inner(input: &str, allow_dispatch: bool) -> PResult
                         rest = r2;
                         continue;
                     }
-                } else if !base_is_operator_category && !r2.starts_with('(') {
+                } else if decl
+                    && r2.starts_with('(')
+                    && let Some((r3, text)) =
+                        super::colonpair_value::parse_colonpair_paren_value(r2)
+                {
+                    // `token data:sym(NAWS)`, `method w:a(1+2)`: a colon pair
+                    // whose value is known at compile time names `data:sym<naws>`
+                    // and `w:a<3>`, as in rakudo. Only a declaration's name
+                    // reads it: elsewhere (`require Foo:file($name)`) the
+                    // parenthesis is the caller's.
+                    name.push(':');
+                    name.push_str(part);
+                    name.push('<');
+                    name.push_str(&text);
+                    name.push('>');
+                    rest = r3;
+                    continue;
+                } else if (!base_is_operator_category || decl) && !r2.starts_with('(') {
                     // Bare-identifier adverb: `method string:basic ($/)`,
                     // `token gap:spacer {...}`. A legal multi-dispatch variant
                     // name in its own right — the adverb carries no value, so
