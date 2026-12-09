@@ -1655,26 +1655,6 @@ impl Interpreter {
         {
             skip_native = true;
         }
-        if !skip_native
-            && crate::runtime::nqp_ops_list::is_iteration_buffer(&target)
-            && matches!(
-                method,
-                "elems"
-                    | "AT-POS"
-                    | "BIND-POS"
-                    | "push"
-                    | "unshift"
-                    | "List"
-                    | "Slip"
-                    | "Seq"
-                    | "iterator"
-                    | "append"
-                    | "prepend"
-                    | "clear"
-            )
-        {
-            skip_native = true;
-        }
         // `skip_pseudo_method_native` exists for exactly one purpose: a *quoted*
         // MOP pseudo-method call (`$obj."WHAT"()`) must dispatch a user-defined
         // method of that name instead of the reflection macro

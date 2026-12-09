@@ -6873,3 +6873,21 @@ through a dynamic name, checked against Rakudo.
 
 **Found, not fixed**: `Junction.THREAD` answers `Nil` where Rakudo answers
 a junction of the code's results ([#20686](https://github.com/tokuhirom/mutsu/issues/20686)).
+
+### 9.252 Slice 6: the IterationBuffer name gate is gone (2026-12-09)
+
+`refactor/11276-iteration-buffer-gate`. Both method opcodes forced an
+`IterationBuffer` receiver past the native method entry for twelve names
+(`elems`, `AT-POS`, `BIND-POS`, `push`, `unshift`, `append`, `prepend`,
+`clear`, `List`, `Slip`, `Seq`, `iterator`). The gate just above it already
+skips the native entry for any carried-state receiver whose owners declare
+the called name, and `carried_state::owners_of` answers `IterationBuffer` for
+exactly the receivers `is_iteration_buffer` accepts (a buffer view, the class,
+a subclass carrying the buffer's items). All twelve names are rows of
+`IterationBuffer` (§9.121), so the name gate could never fire. It is removed.
+`t/oo/method/iteration-buffer-method-rows.t` calls each method through a
+dynamic name and passes under Rakudo too.
+
+**Found, not fixed**: `IterationBuffer.append`/`prepend` accept a
+non-`IterationBuffer` argument where Rakudo throws a binding type check
+([#20711](https://github.com/tokuhirom/mutsu/issues/20711)).
