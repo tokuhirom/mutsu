@@ -548,16 +548,7 @@ impl Interpreter {
         // Sync state variables back to persistent storage.
         // Read from env first (methods like push update env directly),
         // falling back to locals.
-        for (slot, key) in &cf.code.state_locals {
-            let local_name = &cf.code.locals[*slot];
-            let val = self
-                .env()
-                .get(local_name)
-                .cloned()
-                .unwrap_or_else(|| self.locals[*slot].clone());
-            let scoped_key = self.scoped_state_key(*key);
-            loan_env!(self, sync_state_var(scoped_key, val));
-        }
+        self.sync_routine_state_locals(&cf.code);
         // Explicit drop (not left to fall out of scope) so `state_scope_id`
         // restores at exactly the point the old manual restore ran.
         drop(state_scope_guard);
