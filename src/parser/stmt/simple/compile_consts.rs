@@ -26,6 +26,30 @@ pub(crate) fn lookup_compile_time_constant(name: &str) -> Option<String> {
     })
 }
 
+/// Register a constant whose value is a list of colon pairs (`constant TAGS =
+/// |(:a, :b)`), keyed by its name, with the pair keys an `is export(TAGS)`
+/// trait reads as tags.
+// Cost: O(k), k = the keys.
+pub(crate) fn register_export_tag_constant(name: &str, keys: Vec<String>) {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.export_tag_constants.insert(name.to_string(), keys);
+        }
+    });
+}
+
+/// The pair keys of a colon-pair-list constant in scope (see
+/// [`register_export_tag_constant`]).
+// Cost: O(s + k), s = enclosing scopes, k = the keys.
+pub(crate) fn lookup_export_tag_constant(name: &str) -> Option<Vec<String>> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .rev()
+            .find_map(|scope| scope.export_tag_constants.get(name).cloned())
+    })
+}
+
 /// Check if a name was declared as a test assertion sub in any enclosing scope.
 pub(crate) fn is_user_test_assertion_sub(name: &str) -> bool {
     SCOPES.with(|s| {

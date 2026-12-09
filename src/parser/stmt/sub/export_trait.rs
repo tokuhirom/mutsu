@@ -76,6 +76,17 @@ pub(crate) fn parse_export_trait_tags(input: &str) -> PResult<'_, Vec<String>> {
                 }
             }
             let name = &inner[start..i];
+            // A constant spelled out as colon pairs (`constant TAGS = |(:a,
+            // :b)`) names the tags its pairs carry, as rakudo reads it when it
+            // applies the trait at compile time (FindBin's `OPTION-TAGS`).
+            if let Some(keys) = crate::parser::stmt::simple::lookup_export_tag_constant(name) {
+                for tag in keys {
+                    if !tags.contains(&tag) {
+                        tags.push(tag);
+                    }
+                }
+                continue;
+            }
             return Err(PError::fatal(format!(
                 "X::Undeclared::Symbols: Undeclared routine:\n    &{} used at line -1",
                 name
