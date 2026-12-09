@@ -805,19 +805,6 @@ impl Interpreter {
             return Ok(());
         }
         crate::alloc_scope_end!(_sc_cmm_args);
-        // `$b.subbuf-rw(...)` outside an assignment: a write-through Proxy over
-        // the buffer, the `Buf` counterpart of the `substr-rw` arm above
-        // (#9216). A user class's own `subbuf-rw` is untouched.
-        // Cost: O(1) beyond resolving the window against the buffer's length.
-        if method == "subbuf-rw"
-            && modifier.is_none()
-            && let ValueView::Instance { class_name, .. } = target.descalarize().view()
-            && crate::runtime::utils::is_buf_like_class(class_name.as_str())
-        {
-            let proxy = self.make_subbuf_rw_proxy(target.descalarize().clone(), &args)?;
-            self.stack.push(proxy);
-            return Ok(());
-        }
         if method == "package_at_key"
             && args.len() == 1
             && matches!(
