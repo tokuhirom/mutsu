@@ -230,6 +230,15 @@ impl Interpreter {
                 && !inner_symbol(name)
                 && unit.subs.iter().any(|(known, _)| known.resolve() == name)
         };
+        // A `sub` of a scope around a program's nested one, the innermost
+        // binding of its name: installed for the run only (#20166).
+        let scope_sub_decl = |name: &str| {
+            program_nested
+                .then(|| unit.scope_subs.iter().find(|(known, _)| known == name))
+                .flatten()
+                .map(|(_, decl)| decl)
+        };
+        let body_sub = |name: &str| scope_sub_decl(name).is_some() || unit_sub(name);
         // What a unit routine it calls reaches: the unit's top-level
         // variables, never those of the scopes around a nested `BEGIN`.
         let sub_unit_var = |name: &str| {
@@ -285,7 +294,7 @@ impl Interpreter {
             caller: &caller,
             caller_var: &caller_var,
             unit_pad: is_program_parse(),
-            unit_sub: &unit_sub,
+            unit_sub: &body_sub,
             // A name it reaches only at run time finds what the unit has
             // declared so far in the unit pad, when the pad models all of it
             // (ADR-20414 A2).
@@ -350,7 +359,11 @@ impl Interpreter {
         // prologue.
         let mut pad_vars: Vec<String> = closed.unit_vars.clone();
         let mut routines: Vec<(Stmt, Vec<Stmt>)> = Vec::new();
-        let mut pending: Vec<String> = closed.unit_subs.clone();
+        // Each with whether a scope's `sub` may be meant: a name the body or
+        // a scope's `sub` calls, not one a unit routine calls.
+        let mut pending: Vec<(String, bool)> =
+            closed.unit_subs.iter().map(|name| (name.clone(), true)).collect();
+        let mut scope_routines: Vec<String> = Vec::new();
         // One that reaches names only at run time (an `EVAL`, a `require`)
         // sees the whole unit pad so far: every variable and routine the
         // unit declared ahead of it (ADR-20414 A2).
@@ -360,19 +373,35 @@ impl Interpreter {
                     pad_vars.push(var.clone());
                 }
             }
-            pending.extend(unit.subs.iter().map(|(name, _)| name.resolve()));
+            pending.extend(unit.subs.iter().map(|(name, _)| (name.resolve(), false)));
         }
-        let mut seen: Vec<String> = Vec::new();
-        while let Some(name) = pending.pop() {
-            if seen.contains(&name) {
+        let mut seen: Vec<(String, bool)> = Vec::new();
+        while let Some((name, scoped)) = pending.pop() {
+            if seen.contains(&(name.clone(), scoped)) {
                 continue;
             }
-            seen.push(name.clone());
-            let Some((_, decl)) = unit.subs.iter().find(|(known, _)| known.resolve() == name)
-            else {
-                return not_taken(format!("it calls the unit routine {name}, which is not one plain declaration"));
+            seen.push((name.clone(), scoped));
+            let scope_decl = scoped.then(|| scope_sub_decl(&name)).flatten();
+            let decl = match scope_decl {
+                Some(decl) => decl,
+                None => match unit.subs.iter().find(|(known, _)| known.resolve() == name) {
+                    Some((_, decl)) => decl,
+                    None => {
+                        return not_taken(format!(
+                            "it calls the unit routine {name}, which is not one plain declaration"
+                        ));
+                    }
+                },
             };
-            let Some((lowered, reached)) = Self::analyze_parse_time_sub(decl, &sub_unit_var, &unit_sub)
+            let analyzed = if scope_decl.is_some() {
+                if !scope_routines.contains(&name) {
+                    scope_routines.push(name.clone());
+                }
+                Self::analyze_parse_time_sub(decl, &sub_unit_var, &body_sub)
+            } else {
+                Self::analyze_parse_time_sub(decl, &sub_unit_var, &unit_sub)
+            };
+            let Some((lowered, reached)) = analyzed
             else {
                 return not_taken(format!("the unit routine {name} it calls reaches more than the pad"));
             };
@@ -389,7 +418,7 @@ impl Interpreter {
                     pad_vars.push(var);
                 }
             }
-            pending.extend(reached.unit_subs);
+            pending.extend(reached.unit_subs.into_iter().map(|callee| (callee, scope_decl.is_some())));
             routines.push((decl.clone(), lowered));
         }
         // The imports the body needs, in source order, ahead of it: the `use`
@@ -514,8 +543,16 @@ impl Interpreter {
         // they make, and their own frames, see the pad containers. Installed
         // in dependency order is not needed: a routine finds another by name
         // when it is called, and all of them are installed by then.
+        // The scopes' routines are lexical to their scopes: what their
+        // install registers is taken out again after the run, and the unit
+        // does not adopt it.
+        let scope_routine_snapshot = (!scope_routines.is_empty())
+            .then(|| self.snapshot_routine_names(&scope_routines));
         for (decl, lowered) in &routines {
             if !self.install_lowered_parse_time_sub(ParseKind::Program, decl, lowered) {
+                if let Some(snapshot) = scope_routine_snapshot {
+                    self.restore_scope_routines(&scope_routines, snapshot);
+                }
                 for (name, previous) in saved {
                     match previous {
                         Some(previous) => {
@@ -597,6 +634,9 @@ impl Interpreter {
         }
         if let Some(snapshot) = own_routines {
             self.restore_routine_names(&closed.own_subs, snapshot);
+        }
+        if let Some(snapshot) = scope_routine_snapshot {
+            self.restore_scope_routines(&scope_routines, snapshot);
         }
         for (name, previous) in saved_specials {
             match previous {

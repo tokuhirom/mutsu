@@ -153,6 +153,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// only the unit's top-level routines and packages none of them shadows
     /// (ADR-20414).
     pub(crate) inner_symbols: &'a [String],
+    /// The `sub`s the scopes around a program's nested `BEGIN` declared,
+    /// each the innermost binding of its name: one the `BEGIN` calls is
+    /// installed for its run only (#20166).
+    pub(crate) scope_subs: &'a [(String, crate::ast::Stmt)],
     /// The lexical classes (`my class K`) the scopes around the `BEGIN`
     /// declared and the parse composed, the innermost declaration of a name
     /// first, each with the declaration-site key it registered under

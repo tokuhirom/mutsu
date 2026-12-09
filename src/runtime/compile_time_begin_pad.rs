@@ -74,6 +74,18 @@ impl Interpreter {
         }
     }
 
+    /// Take out the routines `names` of the scopes around a nested `BEGIN`
+    /// that the run installed (#20166): the registry gets `snapshot` back,
+    /// and the unit adopts none of them (`parse_installed_subs`).
+    // Cost: as [`Self::restore_routine_names`], plus O(n), n = `names`.
+    pub(super) fn restore_scope_routines(&mut self, names: &[String], snapshot: RoutineNamesSnapshot) {
+        self.restore_routine_names(names, snapshot);
+        for name in names {
+            let fq = Symbol::intern(self.current_package_qualified(name));
+            self.dispatch.parse_installed_subs.remove(&fq);
+        }
+    }
+
     /// Make the registry entries whose base name is one of `names` what
     /// `snapshot` holds again: drop what was registered since, and put back
     /// what was replaced.
