@@ -579,9 +579,21 @@ fn droppable_subject(k: &Symbol) -> Option<Symbol> {
 // Cost: O(len).
 fn droppable_subject_uncached(k: &Symbol) -> Option<Symbol> {
     k.with_str(|s| {
-        let term = s.strip_prefix("__mutsu_sigilless_readonly::").unwrap_or(s);
-        let ident_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
-        let ident = |t: &str| !t.is_empty() && t.bytes().all(ident_byte);
+        // A sigilless term's own metadata -- its readonly marker, its
+        // `constant` marker and its bound-decont record -- is read only by code
+        // that names the term (a store, a bind or a read of `X` looks up the
+        // key built from `\X`), so it stands for the term as the term does.
+        let term = s.strip_prefix("__mutsu_sigilless_readonly::").unwrap_or_else(|| {
+            [crate::meta_ns::MetaNs::ConstantVar, crate::meta_ns::MetaNs::BoundDecont]
+                .map(crate::meta_ns::MetaNs::prefix)
+                .into_iter()
+                .find_map(|prefix| s.strip_prefix(prefix).filter(|t| t.starts_with('\\')))
+                .unwrap_or(s)
+        });
+        // An identifier may be any Unicode letter or digit (`\ℕ`, `\𝕀`): an
+        // ASCII-only test kept a module's Unicode constants in every plan.
+        let ident_char = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+        let ident = |t: &str| !t.is_empty() && t.chars().all(ident_char);
         // A lexical type's own key (`\u{1}Foo`, `crate::term_names::lexical_type_key`)
         // is consulted only by a reader that names the type `Foo`.
         if let Some(name) = s.strip_prefix(crate::term_names::LEXICAL_TYPE_PREFIX) {
@@ -599,7 +611,7 @@ fn droppable_subject_uncached(k: &Symbol) -> Option<Symbol> {
         // reached by its own name or, from inside its package, by the bare
         // tail; the tail stands for it.
         if let Some(qualified) = term.strip_prefix('&') {
-            if !qualified.bytes().all(|b| ident_byte(b) || b == b':') {
+            if !qualified.chars().all(|c| ident_char(c) || c == ':') {
                 return None;
             }
             let (_, tail) = crate::qualified::split_qualified(Symbol::intern(qualified))?;
@@ -689,5 +701,27 @@ mod tests {
             droppable_subject(&Symbol::intern("__mutsu_state_key::__ANON_STATE#11__")).is_some()
         );
         assert!(droppable_subject(&Symbol::intern("$x")).is_none());
+    }
+
+    #[test]
+    fn a_unicode_term_and_its_metadata_stand_for_the_term() {
+        let n = Some(Symbol::intern("ℕ"));
+        for key in [
+            "\\ℕ",
+            "__mutsu_sigilless_readonly::\\ℕ",
+            "__mutsu_constant_var::\\ℕ",
+            "__mutsu_bound_decont::\\ℕ",
+        ] {
+            assert_eq!(droppable_subject_uncached(&Symbol::intern(key)), n, "{key}");
+        }
+        assert_eq!(
+            droppable_subject_uncached(&Symbol::intern("__mutsu_bound_decont::\\N")),
+            Some(Symbol::intern("N"))
+        );
+        // Metadata of a sigiled variable is read by machinery that does not
+        // name it, so it stays in the plan.
+        for key in ["__mutsu_constant_var::x", "__mutsu_bound_decont::@a", "?FILE"] {
+            assert_eq!(droppable_subject_uncached(&Symbol::intern(key)), None, "{key}");
+        }
     }
 }
