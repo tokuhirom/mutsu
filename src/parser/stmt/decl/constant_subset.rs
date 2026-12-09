@@ -610,16 +610,14 @@ fn writes_regex(expr: &Expr) -> bool {
 // Cost: O(n), n = the pairs.
 fn colon_pair_keys(mut expr: &Expr) -> Option<Vec<String>> {
     use crate::token_kind::TokenKind;
-    loop {
-        match expr {
-            Expr::Unary {
-                op: TokenKind::Pipe,
-                expr: inner,
-                ..
-            }
-            | Expr::Grouped(inner) => expr = inner,
-            _ => break,
-        }
+    while let Expr::Unary {
+        op: TokenKind::Pipe,
+        expr: inner,
+        ..
+    }
+    | Expr::Grouped(inner) = expr
+    {
+        expr = inner;
     }
     match expr {
         Expr::ArrayLiteral(items) if !items.is_empty() => {
