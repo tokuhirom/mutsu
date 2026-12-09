@@ -1678,9 +1678,16 @@ impl Interpreter {
             self.fold_rw_writeback_slots(&rw_bindings, &arg_source_slots);
             return Ok(rw_bindings);
         }
-        // Pre-compute the set of explicit named parameter keys so that
-        // slurpy hash (*%rest) can exclude args already bound to named params.
-        let explicit_named_keys: rustc_hash::FxHashSet<String> = param_defs
+        // The set of explicit named parameter keys, so that a slurpy
+        // (`*%rest`, `*@`, `**@`) can exclude args already bound to named
+        // params. Only the slurpy arms read it, so it is built on first use:
+        // an ordinary named call (`foo(:color($_))`) built the set -- one
+        // `String` per key plus the alias keys of every rename -- on every
+        // call to throw it away (#7573).
+        // Cost: O(1) until first read; then O(n + a), n = named params,
+        // a = their nested alias keys.
+        let explicit_named_keys = std::cell::LazyCell::new(|| -> rustc_hash::FxHashSet<String> {
+            param_defs
             .iter()
             .filter(|pd| (pd.named || pd.name.starts_with(':')) && !pd.slurpy)
             .flat_map(|pd| {
@@ -1719,7 +1726,8 @@ impl Interpreter {
                 }
                 keys
             })
-            .collect();
+            .collect()
+        });
         let mut positional_idx = 0usize;
         for (param_idx, pd) in param_defs.iter().enumerate() {
             let storage_name = pd.storage_name();
