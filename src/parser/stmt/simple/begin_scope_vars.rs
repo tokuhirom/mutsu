@@ -336,15 +336,35 @@ fn scope_sub_decl(name: &str) -> Option<Stmt> {
 /// scope binds otherwise (a `multi`, a type, a term) is left out. A nested
 /// parse-time `BEGIN` that calls one installs it for its run (#20166).
 // Cost: O(n), n = names the open nested scopes bind.
-pub(in crate::parser) fn scope_subs_snapshot() -> Vec<(String, Stmt)> {
+pub(in crate::parser) fn scope_subs_snapshot() -> Vec<(String, Stmt, Vec<String>)> {
     SCOPES.with(|scopes| {
         let scopes = scopes.borrow();
         let mut seen = rustc_hash::FxHashSet::default();
         let mut out = Vec::new();
-        for scope in scopes.iter().skip(1).rev() {
+        // The variables and parameters each scope inside the top level binds.
+        let bound: Vec<Vec<&String>> = scopes
+            .iter()
+            .map(|scope| {
+                let vars = &scope.begin_scope_vars;
+                vars.params
+                    .iter()
+                    .map(|(name, _)| name)
+                    .chain(vars.declared.iter().map(|(name, _)| name))
+                    .collect()
+            })
+            .collect();
+        for (depth, scope) in scopes.iter().enumerate().skip(1).rev() {
             for (name, decl) in scope.begin_scope_vars.subs.iter().rev() {
                 if seen.insert(name.clone()) {
-                    out.push((name.clone(), decl.clone()));
+                    // What it sees as the `BEGIN` does: bound at or outside
+                    // its scope, and by no scope between it and the `BEGIN`.
+                    let visible = bound[1..=depth]
+                        .iter()
+                        .flatten()
+                        .filter(|var| !bound[depth + 1..].iter().flatten().any(|inner| inner == *var))
+                        .map(|var| (*var).clone())
+                        .collect();
+                    out.push((name.clone(), decl.clone(), visible));
                 }
             }
             for name in scope.bound_names() {
