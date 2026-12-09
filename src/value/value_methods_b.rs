@@ -107,7 +107,16 @@ impl Value {
     // Cost: O(d), d = nesting depth of container cells.
     #[inline(never)]
     fn container_holds_bound_slice(&self) -> bool {
-        self.deref_container().is_bound_slice()
+        // `deref_container`'s answer, read in place: the clone (and its
+        // release) it made only to ask one flag cost ~190 instructions on
+        // every store into a cell-holding slot (#7573).
+        self.with_deref(|inner| {
+            if inner.is_hash_entry_ref_value() {
+                inner.hash_entry_read().is_bound_slice()
+            } else {
+                inner.is_bound_slice()
+            }
+        })
     }
 
     /// A copy of this `Array`/`Hash` that shares nothing with the original: a

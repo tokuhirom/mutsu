@@ -89,7 +89,19 @@ impl Interpreter {
         let ValueView::ContainerRef(arc) = slot.view() else {
             return Ok(false);
         };
-        if !arc.load().is_plain_scalar_store_slot() {
+        // A tag probe of the content in place, under the locks `load` takes,
+        // without `load`'s clone and release.
+        let plain_content = match arc.published_value() {
+            Some(inner) => inner.is_plain_scalar_store_slot(),
+            None => {
+                let _cross_thread =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for_cell(&arc);
+                arc.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .is_plain_scalar_store_slot()
+            }
+        };
+        if !plain_content {
             return Ok(false);
         }
         // The overlay probe of the plain fast path, for the same reason -- with
