@@ -431,10 +431,19 @@ fn type_resolves(name: &str) -> bool {
 // Cost: O(n), n = size of `expr`.
 fn is_closed(expr: &Expr) -> bool {
     use crate::ast_visit::{NameKind, Visit, walk_expr};
-    struct Reach(bool);
+    /// Whether a name reaches the unit, and how many bare blocks the walk
+    /// is in: a block's `$_` is its own parameter (`where { $_ > 0 }`).
+    struct Reach(bool, usize);
     impl<'ast> Visit<'ast> for Reach {
         fn visit_expr(&mut self, expr: &'ast Expr) {
-            if !self.0 {
+            if self.0 {
+                return;
+            }
+            if let Expr::AnonSub { is_block: true, .. } = expr {
+                self.1 += 1;
+                walk_expr(self, expr);
+                self.1 -= 1;
+            } else {
                 walk_expr(self, expr);
             }
         }
@@ -448,11 +457,12 @@ fn is_closed(expr: &Expr) -> bool {
                     !crate::known_types::is_known_type_constraint(name)
                         && !matches!(name, "True" | "False" | "Nil" | "Inf" | "NaN" | "Empty")
                 }
+                NameKind::Var => !(self.1 > 0 && name == "_"),
                 _ => true,
             };
         }
     }
-    let mut reach = Reach(false);
+    let mut reach = Reach(false, 0);
     reach.visit_expr(expr);
     !reach.0
 }
