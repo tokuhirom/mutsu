@@ -134,10 +134,7 @@ pub(crate) fn exception_declares(method: &str) -> bool {
 /// name. The caller has checked the receiver's MRO and that the class declares
 /// no `method` of its own; `None` when `Exception` has no pure row of the name.
 // Cost: O(r), r = rows of this group (a scan by owner and name).
-pub(crate) fn subclass_answer(
-    target: &Value,
-    method: &str,
-) -> Option<Result<Value, RuntimeError>> {
+pub(crate) fn subclass_answer(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
     ROWS.iter()
         .find(|row| row.owner == "Exception" && row.name == method)
         .and_then(|row| match row.handler {
