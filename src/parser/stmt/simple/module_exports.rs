@@ -50,6 +50,11 @@ struct ModuleScanResult {
     /// a matching tag (see `enum_values.rs`).
     #[serde(default)]
     tagged_enum_values: Vec<(String, Vec<String>)>,
+    /// The name text of each literal value among `enum_values` and
+    /// `tagged_enum_values` (`enum E (A => "a")` → `("A", "a")`), which an
+    /// importer's extended name `:sym(A)` reads (#20670).
+    #[serde(default)]
+    enum_value_texts: Vec<(String, String)>,
     /// Sigilless value terms the module declares: `constant SQLT_NUM is export
     /// = 2;`, `my \foo = ...`. Harvested from the scan's own scope stack, the
     /// same way `enum_values` is, because the parser records them as term
@@ -468,6 +473,23 @@ fn apply_scan_types(scan: &ModuleScanResult, import_tags: Option<&[String]>) {
     // `!!` (see `is_user_declared_enum_value`).
     for name in &scan.enum_values {
         register_imported_enum_value(name);
+    }
+    for (name, text) in &scan.enum_value_texts {
+        let imported = scan.enum_values.contains(name)
+            || scan.tagged_enum_values.iter().any(|(n, tags)| {
+                n == name
+                    && match import_tags {
+                        Some(tags_given)
+                            if !scan.declares_export_hook && !scan.dynamic_export_stash =>
+                        {
+                            import_admits(tags, tags_given)
+                        }
+                        _ => true,
+                    }
+            });
+        if imported {
+            super::compile_consts::register_enum_value_text(name, text.clone());
+        }
     }
     // A run-time export hook or a computed export stash can import a tagged
     // value whatever tags the `use` names, so only a trait-driven module is
@@ -988,6 +1010,8 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
                     .collect(),
             )
         });
+    // The name texts of the module's literal enum values (#20670).
+    let scanned_enum_value_texts = super::compile_consts::enum_value_texts();
     let transitive_enum_types: Vec<String> = SCOPES.with(|s| {
         s.borrow()
             .iter()
@@ -1093,6 +1117,13 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
         })
         .collect();
     enum_values.extend(scanned_enum_values);
+    // Only the texts of values an importer can learn travel.
+    let enum_value_texts: Vec<(String, String)> = scanned_enum_value_texts
+        .into_iter()
+        .filter(|(name, _)| {
+            enum_values.contains(name) || tagged_enum_values.iter().any(|(n, _)| n == name)
+        })
+        .collect();
     // The scope-stack harvest above only sees constants still in scope when
     // the module's parse ends; one declared inside a `class`/`role`/`package`
     // body, whose scope has been popped by then, comes from the AST walk.
@@ -1210,6 +1241,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
         enum_type_names,
         enum_values,
         tagged_enum_values,
+        enum_value_texts,
         value_terms,
         type_constants,
         declare_keywords: decls.declare_keywords,

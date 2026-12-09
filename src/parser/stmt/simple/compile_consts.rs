@@ -26,6 +26,42 @@ pub(crate) fn lookup_compile_time_constant(name: &str) -> Option<String> {
     })
 }
 
+/// Record the name text of one enum value (see `LexicalScope::enum_value_texts`).
+/// Registered in the outermost scope, as the value's name is
+/// (`register_user_enum_value`).
+// Cost: O(1).
+pub(crate) fn register_enum_value_text(name: &str, text: String) {
+    SCOPES.with(|s| {
+        if let Some(outermost) = s.borrow_mut().first_mut() {
+            outermost.enum_value_texts.insert(name.to_string(), text);
+        }
+    });
+}
+
+/// The name text of an enum value whose declaration the parse has seen.
+// Cost: O(s), s = enclosing scopes.
+pub(crate) fn lookup_enum_value_text(name: &str) -> Option<String> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .rev()
+            .find_map(|scope| scope.enum_value_texts.get(name).cloned())
+    })
+}
+
+/// Every enum value text the parse has recorded, for a module scan to carry to
+/// its importers.
+// Cost: O(s + v), s = scopes, v = the recorded values.
+pub(crate) fn enum_value_texts() -> Vec<(String, String)> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .flat_map(|scope| scope.enum_value_texts.iter())
+            .map(|(name, text)| (name.clone(), text.clone()))
+            .collect()
+    })
+}
+
 /// Register a constant whose value is a list of colon pairs (`constant TAGS =
 /// |(:a, :b)`), keyed by its name, with the pair keys an `is export(TAGS)`
 /// trait reads as tags.

@@ -11,12 +11,29 @@ use std::collections::HashMap;
 /// The `__DYNAMIC__` placeholder the computed-body forms emit is not a value
 /// name, and a value spelled like a parser keyword is left alone for the same
 /// reason declaration helpers do.
+///
+/// A value spelled literally also records its name text, the `Str` an
+/// extended name's `:sym(A)` reads (#20670): a `Str` value names itself, an
+/// `Int` (or implicit) value names its key.
+// Cost: O(v), v = the variants.
 pub(super) fn register_enum_values(variants: &[(String, Option<Expr>)]) {
-    for (name, _) in variants {
+    for (name, value) in variants {
         if name == "__DYNAMIC__" || name.is_empty() {
             continue;
         }
         super::super::super::simple::register_user_enum_value(name);
+        let text = match value.as_ref().map(literal_value) {
+            None => Some(name.clone()),
+            Some(Some(value)) => match value.view() {
+                ValueView::Str(s) => Some(s.to_string()),
+                ValueView::Int(_) | ValueView::BigInt(_) => Some(name.clone()),
+                _ => None,
+            },
+            Some(None) => None,
+        };
+        if let Some(text) = text {
+            super::super::super::simple::register_enum_value_text(name, text);
+        }
     }
 }
 
