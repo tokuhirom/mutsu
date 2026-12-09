@@ -107,6 +107,43 @@ impl Interpreter {
             .is_some_and(|index| self.locals.all_slots()[index].is_container_ref())
     }
 
+    /// The caller's container for an alias-binding argument (a `*@a is raw`
+    /// element, a `|c` capture element) whose source is the plain caller local
+    /// `source`, carried with its slot by `arg`'s `VarRef`: the slot promoted
+    /// in place ([`Self::caller_slot_promote`]), named after the caller's
+    /// variable. `None` (the by-name route) for the topic, a dynamic, a
+    /// sigilless term or an argument whose frame the record does not
+    /// verifiably describe.
+    // Cost: O(1).
+    pub(crate) fn caller_slot_rw_cell(&mut self, source: &str, arg: &Value) -> Option<Value> {
+        if source == "_"
+            || source.starts_with('*')
+            || source.starts_with(crate::runtime::term_names::TERM_PREFIX)
+        {
+            return None;
+        }
+        let slot = arg.varref_slot()?;
+        if !self.caller_slot_promotable(source, slot, arg) {
+            return None;
+        }
+        let cell = self.caller_slot_promote(source, slot, arg)?;
+        crate::value::name_container_cell(&cell, source);
+        // A write through the element checks the caller variable's type,
+        // which the `VarRef` resolved in the caller's own frame (ADR-13757):
+        // this runs in the callee's, where the name is not the caller's.
+        if let Some(crate::value::VarRefDeclared::Resolved(Some(declared))) = arg.varref_declared()
+            && let ValueView::Str(constraint) = declared.view()
+            && let ValueView::ContainerRef(c) = cell.view()
+        {
+            crate::value::register_container_constraint_named(
+                &c,
+                constraint.as_str(),
+                &format!("${source}"),
+            );
+        }
+        Some(cell)
+    }
+
     /// The calling frame's slot of `source` as a shared cell, promoted in
     /// place when it holds a plain value (ADR-0018's cell, without the env
     /// mirror). `None` when the record does not verifiably describe the
