@@ -67,12 +67,9 @@ fn raku(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> 
 // form is O(c * p) over its c candidates.
 fn render(interp: &mut Interpreter, target: &Value, method: &str) -> Answer {
     match target.view() {
-        ValueView::Routine { name, package, .. } => interp.routine_handle_render(
-            target,
-            &name.resolve(),
-            &package.resolve(),
-            method,
-        ),
+        ValueView::Routine { name, package, .. } => {
+            interp.routine_handle_render(target, &name.resolve(), &package.resolve(), method)
+        }
         ValueView::Sub(data) => interp.sub_render(target, &data, method),
         _ => None,
     }
