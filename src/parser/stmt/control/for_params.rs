@@ -266,12 +266,12 @@ pub(crate) fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
 /// Whether `r` (just after a `,` and whitespace) is where a pointy parameter
 /// list ends rather than where another parameter starts: the block, or a
 /// `-->` return type.
+/// A parameter's trait arguments (`is default(1)` gives `("default", 1)`).
+type TraitArgs = Vec<(String, crate::ast::Expr)>;
+
 /// The `is <trait>` list after a pointy-block parameter of a `for` loop.
 // Cost: O(n), n = bytes of the trait list.
-#[allow(clippy::type_complexity)]
-fn parse_for_param_traits(
-    input: &str,
-) -> PResult<'_, (Vec<String>, Vec<(String, crate::ast::Expr)>)> {
+fn parse_for_param_traits(input: &str) -> PResult<'_, (Vec<String>, TraitArgs)> {
     let mut rest = input;
     let mut traits = Vec::new();
     let mut trait_args = Vec::new();
