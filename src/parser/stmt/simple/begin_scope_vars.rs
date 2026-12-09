@@ -99,12 +99,31 @@ pub(in crate::parser) fn note_signature_params<'a>(
 /// `my ($a, @b)`, an `if my $x = ...`), declares in the current scope.
 // Cost: O(n), n = size of `stmt` outside its expressions.
 pub(in crate::parser) fn note_declaration(stmt: &Stmt) {
+    let found = declared_by(stmt);
     SCOPES.with(|scopes| {
         if let Some(scope) = scopes.borrow_mut().last_mut() {
-            let declared = &mut scope.begin_scope_vars.declared;
-            crate::ast_visit::Visit::visit_stmt(&mut Declared(declared), stmt);
+            merge_declared(&mut scope.begin_scope_vars.declared, found);
         }
     });
+}
+
+/// The variables `stmt` declares into its own scope, with how a `BEGIN`
+/// reaches each. Collected outside the scope stack's borrow: a typed one
+/// resolves its type against the open scopes.
+// Cost: O(n), n = size of `stmt` outside its expressions.
+fn declared_by(stmt: &Stmt) -> Vec<(String, DeclReach)> {
+    let mut found = Vec::new();
+    crate::ast_visit::Visit::visit_stmt(&mut Declared(&mut found), stmt);
+    found
+}
+
+/// Add `found` to a scope's `declared`; a redeclaration is a new variable.
+// Cost: O(d * f), d = variables declared so far, f = those in `found`.
+fn merge_declared(declared: &mut Vec<(String, DeclReach)>, found: Vec<(String, DeclReach)>) {
+    for (name, reach) in found {
+        declared.retain(|(known, _)| *known != name);
+        declared.push((name, reach));
+    }
 }
 
 /// The pending signature parameters, for a scope being opened.
@@ -129,7 +148,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
                 let reach = if super::begin_at_parse::plain_var_decl_name(stmt).is_some() {
                     DeclReach::Plain
                 } else if let Some((_, ty)) = super::begin_at_parse::typed_var_decl(stmt) {
-                    DeclReach::Typed(ty.to_string())
+                    DeclReach::Typed(ty)
                 } else {
                     DeclReach::Blocked
                 };
@@ -149,12 +168,12 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
 // Cost: O(n), n = size of `stmt` outside its expressions.
 pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
     PENDING_PARAMS.with(|pending| pending.borrow_mut().clear());
+    let found = declared_by(stmt);
     let inner = SCOPES.with(|scopes| {
         let mut scopes = scopes.borrow_mut();
         let inner = scopes.len() > 1;
         if let Some(scope) = scopes.last_mut() {
-            let declared = &mut scope.begin_scope_vars.declared;
-            crate::ast_visit::Visit::visit_stmt(&mut Declared(declared), stmt);
+            merge_declared(&mut scope.begin_scope_vars.declared, found);
             if inner
                 && let Stmt::SubDecl {
                     name, multi: false, ..
@@ -323,6 +342,23 @@ pub(in crate::parser) fn note_composed_lexical_type(name: &str, site_key: String
             types.push((name.to_string(), site_key));
         }
     });
+}
+
+/// Whether a scope inside the unit's top level binds `name` (a lexical
+/// type, routine or term): a type name there does not mean the unit's
+/// package of that name.
+// Cost: O(n), n = names the open nested scopes bind.
+pub(in crate::parser) fn scope_binds_name(name: &str) -> bool {
+    SCOPES.with(|scopes| {
+        scopes.borrow().iter().skip(1).any(|scope| {
+            scope
+                .begin_scope_vars
+                .types
+                .iter()
+                .any(|(known, _)| known == name)
+                || scope.bound_names().any(|known| known == name)
+        })
+    })
 }
 
 /// The parse-composed lexical classes the open scopes make visible at the

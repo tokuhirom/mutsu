@@ -6315,6 +6315,28 @@ as `self.Str`, so it asks the receiver's own `Str`. The rename answered `Mu`'s
 `A<id>` where Rakudo answers that method's string; that is fixed. Tests:
 `t/grammar/grammar-parse-method-rows.t`, `t/types/mu-stringy-base-row.t`.
 
+### 9.223 Slice 6: `Mu.CREATE` is a row (2026-12-09)
+
+`refactor/11276-mu-create-row` deletes the two `method == "CREATE"` gates of
+`call_method_with_values` (the `Uninstantiable` refusal and the allocation).
+`Mu.CREATE` becomes two rows sharing one body, `Interpreter::mu_create`. One
+is a late constructor row beside `Mu.new` and `Mu.bless` (§9.141), which a
+plain call reaches by walking the receiver's MRO. The other is a
+`DEFERRAL_BASE` row beside `Mu.BUILDALL` (§9.47), the last candidate of a
+user `CREATE`.
+
+The late walk was gated by its own list of names (`new`, `bless`, `handled`,
+`new-from-pairs`). The gate is now `is_constructor_name`, which asks the rows
+of `ctor_late.rs`, so the table names them.
+`native_mu_base` also listed by name the `Mu` base rows it forwards
+(`BUILDALL`, `POPULATE`, `defined`, ..., `Int`). It now forwards any name
+that `Mu` has a base row for. Only the cases that answer differently keep
+their arms: a native ancestor's `new`, `bless` and a role mixin's `clone`.
+
+Behaviour change toward Rakudo: `callsame`/`nextsame` from a user `method
+CREATE` answered `Any` (no base candidate); it now allocates the instance.
+Test: `t/oo/method/mu-create-method-rows.t`.
+
 ### 9.225 Slice 6: `.can` of a user class is `Mu.can`'s row (2026-12-09)
 
 `refactor/11276-instance-can-gate` deletes the two `method == "can"` gates

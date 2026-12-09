@@ -473,6 +473,16 @@ impl Interpreter {
                 {
                     self.env.insert(format!("GLOBAL::{name}"), start.clone());
                 }
+                // An array or hash is bound in a shared cell, as a run-time
+                // closure captures one (ADR-0024): a routine the run installs
+                // or makes reaches the variable through the cell, so its
+                // element store is made in the pad's node, not in a copy of
+                // its own (#20485). The cell comes off again after the run.
+                let start = if name.starts_with(['@', '%']) && !start.is_container_ref() {
+                    Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(start)))
+                } else {
+                    start
+                };
                 (name.clone(), self.env.insert(name.clone(), start))
             })
             .collect();
@@ -617,6 +627,11 @@ impl Interpreter {
                 None => self.env.remove(&name),
             };
             let value = value.unwrap_or(Value::NIL);
+            let value = if name.starts_with(['@', '%']) && value.is_container_ref() {
+                value.deref_container()
+            } else {
+                value
+            };
             // A bare `BEGIN my $x = EXPR` declares `$x` with the value `EXPR`
             // gave (ADR-18342 D5); every other variable keeps its pad
             // container, which the unit binds.

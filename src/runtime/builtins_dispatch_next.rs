@@ -531,21 +531,6 @@ impl Interpreter {
             .frame_invocant()
             .unwrap_or_else(|| frame_invocant.clone());
         match method_name {
-            "BUILDALL" | "POPULATE" => crate::builtins::method_table::invoke_base(
-                self,
-                "Mu",
-                method_name,
-                std::slice::from_ref(&invocant),
-            ),
-            "defined" | "Bool" | "so" | "not" | "WHICH" | "WHERE" | "gist" | "Str" | "raku" | "perl" | "say"
-            | "print" | "put" | "note" | "Numeric" | "Int" => {
-                crate::builtins::method_table::invoke_base(
-                    self,
-                    "Mu",
-                    method_name,
-                    std::slice::from_ref(&invocant),
-                )
-            }
             // A user `new` deferring on a type object reaches the base
             // constructor of its native ancestor (`class R is Range`'s
             // `nextwith $min, $max`), which is not a `Mu.new` call.
@@ -568,12 +553,14 @@ impl Interpreter {
                     full.extend_from_slice(args);
                     crate::builtins::method_table::invoke_base(self, "Mu", "clone", &full)
                 }),
-            "clone" | "new" => {
+            // Every other name is `Mu`'s base row of it, if the table has one
+            // (`BUILDALL`, `POPULATE`, `CREATE`, `clone`, `new`, `defined`,
+            // `gist`, `say`, ...; §9.56, §9.57, §9.223).
+            _ => {
                 let mut full = vec![invocant];
                 full.extend_from_slice(args);
                 crate::builtins::method_table::invoke_base(self, "Mu", method_name, &full)
             }
-            _ => None,
         }
     }
 
