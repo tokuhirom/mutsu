@@ -74,6 +74,7 @@ impl CompileTimeLoader for Interpreter {
         // their own positions.
         let known = self.parser_scan_lib_paths();
         let saved_lib_paths = std::sync::Arc::clone(&self.module.lib_paths);
+        let used_repositories_before = self.module.used_repository_specs.len();
         for path in request.lib_paths.iter().filter(|path| !known.contains(path)) {
             self.prepend_lib_path(Self::strip_file_repo_spec(path.clone()));
         }
@@ -160,6 +161,11 @@ impl CompileTimeLoader for Interpreter {
         self.module.pending_use_export_args = saved_export_args;
         drop(suspended);
         self.module.lib_paths = saved_lib_paths;
+        // A `use-repository` the load ran (a module's `sub EXPORT`, as
+        // FindBin::libs does) changed `$*REPO` for good, not just for the load.
+        for spec in self.module.used_repository_specs[used_repositories_before..].to_vec() {
+            self.prepend_lib_path(spec);
+        }
         match result {
             // An import tag the module does not declare is a compile-time
             // error, as on rakudo; a module with a `sub EXPORT` hands its
