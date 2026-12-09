@@ -137,6 +137,10 @@ pub(crate) struct UnitReach<'a> {
     /// its innermost declaration around the `BEGIN` is a plain `our` of a
     /// scope inside the unit's top level (ADR-20414 B1).
     pub(crate) scope_our: &'a dyn Fn(&str) -> Option<String>,
+    /// Whether a scope around a nested `BEGIN` declares or binds this
+    /// variable (by the compiler's name), which the text of a literal `EVAL`
+    /// may not name yet.
+    pub(crate) scope_declares_var: &'a dyn Fn(&str) -> bool,
     /// Whether this qualified routine name (`Q::x`) is an `our sub` a
     /// parse-time compose of its package installed ahead of the `BEGIN`,
     /// which the unit adopts (ADR-20414 B1).
@@ -257,9 +261,20 @@ pub(crate) fn begin_body_core_names(
                 NameKind::ArrayVar => Some(format!("@{name}")),
                 NameKind::HashVar => Some(format!("%{name}")),
                 NameKind::CodeVar => Some(format!("&{name}")),
+                // The variable an assignment, a `temp`/`let` or a
+                // read-only mark names, by the compiler's name already.
+                NameKind::AssignTarget | NameKind::TempTarget | NameKind::MarkReadonly => Some(name.clone()),
                 _ => None,
             };
             match var {
+                // One a scope around a nested one declares: the `EVAL` would
+                // reach its parse-time copy, which it does not compile
+                // against yet.
+                // TODO: compile a nested `EVAL` against the scope copies, as
+                // the top level's compiles against the unit pad (ADR-20414 A2).
+                Some(var) if (reach.scope_declares_var)(&var) => {
+                    return refused(format!("its EVAL text names the scope variable {var}"));
+                }
                 Some(var) if reach.unit_pad && (reach.unit_var)(&var) => {
                     if !eval_vars.contains(&var) {
                         eval_vars.push(var);
