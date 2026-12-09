@@ -294,6 +294,12 @@ pub(crate) fn unit_require_stubs() -> Vec<String> {
     stmt::simple::unit_require_stubs()
 }
 
+/// See `stmt::simple::parsing_packages`.
+// Cost: O(d²), d = enclosing package depth.
+pub(crate) fn parsing_packages() -> Vec<(String, String)> {
+    stmt::simple::parsing_packages()
+}
+
 /// Whether the unit being parsed declared `name` (the compiler's name) as a
 /// top-level `our` variable of `GLOBAL` (ADR-20414 B1).
 // Cost: O(o), o = the unit's `our` variables.

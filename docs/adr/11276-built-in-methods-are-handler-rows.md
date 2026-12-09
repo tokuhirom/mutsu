@@ -6397,6 +6397,32 @@ answered a `CI` and `CI.^can('COERCE')` listed one; both now match Rakudo
 non-string dies unboxing it, and the row declines that case for now (a TODO
 in the row). Test: `t/oo/method/str-coerce-method-rows.t`.
 
+### 9.227 Slice 6: the NQP cursor protocol is `Match`'s late rows (2026-12-09)
+
+`refactor/11276-cursor-protocol-rows` retires the cursor protocol's name list
+(`CURSOR_PROTOCOL_METHODS` and `is_cursor_protocol_method` in
+`regex_cursor.rs`), which three dispatch sites consulted by name:
+
+- `!cursor_init`, `CURSOR_MORE` and `MATCH` are rows of `Match`
+  (`OWNER_ONLY` interpreter rows, `instances/regex_match.rs`), next to
+  `make`. `!cursor_init` binds its target positionally and `:c`/`:p` as
+  declared named parameters instead of scanning the argument list.
+- `regex_match::late_answer` answers `Match`'s late rows for every receiver
+  of the `Match` family: a match of any kind, a grammar cursor, an instance
+  of a `Match` subclass, and the type object of `Match` or of a grammar. It
+  replaces both the protocol gate of `call_method_with_values_unviewed` and
+  `make_answer`, which reached `make` later in the same dispatch.
+- `.^lookup` on `Match` or a grammar, and a call of the method value it hands
+  back (`Match.^lookup("!cursor_init")(Match, $s, :c(0))`), ask the table
+  whether `Match` declares a late row of the name: the new
+  `owner_declares_late` query, one probe of the owner's rows of the name.
+  `G.^lookup("make")` now finds `make` on a grammar, as on rakudo.
+
+`Regex.CALL-ME` on a cursor keeps its arm: it is the invocation of a regex,
+not a method (rakudo's `Regex.^lookup("CALL-ME")` finds none).
+
+Test: `t/regex/match/match-late-method-rows.t`.
+
 ### 9.229 Slice 6: `Mu.BUILDALL(@autovivs, %attrinit)` is a late row (2026-12-09)
 
 `refactor/11276-buildall-late-row` retires the `method == "BUILDALL"` gate of

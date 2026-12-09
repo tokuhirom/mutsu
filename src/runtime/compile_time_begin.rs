@@ -243,6 +243,14 @@ impl Interpreter {
         // adopts (ADR-19959 §2.1, #20243).
         // So is the stub package of a statically named `require` the unit
         // made ahead of it, which the run binds (ADR-20414 A2).
+        // The packages whose bodies are being parsed, by each name they go by
+        // there: their stubs, which the run binds (#20595). Read here, ahead
+        // of the parser state's suspension.
+        let parsing_packages = if is_program_parse() {
+            crate::parser::parsing_packages()
+        } else {
+            Vec::new()
+        };
         let require_stubs = if (!nested || program_nested) && is_program_parse() {
             crate::parser::unit_require_stubs()
         } else {
@@ -266,6 +274,8 @@ impl Interpreter {
                     .parse_composed_packages
                     .contains(&crate::symbol::Symbol::intern(name))
                     || require_stubs.iter().any(|stub| stub == name))
+                // A package whose body is being parsed: its stub (#20595).
+                || parsing_packages.iter().any(|(named, _)| named == name)
         };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
@@ -565,6 +575,7 @@ impl Interpreter {
         if (!nested || program_nested) && is_program_parse() {
             self.bind_parse_lexical_types(unit.lexical_types, &mut stub_bindings);
         }
+        self.bind_parsing_packages(&parsing_packages, &mut stub_bindings);
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
             if caller_unit {
                 self.run_nested(&code, &compiled_fns)
