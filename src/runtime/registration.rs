@@ -915,7 +915,12 @@ impl Interpreter {
         if self.has_multi_function_cached(name) {
             self.args_match_multi_candidate_in_scope(args, &def)
         } else {
-            self.args_match_param_types(args, &def.param_defs)
+            // In the sub's declaring package and compunit, as a multi
+            // candidate is matched: a `where` clause (or the default it checks)
+            // calls the module's own lexical subs, which the caller of
+            // `Mod::f()` cannot see (AWS::Pricing's
+            // `:$region where { ... valid-region($region) } = ''`).
+            self.args_match_param_types_in_scope(args, &def)
         }
     }
 
