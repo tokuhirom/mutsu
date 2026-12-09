@@ -6370,3 +6370,28 @@ inherited accessor, a missing name) already listed every candidate, as
 Rakudo does, so no answer changes. The metamodel form (`.^can`, and a user `ClassHOW`
 subclass's inherited `can`) is untouched. A class's own `method can` still
 wins. Test: `t/oo/method/mu-can-instance-method-rows.t`.
+
+### 9.228 Slice 6: `Metamodel::Archetypes` is an opaque shape with rows (2026-12-09)
+
+`refactor/11276-archetypes-rows` retires two name gates of
+`call_method_with_values_inner`: `Metamodel::Archetypes.new` on the type
+object, and a list of nine flag names answered from an instance's attributes.
+
+- `DispatchShape::Archetypes` is an opaque shape (`Metamodel::Archetypes`,
+  aliased by the instance class `Perl6::Metamodel::Archetypes`), so every
+  call entry reaches its rows through the table.
+- `instances/archetypes.rs` declares `new` (a class method binding the eleven
+  flags as named parameters), a row per flag and the three `...ish` methods
+  (`nominalish`, `inheritablish`, `composablish`), as rakudo's NQP class
+  (`Archetypes.nqp`) does. `augmentable`, `composalizable` and the `...ish`
+  methods were missing before.
+- `archetypes::make` is the one constructor: `new` and the `archetypes`
+  metamethod (`mop_archetypes`) both build through it.
+
+Behaviour change toward rakudo: a flag is a native `int`, so it reads `1` or
+`0` (it read `True`/`False`); a true named argument other than `True`
+(`:nominal(5)`) sets the flag to `1`. `.new` on an instance stays unanswered
+by the row (`OWNER_ONLY`): rakudo's dies there too, on its NQP attribute
+binding.
+
+Test: `t/oo/mop/metamodel-archetypes-method-rows.t`.

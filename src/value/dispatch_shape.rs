@@ -248,6 +248,8 @@ pub(crate) enum DispatchShape {
     HyperConfiguration,
     /// `Pod::Block::Declarator` (opaque).
     PodDeclarator,
+    /// `Metamodel::Archetypes` (opaque): a metaobject's flags object.
+    Archetypes,
     /// `CompUnit` (opaque).
     CompUnit,
     /// `CompUnit::Handle` (opaque).
@@ -331,7 +333,7 @@ impl DispatchShape {
     /// Every shape, in declaration order. The call-site memo packs a shape
     /// into seven bits of a byte (the eighth marks a type object) and the
     /// table keeps a bit of a `u128` per shape, so this stays under 128.
-    pub(crate) const ALL: [DispatchShape; 107] = [
+    pub(crate) const ALL: [DispatchShape; 108] = [
         DispatchShape::List,
         DispatchShape::Array,
         DispatchShape::Hash,
@@ -403,6 +405,7 @@ impl DispatchShape {
         DispatchShape::WrapHandle,
         DispatchShape::HyperConfiguration,
         DispatchShape::PodDeclarator,
+        DispatchShape::Archetypes,
         DispatchShape::CompUnit,
         DispatchShape::CompUnitHandle,
         DispatchShape::RepoInstallation,

@@ -57,6 +57,7 @@ pub(super) const fn opaque(
         S::WrapHandle => ("Routine::WrapHandle", &["Routine::WrapHandle"]),
         S::HyperConfiguration => ("HyperConfiguration", &["HyperConfiguration"]),
         S::PodDeclarator => ("Pod::Block::Declarator", &["Pod::Block::Declarator"]),
+        S::Archetypes => ("Metamodel::Archetypes", &["Metamodel::Archetypes"]),
         S::CompUnit => ("CompUnit", &["CompUnit"]),
         S::CompUnitHandle => ("CompUnit::Handle", &["CompUnit::Handle"]),
         S::RepoInstallation => (
@@ -168,7 +169,9 @@ pub(super) const fn opaque(
 
 /// The built-in classes whose instances have an opaque shape, beyond the one
 /// each shape is named after: `Lock::Soft` is answered by `Lock`'s methods.
-pub(super) const ALIASES: [(&str, DispatchShape); 6] = [
+pub(super) const ALIASES: [(&str, DispatchShape); 7] = [
+    // An archetypes instance reports rakudo's NQP class name.
+    ("Perl6::Metamodel::Archetypes", DispatchShape::Archetypes),
     ("Lock::Soft", DispatchShape::Lock),
     // `Seq.from-loop(&body)`'s iterator: an `Iterator` whose state is its body.
     ("FromLoopIterator", DispatchShape::Iterator),
