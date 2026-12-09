@@ -6783,3 +6783,21 @@ role's value type, which no row reads yet.
 
 Finding filed: #20676 (`.raku` of a typed array nested in another aggregate
 loses its `Array[T]` type).
+
+### 9.244 Slice 6: a NativeCall handle's `REPR`/`WHERE` are `Mu`'s rows (2026-12-09)
+
+`refactor/11276-native-handle-repr-row` deletes the `REPR`/`WHERE` by-name
+arm of `call_method_with_values_inner`, which asked the class registry about a
+NativeCall handle (a `nativecast`ed CStruct/CUnion/CArray, a native array)
+before the receiver step. `Mu.WHERE`'s row (`mu_identity::where_in`) already
+consults the same registry (`try_native_handle_repr_where`) before its
+identity hash; `Mu.REPR`'s late row (`mu_repr_late`) now does too, right after
+a value's stored REPR. The answer comes from the one place for every call
+route.
+
+Behaviour is unchanged, checked against Rakudo and pinned in
+`t/nativecall/nativecall-handle-repr-where-rows.t` (a CStruct instance and
+type object, a CArray, a native array, an ordinary value; direct and
+dynamic-name calls). A role mixed into a CStruct handle reports `P6opaque`
+before and after this change; Rakudo refuses to make one ("cloning a CStruct
+is NYI"), so it is left alone.
