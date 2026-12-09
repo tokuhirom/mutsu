@@ -416,6 +416,8 @@ mod vm_kernel_elem_store;
 #[cfg(feature = "jit")]
 mod vm_kernel_hash;
 #[cfg(feature = "jit")]
+mod vm_kernel_hash_item;
+#[cfg(feature = "jit")]
 mod vm_kernel_str;
 #[cfg(feature = "jit")]
 mod vm_kernel_upvalue;

@@ -13,7 +13,7 @@
 
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::routine_trait::{ParentKind, RoutineTrait};
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{Expr, PackageKind, ParamDef, Stmt};
 
 thread_local! {
     /// The `our` packages the unit has declared so far, by full name (see
@@ -116,6 +116,22 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
             ..
         } if type_params.is_empty() && type_param_defs.is_empty() && custom_traits.is_empty() => {
             body
+        }
+        // A `package` or `module` with an empty body (ADR-20414): composing
+        // it only registers its name and stash, which a parse-time `BEGIN`
+        // then reaches (`my package tmp {}; BEGIN tmp.WHO<Foo> := 1`).
+        // TODO: a body of declarations too (`our sub`s, nested packages),
+        // once the compose installs a package's routines for the unit to
+        // adopt (ADR-20414 B1).
+        Stmt::Package {
+            kind: PackageKind::Package | PackageKind::Module,
+            is_unit: false,
+            is_my,
+            custom_traits,
+            body,
+            ..
+        } if custom_traits.is_empty() && (!is_my || lexical_class_site_key(decl).is_some()) => {
+            return body.iter().all(|stmt| matches!(stmt, Stmt::SetLine(..)));
         }
         _ => return false,
     };
@@ -338,8 +354,8 @@ fn is_closed(expr: &Expr) -> bool {
     !reach.0
 }
 
-/// The declaration-site key `decl`, a lexical class (`my class K`) outside
-/// any package, registers under (ADR-0047 D1: `K\0<decl_id>`), which the
+/// The declaration-site key `decl`, a lexical class (`my class K`) or
+/// package (`my package P`) outside any package, registers under (ADR-0047 D1: `K\0<decl_id>`), which the
 /// parse composes it under and the unit's declaration adopts (ADR-20414).
 /// `None` for anything else, and for a lexical class in a package body or
 /// of a synthesized node (`decl_id` 0), which keeps the run-time
@@ -356,6 +372,19 @@ pub(in crate::parser) fn lexical_class_site_key(decl: &Stmt) -> Option<String> {
             ..
         } if *decl_id != 0
             && marks.declarator.is_none()
+            && super::statement_package().is_none()
+            && !crate::qualified::is_qualified(*name) =>
+        {
+            Some(format!("{}\u{0}{decl_id}", name.resolve()))
+        }
+        // A `my package` / `my module` is stored the same way (#17477).
+        Stmt::Package {
+            name,
+            is_my: true,
+            is_unit: false,
+            decl_id,
+            ..
+        } if *decl_id != 0
             && super::statement_package().is_none()
             && !crate::qualified::is_qualified(*name) =>
         {
