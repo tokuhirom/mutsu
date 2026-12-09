@@ -259,13 +259,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         if !is_delim || looks_like_method {
             return Err(PError::expected("regex delimiter"));
         }
-        let (close_ch, is_paired) = match open_ch {
-            '{' => ('}', true),
-            '[' => (']', true),
-            '(' => (')', true),
-            '<' => ('>', true),
-            other => (other, false),
-        };
+        let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
         let r = &spec[open_ch.len_utf8()..];
         let scan_result = scan_to_delim(r, open_ch, close_ch, is_paired);
         if let Some((pattern, rest)) = scan_result {
@@ -427,13 +421,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
             if is_delim && !looks_like_method {
                 reject_subst_only_adverbs(&adverbs)?;
-                let (close_ch, is_paired) = match open_ch {
-                    '{' => ('}', true),
-                    '[' => (']', true),
-                    '(' => (')', true),
-                    '<' => ('>', true),
-                    other => (other, false),
-                };
+                let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 // The substitution *pattern* half: a trailing `$` is the anchor,
                 // never `$/`, since the delimiter always separates pattern from
@@ -537,13 +525,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
             if is_delim && !looks_like_method {
                 reject_subst_only_adverbs(&adverbs)?;
-                let (close_ch, is_paired) = match open_ch {
-                    '{' => ('}', true),
-                    '[' => (']', true),
-                    '(' => (')', true),
-                    '<' => ('>', true),
-                    other => (other, false),
-                };
+                let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 // The substitution *pattern* half: a trailing `$` is the anchor,
                 // never `$/`, since the delimiter always separates pattern from
@@ -692,13 +674,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
             if is_delim && !looks_like_method {
                 reject_subst_only_adverbs(&adverbs)?;
-                let (close_ch, is_paired) = match open_ch {
-                    '{' => ('}', true),
-                    '[' => (']', true),
-                    '(' => (')', true),
-                    '<' => ('>', true),
-                    other => (other, false),
-                };
+                let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 // The substitution *pattern* half: a trailing `$` is the anchor,
                 // never `$/`, since the delimiter always separates pattern from
@@ -843,22 +819,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             squash,
             adverbs,
         } = r;
-        let close_byte = close_ch as u8;
-        let mut end = 0;
-        let bytes = r.as_bytes();
-        while end < bytes.len() {
-            if bytes[end] == close_byte {
-                break;
-            }
-            if bytes[end] == b'\\' && end + 1 < bytes.len() {
-                end += 2;
-            } else {
-                end += 1;
-            }
-        }
-        let from = &r[..end];
-        if end < bytes.len() {
-            let r = &r[end + 1..]; // skip close delimiter
+        if let Some(end) = super::trans::trans_half_end(r, close_ch) {
+            let from = &r[..end];
+            let r = &r[end + close_ch.len_utf8()..]; // skip close delimiter
             // For paired delimiters, skip optional whitespace and open delimiter of second part
             let r = if is_paired {
                 let r = r.trim_start();
@@ -870,21 +833,10 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             } else {
                 r
             };
-            let mut rend = 0;
-            let rbytes = r.as_bytes();
-            while rend < rbytes.len() {
-                if rbytes[rend] == close_byte {
-                    break;
-                }
-                if rbytes[rend] == b'\\' && rend + 1 < rbytes.len() {
-                    rend += 2;
-                } else {
-                    rend += 1;
-                }
-            }
+            let rend = super::trans::trans_half_end(r, close_ch).unwrap_or(r.len());
             let to = &r[..rend];
-            let rest = if rend < rbytes.len() {
-                &r[rend + 1..]
+            let rest = if rend < r.len() {
+                &r[rend + close_ch.len_utf8()..]
             } else {
                 &r[rend..]
             };
@@ -937,13 +889,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && !matches!(open_ch, ')' | ']' | '}')
                 && !delim_is_identifier_continuation(spec);
             if is_delim {
-                let (close_ch, is_paired) = match open_ch {
-                    '{' => ('}', true),
-                    '[' => (']', true),
-                    '(' => (')', true),
-                    '<' => ('>', true),
-                    other => (other, false),
-                };
+                let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 let scan_result = scan_to_delim(r, open_ch, close_ch, is_paired);
                 if let Some((pattern, rest)) = scan_result {

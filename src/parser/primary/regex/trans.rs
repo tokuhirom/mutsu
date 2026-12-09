@@ -89,13 +89,7 @@ pub(super) fn parse_trans_adverbs(input: &str) -> Option<TransHead<'_>> {
     {
         return None;
     }
-    let (close_ch, is_paired) = match open_ch {
-        '{' => ('}', true),
-        '[' => (']', true),
-        '(' => (')', true),
-        '<' => ('>', true),
-        other => (other, false),
-    };
+    let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
     let after_open = &rest[open_ch.len_utf8()..];
     Some(TransHead {
         rest: after_open,
@@ -107,4 +101,22 @@ pub(super) fn parse_trans_adverbs(input: &str) -> Option<TransHead<'_>> {
         squash,
         adverbs: written,
     })
+}
+
+/// The byte offset of the unescaped `close` that ends one half of a
+/// transliteration (`tr/FROM/TO/`), if any. A backslash escapes the next
+/// character; the delimiter may be any character, a multi-byte bracket
+/// (`tr«a»«b»`) included.
+// Cost: O(n), n = the length of `r`.
+pub(super) fn trans_half_end(r: &str, close: char) -> Option<usize> {
+    let mut chars = r.char_indices();
+    while let Some((i, c)) = chars.next() {
+        if c == close {
+            return Some(i);
+        }
+        if c == '\\' {
+            chars.next();
+        }
+    }
+    None
 }
