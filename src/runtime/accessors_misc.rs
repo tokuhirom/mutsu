@@ -529,7 +529,12 @@ impl Interpreter {
                     && let Some(dst) = self.unit_lexical_slot_mut(&name, None)
                 {
                     match dst.view() {
-                        ValueView::ContainerRef(arc) => arc.lock().unwrap().clone_from(&restored),
+                        ValueView::ContainerRef(arc) => {
+                            match arc.lock() {
+                                Ok(mut guard) => guard.clone_from(&restored),
+                                Err(poisoned) => poisoned.into_inner().clone_from(&restored),
+                            }
+                        },
                         _ => *dst = restored.clone(),
                     }
                 }
