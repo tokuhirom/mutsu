@@ -6314,3 +6314,16 @@ as `self.Str`, so it asks the receiver's own `Str`. The rename answered `Mu`'s
 `Str` instead, so `$o.Mu::Stringy` of a class with a `Str` method rendered
 `A<id>` where Rakudo answers that method's string; that is fixed. Tests:
 `t/grammar/grammar-parse-method-rows.t`, `t/types/mu-stringy-base-row.t`.
+
+### 9.225 Slice 6: `.can` of a user class is `Mu.can`'s row (2026-12-09)
+
+`refactor/11276-instance-can-gate` deletes the two `method == "can"` gates
+of the instance dispatcher. One answered an instance of a user class, the
+other a type object. Both read the receiver's MRO for the named method, as
+`Mu.can`'s late row (`collect_can_methods`, `collections/mu_late.rs`)
+already does for every receiver. The type-object gate also used a narrower
+reading, which kept only the nearest candidate where the row lists every
+candidate. Rakudo lists them all, and so did the row, so nothing that reached
+the row changes. The metamodel form (`.^can`, and a user `ClassHOW`
+subclass's inherited `can`) is untouched. A class's own `method can` still
+wins. Test: `t/oo/method/mu-can-instance-method-rows.t`.

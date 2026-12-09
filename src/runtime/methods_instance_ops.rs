@@ -934,22 +934,6 @@ impl Interpreter {
             {
                 return result;
             }
-            // A user ClassHOW subclass inherits the metamodel's `can`, whose
-            // first argument is the type being introspected. Let it reach the
-            // ClassHOW fallback below; treating that argument as an ordinary
-            // instance `.can` method name loses the requested MRO lookup
-            // (`Foo.^can('hello')`, #13919).
-            if method == "can" && !self.is_metamodel_how_class(&class_name.resolve()) {
-                let method_name = args
-                    .first()
-                    .map(|v| v.to_string_value())
-                    .unwrap_or_default();
-                if method_name.is_empty() {
-                    return Ok(Value::array(Vec::new()));
-                }
-                let results = self.collect_can_methods(&target, &method_name);
-                return Ok(Value::array(results));
-            }
             // `Proc::Async`'s, `Supply`'s, `IO::CatHandle`'s, `Supplier`'s, the
             // schedulers' and the handle classes' methods are rows, found by their
             // owner; they commit through the instance's shared cell (ADR-11276
@@ -1785,21 +1769,6 @@ impl Interpreter {
                 )?;
                 return Ok(result);
             }
-        }
-
-        // .can for Package values
-        if method == "can"
-            && !args.is_empty()
-            && let ValueView::Package(class_name) = target.view()
-        {
-            let method_name = args[0].to_string_value();
-            if (self.class_has_method(&class_name.resolve(), &method_name)
-                || self.has_user_method(&class_name.resolve(), &method_name))
-                && let Some(val) = self.classhow_find_method(&target, &method_name)
-            {
-                return Ok(Value::array(vec![val]));
-            }
-            return Ok(Value::array(Vec::new()));
         }
 
         // A user class `is Range` inherits Range's own private introspection
