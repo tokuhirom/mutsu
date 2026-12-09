@@ -232,18 +232,47 @@ const fn subbuf_row(name: &'static str, arity: u8, owner: &'static str) -> Metho
     }
 }
 
-/// `subbuf` on both owners, and the value of `Buf.subbuf-rw` read as an
-/// rvalue (an lvalue `subbuf-rw` is the interpreter's proxy, `Blob` declares
-/// none).
+/// `Buf.subbuf-rw`: a write-through `Proxy` over the window, as Rakudo's
+/// method answers on every call route (a read FETCHes the window's bytes, a
+/// store splices the buffer). `Blob` declares none.
+const fn subbuf_rw_row(arity: u8) -> MethodRow {
+    MethodRow {
+        owner: "Buf",
+        name: "subbuf-rw",
+        arity,
+        handler: Handler::Interp(subbuf_rw),
+        flags: RowFlags::ANY_ARGS,
+        named: &[],
+    }
+}
+
+/// `subbuf` on both owners and `Buf.subbuf-rw`.
 pub(super) static SUBBUF_ROWS: &[MethodRow] = &[
     subbuf_row("subbuf", 1, "Blob"),
     subbuf_row("subbuf", 2, "Blob"),
     subbuf_row("subbuf", 1, "Buf"),
     subbuf_row("subbuf", 2, "Buf"),
-    subbuf_row("subbuf-rw", 0, "Buf"),
-    subbuf_row("subbuf-rw", 1, "Buf"),
-    subbuf_row("subbuf-rw", 2, "Buf"),
+    subbuf_rw_row(0),
+    subbuf_rw_row(1),
+    subbuf_rw_row(2),
 ];
+
+/// [`subbuf_rw_row`]'s handler: the interpreter's `subbuf-rw` proxy over the
+/// receiver.
+// Cost: O(1) beyond resolving the window against the buffer's length (and one
+// run of each `Callable` bound).
+fn subbuf_rw(
+    interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: super::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    let buf = target.descalarize();
+    if !matches!(buf.view(), ValueView::Instance { .. }) {
+        return None;
+    }
+    Some(interp.make_subbuf_rw_proxy(buf.clone(), args))
+}
 
 /// [`subbuf`] with each `Callable` bound (`subbuf(*-2)`, `subbuf(1, *-1)`,
 /// Rakudo's `&From`/`&End` candidates) called with the length first.

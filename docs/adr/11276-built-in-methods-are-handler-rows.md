@@ -7005,6 +7005,24 @@ warning count and a user `Str`, and passes under Rakudo too.
 Behaviour change toward Rakudo: `.hash`/`.Hash` of an array variable with a
 type-object key now warns and keys it `""` (it built `{(Int) => 1}`).
 
+### 9.257 Slice 6: `Buf.subbuf-rw` is a proxy row (2026-12-09)
+
+`refactor/11276-subbuf-rw-row`. `CallMethodMut` (a buffer in a variable)
+answered `subbuf-rw` by name with the interpreter's write-through `Proxy`
+(`make_subbuf_rw_proxy`, #9216), while the `Buf` rows answered every other
+route with a copy of the window: `my $r := @a[0].subbuf-rw(0, 1); $r =
+Buf.new(8)` died "Cannot assign to an immutable value" where Rakudo writes
+through. The three `Buf.subbuf-rw` rows (arities 0 to 2) now answer the proxy
+themselves, so the VM block is gone; a read FETCHes the window, as before.
+`t/types/buf-subbuf-rw-row.t` binds the proxy from a variable, an array
+element and a dynamic name, assigns to the call, and passes under Rakudo too.
+
+Behaviour change toward Rakudo: `subbuf-rw` on a buffer that is no named
+variable (an array element, a call result) writes through.
+
+**Found, not fixed**: `subbuf-rw` accepts a `WhateverCode` start where Rakudo
+dies ([#20726](https://github.com/tokuhirom/mutsu/issues/20726)).
+
 ### 9.258 Slice 6: `Match.make` needs no `CallMethodMut` intercept (2026-12-09)
 
 `refactor/11276-match-make-intercept`. `CallMethodMut` answered `make` on a
