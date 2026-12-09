@@ -1417,18 +1417,6 @@ impl Interpreter {
             return Ok(());
         }
 
-        if method == "map" && matches!(target.view(), ValueView::Junction { .. }) {
-            if let Some(result) = self.maybe_autothread_method_args(&target, method, &args)? {
-                self.stack.push(result);
-                self.apply_pending_caller_var_writeback(code);
-                return Ok(());
-            }
-            let result = self.dispatch_map_method(target.clone(), args.clone())?;
-            self.stack.push(result);
-            self.apply_pending_caller_var_writeback(code);
-            return Ok(());
-        }
-
         // Junction auto-threading for method arguments (mut variant)
         if let Some(result) = self.maybe_autothread_method_args(&target, method, &args)? {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "junction-args");
