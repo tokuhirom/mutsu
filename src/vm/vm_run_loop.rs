@@ -969,6 +969,20 @@ impl Interpreter {
             // slot at the pre-replacement value — so that case still reads env
             // first.
             let slot_authoritative = !code.needs_env_sync.get(*slot).copied().unwrap_or(false);
+            let scoped_key = self.scoped_state_key(*key);
+            // The steady state of a loop body's `state` cell: the authoritative
+            // store already IS the state store's binding, so there is nothing
+            // to persist and no value to clone (#7573).
+            let current = if slot_authoritative {
+                self.locals.get(*slot)
+            } else {
+                self.env()
+                    .get(local_name)
+                    .or_else(|| self.locals.get(*slot))
+            };
+            if current.is_some_and(|v| self.state_var_holds(scoped_key, v)) {
+                return;
+            }
             let val = if slot_authoritative {
                 self.locals
                     .get(*slot)
@@ -980,7 +994,6 @@ impl Interpreter {
                     .cloned()
                     .unwrap_or_else(|| self.locals[*slot].clone())
             };
-            let scoped_key = self.scoped_state_key(*key);
             self.sync_state_var(scoped_key, val);
         });
     }
