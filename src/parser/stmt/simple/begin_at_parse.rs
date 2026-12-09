@@ -566,10 +566,10 @@ fn typed_var_decl_of(stmt: &Stmt, native_arrays: bool) -> Option<(String, String
         && !ty.contains(":U")
         && !ty.ends_with(':');
     let native = ty.starts_with(|c: char| c.is_ascii_lowercase());
-    let native_array = native
-        && name.starts_with('@')
-        && crate::native_types::is_native_array_element_type(ty);
-    if !simple_type || (native && name.starts_with(['@', '%']) && !(native_arrays && native_array)) {
+    let native_array =
+        native && name.starts_with('@') && crate::native_types::is_native_array_element_type(ty);
+    if !simple_type || (native && name.starts_with(['@', '%']) && !(native_arrays && native_array))
+    {
         return None;
     }
     if crate::known_types::is_known_type_constraint(ty) {
@@ -973,7 +973,8 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                 && !name.starts_with(['@', '%', '&'])
                 && !left.iter().any(|(var, _)| var == name)
             {
-                let ty = begin_declared_typed_var(decl).map_or_else(|| "Any".to_string(), |(_, ty)| ty);
+                let ty =
+                    begin_declared_typed_var(decl).map_or_else(|| "Any".to_string(), |(_, ty)| ty);
                 left.push((
                     name.clone(),
                     crate::value::Value::package(crate::symbol::Symbol::intern(&ty)),

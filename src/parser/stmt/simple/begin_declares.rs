@@ -43,14 +43,15 @@ pub(super) fn note_declared_var(
         _ => None,
     };
     UNIT_VARS.with(|vars| {
-        vars.borrow_mut().extend(values.into_iter().map(|(name, value)| {
-            let value = if name.starts_with(['@', '%', '&']) || value.is_container_ref() {
-                value.clone()
-            } else {
-                declared_scalar_cell(name, decl, value.clone())
-            };
-            (name.clone(), Some(value))
-        }));
+        vars.borrow_mut()
+            .extend(values.into_iter().map(|(name, value)| {
+                let value = if name.starts_with(['@', '%', '&']) || value.is_container_ref() {
+                    value.clone()
+                } else {
+                    declared_scalar_cell(name, decl, value.clone())
+                };
+                (name.clone(), Some(value))
+            }));
     });
     true
 }
@@ -67,7 +68,9 @@ fn declared_scalar_cell(
     let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(value));
     if let Some((_, ty)) = decl.and_then(super::begin_at_parse::begin_declared_typed_var) {
         crate::value::register_container_constraint_named(&cell, &ty, &format!("${name}"));
-        cell.set_default(crate::value::Value::package(crate::symbol::Symbol::intern(&ty)));
+        cell.set_default(crate::value::Value::package(crate::symbol::Symbol::intern(
+            &ty,
+        )));
     }
     crate::value::Value::container_ref(cell)
 }
