@@ -6358,6 +6358,19 @@ had rows for:
 No behaviour change. Tests: `t/oo/method/mu-isa-instance-method-rows.t`,
 `t/oo/method/version-subclass-payload-method-rows.t`.
 
+### 9.225 Slice 6: `.can` of a user class is `Mu.can`'s row (2026-12-09)
+
+`refactor/11276-instance-can-gate` deletes the two `method == "can"` gates
+of the instance dispatcher. One answered an instance of a user class, the
+other a type object. Both read the receiver's MRO for the named method, as
+`Mu.can`'s late row (`collect_can_methods`, `collections/mu_late.rs`)
+already does for every receiver. The type-object gate's own reading kept
+only the nearest candidate, but the calls measured (a user class, an
+inherited accessor, a missing name) already listed every candidate, as
+Rakudo does, so no answer changes. The metamodel form (`.^can`, and a user `ClassHOW`
+subclass's inherited `can`) is untouched. A class's own `method can` still
+wins. Test: `t/oo/method/mu-can-instance-method-rows.t`.
+
 ### 9.226 Slice 6: `Str.COERCE` is a row; no other built-in has one (2026-12-09)
 
 `refactor/11276-str-coerce-row` deletes the `method == "COERCE"` gate
