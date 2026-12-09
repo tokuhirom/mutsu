@@ -74,7 +74,10 @@ pub(super) fn note_unit_package_ours(stmt: &Stmt) {
                 *is_our = false;
             }
             let plain = super::begin_at_parse::plain_var_decl_name(&mine).is_some();
-            ours.insert(format!("{sigil}{package}::{bare}"), (plain, first.to_string()));
+            ours.insert(
+                format!("{sigil}{package}::{bare}"),
+                (plain, first.to_string()),
+            );
         }
     });
 }
