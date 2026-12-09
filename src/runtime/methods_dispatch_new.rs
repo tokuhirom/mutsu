@@ -1280,6 +1280,26 @@ impl Interpreter {
     }
 
     /// Dispatch the CREATE method for CustomType and Package targets.
+    /// `Mu.CREATE`, the row's answer (ADR-11276 §9.223): a bare allocation
+    /// of the receiver's class. An `is repr<Uninstantiable>` type object dies
+    /// as `.new` and `.bless` do, and an `is repr('CStruct')` object gets its
+    /// zeroed native body, as `nqp::create` gives it (ADR-11209). `None` for a
+    /// receiver that is not an object.
+    // Cost: O(d * a), d = ancestors of the class, a = its attributes (the
+    // default slots, built once per class).
+    pub(crate) fn mu_create(&mut self, target: &Value) -> Option<Result<Value, RuntimeError>> {
+        if let ValueView::Package(name) = target.view()
+            && let Some(err) = self.uninstantiable_error(name.as_str())
+        {
+            return Some(Err(err));
+        }
+        let result = self.dispatch_create(target)?;
+        if let Ok(instance) = &result {
+            self.install_cstruct_storage(instance);
+        }
+        Some(result)
+    }
+
     pub(crate) fn dispatch_create(
         &mut self,
         target: &Value,

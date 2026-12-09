@@ -6,7 +6,7 @@
 //! - `Failure.handled`, read or set;
 //! - `new-from-pairs` of the `Set`/`Mix` kinds (`Bag`'s rows are in
 //!   `any_coerce_late`);
-//! - `Mu`'s `new` and `bless`, which every other receiver reaches.
+//! - `Mu`'s `new`, `bless` and `CREATE`, which every other receiver reaches.
 //!
 //! Each is `OWNER_ONLY`. `call_method_with_values` reaches them by walking
 //! the receiver's MRO for a late row, after the by-name cascades declined.
@@ -87,7 +87,24 @@ pub(super) static ROWS: &[MethodRow] = &[
     late!("Semaphore", "new", new, RAW_CTOR),
     late!("Mu", "new", new, RAW_CTOR),
     late!("Mu", "bless", bless, RAW_CTOR),
+    // `Mu.CREATE`: a bare allocation, no arguments (§9.223).
+    MethodRow {
+        owner: "Mu",
+        name: "CREATE",
+        arity: 0,
+        handler: Handler::Interp(create),
+        flags: RowFlags::OWNER_ONLY.or(RowFlags::TYPE_OBJECT_OK),
+        named: &[],
+    },
 ];
+
+/// Whether `method` names one of the rows above: the constructors
+/// (`new`, `bless`, `CREATE`, `new-from-pairs`) and `Failure.handled`, which
+/// the dispatcher's last resort walks the receiver's MRO for.
+// Cost: O(r), r = the rows above.
+pub(crate) fn is_constructor_name(method: &str) -> bool {
+    ROWS.iter().any(|row| row.name == method)
+}
 
 /// The call's arguments, named ones after the positional ones.
 // Cost: O(a), a = arguments of the call.
@@ -130,6 +147,11 @@ fn new_from_pairs(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'
 // Cost: O(a) plus the class's construction (BUILD/TWEAK chain).
 fn new(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
     Some(i.dispatch_new(t.clone(), joined(args, named)))
+}
+
+// Cost: as `Interpreter::mu_create`.
+fn create(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    i.mu_create(t)
 }
 
 // Cost: O(a) plus the class's construction (BUILD/TWEAK chain).
