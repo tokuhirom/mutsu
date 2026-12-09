@@ -496,6 +496,22 @@ impl Qualify<'_> {
         }
     }
 
+    /// Qualify the parameterized type spelling a `.=` attribute default calls
+    /// its method on (`call_assign_invocant`), like the attribute's type.
+    // Cost: O(n * d), n = the spelling's length, d = package nesting depth.
+    fn qualify_call_assign_invocant(&self, default: &mut Expr) {
+        let call = match default {
+            Expr::Spelled(spelled) => &mut spelled.expr,
+            other => other,
+        };
+        if let Expr::MethodCall { target, .. } = call
+            && let Expr::BareWord(name) = target.as_mut()
+            && name.contains('[')
+        {
+            self.qualify(name);
+        }
+    }
+
     fn qualify_opt(&self, spelling: &mut Option<String>) {
         if let Some(s) = spelling {
             self.qualify(s);
@@ -520,10 +536,20 @@ impl VisitMut for Qualify<'_> {
         match stmt {
             Stmt::VarDecl {
                 type_constraint, ..
-            }
-            | Stmt::HasDecl {
-                type_constraint, ..
             } => self.qualify_opt(type_constraint),
+            Stmt::HasDecl {
+                type_constraint,
+                default,
+                ..
+            } => {
+                self.qualify_opt(type_constraint);
+                // `has S[Int] $.x .= new` calls `new` on the attribute's type,
+                // spelled as written; the default runs when an object is
+                // built, outside the package that names `S` (#20752).
+                if let Some(default) = default {
+                    self.qualify_call_assign_invocant(default);
+                }
+            }
             // A class's parents and roles a block's `use` imports.
             Stmt::ClassDecl {
                 parents,
