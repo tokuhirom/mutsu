@@ -11,8 +11,9 @@
 //! instance of a class [`Interpreter::plain_method_lane_class_eligible`]
 //! admits (user-declared, not a CStruct, no `IO::Handle`/`IO::Path` base) whose
 //! inherited `clone` is `Mu`'s (not a built-in parent's, as a `DateTime`
-//! subclass's is), with no `clone` of its own and no built-in payload, called
-//! with named twiddles only. Every other call falls through unchanged.
+//! subclass's is), with no `clone` method or public `clone` attribute of its
+//! own and no built-in payload, called with named twiddles only. Every other
+//! call falls through unchanged.
 
 use super::*;
 
@@ -41,6 +42,10 @@ impl Interpreter {
             || !self.plain_method_lane_class_eligible(class_name)
             || !self.builtin_method_is_mus(class_name, method_sym)
             || self.has_user_method_sym(class_name.as_str(), method_sym)
+            // `has $.clone` declares the class's own `clone` accessor.
+            || self
+                .resolve_user_method_or_accessor_sym(class_name.as_str(), method_sym)
+                .is_some()
         {
             return None;
         }

@@ -1852,6 +1852,23 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 r = &after_bracket[end + '»'.len_utf8()..];
                 continue;
             }
+            // Any other `::«...»` interpolates at run time (`OEIS::«$key» =
+            // $value`, OEIS re-exporting its keyword enum): rakudo parses it
+            // as the stash `Foo::` subscripted by the quote-word list, the
+            // same as `Foo::{...}`.
+            if after.starts_with('«')
+                && let Ok((r2, words)) = crate::parser::primary::container::french_quote_list(after)
+            {
+                return Ok((
+                    r2,
+                    Expr::Index {
+                        target: Box::new(Expr::PseudoStash(format!("{full_name}::"))),
+                        index: Box::new(words),
+                        is_positional: false,
+                        spelling: Default::default(),
+                    },
+                ));
+            }
             if let Ok((rest2, part)) = crate::parser::stmt::parse_sub_name_pub(after) {
                 full_name.push_str("::");
                 full_name.push_str(&part);
