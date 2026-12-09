@@ -6801,7 +6801,6 @@ type object, a CArray, a native array, an ordinary value; direct and
 dynamic-name calls). A role mixed into a CStruct handle reports `P6opaque`
 before and after this change; Rakudo refuses to make one ("cloning a CStruct
 is NYI"), so it is left alone.
-
 ### 9.245 Slice 6: the VM's native fast path has no `REPR`/`WHERE` gate (2026-12-09)
 
 `refactor/11276-vm-native-handle-repr` deletes the `REPR`/`WHERE` gate at the
