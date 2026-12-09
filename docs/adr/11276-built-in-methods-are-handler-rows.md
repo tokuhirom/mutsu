@@ -6898,6 +6898,16 @@ used the error-swallowing `eval_truthy`), as in Rakudo. Pinned in
 an own `so`, a type object, named and temporary receivers, a dynamic name, a
 hot call site, a dying `Bool`).
 
+### 9.251 Slice 6: a Stash's `keys`/`values`/`AT-KEY` need no VM gate (2026-12-09)
+
+`refactor/11276-stash-skip-native`. Both method opcodes forced a `Stash`
+receiver past the native method entry for `AT-KEY`, `keys` and `values`, by
+name. The stash answers those three through the same methods whichever entry
+reaches it, so the gates are gone. Behaviour is unchanged:
+`t/vm/scope/stash-keys-values-at-key-rows.t` calls each method directly,
+through a dynamic name and on a stash held in a variable, and passes under
+Rakudo too.
+
 ### 9.252 Slice 6: the IterationBuffer name gate is gone (2026-12-09)
 
 `refactor/11276-iteration-buffer-gate`. Both method opcodes forced an
