@@ -504,14 +504,16 @@ impl Interpreter {
         {
             return Some(self.make_native_method_object(method_name, &class_name_str));
         }
-        // A class that inherits a built-in scalar type (`class CM is Str
-        // {}`) inherits its `.COERCE` from that parent -- checked last, since
-        // any user-declared `COERCE` was already found by the MRO walk
-        // above. `CM.^lookup('COERCE').package.^name` answers `Str`, exactly
-        // as rakudo's does, rather than `Nil` for a class with no COERCE of
-        // its own. See `types::native_backed_class` and #8856.
+        // A class that inherits `Str` (`class CM is Str {}`) inherits its
+        // `.COERCE` -- checked last, since any user-declared `COERCE` was
+        // already found by the MRO walk above. `CM.^lookup('COERCE')
+        // .package.^name` answers `Str`, exactly as rakudo's does. Of the
+        // built-in scalar types only `Str` declares one (its row, ADR-11276
+        // §9.226), so `class CI is Int {}` has none. See
+        // `types::native_backed_class` and #8856.
         if method_name == "COERCE"
             && let Some(builtin) = self.native_scalar_backing_parent(&class_name_str)
+            && crate::builtins::method_table::owner_declares(builtin, crate::sym!("COERCE"))
         {
             return Some(Value::routine_parts(
                 Symbol::intern(builtin),

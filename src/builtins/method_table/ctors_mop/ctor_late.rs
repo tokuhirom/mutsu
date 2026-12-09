@@ -6,7 +6,8 @@
 //! - `Failure.handled`, read or set;
 //! - `new-from-pairs` of the `Set`/`Mix` kinds (`Bag`'s rows are in
 //!   `any_coerce_late`);
-//! - `Mu`'s `new`, `bless` and `CREATE`, which every other receiver reaches.
+//! - `Mu`'s `new`, `bless` and `CREATE`, which every other receiver reaches;
+//! - `Str.COERCE`, which a user class inheriting `Str` reaches.
 //!
 //! Each is `OWNER_ONLY`. `call_method_with_values` reaches them by walking
 //! the receiver's MRO for a late row, after the by-name cascades declined.
@@ -87,6 +88,17 @@ pub(super) static ROWS: &[MethodRow] = &[
     late!("Semaphore", "new", new, RAW_CTOR),
     late!("Mu", "new", new, RAW_CTOR),
     late!("Mu", "bless", bless, RAW_CTOR),
+    // `Str.COERCE`, the only built-in `COERCE` Rakudo declares (§9.226).
+    MethodRow {
+        owner: "Str",
+        name: "COERCE",
+        arity: 1,
+        handler: Handler::Interp(str_coerce),
+        flags: RowFlags::OWNER_ONLY
+            .or(RowFlags::TYPE_OBJECT_OK)
+            .or(RowFlags::ANY_ARGS),
+        named: &[],
+    },
     // `Mu.CREATE`: a bare allocation, no arguments (§9.223).
     MethodRow {
         owner: "Mu",
@@ -99,7 +111,7 @@ pub(super) static ROWS: &[MethodRow] = &[
 ];
 
 /// Whether `method` names one of the rows above: the constructors
-/// (`new`, `bless`, `CREATE`, `new-from-pairs`) and `Failure.handled`, which
+/// (`new`, `bless`, `CREATE`, `COERCE`, `new-from-pairs`) and `Failure.handled`, which
 /// the dispatcher's last resort walks the receiver's MRO for.
 // Cost: O(r), r = the rows above.
 pub(crate) fn is_constructor_name(method: &str) -> bool {
@@ -147,6 +159,31 @@ fn new_from_pairs(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'
 // Cost: O(a) plus the class's construction (BUILD/TWEAK chain).
 fn new(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
     Some(i.dispatch_new(t.clone(), joined(args, named)))
+}
+
+/// `Str.COERCE($value)`: the receiver's class carrying the value as its
+/// string. `Str` itself answers a `Str` argument as it is; a user class that
+/// inherits `Str` (`class CM is Str {}`) is built with its own construction
+/// and the string boxed into it, as `CM($value)` does
+/// (`Interpreter::coerce_into_builtin_inheriting_class`). A class whose
+/// built-in scalar ancestor is not `Str` has no `COERCE` (Rakudo declares
+/// none on `Int`, `Num`, ...), and its MRO does not reach this row.
+// Cost: O(a) for the class's construction, a = its attributes, plus the
+// argument's string coercion.
+fn str_coerce(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    let value = args.first()?;
+    let class_name = i.mop_receiver_owner(t);
+    if class_name == "Str" {
+        // TODO: Rakudo's `Str.COERCE(Str:D)` takes a string only (a non-string
+        // dies unboxing it); a non-`Str` argument declines here for now.
+        return matches!(value.view(), ValueView::Str(_)).then(|| Ok(value.clone()));
+    }
+    // A class's own `COERCE` wins: the call goes on to it (the late walk runs
+    // ahead of the user method resolution that answers it).
+    if i.class_has_user_method(&class_name, "COERCE") {
+        return None;
+    }
+    i.coerce_into_builtin_inheriting_class(&class_name, value)
 }
 
 // Cost: as `Interpreter::mu_create`.

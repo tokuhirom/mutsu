@@ -76,7 +76,7 @@ impl Interpreter {
     /// the caller's own error path is unchanged (mirrors
     /// `coerce_into_builtin_inheriting_role`). Callers reach this only once
     /// the class's own `COERCE`/`new` (if any) has already been tried.
-    pub(in crate::runtime) fn coerce_into_builtin_inheriting_class(
+    pub(crate) fn coerce_into_builtin_inheriting_class(
         &mut self,
         class_name: &str,
         value: &Value,
