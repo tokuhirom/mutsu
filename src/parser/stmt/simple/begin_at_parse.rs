@@ -946,16 +946,16 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
             .filter_map(|(name, decl)| decl.as_ref().map(|decl| (*name, (**decl).clone())))
             .collect()
     });
-    let (inner_names, inner_symbols, scope_subs, scope_multis) = if nested {
+    let (inner_names, inner_symbols, scope_subs) = if nested {
         (
             super::begin_scope_vars::inner_scope_names(),
             super::inner_scope_symbols(),
             super::begin_scope_vars::scope_subs_snapshot(),
-            super::begin_scope_multis::scope_multis_snapshot(),
         )
     } else {
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), Vec::new())
     };
+    let scope_multis = super::begin_scope_multis::scope_multis_snapshot();
     let lexical_types = super::begin_scope_vars::scope_lexical_types();
     let lexical_enum_values = super::begin_scope_enums::scope_lexical_enum_values();
     let unit = crate::compile_time_loader::UnitAtParse {

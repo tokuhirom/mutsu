@@ -615,8 +615,12 @@ fn closed_routine_names(
     };
     // A stub (`{...}`) is completed by a later declaration, which the unit's
     // registration orders after it.
+    // The installation-order stamp a top-level candidate carries
+    // (`install_order`) is no trait of its own.
     if !signature_alternates.is_empty()
-        || !custom_traits.is_empty()
+        || custom_traits
+            .iter()
+            .any(|(name, _)| name != crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT)
         || Interpreter::is_stub_routine_body(body)
     {
         return None;

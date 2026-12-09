@@ -255,11 +255,12 @@ impl Interpreter {
                 .map(|(_, decl, visible)| (decl, visible))
         };
         let scope_sub_decl = |name: &str| scope_sub(name).map(|(decl, _)| decl);
-        // A `multi` family of the scopes around a program's nested one,
-        // installed for the run only too (ADR-20414). An open one that a core
-        // routine of the name would join is not modelled.
+        // A `multi` family of the scopes around a program's nested one, or of
+        // the program's top level, installed for the run only too
+        // (ADR-20414). An open one that a core routine of the name would join
+        // is not modelled.
         let scope_family = |name: &str| {
-            program_nested
+            (program_nested || (!nested && is_program_parse()))
                 .then(|| unit.scope_multis.iter().find(|(known, _, _)| known == name))
                 .flatten()
                 .filter(|(_, _, open)| !*open || !Self::is_builtin_function(name))

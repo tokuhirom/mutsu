@@ -10,6 +10,13 @@ use super::*;
 pub(super) struct RoutineNamesSnapshot {
     functions: Vec<(Symbol, std::sync::Arc<crate::ast::FunctionDef>)>,
     protos: Vec<(Symbol, std::sync::Arc<crate::ast::FunctionDef>)>,
+    /// Those of the names the unit adopts already (`parse_installed_subs`):
+    /// a top-level `proto` the parse installed (ADR-17558 §7.14).
+    adopted: Vec<Symbol>,
+    /// The `proto sub` marker set: the proto a run installs is marked there
+    /// too, and a stale marker makes the unit's own registration of the
+    /// name a redeclaration.
+    proto_markers: std::sync::Arc<rustc_hash::FxHashSet<String>>,
 }
 
 impl Interpreter {
@@ -89,8 +96,15 @@ impl Interpreter {
             let base = crate::runtime::dispatch_resolve::function_key_base_sym(*key).as_str();
             names.iter().any(|name| name == base)
         };
+        let adopted = names
+            .iter()
+            .map(|name| Symbol::intern(self.current_package_qualified(name)))
+            .filter(|fq| self.dispatch.parse_installed_subs.contains(fq))
+            .collect();
         let registry = self.routines();
         RoutineNamesSnapshot {
+            adopted,
+            proto_markers: registry.proto_subs_snapshot(),
             functions: registry
                 .functions
                 .iter()
@@ -111,17 +125,21 @@ impl Interpreter {
     /// and the unit adopts none of them (`parse_installed_subs`).
     // Cost: as [`Self::restore_routine_names`], plus O(n), n = `names`.
     pub(super) fn restore_scope_routines(&mut self, names: &[String], snapshot: RoutineNamesSnapshot) {
+        let adopted = snapshot.adopted.clone();
         self.restore_routine_names(names, snapshot);
         for name in names {
             let fq = Symbol::intern(self.current_package_qualified(name));
-            self.dispatch.parse_installed_subs.remove(&fq);
+            if !adopted.contains(&fq) {
+                self.dispatch.parse_installed_subs.remove(&fq);
+            }
         }
     }
 
     /// Make the registry entries whose base name is one of `names` what
     /// `snapshot` holds again: drop what was registered since, and put back
     /// what was replaced.
-    // Cost: O(r + p), r = registered routines, p = registered protos.
+    // Cost: O(r + p + m), r = registered routines, p = registered protos,
+    // m = `proto sub` markers.
     pub(super) fn restore_routine_names(&mut self, names: &[String], snapshot: RoutineNamesSnapshot) {
         let wanted = |key: &Symbol| {
             let base = crate::runtime::dispatch_resolve::function_key_base_sym(*key).as_str();
@@ -149,6 +167,24 @@ impl Interpreter {
             }
             for (key, def) in snapshot.protos {
                 protos.insert(key, def);
+            }
+        }
+        let before = snapshot.proto_markers;
+        let wanted_marker = |key: &String| wanted(&Symbol::intern(key));
+        let changed = {
+            let registry = self.routines();
+            let now = registry.proto_subs_snapshot();
+            now.iter()
+                .chain(before.iter())
+                .any(|key| wanted_marker(key) && now.contains(key) != before.contains(key))
+        };
+        if changed {
+            let mut registry = self.routines_mut();
+            registry.proto_subs_retain(|key| !wanted_marker(key) || before.contains(key));
+            for key in before.iter().filter(|key| wanted_marker(key)) {
+                if !registry.proto_subs_contains(key) {
+                    registry.proto_subs_insert(key.clone());
+                }
             }
         }
         self.invalidate_fn_resolution();
