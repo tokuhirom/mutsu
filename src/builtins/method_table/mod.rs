@@ -61,6 +61,8 @@ pub(crate) use instances::objat::objat_str;
 pub(crate) use instances::rakuast_node::children as rakuast_children;
 mod io_concurrency;
 pub(crate) mod lazy_pull;
+mod lvalue;
+pub(crate) use lvalue::{LvalueCall, invoke_lvalue};
 mod lazy_pull_hyper;
 mod lazy_refusal;
 pub(crate) use lazy_refusal::error as lazy_refusal_error;
