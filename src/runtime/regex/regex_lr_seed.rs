@@ -366,6 +366,17 @@ impl Interpreter {
             first_only,
             ignore_case,
         } = options;
+        // A `rule`/`token` body returns one match whatever the call site's
+        // ratchet (as the frame path's `declared_ratchet` commit does): no
+        // caller can backtrack into it, so its lower-priority ends are never
+        // reachable. Enumerating them anyway re-runs the body's `||`
+        // fallbacks and `{ … }` blocks speculatively -- a `[<ident> ||
+        // <.panic(...)>]` would die although the first branch matched (#20715).
+        let first_only = first_only
+            || parsed
+                .derived
+                .declared_ratchet
+                .load(std::sync::atomic::Ordering::Relaxed);
         // An inline `:i<subrule>` scopes the modifier over the subrule body,
         // not just over the named-call atom.  The parsed body normally carries
         // its own modifier state, so add the inherited flag at this boundary
