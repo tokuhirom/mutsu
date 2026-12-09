@@ -129,7 +129,7 @@ impl Interpreter {
         // through the unit-level replay.
         let nested = unit.nested;
         if nested && is_eval_parse() {
-            return BeginOutcome::NotTaken;
+            return not_taken("a nested BEGIN of an EVAL unit");
         }
         // The program's nested one (in a routine, a block, a package body)
         // reaches only the unit's own variables that no enclosing scope
@@ -316,8 +316,10 @@ impl Interpreter {
             _ => None,
         };
         drop(suspended);
-        let (Ok(lowered), Some(closed)) = (lowered, closed) else {
-            return BeginOutcome::NotTaken;
+        let (lowered, closed) = match (lowered, closed) {
+            (Ok(lowered), Some(closed)) => (lowered, closed),
+            (Err(_), _) => return not_taken("its lowering failed"),
+            (Ok(_), None) => return not_taken("its body reaches beyond the closed analysis"),
         };
         if closed.core.iter().any(|name| crate::parser::unit_provides_name(name))
             || closed.imported.iter().any(|name| crate::parser::unit_declares_name(name))

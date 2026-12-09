@@ -42,7 +42,7 @@ pub(crate) mod depspec;
 pub(crate) mod distribution;
 pub(crate) mod enumeration;
 pub(crate) mod exception;
-mod exception_control;
+pub(crate) mod exception_control;
 pub(crate) mod failure;
 mod format;
 pub(crate) mod hyper_seq;

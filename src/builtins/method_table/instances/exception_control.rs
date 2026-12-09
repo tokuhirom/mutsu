@@ -73,6 +73,14 @@ pub(super) static ROWS: &[MethodRow] = &[
         .failure_control(target)),
 ];
 
+/// Whether a control row of this group is named `method`: the early exit of
+/// `Interpreter::exception_control_by_mro`, which every method call that
+/// reaches it asks before it reads the receiver's MRO.
+// Cost: O(r), r = the rows of this group (nine).
+pub(crate) fn declares(method: &str) -> bool {
+    ROWS.iter().any(|row| row.name == method)
+}
+
 // Cost: as `Interpreter::exception_control`.
 fn raise(interp: &mut Interpreter, target: &Value, method: &str) -> Answer {
     Some(interp.exception_control(target, method))

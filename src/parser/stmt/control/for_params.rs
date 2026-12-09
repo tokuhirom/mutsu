@@ -266,6 +266,31 @@ pub(crate) fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
 /// Whether `r` (just after a `,` and whitespace) is where a pointy parameter
 /// list ends rather than where another parameter starts: the block, or a
 /// `-->` return type.
+/// A parameter's trait arguments (`is default(1)` gives `("default", 1)`).
+type TraitArgs = Vec<(String, crate::ast::Expr)>;
+
+/// The `is <trait>` list after a pointy-block parameter of a `for` loop.
+// Cost: O(n), n = bytes of the trait list.
+fn parse_for_param_traits(input: &str) -> PResult<'_, (Vec<String>, TraitArgs)> {
+    let mut rest = input;
+    let mut traits = Vec::new();
+    let mut trait_args = Vec::new();
+    loop {
+        let (r, _) = ws(rest)?;
+        let Some(after_is) = keyword("is", r) else {
+            return Ok((r, (traits, trait_args)));
+        };
+        let (after_is, _) = ws1(after_is)?;
+        let (after_is, trait_name) = ident(after_is)?;
+        let (_, trait_arg) = sub::validate_param_trait_pub(&trait_name, &traits, after_is)?;
+        if let Some(trait_arg) = trait_arg {
+            trait_args.push((trait_name.clone(), trait_arg));
+        }
+        traits.push(trait_name);
+        rest = after_is;
+    }
+}
+
 fn ends_pointy_param_list(r: &str) -> bool {
     r.starts_with('{') || r.starts_with("-->")
 }
@@ -484,6 +509,8 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // Sigilless parameter: \name
     if let Some(r) = rest.strip_prefix('\\') {
         let (rest, name) = ident(r)?;
+        // `-> \x is raw { }` (Spit's `Spit::Metamodel`, #20637).
+        let (rest, (traits, trait_args)) = parse_for_param_traits(rest)?;
         return Ok((
             rest,
             ParamDef {
@@ -508,7 +535,7 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 literal_value: None,
                 sub_signature: None,
                 where_constraint: None,
-                traits: Vec::new(),
+                traits,
                 optional_marker: false,
                 outer_sub_signature: None,
                 code_signature: None,
@@ -516,7 +543,7 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 shape_constraints: None,
                 block_param: true,
                 code: Default::default(),
-                trait_args: Vec::new(),
+                trait_args,
             },
         ));
     }
@@ -547,23 +574,8 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         r
     };
 
-    let mut traits = Vec::new();
-    let mut trait_args = Vec::new();
-    loop {
-        let (r, _) = ws(rest)?;
-        let Some(after_is) = keyword("is", r) else {
-            rest = r;
-            break;
-        };
-        let (after_is, _) = ws1(after_is)?;
-        let (after_is, trait_name) = ident(after_is)?;
-        let (_, trait_arg) = sub::validate_param_trait_pub(&trait_name, &traits, after_is)?;
-        if let Some(trait_arg) = trait_arg {
-            trait_args.push((trait_name.clone(), trait_arg));
-        }
-        traits.push(trait_name);
-        rest = after_is;
-    }
+    let (after_traits, (traits, trait_args)) = parse_for_param_traits(rest)?;
+    rest = after_traits;
 
     let (r, _) = ws(rest)?;
     let mut default = None;

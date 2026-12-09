@@ -278,6 +278,11 @@ pub(crate) trait CompileTimeLoader {
     /// imported (ADR-19959 slice 1).
     fn parse_time_routine(&mut self, name: &str) -> Option<crate::value::Value>;
 
+    /// Forget that the parse composed the package `name`, so each of the
+    /// unit's declarations of it registers when it runs: a name the unit
+    /// declares a second time, which no single composed package stands for.
+    fn forget_composed_package(&mut self, name: &str);
+
     /// The routine value of `decl`, a `sub` a block of the unit declares,
     /// for a `use M &name` (#20289); `None` when its body reaches more than
     /// a parse-time install takes.
@@ -431,6 +436,12 @@ pub(crate) fn scope_sub_value(decl: &crate::ast::Stmt) -> Option<crate::value::V
 // Cost: O(1).
 pub(crate) fn composed_package(name: &str) -> bool {
     with_loader(|loader| loader.composed_package(name)).unwrap_or(false)
+}
+
+/// See [`CompileTimeLoader::forget_composed_package`].
+// Cost: O(1).
+pub(crate) fn forget_composed_package(name: &str) {
+    with_loader(|loader| loader.forget_composed_package(name));
 }
 
 /// The routine `&name` resolves to at this point of the parse (see
