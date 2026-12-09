@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::runtime::regex_quote_scan::RegexQuoteCursor;
 
 /// Where in a regex code block's Raku source the parameter-baking scan
 /// currently is. A `Code` frame carries the brace depth it has opened, so the
@@ -124,6 +125,13 @@ impl Interpreter {
         let mut i = 0usize;
         while i < chars.len() {
             let ch = chars[i];
+            // A single-quoted literal is text: its `{`, `<` and `$` are
+            // characters, not a code block, a subrule call or a variable (#20744).
+            if let Some(end) = RegexQuoteCursor::single_quote_literal_end(&chars, i) {
+                out.extend(chars[i..end].iter());
+                i = end;
+                continue;
+            }
             // Subrule calls / character classes are opaque, but a lookaround's
             // body is a sub-pattern of this same regex and its `{ … }` blocks
             // need the same baking (YAMLish's `block` computes its indent in a
@@ -468,6 +476,13 @@ impl Interpreter {
         // parsed and matched.
         while i < chars.len() {
             let ch = chars[i];
+            // A single-quoted literal is text: its `{`, `<` and `$` are
+            // characters, not a code block, a subrule call or a variable (#20744).
+            if let Some(end) = RegexQuoteCursor::single_quote_literal_end(&chars, i) {
+                out.extend(chars[i..end].iter());
+                i = end;
+                continue;
+            }
             if ch == ':' {
                 let rest: String = chars[i + 1..].iter().collect();
                 if rest.starts_with("my ")
@@ -658,6 +673,13 @@ impl Interpreter {
         let regex_local_vars = crate::runtime::regex_parse_core::declared_regex_var_names(pattern);
         let mut i = 0usize;
         while i < chars.len() {
+            // A single-quoted literal is text: its `{`, `<` and `$` are
+            // characters, not a code block, a subrule call or a variable (#20744).
+            if let Some(end) = RegexQuoteCursor::single_quote_literal_end(&chars, i) {
+                out.extend(chars[i..end].iter());
+                i = end;
+                continue;
+            }
             if chars[i] != '<' {
                 out.push(chars[i]);
                 i += 1;
