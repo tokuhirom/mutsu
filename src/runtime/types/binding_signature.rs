@@ -4514,7 +4514,11 @@ impl Interpreter {
                         self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
                         // Judged on what the bind actually stored: it may still
                         // re-home the value (an object hash's key type).
+                        // A body that applies `does` to the parameter
+                        // reblesses it into a new Mixin value: that one still
+                        // reaches the caller through the writeback (ADR-14144).
                         if alias_writeback_source.is_some()
+                            && !pd.is_does_target()
                             && self.env.get(binding_name).is_some_and(|bound| {
                                 crate::value::identity::same_aggregate_node(
                                     bound,
