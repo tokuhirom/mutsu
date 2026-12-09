@@ -324,7 +324,9 @@ fn plain_code_var_decl_name(stmt: &Stmt) -> Option<String> {
     if let Stmt::VarDecl { name, .. } = &mut unsigiled {
         *name = bare.to_string();
     }
-    plain_var_decl_name(&unsigiled).is_some().then(|| name.clone())
+    plain_var_decl_name(&unsigiled)
+        .is_some()
+        .then(|| name.clone())
 }
 
 /// The name of the plain dynamic variable `stmt` declares (`my $*d`,
