@@ -32,6 +32,16 @@ impl Interpreter {
         if !self.is_method_object_class(&class_name.resolve()) {
             return None;
         }
+        // A `Method`'s `candidates`/`dispatchees` are its dispatcher's own
+        // method objects; the row's `current_candidates` gives each the roles
+        // a `does` mixed into it since (#19955).
+        if op.lists_candidates()
+            && args.is_empty()
+            && matches!(class_name.resolve().as_str(), "Method" | "Submethod")
+        {
+            let (items, _) = attributes.as_map().get("candidates").cloned()?.into_array()?;
+            return Some(Ok(Value::array(items.to_vec())));
+        }
         if op == CodeOp::Assuming
             && matches!(
                 class_name.resolve().as_str(),
