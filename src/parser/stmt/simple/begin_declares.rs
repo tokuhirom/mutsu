@@ -56,6 +56,51 @@ pub(super) fn note_declared_var(
     true
 }
 
+/// The replay of a bare `BEGIN my ...` that ran at parse time: its
+/// declaration, holding what it left (`Stmt::ran_begin_replay`), after the
+/// bindings of the unit variables in `reached` to the containers it ran
+/// against. The unit adopts those as it does for any other parse-time
+/// `BEGIN` (ADR-20166 §2.2), so a closure the declaration holds sees the
+/// variables the program writes (#20166). The statement list holds the
+/// bindings as a `BEGIN` of their own (`Stmt::into_list_members`).
+// Cost: O(l + r), l = the values left, r = the variables reached.
+pub(super) fn declared_replay(
+    begin: &Stmt,
+    left: &[(String, crate::value::Value)],
+    reached: &[(String, crate::value::Value)],
+) -> Stmt {
+    let mut replay = Stmt::ran_begin_replay(begin, left, None);
+    if let Stmt::Phaser {
+        body, bare: true, ..
+    } = &mut replay
+    {
+        let binds = reached.iter().map(|(name, value)| Stmt::Assign {
+            name: name.clone(),
+            expr: crate::ast::Expr::Literal(value.clone()),
+            op: crate::ast::AssignOp::Bind,
+            target_is_sigilless: false,
+        });
+        *body = binds.chain(body.drain(..)).collect();
+    }
+    replay
+}
+
+/// The variables the bare `BEGIN my ...` with `body` declares: one
+/// `VarDecl`'s, or each of a signature declaration's (`my ($a, @b)`).
+// Cost: O(v), v = the variables declared.
+pub(super) fn declared_var_names(body: &[Stmt]) -> Vec<String> {
+    match body {
+        [Stmt::VarDecl { name, .. }] => vec![name.clone()],
+        [Stmt::Ast(node)] => match node.as_ref() {
+            crate::ast::parsed::ParsedStmt::SignatureDecl(decl) => {
+                decl.vars.iter().map(|var| var.name.clone()).collect()
+            }
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+
 /// The unit-pad container of the scalar `name` a bare `BEGIN my $x = EXPR`
 /// declared, holding `value`: constrained to its type when `decl` is a typed
 /// declaration (`BEGIN my Int $x = 5`).
