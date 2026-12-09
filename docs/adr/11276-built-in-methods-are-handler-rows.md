@@ -6314,3 +6314,24 @@ as `self.Str`, so it asks the receiver's own `Str`. The rename answered `Mu`'s
 `Str` instead, so `$o.Mu::Stringy` of a class with a `Str` method rendered
 `A<id>` where Rakudo answers that method's string; that is fixed. Tests:
 `t/grammar/grammar-parse-method-rows.t`, `t/types/mu-stringy-base-row.t`.
+
+### 9.224 Slice 6: an instance's `isa` and a `Version` subclass's accessors are rows (2026-12-09)
+
+`refactor/11276-late-row-gates` deletes two name gates of the instance
+dispatcher (`methods_instance_ops.rs`) that answered calls the table already
+had rows for:
+
+- `method == "isa"` read the class MRO of a user class's instance. `Mu.isa`'s
+  late row (`mu_isa_late`) answered a type object and a `Proxy` subclass
+  only; it now answers an instance too (`mu_isa_instance`, the same reading:
+  a role that is not punned is never a class, a grammar cursor is a
+  `Match`), and the instance reaches it through the `Mu` late walk. A user
+  `method isa` still wins, as before. The metamodel HOW form
+  (`HOW.isa($type, $other)`) keeps its arm: it asks about another object.
+- `parts`/`plus`/`whatever` of a `Version` subclass forwarded to the carried
+  version by name. The general native-base redirect (`native_base::redirect`)
+  already reads `__mutsu_version_value` and forwards every method the class
+  does not declare, after user methods, so the gate was a copy of it.
+
+No behaviour change. Tests: `t/oo/method/mu-isa-instance-method-rows.t`,
+`t/oo/method/version-subclass-payload-method-rows.t`.
