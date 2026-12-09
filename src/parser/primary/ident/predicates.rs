@@ -56,7 +56,13 @@ pub(crate) fn starts_with_quote_construct(input: &str) -> bool {
     // not misread as a `q`-quote with `=` as its delimiter; a word/`_` cannot be
     // a delimiter and means a longer identifier already excluded above.
     match after.trim_start().chars().next() {
-        Some(c) => !c.is_alphanumeric() && c != '_' && c != '=' && c != ':',
+        Some(c) => {
+            !c.is_alphanumeric()
+                && c != '_'
+                && c != '='
+                && c != ':'
+                && !crate::parser::primary::string::is_closing_bracket(c)
+        }
         None => false,
     }
 }
