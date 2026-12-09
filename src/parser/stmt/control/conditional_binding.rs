@@ -1,8 +1,14 @@
 use super::*;
 
 pub(super) fn parse_if_binding_params(input: &str) -> PResult<'_, Option<Vec<ParamDef>>> {
-    let Some(rest) = input.strip_prefix("->") else {
-        return Ok((input, None));
+    // `<->` is the read-write pointy block: each parameter is `is rw`
+    // (`if $cond.topic <-> $c { $c = ... }`, Spit's `Spit::SAST`).
+    let (rest, rw_block) = match input.strip_prefix("<->") {
+        Some(rest) => (rest, true),
+        None => match input.strip_prefix("->") {
+            Some(rest) => (rest, false),
+            None => return Ok((input, None)),
+        },
     };
     let (rest, _) = ws(rest)?;
     // Zero-parameter pointy block: `if EXPR -> { ... }`
@@ -34,6 +40,19 @@ pub(super) fn parse_if_binding_params(input: &str) -> PResult<'_, Option<Vec<Par
         (rest, ())
     } else {
         (rest, ())
+    };
+    let params = if rw_block {
+        params
+            .into_iter()
+            .map(|mut p| {
+                if !p.traits.iter().any(|t| t == "rw" || t == "copy") {
+                    p.traits.push("rw".to_string());
+                }
+                p
+            })
+            .collect()
+    } else {
+        params
     };
     Ok((rest, Some(params)))
 }

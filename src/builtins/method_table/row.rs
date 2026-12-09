@@ -232,6 +232,10 @@ impl RowFlags {
     /// owner. Its handler declines receiver states the pure row can answer.
     /// The native entry probes these rows before the ordinary shape lookup.
     pub(crate) const PREEMPTS_PURE: RowFlags = RowFlags(1 << 21);
+    /// A `Mu` row that answers a `Mixin` (a value with roles mixed in) as
+    /// itself, before the mixin dispatch delegates the call to the value the
+    /// roles are mixed into (`can`, `does`, `isa`; ADR-11276 §9.233).
+    pub(crate) const MIXIN_SELF: RowFlags = RowFlags(1 << 22);
 
     /// The flags of both.
     // Cost: O(1).
