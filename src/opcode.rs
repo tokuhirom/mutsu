@@ -20,7 +20,7 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
-mod state_meta_unread;
+mod state_slot_flags;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
 mod role_body_outer_refs;
 mod stmt_pool_closures;
@@ -7861,8 +7861,12 @@ pub(crate) struct CompiledCode {
     pub(crate) needs_env_sync: Vec<bool>,
     /// Bitmap: true if `local[i]` is an anonymous `state` variable whose
     /// `__mutsu_state_key::` metadata entry has no reader, so `StateVarInit`
-    /// skips publishing it. See `opcode/state_meta_unread.rs`.
+    /// skips publishing it. See `opcode/state_slot_flags.rs`.
     pub(crate) state_meta_unread: Vec<bool>,
+    /// Bitmap: true if `local[i]` is a `state` variable nothing reads by
+    /// name, so `StateVarInit` does not mirror it into the env. See
+    /// `opcode/state_slot_flags.rs`.
+    pub(crate) state_env_free: Vec<bool>,
     /// Per-consumer lexical-slot synchronization sets (ADR-0018). Their union
     /// contributes to `needs_env_sync` without widening unrelated slots.
     pub(crate) env_consumer_slots: EnvConsumerSlots,
@@ -9419,6 +9423,7 @@ impl CompiledCode {
             may_capture_outer_vars: false,
             needs_env_sync: Vec::new(),
             state_meta_unread: Vec::new(),
+            state_env_free: Vec::new(),
             env_consumer_slots: EnvConsumerSlots::default(),
             dup_named_locals: Vec::new(),
             has_dup_named_locals: false,
@@ -10670,7 +10675,13 @@ impl CompiledCode {
     /// A local needs env sync if it's referenced by GetGlobal/SetGlobal/etc.
     /// in this code. Locals only accessed via GetLocal don't need env sync,
     /// which reduces env size and makes method call env clones cheaper.
+    /// The per-slot `state` flags that depend on the result follow it.
     pub(crate) fn compute_needs_env_sync(&mut self) {
+        self.compute_needs_env_sync_body();
+        self.compute_state_slot_flags();
+    }
+
+    fn compute_needs_env_sync_body(&mut self) {
         // The ip -> line table must stay index-aligned with `ops`: a code path
         // that pushes/removes an op without going through `emit()` (or without
         // mirroring the change into `op_lines`) would shift every later line.
@@ -10711,7 +10722,6 @@ impl CompiledCode {
         self.compute_const_syms();
         self.compute_locals_sym();
         self.compute_free_vars();
-        self.compute_state_meta_unread();
         self.compute_fresh_locals();
         self.compute_readonly_loop_params();
         // Collect env-only `my` declarations so the method-dispatch return merge

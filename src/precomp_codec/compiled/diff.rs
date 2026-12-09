@@ -148,6 +148,7 @@ pub(crate) fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Optio
         may_capture_outer_vars,
         needs_env_sync,
         state_meta_unread,
+        state_env_free,
         env_consumer_slots,
         dup_named_locals,
         has_dup_named_locals,

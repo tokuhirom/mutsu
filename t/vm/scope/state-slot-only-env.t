@@ -5,7 +5,7 @@ use Test;
 # (#7573). These pin that every way of reaching a state variable still sees
 # the one persisted container.
 
-plan 12;
+plan 17;
 
 # An anonymous state variable in a routine counts across calls.
 {
@@ -78,4 +78,24 @@ plan 12;
     sub g() { state $n = 0; gather { take $n++ for ^2 } }
     g().eager;
     is g().eager.join(','), '2,3', 'a gather body updates the state variable';
+}
+
+# Readers in other frames and pseudo-packages.
+{
+    sub h() { state $m = 1; $m++; sub inner() { $OUTER::m }; inner() }
+    h();
+    is h(), 3, 'a nested routine reads the state variable through OUTER::';
+    sub k() { state $q = 7; $q++; MY::<$q> }
+    k();
+    is k(), 9, 'MY:: reads the state variable';
+    sub dyn() { state $*d = 1; $*d++; reader() }
+    sub reader() { $*d }
+    dyn();
+    is dyn(), 3, 'a callee reads a dynamic state variable';
+    sub w() { state $z = 0; $z++; (1, 2).map({ $z }).join }
+    w();
+    is w(), '22', 'a closure reads the state variable';
+    sub cf() { state &f = -> { 'called' }; f() }
+    cf();
+    is cf(), 'called', 'a state code variable is callable by name';
 }

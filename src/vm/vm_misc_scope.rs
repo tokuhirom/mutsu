@@ -505,12 +505,12 @@ impl Interpreter {
             self.set_state_var(scoped_key, val.clone());
             val
         };
-        // A slot no name-based reader can reach (`needs_env_sync` false, the
-        // rule `SetLocal`'s `flush_local_to_env` follows) is not mirrored into
-        // the env at all: the slot and the state store already share this
-        // cell, and in a routine's fresh call scope the insert was what
-        // allocated the scope's table, which the return then dropped (#7573).
-        if code.needs_env_sync.get(slot_idx).copied().unwrap_or(true) {
+        // A slot nothing reads by name (`opcode/state_slot_flags.rs`) is not
+        // mirrored into the env at all: the slot and the state store already
+        // share this cell, and in a routine's fresh call scope the insert was
+        // what allocated the scope's table, which the return then dropped
+        // (#7573).
+        if !code.state_env_free.get(slot_idx).copied().unwrap_or(false) {
             // Only insert into env if the value differs from what's already
             // there. This avoids triggering Arc::make_mut deep clone on the
             // CoW env when the state variable is already initialized with the
@@ -544,7 +544,7 @@ impl Interpreter {
         // instead of twice per execution (#7573).
         self.locals[slot_idx] = val;
         // An anonymous state variable no closure has free has no reader for
-        // its metadata entry (`opcode/state_meta_unread.rs`).
+        // its metadata entry (`opcode/state_slot_flags.rs`).
         if code
             .state_meta_unread
             .get(slot_idx)
