@@ -9,8 +9,8 @@
 //! implementation and two distinct elements stay two entries even when they
 //! render alike (`bag(E.new, E.new).Str` is `e e`, not `e(2)`).
 
-use crate::value::with_quanthash_render_guard;
 use super::{Value, ValueView};
+use crate::value::with_quanthash_render_guard;
 use num_bigint::BigInt;
 
 /// Renders one element: its store key and its typed value.
@@ -31,8 +31,10 @@ pub(crate) fn quanthash_str_with(value: &Value, elem: ElemRender<'_>) -> Option<
         }
         ValueView::Bag(b, _) => {
             with_quanthash_render_guard(crate::gc::Gc::as_ptr(&b) as usize, || {
-                let mut keys: Vec<(String, &BigInt)> =
-                    b.iter().map(|(k, v)| (elem(k, &b.typed_key(k)), v)).collect();
+                let mut keys: Vec<(String, &BigInt)> = b
+                    .iter()
+                    .map(|(k, v)| (elem(k, &b.typed_key(k)), v))
+                    .collect();
                 keys.sort_by(|a, b| a.0.cmp(&b.0));
                 join_weighted(keys.into_iter().map(|(k, v)| {
                     let weight = (*v != BigInt::from(1)).then(|| v.to_string());
@@ -42,8 +44,10 @@ pub(crate) fn quanthash_str_with(value: &Value, elem: ElemRender<'_>) -> Option<
         }
         ValueView::Mix(m, _) => {
             with_quanthash_render_guard(crate::gc::Gc::as_ptr(&m) as usize, || {
-                let mut keys: Vec<(String, &crate::value::MixWeight)> =
-                    m.iter().map(|(k, v)| (elem(k, &m.typed_key(k)), v)).collect();
+                let mut keys: Vec<(String, &crate::value::MixWeight)> = m
+                    .iter()
+                    .map(|(k, v)| (elem(k, &m.typed_key(k)), v))
+                    .collect();
                 keys.sort_by(|a, b| a.0.cmp(&b.0));
                 join_weighted(
                     keys.into_iter()
