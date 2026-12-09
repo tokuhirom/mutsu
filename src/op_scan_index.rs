@@ -290,9 +290,20 @@ impl CompiledCode {
     /// The key of the first `state_locals` entry for `slot`: what a write to a
     /// local publishes under (`publish_state_local`). A hash probe instead of
     /// a walk over every state local of the chunk on every local write (#11347).
+    /// A chunk with only a few state locals (the common case) walks them:
+    /// a handful of compares costs less than the index's validity check and
+    /// hash (#7573).
     // Cost: O(1) amortized (one O(p) index build per chunk); a stale index
-    // walks `state_locals`, O(t).
+    // walks `state_locals`, O(t); at most `FEW_STATE_LOCALS` compares below it.
     pub(crate) fn state_key_for_slot(&self, slot: usize) -> Option<Symbol> {
+        const FEW_STATE_LOCALS: usize = 8;
+        if self.state_locals.len() <= FEW_STATE_LOCALS {
+            return self
+                .state_locals
+                .iter()
+                .find(|(s, _)| *s == slot)
+                .map(|(_, k)| *k);
+        }
         match self.op_scan_index() {
             Some(idx) => idx.state_key_by_slot.get(&slot).copied(),
             None => self
