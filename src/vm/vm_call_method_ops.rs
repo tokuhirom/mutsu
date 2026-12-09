@@ -1690,7 +1690,6 @@ impl Interpreter {
             return Ok(());
         }
 
-
         // Junction auto-threading for method arguments:
         // If any method arg is a Junction, auto-thread over it.
         if let Some(result) = self.maybe_autothread_method_args(&target, method, &args)? {

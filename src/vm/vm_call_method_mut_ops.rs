@@ -1417,7 +1417,6 @@ impl Interpreter {
             return Ok(());
         }
 
-
         // Junction auto-threading for method arguments (mut variant)
         if let Some(result) = self.maybe_autothread_method_args(&target, method, &args)? {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "junction-args");
