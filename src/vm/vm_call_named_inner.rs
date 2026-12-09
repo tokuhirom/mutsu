@@ -649,20 +649,9 @@ impl Interpreter {
         // callee's declaring package before restoring the caller package;
         // otherwise a return such as `PinterestURL:D` is checked from GLOBAL
         // and is compared as an unknown type name.
-        let effective_return_spec = return_spec.as_deref().map(|spec| {
-            // A definite return names a value, never a type (#9530).
-            if self.is_definite_return_spec(spec) {
-                return spec.to_string();
-            }
-            // A core type (`--> Bool:D`, `--> Int`) names itself: skip the owner
-            // walk and capture lookup (~7k instructions per call).
-            let base = crate::type_smiley::strip_type_smiley(spec);
-            if crate::runtime::utils::is_known_type_constraint(base) {
-                return spec.to_string();
-            }
-            let resolved = self.resolve_method_type_name(def_package, spec);
-            loan_env!(self, resolved_type_capture_name(&resolved))
-        });
+        let effective_return_spec = return_spec
+            .as_deref()
+            .map(|spec| self.resolve_return_spec_in(def_package, spec));
 
         let frame = self.pop_call_frame();
         let restored_env = frame.saved_env;
