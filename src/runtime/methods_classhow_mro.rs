@@ -124,6 +124,16 @@ impl Interpreter {
             .map(|name| {
                 if self.registry().roles.contains_key(&name) {
                     self.punned_role_type_object(&name)
+                } else if let Some(role) = Self::plain_role_pun_source(&name)
+                    && self.registry().roles.contains_key(role)
+                {
+                    // The pun an `is R` parent inherits (#20633) is listed as
+                    // `R.^pun`, the value `R.new.WHAT` is too.
+                    // TODO: one pun representation -- `R.^pun`/`R.new` build a
+                    // role-marked type object while `R.m` and `is R` use the
+                    // `R\0pun` class; listing the latter as the former only
+                    // keeps identity in `.^mro` (see #20789).
+                    self.punned_role_type_object(role)
                 } else {
                     Ok(Value::package(Symbol::intern(&name)))
                 }

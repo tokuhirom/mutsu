@@ -229,11 +229,14 @@ impl Interpreter {
         };
         // A user subclass of `CX::Warn` is a control exception too (it is
         // delivered to `CONTROL { when TheClass {...} }` as itself).
+        // `class C is X::Control` inherits the role's pun (#20633), so the
+        // role is found by a role check, not by name in the MRO.
         let does_x_control = cn == "X::Control"
             || self
                 .class_mro(&cn)
                 .iter()
-                .any(|p| *p == crate::sym!("X::Control") || *p == crate::sym!("CX::Warn"));
+                .any(|p| *p == crate::sym!("X::Control") || *p == crate::sym!("CX::Warn"))
+            || (!cn.is_empty() && self.class_does_role(&cn, "X::Control"));
         let target = self.stamp_thrown_exception_dynamics(&target);
         // A hand-built `X::TypeCheck::Assignment` without a `symbol` has a
         // `message` that dies (rakudo); it is no message to stamp, and
