@@ -6687,6 +6687,7 @@ container, a `ReceiverPlace` question), `AT-POS`/`AT-KEY` (the subscript
 protocol, 3G remainder), `next-repo`/`get_value`/`var` (they sit before the
 raw-invocant and CStruct gates and would move past them), `value`, `first`,
 `head`/`tail` (their stores write through the receiver's elements).
+
 ### 9.240 Slice 6: lvalue rows for value receivers (2026-12-09)
 
 `refactor/11276-lvalue-rows-values` extends §9.239's lvalue rows from
@@ -6710,6 +6711,7 @@ immutable `Blob` was handed to `assign_subbuf_rw` by the arm; it now finds no
 row and raises `X::Method::NotFound`, as Rakudo does (the test pins it).
 Finding filed: #20661 (`@a.first(no match) = v` and `(1,2,3).head = v` are
 silent no-ops where Rakudo throws `X::Assignment::RO`).
+
 ### 9.241 Slice 6: lvalue rows for meta-object receivers (2026-12-09)
 
 `refactor/11276-lvalue-rows-meta` moves the last four by-name arms that §9.239
@@ -6741,6 +6743,25 @@ What stays by name in the lvalue path: `AT-POS`/`AT-KEY` (they are the
 raw-invocant `substr-rw` branch (it takes the boxed container, before the
 chokepoint), and `hash`/`list`/`array` (the aggregate store of a raw
 parameter).
+
+### 9.242 Slice 6: a `Variable` with a role mixed in reaches `Variable`'s rows (2026-12-09)
+
+`refactor/11276-variable-mixin-rows` deletes the by-name arm of
+`call_method_with_values_inner` that sent `var`/`name`/`block` on a `Variable`
+with a role mixed in (`$v does R` in a trait handler) to the wrapped instance.
+The mixin dispatch already does that for every method the mixed-in roles do
+not compose: `block` and `var` are `Variable`'s rows (§9.195) and `name` its
+accessor, reached through the wrapped instance, and a role that declares one
+of them wins. The arm was a by-name copy of that rule for three names.
+
+The same commit deletes the second copy of the itemized-`raku` gate further
+down the same function. The first copy (ahead of the receiver step) already
+answered every call the second could, and the second re-ran a user `raku`
+that had died (`raku_repr_with_dispatch` turns the error into `None`).
+
+Behaviour is unchanged, checked against Rakudo and pinned in
+`t/oo/trait/variable-trait-mixin-rows.t` (every call route: direct, dynamic
+name, hyper, `.?`, and an lvalue `var` through the mixin).
 
 ### 9.243 Slice 6: `.squish` on an `@` variable is `Any.squish`'s row (2026-12-09)
 
