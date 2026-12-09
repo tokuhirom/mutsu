@@ -577,8 +577,7 @@ fn typed_var_decl_of(stmt: &Stmt, declaring: bool) -> Option<(String, String)> {
     let native = ty.starts_with(|c: char| c.is_ascii_lowercase());
     let native_array =
         native && name.starts_with('@') && crate::native_types::is_native_array_element_type(ty);
-    if !simple_type || (native && name.starts_with(['@', '%']) && !(declaring && native_array))
-    {
+    if !simple_type || (native && name.starts_with(['@', '%']) && !(declaring && native_array)) {
         return None;
     }
     if crate::known_types::is_known_type_constraint(ty) {
