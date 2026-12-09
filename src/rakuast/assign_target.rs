@@ -226,13 +226,9 @@ pub(crate) fn temporized_lvalue_of(stmt: &Stmt) -> Option<Expr> {
     use crate::ast::temporize::{Assigned, Target, variable_expr};
     match stmt {
         Stmt::Ast(node) => match node.as_ref() {
-            crate::ast::parsed::ParsedStmt::Temporize(t)
-                if matches!(t.assigned, Assigned::No) =>
-            {
+            crate::ast::parsed::ParsedStmt::Temporize(t) if matches!(t.assigned, Assigned::No) => {
                 match &t.target {
-                    Target::Variable(name) if !name.starts_with('&') => {
-                        Some(variable_expr(name))
-                    }
+                    Target::Variable(name) if !name.starts_with('&') => Some(variable_expr(name)),
                     Target::Element(element) => Some(element.clone()),
                     _ => None,
                 }
