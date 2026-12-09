@@ -6842,10 +6842,11 @@ render alike collapsed into one weighted entry: `bag(E.new, E.new).Str` was
   layout that table; the result is the text. Its other callers (prefix `~`,
   interpolation, `say`, string coercion) get the same text as before for one
   element, and the two-entry answer for alike elements.
-- `method_table/collections/quanthash_text_twins.rs` registers `Str`,
-  `Stringy` and `gist` interpreter twins on the six quant hash owners, behind
-  the pure rows; each declines a receiver that needs no dispatch. The arm is
-  deleted.
+- `method_table/collections/quanthash_text_twins.rs` registers `Str` and
+  `gist` interpreter twins on the six quant hash owners, behind the pure rows;
+  each declines a receiver that needs no dispatch. `Stringy` is `Mu`'s, which
+  calls `Str` (Rakudo declares no quant hash `Stringy`; the oracle test
+  `rows_are_declared_by_rakudo` holds that). The arm is deleted.
 
 **Behaviour change** toward Rakudo: alike-rendering distinct elements stay
 distinct in `Str` and `gist`. Pinned in

@@ -1,5 +1,5 @@
-//! The interpreter twins of the quant hashes' `Str`, `Stringy` and `gist`
-//! (ADR-11276 §9.248).
+//! The interpreter twins of the quant hashes' `Str` and `gist` (ADR-11276
+//! §9.248). `Stringy` is `Mu`'s, which calls `Str`.
 //!
 //! The pure rows (`render::quant_gist`, `Mu.Str`) decline a `Set`/`Bag`/`Mix`
 //! holding an object element: Rakudo renders each element through its own
@@ -43,7 +43,6 @@ macro_rules! text_twins {
     ($($owner:literal),*) => {
         &[$(
             text_twin!($owner, "Str"),
-            text_twin!($owner, "Stringy"),
             text_twin!($owner, "gist"),
         )*]
     };
