@@ -7,13 +7,15 @@
 //! an insert that allocated the scope's table, dropped again on return, even
 //! when nothing ever reads either by name.
 //!
-//! Both apply only to an ANONYMOUS state variable (a bare `$`,
-//! `__ANON_STATE#<id>__`): no source text can spell its name, so no `EVAL`,
+//! Both apply only to an ANONYMOUS state variable with a minted name (a bare
+//! `$`, `__ANON_STATE#<id>__`): no source text can spell it, so no `EVAL`,
 //! symbolic lookup, pseudo-package, callee or same-named variable elsewhere can
 //! reach it by name. A named `state` variable keeps both, since the env mirror
 //! is load-bearing for it in ways the static analyses do not see (a typed
 //! `state Int $t`'s store, a same-named `state $n` in a sibling routine's
-//! branch).
+//! branch). Nor does the collapsed `__ANON_STATE#` an explicit `state $`
+//! declarator gets: every such declaration shares that one name, so a by-name
+//! read can find another variable under it (roast S02-names/bare-sigil.t).
 //!
 //! - **The variable** (`state_env_free`). The slot and the state store share
 //!   one cell, so the env copy matters only to a by-name reader. Besides being
@@ -51,7 +53,7 @@ impl CompiledCode {
                 let Some(name) = self.locals.get(slot) else {
                     continue;
                 };
-                if !name.contains(crate::ast::ANON_SCALAR_PARAM) {
+                if !Self::is_minted_anon_state_name(name) {
                     continue;
                 }
                 env_free[slot] = !chunk_reflective
@@ -66,5 +68,14 @@ impl CompiledCode {
         }
         self.state_env_free = env_free;
         self.state_meta_unread = meta_unread;
+    }
+
+    /// `__ANON_STATE#<id>__`: the name the parser mints for one bare `$`,
+    /// unique to that occurrence.
+    // Cost: O(n), n = name length.
+    fn is_minted_anon_state_name(name: &str) -> bool {
+        name.strip_prefix(crate::ast::ANON_SCALAR_PARAM)
+            .and_then(|rest| rest.strip_suffix("__"))
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
     }
 }
