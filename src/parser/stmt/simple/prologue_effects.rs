@@ -48,10 +48,13 @@ impl<'ast> Visit<'ast> for Finder {
             return;
         }
         self.found = match stmt {
+            // A `BEGIN` of bindings of literal containers is the replay of
+            // one that ran at parse time (`Stmt::is_begin_bind_replay`).
             Stmt::Phaser {
                 kind: PhaserKind::Begin,
+                body,
                 ..
-            } => !self.skip_begins,
+            } => !self.skip_begins && !Stmt::is_begin_bind_replay(body),
             Stmt::Need { .. } | Stmt::Import { .. } => true,
             // An `augment` changes a package where the unit runs it; a
             // package composed at parse time after it would miss the change
