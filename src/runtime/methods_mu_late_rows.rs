@@ -328,4 +328,33 @@ impl Interpreter {
             _ => Ok(Value::str(target.to_string_value())),
         }
     }
+
+    /// `Mu.so` / `Mu.not` of an object whose class declares its own `Bool`:
+    /// Rakudo's `so` is `self.Bool`, so the override decides. `None` for any
+    /// other receiver (a value, a class with no `Bool` of its own), which the
+    /// pure `so`/`not` rows answer by the one truthiness rule. A class that
+    /// declares `so`/`not` itself never reaches this: the native entry checks
+    /// for that first.
+    // Cost: O(m) for the method lookup, m = classes in the receiver's MRO,
+    // plus the receiver's `Bool`.
+    pub(crate) fn truth_through_user_bool(
+        &mut self,
+        target: &Value,
+        negate: bool,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let class = match target.view() {
+            ValueView::Instance { class_name, .. } => class_name.resolve(),
+            ValueView::Package(name) => name.resolve(),
+            _ => return None,
+        };
+        match self.resolve_method_with_owner(&class, "Bool", &[]) {
+            Ok(Some(_)) => {}
+            Ok(None) => return None,
+            Err(e) => return Some(Err(e)),
+        }
+        Some(
+            self.eval_truthy_result(target)
+                .map(|truth| Value::truth(truth != negate)),
+        )
+    }
 }
