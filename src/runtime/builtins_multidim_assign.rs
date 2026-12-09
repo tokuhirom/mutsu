@@ -85,7 +85,9 @@ impl Interpreter {
                 "__mutsu_index_assign_method_lvalue expects target, method, optional method args, index, value, var_name",
             ));
         };
-        let target = call.invocant.clone();
+        // The invocant is read as a value: a `for` topic arrives as the
+        // container it aliases (`for @a { .ops{$k} = $v }`).
+        let target = call.invocant.deref_container();
         let method = call.method.to_string_value();
         let method_args = Self::sub_call_args_from_value(call.method_args);
         if let Some(keys) = Self::method_lvalue_slice_keys(call.index) {
@@ -952,7 +954,9 @@ impl Interpreter {
                 "__mutsu_index_delete_method_lvalue expects target, method, index, var_name",
             ));
         };
-        let target = call.invocant.clone();
+        // The invocant is read as a value: a `for` topic arrives as the
+        // container it aliases (`for @a { .ops{$k}:delete }`).
+        let target = call.invocant.deref_container();
         let method = call.method.to_string_value();
         let index = call.index.clone();
         // Deletion mutates the returned container in place; the historic
@@ -1029,25 +1033,19 @@ impl Interpreter {
                 data.remove(&key)
                     .unwrap_or_else(|| absent_default.clone().unwrap_or_else(|| Value::package(crate::symbol::wk::any())))
             }
-            ValueView::Array(items, _) => {
+            ValueView::Array(items, kind) => {
                 let idx = crate::runtime::to_int(&index);
+                if idx < 0 {
+                    return Ok(absent_default.unwrap_or_else(|| Value::package(crate::symbol::wk::any())));
+                }
+                let shaped = kind == crate::value::ArrayKind::Shaped;
                 let node = items.clone();
                 // SAFETY: as for the Hash arm above.
                 let data: &mut crate::value::ArrayData =
                     unsafe { crate::value::gc_contents_mut(&node) };
-                if idx >= 0 && (idx as usize) < data.len() {
-                    let i = idx as usize;
-                    let r = data[i].clone();
-                    // Trailing element shrinks; an interior delete leaves a hole.
-                    if i + 1 == data.len() {
-                        data.truncate(i);
-                    } else {
-                        data[i] = Value::NIL;
-                    }
-                    r
-                } else {
-                    absent_default.unwrap_or_else(|| Value::package(crate::symbol::wk::any()))
-                }
+                // The one `DELETE-POS` routine: the slot becomes a hole (it
+                // reads `(Any)`, `:exists` is False) and trailing holes go.
+                Self::delete_pos_in_array_data(data, idx as usize, shaped)
             }
             _ => return Ok(absent_default.unwrap_or(Value::NIL)),
         };

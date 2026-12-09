@@ -482,41 +482,6 @@ impl Interpreter {
             }
         }
 
-        // `@a.squish` (and `@a .= squish`) on an `@` variable. Not one of the
-        // receiver-mutating rows: it answers a new `Seq` and only writes the
-        // variable back inside an lvalue assignment.
-        if method == "squish"
-            && target_var.starts_with('@')
-            && matches!(target.view(), ValueView::Array(..))
-            && !self.mixin_role_has_method(&target, method)
-        {
-            let key = target_var.to_string();
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmutwithvalues",
-                "array-squish",
-            );
-            // Read THROUGH a shared `ContainerRef` cell: a `$scalar = @arr`
-            // share, an rw/`\(...)` argument capture or a `:=` rebind used as a
-            // sub argument leaves the env entry holding the cell, and squishing
-            // the cell itself wrapped the whole array as one element
-            // (`@a.squish.List` gave `([...],)`).
-            let current = self
-                .env
-                .get(&key)
-                .map(Value::deref_container)
-                .unwrap_or_else(|| target.clone());
-            let squished = self.dispatch_squish(current, &args)?;
-            if self.in_lvalue_assignment {
-                let squished_items = match squished.view() {
-                    ValueView::Array(items, ..) => items.to_vec(),
-                    ValueView::Seq(items) => items.to_vec(),
-                    _ => vec![squished.clone()],
-                };
-                self.env.insert(key, Value::real_array(squished_items));
-            }
-            return Ok(squished);
-        }
-
         // map with rw binding: mutations to $_ inside map should write back to the
         // source array elements (Raku semantics: $_ is rw-bound in map).
         // The rw-map fast path materializes the source (for `$_`-mutating blocks
