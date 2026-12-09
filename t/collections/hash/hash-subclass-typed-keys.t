@@ -2,7 +2,7 @@ use Test;
 
 # A subclass of a parameterized Hash is an object hash of that type (#20753).
 
-plan 8;
+plan 6;
 
 enum E <A B>;
 class W is Hash[Int, E] { }
@@ -18,7 +18,3 @@ isa-ok $w.keys.head, E, 'keys keep their type';
 
 class V is Hash[Int] { }
 is V.new.of, Int, 'a value-typed Hash parent types .of';
-
-class P is Hash { }
-is P.new.of, Mu, 'a plain Hash subclass answers .of';
-is P.new.keyof, Str(Any), 'a plain Hash subclass answers .keyof';

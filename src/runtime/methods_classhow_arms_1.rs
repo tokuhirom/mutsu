@@ -31,9 +31,14 @@ impl Interpreter {
                     // is composed by its specialized name, as `class C does AT[Str]`
                     // does, so the mixin class stays a class (an Array subclass
                     // keeps `.new` building an Array) and inherits the role's
-                    // own parents (`role RP[::T] is Hash`, #20753).
+                    // own parents (`role RP[::T] is Hash`, #20753). A role with
+                    // no class parent over any other base stays a by-value
+                    // mixin: its candidate is chosen by its arguments
+                    // (NativeCall's `TypedCArray[T]`), not by a name.
                     Some((name, role_args, _))
                         if !role_args.is_empty()
+                            && (crate::runtime::methods_object_dispatch_new::default_new_accepts_positionals(&self.class_mro(&base.resolve()))
+                                || self.role_declares_class_parent(&name))
                             && self.registry().roles.contains_key(&name)
                             && role_args
                                 .iter()

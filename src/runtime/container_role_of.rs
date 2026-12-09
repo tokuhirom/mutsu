@@ -40,22 +40,19 @@ impl Interpreter {
             classes.insert(0, class_name.to_string());
         }
         for class in &classes {
-            // A builtin container parent names the types itself: a
-            // parameterized one (`is Hash[V, K]`, `is Array[V]`) its
-            // arguments, a bare one `Mu` and `Str(Any)` (#20753). The MRO
-            // is walked in order, so a role a subclass composes wins.
-            let (base, args) = match class.split_once('[') {
-                Some((base, rest)) => (base, rest.strip_suffix(']').map(parse_args)),
-                None => (class.as_str(), Some(Vec::new())),
-            };
-            if let Some(args) = args
+            // A parameterized builtin container parent (`is Hash[V, K]`,
+            // `is Array[V]`) names the types itself (#20753). The MRO is
+            // walked in order, so a role a subclass composes wins.
+            if let Some((base, rest)) = class.split_once('[')
+                && let Some(inner) = rest.strip_suffix(']')
                 && matches!(base, "Hash" | "Map" | "Array" | "List")
             {
+                let args = parse_args(inner);
                 return match (base, index) {
                     ("Hash" | "Map", 1) => {
                         Some(args.get(1).cloned().unwrap_or_else(|| "Str(Any)".to_string()))
                     }
-                    (_, 0) => Some(args.into_iter().next().unwrap_or_else(|| "Mu".to_string())),
+                    (_, 0) => args.into_iter().next(),
                     _ => None,
                 };
             }

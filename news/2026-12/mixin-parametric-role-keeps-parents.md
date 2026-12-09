@@ -1,7 +1,8 @@
 # A parametric role's `^mixin` keeps the role's parents
 
 `Class.^mixin(R[Int])`, where `role R[::T] is Hash`, now builds the mixin
-class `Class+{R[Int]}` for every base class, not only for Array-like ones.
+class `Class+{R[Int]}` when the role declares a class parent, not only for
+Array-like bases.
 Before, the mixin type object dropped the role's `is Hash` parent, and so did
 the instances its `.new` built. `.new` on such a type object now constructs
 that class.
@@ -15,7 +16,7 @@ Related fixes found along the way:
 - A subclass of a parameterized Hash (`class W is Hash[Int, E]`) is an object
   hash: its storage is built by `Hash[Int, E]`'s constructor, an enum key
   reads back through `$w{A}`, and `.of` / `.keyof` answer from the
-  parameterized parent (a bare `is Hash` gives `Mu` and `Str(Any)`).
+  parameterized parent.
 - `.^set_name` on a mixin type object also renames the class, so its
   instances' `.WHAT` shows the new name.
 
