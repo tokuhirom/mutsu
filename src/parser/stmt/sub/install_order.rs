@@ -34,7 +34,10 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
             crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT.to_string(),
             Some(Expr::Literal(Value::int(order as i64))),
         )),
-        _ => crate::parser::stmt::simple::note_unit_compile_time_effect(),
+        _ => {
+            crate::parser::stmt::simple::trace_effect_reason("a multi not installed at parse time");
+            crate::parser::stmt::simple::note_unit_compile_time_effect();
+        }
     }
     // A closed `BEGIN` after a candidate reaches it only by its name, which
     // keeps that `BEGIN` in the prologue anyway (the unit provides the name).
@@ -73,6 +76,7 @@ pub(crate) fn note_proto_installed(rest: &str) {
         && !crate::parser::in_fragment_parse()
         && crate::compile_time_loader::installs_at_parse();
     if !installs_at_parse {
+        crate::parser::stmt::simple::trace_effect_reason("a proto not installed at parse time");
         crate::parser::stmt::simple::note_unit_compile_time_effect();
     }
     // As for a `multi` (`note_multi_installed`): only an operator's proto

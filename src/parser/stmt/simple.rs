@@ -31,7 +31,8 @@ mod compile_consts;
 mod compose_at_parse;
 pub(in crate::parser) use begin_scope_vars::note_composed_lexical_type;
 pub(in crate::parser) use compose_at_parse::{
-    compose_observable, composes_at_parse, lexical_class_site_key,
+    compose_observable, composes_at_parse, first_package_declaration, lexical_class_site_key,
+    nested_parent_rebound,
 };
 mod control_stmts;
 mod io_stmts;
@@ -443,6 +444,20 @@ thread_local! {
     static UNIT_BEGIN_SEEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Whether a scope inside the unit's top level, open at the parse position,
+/// binds a constant or a sigilless term: a method of a package the parse
+/// composes there would not see it (#20166).
+// Cost: O(s), s = open scopes.
+pub(in crate::parser) fn nested_scope_binds_terms() -> bool {
+    SCOPES.with(|scopes| {
+        scopes
+            .borrow()
+            .iter()
+            .skip(1)
+            .any(|scope| !scope.compile_time_constants.is_empty() || !scope.term_symbols.is_empty())
+    })
+}
+
 /// Whether the parse position is inside a block of the unit rather than at
 /// its top level.
 // Cost: O(1).
@@ -659,6 +674,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&begin_at_parse::UNIT_VARS, Vec::new());
     unit.take(&begin_at_parse::UNIT_SUB_NAMES, Vec::new());
     unit.take(&begin_at_parse::UNIT_DECLARED_VARS, Default::default());
+    unit.take(&compose_at_parse::UNIT_PACKAGE_DECLS, Default::default());
     registry::suspend_unit_state(unit);
     l10n::suspend_unit_state(unit);
     slang_lang::suspend_unit_state(unit);
