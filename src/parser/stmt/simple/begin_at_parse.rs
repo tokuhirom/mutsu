@@ -531,6 +531,8 @@ pub(crate) fn typed_scalar_cell(name: &str, ty: &str) -> crate::value::Value {
         crate::value::Value::package(crate::symbol::Symbol::intern(ty)),
     ));
     crate::value::register_container_constraint_named(&cell, ty, &format!("${name}"));
+    // `Nil` resets it to its type object (rakudo: `.VAR.default` is the type).
+    cell.set_default(crate::value::Value::package(crate::symbol::Symbol::intern(ty)));
     crate::value::Value::container_ref(cell)
 }
 

@@ -5,7 +5,7 @@ use Test;
 # the unit or a lexical class of its scope, at parse time (ADR-20414): the
 # scalar starts from its typed container, holding the class's type object.
 
-plan 6;
+plan 7;
 
 class K { has $.v = 1 }
 
@@ -47,3 +47,6 @@ is f().v, 5, 'a routine\'s scalar typed by a unit class';
 
 throws-like q[sub h { my K $e; BEGIN { $e = 5 } }], Exception,
     'the typed container checks what a BEGIN assigns';
+
+sub reset-int { my Int $v; BEGIN $v = Nil; $v.raku }
+is reset-int(), 'Int', 'Nil a BEGIN assigns resets a typed scalar to its type object';
