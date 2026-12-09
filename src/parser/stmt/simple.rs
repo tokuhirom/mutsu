@@ -485,6 +485,15 @@ pub(in crate::parser) fn note_unit_compile_time_effect() {
     begin_at_parse::UNIT_PROLOGUE_EFFECT_SEEN.with(|seen| seen.set(true));
 }
 
+/// Note that the unit has, here, a compile-time effect a later `use` must
+/// not overtake (ADR-17558 §7.6), which no closed `BEGIN` after it can
+/// observe: a candidate of a nested scope, lexical to it, which a `BEGIN`
+/// reaches only by its name (ADR-20414).
+// Cost: O(1).
+pub(in crate::parser) fn note_unit_use_order_effect() {
+    UNIT_BEGIN_SEEN.with(|seen| seen.set(true));
+}
+
 /// Note that the unit has, here, an effect the BEGIN-time prologue still
 /// performs, which a later closed `BEGIN` must not overtake (ADR-17558
 /// §7.12), without holding back a later `use` (§7.6).
