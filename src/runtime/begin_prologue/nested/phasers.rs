@@ -287,6 +287,11 @@ impl Walker<'_> {
                 {
                     true
                 }
+                // A role's value-form BEGIN (`my $t = BEGIN ...`) is lifted
+                // too: the role body runs per composition, never at the
+                // unit's level, where what it leaves in the unit's variables
+                // belongs (#20555).
+                _ if in_role && has_begin_value(member) => true,
                 // What the body imports, its routines see too.
                 Stmt::Use { .. } | Stmt::No { .. } | Stmt::Need { .. } | Stmt::Import { .. } => {
                     true
@@ -335,6 +340,44 @@ fn has_phaser(stmt: &Stmt) -> bool {
     let mut found = HasPhaser(false);
     found.visit_stmt(stmt);
     found.0
+}
+
+/// Whether `stmt` holds a value-form `BEGIN` outside the scopes nested in it.
+// Cost: O(n), n = size of `stmt`.
+fn has_begin_value(stmt: &Stmt) -> bool {
+    let mut found = HasBeginValue(false);
+    found.visit_stmt(stmt);
+    found.0
+}
+
+struct HasBeginValue(bool);
+
+impl<'ast> Visit<'ast> for HasBeginValue {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if !matches!(
+            stmt,
+            Stmt::Block(_)
+                | Stmt::SubDecl { .. }
+                | Stmt::MethodDecl { .. }
+                | Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::Package { .. }
+                | Stmt::Phaser { .. }
+        ) {
+            walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        match expr {
+            Expr::PhaserExpr {
+                kind: PhaserKind::Begin,
+                ..
+            } => self.0 = true,
+            Expr::Block(_) | Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. } => {}
+            _ => walk_expr(self, expr),
+        }
+    }
 }
 
 struct HasPhaser(bool);
