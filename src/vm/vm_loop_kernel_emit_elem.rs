@@ -16,10 +16,9 @@ use super::vm_kernel_elem::{
 use super::vm_kernel_elem_store::{kernel_elem_store_int, kernel_elem_store_num};
 use super::vm_kernel_hash::{
     kernel_elem2_read_int, kernel_elem2_read_num, kernel_hash_delete_int,
-    kernel_hash_delete_prefixed, kernel_hash_incdec_int, kernel_hash_incdec_item,
-    kernel_hash_read_int, kernel_hash_read_num, kernel_hash_read_prefixed_int,
-    kernel_hash_read_prefixed_num, kernel_hash_store_int, kernel_hash_store_num,
-    kernel_hash_store_prefixed_int, kernel_hash_store_prefixed_num,
+    kernel_hash_delete_prefixed, kernel_hash_read_int, kernel_hash_read_num,
+    kernel_hash_read_prefixed_int, kernel_hash_read_prefixed_num, kernel_hash_store_int,
+    kernel_hash_store_num, kernel_hash_store_prefixed_int, kernel_hash_store_prefixed_num,
 };
 use super::vm_loop_kernel_emit::Em;
 use super::vm_loop_kernel_types::K;
@@ -53,6 +52,8 @@ pub(super) struct ElemSigs {
     pub(super) incdec_item: SigRef,
     /// `(interp, code, slot, key, flags) -> status`.
     pub(super) incdec_int: SigRef,
+    /// `(interp, code, slot, items, index, value, flags) -> status`.
+    pub(super) store_item: SigRef,
     /// `(interp, ctx, slot, operand, len) -> new len, or -1`: the `Str` slot
     /// appends whose byte count the helper decides (`vm_kernel_str`).
     pub(super) str_push: SigRef,
@@ -69,7 +70,7 @@ pub(super) struct ElemSigs {
 
 impl Em<'_, '_> {
     /// The interpreter and code pointers the entry stored in the context.
-    fn elem_ptrs(&mut self) -> (ClValue, ClValue) {
+    pub(super) fn elem_ptrs(&mut self) -> (ClValue, ClValue) {
         let mf = MemFlagsData::trusted();
         let interp = self
             .b
@@ -399,46 +400,6 @@ impl Em<'_, '_> {
             self.b
                 .ins()
                 .call_indirect(sig, f, &[interp, code, slot_v, prefix_v, key, value]);
-        let status = self.b.inst_results(call)[0];
-        self.guard_status(status);
-    }
-
-    /// `%h{key}++` / `--` (pre or post: the value is sunk) on the stored hash
-    /// in `slot`, keyed by a `Str` list item (`K::StrItem`, `key` its index)
-    /// or an Int.
-    pub(super) fn hash_incdec(&mut self, op: &OpCode, slot: u32, key: ClValue, key_kind: K) {
-        let increment = matches!(
-            op,
-            OpCode::PreIncrementIndex(..) | OpCode::PostIncrementIndex(..)
-        );
-        let (interp, code) = self.elem_ptrs();
-        let slot_v = self.b.ins().iconst(types::I32, slot as i64);
-        let flags = self.b.ins().iconst(types::I32, increment as i64);
-        let call = if key_kind == K::StrItem {
-            let items = self.b.ins().load(
-                self.ptr,
-                MemFlagsData::trusted(),
-                self.ctxp,
-                self.elem.items_offset,
-            );
-            let f = self.b.ins().iconst(
-                self.ptr,
-                kernel_hash_incdec_item as *const () as usize as i64,
-            );
-            self.b.ins().call_indirect(
-                self.elem.incdec_item,
-                f,
-                &[interp, code, slot_v, items, key, flags],
-            )
-        } else {
-            let f = self.b.ins().iconst(
-                self.ptr,
-                kernel_hash_incdec_int as *const () as usize as i64,
-            );
-            self.b
-                .ins()
-                .call_indirect(self.elem.incdec_int, f, &[interp, code, slot_v, key, flags])
-        };
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
     }

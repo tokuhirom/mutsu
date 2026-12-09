@@ -321,6 +321,8 @@ impl Em<'_, '_> {
                     let (index, key_kind) = stack.pop()?;
                     if *is_positional {
                         self.elem_store(*slot, index, v, k);
+                    } else if key_kind == K::StrItem {
+                        self.hash_store_item(*slot, index, v, k);
                     } else if let K::IntKey(prefix) = key_kind {
                         self.hash_store_prefixed(*slot, prefix, index, v, k);
                     } else {

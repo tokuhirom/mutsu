@@ -106,8 +106,10 @@ impl Drop for ReplayGuard {
     }
 }
 
+/// Whether a parse that only rebuilds a unit's tree from its source is in
+/// progress ([`replayed_compunit`]): the unit's own parse already ran it.
 // Cost: O(1).
-fn replaying() -> bool {
+pub(crate) fn replaying() -> bool {
     REPLAY.with(|r| r.borrow().is_some())
 }
 

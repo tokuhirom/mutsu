@@ -208,6 +208,22 @@ fn build(
             sig.returns.push(AbiParam::new(types::I32));
             b.import_signature(sig)
         },
+        store_item: {
+            let mut sig = cranelift_codegen::ir::Signature::new(module.isa().default_call_conv());
+            for t in [
+                ptr,
+                ptr,
+                types::I32,
+                ptr,
+                types::I64,
+                types::I64,
+                types::I32,
+            ] {
+                sig.params.push(AbiParam::new(t));
+            }
+            sig.returns.push(AbiParam::new(types::I32));
+            b.import_signature(sig)
+        },
         items_offset: std::mem::offset_of!(LoopCtx, items) as i32,
         interp_offset: std::mem::offset_of!(LoopCtx, interp) as i32,
         code_offset: std::mem::offset_of!(LoopCtx, code) as i32,
