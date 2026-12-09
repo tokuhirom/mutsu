@@ -188,62 +188,70 @@ pub(super) static ROWS: &[MethodRow] = &[
     // count that is a `Callable` or a `Whatever` (§9.186).
     // `tail` declares no adverb, so a named argument is ignored
     // (`(1, 2, 3).tail(:zzz)` is 3).
-    twin!("tail", TWIN_DECLARED, |interp, target, args| {
-        let counts: Vec<Value> = args
-            .into_iter()
-            .filter(|arg| !arg.is_string_pair_value())
-            .collect();
-        // `Any.tail(n)` is `self.list.tail(n)`: an instance (a `CArray`, say)
-        // counts from the end of its own list, not of itself.
-        if matches!(
-            target.view(),
-            ValueView::Instance { .. } | ValueView::Mixin(..)
-        ) && let Some(answer) = via_self_list_args(interp, &target, "tail", counts.clone())
-        {
-            return Some(answer);
+    twin!(
+        "tail",
+        TWIN_DECLARED.or(RowFlags::MRO_EARLY),
+        |interp, target, args| {
+            let counts: Vec<Value> = args
+                .into_iter()
+                .filter(|arg| !arg.is_string_pair_value())
+                .collect();
+            // `Any.tail(n)` is `self.list.tail(n)`: an instance (a `CArray`, say)
+            // counts from the end of its own list, not of itself.
+            if matches!(
+                target.view(),
+                ValueView::Instance { .. } | ValueView::Mixin(..)
+            ) && let Some(answer) = via_self_list_args(interp, &target, "tail", counts.clone())
+            {
+                return Some(answer);
+            }
+            Some(interp.dispatch_tail(target, &counts))
         }
-        Some(interp.dispatch_tail(target, &counts))
-    }),
+    ),
     // `head(&callable)` / `head(*)` of a finite list (§9.186).
-    twin!("head", TWIN, |interp, target, args| {
-        match args.as_slice() {
-            // `Any.head(&callable)` is `self.list.head(&callable)` too: an
-            // instance counts from the end of its own list, not of itself
-            // (`class C { multi method head(Int $n) }; C.new.head(*-1)`).
-            [count]
-                if matches!(
-                    count.view(),
-                    ValueView::Whatever
-                        | ValueView::Sub(_)
-                        | ValueView::WeakSub(_)
-                        | ValueView::Routine { .. }
-                ) && matches!(
-                    target.view(),
-                    ValueView::Instance { .. } | ValueView::Mixin(..)
-                ) =>
-            {
-                via_self_list_args(interp, &target, "head", vec![count.clone()])
+    twin!(
+        "head",
+        TWIN.or(RowFlags::MRO_EARLY),
+        |interp, target, args| {
+            match args.as_slice() {
+                // `Any.head(&callable)` is `self.list.head(&callable)` too: an
+                // instance counts from the end of its own list, not of itself
+                // (`class C { multi method head(Int $n) }; C.new.head(*-1)`).
+                [count]
+                    if matches!(
+                        count.view(),
+                        ValueView::Whatever
+                            | ValueView::Sub(_)
+                            | ValueView::WeakSub(_)
+                            | ValueView::Routine { .. }
+                    ) && matches!(
+                        target.view(),
+                        ValueView::Instance { .. } | ValueView::Mixin(..)
+                    ) =>
+                {
+                    via_self_list_args(interp, &target, "head", vec![count.clone()])
+                }
+                [count]
+                    if matches!(
+                        count.view(),
+                        ValueView::Whatever
+                            | ValueView::Sub(_)
+                            | ValueView::WeakSub(_)
+                            | ValueView::Routine { .. }
+                    ) && !matches!(target.view(), ValueView::Instance { .. })
+                        && !super::terminals::is_lazy_tail_target(&target) =>
+                {
+                    Some(interp.dispatch_head(target, count))
+                }
+                // `Any.head` is `self.list.head`: an instance (its `list` may be
+                // its own) reads its list's first element (#13819).
+                [] if matches!(target.view(), ValueView::Instance { .. }) => {
+                    via_self_list(interp, &target, "head")
+                }
+                _ => None,
             }
-            [count]
-                if matches!(
-                    count.view(),
-                    ValueView::Whatever
-                        | ValueView::Sub(_)
-                        | ValueView::WeakSub(_)
-                        | ValueView::Routine { .. }
-                ) && !matches!(target.view(), ValueView::Instance { .. })
-                    && !super::terminals::is_lazy_tail_target(&target) =>
-            {
-                Some(interp.dispatch_head(target, count))
-            }
-            // `Any.head` is `self.list.head`: an instance (its `list` may be
-            // its own) reads its list's first element (#13819).
-            [] if matches!(target.view(), ValueView::Instance { .. }) => {
-                via_self_list(interp, &target, "head")
-            }
-            _ => None,
         }
-    }),
+    ),
     // `Any.reverse` is `self.list.reverse`, for an instance the pure row
     // declines (#13819).
     twin!("reverse", TWIN_NULLARY, |interp, target, _args| {
@@ -259,11 +267,13 @@ pub(super) static ROWS: &[MethodRow] = &[
     }),
     // `fmt` with a `Format` object, or over elements whose `.Str`/`.Numeric`
     // is user code, which the pure rows decline (§9.187).
-    twin!("fmt", TWIN_DECLARED, |interp, target, args| interp
-        .dispatch_fmt_with_format(&target, &args)
-        .or_else(
-            || interp.dispatch_fmt_with_user_coercion(&target, &args)
-        )),
+    twin!(
+        "fmt",
+        TWIN_DECLARED.or(RowFlags::MRO_EARLY),
+        |interp, target, args| interp
+            .dispatch_fmt_with_format(&target, &args)
+            .or_else(|| interp.dispatch_fmt_with_user_coercion(&target, &args))
+    ),
     // `Mu.Capture` of a receiver whose pure answer is wrong: a user object (its
     // public attributes read through their accessor methods), a `Channel` or
     // `Supply` (drained), a list with a non-`Str` `Pair` key (stringified
@@ -271,7 +281,9 @@ pub(super) static ROWS: &[MethodRow] = &[
     twin!(
         "Mu",
         "Capture",
-        TWIN_NULLARY.or(RowFlags::PREEMPTS_PURE),
+        TWIN_NULLARY
+            .or(RowFlags::PREEMPTS_PURE)
+            .or(RowFlags::MRO_EARLY),
         |interp, target, _args| interp.try_interpreter_capture(&target)
     ),
     // `gist` of a collection holding a value whose rendering is user code,

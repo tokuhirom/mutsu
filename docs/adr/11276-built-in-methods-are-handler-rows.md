@@ -6845,3 +6845,31 @@ arm and its `io_path_segment_needs_str` probe are deleted, and the row file
 joined by its `Str` (`/tmp/seg`, was `/tmp/Seg<20>`). Pinned, with the other
 routes and a `Str` that answers an object (dies), in
 `t/io/io-path-object-segment-rows.t`, which passes under Rakudo too.
+
+### 9.246 Slice 6: the early late-row walk is named by a row flag (2026-12-09)
+
+`refactor/11276-early-late-rows-flag`. `dispatch_method_by_name_1` walks the
+receiver's MRO and roles for late rows (`invoke_mro_late`) ahead of its own
+arms for a fixed set of names: `THREAD`, `encode`, `unpack`, `enums`,
+`set_why`, the revision 6.e methods (`snip`, `snitch`, `nomark`, `stem`,
+`Callable`, `locprepost`, `typed_exception`, `SETFAIL`) and the `Any`/`Mu`
+interpreter twins `head`, `tail`, `fmt` and `Capture`. The set was a
+seventeen-name `matches!` beside the rows it selected, so a new late row had
+to be registered twice.
+
+`RowFlags::MRO_EARLY` now marks those rows, and the gate asks
+`method_table::walks_mro_early(name)`: one table read over a per-name `bool`
+array the table builds at compile time (`MRO_EARLY_NAMES`, beside the
+`PREEMPTS_PURE` arity masks). The flag marks the name, as the list did: a
+call of a flagged name tries every late row of it the receiver's owners
+declare. `Mu.say`/`put` are not flagged; the gate keeps asking their late
+rows only for a call with arguments, so an argument-less `.say` never walks
+the MRO. The collection `gist`/`raku` twins keep their receiver conditions.
+
+Behaviour is unchanged. A unit test
+(`mro_early_flag_names_the_cascade_early_walk`) pins the flagged names to
+the old list, and `t/oo/method/early-late-method-rows.t` calls each family
+through a dynamic name, checked against Rakudo.
+
+**Found, not fixed**: `Junction.THREAD` answers `Nil` where Rakudo answers
+a junction of the code's results ([#20686](https://github.com/tokuhirom/mutsu/issues/20686)).

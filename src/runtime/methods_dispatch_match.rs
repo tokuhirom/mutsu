@@ -73,33 +73,14 @@ impl Interpreter {
         if let Some(result) = self.any_list_method_by_mro(&target, method, &args) {
             return Some(result);
         }
-        // `Mu.say`/`put` with arguments for a class acting as `$*OUT`,
-        // `Junction.THREAD`, `Cool.encode`, `Blob.unpack`,
-        // `Enumeration.enums`, `Mu.set_why` and the methods revision 6.e adds
-        // (`snip`, `snitch`, `nomark`, `stem`, `Callable`, and `Grammar`'s
-        // `locprepost`, `typed_exception`, `SETFAIL`) are late rows of the receiver's
-        // MRO and roles (§9.142, §9.143, §9.145, §9.146); `Mu`'s other late
-        // rows are the cascade's last resort.
-        if matches!(
-            method,
-            "THREAD"
-                | "encode"
-                | "unpack"
-                | "enums"
-                | "set_why"
-                | "snip"
-                | "snitch"
-                | "nomark"
-                | "stem"
-                | "Callable"
-                | "locprepost"
-                | "typed_exception"
-                | "SETFAIL"
-                | "head"
-                | "tail"
-                | "fmt"
-                | "Capture"
-        )
+        // Late rows of the receiver's MRO and roles asked ahead of the arms
+        // below: every name with an `MRO_EARLY` row (§9.246; `Junction.THREAD`,
+        // `Cool.encode`, `Enumeration.enums`, the revision 6.e methods,
+        // `Any.head`/`tail`/`fmt`, `Mu.Capture`, ...), `Mu.say`/`put` with
+        // arguments for a class acting as `$*OUT`, and the collection twins of
+        // `gist` and `raku`. `Mu`'s other late rows are the cascade's last
+        // resort.
+        if crate::builtins::method_table::walks_mro_early(crate::symbol::Symbol::intern(method))
             // A collection's `gist` twin (§9.188); every other receiver's
             // `gist` is `Mu`'s, answered by the cascades.
             || (method == "gist"
