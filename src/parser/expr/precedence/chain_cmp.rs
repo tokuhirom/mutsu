@@ -131,7 +131,12 @@ pub(in crate::parser::expr) fn parse_comparison_op(r: &str) -> Option<(Compariso
         Some((ComparisonOp::NumLe, 2))
     } else if r.starts_with(">=") {
         Some((ComparisonOp::NumGe, 2))
-    } else if r.starts_with('<') && !r.starts_with("<<") && !r.starts_with("<=") {
+    } else if r.starts_with('<')
+        && !r.starts_with("<<")
+        && !r.starts_with("<=")
+        // `<->` opens a read-write pointy block (`if $x <-> $y { }`), never `<`.
+        && !r.starts_with("<->")
+    {
         Some((ComparisonOp::NumLt, 1))
     } else if r.starts_with('>') && !r.starts_with(">>") && !r.starts_with(">=") {
         Some((ComparisonOp::NumGt, 1))
