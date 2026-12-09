@@ -6897,3 +6897,19 @@ used the error-swallowing `eval_truthy`), as in Rakudo. Pinned in
 `t/types/mu-so-not-user-bool-rows.t` (declared, inherited and absent `Bool`,
 an own `so`, a type object, named and temporary receivers, a dynamic name, a
 hot call site, a dying `Bool`).
+
+### 9.253 Slice 6: `Junction.map` is a row (2026-12-09)
+
+`refactor/11276-junction-map-gate`. Both method opcodes answered `map` on a
+junction receiver by name, ahead of every row, with `dispatch_map_method`
+(after `maybe_autothread_method_args`, which never threads `map`'s
+arguments, so it was a no-op). Rakudo declares `map` on `Junction` itself
+(`map(Junction $:: |c)`, the junction as one item), so it is now an
+`OWNER_ONLY` row of `Junction` beside `gist`/`raku`/`Str`/`sink`/`ACCEPTS`,
+calling the same `dispatch_map_method`; the two VM blocks are gone.
+Behaviour is unchanged. `t/types/junction-map-row.t` maps any- and
+all-junctions directly, through a dynamic name and from a variable, and
+passes under Rakudo too.
+
+**Found, not fixed**: a junction of Callables passed to `.map` is not
+autothreaded ([#20716](https://github.com/tokuhirom/mutsu/issues/20716)).
