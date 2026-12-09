@@ -129,46 +129,17 @@ pub(crate) const CURSOR_FAIL_POS: i64 = -3;
 /// scanning; a `:p` cursor carries its anchor position here instead.
 pub(crate) const CURSOR_NOT_STARTED: i64 = -1;
 
-/// The cursor-protocol methods mutsu answers for. `.^lookup` / `.^find_method`
-/// consult this so `Match.^lookup("!cursor_init")` returns a callable instead
-/// of `Nil`.
-pub(crate) const CURSOR_PROTOCOL_METHODS: &[&str] = &["!cursor_init", "CURSOR_MORE", "MATCH"];
-
-/// Is `method_name` one of them? The receiver's own `Match`-ness is the
-/// caller's check — `Match` itself, or any grammar, since a grammar IS a
-/// `Match` subclass.
-pub(crate) fn is_cursor_protocol_method(method_name: &str) -> bool {
-    CURSOR_PROTOCOL_METHODS.contains(&method_name)
-}
-
 impl Interpreter {
-    /// Dispatch a cursor-protocol method. `None` when `method` is not one
-    /// mutsu answers for, or when the receiver is not the kind of thing it
-    /// applies to, so the caller falls through to normal dispatch.
-    pub(crate) fn try_cursor_protocol_method(
-        &mut self,
-        target: &Value,
-        method: &str,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        match method {
-            "!cursor_init" => self.cursor_init(target, args),
-            // `CURSOR_MORE` is an instance method on the cursor itself, so a
-            // receiver that is not a Match is somebody else's `CURSOR_MORE`.
-            "CURSOR_MORE" if target.is_match_instance() => Some(self.cursor_more(target)),
-            // `Cursor.MATCH` is the Match of a cursor; mutsu's cursor already is
-            // one (Grammar::Tracer::Compact calls `$result.MATCH`).
-            "MATCH" if target.is_match_instance() && args.is_empty() => Some(Ok(target.clone())),
-            _ => None,
-        }
-    }
-
     /// `Type.!cursor_init($target, :c($pos))` / `:p($pos)` — build a fresh
     /// cursor over `$target`.
-    fn cursor_init(
+    // Cost: O(m), m = classes in the receiver's MRO, plus O(n) to copy the
+    // n-char target.
+    pub(crate) fn cursor_init(
         &mut self,
         target: &Value,
-        args: &[Value],
+        orig: &Value,
+        c: Option<&Value>,
+        p: Option<&Value>,
     ) -> Option<Result<Value, RuntimeError>> {
         // The receiver is the type object the cursor should have: `Match` for
         // a plain regex, the grammar's own type for a parse (rakudo: a
@@ -186,33 +157,19 @@ impl Interpreter {
         {
             return None;
         }
-        let Some(orig) = args
-            .iter()
-            .find(|a| !a.unwrap_varref().is_string_pair_value())
-        else {
-            return Some(Err(RuntimeError::new(
-                "!cursor_init requires a target string",
-            )));
-        };
-        let orig = orig.to_string_value();
-        let mut from = CURSOR_NOT_STARTED;
-        let mut pos = 0i64;
-        for arg in args {
-            if let ValueView::Pair(key, value) = arg.view() {
-                match key.as_str() {
-                    // `:c` — continue/scan from here: the cursor has not
-                    // started, so calling a regex on it searches forward.
-                    "c" => pos = value.to_f64() as i64,
-                    // `:p` — anchored at here: the cursor is already at its
-                    // start, so calling a regex on it matches exactly there.
-                    "p" => {
-                        pos = value.to_f64() as i64;
-                        from = pos;
-                    }
-                    _ => {}
-                }
+        let orig = orig.unwrap_varref().to_string_value();
+        // `:c` -- continue/scan from here: the cursor has not started, so
+        // calling a regex on it searches forward. `:p` -- anchored at here:
+        // the cursor is already at its start, so calling a regex on it
+        // matches exactly there.
+        let (from, pos) = match (p, c) {
+            (Some(p), _) => {
+                let pos = p.to_f64() as i64;
+                (pos, pos)
             }
-        }
+            (None, Some(c)) => (CURSOR_NOT_STARTED, c.to_f64() as i64),
+            (None, None) => (CURSOR_NOT_STARTED, 0),
+        };
         Some(Ok(Self::make_cursor_value(
             &cursor_class,
             &orig,
@@ -349,7 +306,8 @@ impl Interpreter {
     /// `cursor`, as a new cursor. See the module doc for the two measured
     /// details (the zero-width bump, and resuming un-started so the
     /// re-invocation scans).
-    fn cursor_more(&mut self, cursor: &Value) -> Result<Value, RuntimeError> {
+    // Cost: O(n), n = chars of the subject, to match the regex again.
+    pub(crate) fn cursor_more(&mut self, cursor: &Value) -> Result<Value, RuntimeError> {
         let Some(regexsub) = cursor.match_cursor_regexsub() else {
             return Err(RuntimeError::new(
                 "CURSOR_MORE: no regex to resume (only a cursor a Regex was called on can be advanced)",
