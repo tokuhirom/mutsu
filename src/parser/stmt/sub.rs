@@ -10,6 +10,7 @@ use crate::value::Value;
 use super::super::add_parse_warning;
 use super::{block_inner, ident, keyword, parse_raku_ident, routine_block};
 
+mod colonpair_value;
 mod export_trait;
 mod immediate_call;
 mod install_order;
@@ -42,6 +43,7 @@ pub(crate) use routine_spans::{
 };
 
 // Sub name / operator name parsing (sub_name.rs, op_name.rs).
+pub(crate) use colonpair_value::parse_colonpair_paren_value;
 pub(crate) use op_name::parse_bracket_op_name;
 pub(crate) use sub_name::validate_categorical_parts;
 pub(super) use sub_name::{
