@@ -64,6 +64,10 @@ enum DeclReach {
     /// a core type): it starts from its static container, which holds the
     /// default (ADR-20414).
     Defaulted(Value),
+    /// A plain `our` variable: its package's stash entry, by the compiler's
+    /// name in the package store (`%h` of `GLOBAL`, `@M::a` of `M`), which
+    /// the declaration adopts when it runs (ADR-20414 B1).
+    Our(String),
     /// Anything else: the `BEGIN` waits.
     Blocked,
 }
@@ -89,6 +93,10 @@ pub(crate) enum ScopeVarReach {
     /// a core type), with its static container, which holds the default,
     /// and what an earlier parse-time `BEGIN` left in it.
     Defaulted(Value, Option<Value>),
+    /// A plain `our` variable of a scope inside the unit's top level, by its
+    /// stash entry's name in the package store: the run binds the entry,
+    /// and the declaration adopts what it leaves there (ADR-20414 B1).
+    Our(String),
     /// A variable that is not plain: the `BEGIN` waits.
     Blocked,
 }
@@ -128,6 +136,34 @@ fn declared_by(stmt: &Stmt) -> Vec<(String, DeclReach)> {
     let mut found = Vec::new();
     crate::ast_visit::Visit::visit_stmt(&mut Declared(&mut found), stmt);
     found
+}
+
+/// The stash entry's name in the package store of the plain `our` variable
+/// `stmt` declares (`our %h`, `our @a` in `module M`): plain but for its
+/// scope ([`super::begin_at_parse::plain_var_decl_name`]), qualified by the
+/// package the parser stands in unless that is `GLOBAL`. `None` for any other
+/// declaration.
+// Cost: O(n), n = length of the name, besides the copy of the declaration.
+fn our_stash_key(stmt: &Stmt) -> Option<String> {
+    let Stmt::VarDecl {
+        name, is_our: true, ..
+    } = stmt
+    else {
+        return None;
+    };
+    let mut mine = stmt.clone();
+    if let Stmt::VarDecl { is_our, .. } = &mut mine {
+        *is_our = false;
+    }
+    super::begin_at_parse::plain_var_decl_name(&mine)?;
+    let Some(package) = super::statement_package().filter(|p| p != "GLOBAL") else {
+        return Some(name.clone());
+    };
+    let (sigil, bare) = match name.as_bytes().first() {
+        Some(b'@' | b'%') => name.split_at(1),
+        _ => ("", name.as_str()),
+    };
+    Some(format!("{sigil}{package}::{bare}"))
 }
 
 /// Add `found` to a scope's `declared`; a redeclaration is a new variable.
@@ -174,6 +210,8 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
                         ty.as_deref(),
                         &default,
                     ))
+                } else if let Some(key) = our_stash_key(stmt) {
+                    DeclReach::Our(key)
                 } else {
                     DeclReach::Blocked
                 };
@@ -249,6 +287,14 @@ pub(in crate::parser) fn scope_vars_snapshot(
                 }
                 let reach = if matches!(decl, DeclReach::Blocked) {
                     ScopeVarReach::Blocked
+                } else if let DeclReach::Our(key) = decl {
+                    // The unit's own top-level `our` is a unit-pad variable
+                    // (`UNIT_OUR_VARS`), not a scope's.
+                    if depth == 0 {
+                        ScopeVarReach::Blocked
+                    } else {
+                        ScopeVarReach::Our(key.clone())
+                    }
                 } else if depth == 0 {
                     let left = unit_vars
                         .iter()

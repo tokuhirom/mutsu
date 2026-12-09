@@ -531,6 +531,7 @@ fn closed_routine_names(
         unit_type: &no_import,
         package_var: &no_import,
         package_our: &no_import,
+        scope_our: &|_: &str| None,
         compile_dynamics: false,
     };
     crate::runtime::begin_prologue::begin_body_core_names(std::slice::from_ref(&anon), false, &reach)
