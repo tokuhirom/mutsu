@@ -361,7 +361,12 @@ pub(in crate::parser) fn scope_subs_snapshot() -> Vec<(String, Stmt, Vec<String>
                     let visible = bound[1..=depth]
                         .iter()
                         .flatten()
-                        .filter(|var| !bound[depth + 1..].iter().flatten().any(|inner| inner == *var))
+                        .filter(|var| {
+                            !bound[depth + 1..]
+                                .iter()
+                                .flatten()
+                                .any(|inner| inner == *var)
+                        })
                         .map(|var| (*var).clone())
                         .collect();
                     out.push((name.clone(), decl.clone(), visible));
