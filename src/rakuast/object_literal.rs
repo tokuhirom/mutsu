@@ -17,11 +17,13 @@ pub(super) fn view_node(v: &Value) -> Result<RakuAstNode, RuntimeError> {
     match v.view() {
         // So is a routine or block: a parse-time `BEGIN my &f = { ... }`
         // leaves its value in the replay (ADR-20414).
-        ValueView::Instance { .. } | ValueView::Sub(_) | ValueView::Routine { .. } => Ok(RakuAstNode {
-            origin: Default::default(),
-            class: RakuAstClass::Literal,
-            fields: vec![leaf_field(None, v.clone())],
-        }),
+        ValueView::Instance { .. } | ValueView::Sub(_) | ValueView::Routine { .. } => {
+            Ok(RakuAstNode {
+                origin: Default::default(),
+                class: RakuAstClass::Literal,
+                fields: vec![leaf_field(None, v.clone())],
+            })
+        }
         // Only the kind: a value's `Debug` form can be unbounded (a routine
         // holds its whole lexical environment).
         _ => Err(unsupported(&format!(
