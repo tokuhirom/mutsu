@@ -199,19 +199,6 @@ fn registration_identity(def: &FunctionDef) -> u64 {
     Interpreter::routine_body_facts(def).registration_identity
 }
 
-/// Increment a string by one character (Raku's string increment for enums).
-/// "x" -> "y", "z" -> "aa", "Z" -> "AA", etc.
-fn string_increment(s: &str) -> String {
-    if s.is_empty() {
-        return String::new();
-    }
-    let mut chars: Vec<char> = s.chars().collect();
-    if let Some(last) = chars.last_mut() {
-        *last = char::from_u32(*last as u32 + 1).unwrap_or(*last);
-    }
-    chars.into_iter().collect()
-}
-
 impl Interpreter {
     /// Whether an `EVAL` forbids a routine declared here to shadow an outer one
     /// of the same name: the `EVAL` unit's own top level may not redeclare what
@@ -2878,52 +2865,29 @@ impl Interpreter {
                 variants
             };
         let mut enum_variants = Vec::new();
-        let mut next_int_value: i64 = 0;
-        let mut next_str_value: Option<String> = None;
+        let mut numbering = crate::runtime::enum_auto_value::EnumAutoValues::default();
         for (key, value_expr) in variants {
             let val = if let Some(expr) = value_expr {
                 let v = self.eval_block_value(&[Stmt::Expr(expr.clone())])?;
-                if let ValueView::Int(i) = v.view() {
-                    next_str_value = None;
-                    EnumValue::Int(i)
-                } else if let ValueView::Bool(b) = v.view() {
-                    next_str_value = None;
-                    EnumValue::Int(if b { 1 } else { 0 })
-                } else if let ValueView::Str(s) = v.view() {
-                    let ev = EnumValue::Str(s.to_string());
-                    // Set up string increment for next auto-value
-                    next_str_value = Some(string_increment(&s));
-                    ev
-                } else {
-                    next_str_value = None;
-                    // A value written `(1, 2)` / `[...]` in the pair is the list
-                    // itself (`Map.new((:a((1, 2))))`), not an itemized copy.
-                    let listed = match v.view() {
-                        ValueView::Array(items, kind) if kind.is_itemized() => {
-                            Value::array_with_kind(items.clone(), kind.decontainerize())
-                        }
-                        ValueView::Scalar(inner) => (*inner).clone(),
-                        _ => v.clone(),
-                    };
-                    EnumValue::Generic(Box::new(listed))
+                match numbering.given(&v) {
+                    Some(val) => val,
+                    None => {
+                        // A value written `(1, 2)` / `[...]` in the pair is the
+                        // list itself (`Map.new((:a((1, 2))))`), not an
+                        // itemized copy.
+                        let listed = match v.view() {
+                            ValueView::Array(items, kind) if kind.is_itemized() => {
+                                Value::array_with_kind(items.clone(), kind.decontainerize())
+                            }
+                            ValueView::Scalar(inner) => (*inner).clone(),
+                            _ => v.clone(),
+                        };
+                        EnumValue::Generic(Box::new(listed))
+                    }
                 }
-            } else if let Some(ref s) = next_str_value {
-                let ev = EnumValue::Str(s.clone());
-                next_str_value = Some(string_increment(s));
-                ev
             } else {
-                EnumValue::Int(next_int_value)
+                numbering.auto()
             };
-            match &val {
-                EnumValue::Int(i) => {
-                    // Wrap instead of panicking when an enum's running counter
-                    // passes i64::MAX (e.g. `enum E (A => 2**63-1, ...)`). The
-                    // auto-increment past MAX is degenerate, but it must not abort
-                    // the interpreter.
-                    next_int_value = i.wrapping_add(1);
-                }
-                EnumValue::Str(_) | EnumValue::Generic(_) => {}
-            }
             enum_variants.push((key.clone(), val));
         }
         // Validate that all enum values are of the same type (no mixed Int/Str)
