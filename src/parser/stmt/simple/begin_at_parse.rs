@@ -1047,6 +1047,15 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                 note_left_values(&left);
             }
             super::begin_declares::note_declared_var(body, bare, &left);
+            // A `:D` scalar of a scope around it keeps no value: its
+            // declaration's initializer overwrites what the run left in it,
+            // which a later `BEGIN` of the scope still sees (noted above).
+            if nested {
+                left.retain(|(name, _)| {
+                    !(inner_names.iter().any(|inner| inner == name)
+                        && super::begin_scope_vars::definite_scope_var(name))
+                });
+            }
             UnitBegin::RanKept(left, value)
         }
         crate::compile_time_loader::BeginOutcome::Failed(error) => {
