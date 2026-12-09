@@ -81,6 +81,13 @@ pub(super) static ROWS: &[MethodRow] = &[
         2,
         register_name
     ),
+    row!(
+        "CompUnit::RepositoryRegistry",
+        "use-repository",
+        1,
+        use_repository,
+        named: &["current"]
+    ),
     row!("CompUnit::RepositoryRegistry", "run-script", 1, run_script),
     row!("Encoding::Registry", "find", 1, encoding_find),
     row!("Encoding::Registry", "register", 1, encoding_register),
@@ -281,6 +288,12 @@ fn register_name(i: &mut Interpreter, _t: &Value, args: &[Value], _n: Named<'_>)
         &args[0].to_string_value(),
         args[1].clone(),
     )))
+}
+
+/// `CompUnit::RepositoryRegistry.use-repository($repo)`.
+// Cost: O(1) plus the search path's registration.
+fn use_repository(i: &mut Interpreter, _t: &Value, args: &[Value], _n: Named<'_>) -> Answer {
+    Some(i.repo_registry_use_repository(args[0].clone()))
 }
 
 /// `CompUnit::RepositoryRegistry.run-script($name)`: runs the named script of
