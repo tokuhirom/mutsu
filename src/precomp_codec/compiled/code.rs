@@ -90,6 +90,8 @@ impl Encode for CompiledCode {
             has_env_writes,
             may_capture_outer_vars,
             needs_env_sync,
+            state_meta_unread,
+            state_env_free,
             env_consumer_slots,
             dup_named_locals,
             has_dup_named_locals,
@@ -286,6 +288,8 @@ impl Encode for CompiledCode {
         has_env_writes.encode(encoder)?;
         may_capture_outer_vars.encode(encoder)?;
         needs_env_sync.encode(encoder)?;
+        state_meta_unread.encode(encoder)?;
+        state_env_free.encode(encoder)?;
         env_consumer_slots.encode(encoder)?;
         dup_named_locals.encode(encoder)?;
         has_dup_named_locals.encode(encoder)?;
@@ -454,6 +458,8 @@ impl Decode<DecodeCtx> for CompiledCode {
             has_env_writes: Decode::decode(decoder)?,
             may_capture_outer_vars: Decode::decode(decoder)?,
             needs_env_sync: Decode::decode(decoder)?,
+            state_meta_unread: Decode::decode(decoder)?,
+            state_env_free: Decode::decode(decoder)?,
             env_consumer_slots: Decode::decode(decoder)?,
             dup_named_locals: Decode::decode(decoder)?,
             has_dup_named_locals: Decode::decode(decoder)?,

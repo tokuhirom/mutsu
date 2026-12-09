@@ -456,7 +456,7 @@ impl Interpreter {
                 // A sigiled leaf (`:ssl(:tls(%tls-in))`) binds its sigil's
                 // empty container instead of the outer type-object seed,
                 // exactly like a plain `:%tls` (Cro::HTTP::Server.new).
-                for (alias_name, alias_slot, alias_sym) in &npb.alias_binds {
+                for (alias_name, alias_slot, alias_sym, _) in &npb.alias_binds {
                     let alias_seed = if alias_name.starts_with('%') {
                         Value::hash(ValueMap::default())
                     } else if alias_name.starts_with('@') {
@@ -515,11 +515,17 @@ impl Interpreter {
             let v = self.bind_itemize_param(cf, i, v);
             // A sub_signature rename (`:color(:$colour)`) binds every inner
             // name to the value as well.
-            for (_, alias_slot, alias_sym) in &npb.alias_binds {
+            // Each leaf follows `bind_value!`'s env rule: mirrored only when a
+            // name-based reader exists (or the value is `Nil`, which `GetLocal`
+            // verifies through the env), so the common case allocates no
+            // overlay table for the call (#7573).
+            for (_, alias_slot, alias_sym, leaf_needs_env) in &npb.alias_binds {
                 if let Some(slot) = alias_slot {
                     self.locals[*slot] = v.clone();
                 }
-                self.env_mut().insert_sym(*alias_sym, v.clone());
+                if alias_slot.is_none() || write_all_params || *leaf_needs_env || v.is_nil() {
+                    self.env_mut().insert_sym(*alias_sym, v.clone());
+                }
             }
             // A rename's wrapper name (`color`) is no body variable: only the
             // leaves above are bound, as by the general binder
@@ -683,7 +689,7 @@ impl Interpreter {
             if let Some(crate::opcode::LightParamBind::Named(npb)) = plan.params.get(i)
                 && npb.rename
             {
-                for (_, _, alias_sym) in &npb.alias_binds {
+                for (_, _, alias_sym, _) in &npb.alias_binds {
                     self.mark_readonly_sym(*alias_sym);
                 }
                 continue;

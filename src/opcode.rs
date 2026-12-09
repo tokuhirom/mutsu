@@ -20,6 +20,7 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
+mod state_slot_flags;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
 mod role_body_outer_refs;
 mod stmt_pool_closures;
@@ -7858,6 +7859,14 @@ pub(crate) struct CompiledCode {
     /// Locals that are only accessed via GetLocal don't need env sync,
     /// reducing env size and clone cost.
     pub(crate) needs_env_sync: Vec<bool>,
+    /// Bitmap: true if `local[i]` is an anonymous `state` variable whose
+    /// `__mutsu_state_key::` metadata entry has no reader, so `StateVarInit`
+    /// skips publishing it. See `opcode/state_slot_flags.rs`.
+    pub(crate) state_meta_unread: Vec<bool>,
+    /// Bitmap: true if `local[i]` is an anonymous `state` variable nothing
+    /// reads by name, so `StateVarInit` does not mirror it into the env. See
+    /// `opcode/state_slot_flags.rs`.
+    pub(crate) state_env_free: Vec<bool>,
     /// Per-consumer lexical-slot synchronization sets (ADR-0018). Their union
     /// contributes to `needs_env_sync` without widening unrelated slots.
     pub(crate) env_consumer_slots: EnvConsumerSlots,
@@ -9413,6 +9422,8 @@ impl CompiledCode {
             has_env_writes: false,
             may_capture_outer_vars: false,
             needs_env_sync: Vec::new(),
+            state_meta_unread: Vec::new(),
+            state_env_free: Vec::new(),
             env_consumer_slots: EnvConsumerSlots::default(),
             dup_named_locals: Vec::new(),
             has_dup_named_locals: false,
@@ -10664,7 +10675,13 @@ impl CompiledCode {
     /// A local needs env sync if it's referenced by GetGlobal/SetGlobal/etc.
     /// in this code. Locals only accessed via GetLocal don't need env sync,
     /// which reduces env size and makes method call env clones cheaper.
+    /// The per-slot `state` flags that depend on the result follow it.
     pub(crate) fn compute_needs_env_sync(&mut self) {
+        self.compute_needs_env_sync_body();
+        self.compute_state_slot_flags();
+    }
+
+    fn compute_needs_env_sync_body(&mut self) {
         // The ip -> line table must stay index-aligned with `ops`: a code path
         // that pushes/removes an op without going through `emit()` (or without
         // mirroring the change into `op_lines`) would shift every later line.
@@ -15374,8 +15391,10 @@ pub(crate) struct NamedParamBind {
     /// (e.g. `colour` for `:color(:$colour)`).
     pub(crate) alias_keys: Vec<String>,
     /// On a match, every `sub_signature` name is additionally bound to the
-    /// value: (bind name, its locals slot, the bind name interned).
-    pub(crate) alias_binds: Vec<(String, Option<usize>, Symbol)>,
+    /// value: (bind name, its locals slot, the bind name interned, whether a
+    /// supplied value must also be mirrored into the overlay env -- the same
+    /// `needs_env_sync` rule a plain parameter's slot follows).
+    pub(crate) alias_binds: Vec<(String, Option<usize>, Symbol, bool)>,
     /// The parameter is a rename (`:color(:$colour)`, `:color($c)`): only the
     /// `alias_binds` leaves are body variables, so the wrapper's own name
     /// (`color`) is neither bound nor marked readonly -- the leaves are.
@@ -16115,10 +16134,12 @@ impl CompiledFunction {
                     // with no further sub-signature is the real variable
                     // (`$millis`, or the `$a`/`$b` of a destructuring sig).
                     if sub_pd.sub_signature.is_none() {
+                        let leaf_slot = slot_of(&sub_pd.name);
                         alias_binds.push((
                             sub_pd.name.clone(),
-                            slot_of(&sub_pd.name),
+                            leaf_slot,
                             Symbol::intern(&sub_pd.name),
+                            needs_env_of(leaf_slot),
                         ));
                     }
                     if let Some(ref nested) = sub_pd.sub_signature {
