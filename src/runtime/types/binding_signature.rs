@@ -3746,12 +3746,21 @@ impl Interpreter {
                     // by reference already, and writing the param back would
                     // replace the caller's itemized value with the bare one
                     // (`$q` then flattened as a hash-slice key afterwards).
-                    if alias_plain_container
+                    //
+                    // ADR-19693 stage 4: when the parameter ends up holding the
+                    // caller's own Array/Hash node, nothing is written back by
+                    // name: every mutation, including a whole-aggregate `=`
+                    // (SetLocal's in-place `Array.STORE`/`Hash.STORE`), lands in
+                    // that shared node. Decided after the bind, below; only a
+                    // coerced or copied value still takes the name writeback.
+                    let mut alias_writeback_source = if alias_plain_container
                         && let Some(source_name) = &source_name
                         && source_name.starts_with(['@', '%'])
                     {
-                        rw_bindings.push((storage_name.to_string(), source_name.clone()));
-                    }
+                        Some(source_name.clone())
+                    } else {
+                        None
+                    };
                     // ADR-14144: a readonly scalar parameter the body applies
                     // `does` to hands the composed `Mixin` back to the caller's
                     // container at return, as Rakudo's rebless of the shared
@@ -4279,6 +4288,10 @@ impl Interpreter {
                                     self.env.get(binding_name).cloned().unwrap_or(Value::NIL);
                                 bind_sub_signature_from_value(self, sub_params, &target)?;
                             }
+                            // A fresh Hash built from pairs: not the caller's node.
+                            if let Some(source_name) = alias_writeback_source.take() {
+                                rw_bindings.push((storage_name.to_string(), source_name));
+                            }
                             positional_idx += 1;
                             continue;
                         }
@@ -4484,12 +4497,23 @@ impl Interpreter {
                             }
                             _ => value,
                         };
+                        if alias_writeback_source.is_some()
+                            && crate::value::identity::same_aggregate_node(
+                                &value,
+                                &unwrap_varref_value(raw_arg.clone()).deref_container(),
+                            )
+                        {
+                            alias_writeback_source = None;
+                        }
                         self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
                             bound_type_constraint.as_deref(),
                         );
+                    }
+                    if let Some(source_name) = alias_writeback_source {
+                        rw_bindings.push((storage_name.to_string(), source_name));
                     }
                     if let Some(sub_params) = &pd.sub_signature {
                         let target = self

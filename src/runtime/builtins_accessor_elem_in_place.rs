@@ -45,7 +45,7 @@ impl Interpreter {
                 None => match map
                     .values()
                     .map(|slot| Self::deref_lvalue_value(slot.clone()))
-                    .find(|held| Self::same_aggregate(held, current))
+                    .find(|held| crate::value::identity::same_aggregate_node(held, current))
                 {
                     Some(held) => held,
                     None => return Ok(false),
@@ -105,16 +105,6 @@ impl Interpreter {
                 Ok(current.array_set_in_place(idx, value.clone()))
             }
             _ => Ok(false),
-        }
-    }
-
-    /// Whether `a` and `b` are the same `Hash`/`Array` node.
-    // Cost: O(1).
-    fn same_aggregate(a: &Value, b: &Value) -> bool {
-        match (a.view(), b.view()) {
-            (ValueView::Hash(x), ValueView::Hash(y)) => crate::gc::Gc::ptr_eq(&x, &y),
-            (ValueView::Array(x, _), ValueView::Array(y, _)) => crate::gc::Gc::ptr_eq(&x, &y),
-            _ => false,
         }
     }
 }

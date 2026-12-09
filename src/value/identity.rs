@@ -383,3 +383,14 @@ pub(crate) fn container_identity_identical(a: &Value, b: &Value) -> bool {
         _ => values_identical(a, b),
     }
 }
+
+/// Whether `a` and `b` are the same `Array`/`Hash` node: a write through
+/// either is seen by the other. Anything else is never "the same node".
+// Cost: O(1).
+pub(crate) fn same_aggregate_node(a: &Value, b: &Value) -> bool {
+    match (a.view(), b.view()) {
+        (ValueView::Hash(x), ValueView::Hash(y)) => crate::gc::Gc::ptr_eq(&x, &y),
+        (ValueView::Array(x, _), ValueView::Array(y, _)) => crate::gc::Gc::ptr_eq(&x, &y),
+        _ => false,
+    }
+}
