@@ -1121,13 +1121,21 @@ impl Interpreter {
             // type-object form), e.g. `say $obj`, `$obj.=meth` round-trips.
             // See `default_instance_repr` for the rendering itself (shared with
             // `native_any_base_next_candidate`'s callsame/nextsame fallback).
+            // A public attribute of the same name (`has $.gist`) is an
+            // accessor method of the class, which wins over `Mu`'s as it does
+            // in Rakudo.
             if !self.has_user_method(&class_name.resolve(), method)
+                && !self.has_public_accessor(&class_name.resolve(), method)
                 && let Some(result) = self.default_instance_repr(&target, method, &args)
             {
                 return result;
             }
+            // `Mu.clone` for a receiver the VM's clone lane does not admit (a
+            // built-in base such as `IO::Path`, a wrapped `clone`), unless the
+            // class declares `clone` as a method or a public attribute.
             if method == "clone"
                 && !self.has_user_method(&class_name.resolve(), method)
+                && !self.has_public_accessor(&class_name.resolve(), method)
                 && let Some(result) = self.native_instance_clone_value(&target, &args)
             {
                 return result;

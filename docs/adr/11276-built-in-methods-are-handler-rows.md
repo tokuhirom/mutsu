@@ -6581,6 +6581,32 @@ the declarator block out of the pod renderer's `gist`.
 
 No behaviour change. Test: `t/lang/pod-declarator-gist-row.t`.
 
+### 9.236 Slice 6: a public attribute's accessor wins over `Mu`'s rows (2026-12-09)
+
+`fix/11276-accessor-shadows-mu-rows`. `has $.clone`, `has $.gist` and
+`has $.raku` declare accessor methods on their class, and Rakudo's method
+resolution finds them before `Mu`'s `clone`/`gist`/`raku`. mutsu answered
+`Mu`'s method first and the accessor was unreachable:
+
+- the default instance rendering (`default_instance_repr`, the `gist`/`raku`
+  answer for a user instance) asked only whether the class declares a
+  *method* of the name;
+- the VM's clone lane (`vm_clone_lane.rs`) and the cascade's `clone` arm asked
+  the same question.
+
+All three now also decline when the class (or an ancestor) declares a public
+attribute of the name; the lane asks the memoized
+`resolve_user_method_or_accessor_sym` probe, so its guard stays O(1). The
+`clone` arm stays for the receivers the lane does not admit (a user subclass of
+`IO::Path`, a wrapped `clone`): removing it was tried and turned
+`P.new("foo").clone` into `X::Method::NotFound`. The other `Mu` names
+(`Str`, `defined`, `can`, `isa`, `so`, `WHICH`, ...) already let the accessor
+win.
+
+Behaviour change toward Rakudo, pinned in
+`t/oo/attribute/accessor-shadows-mu-method-rows.t`. Finding filed: #20648 (an
+unset attribute of an `IO::Path` subclass reads as `Nil`, not `(Any)`).
+
 ### 9.238 Slice 6: a HOW subclass's `isa` is `Metamodel::ClassHOW`'s row (2026-12-09)
 
 `refactor/11276-how-subclass-isa`. The instance cascade
