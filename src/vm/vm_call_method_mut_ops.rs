@@ -105,7 +105,10 @@ impl Interpreter {
             )));
         };
         let name_val = self.stack.remove(name_pos);
-        let is_callable = (!quoted && !matches!(name_val.view(), ValueView::Package(_)))
+        // An unquoted `$obj.$x` / `$obj.&(X)` invokes `X` on `$obj`. A type
+        // object is invoked too: `$list.&(Array[Int])` is the coercion
+        // `Array[Int]($list)`, as in rakudo, not a method named `Array[Int]`.
+        let is_callable = !quoted
             || matches!(
                 name_val.view(),
                 ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
