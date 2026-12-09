@@ -541,6 +541,11 @@ impl Interpreter {
         let val = Self::scalarize_range_endpoint(popped);
         let numeric = if val.is_numeric() {
             val
+        } else if matches!(val.view(), ValueView::Instance { .. }) && !val.is_match_instance() {
+            // A user object that does `Real` numifies through its `.Bridge`
+            // (or a user `.Numeric`), as rakudo's `prefix:<^>` calls
+            // `.Numeric` on it: Binary::Structured's `ElementCount`.
+            loan_env!(self, coerce_infix_operand_numeric(val))?
         } else {
             runtime::coerce_to_numeric(val)
         };
