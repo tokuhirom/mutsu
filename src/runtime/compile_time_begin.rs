@@ -395,12 +395,18 @@ impl Interpreter {
                                 .is_some_and(|(_, key)| key.as_str() == first)
                     })
         };
+        // A variable the scopes around a program's nested one declare or
+        // bind, which only a literal `EVAL`'s text may name unreached.
+        let scope_declares_var = |name: &str| {
+            program_nested && unit.inner_names.iter().any(|inner| inner == name)
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
             package_sub: &package_sub,
             package_var: &package_var,
             package_our: &package_our,
             scope_our: &scope_our,
+            scope_declares_var: &scope_declares_var,
             unit_type: &unit_type,
             compile_dynamics: is_program_parse() && !nested,
             unit_var: &unit_var,
@@ -415,7 +421,7 @@ impl Interpreter {
                 && is_program_parse()
                 && (crate::parser::unit_declares_nothing()
                     || crate::parser::unit_pad_models_declarations(&unit_type)),
-            literal_eval_ok: !nested && is_program_parse(),
+            literal_eval_ok: (!nested || program_nested) && is_program_parse(),
             repo_unchanged: !nested
                 && crate::runtime::compile_time_begin::is_program_parse()
                 && crate::parser::parser_lib_paths_unchanged(),
