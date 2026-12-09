@@ -1615,28 +1615,6 @@ impl Interpreter {
                 .unwrap_or(Value::FALSE));
         }
 
-        // `.CREATE` on an `is repr<Uninstantiable>` type object dies like
-        // `.new` and `.bless` do.
-        if method == "CREATE"
-            && let ValueView::Package(name) = target.view()
-            && let Some(err) = self.uninstantiable_error(name.as_str())
-        {
-            return Err(err);
-        }
-
-        // CREATE method
-        if method == "CREATE"
-            && args.is_empty()
-            && let Some(result) = self.dispatch_create(&target)
-        {
-            // A bare REPR allocation: an `is repr('CStruct')` object gets its
-            // zeroed native body, as `nqp::create` gives it (ADR-11209).
-            if let Ok(instance) = &result {
-                self.install_cstruct_storage(instance);
-            }
-            return result;
-        }
-
         // `$obj.BUILDALL(@autovivs, %attrinit)` on a `.CREATE`d instance
         // (a hand-written `bless`): initialise the attributes as `bless` does,
         // in place, and answer the instance.
@@ -1813,14 +1791,15 @@ impl Interpreter {
             return result;
         }
 
-        // The constructors (`new`, `bless`, `new-from-pairs`) and
-        // `Failure.handled` are late rows of the receiver's MRO (§9.141).
+        // The constructors (`new`, `bless`, `CREATE`, `new-from-pairs`) and
+        // `Failure.handled` are late rows of the receiver's MRO (§9.141,
+        // §9.223); the table names them.
         // `self.Mu::new(...)` is the qualified call of Mu's constructor.
         if method == "Mu::new" {
             let result = self.call_method_with_values(target.clone(), "bless", args.clone());
             return self.materialize_exception_message_in_result(result);
         }
-        if matches!(method, "new" | "bless" | "handled" | "new-from-pairs") {
+        if crate::builtins::method_table::is_constructor_name(method) {
             let mut mro = self.classhow_mro_unhidden_names(&target);
             // Every type is a `Mu`.
             if mro.last().map(String::as_str) != Some("Mu") {

@@ -160,6 +160,11 @@ pub(super) static ROWS: &[MethodRow] = &[
     base_row!("note", |interp, target, _args, _named| {
         (!Interpreter::is_io_cathandle(target)).then(|| interp.dispatch_note(target))
     }),
+    // `Mu.CREATE`, the last candidate of a user `CREATE` (§9.223): the same
+    // allocation the plain call's late row makes.
+    // Cost: as `Interpreter::mu_create`.
+    base_row!("CREATE", |interp, target, _args, _named| interp
+        .mu_create(target)),
     row!("BUILDALL"),
     row!("POPULATE"),
     MethodRow {
