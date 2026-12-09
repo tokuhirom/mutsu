@@ -505,36 +505,54 @@ impl Interpreter {
             self.set_state_var(scoped_key, val.clone());
             val
         };
-        // Only insert into env if the value differs from what's already there.
-        // This avoids triggering Arc::make_mut deep clone on the CoW env when
-        // the state variable is already initialized with the same value (common
-        // case in tight loops). For a celled aggregate the comparison must be
-        // CELL IDENTITY, not `PartialEq` — `Value::eq` derefs `ContainerRef`, so
-        // a fresh cell holding `[]` compares equal to the plain `[]` that the
-        // decl op pre-seeded in env, and the cell would never reach env (every
-        // name-based reader/writer would then use the detached plain snapshot,
-        // e.g. `state @a; @a = 9,8` right after init read back as empty).
-        let in_env = self.env().get_sym(name_sym);
-        // The steady state holds this very word (the same cell, the same
-        // flavour): a bit comparison answers it without building two views.
-        let needs_env_insert = if in_env.is_some_and(|e| e.same_binding(&val)) {
-            false
-        } else {
-            match (val.view(), in_env.map(Value::view)) {
-                (ValueView::ContainerRef(cell), Some(ValueView::ContainerRef(existing))) => {
-                    !crate::gc::Gc::ptr_eq(&cell, &existing)
+        // A slot no name-based reader can reach (`needs_env_sync` false, the
+        // rule `SetLocal`'s `flush_local_to_env` follows) is not mirrored into
+        // the env at all: the slot and the state store already share this
+        // cell, and in a routine's fresh call scope the insert was what
+        // allocated the scope's table, which the return then dropped (#7573).
+        if code.needs_env_sync.get(slot_idx).copied().unwrap_or(true) {
+            // Only insert into env if the value differs from what's already
+            // there. This avoids triggering Arc::make_mut deep clone on the
+            // CoW env when the state variable is already initialized with the
+            // same value (common case in tight loops). For a celled aggregate
+            // the comparison must be CELL IDENTITY, not `PartialEq` --
+            // `Value::eq` derefs `ContainerRef`, so a fresh cell holding `[]`
+            // compares equal to the plain `[]` that the decl op pre-seeded in
+            // env, and the cell would never reach env (every name-based
+            // reader/writer would then use the detached plain snapshot, e.g.
+            // `state @a; @a = 9,8` right after init read back as empty).
+            let in_env = self.env().get_sym(name_sym);
+            // The steady state holds this very word (the same cell, the same
+            // flavour): a bit comparison answers it without building two views.
+            let needs_env_insert = if in_env.is_some_and(|e| e.same_binding(&val)) {
+                false
+            } else {
+                match (val.view(), in_env.map(Value::view)) {
+                    (ValueView::ContainerRef(cell), Some(ValueView::ContainerRef(existing))) => {
+                        !crate::gc::Gc::ptr_eq(&cell, &existing)
+                    }
+                    (ValueView::ContainerRef(_), _) => true,
+                    _ => in_env != Some(&val),
                 }
-                (ValueView::ContainerRef(_), _) => true,
-                _ => in_env != Some(&val),
+            };
+            if needs_env_insert {
+                self.env_mut().insert_sym_noting(name_sym, val.clone());
             }
-        };
-        if needs_env_insert {
-            self.env_mut().insert_sym_noting(name_sym, val.clone());
         }
         // The slot takes the value last, by move: the steady state (the env
         // already holds this cell) then clones and releases the cell once
         // instead of twice per execution (#7573).
         self.locals[slot_idx] = val;
+        // An anonymous state variable no closure has free has no reader for
+        // its metadata entry (`opcode/state_meta_unread.rs`).
+        if code
+            .state_meta_unread
+            .get(slot_idx)
+            .copied()
+            .unwrap_or(false)
+        {
+            return;
+        }
         // Store metadata mapping variable name to its state storage key.
         // Closures that capture this variable can use this to update state
         // storage when they modify the variable.
