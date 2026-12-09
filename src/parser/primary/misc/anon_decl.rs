@@ -271,7 +271,10 @@ pub(crate) fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
     let (rest, _) = ws(rest)?;
     let colons = rest.starts_with("::");
     let rest = rest.strip_prefix("::").map_or(rest, |r| r.trim_start());
-    let (rest, name) = if rest.starts_with('{') {
+    let (rest, name) = if rest.starts_with('{')
+        || keyword("does", rest).is_some()
+        || keyword("is", rest).is_some()
+    {
         (rest, next_anon_grammar_name())
     } else if rest.starts_with(crate::parser::helpers::is_raku_identifier_start) {
         // Same identifier-start class as the class/role expression paths: a
@@ -284,6 +287,9 @@ pub(crate) fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
     } else {
         return Err(PError::expected("'{' for anonymous grammar"));
     };
+    // `grammar G is Base does R { }` in expression position (#7a7e74cd):
+    // the same `is` / `does` clauses as the statement form.
+    let (rest, clauses) = parse_anon_class_clauses(rest)?;
     if !rest.starts_with('{') {
         return Err(PError::expected("'{' for anonymous grammar"));
     }
@@ -291,10 +297,30 @@ pub(crate) fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
     let (rest, mut body) = crate::parser::stmt::package_body_block(rest)?;
     let spans = crate::parser::stmt::sub::package_spans(SrcSpan::NONE, brace, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
+    let AnonClassClauses {
+        parents: clause_parents,
+        does_roles,
+        parent_args,
+        is_rw: _,
+        custom_traits,
+        written,
+    } = clauses;
+    // As in the statement form, Grammar is the parent unless an `is` clause
+    // names one; a `does` role is not an `is` parent. The composed roles
+    // follow in `parents` too, which is what the composition loop walks.
+    let mut parents: Vec<String> = clause_parents
+        .iter()
+        .filter(|p| !does_roles.contains(p))
+        .cloned()
+        .collect();
+    let mut implicit_grammar_parent = parents.is_empty();
+    if implicit_grammar_parent {
+        parents.push("Grammar".to_string());
+    }
+    parents.extend(does_roles.iter().cloned());
+    crate::ast::routine_trait::attach(&mut body, written);
     // Same `also is Base` extraction the statement path does: this is the route a
     // named `grammar G { also is Base }.parse(...)` takes.
-    let mut parents = vec!["Grammar".to_string()];
-    let mut implicit_grammar_parent = true;
     let mut body_parents: Vec<String> = Vec::new();
     body.retain(|stmt| {
         if let Some(parent_name) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
@@ -320,11 +346,11 @@ pub(crate) fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
             is_hidden: false,
             is_lexical: false,
             hidden_parents: Vec::new(),
-            does_parents: Vec::new(),
+            does_parents: does_roles,
             repr: None,
             body,
             language_version: crate::parser::current_language_version(),
-            custom_traits: Vec::new(),
+            custom_traits,
             is_unit: false,
             is_native: false,
             export_tags: None,
@@ -336,7 +362,7 @@ pub(crate) fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
             implicit_grammar_parent,
             is_grammar: true,
             decl_id: crate::ast::next_class_decl_id(),
-            parent_args: Vec::new(),
+            parent_args,
             body_parents,
         })),
     ))
