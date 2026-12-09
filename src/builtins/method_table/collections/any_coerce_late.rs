@@ -151,7 +151,7 @@ fn map(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 }
 
 // Cost: O(n), n = elements of the receiver.
-fn hash_coerce(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+fn hash_coerce(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     // `.Hash` on the `Any` type object (an uninitialized `my $d`) or on `Nil`
     // is the empty hash, like the `.hash` method.
     if t.is_any_type_object() || t.is_nil() {
@@ -159,6 +159,9 @@ fn hash_coerce(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Ans
     }
     if matches!(t.view(), ValueView::Package(_)) {
         return Some(Ok(Value::package(Symbol::intern("Hash"))));
+    }
+    if let Some(items) = super::any_list_hash::list_type_object_keyed(t) {
+        return Some(i.build_hash_from_items_warning(items));
     }
     Some(crate::builtins::map_hash_coerce::to_hash(t.clone(), true))
 }
@@ -169,6 +172,9 @@ fn hash_coerce(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Ans
 fn hash(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     if matches!(t.view(), ValueView::Instance { .. }) {
         return None;
+    }
+    if let Some(items) = super::any_list_hash::list_type_object_keyed(t) {
+        return Some(i.build_hash_from_items_warning(items));
     }
     Some(i.dispatch_to_hash(t.clone()))
 }

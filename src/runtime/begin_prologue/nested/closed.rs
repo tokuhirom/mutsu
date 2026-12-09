@@ -67,6 +67,11 @@ pub(crate) struct ClosedBegin {
     /// them by name in the package store, which holds each stash entry from
     /// its static state on (ADR-20414 B1).
     pub(crate) package_ours: Vec<String>,
+    /// The `our` variables of the scopes around it it reaches by their
+    /// lexical name (`scope_our` answered for them), each with its stash
+    /// entry's name in the package store: the run binds the name to the
+    /// entry, and the declaration adopts it (ADR-20414 B1).
+    pub(crate) scope_ours: Vec<(String, String)>,
     /// The program's own top-level routines it calls (`unit_sub` answered for
     /// them), which the loader installs ahead of it (ADR-20166 slice 4).
     pub(crate) unit_subs: Vec<String>,
@@ -128,6 +133,10 @@ pub(crate) struct UnitReach<'a> {
     /// plain `our` variable of a package the unit finished ahead of the
     /// `BEGIN` (ADR-20414 B1).
     pub(crate) package_our: &'a dyn Fn(&str) -> bool,
+    /// The stash entry's name of this variable (the compiler's name) when
+    /// its innermost declaration around the `BEGIN` is a plain `our` of a
+    /// scope inside the unit's top level (ADR-20414 B1).
+    pub(crate) scope_our: &'a dyn Fn(&str) -> Option<String>,
     /// Whether `$*CU` and `$*R` read the same at this `BEGIN` as in the
     /// prologue: the program's parse, which keeps a pending compunit as the
     /// unit's `$*CU` (#20242).
@@ -373,6 +382,7 @@ pub(crate) fn begin_body_core_names(
     let mut unit_vars = unit_consts;
     let mut package_vars = Vec::new();
     let mut package_ours = Vec::new();
+    let mut scope_ours: Vec<(String, String)> = Vec::new();
     for var in eval_vars {
         if !unit_vars.contains(&var) {
             unit_vars.push(var);
@@ -441,6 +451,12 @@ pub(crate) fn begin_body_core_names(
             // `$Pkg::x` of an `our $x` of a package the unit finished ahead
             // of it: that package's stash entry (ADR-20414 B1).
             None if (reach.package_our)(free.as_str()) => push_unique(&mut package_ours, free.resolve()),
+            // An `our` variable of a scope around it: its stash entry.
+            None if let Some(key) = (reach.scope_our)(free.as_str()) => {
+                if !scope_ours.iter().any(|(name, _)| name.as_str() == free.as_str()) {
+                    scope_ours.push((free.resolve(), key));
+                }
+            }
             None => return refused(format!("it reaches the variable {free}, which is not the unit's")),
         }
     }
@@ -534,6 +550,7 @@ pub(crate) fn begin_body_core_names(
         caller: caller_names,
         package_vars,
         package_ours,
+        scope_ours,
         unit_subs,
         own_subs,
         dynamic,
